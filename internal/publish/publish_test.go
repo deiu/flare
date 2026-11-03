@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -946,5 +947,65 @@ func TestPublishCleanupError(t *testing.T) {
 	e.checkDisk(m)
 	if p, _ := e.st.PublishState("a"); p.LastPublishedSeq != s2 {
 		t.Fatalf("state not saved: %+v", p)
+	}
+}
+
+// A store that is behind the feed (pipeline.db deleted, feed folder kept)
+// must not publish a lower seq: engines with rollback protection would stop
+// updating.
+func TestPublishRefusesSeqNotAfterFeed(t *testing.T) {
+	e := newEnv(t)
+	var s int64
+	for range 3 {
+		s = e.begin()
+	}
+	e.put("a", "A-1", "x", s)
+	e.publish(s, time.Hour, t0)
+	before, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fresh, err := store.Open(filepath.Join(t.TempDir(), "fresh.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	for _, want := range []int64{1, 2, 3} {
+		seq, err := fresh.BeginRun()
+		if err != nil || seq != want {
+			t.Fatalf("seq %d err %v", seq, err)
+		}
+		_, err = Publish(fresh, e.out, seq, e.key, time.Hour, t0)
+		if !errors.Is(err, ErrSeqBehindFeed) || !strings.Contains(err.Error(), "seq 3") {
+			t.Fatalf("seq %d: err = %v, want ErrSeqBehindFeed", seq, err)
+		}
+	}
+	after, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("manifest changed (err %v)", err)
+	}
+	if got, ok, err := FeedSeq(e.out); err != nil || !ok || got != s {
+		t.Fatalf("FeedSeq = %d %v %v", got, ok, err)
+	}
+}
+
+// A manifest.json that cannot be read is refused rather than overwritten:
+// the publisher writes it atomically, so a damaged one needs a person to look.
+func TestPublishRefusesUnreadableManifest(t *testing.T) {
+	e := newEnv(t)
+	s := e.begin()
+	e.put("a", "A-1", "x", s)
+	if err := os.MkdirAll(e.out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.out, "manifest.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Publish(e.st, e.out, s, e.key, time.Hour, t0); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, ok, err := FeedSeq(t.TempDir()); ok || err != nil {
+		t.Fatalf("empty folder: ok %v err %v", ok, err)
 	}
 }

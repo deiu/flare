@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,5 +126,30 @@ func TestExampleFileMatchesDefaults(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("example differs from defaults:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestLoadRejectsOutOfRange(t *testing.T) {
+	cases := map[string]string{
+		"delta_retention: 0s\n":             "delta_retention",
+		"delta_retention: -1h\n":            "delta_retention",
+		"http_concurrency: 0\n":             "http_concurrency",
+		"http_concurrency: 9\n":             "http_concurrency",
+		"workers: -1\n":                     "workers",
+		"nvd:\n  max_lookups_per_run: -1\n": "max_lookups_per_run",
+	}
+	for body, want := range cases {
+		_, err := Load(writeYAML(t, body))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want one naming %s", body, err, want)
+		}
+	}
+}
+
+func TestLoadAcceptsBounds(t *testing.T) {
+	for _, body := range []string{"http_concurrency: 1\n", "http_concurrency: 8\n", "workers: 0\n", "nvd:\n  max_lookups_per_run: 0\n", "delta_retention: 1h\n"} {
+		if _, err := Load(writeYAML(t, body)); err != nil {
+			t.Errorf("%q: %v", body, err)
+		}
 	}
 }

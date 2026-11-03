@@ -25,6 +25,7 @@ import (
 
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
 	"github.com/deiu/flare/internal/source/signals"
 	"github.com/deiu/flare/internal/store"
@@ -78,7 +79,7 @@ func zipOf(t *testing.T, files map[string][]byte) []byte {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-C", dir}, args...)
+	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", dir}, args...)
 	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -138,8 +139,9 @@ func newWorld(t *testing.T) *world {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
+	saved := slog.Default()
 	slog.SetDefault(slog.New(slog.DiscardHandler))
-	t.Cleanup(func() { slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil))) })
+	t.Cleanup(func() { slog.SetDefault(saved) })
 
 	w := &world{npm: map[string][]byte{}}
 	for i := 1; i <= 5; i++ {
@@ -565,5 +567,64 @@ func TestLoadMapping(t *testing.T) {
 	}
 	if _, err := loadMapping(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
 		t.Fatal("missing mapping_file: err = nil")
+	}
+}
+
+// panicky panics in Sync, as a source with a bug.
+type panicky struct{}
+
+func (panicky) Name() string { return "panicky" }
+
+func (panicky) Sync(context.Context, *source.Env) (source.Stats, error) {
+	var m map[string]int
+	m["x"] = 1
+	return source.Stats{}, nil
+}
+
+// A panic in one source is that source's error, with the stack in the log;
+// the other sources run and the feed is published.
+func TestRunSourcePanicIsSourceError(t *testing.T) {
+	w := newWorld(t)
+	var logBuf bytes.Buffer
+	h := testHooks()
+	h.log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	h.sources = func(config.Config) []source.Source { return []source.Source{panicky{}, signals.New()} }
+	rep, err := run(context.Background(), w.cfg, Options{}, h)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var pe *source.PanicError
+	if !errors.As(rep.Errors["panicky"], &pe) {
+		t.Fatalf("Errors = %v, want a PanicError for panicky", rep.Errors)
+	}
+	if _, ok := rep.Stats["signals"]; !ok || rep.Manifest.Seq != rep.Seq {
+		t.Fatalf("signals did not run or the run did not publish: %+v", rep)
+	}
+	if l := logBuf.String(); !strings.Contains(l, "assignment to entry in nil map") || !strings.Contains(l, "pipeline_test.go") {
+		t.Fatalf("log has no panic stack:\n%s", l)
+	}
+}
+
+// A store that is behind the feed (pipeline.db deleted, feed kept) fails the
+// run before any source runs, with a message that says what to do.
+func TestRunFeedAheadOfStoreFails(t *testing.T) {
+	w := newWorld(t)
+	w.run(t, Options{})
+	w.run(t, Options{})
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(w.cfg.DBPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	before := w.hits.Load()
+	_, err := run(context.Background(), w.cfg, Options{}, testHooks())
+	if !errors.Is(err, publish.ErrSeqBehindFeed) || !strings.Contains(err.Error(), "pipeline.db") {
+		t.Fatalf("err = %v, want ErrSeqBehindFeed naming pipeline.db", err)
+	}
+	if n := w.hits.Load(); n != before {
+		t.Errorf("%d requests after the seq check failed", n-before)
+	}
+	if m := w.manifest(t); m.Seq != 2 {
+		t.Errorf("manifest seq %d, want 2 (unchanged)", m.Seq)
 	}
 }

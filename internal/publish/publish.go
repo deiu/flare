@@ -9,7 +9,9 @@ package publish
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -29,6 +31,11 @@ import (
 // manifest.json is written; afterManifest runs after its rename, before the
 // publish state is saved.
 var beforeManifest, afterManifest func() error
+
+// ErrSeqBehindFeed means the run seq is not greater than the seq of the
+// manifest.json already in the feed folder: the store is older than the feed,
+// for example because pipeline.db was deleted or restored from a backup.
+var ErrSeqBehindFeed = errors.New("publish: run seq is not after the published feed")
 
 // ErrCleanup wraps a failure to delete unlisted files. The publish itself is
 // complete when Publish returns it; the next run deletes the files left.
@@ -61,6 +68,11 @@ const (
 func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time) (feed.Manifest, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return feed.Manifest{}, errors.New("publish: invalid private key")
+	}
+	if prev, ok, err := FeedSeq(outDir); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+	} else if ok && seq <= prev {
+		return feed.Manifest{}, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev, outDir)
 	}
 	shards, err := listShards(st)
 	if err != nil {
@@ -116,7 +128,7 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	}
 	if afterManifest != nil {
 		if err := afterManifest(); err != nil {
-			return feed.Manifest{}, err
+			return feed.Manifest{}, fmt.Errorf("publish: after manifest: %w", err)
 		}
 	}
 	for _, shard := range shards {
@@ -132,6 +144,36 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		return m, fmt.Errorf("%w: %w", ErrCleanup, err)
 	}
 	return m, nil
+}
+
+// FeedSeq returns the seq of the manifest.json in outDir; ok is false when
+// there is none. The signature is not checked: the seq only guards against
+// publishing a lower one, and the signing key may have changed. A manifest
+// that cannot be read is an error, so that it is not overwritten unseen.
+func FeedSeq(outDir string) (seq int64, ok bool, err error) {
+	path := filepath.Join(outDir, manifestName)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	var env struct {
+		Body string `json:"body"`
+	}
+	var m feed.Manifest
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return 0, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	body, err := base64.StdEncoding.DecodeString(env.Body)
+	if err != nil {
+		return 0, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := json.Unmarshal(body, &m); err != nil {
+		return 0, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	return m.Seq, true, nil
 }
 
 // listShards returns the shards with records or changes, and the shards
@@ -234,7 +276,11 @@ func writeSnapshot(st *store.Store, outDir, shard string, seq int64, now time.Ti
 // snapshotAt makes the rule (c) snapshot at seq. If snapshot-<seq> is already
 // on disk, an earlier publish wrote it at the same seq (its state was not
 // saved), and an old manifest may list it; so Publish uses that file and does
-// not rename over it.
+// not rename over it. This relies on seq being unique per run, so that a file
+// named for seq holds the data of seq: the store hands out each run seq once,
+// and Publish refuses a seq that is not after the manifest (ErrSeqBehindFeed).
+// Only a store restored to an older copy can repeat a seq above the manifest
+// whose files a failed run left behind.
 func snapshotAt(st *store.Store, outDir, shard string, seq int64, now time.Time, p *store.PublishState) error {
 	rel := snapshotPath(shard, seq)
 	f, err := os.Open(filepath.Join(outDir, filepath.FromSlash(rel)))

@@ -92,7 +92,10 @@ func Load(path string) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
 	}
-	if cfg.Workers <= 0 {
+	if err := cfg.validate(); err != nil {
+		return Config{}, fmt.Errorf("config %s: %w", path, err)
+	}
+	if cfg.Workers == 0 {
 		cfg.Workers = DefaultWorkers(runtime.NumCPU())
 	}
 	home, err := os.UserHomeDir()
@@ -103,6 +106,21 @@ func Load(path string) (Config, error) {
 		*p = expandHome(*p, home)
 	}
 	return cfg, nil
+}
+
+// validate rejects values out of range. Workers 0 means the default.
+func (c Config) validate() error {
+	switch {
+	case c.DeltaRetention <= 0:
+		return fmt.Errorf("delta_retention must be greater than 0, not %v", c.DeltaRetention)
+	case c.HTTPConcurrency < 1 || c.HTTPConcurrency > 8:
+		return fmt.Errorf("http_concurrency must be 1 to 8, not %d", c.HTTPConcurrency)
+	case c.Workers < 0:
+		return fmt.Errorf("workers must be 0 (the default) or more, not %d", c.Workers)
+	case c.NVD.MaxLookupsPerRun < 0:
+		return fmt.Errorf("nvd max_lookups_per_run must be 0 or more, not %d", c.NVD.MaxLookupsPerRun)
+	}
+	return nil
 }
 
 func expandHome(p, home string) string {

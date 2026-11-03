@@ -34,6 +34,9 @@ const (
 	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
 	defaultServeAddr  = "127.0.0.1:8787"
 	defaultConfigPath = "pipeline.yaml"
+	// defaultTimeout ends a stalled run, so it cannot hold the lock forever.
+	// A full run takes a few minutes.
+	defaultTimeout = 3 * time.Hour
 )
 
 const usage = "usage: flare-pipeline <run|serve|keygen|mapping-candidates> [flags]"
@@ -50,6 +53,7 @@ type cmdFlags struct {
 	config, query, addr, only string
 	full                      bool
 	nice                      int
+	timeout                   time.Duration
 }
 
 // newFlagSet returns the flag set of subcommand name, bound to f.
@@ -62,6 +66,7 @@ func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
 		set.BoolVar(&f.full, "full", false, "force a full sync of every source")
 		set.StringVar(&f.only, "only", "", "comma-separated sources to run (signals always runs)")
 		set.IntVar(&f.nice, "nice", 10, "process priority to set (0 keeps the current priority)")
+		set.DurationVar(&f.timeout, "timeout", defaultTimeout, "stop the run after this time (0 means no limit)")
 	case "serve":
 		set.StringVar(&f.addr, "addr", defaultServeAddr, "address to serve the feed folder on")
 	case "mapping-candidates":
@@ -150,8 +155,17 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		return exitFatal
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// After the first signal, restore the default handling, so that a second
+	// Control-C ends the process at once.
+	go func() { <-sigCtx.Done(); stop() }()
+	ctx := sigCtx
+	if f.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(sigCtx, f.timeout, fmt.Errorf("run deadline of %v passed", f.timeout))
+		defer cancel()
+	}
 	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only})
 	printSummary(stdout, names, rep)
 	if err != nil {

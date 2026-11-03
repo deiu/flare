@@ -151,14 +151,24 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		return rep, fmt.Errorf("open store: %w", err)
 	}
 	defer func() {
-		if cerr := st.Close(); cerr != nil && err == nil {
-			// The feed is published; the next run opens the store again.
+		if cerr := st.Close(); cerr != nil {
+			// Only logged: the next run opens the store again.
 			h.log.Warn("could not close the store", "error", cerr)
 		}
 	}()
 	seq, err := st.BeginRun()
 	if err != nil {
 		return rep, fmt.Errorf("begin run: %w", err)
+	}
+	// Publish refuses a seq that is not after the feed; check it before the
+	// sources, so a store that is behind the feed does not cost a whole run.
+	if fseq, ok, ferr := publish.FeedSeq(cfg.OutDir); ferr != nil {
+		return rep, fmt.Errorf("read the published feed: %w", ferr)
+	} else if ok && seq <= fseq {
+		return rep, fmt.Errorf("%w: the feed in %s is at seq %d but this run is seq %d; "+
+			"pipeline.db at %s is older than the feed (deleted or restored?). Restore the newer pipeline.db, "+
+			"or move the feed folder away to start a new feed (engines must then be reset)",
+			publish.ErrSeqBehindFeed, cfg.OutDir, fseq, seq, cfg.DBPath)
 	}
 	rep = Report{Seq: seq, Stats: map[string]source.Stats{}, Errors: map[string]error{}}
 
@@ -181,7 +191,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	for _, s := range srcs {
 		name := s.Name()
 		start := time.Now()
-		stats, serr := s.Sync(ctx, env)
+		stats, serr := syncSource(ctx, s, env)
 		rep.Stats[name] = stats
 		if serr == nil {
 			h.log.Info("source done", "source", name, "puts", stats.Puts, "deletes", stats.Deletes,
@@ -196,6 +206,10 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		}
 		rep.Errors[name] = serr
 		h.log.Error("source failed", "source", name, "error", serr, "duration", time.Since(start))
+		var pe *source.PanicError
+		if errors.As(serr, &pe) {
+			h.log.Error("source panic stack", "source", name, "stack", string(pe.Stack))
+		}
 	}
 
 	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, h.now().UTC())
@@ -209,4 +223,15 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	rep.Manifest = man
 	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors))
 	return rep, nil
+}
+
+// syncSource runs one source and turns a panic in its Sync into a
+// *source.PanicError, so a bug in one source fails only that source.
+func syncSource(ctx context.Context, s source.Source, env *source.Env) (stats source.Stats, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = source.Recovered(v)
+		}
+	}()
+	return s.Sync(ctx, env)
 }
