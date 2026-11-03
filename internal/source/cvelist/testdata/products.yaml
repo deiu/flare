@@ -1,0 +1,37 @@
+# Test mapping for the cvelist tests. The strings match the fixtures in this folder.
+products:
+  - id: chrome
+    kind: macapp
+    name: Google Chrome
+    cve_products:
+      - {vendor: "Google", product: "Chrome"}
+    cpes: ["cpe:2.3:a:google:chrome:"]
+    version_scheme: dotted
+    exact: true
+  - id: firefox
+    kind: macapp
+    name: Mozilla Firefox
+    cpes: ["cpe:2.3:a:mozilla:firefox:"]
+    version_scheme: dotted
+    exact: false
+  - id: svg-optimizer
+    kind: macapp
+    name: svg_optimizer test product
+    cve_products:
+      - {vendor: "fnando", product: "svg_optimizer"}
+    version_scheme: semver
+    exact: true
+  - id: na-product
+    kind: runtime
+    name: Product with version n/a
+    cve_products:
+      - {vendor: "n/a", product: "n/a"}
+    version_scheme: dotted
+    exact: true
+  - id: rocket-font
+    kind: runtime
+    name: Rocket Font test product
+    cve_products:
+      - {vendor: "Qwerty23", product: "Rocket Font"}
+    version_scheme: dotted
+    exact: true
