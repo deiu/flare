@@ -1,0 +1,116 @@
+// Package config loads the flare-pipeline configuration.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// NVDConfig controls optional NVD lookups.
+type NVDConfig struct {
+	Enabled          bool   `yaml:"enabled"`
+	APIKeyEnv        string `yaml:"api_key_env"`
+	MaxLookupsPerRun int    `yaml:"max_lookups_per_run"`
+}
+
+// SourceURLs holds every outbound source the pipeline may contact.
+type SourceURLs struct {
+	OSV                string `yaml:"osv"`
+	CVEListReleasesAPI string `yaml:"cve_list_releases_api"`
+	KEV                string `yaml:"kev"`
+	EPSS               string `yaml:"epss"`
+	SOFAMacOS          string `yaml:"sofa_macos"`
+	SOFASafari         string `yaml:"sofa_safari"`
+	HomebrewGit        string `yaml:"homebrew_git"`
+	NodeSecurityGit    string `yaml:"node_security_git"`
+	NodeDistIndex      string `yaml:"node_dist_index"`
+	EOL                string `yaml:"eol"`
+	NVD                string `yaml:"nvd"`
+}
+
+// Config is the full pipeline configuration.
+type Config struct {
+	CacheDir        string        `yaml:"cache_dir"`
+	OutDir          string        `yaml:"out_dir"`
+	DBPath          string        `yaml:"db_path"`
+	SigningKey      string        `yaml:"signing_key"`
+	MappingFile     string        `yaml:"mapping_file"`
+	OSVEcosystems   []string      `yaml:"osv_ecosystems"`
+	EOLProducts     []string      `yaml:"eol_products"`
+	Workers         int           `yaml:"workers"`
+	HTTPConcurrency int           `yaml:"http_concurrency"`
+	NVD             NVDConfig     `yaml:"nvd"`
+	DeltaRetention  time.Duration `yaml:"delta_retention"`
+	Sources         SourceURLs    `yaml:"sources"`
+}
+
+// DefaultWorkers returns max(1, min(4, numCPU/2)).
+func DefaultWorkers(numCPU int) int {
+	return max(1, min(4, numCPU/2))
+}
+
+func defaults() Config {
+	return Config{
+		CacheDir:        "~/Library/Caches/flare-pipeline",
+		OutDir:          "~/Library/Application Support/flare-pipeline/feed",
+		DBPath:          "~/Library/Application Support/flare-pipeline/pipeline.db",
+		SigningKey:      "~/Library/Application Support/flare-pipeline/feed.key",
+		OSVEcosystems:   []string{"npm", "PyPI", "Go", "crates.io", "Maven", "RubyGems", "Packagist", "VSCode", "Debian", "Ubuntu", "Alpine"},
+		EOLProducts:     []string{"nodejs", "python", "go", "debian", "ubuntu", "alpine"},
+		HTTPConcurrency: 8,
+		NVD:             NVDConfig{APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200},
+		DeltaRetention:  168 * time.Hour,
+		Sources: SourceURLs{
+			OSV:                "https://storage.googleapis.com/osv-vulnerabilities",
+			CVEListReleasesAPI: "https://api.github.com/repos/CVEProject/cvelistV5/releases",
+			KEV:                "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+			EPSS:               "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
+			SOFAMacOS:          "https://sofafeed.macadmins.io/v2/macos_data_feed.json",
+			SOFASafari:         "https://sofafeed.macadmins.io/v2/safari_data_feed.json",
+			HomebrewGit:        "https://github.com/Homebrew/advisory-database.git",
+			NodeSecurityGit:    "https://github.com/nodejs/security-wg.git",
+			NodeDistIndex:      "https://nodejs.org/dist/index.json",
+			EOL:                "https://endoflife.date/api/v1/products",
+			NVD:                "https://services.nvd.nist.gov/rest/json/cves/2.0",
+		},
+	}
+}
+
+// Load reads the YAML file at path over the defaults and expands "~".
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("read config: %w", err)
+	}
+	cfg := defaults()
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = DefaultWorkers(runtime.NumCPU())
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Config{}, fmt.Errorf("find home folder: %w", err)
+	}
+	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile} {
+		*p = expandHome(*p, home)
+	}
+	return cfg, nil
+}
+
+func expandHome(p, home string) string {
+	if p == "~" {
+		return home
+	}
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(home, p[2:])
+	}
+	return p
+}

@@ -1,0 +1,28 @@
+# flare-pipeline configuration. Every key is shown with its default value.
+# "~" expands to the home folder. An empty or missing key uses the default.
+cache_dir: ~/Library/Caches/flare-pipeline
+out_dir: ~/Library/Application Support/flare-pipeline/feed
+db_path: ~/Library/Application Support/flare-pipeline/pipeline.db
+signing_key: ~/Library/Application Support/flare-pipeline/feed.key
+mapping_file: ""
+osv_ecosystems: [npm, PyPI, Go, crates.io, Maven, RubyGems, Packagist, VSCode, Debian, Ubuntu, Alpine]
+eol_products: [nodejs, python, go, debian, ubuntu, alpine]
+workers: 0            # 0 means max(1, min(4, NumCPU/2))
+http_concurrency: 8
+delta_retention: 168h
+nvd:
+  enabled: false
+  api_key_env: FLARE_NVD_API_KEY
+  max_lookups_per_run: 200
+sources:
+  osv: https://storage.googleapis.com/osv-vulnerabilities
+  cve_list_releases_api: https://api.github.com/repos/CVEProject/cvelistV5/releases
+  kev: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  epss: https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+  sofa_macos: https://sofafeed.macadmins.io/v2/macos_data_feed.json
+  sofa_safari: https://sofafeed.macadmins.io/v2/safari_data_feed.json
+  homebrew_git: https://github.com/Homebrew/advisory-database.git
+  node_security_git: https://github.com/nodejs/security-wg.git
+  node_dist_index: https://nodejs.org/dist/index.json
+  eol: https://endoflife.date/api/v1/products
+  nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
