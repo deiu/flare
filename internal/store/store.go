@@ -1,0 +1,531 @@
+// Package store is the pipeline's local SQLite state: current records, a change
+// log by run sequence, per-source sync state, per-CVE facts and publish state.
+//
+// The store uses one connection. Callbacks passed to Changes, All and CVEFacts
+// run while a query is open and must not call back into the store.
+package store
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+	_ "modernc.org/sqlite" // pure Go SQLite driver
+)
+
+//go:embed schema.sql
+var schema string
+
+// Store is the SQLite-backed pipeline state.
+type Store struct {
+	db *sql.DB
+}
+
+// State is the sync state of one source.
+type State struct {
+	ETag, LastModified, Cursor, Extra string
+}
+
+// CVESeverity is the CNA and CISA ADP severity of one CVE.
+type CVESeverity struct {
+	CVE      string
+	CNA, ADP feed.Severity
+}
+
+// EPSSRow is one EPSS score.
+type EPSSRow struct {
+	CVE              string
+	EPSS, Percentile float64
+}
+
+// CVEFacts is everything known about one CVE.
+type CVEFacts struct {
+	CVE            string
+	CNA, ADP, NVD  feed.Severity
+	NVDChecked     time.Time
+	KEV            *feed.KEVInfo
+	AppleExploited bool
+	EPSS           float64
+	Percentile     float64
+}
+
+// PublishState is the publish progress of one shard.
+type PublishState struct {
+	SnapshotSeq, LastPublishedSeq int64
+	Snapshot                      feed.FileRef
+	SnapshotCreated               time.Time
+	Deltas                        []feed.DeltaRef
+}
+
+// Open opens or creates the database at path (WAL mode, busy timeout 5000 ms).
+func Open(path string) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: init schema: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+// BeginRun returns the next global sequence number (1 on a fresh database).
+func (s *Store) BeginRun() (int64, error) {
+	var seq int64
+	err := s.db.QueryRow(`INSERT INTO run_seq (id, seq) VALUES (1, 1)
+		ON CONFLICT(id) DO UPDATE SET seq = seq + 1 RETURNING seq`).Scan(&seq)
+	return seq, err
+}
+
+func (s *Store) tx(fn func(*sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// contentHash hashes the entry JSON with Vuln.Modified zeroed, without mutating e.
+func contentHash(e feed.Entry) (string, error) {
+	if e.Vuln != nil {
+		v := *e.Vuln
+		v.Modified = time.Time{}
+		e.Vuln = &v
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Put stores e for (source, shard, e.ID). It reports false when only
+// Vuln.Modified differs from the stored entry.
+func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error) {
+	hash, err := contentHash(e)
+	if err != nil {
+		return false, err
+	}
+	body, err := json.Marshal(e)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	err = s.tx(func(tx *sql.Tx) error {
+		var old string
+		switch err := tx.QueryRow(`SELECT hash FROM records WHERE source=? AND shard=? AND id=?`,
+			source, shard, e.ID).Scan(&old); {
+		case err == nil && old == hash:
+			return nil
+		case err != nil && err != sql.ErrNoRows:
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO records (source, shard, id, hash, body) VALUES (?,?,?,?,?)
+			ON CONFLICT(source, shard, id) DO UPDATE SET hash=excluded.hash, body=excluded.body`,
+			source, shard, e.ID, hash, string(body)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO changes (seq, source, shard, id, op, body) VALUES (?,?,?,?,?,?)`,
+			seq, source, shard, e.ID, feed.OpPut, string(body)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM aliases WHERE source=? AND shard=? AND id=?`, source, shard, e.ID); err != nil {
+			return err
+		}
+		for _, cve := range cveIDs(e) {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO aliases (cve, source, shard, id) VALUES (?,?,?,?)`,
+				cve, source, shard, e.ID); err != nil {
+				return err
+			}
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
+}
+
+func cveIDs(e feed.Entry) []string {
+	if e.Vuln == nil {
+		return nil
+	}
+	var out []string
+	for _, id := range append([]string{e.Vuln.ID}, e.Vuln.Aliases...) {
+		if strings.HasPrefix(id, "CVE-") {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func deleteRecord(tx *sql.Tx, source, shard, id string, seq int64) (bool, error) {
+	res, err := tx.Exec(`DELETE FROM records WHERE source=? AND shard=? AND id=?`, source, shard, id)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(`DELETE FROM aliases WHERE source=? AND shard=? AND id=?`, source, shard, id); err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(`INSERT INTO changes (seq, source, shard, id, op, body) VALUES (?,?,?,?,?,NULL)`,
+		seq, source, shard, id, feed.OpDel)
+	return err == nil, err
+}
+
+// Delete removes a record and logs a del change. It reports false if absent.
+func (s *Store) Delete(source, shard, id string, seq int64) (bool, error) {
+	var ok bool
+	err := s.tx(func(tx *sql.Tx) (err error) {
+		ok, err = deleteRecord(tx, source, shard, id, seq)
+		return err
+	})
+	return ok, err
+}
+
+// DeleteMissing deletes records of source and shard whose ID is not in seen.
+func (s *Store) DeleteMissing(source, shard string, seen map[string]struct{}, seq int64) (int, error) {
+	n := 0
+	err := s.tx(func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT id FROM records WHERE source=? AND shard=?`, source, shard)
+		if err != nil {
+			return err
+		}
+		var gone []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			if _, ok := seen[id]; !ok {
+				gone = append(gone, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, id := range gone {
+			if _, err := deleteRecord(tx, source, shard, id, seq); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (s *Store) strings(query string, args ...any) ([]string, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// ShardsOf lists the shards a source has records or pending changes in.
+func (s *Store) ShardsOf(source string) ([]string, error) {
+	return s.strings(`SELECT shard FROM records WHERE source=? UNION SELECT shard FROM changes WHERE source=? ORDER BY 1`,
+		source, source)
+}
+
+// Shards lists all shards.
+func (s *Store) Shards() ([]string, error) {
+	return s.strings(`SELECT shard FROM records UNION SELECT shard FROM changes ORDER BY 1`)
+}
+
+func (s *Store) each(query string, args []any, fn func(feed.Entry) error) error {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, op string
+		var body sql.NullString
+		if err := rows.Scan(&id, &op, &body); err != nil {
+			return err
+		}
+		e := feed.Entry{Op: feed.OpDel, ID: id}
+		if op == feed.OpPut {
+			if err := json.Unmarshal([]byte(body.String), &e); err != nil {
+				return fmt.Errorf("store: decode %s: %w", id, err)
+			}
+		}
+		if err := fn(e); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Changes calls fn with the state at the last change of each ID changed in (after, upTo].
+func (s *Store) Changes(shard string, after, upTo int64, fn func(feed.Entry) error) error {
+	return s.each(`SELECT id, op, body FROM changes WHERE n IN (
+			SELECT MAX(n) FROM changes WHERE shard=? AND seq>? AND seq<=? GROUP BY id) ORDER BY id`,
+		[]any{shard, after, upTo}, fn)
+}
+
+// PruneChanges deletes change rows with seq <= upTo.
+func (s *Store) PruneChanges(upTo int64) error {
+	_, err := s.db.Exec(`DELETE FROM changes WHERE seq<=?`, upTo)
+	return err
+}
+
+// All calls fn with every current record of the shard, ordered by ID.
+func (s *Store) All(shard string, fn func(feed.Entry) error) error {
+	return s.each(`SELECT id, 'put', body FROM records WHERE shard=? ORDER BY id`, []any{shard}, fn)
+}
+
+func (s *Store) getJSON(table, key string, v any) error {
+	var raw string
+	err := s.db.QueryRow(`SELECT state FROM `+table+` WHERE `+keyCol(table)+`=?`, key).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(raw), v)
+}
+
+func (s *Store) setJSON(table, key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO `+table+` (`+keyCol(table)+`, state) VALUES (?,?)
+		ON CONFLICT(`+keyCol(table)+`) DO UPDATE SET state=excluded.state`, key, string(b))
+	return err
+}
+
+func keyCol(table string) string {
+	if table == "source_state" {
+		return "name"
+	}
+	return "shard"
+}
+
+// SourceState returns the sync state of a source (zero value if none).
+func (s *Store) SourceState(name string) (State, error) {
+	var st State
+	err := s.getJSON("source_state", name, &st)
+	return st, err
+}
+
+// SetSourceState saves the sync state of a source.
+func (s *Store) SetSourceState(name string, st State) error {
+	return s.setJSON("source_state", name, st)
+}
+
+// PublishState returns the publish state of a shard (zero value if none).
+func (s *Store) PublishState(shard string) (PublishState, error) {
+	var p PublishState
+	err := s.getJSON("publish_state", shard, &p)
+	return p, err
+}
+
+// SetPublishState saves the publish state of a shard.
+func (s *Store) SetPublishState(shard string, p PublishState) error {
+	return s.setJSON("publish_state", shard, p)
+}
+
+func encSeverity(v feed.Severity) (string, error) {
+	if v.Level == "" {
+		return "", nil
+	}
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+func decSeverity(raw string) (feed.Severity, error) {
+	if raw == "" {
+		return feed.Severity{Level: feed.SeverityUnknown}, nil
+	}
+	var v feed.Severity
+	err := json.Unmarshal([]byte(raw), &v)
+	return v, err
+}
+
+// SetCVESeverities upserts CNA and ADP severities in one transaction.
+func (s *Store) SetCVESeverities(rows []CVESeverity) error {
+	return s.tx(func(tx *sql.Tx) error {
+		st, err := tx.Prepare(`INSERT INTO cve_facts (cve, cna, adp) VALUES (?,?,?)
+			ON CONFLICT(cve) DO UPDATE SET cna=excluded.cna, adp=excluded.adp`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, r := range rows {
+			cna, err := encSeverity(r.CNA)
+			if err != nil {
+				return err
+			}
+			adp, err := encSeverity(r.ADP)
+			if err != nil {
+				return err
+			}
+			if _, err := st.Exec(r.CVE, cna, adp); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SetNVDSeverity records the NVD severity of a CVE and when it was checked.
+func (s *Store) SetNVDSeverity(cve string, sev feed.Severity, checked time.Time) error {
+	nvd, err := encSeverity(sev)
+	if err != nil {
+		return err
+	}
+	var ts int64
+	if !checked.IsZero() {
+		ts = checked.Unix()
+	}
+	_, err = s.db.Exec(`INSERT INTO cve_facts (cve, nvd, nvd_checked) VALUES (?,?,?)
+		ON CONFLICT(cve) DO UPDATE SET nvd=excluded.nvd, nvd_checked=excluded.nvd_checked`, cve, nvd, ts)
+	return err
+}
+
+// ReplaceKEV replaces the whole KEV set.
+func (s *Store) ReplaceKEV(kev map[string]feed.KEVInfo) error {
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE cve_facts SET kev=NULL WHERE kev IS NOT NULL`); err != nil {
+			return err
+		}
+		st, err := tx.Prepare(`INSERT INTO cve_facts (cve, kev) VALUES (?,?)
+			ON CONFLICT(cve) DO UPDATE SET kev=excluded.kev`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for cve, info := range kev {
+			b, err := json.Marshal(info)
+			if err != nil {
+				return err
+			}
+			if _, err := st.Exec(cve, string(b)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ReplaceAppleExploited replaces the set of CVEs Apple reports as exploited.
+func (s *Store) ReplaceAppleExploited(cves []string) error {
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE cve_facts SET apple=0 WHERE apple<>0`); err != nil {
+			return err
+		}
+		st, err := tx.Prepare(`INSERT INTO cve_facts (cve, apple) VALUES (?,1)
+			ON CONFLICT(cve) DO UPDATE SET apple=1`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, cve := range cves {
+			if _, err := st.Exec(cve); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ReplaceEPSS replaces all EPSS scores in one transaction.
+func (s *Store) ReplaceEPSS(rows []EPSSRow) error {
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE cve_facts SET epss=0, percentile=0 WHERE epss<>0 OR percentile<>0`); err != nil {
+			return err
+		}
+		st, err := tx.Prepare(`INSERT INTO cve_facts (cve, epss, percentile) VALUES (?,?,?)
+			ON CONFLICT(cve) DO UPDATE SET epss=excluded.epss, percentile=excluded.percentile`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, r := range rows {
+			if _, err := st.Exec(r.CVE, r.EPSS, r.Percentile); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// CVEFacts calls fn for each CVE that a record references or that is in KEV.
+func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
+	rows, err := s.db.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, epss, percentile
+		FROM cve_facts f WHERE kev IS NOT NULL OR EXISTS (SELECT 1 FROM aliases a WHERE a.cve=f.cve)
+		ORDER BY cve`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f CVEFacts
+		var cna, adp, nvd string
+		var checked, apple int64
+		var kev sql.NullString
+		if err := rows.Scan(&f.CVE, &cna, &adp, &nvd, &checked, &kev, &apple, &f.EPSS, &f.Percentile); err != nil {
+			return err
+		}
+		for _, p := range []struct {
+			raw string
+			dst *feed.Severity
+		}{{cna, &f.CNA}, {adp, &f.ADP}, {nvd, &f.NVD}} {
+			if *p.dst, err = decSeverity(p.raw); err != nil {
+				return fmt.Errorf("store: decode severity of %s: %w", f.CVE, err)
+			}
+		}
+		if checked != 0 {
+			f.NVDChecked = time.Unix(checked, 0).UTC()
+		}
+		if kev.Valid {
+			var k feed.KEVInfo
+			if err := json.Unmarshal([]byte(kev.String), &k); err != nil {
+				return fmt.Errorf("store: decode kev of %s: %w", f.CVE, err)
+			}
+			f.KEV = &k
+		}
+		f.AppleExploited = apple != 0
+		if err := fn(f); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

@@ -1,0 +1,283 @@
+package store
+
+import (
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+)
+
+func openTemp(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func vuln(id string, mod time.Time, summary string, aliases ...string) feed.Entry {
+	return feed.Entry{Op: feed.OpPut, ID: id, Vuln: &feed.Record{
+		ID: id, Aliases: aliases, Modified: mod, Kind: feed.KindVuln, Summary: summary,
+	}}
+}
+
+func collectChanges(t *testing.T, s *Store, shard string, after, upTo int64) []feed.Entry {
+	t.Helper()
+	var out []feed.Entry
+	err := s.Changes(shard, after, upTo, func(e feed.Entry) error { out = append(out, e); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestBeginRun(t *testing.T) {
+	s := openTemp(t)
+	for want := int64(1); want <= 3; want++ {
+		got, err := s.BeginRun()
+		if err != nil || got != want {
+			t.Fatalf("BeginRun = %d, %v; want %d", got, err, want)
+		}
+	}
+}
+
+func TestPutDedup(t *testing.T) {
+	s := openTemp(t)
+	seq, _ := s.BeginRun()
+	e := vuln("GHSA-1", time.Unix(100, 0).UTC(), "a")
+	if ch, err := s.Put("osv", "sh", e, seq); err != nil || !ch {
+		t.Fatalf("first put changed=%v err=%v", ch, err)
+	}
+	if ch, err := s.Put("osv", "sh", e, seq); err != nil || ch {
+		t.Fatalf("second put changed=%v err=%v", ch, err)
+	}
+	if got := collectChanges(t, s, "sh", 0, seq); len(got) != 1 {
+		t.Fatalf("changes = %d, want 1", len(got))
+	}
+	e2 := vuln("GHSA-1", time.Unix(200, 0).UTC(), "a")
+	if ch, err := s.Put("osv", "sh", e2, seq); err != nil || ch {
+		t.Fatalf("modified-only put changed=%v err=%v", ch, err)
+	}
+	if e2.Vuln.Modified != time.Unix(200, 0).UTC() {
+		t.Fatal("caller value mutated")
+	}
+	e3 := vuln("GHSA-1", time.Unix(300, 0).UTC(), "b")
+	if ch, err := s.Put("osv", "sh", e3, seq); err != nil || !ch {
+		t.Fatalf("content change changed=%v err=%v", ch, err)
+	}
+}
+
+func TestChangesLatestState(t *testing.T) {
+	s := openTemp(t)
+	if _, err := s.Put("osv", "sh", vuln("X", time.Unix(1, 0).UTC(), "one"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("osv", "sh", vuln("X", time.Unix(2, 0).UTC(), "two"), 2); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Delete("osv", "sh", "X", 3); err != nil || !ok {
+		t.Fatalf("delete ok=%v err=%v", ok, err)
+	}
+	got := collectChanges(t, s, "sh", 0, 3)
+	if len(got) != 1 || got[0].Op != feed.OpDel || got[0].ID != "X" || got[0].Vuln != nil {
+		t.Fatalf("Changes(0,3) = %+v", got)
+	}
+	got = collectChanges(t, s, "sh", 0, 2)
+	if len(got) != 1 || got[0].Op != feed.OpPut || got[0].Vuln.Summary != "two" ||
+		!got[0].Vuln.Modified.Equal(time.Unix(2, 0)) {
+		t.Fatalf("Changes(0,2) = %+v", got)
+	}
+	if got = collectChanges(t, s, "sh", 3, 3); len(got) != 0 {
+		t.Fatalf("Changes(3,3) = %+v", got)
+	}
+	if ok, err := s.Delete("osv", "sh", "X", 4); err != nil || ok {
+		t.Fatalf("second delete ok=%v err=%v", ok, err)
+	}
+}
+
+func TestAll(t *testing.T) {
+	s := openTemp(t)
+	s.Put("a", "sh", vuln("B", time.Unix(1, 0).UTC(), "b"), 1)
+	s.Put("b", "sh", vuln("A", time.Unix(1, 0).UTC(), "a"), 1)
+	s.Put("b", "other", vuln("C", time.Unix(1, 0).UTC(), "c"), 1)
+	var ids []string
+	if err := s.All("sh", func(e feed.Entry) error { ids = append(ids, e.ID); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || ids[0] != "A" || ids[1] != "B" {
+		t.Fatalf("All = %v", ids)
+	}
+}
+
+func TestDeleteMissingScopedBySource(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	s.Put("cvelist", "flare-runtime", vuln("C1", m, "x"), 1)
+	s.Put("nodejs", "flare-runtime", vuln("N1", m, "x"), 1)
+	s.Put("nodejs", "flare-runtime", vuln("N2", m, "x"), 1)
+	n, err := s.DeleteMissing("nodejs", "flare-runtime", map[string]struct{}{}, 2)
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteMissing = %d, %v", n, err)
+	}
+	var ids []string
+	s.All("flare-runtime", func(e feed.Entry) error { ids = append(ids, e.ID); return nil })
+	if len(ids) != 1 || ids[0] != "C1" {
+		t.Fatalf("remaining = %v", ids)
+	}
+	n, err = s.DeleteMissing("cvelist", "flare-runtime", map[string]struct{}{"C1": {}}, 3)
+	if err != nil || n != 0 {
+		t.Fatalf("keep-seen DeleteMissing = %d, %v", n, err)
+	}
+}
+
+func TestShards(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	s.Put("a", "s2", vuln("1", m, "x"), 1)
+	s.Put("a", "s1", vuln("2", m, "x"), 1)
+	s.Put("b", "s3", vuln("3", m, "x"), 1)
+	all, _ := s.Shards()
+	if len(all) != 3 || all[0] != "s1" || all[2] != "s3" {
+		t.Fatalf("Shards = %v", all)
+	}
+	of, _ := s.ShardsOf("a")
+	if len(of) != 2 || of[0] != "s1" || of[1] != "s2" {
+		t.Fatalf("ShardsOf = %v", of)
+	}
+	// A shard whose records were all deleted still has pending changes.
+	s.Delete("b", "s3", "3", 2)
+	if of, _ = s.ShardsOf("b"); len(of) != 1 || of[0] != "s3" {
+		t.Fatalf("ShardsOf(b) after delete = %v", of)
+	}
+}
+
+func TestPruneChanges(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	s.Put("a", "sh", vuln("1", m, "x"), 1)
+	s.Put("a", "sh", vuln("2", m, "x"), 2)
+	s.Put("a", "sh", vuln("3", m, "x"), 3)
+	if err := s.PruneChanges(2); err != nil {
+		t.Fatal(err)
+	}
+	got := collectChanges(t, s, "sh", 0, 3)
+	if len(got) != 1 || got[0].ID != "3" {
+		t.Fatalf("after prune = %+v", got)
+	}
+	n := 0
+	s.All("sh", func(feed.Entry) error { n++; return nil })
+	if n != 3 {
+		t.Fatalf("records after prune = %d, want 3", n)
+	}
+}
+
+func TestSourceAndPublishState(t *testing.T) {
+	s := openTemp(t)
+	if st, err := s.SourceState("nvd"); err != nil || st != (State{}) {
+		t.Fatalf("missing source state = %+v, %v", st, err)
+	}
+	want := State{ETag: "e", LastModified: "lm", Cursor: "c", Extra: "x"}
+	if err := s.SetSourceState("nvd", want); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.SourceState("nvd"); st != want {
+		t.Fatalf("source state = %+v", st)
+	}
+	if p, err := s.PublishState("sh"); err != nil || p.SnapshotSeq != 0 || p.Deltas != nil {
+		t.Fatalf("missing publish state = %+v, %v", p, err)
+	}
+	p := PublishState{
+		SnapshotSeq: 5, LastPublishedSeq: 7,
+		Snapshot:        feed.FileRef{Path: "p", SHA256: "h", Size: 3, Seq: 5},
+		SnapshotCreated: time.Unix(50, 0).UTC(),
+		Deltas:          []feed.DeltaRef{{From: 5, To: 7, Path: "d", Created: time.Unix(60, 0).UTC()}},
+	}
+	if err := s.SetPublishState("sh", p); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.PublishState("sh")
+	if got.SnapshotSeq != 5 || got.LastPublishedSeq != 7 || got.Snapshot != p.Snapshot ||
+		!got.SnapshotCreated.Equal(p.SnapshotCreated) || len(got.Deltas) != 1 || got.Deltas[0].To != 7 {
+		t.Fatalf("publish state = %+v", got)
+	}
+}
+
+func TestCVEFactsOnlyReferencedOrKEV(t *testing.T) {
+	s := openTemp(t)
+	sev := func(l string) feed.Severity { return feed.Severity{Level: l, Source: "cna"} }
+	err := s.SetCVESeverities([]CVESeverity{
+		{CVE: "CVE-1", CNA: sev("high")},
+		{CVE: "CVE-2", CNA: sev("low"), ADP: sev("medium")},
+		{CVE: "CVE-3", CNA: sev("critical")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Put("osv", "sh", vuln("GHSA-1", time.Unix(1, 0).UTC(), "x", "CVE-1", "GHSA-zzz"), 1)
+	if err := s.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2": {DateAdded: "2024-01-01", Ransomware: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceAppleExploited([]string{"CVE-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceEPSS([]EPSSRow{{CVE: "CVE-1", EPSS: 0.5, Percentile: 0.9}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNVDSeverity("CVE-1", sev("medium"), time.Unix(99, 0).UTC()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]CVEFacts{}
+	if err := s.CVEFacts(func(f CVEFacts) error { got[f.CVE] = f; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["CVE-1"].CVE == "" || got["CVE-2"].CVE == "" {
+		t.Fatalf("facts = %+v", got)
+	}
+	f1, f2 := got["CVE-1"], got["CVE-2"]
+	if f1.CNA.Level != "high" || f1.ADP.Level != "unknown" || f1.NVD.Level != "medium" ||
+		!f1.NVDChecked.Equal(time.Unix(99, 0)) || f1.KEV != nil || !f1.AppleExploited ||
+		f1.EPSS != 0.5 || f1.Percentile != 0.9 {
+		t.Fatalf("CVE-1 = %+v", f1)
+	}
+	if f2.KEV == nil || !f2.KEV.Ransomware || f2.ADP.Level != "medium" || f2.AppleExploited || !f2.NVDChecked.IsZero() {
+		t.Fatalf("CVE-2 = %+v", f2)
+	}
+	// Replacing KEV drops old entries; deleting the record drops the reference.
+	s.ReplaceKEV(map[string]feed.KEVInfo{})
+	s.Delete("osv", "sh", "GHSA-1", 2)
+	n := 0
+	s.CVEFacts(func(CVEFacts) error { n++; return nil })
+	if n != 0 {
+		t.Fatalf("facts after clearing = %d", n)
+	}
+}
+
+func TestReplaceEPSSBatch(t *testing.T) {
+	s := openTemp(t)
+	rows := make([]EPSSRow, 300000)
+	for i := range rows {
+		rows[i] = EPSSRow{CVE: "CVE-2024-" + strconv.Itoa(i), EPSS: 0.1, Percentile: 0.2}
+	}
+	start := time.Now()
+	if err := s.ReplaceEPSS(rows); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("ReplaceEPSS took %v", d)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM cve_facts WHERE epss > 0`).Scan(&n); err != nil || n != 300000 {
+		t.Fatalf("rows = %d, %v", n, err)
+	}
+	// A second replace zeroes CVEs that left the feed.
+	if err := s.ReplaceEPSS(rows[:10]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM cve_facts WHERE epss > 0`).Scan(&n); err != nil || n != 10 {
+		t.Fatalf("rows after second replace = %d, %v", n, err)
+	}
+}
