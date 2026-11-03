@@ -20,6 +20,13 @@ func TestFromVector(t *testing.T) {
 		{"v2 high", "AV:N/AC:L/Au:N/C:P/I:P/A:P", feed.SeverityHigh},
 		{"v2 critical band absent", "AV:N/AC:L/Au:N/C:C/I:C/A:C", feed.SeverityHigh},
 		{"v2 medium", "AV:N/AC:M/Au:N/C:P/I:N/A:N", feed.SeverityMedium},
+		{"v4 base only with threat metric", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U", feed.SeverityCritical},
+		{"v4 base only with env and supplemental", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/CR:L/MVC:N/MVI:N/MVA:N/S:P", feed.SeverityCritical},
+		{"v3.1 base only with temporal", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:U", feed.SeverityCritical},
+		{"v3.1 base only with environmental", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:L/MC:N/MI:N/MA:N", feed.SeverityCritical},
+		{"v3.1 no impact is low", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", feed.SeverityLow},
+		{"v4 no impact is low", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N", feed.SeverityLow},
+		{"v2 no impact is low", "AV:N/AC:L/Au:N/C:N/I:N/A:N", feed.SeverityLow},
 		{"v2 low", "AV:L/AC:H/Au:M/C:P/I:N/A:N", feed.SeverityLow},
 	}
 	for _, tt := range tests {
@@ -33,6 +40,46 @@ func TestFromVector(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestFromVectorTrims(t *testing.T) {
+	got, err := FromVector("  CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\n", "nvd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := feed.Severity{Level: feed.SeverityCritical, Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", Source: "nvd"}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestBandBoundaries(t *testing.T) {
+	v3 := []struct {
+		score float64
+		want  string
+	}{
+		{0, feed.SeverityLow}, {0.1, feed.SeverityLow}, {3.9, feed.SeverityLow},
+		{4.0, feed.SeverityMedium}, {6.9, feed.SeverityMedium},
+		{7.0, feed.SeverityHigh}, {8.9, feed.SeverityHigh},
+		{9.0, feed.SeverityCritical}, {10, feed.SeverityCritical},
+	}
+	for _, tt := range v3 {
+		if got := bandV3(tt.score); got != tt.want {
+			t.Errorf("bandV3(%v) = %s, want %s", tt.score, got, tt.want)
+		}
+	}
+	v2 := []struct {
+		score float64
+		want  string
+	}{
+		{0, feed.SeverityLow}, {3.9, feed.SeverityLow}, {4.0, feed.SeverityMedium},
+		{6.9, feed.SeverityMedium}, {7.0, feed.SeverityHigh}, {10, feed.SeverityHigh},
+	}
+	for _, tt := range v2 {
+		if got := bandV2(tt.score); got != tt.want {
+			t.Errorf("bandV2(%v) = %s, want %s", tt.score, got, tt.want)
+		}
 	}
 }
 

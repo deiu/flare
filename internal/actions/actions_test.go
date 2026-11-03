@@ -29,6 +29,7 @@ func TestActionsFor(t *testing.T) {
 		{"Alpine:v3.20", "openssl", "ALPINE-1", []string{"3.3.2-r0"}, feed.Action{Type: feed.ActionRebuildImage, FixedVersions: []string{"3.3.2-r0"}}},
 		{"Debian:12", "openssl", "DEBIAN-CVE-1", nil, feed.Action{Type: feed.ActionRemoveOrMitigate}},
 		{"Flare:macapp", "chrome", "CVE-1", []string{"142.0.1"}, feed.Action{Type: feed.ActionUpdateApp, FixedVersions: []string{"142.0.1"}}},
+		{"Flare:browser-extension", "uBlock", "EXT-1", []string{"1.2.3"}, feed.Action{Type: feed.ActionUpdateApp, FixedVersions: []string{"1.2.3"}}},
 		{"Flare:runtime", "node", "NODE-1", []string{"24.1.0"}, feed.Action{Type: feed.ActionUpdateApp, FixedVersions: []string{"24.1.0"}}},
 		{"Flare:apple-os", "macOS", "SOFA-macOS-27.2", []string{"27.2"}, feed.Action{Type: feed.ActionUpdateOS, FixedVersions: []string{"27.2"}}},
 		{"NuGet", "Newtonsoft.Json", "GHSA-z", []string{"13.0.1"}, feed.Action{Type: feed.ActionBumpDependency, FixedVersions: []string{"13.0.1"}}},
