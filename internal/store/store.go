@@ -1,8 +1,10 @@
 // Package store is the pipeline's local SQLite state: current records, a change
 // log by run sequence, per-source sync state, per-CVE facts and publish state.
 //
-// The store uses one connection. Callbacks passed to Changes, All and CVEFacts
-// run while a query is open and must not call back into the store.
+// Writes go through one connection. Iterators (Changes, All, CVEFacts) read
+// through a second connection pool, so their callbacks may call any store
+// method, including writes. An iterator sees a snapshot from when it started;
+// writes made by its callback are not visible to it.
 package store
 
 import (
@@ -11,6 +13,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,7 +27,8 @@ var schema string
 
 // Store is the SQLite-backed pipeline state.
 type Store struct {
-	db *sql.DB
+	db *sql.DB // writer, one connection
+	rd *sql.DB // readers for iterators
 }
 
 // State is the sync state of one source.
@@ -65,7 +69,7 @@ type PublishState struct {
 
 // Open opens or creates the database at path (WAL mode, busy timeout 5000 ms).
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -75,11 +79,22 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store: init schema: %w", err)
 	}
-	return &Store{db: db}, nil
+	rd, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, rd: rd}, nil
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	err := s.rd.Close()
+	if err2 := s.db.Close(); err == nil {
+		err = err2
+	}
+	return err
+}
 
 // BeginRun returns the next global sequence number (1 on a fresh database).
 func (s *Store) BeginRun() (int64, error) {
@@ -119,6 +134,7 @@ func contentHash(e feed.Entry) (string, error) {
 // Put stores e for (source, shard, e.ID). It reports false when only
 // Vuln.Modified differs from the stored entry.
 func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error) {
+	e.Op = feed.OpPut
 	hash, err := contentHash(e)
 	if err != nil {
 		return false, err
@@ -134,7 +150,7 @@ func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error)
 			source, shard, e.ID).Scan(&old); {
 		case err == nil && old == hash:
 			return nil
-		case err != nil && err != sql.ErrNoRows:
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO records (source, shard, id, hash, body) VALUES (?,?,?,?,?)
@@ -267,7 +283,7 @@ func (s *Store) Shards() ([]string, error) {
 }
 
 func (s *Store) each(query string, args []any, fn func(feed.Entry) error) error {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.rd.Query(query, args...)
 	if err != nil {
 		return err
 	}
@@ -298,7 +314,8 @@ func (s *Store) Changes(shard string, after, upTo int64, fn func(feed.Entry) err
 		[]any{shard, after, upTo}, fn)
 }
 
-// PruneChanges deletes change rows with seq <= upTo.
+// PruneChanges deletes change rows with seq <= upTo. The caller passes the
+// lowest LastPublishedSeq of all shards, so no shard loses unpublished changes.
 func (s *Store) PruneChanges(upTo int64) error {
 	_, err := s.db.Exec(`DELETE FROM changes WHERE seq<=?`, upTo)
 	return err
@@ -312,7 +329,7 @@ func (s *Store) All(shard string, fn func(feed.Entry) error) error {
 func (s *Store) getJSON(table, key string, v any) error {
 	var raw string
 	err := s.db.QueryRow(`SELECT state FROM `+table+` WHERE `+keyCol(table)+`=?`, key).Scan(&raw)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -489,7 +506,7 @@ func (s *Store) ReplaceEPSS(rows []EPSSRow) error {
 
 // CVEFacts calls fn for each CVE that a record references or that is in KEV.
 func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
-	rows, err := s.db.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, epss, percentile
+	rows, err := s.rd.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, epss, percentile
 		FROM cve_facts f WHERE kev IS NOT NULL OR EXISTS (SELECT 1 FROM aliases a WHERE a.cve=f.cve)
 		ORDER BY cve`)
 	if err != nil {

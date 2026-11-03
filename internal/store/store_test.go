@@ -266,7 +266,7 @@ func TestReplaceEPSSBatch(t *testing.T) {
 	if err := s.ReplaceEPSS(rows); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); !raceEnabled && d > 5*time.Second {
 		t.Fatalf("ReplaceEPSS took %v", d)
 	}
 	var n int
@@ -280,4 +280,82 @@ func TestReplaceEPSSBatch(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM cve_facts WHERE epss > 0`).Scan(&n); err != nil || n != 10 {
 		t.Fatalf("rows after second replace = %d, %v", n, err)
 	}
+}
+
+func TestCVEFactsCallbackMayPut(t *testing.T) {
+	s := openTemp(t)
+	s.Put("osv", "sh", vuln("G", time.Unix(1, 0).UTC(), "x", "CVE-1"), 1)
+	s.SetCVESeverities([]CVESeverity{{CVE: "CVE-1", CNA: feed.Severity{Level: "high"}}})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.CVEFacts(func(f CVEFacts) error {
+			_, err := s.Put("sig", "signals", feed.Entry{ID: f.CVE, Signal: &feed.Signal{CVE: f.CVE}}, 2)
+			return err
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("CVEFacts callback calling Put deadlocked")
+	}
+	if got := collectChanges(t, s, "signals", 0, 2); len(got) != 1 || got[0].Op != feed.OpPut {
+		t.Fatalf("signals = %+v", got)
+	}
+}
+
+func TestAllCallbackMayDelete(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	for _, id := range []string{"A", "B", "C"} {
+		s.Put("osv", "sh", vuln(id, m, "x"), 1)
+	}
+	done := make(chan error, 1)
+	seen := 0
+	go func() {
+		done <- s.All("sh", func(e feed.Entry) error {
+			seen++
+			_, err := s.Delete("osv", "sh", e.ID, 2)
+			return err
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil || seen != 3 {
+			t.Fatalf("err=%v seen=%d", err, seen)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("All callback calling Delete deadlocked")
+	}
+	n := 0
+	s.All("sh", func(feed.Entry) error { n++; return nil })
+	if n != 0 {
+		t.Fatalf("records left = %d", n)
+	}
+}
+
+func TestPutForcesOpPut(t *testing.T) {
+	s := openTemp(t)
+	e := vuln("A", time.Unix(1, 0).UTC(), "x")
+	e.Op = ""
+	s.Put("osv", "sh", e, 1)
+	got := collectChanges(t, s, "sh", 0, 1)
+	if len(got) != 1 || got[0].Op != feed.OpPut {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPutThroughput(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	start := time.Now()
+	for i := 0; i < 100000; i++ {
+		id := "GHSA-" + strconv.Itoa(i)
+		if _, err := s.Put("osv", "sh", vuln(id, m, "x", "CVE-2024-"+strconv.Itoa(i)), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("100000 sequential Put calls: %v", time.Since(start))
 }
