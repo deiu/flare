@@ -432,3 +432,86 @@ func TestBadDateWarns(t *testing.T) {
 		t.Errorf("warnings %v", res.Warnings)
 	}
 }
+
+// chromeWith builds a Chrome CVE with the given description and platforms JSON
+// (for example `["Windows"]`, or "" for none) and one version entry.
+func chromeWith(t *testing.T, desc, platforms, version string) Result {
+	t.Helper()
+	pl := ""
+	if platforms != "" {
+		pl = `"platforms":` + platforms + `,`
+	}
+	raw := `{"cveMetadata":{"cveId":"CVE-2026-1","state":"PUBLISHED"},"containers":{"cna":{
+"descriptions":[{"lang":"en","value":"` + desc + `"}],
+"affected":[{"vendor":"Google","product":"Chrome",` + pl + `"versions":[{"version":"` + version + `","status":"affected"}]}]}}}`
+	res, err := Convert([]byte(raw), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestIOSOnlyRecordIsSkipped(t *testing.T) {
+	res := convertFixture(t, "CVE-2020-6497.json")
+	if len(res.Records) != 0 || res.PlatformSkipped != 1 {
+		t.Fatalf("records %v skipped %d", res.Records, res.PlatformSkipped)
+	}
+	if res.Severity.CVE != "CVE-2020-6497" {
+		t.Errorf("severity row lost: %+v", res.Severity)
+	}
+}
+
+func TestPlatformFilter(t *testing.T) {
+	cases := []struct {
+		name, desc, platforms string
+		keep                  bool
+	}{
+		{"windows mac linux", "A flaw in Chrome on Windows, Mac and Linux", "", true},
+		{"android only", "A flaw in Chrome on Android", "", false},
+		{"chrome os spaced", "A flaw in Chrome on Chrome OS", "", false},
+		{"fuchsia", "A flaw on Fuchsia", "", false},
+		{"no os word", "A flaw in Chrome V8", "", true},
+		{"macos word", "On macOS and on Windows", "", true},
+		{"mac os x", "on Linux and Mac OS X", "", true},
+		{"substring is no word", "A flaw on Windowsill", "", true},
+		{"platforms windows only", "A flaw in Chrome", `["Windows"]`, false},
+		{"platforms macOS", "A flaw on Windows", `["Windows","macOS"]`, true},
+		{"platforms darwin", "x", `["Darwin"]`, true},
+		{"platforms beat description", "A flaw in Chrome on Android", `["Mac"]`, true},
+	}
+	for _, c := range cases {
+		res := chromeWith(t, c.desc, c.platforms, "1.0")
+		if got := len(res.Records) > 0; got != c.keep {
+			t.Errorf("%s: kept=%v, want %v", c.name, got, c.keep)
+		}
+		if !c.keep && res.PlatformSkipped != 1 {
+			t.Errorf("%s: skipped %d", c.name, res.PlatformSkipped)
+		}
+	}
+}
+
+func TestComparisonVersionText(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		want feed.Event
+	}{
+		{"< 83", feed.Event{Fixed: "83"}},
+		{"<83", feed.Event{Fixed: "83"}},
+		{"<= 1.2.3", feed.Event{LastAffected: "1.2.3"}},
+	} {
+		res := chromeWith(t, "d", "", c.text)
+		_, aff := oneAffected(t, res, "flare-macapp")
+		want := []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, c.want}}}
+		if !reflect.DeepEqual(aff.Ranges, want) {
+			t.Errorf("%q: ranges %+v", c.text, aff.Ranges)
+		}
+		if len(res.Warnings) != 0 {
+			t.Errorf("%q: warnings %v", c.text, res.Warnings)
+		}
+	}
+	// An unusable bound stays unusable.
+	res := chromeWith(t, "d", "", "< 1.x")
+	if len(res.Warnings) != 1 {
+		t.Errorf("warnings %v", res.Warnings)
+	}
+}

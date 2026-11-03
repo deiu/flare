@@ -27,7 +27,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
@@ -102,7 +101,6 @@ type result struct {
 	res   Result
 	bad   bool
 	warns []string
-	err   error
 }
 
 type run struct {
@@ -115,7 +113,8 @@ type run struct {
 	seen map[string]map[string]struct{}
 	keep map[string]struct{} // IDs whose record did not parse
 
-	sevs []store.CVESeverity
+	sevs            []store.CVESeverity
+	platformSkipped int // affected entries dropped for not naming macOS
 }
 
 // Sync runs a full or an incremental sync.
@@ -147,7 +146,7 @@ func (s *cveSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 		return r.stats, fmt.Errorf("%s: %w", sourceName, err)
 	}
 	log.Info("cvelist sync", "mode", mode, "puts", r.stats.Puts, "deletes", r.stats.Deletes,
-		"warnings", r.stats.Warnings, "duration", time.Since(start))
+		"warnings", r.stats.Warnings, "platform_skipped", r.platformSkipped, "duration", time.Since(start))
 	return r.stats, nil
 }
 
@@ -216,18 +215,31 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 	if err != nil {
 		return fmt.Errorf("open %s: %w", baselinePath, err)
 	}
-	err = r.processZip(ctx, &zr.Reader, false) // the sweep removes what the baseline lacks
+	n, err := r.processZip(ctx, &zr.Reader, false) // the sweep removes what the baseline lacks
 	zr.Close()
 	if err != nil {
 		return err
 	}
+	if n == 0 {
+		// An empty baseline would make the sweep delete every stored record.
+		return fmt.Errorf("baseline %s holds no CVE records", baselinePath)
+	}
+	// The deltas of the baseline's day, oldest first. A release whose delta
+	// asset is not attached yet ends the loop; the cursor stays before it.
+	last := ""
 	for _, rl := range releases {
 		if rl.date() != baseDate {
 			continue
 		}
-		if err := r.processDelta(ctx, rl); err != nil {
+		ok, err := r.processDelta(ctx, rl)
+		if err != nil {
 			return err
 		}
+		if !ok {
+			r.warn(fmt.Sprintf("release %s has no delta asset yet; the next run continues there", rl.Tag))
+			break
+		}
+		last = rl.Tag
 	}
 
 	shards, err := r.env.Store.ShardsOf(sourceName)
@@ -253,25 +265,33 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 		return err
 	}
 	return r.env.Store.SetSourceState(sourceName, store.State{
-		ETag: old.ETag, LastModified: old.LastModified, Cursor: newest.Tag, Extra: string(ex)})
+		ETag: old.ETag, LastModified: old.LastModified, Cursor: last, Extra: string(ex)})
 }
 
-// incremental processes the deltas of every release newer than the cursor, oldest first.
+// incremental processes the deltas of every release newer than the cursor,
+// oldest first. A release whose delta asset is not attached yet ends the run
+// without an error: the cursor stays on the last release that was applied, and
+// the next run continues there.
 func (r *run) incremental(ctx context.Context, st store.State, releases []releaseInfo) error {
 	var last string
 	for _, rl := range releases {
 		if rl.Tag <= st.Cursor {
 			continue
 		}
-		if err := r.processDelta(ctx, rl); err != nil {
+		ok, err := r.processDelta(ctx, rl)
+		if err != nil {
 			return err
+		}
+		if !ok {
+			r.warn(fmt.Sprintf("release %s has no delta asset yet; the next run continues there", rl.Tag))
+			break
 		}
 		last = rl.Tag
 	}
 	if last == "" {
 		return nil
 	}
-	st.Cursor = last // only after every delta went through
+	st.Cursor = last // only after the deltas up to here went through
 	return r.env.Store.SetSourceState(sourceName, st)
 }
 
@@ -323,124 +343,81 @@ func (r *run) downloadBaseline(ctx context.Context, url, dest string) error {
 	return os.Rename(part, dest)
 }
 
-// processDelta downloads and converts the delta asset of one release.
-func (r *run) processDelta(ctx context.Context, rl releaseInfo) error {
+// processDelta downloads and converts the delta asset of one release. It
+// reports false, without an error, when the release has no delta asset.
+func (r *run) processDelta(ctx context.Context, rl releaseInfo) (bool, error) {
 	a, ok := rl.asset(deltaPattern.MatchString)
 	if !ok {
-		r.warn(fmt.Sprintf("release %s has no delta asset", rl.Tag))
-		return nil
+		return false, nil
 	}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
-		return err
+		return false, err
 	}
 	dest := filepath.Join(r.dir, "delta.zip")
 	defer os.Remove(dest)
 	if _, err := r.env.Fetch.Download(ctx, a.URL, dest, fetch.Conditional{}); err != nil {
-		return err
+		return false, err
 	}
 	zr, err := zip.OpenReader(dest)
 	if err != nil {
-		return fmt.Errorf("open delta of %s: %w", rl.Tag, err)
+		return false, fmt.Errorf("open delta of %s: %w", rl.Tag, err)
 	}
 	defer zr.Close()
-	return r.processZip(ctx, &zr.Reader, true)
+	_, err = r.processZip(ctx, &zr.Reader, true)
+	return err == nil, err
 }
 
-// processZip converts every CVE record in the zip. With deletes set, a CVE
-// that gives no record for a shard is removed from that shard.
-func (r *run) processZip(ctx context.Context, zr *zip.Reader, deletes bool) error {
+// isRecordEntry reports whether a zip entry is a CVE record file. Other files
+// in the archives (for example cves/delta.json) are not records.
+func isRecordEntry(f *zip.File) bool {
+	base := path.Base(f.Name)
+	return !f.FileInfo().IsDir() && strings.HasSuffix(base, ".json") && strings.HasPrefix(base, "CVE-")
+}
+
+// processZip converts every CVE record in the zip and returns how many it
+// found. With deletes set, a CVE that gives no record for a shard is removed
+// from that shard.
+func (r *run) processZip(ctx context.Context, zr *zip.Reader, deletes bool) (int, error) {
 	var jobs []job
 	for _, f := range zr.File {
-		base := path.Base(f.Name)
-		if f.FileInfo().IsDir() || !strings.HasSuffix(base, ".json") || !strings.HasPrefix(base, "CVE-") {
-			continue
+		if isRecordEntry(f) {
+			jobs = append(jobs, job{f: f, id: strings.TrimSuffix(path.Base(f.Name), ".json")})
 		}
-		jobs = append(jobs, job{f: f, id: strings.TrimSuffix(base, ".json")})
 	}
-	err := r.consume(ctx, jobs, func(res result) error { return r.apply(res, deletes) })
+	err := source.Consume(ctx, r.env.Workers, jobs, func(_ context.Context, j job) (result, error) {
+		return r.decode(j)
+	}, func(res result) error {
+		for _, w := range res.warns {
+			r.warn(w)
+		}
+		r.platformSkipped += res.res.PlatformSkipped
+		return r.apply(res, deletes)
+	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return r.flushSeverities()
+	return len(jobs), r.flushSeverities()
 }
 
-func (r *run) decode(j job) result {
+func (r *run) decode(j job) (result, error) {
 	// A damaged archive entry is not a bad record: it must stop the sync.
 	rc, err := j.f.Open()
 	if err != nil {
-		return result{id: j.id, err: fmt.Errorf("zip entry %s: %w", j.f.Name, err)}
+		return result{}, fmt.Errorf("zip entry %s: %w", j.f.Name, err)
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(rc)
 	if err != nil {
-		return result{id: j.id, err: fmt.Errorf("zip entry %s: %w", j.f.Name, err)}
+		return result{}, fmt.Errorf("zip entry %s: %w", j.f.Name, err)
 	}
 	res, err := Convert(b, r.env.Mapping)
 	if err != nil {
-		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", j.id, err)}}
+		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", j.id, err)}}, nil
 	}
 	if res.CVE == "" {
-		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: no cveId", j.id)}}
+		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: no cveId", j.id)}}, nil
 	}
-	return result{id: res.CVE, res: res, warns: res.Warnings}
-}
-
-// consume decodes the jobs with Env.Workers goroutines and passes each result
-// to apply on the calling goroutine, the only one that writes to the store. The
-// first error stops the run.
-func (r *run) consume(ctx context.Context, jobs []job, apply func(result) error) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	in := make(chan job)
-	out := make(chan result)
-	go func() {
-		defer close(in)
-		for _, j := range jobs {
-			select {
-			case in <- j:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	var wg sync.WaitGroup
-	for i := 0; i < max(1, r.env.Workers); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range in {
-				select {
-				case out <- r.decode(j):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-	go func() { wg.Wait(); close(out) }()
-
-	var first error
-	for res := range out {
-		if first != nil {
-			continue // drain
-		}
-		if res.err != nil {
-			first = res.err
-			cancel()
-			continue
-		}
-		for _, w := range res.warns {
-			r.warn(w)
-		}
-		if err := apply(res); err != nil {
-			first = err
-			cancel()
-		}
-	}
-	if first == nil {
-		first = ctx.Err()
-	}
-	return first
+	return result{id: res.CVE, res: res, warns: res.Warnings}, nil
 }
 
 func (r *run) apply(res result, deletes bool) error {

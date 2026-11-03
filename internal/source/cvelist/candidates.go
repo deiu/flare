@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path"
 	"slices"
 	"strings"
 )
@@ -25,8 +24,7 @@ func Candidates(baselinePath, query string, w io.Writer) error {
 	query = strings.ToLower(query)
 	counts := map[vendorProduct]int{}
 	for _, f := range zr.File {
-		base := path.Base(f.Name)
-		if f.FileInfo().IsDir() || !strings.HasSuffix(base, ".json") || !strings.HasPrefix(base, "CVE-") {
+		if !isRecordEntry(f) {
 			continue
 		}
 		pairs, err := readPairs(f)

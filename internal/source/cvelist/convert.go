@@ -4,6 +4,7 @@ package cvelist
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,9 @@ type Result struct {
 	// Records holds one record per matched ecosystem, keyed by shard ID.
 	Records  map[string]feed.Record
 	Warnings []string
+	// PlatformSkipped counts affected entries dropped because they name no
+	// macOS platform.
+	PlatformSkipped int
 }
 
 type cveRecord struct {
@@ -82,6 +86,7 @@ type affectedEntry struct {
 	Vendor        string         `json:"vendor"`
 	Product       string         `json:"product"`
 	CPEs          []string       `json:"cpes"`
+	Platforms     []string       `json:"platforms"`
 	DefaultStatus string         `json:"defaultStatus"`
 	Versions      []versionEntry `json:"versions"`
 }
@@ -119,7 +124,7 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		break
 	}
 
-	hits := matchProducts(rec, m, id, &res.Warnings)
+	hits := matchProducts(rec, m, id, &res.Warnings, &res.PlatformSkipped)
 	if len(hits) == 0 {
 		return res, nil
 	}
@@ -205,12 +210,13 @@ type hit struct {
 // that name the same vendor and product, or from all ADP entries when the CNA
 // lists a single entry. A product is kept only if a matched entry has an
 // affected version or defaultStatus "affected".
-func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]string) []*hit {
+func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]string, platformSkipped *int) []*hit {
 	var adpEntries []affectedEntry
 	for _, adp := range rec.Containers.ADP {
 		adpEntries = append(adpEntries, adp.Affected...)
 	}
 	cna := rec.Containers.CNA.Affected
+	desc := summaryFull(rec.Containers.CNA)
 	var hits []*hit
 	byID := map[string]*hit{}
 	for _, a := range cna {
@@ -225,6 +231,10 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]str
 			if p, ok = m.Match("", "", cpes); !ok {
 				continue
 			}
+		}
+		if notMac(a, desc) {
+			*platformSkipped++
+			continue
 		}
 		h := byID[p.ID]
 		if h == nil {
@@ -242,6 +252,28 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]str
 		}
 	}
 	return kept
+}
+
+var (
+	macWords    = regexp.MustCompile(`(?i)\b(mac|macos|mac os|os x)\b`)
+	otherOSWord = regexp.MustCompile(`(?i)\bon (ios|android|windows|linux|chromeos|chrome os|fuchsia)\b`)
+)
+
+// notMac reports whether an affected entry is for another platform than
+// macOS. A platforms list decides when present. Without one, the English
+// description decides: it must name another operating system ("on Android")
+// and not mention macOS.
+func notMac(a affectedEntry, desc string) bool {
+	if len(a.Platforms) > 0 {
+		for _, p := range a.Platforms {
+			switch strings.ToLower(strings.TrimSpace(p)) {
+			case "mac", "macos", "os x", "apple", "darwin":
+				return false
+			}
+		}
+		return true
+	}
+	return otherOSWord.MatchString(desc) && !macWords.MatchString(desc)
 }
 
 func sameName(a, b string) bool {
@@ -271,6 +303,8 @@ func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
 	}
 }
 
+var cmpVersion = regexp.MustCompile(`^(<=?)\s*(\S+)$`)
+
 // noInfo is the skip reason of an entry with no version at all. It counts as
 // skipped but needs no warning.
 const noInfo = "no version information"
@@ -280,6 +314,17 @@ const noInfo = "no version information"
 func (h *hit) addVersion(v versionEntry) string {
 	version := strings.TrimSpace(v.Version)
 	lt, lte := strings.TrimSpace(v.LessThan), strings.TrimSpace(v.LessThanOrEqual)
+	if lt == "" && lte == "" {
+		// Version text such as "< 83" or "<= 1.2" is a range from 0.
+		if m := cmpVersion.FindStringSubmatch(version); m != nil && !isPlaceholder(m[2], true) && !badVersion(m[2]) {
+			version = ""
+			if m[1] == "<" {
+				lt = m[2]
+			} else {
+				lte = m[2]
+			}
+		}
+	}
 	if lt == "" && lte == "" {
 		if isPlaceholder(version, false) {
 			return noInfo
@@ -370,6 +415,16 @@ func appendUnique(list []string, s string) []string {
 		}
 	}
 	return append(list, s)
+}
+
+// summaryFull returns the first English description, whole.
+func summaryFull(c cnaContainer) string {
+	for _, d := range c.Descriptions {
+		if strings.HasPrefix(strings.ToLower(d.Lang), "en") {
+			return strings.TrimSpace(d.Value)
+		}
+	}
+	return ""
 }
 
 func summary(c cnaContainer) string {

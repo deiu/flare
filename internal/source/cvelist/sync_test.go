@@ -204,6 +204,16 @@ func newHarness(t *testing.T) *harness {
 	}}
 }
 
+func (f *fakeCVE) setDelta(tag string, delta []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.releases {
+		if f.releases[i].tag == tag {
+			f.releases[i].delta = delta
+		}
+	}
+}
+
 func (h *harness) syncErr() (source.Stats, error) {
 	h.t.Helper()
 	seq, err := h.st.BeginRun()
@@ -455,7 +465,7 @@ func TestCVEListBadRecordKeepsStoredCopy(t *testing.T) {
 	}
 }
 
-func TestCVEListCorruptZipFailsWithoutSweep(t *testing.T) {
+func TestCVEListCorruptDeltaFailsKeepsStateAndRecords(t *testing.T) {
 	h := newHarness(t)
 	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
 	h.sync()
@@ -495,4 +505,132 @@ func TestCandidates(t *testing.T) {
 	if err := Candidates(filepath.Join(dir, "missing.zip"), "x", &out); err == nil {
 		t.Fatal("want error for missing baseline")
 	}
+}
+
+func TestCVEListMissingDeltaStopsAndResumes(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+	h.sync()
+	h.f.add(release{tag: tag(day1, "1500"), delta: deltaZip(t, map[string][]byte{"CVE-2026-0010": chrome("CVE-2026-0010")})})
+	h.f.add(release{tag: tag(day1, "1600")}) // created, assets not attached yet
+	h.f.add(release{tag: tag(day1, "1700"), delta: deltaZip(t, map[string][]byte{"CVE-2026-0012": chrome("CVE-2026-0012")})})
+	h.f.reset()
+	stats := h.sync()
+	if stats.Warnings != 1 {
+		t.Fatalf("stats %+v", stats)
+	}
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0010"})
+	if got := h.state().Cursor; got != tag(day1, "1500") {
+		t.Fatalf("cursor %s", got)
+	}
+	eq(t, h.f.downloads(), []string{"/dl/" + tag(day1, "1500") + "/2026-11-03_delta_CVEs_at_1500Z.zip"})
+	// The asset arrives; the next run continues at that release.
+	h.f.setDelta(tag(day1, "1600"), deltaZip(t, map[string][]byte{"CVE-2026-0011": chrome("CVE-2026-0011")}))
+	h.sync()
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0010", "CVE-2026-0011", "CVE-2026-0012"})
+	if got := h.state().Cursor; got != tag(day1, "1700") {
+		t.Fatalf("cursor %s", got)
+	}
+}
+
+func TestCVEListFullMissingDeltaKeepsCursorBefore(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")},
+		map[string][]byte{"CVE-2026-0002": chrome("CVE-2026-0002")}))
+	h.f.add(release{tag: tag(day1, "1500"), baseline: baselineZip(t, day1, map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")})})
+	stats := h.sync()
+	if stats.Warnings != 1 {
+		t.Fatalf("stats %+v", stats)
+	}
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0002"})
+	if got := h.state().Cursor; got != tag(day1, "1400") {
+		t.Fatalf("cursor %s", got)
+	}
+}
+
+func TestCVEListFullAppliesSameDayDeltasOnly(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(release{tag: tag(day1, "2300"), delta: deltaZip(t, map[string][]byte{"CVE-2026-0099": chrome("CVE-2026-0099")})})
+	base := baselineZip(t, day2, map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")})
+	h.f.add(release{tag: tag(day2, "0100"), baseline: base,
+		delta: deltaZip(t, map[string][]byte{"CVE-2026-0002": chrome("CVE-2026-0002")})})
+	h.f.add(release{tag: tag(day2, "0200"), baseline: base, delta: deltaZip(t, map[string][]byte{"CVE-2026-0003": chrome("CVE-2026-0003")})})
+	h.sync()
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0002", "CVE-2026-0003"})
+	eq(t, h.f.downloads(), []string{
+		"/dl/" + tag(day2, "0200") + "/2026-11-04_all_CVEs_at_midnight.zip.zip",
+		"/dl/" + tag(day2, "0100") + "/2026-11-04_delta_CVEs_at_0100Z.zip",
+		"/dl/" + tag(day2, "0200") + "/2026-11-04_delta_CVEs_at_0200Z.zip",
+	})
+	if got := h.state().Cursor; got != tag(day2, "0200") {
+		t.Fatalf("cursor %s", got)
+	}
+}
+
+func TestCVEListFullDeltaRejectsBaselineRecord(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400",
+		map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001"), "CVE-2026-0002": chrome("CVE-2026-0002")},
+		map[string][]byte{"CVE-2026-0001": cveJSON("CVE-2026-0001", "REJECTED", "", "")}))
+	h.sync()
+	eq(t, h.ids(macShard), []string{"CVE-2026-0002"})
+}
+
+// storedZip is zipOf without compression, so a payload byte can be damaged.
+func storedZip(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for n, b := range files {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: n, Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(b)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestCVEListFullCorruptBaselineEntryFails(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+	h.sync()
+	before := h.state()
+	inner := storedZip(t, map[string][]byte{
+		"cves/2026/0xxx/CVE-2026-0001.json": chrome("CVE-2026-0001"),
+		"cves/2026/0xxx/CVE-2026-0002.json": chrome("CVE-2026-0002"),
+	})
+	i := bytes.Index(inner, []byte("CVE-2026-0002\",\"state"))
+	if i < 0 {
+		t.Fatal("marker not found")
+	}
+	inner[i+len("CVE-2026-0002\",\"state")-3] ^= 0xff // damage a payload byte, the CRC no longer matches
+	h.f.releases = []release{{tag: tag(day2, "0100"),
+		baseline: zipOf(t, map[string][]byte{"2026-11-04_all_CVEs_at_midnight.zip": inner}),
+		delta:    deltaZip(t, nil)}}
+	if _, err := h.syncErr(); err == nil {
+		t.Fatal("want error")
+	}
+	if h.state() != before {
+		t.Fatal("state changed")
+	}
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001"}) // nothing swept
+}
+
+func TestCVEListEmptyBaselineFailsBeforeSweep(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+	h.sync()
+	before := h.state()
+	h.f.releases = []release{{tag: tag(day2, "0100"), baseline: baselineZip(t, day2, nil), delta: deltaZip(t, nil)}}
+	if _, err := h.syncErr(); err == nil || !strings.Contains(err.Error(), "no CVE records") {
+		t.Fatalf("err %v", err)
+	}
+	if h.state() != before {
+		t.Fatal("state changed")
+	}
+	eq(t, h.ids(macShard), []string{"CVE-2026-0001"})
 }

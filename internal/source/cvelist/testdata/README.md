@@ -10,3 +10,4 @@ Real CVE List v5 records from CVEProject/cvelistV5. `products.yaml` is the test 
 | CVE-2023-46054.json | `version: "n/a"` with no bounds (vendor and product are `n/a`); gives `no_version_range`. |
 | CVE-2023-46067.json | `version: "n/a"` with `lessThanOrEqual`; gives `last_affected`. |
 | CVE-2024-29943.json | Mozilla CVE. The mapping has only a CPE for Firefox, so it matches through the CISA-ADP `cpes`. |
+| CVE-2020-6497.json | "Google Chrome on iOS": Chrome record with no `platforms` and an iOS-only description; it must give no record. |

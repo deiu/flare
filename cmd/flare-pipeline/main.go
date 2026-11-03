@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func dispatch(args []string) int {
 		return 2
 	}
 	if name == "mapping-candidates" {
-		return mappingCandidates(*configPath, *query)
+		return mappingCandidates(*configPath, *query, os.Stdout, os.Stderr)
 	}
 	fmt.Fprintf(os.Stderr, "flare-pipeline %s (config %s): not implemented\n", name, *configPath)
 	return 1
@@ -45,23 +46,23 @@ func dispatch(args []string) int {
 
 // mappingCandidates prints the vendor and product pairs of the cached CVE
 // baseline that contain query.
-func mappingCandidates(configPath, query string) int {
+func mappingCandidates(configPath, query string, stdout, stderr io.Writer) int {
 	if query == "" {
-		fmt.Fprintln(os.Stderr, "flare-pipeline mapping-candidates: --query is required")
+		fmt.Fprintln(stderr, "flare-pipeline mapping-candidates: --query is required")
 		return 2
 	}
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "flare-pipeline: %v\n", err)
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
 		return 1
 	}
 	baseline := filepath.Join(cfg.CacheDir, "cvelist", "baseline.zip")
 	if _, err := os.Stat(baseline); errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintln(os.Stderr, "no cached CVE baseline; run a full cvelist sync first")
+		fmt.Fprintln(stderr, "no cached CVE baseline; run a full cvelist sync first")
 		return 1
 	}
-	if err := cvelist.Candidates(baseline, query, os.Stdout); err != nil {
-		fmt.Fprintf(os.Stderr, "flare-pipeline: %v\n", err)
+	if err := cvelist.Candidates(baseline, query, stdout); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
 		return 1
 	}
 	return 0

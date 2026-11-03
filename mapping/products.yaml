@@ -36,6 +36,8 @@ products:
     exposed: internet_content
     self_updates: true
 
+  # Firefox ESR is a separate vendor/product pair ("Mozilla"/"Firefox ESR") and
+  # is not included; firefox@esr users are not covered by this entry.
   - id: firefox
     kind: macapp
     name: Mozilla Firefox
@@ -126,7 +128,6 @@ products:
       - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace Desktop App for macOS, Zoom Meeting SDK for macOS, Zoom Rooms Client for macOS"}
       - {vendor: "Zoom Video Communications Inc", product: "Zoom (for Android, iOS, Linux, macOS, and Windows) clients before version 5.13.5"}
       - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for MacOS (Standard and for IT Admin)"}
-      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for macOS"}
       - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace Desktop App for macOS and Zoom Meeting SDK for macOS"}
       - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace Desktop App for macOS"}
       - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace app for macOS"}

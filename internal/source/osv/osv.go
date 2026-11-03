@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
@@ -279,63 +278,15 @@ func (r *run) decode(id string, b []byte) result {
 // first error from work or apply stops the run.
 func consumeJobs[J any](ctx context.Context, r *run, n int, jobs []J,
 	work func(context.Context, J) result, apply func(result) error) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	n = max(1, n)
-	in := make(chan J)
-	out := make(chan result)
-	go func() {
-		defer close(in)
-		for _, j := range jobs {
-			select {
-			case in <- j:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range in {
-				res := work(ctx, j)
-				select {
-				case out <- res:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-	go func() { wg.Wait(); close(out) }()
-
-	var first error
-	for res := range out {
-		if first != nil {
-			continue // drain
-		}
-		if res.err != nil {
-			first = res.err
-			cancel()
-			continue
-		}
+	return source.Consume(ctx, n, jobs, func(ctx context.Context, j J) (result, error) {
+		res := work(ctx, j)
+		return res, res.err
+	}, func(res result) error {
 		for _, w := range res.warns {
 			r.warn(w)
 		}
-		if err := apply(res); err != nil {
-			first = err
-			cancel()
-		}
-	}
-	if first == nil {
-		first = ctx.Err()
-		if first != nil && context.Cause(ctx) != nil {
-			first = context.Cause(ctx)
-		}
-	}
-	return first
+		return apply(res)
+	})
 }
 
 func (r *run) put(shard, id string, rec feed.Record) error {
