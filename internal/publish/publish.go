@@ -1,0 +1,348 @@
+// Package publish turns the store into static feed files: zstd JSON-lines
+// snapshots and deltas per shard, and one Ed25519-signed manifest.
+//
+// Every file is written to a temp file in its folder, synced and renamed.
+// manifest.json is written after all shard files, so a crash leaves the old
+// manifest and every file it lists in place.
+package publish
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/store"
+)
+
+// beforeManifest is a test hook. It runs right before manifest.json is written.
+var beforeManifest func() error
+
+const (
+	manifestName = "manifest.json"
+	shardsDir    = "shards"
+	tmpMarker    = ".tmp-"
+)
+
+// Publish writes the files for run seq to outDir and returns the new manifest.
+// A shard with no snapshot gets one at seq. A shard with changes since its last
+// publish gets one delta to seq. A shard gets a new snapshot when its deltas
+// since the snapshot are more than half the snapshot size, or when the snapshot
+// is older than retention. Deltas older than retention are dropped once the
+// snapshot has passed them.
+//
+// After manifest.json is in place, Publish saves the publish state, prunes the
+// change log up to seq and deletes unlisted snapshot and delta files. If the
+// deletion fails, Publish returns the manifest with the error.
+func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time) (feed.Manifest, error) {
+	if len(key) != ed25519.PrivateKeySize {
+		return feed.Manifest{}, errors.New("publish: invalid private key")
+	}
+	shards, err := st.Shards()
+	if err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: list shards: %w", err)
+	}
+	root := filepath.Join(outDir, shardsDir)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+	}
+	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards))}
+	states := make(map[string]store.PublishState, len(shards))
+	for _, shard := range shards {
+		p, err := publishShard(st, outDir, shard, seq, retention, now)
+		if err != nil {
+			return feed.Manifest{}, fmt.Errorf("publish: shard %s: %w", shard, err)
+		}
+		states[shard] = p
+		m.Shards[shard] = feed.ShardInfo{Seq: p.LastPublishedSeq, Snapshot: p.Snapshot, Deltas: p.Deltas}
+	}
+	if err := syncDir(root); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+	}
+	if beforeManifest != nil {
+		if err := beforeManifest(); err != nil {
+			return feed.Manifest{}, err
+		}
+	}
+	env, err := feed.SignManifest(m, key)
+	if err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: sign manifest: %w", err)
+	}
+	if _, err := writeFile(outDir, manifestName, func(w io.Writer) (bool, error) {
+		_, err := w.Write(env)
+		return true, err
+	}); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: write manifest: %w", err)
+	}
+	if err := syncDir(outDir); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+	}
+	for _, shard := range shards {
+		if err := st.SetPublishState(shard, states[shard]); err != nil {
+			return feed.Manifest{}, fmt.Errorf("publish: save state of %s: %w", shard, err)
+		}
+	}
+	// Every change up to seq is now in a listed snapshot or delta.
+	if err := st.PruneChanges(seq); err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: prune changes: %w", err)
+	}
+	if err := removeUnlisted(outDir, m); err != nil {
+		return m, fmt.Errorf("publish: remove old files: %w", err)
+	}
+	return m, nil
+}
+
+// publishShard writes the snapshot and delta files of one shard and returns
+// its new publish state. It does not save the state.
+func publishShard(st *store.Store, outDir, shard string, seq int64, retention time.Duration, now time.Time) (store.PublishState, error) {
+	if shard == "" || shard == "." || shard == ".." || strings.ContainsAny(shard, `/\`) {
+		return store.PublishState{}, errors.New("invalid shard name")
+	}
+	p, err := st.PublishState(shard)
+	if err != nil {
+		return p, err
+	}
+	dir := filepath.Join(outDir, shardsDir, shard)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return p, err
+	}
+	if p.Snapshot.Path == "" {
+		if err := writeSnapshot(st, outDir, shard, seq, now, &p); err != nil {
+			return p, err
+		}
+		p.LastPublishedSeq = seq
+	} else {
+		d, ok, err := writeDelta(st, outDir, shard, p.LastPublishedSeq, seq, now)
+		if err != nil {
+			return p, err
+		}
+		if ok {
+			p.Deltas = append(p.Deltas, d)
+			p.LastPublishedSeq = seq
+		}
+	}
+	if needSnapshot(p, retention, now) {
+		if p.Snapshot.Seq == p.LastPublishedSeq {
+			// The listed snapshot already holds the state at this seq;
+			// rewriting a file the old manifest lists is not crash safe.
+			p.SnapshotCreated = now
+		} else if err := writeSnapshot(st, outDir, shard, p.LastPublishedSeq, now, &p); err != nil {
+			return p, err
+		}
+	}
+	p.Deltas = keepDeltas(p.Deltas, p.Snapshot.Seq, retention, now)
+	return p, syncDir(dir)
+}
+
+// needSnapshot reports whether the deltas since the snapshot are more than
+// half its size, or the snapshot is older than retention.
+func needSnapshot(p store.PublishState, retention time.Duration, now time.Time) bool {
+	var sum int64
+	for _, d := range p.Deltas {
+		if d.From >= p.Snapshot.Seq {
+			sum += d.Size
+		}
+	}
+	return 2*sum > p.Snapshot.Size || now.Sub(p.SnapshotCreated) > retention
+}
+
+// keepDeltas drops deltas that are older than retention and that end at or
+// before the snapshot. Deltas past the snapshot are always kept.
+func keepDeltas(deltas []feed.DeltaRef, snapSeq int64, retention time.Duration, now time.Time) []feed.DeltaRef {
+	var out []feed.DeltaRef
+	for _, d := range deltas {
+		if d.To > snapSeq || now.Sub(d.Created) <= retention {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// writeSnapshot writes every current record of the shard as the snapshot at
+// seq and records it in p.
+func writeSnapshot(st *store.Store, outDir, shard string, seq int64, now time.Time, p *store.PublishState) error {
+	rel := path.Join(shardsDir, shard, fmt.Sprintf("snapshot-%d.jsonl.zst", seq))
+	ref, _, err := writeEntries(outDir, rel, false, func(fn func(feed.Entry) error) error { return st.All(shard, fn) })
+	if err != nil {
+		return err
+	}
+	p.Snapshot = feed.FileRef{Path: rel, SHA256: ref.sum, Size: ref.size, Seq: seq}
+	p.SnapshotSeq = seq
+	p.SnapshotCreated = now
+	return nil
+}
+
+// writeDelta writes the changes in (from, to] as one delta. It reports false
+// and writes nothing when there are no changes.
+func writeDelta(st *store.Store, outDir, shard string, from, to int64, now time.Time) (feed.DeltaRef, bool, error) {
+	rel := path.Join(shardsDir, shard, fmt.Sprintf("delta-%d-%d.jsonl.zst", from, to))
+	ref, n, err := writeEntries(outDir, rel, true, func(fn func(feed.Entry) error) error {
+		return st.Changes(shard, from, to, fn)
+	})
+	if err != nil || n == 0 {
+		return feed.DeltaRef{}, false, err
+	}
+	return feed.DeltaRef{From: from, To: to, Path: rel, SHA256: ref.sum, Size: ref.size, Created: now}, true, nil
+}
+
+type fileSum struct {
+	sum  string
+	size int64
+}
+
+// writeEntries streams the entries of iterate into the file rel under outDir
+// and returns the number of entries. With skipEmpty and no entries, no file is
+// written.
+func writeEntries(outDir, rel string, skipEmpty bool, iterate func(func(feed.Entry) error) error) (fileSum, int, error) {
+	n := 0
+	sum, err := writeFile(filepath.Join(outDir, filepath.Dir(filepath.FromSlash(rel))), path.Base(rel),
+		func(w io.Writer) (bool, error) {
+			fw, err := feed.NewWriter(w)
+			if err != nil {
+				return false, err
+			}
+			err = iterate(func(e feed.Entry) error {
+				n++
+				return fw.Write(e)
+			})
+			if cerr := fw.Close(); err == nil {
+				err = cerr
+			}
+			return n > 0 || !skipEmpty, err
+		})
+	return sum, n, err
+}
+
+// hashCounter hashes and counts the bytes written to it.
+type hashCounter struct {
+	h hash.Hash
+	n int64
+}
+
+func (c *hashCounter) Write(b []byte) (int, error) {
+	c.h.Write(b)
+	c.n += int64(len(b))
+	return len(b), nil
+}
+
+// writeFile writes name in dir through a temp file in dir: fill, sync, close,
+// rename. When fill reports false, the temp file is removed and name is not
+// touched. It returns the SHA-256 and size of the bytes fill wrote.
+func writeFile(dir, name string, fill func(io.Writer) (bool, error)) (fileSum, error) {
+	f, err := os.CreateTemp(dir, "."+name+tmpMarker+"*")
+	if err != nil {
+		return fileSum{}, err
+	}
+	tmp := f.Name()
+	done := false
+	defer func() {
+		if !done {
+			f.Close() // a second Close after a failed one is harmless
+			os.Remove(tmp)
+		}
+	}()
+	hc := &hashCounter{h: sha256.New()}
+	keep, err := fill(io.MultiWriter(f, hc))
+	if err != nil || !keep {
+		return fileSum{}, err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		return fileSum{}, err
+	}
+	if err := f.Sync(); err != nil {
+		return fileSum{}, err
+	}
+	if err := f.Close(); err != nil {
+		return fileSum{}, err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		return fileSum{}, err
+	}
+	done = true
+	return fileSum{sum: hex.EncodeToString(hc.h.Sum(nil)), size: hc.n}, nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// ownFile reports whether name in a shard folder is a snapshot, a delta or a
+// temp file of one, so that removeUnlisted may delete it.
+func ownFile(name string) bool {
+	for _, pat := range []string{
+		"snapshot-*.jsonl.zst", "delta-*.jsonl.zst",
+		".snapshot-*.jsonl.zst" + tmpMarker + "*", ".delta-*.jsonl.zst" + tmpMarker + "*",
+	} {
+		if ok, _ := filepath.Match(pat, name); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// removeUnlisted deletes snapshot, delta and stale temp files under
+// outDir/shards that m does not list, and stale manifest temp files.
+func removeUnlisted(outDir string, m feed.Manifest) error {
+	listed := make(map[string]bool)
+	for _, si := range m.Shards {
+		listed[si.Snapshot.Path] = true
+		for _, d := range si.Deltas {
+			listed[d.Path] = true
+		}
+	}
+	root := filepath.Join(outDir, shardsDir)
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, d.Name()))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, f := range files {
+			rel := path.Join(shardsDir, d.Name(), f.Name())
+			if !f.Type().IsRegular() || listed[rel] || !ownFile(f.Name()) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(root, d.Name(), f.Name())); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	top, err := os.ReadDir(outDir)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, f := range top {
+		if !f.Type().IsRegular() || !strings.HasPrefix(f.Name(), "."+manifestName+tmpMarker) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(outDir, f.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

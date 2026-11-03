@@ -1,0 +1,648 @@
+package publish
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/store"
+)
+
+var t0 = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+
+type env struct {
+	t   *testing.T
+	st  *store.Store
+	out string
+	pub ed25519.PublicKey
+	key ed25519.PrivateKey
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	seed := sha256.Sum256([]byte("publish test key"))
+	key := ed25519.NewKeyFromSeed(seed[:])
+	return &env{t: t, st: st, out: filepath.Join(dir, "out"), pub: key.Public().(ed25519.PublicKey), key: key}
+}
+
+// noise returns incompressible text for id and n.
+func noise(id string, n int) string {
+	var b bytes.Buffer
+	for i := 0; b.Len() < n; i++ {
+		s := sha256.Sum256([]byte(fmt.Sprintf("%s/%d", id, i)))
+		b.WriteString(hex.EncodeToString(s[:]))
+	}
+	return b.String()[:n]
+}
+
+func vuln(id, summary string) feed.Entry {
+	return feed.Entry{Op: feed.OpPut, ID: id, Vuln: &feed.Record{
+		ID: id, Modified: t0, Kind: feed.KindVuln, Summary: summary,
+		Severity: feed.Severity{Level: feed.SeverityUnknown},
+	}}
+}
+
+func (e *env) begin() int64 {
+	e.t.Helper()
+	seq, err := e.st.BeginRun()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return seq
+}
+
+func (e *env) put(shard, id, summary string, seq int64) {
+	e.t.Helper()
+	if _, err := e.st.Put("osv", shard, vuln(id, summary), seq); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) del(shard, id string, seq int64) {
+	e.t.Helper()
+	if ok, err := e.st.Delete("osv", shard, id, seq); err != nil || !ok {
+		e.t.Fatalf("delete %s: ok=%v err=%v", id, ok, err)
+	}
+}
+
+func (e *env) publish(seq int64, retention time.Duration, now time.Time) feed.Manifest {
+	e.t.Helper()
+	m, err := Publish(e.st, e.out, seq, e.key, retention, now)
+	if err != nil {
+		e.t.Fatalf("publish seq %d: %v", seq, err)
+	}
+	e.checkDisk(m)
+	return m
+}
+
+// checkDisk verifies manifest.json against the public key, compares it to m
+// and checks the SHA-256 and size of every listed file.
+func (e *env) checkDisk(m feed.Manifest) {
+	e.t.Helper()
+	got := e.readManifest()
+	if !reflect.DeepEqual(normalize(got), normalize(m)) {
+		e.t.Fatalf("manifest on disk differs from returned manifest:\n%+v\n%+v", got, m)
+	}
+	e.checkFiles(got)
+}
+
+func (e *env) readManifest() feed.Manifest {
+	e.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	m, err := feed.VerifyManifest(raw, e.pub)
+	if err != nil {
+		e.t.Fatalf("verify manifest: %v", err)
+	}
+	return m
+}
+
+func (e *env) checkFiles(m feed.Manifest) {
+	e.t.Helper()
+	for shard, si := range m.Shards {
+		e.checkFile(shard, si.Snapshot.Path, si.Snapshot.SHA256, si.Snapshot.Size)
+		for _, d := range si.Deltas {
+			e.checkFile(shard, d.Path, d.SHA256, d.Size)
+		}
+	}
+}
+
+func (e *env) checkFile(shard, path, sum string, size int64) {
+	e.t.Helper()
+	data, err := os.ReadFile(filepath.Join(e.out, filepath.FromSlash(path)))
+	if err != nil {
+		e.t.Fatalf("shard %s: %v", shard, err)
+	}
+	s := sha256.Sum256(data)
+	if hex.EncodeToString(s[:]) != sum || int64(len(data)) != size {
+		e.t.Fatalf("shard %s file %s: sha/size mismatch (size %d, want %d)", shard, path, len(data), size)
+	}
+}
+
+// normalize drops monotonic clock readings so DeepEqual compares wall times.
+func normalize(m feed.Manifest) feed.Manifest {
+	b, _ := json.Marshal(m)
+	var out feed.Manifest
+	json.Unmarshal(b, &out)
+	return out
+}
+
+// checkInvariant asserts that a reader at Snapshot.Seq can reach ShardInfo.Seq.
+func checkInvariant(t *testing.T, m feed.Manifest) {
+	t.Helper()
+	for shard, si := range m.Shards {
+		if si.Snapshot.Seq > si.Seq {
+			t.Fatalf("shard %s: snapshot seq %d > shard seq %d", shard, si.Snapshot.Seq, si.Seq)
+		}
+		for i := 1; i < len(si.Deltas); i++ {
+			if si.Deltas[i].From != si.Deltas[i-1].To {
+				t.Fatalf("shard %s: broken chain at %d: %+v", shard, i, si.Deltas)
+			}
+		}
+		if _, err := chainFrom(si, si.Snapshot.Seq); err != nil {
+			t.Fatalf("shard %s: %v", shard, err)
+		}
+	}
+}
+
+// chainFrom returns the deltas that take a reader from seq to si.Seq.
+func chainFrom(si feed.ShardInfo, seq int64) ([]feed.DeltaRef, error) {
+	var out []feed.DeltaRef
+	for seq != si.Seq {
+		found := false
+		for _, d := range si.Deltas {
+			if d.From == seq {
+				out = append(out, d)
+				seq = d.To
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("no delta from seq %d to reach %d: %+v", seq, si.Seq, si.Deltas)
+		}
+	}
+	return out, nil
+}
+
+func entryJSON(t *testing.T, e feed.Entry) string {
+	t.Helper()
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func applyFile(t *testing.T, data []byte, set map[string]string) {
+	t.Helper()
+	err := feed.ReadEntries(bytes.NewReader(data), func(e feed.Entry) error {
+		switch e.Op {
+		case feed.OpPut:
+			set[e.ID] = entryJSON(t, e)
+		case feed.OpDel:
+			delete(set, e.ID)
+		default:
+			return fmt.Errorf("bad op %q", e.Op)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) readFile(path string) []byte {
+	e.t.Helper()
+	data, err := os.ReadFile(filepath.Join(e.out, filepath.FromSlash(path)))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return data
+}
+
+// replay applies the snapshot then the chained deltas of a shard.
+func (e *env) replay(si feed.ShardInfo) map[string]string {
+	e.t.Helper()
+	set := map[string]string{}
+	applyFile(e.t, e.readFile(si.Snapshot.Path), set)
+	chain, err := chainFrom(si, si.Snapshot.Seq)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, d := range chain {
+		applyFile(e.t, e.readFile(d.Path), set)
+	}
+	return set
+}
+
+func (e *env) current(shard string) map[string]string {
+	e.t.Helper()
+	set := map[string]string{}
+	err := e.st.All(shard, func(x feed.Entry) error { set[x.ID] = entryJSON(e.t, x); return nil })
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return set
+}
+
+func shardFiles(t *testing.T, out, shard string) []string {
+	t.Helper()
+	ents, err := os.ReadDir(filepath.Join(out, "shards", shard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range ents {
+		names = append(names, d.Name())
+	}
+	return names
+}
+
+func TestPublishFirstRun(t *testing.T) {
+	e := newEnv(t)
+	seq := e.begin()
+	e.put("npm", "GHSA-1", "one", seq)
+	e.put("npm", "GHSA-2", "two", seq)
+	e.put("pypi", "PYSEC-1", "three", seq)
+	m := e.publish(seq, time.Hour, t0)
+	if m.Version != 1 || m.Seq != seq || !m.Generated.Equal(t0) {
+		t.Fatalf("manifest header = %d %d %v", m.Version, m.Seq, m.Generated)
+	}
+	if len(m.Shards) != 2 {
+		t.Fatalf("shards = %d, want 2", len(m.Shards))
+	}
+	for _, shard := range []string{"npm", "pypi"} {
+		si, ok := m.Shards[shard]
+		if !ok {
+			t.Fatalf("missing shard %s", shard)
+		}
+		want := fmt.Sprintf("shards/%s/snapshot-%d.jsonl.zst", shard, seq)
+		if si.Seq != seq || si.Snapshot.Seq != seq || si.Snapshot.Path != want || len(si.Deltas) != 0 {
+			t.Fatalf("shard %s = %+v", shard, si)
+		}
+		if got := e.replay(si); !reflect.DeepEqual(got, e.current(shard)) {
+			t.Fatalf("shard %s content = %v", shard, got)
+		}
+		if names := shardFiles(t, e.out, shard); len(names) != 1 {
+			t.Fatalf("shard %s files = %v", shard, names)
+		}
+		p, err := e.st.PublishState(shard)
+		if err != nil || p.SnapshotSeq != seq || p.LastPublishedSeq != seq || p.Snapshot != si.Snapshot {
+			t.Fatalf("publish state %s = %+v, %v", shard, p, err)
+		}
+	}
+	info, err := os.Stat(filepath.Join(e.out, "manifest.json"))
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("manifest mode = %v, %v", info.Mode(), err)
+	}
+}
+
+func TestPublishDeltaOnlyForChangedShards(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", noise("A-1", 2000), s1)
+	e.put("b", "B-1", noise("B-1", 2000), s1)
+	e.publish(s1, time.Hour, t0)
+
+	s2 := e.begin()
+	e.put("a", "A-1", "changed", s2)
+	m := e.publish(s2, time.Hour, t0.Add(time.Minute))
+	a, b := m.Shards["a"], m.Shards["b"]
+	if len(a.Deltas) != 1 || a.Deltas[0].From != s1 || a.Deltas[0].To != s2 || a.Seq != s2 {
+		t.Fatalf("shard a = %+v", a)
+	}
+	if want := fmt.Sprintf("shards/a/delta-%d-%d.jsonl.zst", s1, s2); a.Deltas[0].Path != want {
+		t.Fatalf("delta path = %s, want %s", a.Deltas[0].Path, want)
+	}
+	if !a.Deltas[0].Created.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("delta created = %v", a.Deltas[0].Created)
+	}
+	if len(b.Deltas) != 0 || b.Seq != s1 || b.Snapshot.Seq != s1 {
+		t.Fatalf("shard b = %+v", b)
+	}
+	if m.Seq != s2 {
+		t.Fatalf("manifest seq = %d", m.Seq)
+	}
+	checkInvariant(t, m)
+	if got := e.replay(a); !reflect.DeepEqual(got, e.current("a")) {
+		t.Fatalf("shard a content = %v", got)
+	}
+}
+
+func TestPublishDeltaChain(t *testing.T) {
+	e := newEnv(t)
+	var m feed.Manifest
+	for run := 0; run < 5; run++ {
+		seq := e.begin()
+		for _, shard := range []string{"a", "b"} {
+			for i := 0; i < 20; i++ {
+				e.put(shard, fmt.Sprintf("%s-%d", shard, i), noise(fmt.Sprintf("%s-%d-%d", shard, i, run), 300), seq)
+			}
+		}
+		m = e.publish(seq, 24*time.Hour, t0.Add(time.Duration(run)*time.Minute))
+		checkInvariant(t, m)
+	}
+	for _, shard := range []string{"a", "b"} {
+		si := m.Shards[shard]
+		if len(si.Deltas) != 4 {
+			t.Fatalf("shard %s deltas = %d, want 4", shard, len(si.Deltas))
+		}
+		for i := 1; i < len(si.Deltas); i++ {
+			if si.Deltas[i].From != si.Deltas[i-1].To {
+				t.Fatalf("shard %s chain broken: %+v", shard, si.Deltas)
+			}
+		}
+		if si.Deltas[len(si.Deltas)-1].To != si.Seq || si.Seq != m.Seq {
+			t.Fatalf("shard %s chain does not end at %d: %+v", shard, si.Seq, si.Deltas)
+		}
+		if got := e.replay(si); !reflect.DeepEqual(got, e.current(shard)) {
+			t.Fatalf("shard %s content differs", shard)
+		}
+	}
+}
+
+func TestPublishSnapshotRule(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "small", s1)
+	m := e.publish(s1, 24*time.Hour, t0)
+	first := m.Shards["a"].Snapshot
+
+	s2 := e.begin()
+	for i := 0; i < 10; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("big-%d", i), 1000), s2)
+	}
+	m = e.publish(s2, 24*time.Hour, t0.Add(time.Minute))
+	si := m.Shards["a"]
+	if len(si.Deltas) != 1 || si.Deltas[0].Size*2 <= first.Size {
+		t.Fatalf("expected one large delta: %+v (first snapshot size %d)", si.Deltas, first.Size)
+	}
+	if si.Snapshot.Seq != s2 || si.Seq != s2 {
+		t.Fatalf("large delta did not trigger a snapshot: %+v", si)
+	}
+	if si.Deltas[0].From != s1 || si.Deltas[0].To != s2 {
+		t.Fatalf("delta = %+v", si.Deltas[0])
+	}
+	checkInvariant(t, m)
+
+	s3 := e.begin()
+	e.put("a", "A-0", "tiny", s3)
+	m = e.publish(s3, 24*time.Hour, t0.Add(2*time.Minute))
+	si = m.Shards["a"]
+	if si.Snapshot.Seq != s2 || si.Seq != s3 || len(si.Deltas) != 2 {
+		t.Fatalf("small delta should not snapshot: %+v", si)
+	}
+	if si.Deltas[1].From != si.Deltas[0].To || si.Deltas[1].To != s3 {
+		t.Fatalf("chain broken: %+v", si.Deltas)
+	}
+	checkInvariant(t, m)
+	if got := e.replay(si); !reflect.DeepEqual(got, e.current("a")) {
+		t.Fatal("content differs")
+	}
+	if _, err := os.Stat(filepath.Join(e.out, filepath.FromSlash(first.Path))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old snapshot still on disk: %v", err)
+	}
+}
+
+func TestPublishRetention(t *testing.T) {
+	e := newEnv(t)
+	ret := time.Hour
+	s1 := e.begin()
+	for i := 0; i < 20; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("A-%d", i), 500), s1)
+	}
+	e.put("b", "B-1", noise("B-1", 500), s1)
+	m := e.publish(s1, ret, t0)
+	checkInvariant(t, m)
+
+	s2 := e.begin()
+	e.put("a", "A-0", "changed", s2)
+	m = e.publish(s2, ret, t0.Add(time.Minute))
+	checkInvariant(t, m)
+	a := m.Shards["a"]
+	if a.Snapshot.Seq != s1 || len(a.Deltas) != 1 {
+		t.Fatalf("after change: %+v", a)
+	}
+	delta := a.Deltas[0]
+
+	// Quiet runs: the snapshot ages out at t0+1h, the delta at t0+1h+1m.
+	var seq int64
+	for _, at := range []time.Duration{30 * time.Minute, 61 * time.Minute, 90 * time.Minute, 3 * time.Hour} {
+		seq = e.begin()
+		m = e.publish(seq, ret, t0.Add(at))
+		checkInvariant(t, m)
+		if m.Shards["a"].Seq != s2 || m.Shards["b"].Seq != s1 {
+			t.Fatalf("at %v: shard seqs changed: %+v", at, m.Shards)
+		}
+		if got := e.replay(m.Shards["a"]); !reflect.DeepEqual(got, e.current("a")) {
+			t.Fatalf("at %v: content differs", at)
+		}
+		if at == 61*time.Minute {
+			a = m.Shards["a"]
+			if a.Snapshot.Seq != s2 || len(a.Deltas) != 1 {
+				t.Fatalf("at %v: want new snapshot at %d and the young delta kept: %+v", at, s2, a)
+			}
+		}
+	}
+	a = m.Shards["a"]
+	if a.Snapshot.Seq != s2 || len(a.Deltas) != 0 {
+		t.Fatalf("old delta still listed: %+v", a)
+	}
+	if _, err := os.Stat(filepath.Join(e.out, filepath.FromSlash(delta.Path))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old delta still on disk: %v", err)
+	}
+	if names := shardFiles(t, e.out, "a"); len(names) != 1 {
+		t.Fatalf("shard a files = %v", names)
+	}
+	if b := m.Shards["b"]; b.Snapshot.Seq != s1 || b.Seq != s1 {
+		t.Fatalf("shard b = %+v", b)
+	}
+}
+
+func TestPublishCrashKeepsOldManifest(t *testing.T) {
+	t.Cleanup(func() { beforeManifest = nil })
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", noise("A-1", 500), s1)
+	e.put("b", "B-1", noise("B-1", 500), s1)
+	old := e.publish(s1, time.Hour, t0)
+	oldRaw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s2 := e.begin()
+	for i := 0; i < 10; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("x-%d", i), 1000), s2)
+	}
+	e.del("b", "B-1", s2)
+	boom := errors.New("boom")
+	beforeManifest = func() error { return boom }
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(2*time.Hour)); !errors.Is(err, boom) {
+		t.Fatalf("publish err = %v, want boom", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil || !bytes.Equal(raw, oldRaw) {
+		t.Fatalf("manifest changed: %v", err)
+	}
+	e.checkFiles(e.readManifest())
+	for _, shard := range []string{"a", "b"} {
+		p, err := e.st.PublishState(shard)
+		if err != nil || p.LastPublishedSeq != s1 || p.Snapshot != old.Shards[shard].Snapshot {
+			t.Fatalf("publish state %s moved: %+v, %v", shard, p, err)
+		}
+	}
+
+	// The next run publishes everything from the old state.
+	beforeManifest = nil
+	s3 := e.begin()
+	m := e.publish(s3, time.Hour, t0.Add(3*time.Hour))
+	checkInvariant(t, m)
+	for _, shard := range []string{"a", "b"} {
+		if got := e.replay(m.Shards[shard]); !reflect.DeepEqual(got, e.current(shard)) {
+			t.Fatalf("shard %s content differs", shard)
+		}
+	}
+}
+
+func TestPublishReadBack(t *testing.T) {
+	e := newEnv(t)
+	ret := 24 * time.Hour
+	steps := []func(seq int64){
+		func(seq int64) {
+			for i := 0; i < 30; i++ {
+				e.put("a", fmt.Sprintf("A-%02d", i), noise(fmt.Sprintf("A-%d", i), 400), seq)
+			}
+		},
+		func(seq int64) {
+			e.put("a", "A-00", "updated", seq)
+			e.put("a", "A-99", "new", seq)
+			e.del("a", "A-05", seq)
+		},
+		func(seq int64) {
+			e.put("a", "A-05", "back", seq)
+			e.del("a", "A-99", seq)
+			e.del("a", "A-10", seq)
+		},
+		func(seq int64) {
+			e.put("a", "A-50", "added then removed", seq)
+			e.del("a", "A-50", seq)
+			e.put("a", "A-11", "updated again", seq)
+		},
+	}
+	for i, step := range steps {
+		seq := e.begin()
+		step(seq)
+		m := e.publish(seq, ret, t0.Add(time.Duration(i)*time.Minute))
+		checkInvariant(t, m)
+		si := m.Shards["a"]
+		if got, want := e.replay(si), e.current("a"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("run %d: replay has %d entries, store has %d", i, len(got), len(want))
+		}
+	}
+}
+
+func TestPublishReaderAtOldSnapshotCatchesUp(t *testing.T) {
+	e := newEnv(t)
+	ret := 24 * time.Hour
+	s1 := e.begin()
+	for i := 0; i < 5; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("A-%d", i), 300), s1)
+	}
+	m := e.publish(s1, ret, t0)
+	first := m.Shards["a"].Snapshot
+	held := e.readFile(first.Path)
+
+	var seq int64
+	for run := 0; run < 3; run++ {
+		seq = e.begin()
+		for i := 0; i < 5; i++ {
+			e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("A-%d-%d", i, run), 300), seq)
+		}
+		e.del("a", fmt.Sprintf("A-%d", run), seq)
+		m = e.publish(seq, ret, t0.Add(time.Duration(run+1)*time.Hour))
+		checkInvariant(t, m)
+	}
+	si := m.Shards["a"]
+	if si.Seq != seq {
+		t.Fatalf("shard seq = %d, want %d", si.Seq, seq)
+	}
+	if si.Snapshot.Seq == first.Seq {
+		t.Fatalf("expected the 50%% rule to move the snapshot past %d", first.Seq)
+	}
+	chain, err := chainFrom(si, first.Seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := map[string]string{}
+	applyFile(t, held, set)
+	for _, d := range chain {
+		applyFile(t, e.readFile(d.Path), set)
+	}
+	if !reflect.DeepEqual(set, e.current("a")) {
+		t.Fatalf("reader at %d ends with %d entries, store has %d", first.Seq, len(set), len(e.current("a")))
+	}
+}
+
+func TestPublishCleansOnlyOwnFiles(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	e.publish(s1, time.Hour, t0)
+	dir := filepath.Join(e.out, "shards", "a")
+	keep := []string{"README", "snapshot-x.json", "notes.jsonl.zst"}
+	drop := []string{"snapshot-99.jsonl.zst", "delta-1-99.jsonl.zst", ".delta-1-2.jsonl.zst.tmp-123"}
+	for _, name := range append(append([]string{}, keep...), drop...) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s2 := e.begin()
+	e.publish(s2, time.Hour, t0.Add(time.Minute))
+	for _, name := range keep {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s removed: %v", name, err)
+		}
+	}
+	for _, name := range drop {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s not removed: %v", name, err)
+		}
+	}
+}
+
+func TestPublishPrunesChanges(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	e.put("b", "B-1", "one", s1)
+	e.publish(s1, time.Hour, t0)
+	s2 := e.begin()
+	e.put("a", "A-1", "two", s2)
+	e.publish(s2, time.Hour, t0.Add(time.Minute))
+	n := 0
+	if err := e.st.Changes("a", 0, s2, func(feed.Entry) error { n++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("changes left after publish = %d", n)
+	}
+}
+
+func TestPublishEmptyShardSnapshot(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	e.publish(s1, time.Hour, t0)
+	s2 := e.begin()
+	e.del("a", "A-1", s2)
+	// The delete is in a delta, and the old snapshot ages out in the same run.
+	m := e.publish(s2, time.Hour, t0.Add(2*time.Hour))
+	checkInvariant(t, m)
+	si := m.Shards["a"]
+	if si.Snapshot.Seq != s2 || si.Seq != s2 {
+		t.Fatalf("shard a = %+v", si)
+	}
+	if got := e.replay(si); len(got) != 0 {
+		t.Fatalf("empty shard replays to %v", got)
+	}
+}
