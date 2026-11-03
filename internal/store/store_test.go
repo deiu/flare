@@ -206,6 +206,28 @@ func TestSourceAndPublishState(t *testing.T) {
 	}
 }
 
+func TestPublishedShards(t *testing.T) {
+	s := openTemp(t)
+	if got, err := s.PublishedShards(); err != nil || len(got) != 0 {
+		t.Fatalf("empty store = %v, %v", got, err)
+	}
+	for _, sh := range []string{"pypi", "npm"} {
+		if err := s.SetPublishState(sh, PublishState{LastPublishedSeq: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetPublishState("npm", PublishState{LastPublishedSeq: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("osv", "go", vuln("GO-1", time.Unix(1, 0).UTC(), "x"), 1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.PublishedShards()
+	if err != nil || len(got) != 2 || got[0] != "npm" || got[1] != "pypi" {
+		t.Fatalf("PublishedShards = %v, %v", got, err)
+	}
+}
+
 func TestCVEFactsOnlyReferencedOrKEV(t *testing.T) {
 	s := openTemp(t)
 	sev := func(l string) feed.Severity { return feed.Severity{Level: l, Source: "cna"} }

@@ -314,8 +314,9 @@ func (s *Store) Changes(shard string, after, upTo int64, fn func(feed.Entry) err
 		[]any{shard, after, upTo}, fn)
 }
 
-// PruneChanges deletes change rows with seq <= upTo. The caller passes the
-// lowest LastPublishedSeq of all shards, so no shard loses unpublished changes.
+// PruneChanges deletes change rows with seq <= upTo. The publisher passes the
+// run seq after a successful publish, when every change up to it is in a
+// published snapshot or delta.
 func (s *Store) PruneChanges(upTo int64) error {
 	_, err := s.db.Exec(`DELETE FROM changes WHERE seq<=?`, upTo)
 	return err
@@ -372,6 +373,11 @@ func (s *Store) PublishState(shard string) (PublishState, error) {
 	var p PublishState
 	err := s.getJSON("publish_state", shard, &p)
 	return p, err
+}
+
+// PublishedShards lists the shards that have a saved publish state.
+func (s *Store) PublishedShards() ([]string, error) {
+	return s.strings(`SELECT shard FROM publish_state ORDER BY 1`)
 }
 
 // SetPublishState saves the publish state of a shard.
