@@ -80,18 +80,129 @@ func TestRateLimit(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 
-	// Burst 5, refill one token per 60 ms: requests 6..10 wait, so 10 take >= 300 ms.
 	c := New(Options{RateLimits: map[string]Limit{u.Host: {Requests: 5, Per: 300 * time.Millisecond}}})
 	start := time.Now()
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 6; i++ {
 		resp, err := c.Get(context.Background(), srv.URL, Conditional{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
 	}
-	if el := time.Since(start); el < 290*time.Millisecond {
-		t.Fatalf("10 requests took %v, want >= 300ms", el)
+	if el := time.Since(start); el < 300*time.Millisecond {
+		t.Fatalf("6 requests took %v, want >= 300ms", el)
+	}
+}
+
+func TestRateLimitSlidingWindow(t *testing.T) {
+	var mu sync.Mutex
+	var starts []time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		starts = append(starts, time.Now())
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	c := New(Options{RateLimits: map[string]Limit{u.Host: {Requests: 5, Per: 300 * time.Millisecond}}})
+	for i := 0; i < 12; i++ {
+		resp, err := c.Get(context.Background(), srv.URL, Conditional{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	// Any 6 consecutive starts must span about Per or more (tolerance for server-side jitter).
+	for i := 0; i+5 < len(starts); i++ {
+		if d := starts[i+5].Sub(starts[i]); d < 280*time.Millisecond {
+			t.Fatalf("starts %d..%d span %v, more than 5 in one window", i, i+5, d)
+		}
+	}
+}
+
+func TestRateWaitDoesNotBlockOtherHosts(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer slow.Close()
+	fast := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer fast.Close()
+	su, _ := url.Parse(slow.URL)
+	c := New(Options{Concurrency: 8, RateLimits: map[string]Limit{su.Host: {Requests: 1, Per: 2 * time.Second}}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if resp, err := c.Get(ctx, slow.URL, Conditional{}, nil); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	resp, err := c.Get(context.Background(), fast.URL, Conditional{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if el := time.Since(start); el > 200*time.Millisecond {
+		t.Fatalf("other host delayed %v", el)
+	}
+	cancel()
+	wg.Wait()
+}
+
+func TestBackoffReleasesSlot(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/flaky" && calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	c := New(Options{Concurrency: 1})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if resp, err := c.Get(context.Background(), srv.URL+"/flaky", Conditional{}, nil); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	time.Sleep(200 * time.Millisecond) // first attempt failed, now backing off
+	start := time.Now()
+	resp, err := c.Get(context.Background(), srv.URL+"/other", Conditional{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if el := time.Since(start); el > 200*time.Millisecond {
+		t.Fatalf("slot held during backoff, waited %v", el)
+	}
+	<-done
+}
+
+func TestInvalidLimitPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	New(Options{RateLimits: map[string]Limit{"x": {Requests: 0, Per: time.Second}}})
+}
+
+func TestHostKeyNormalization(t *testing.T) {
+	for in, want := range map[string]string{"Example.COM:443": "example.com", "example.com:80": "example.com", "a.b:8080": "a.b:8080"} {
+		if got := hostKey(in); got != want {
+			t.Errorf("hostKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+	c := New(Options{RateLimits: map[string]Limit{"API.Example.com": {Requests: 1, Per: time.Second}}})
+	u, _ := url.Parse("https://api.example.com:443/x")
+	if c.limiterFor(u) == nil {
+		t.Fatal("limit not matched")
 	}
 }
 

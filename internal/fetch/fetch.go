@@ -15,8 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/time/rate"
 )
 
 const (
@@ -71,7 +69,7 @@ type Result struct {
 type Client struct {
 	http      *http.Client
 	sem       chan struct{}
-	limiters  map[string]*rate.Limiter
+	limiters  map[string]*window
 	retries   int
 	baseDelay time.Duration
 }
@@ -98,12 +96,12 @@ func New(o Options) *Client {
 	tr.TLSHandshakeTimeout = timeout
 	tr.ResponseHeaderTimeout = timeout
 
-	limiters := make(map[string]*rate.Limiter, len(o.RateLimits))
+	limiters := make(map[string]*window, len(o.RateLimits))
 	for host, l := range o.RateLimits {
 		if l.Requests <= 0 || l.Per <= 0 {
-			continue
+			panic(fmt.Sprintf("fetch: invalid rate limit for %q: Requests and Per must be positive, got %+v", host, l))
 		}
-		limiters[host] = rate.NewLimiter(rate.Limit(float64(l.Requests)/l.Per.Seconds()), l.Requests)
+		limiters[hostKey(host)] = &window{n: l.Requests, per: l.Per}
 	}
 	return &Client{
 		http:      &http.Client{Transport: tr},
@@ -129,21 +127,15 @@ func (b *slotBody) Close() error {
 
 // Get performs a GET with conditional headers. The concurrency slot is held
 // until the caller closes Response.Body (or, for 304 and errors, until return).
+// The rate limit is waited for before taking a slot, and the slot is released
+// during retry backoff.
 func (c *Client) Get(ctx context.Context, rawURL string, cond Conditional, hdr http.Header) (*Response, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
-	select {
-	case c.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	release := func() { <-c.sem }
-
-	resp, err := c.getWithRetry(ctx, u, cond, hdr)
+	resp, release, err := c.getWithRetry(ctx, u, cond, hdr)
 	if err != nil {
-		release()
 		return nil, err
 	}
 	out := &Response{
@@ -160,24 +152,41 @@ func (c *Client) Get(ctx context.Context, rawURL string, cond Conditional, hdr h
 	return out, nil
 }
 
-func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, error) {
+// getWithRetry returns a response together with the release func for the
+// concurrency slot it holds.
+func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, func(), error) {
 	delay := c.baseDelay
+	lim := c.limiterFor(u)
 	for attempt := 0; ; attempt++ {
-		resp, err := c.once(ctx, u, cond, hdr)
+		if lim != nil {
+			if err := lim.wait(ctx); err != nil {
+				return nil, nil, err
+			}
+		}
+		select {
+		case c.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+		release := func() { <-c.sem }
+
+		resp, err := c.do(ctx, u, cond, hdr)
 		var wait time.Duration
 		var retryable bool
 		switch {
 		case err != nil:
+			release()
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			}
 			err = fmt.Errorf("fetch %s: %w", u, err)
 			retryable = true
 		case resp.StatusCode == http.StatusNotModified || (resp.StatusCode >= 200 && resp.StatusCode < 300):
-			return resp, nil
+			return resp, release, nil
 		default:
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
+			release()
 			err = fmt.Errorf("fetch %s: unexpected status %d", u, resp.StatusCode)
 			retryable = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
@@ -185,7 +194,7 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			}
 		}
 		if !retryable || attempt >= c.retries {
-			return nil, err
+			return nil, nil, err
 		}
 		if wait == 0 {
 			wait = delay
@@ -196,17 +205,12 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 		case <-t.C:
 		case <-ctx.Done():
 			t.Stop()
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
 }
 
-func (c *Client) once(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, error) {
-	if l := c.limiterFor(u); l != nil {
-		if err := l.Wait(ctx); err != nil {
-			return nil, err
-		}
-	}
+func (c *Client) do(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err
@@ -226,11 +230,51 @@ func (c *Client) once(ctx context.Context, u *url.URL, cond Conditional, hdr htt
 	return c.http.Do(req)
 }
 
-func (c *Client) limiterFor(u *url.URL) *rate.Limiter {
-	if l, ok := c.limiters[u.Host]; ok {
+func (c *Client) limiterFor(u *url.URL) *window {
+	if l, ok := c.limiters[hostKey(u.Host)]; ok {
 		return l
 	}
-	return c.limiters[u.Hostname()]
+	return c.limiters[hostKey(u.Hostname())]
+}
+
+// hostKey lowercases a host and drops a default port (:80, :443).
+func hostKey(h string) string {
+	h = strings.ToLower(h)
+	h = strings.TrimSuffix(h, ":443")
+	return strings.TrimSuffix(h, ":80")
+}
+
+// window is a sliding-window limiter: at most n request starts in any
+// interval of length per.
+type window struct {
+	mu     sync.Mutex
+	n      int
+	per    time.Duration
+	starts []time.Time // oldest first, at most n entries
+}
+
+func (w *window) wait(ctx context.Context) error {
+	for {
+		w.mu.Lock()
+		now := time.Now()
+		if len(w.starts) >= w.n && now.Sub(w.starts[0]) >= w.per {
+			w.starts = w.starts[1:]
+		}
+		if len(w.starts) < w.n {
+			w.starts = append(w.starts, now)
+			w.mu.Unlock()
+			return nil
+		}
+		d := w.starts[0].Add(w.per).Sub(now)
+		w.mu.Unlock()
+		t := time.NewTimer(d)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
+	}
 }
 
 // parseRetryAfter reads delta-seconds or an HTTP date, capped at 60 s.
