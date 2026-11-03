@@ -128,6 +128,9 @@ func (r *run) loadIndex(ctx context.Context, etag string) (releases []*semver.Ve
 			return nil, "", false, err
 		}
 		notModified := resp.Status == 304
+		if notModified && !useETag {
+			return nil, "", false, fmt.Errorf("index.json: server answered 304 to a request without a validator")
+		}
 		body := cached
 		if !notModified {
 			body, err = readAll(resp)
@@ -138,7 +141,7 @@ func (r *run) loadIndex(ctx context.Context, etag string) (releases []*semver.Ve
 		if err != nil {
 			return nil, "", false, err
 		}
-		releases, skipped, err := parseIndex(body)
+		releases, bad, err := parseIndex(body)
 		if err != nil {
 			if notModified {
 				// The cached copy is corrupt: ask again without a validator.
@@ -148,8 +151,9 @@ func (r *run) loadIndex(ctx context.Context, etag string) (releases []*semver.Ve
 			}
 			return nil, "", false, err
 		}
-		if skipped > 0 {
-			r.warn(fmt.Sprintf("index.json: %d entries with an unparsable version", skipped))
+		if len(bad) > 0 {
+			shown := bad[:min(3, len(bad))]
+			r.warn(fmt.Sprintf("index.json: %d entries with an unparsable version, first %q", len(bad), shown))
 		}
 		if notModified {
 			return releases, etag, false, nil
@@ -162,16 +166,16 @@ func (r *run) loadIndex(ctx context.Context, etag string) (releases []*semver.Ve
 }
 
 // parseIndex returns the released (not prerelease) versions of an index.json
-// body, sorted ascending, and the number of entries whose version did not parse.
-func parseIndex(body []byte) ([]*semver.Version, int, error) {
+// body, sorted ascending, and the version strings that did not parse.
+func parseIndex(body []byte) ([]*semver.Version, []string, error) {
 	var rows []struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return nil, 0, fmt.Errorf("index.json: %w", err)
+		return nil, nil, fmt.Errorf("index.json: %w", err)
 	}
 	var out []*semver.Version
-	skipped := 0
+	var bad []string
 	for _, row := range rows {
 		s := strings.TrimPrefix(row.Version, "v")
 		if s == "" || strings.Contains(s, "-") {
@@ -180,14 +184,14 @@ func parseIndex(body []byte) ([]*semver.Version, int, error) {
 		if v, err := semver.NewVersion(s); err == nil {
 			out = append(out, v)
 		} else {
-			skipped++
+			bad = append(bad, row.Version)
 		}
 	}
 	if len(out) == 0 {
-		return nil, skipped, fmt.Errorf("index.json: no released versions")
+		return nil, bad, fmt.Errorf("index.json: no released versions")
 	}
 	slices.SortFunc(out, func(a, b *semver.Version) int { return a.Compare(b) })
-	return out, skipped, nil
+	return out, bad, nil
 }
 
 func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes, releases []*semver.Version, indexChanged bool) error {

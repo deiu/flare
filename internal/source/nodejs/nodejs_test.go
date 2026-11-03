@@ -455,3 +455,41 @@ func TestNodeUnparsableIndexVersionsWarn(t *testing.T) {
 		t.Fatalf("stats = %+v", stats)
 	}
 }
+
+func TestNodeIndexAlways304IsBounded(t *testing.T) {
+	h := newHarness(t)
+	var mu sync.Mutex
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer srv.Close()
+	h.env.Cfg.Sources.NodeDistIndex = srv.URL
+	h.put(t, "1.json", fixture(t, "1.json"))
+	h.commit(t)
+	seq, _ := h.env.Store.BeginRun()
+	h.env.Seq = seq
+
+	// No cache and no ETag: one request, an error.
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil {
+		t.Fatal("want error")
+	}
+	// Stored ETag and a corrupt cache: at most one refetch.
+	if err := h.env.Store.SetSourceState("nodejs", store.State{ETag: `"x"`, Cursor: "synced"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.env.Cfg.CacheDir, distCache), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil {
+		t.Fatal("want error")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n != 3 { // 1 for the first run, 2 for the second
+		t.Errorf("requests = %d", n)
+	}
+}
