@@ -1,0 +1,176 @@
+package mapping
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/deiu/flare/internal/feed"
+)
+
+const chromeYAML = `products:
+  - id: chrome
+    kind: macapp
+    name: Google Chrome
+    bundle_ids: [com.google.Chrome]
+    casks: [google-chrome]
+    cve_products:
+      - {vendor: Google, product: Chrome}
+    cpes: ["cpe:2.3:a:google:chrome:"]
+    version_scheme: dotted
+    exposed: internet_content
+    self_updates: true
+`
+
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "products.yaml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func loadString(t *testing.T, content string) (*Mapping, error) {
+	t.Helper()
+	return Load(writeFile(t, content))
+}
+
+func TestMatchVendorProduct(t *testing.T) {
+	m, err := loadString(t, chromeYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := m.Match("google", "CHROME ", nil)
+	if !ok || p.ID != "chrome" {
+		t.Fatalf("got %v %v", p, ok)
+	}
+	if _, ok := m.Match("google", "chrome os", nil); ok {
+		t.Fatal("unexpected match")
+	}
+}
+
+func TestMatchCPE(t *testing.T) {
+	m, err := loadString(t, chromeYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := m.Match("x", "y", []string{"cpe:2.3:a:google:chrome:142.0:*:*:*:*:*:*:*"})
+	if !ok || p.ID != "chrome" {
+		t.Fatalf("got %v %v", p, ok)
+	}
+	p, ok = m.Match("x", "y", []string{"CPE:2.3:A:Google:Chrome:142.0:*:*:*:*:*:*:*"})
+	if !ok || p.ID != "chrome" {
+		t.Fatalf("case-insensitive CPE: got %v %v", p, ok)
+	}
+	if _, ok := m.Match("x", "y", []string{"cpe:2.3:o:google:chrome_os:1:*:*:*:*:*:*:*"}); ok {
+		t.Fatal("chrome_os must not match")
+	}
+}
+
+func TestMatchFirstInFileOrder(t *testing.T) {
+	y := `products:
+  - id: a
+    kind: macapp
+    name: A
+    cve_products: [{vendor: V, product: P}]
+    version_scheme: dotted
+  - id: b
+    kind: macapp
+    name: B
+    cve_products: [{vendor: V, product: P}]
+    version_scheme: dotted
+`
+	m, err := loadString(t, y)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := m.Match("v", "p", nil); p.ID != "a" {
+		t.Fatalf("got %s", p.ID)
+	}
+}
+
+func TestLoadRejectsDuplicateID(t *testing.T) {
+	_, err := loadString(t, chromeYAML+strings.TrimPrefix(chromeYAML, "products:\n"))
+	if err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoadRejectsUnknownKind(t *testing.T) {
+	_, err := loadString(t, strings.Replace(chromeYAML, "kind: macapp", "kind: toaster", 1))
+	if err == nil || !strings.Contains(err.Error(), "kind") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoadValidation(t *testing.T) {
+	tests := map[string]struct{ old, new, want string }{
+		"no match keys": {"    cve_products:\n      - {vendor: Google, product: Chrome}\n    cpes: [\"cpe:2.3:a:google:chrome:\"]\n", "", "cve_products"},
+		"bad scheme":    {"dotted", "roman", "version_scheme"},
+		"bad exposed":   {"internet_content", "lan", "exposed"},
+		"cpe prefix":    {"cpe:2.3:a:google:chrome:", "cpe:2.3:a:google:chrome", "cpe"},
+		"cpe start":     {"cpe:2.3:a:google:chrome:", "google:chrome:", "cpe"},
+		"unknown key":   {"casks:", "cask:", "cask"},
+		"empty id":      {"id: chrome", "id: \"\"", "id"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadString(t, strings.Replace(chromeYAML, tc.old, tc.new, 1))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadMissingFile(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestHashAndProducts(t *testing.T) {
+	m, err := loadString(t, chromeYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Hash()) != 64 {
+		t.Fatalf("hash %q", m.Hash())
+	}
+	ps := m.Products()
+	if len(ps) != 1 || ps[0].CVEProducts[0] != (feed.VendorProduct{Vendor: "Google", Product: "Chrome"}) || !ps[0].SelfUpdates {
+		t.Fatalf("products %+v", ps)
+	}
+}
+
+func TestEcosystem(t *testing.T) {
+	want := map[string]string{
+		"macapp":            feed.EcoMacApp,
+		"browser_extension": feed.EcoBrowserExt,
+		"runtime":           feed.EcoRuntime,
+		"other":             "",
+	}
+	for k, v := range want {
+		if got := Ecosystem(k); got != v {
+			t.Errorf("Ecosystem(%q)=%q want %q", k, got, v)
+		}
+	}
+}
+
+func TestRepoMappingLoads(t *testing.T) {
+	m, err := Load("../../mapping/products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, p := range m.Products() {
+		have[p.ID] = true
+	}
+	for _, id := range []string{"vscode", "cursor", "docker-desktop", "chrome", "firefox", "iterm2", "postman", "slack", "zoom", "intellij-idea", "python"} {
+		if !have[id] {
+			t.Errorf("missing %s", id)
+		}
+	}
+}

@@ -1,0 +1,147 @@
+# Product mapping: connects Mac apps and runtimes to the names used in CVE records.
+# The pipeline only processes CVE List records for products in this file, and it
+# publishes this file to the engine.
+#
+# Keys of each entry under "products":
+#   id             Stable Flare product ID; must be unique.
+#   kind           macapp, browser_extension or runtime.
+#   name           Display name.
+#   bundle_ids     macOS bundle IDs of the app.
+#   casks          Homebrew cask names.
+#   extension_ids  Browser extension IDs (browser_extension kind).
+#   cve_products   Vendor and product strings as written in CVE records (case-insensitive).
+#   cpes           CPE prefixes; must start with "cpe:2.3:" and end with ":" so that
+#                  cpe:2.3:a:google:chrome: does not match chrome_os.
+#   version_scheme How versions compare: semver or dotted.
+#   exact          true only after the vendor/product strings are confirmed against real CVE data.
+#   exposed        internet_content if the app handles untrusted internet content; else omit.
+#   self_updates   true if the app updates itself.
+#
+# To add a product: run `flare-pipeline mapping-candidates --query <name>`,
+# then copy the vendor and product strings it prints into a new entry.
+# Each entry needs at least one cve_products pair or one cpes prefix.
+
+products:
+  - id: chrome
+    kind: macapp
+    name: Google Chrome
+    bundle_ids: [com.google.Chrome]
+    casks: [google-chrome]
+    cve_products:
+      - {vendor: "Google", product: "Chrome"}
+    cpes: ["cpe:2.3:a:google:chrome:"]
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: firefox
+    kind: macapp
+    name: Mozilla Firefox
+    bundle_ids: [org.mozilla.firefox]
+    casks: [firefox]
+    cve_products:
+      - {vendor: "Mozilla", product: "Firefox"}
+    cpes: ["cpe:2.3:a:mozilla:firefox:"]
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: vscode
+    kind: macapp
+    name: Visual Studio Code
+    bundle_ids: [com.microsoft.VSCode]
+    casks: [visual-studio-code]
+    cve_products:
+      - {vendor: "Microsoft", product: "Visual Studio Code"}
+    cpes: ["cpe:2.3:a:microsoft:visual_studio_code:"]
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: cursor
+    kind: macapp
+    name: Cursor
+    bundle_ids: [com.todesktop.230313mzl4w4u92]
+    casks: [cursor]
+    cve_products:
+      - {vendor: "cursor", product: "cursor"}
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: docker-desktop
+    kind: macapp
+    name: Docker Desktop
+    bundle_ids: [com.docker.docker]
+    casks: [docker-desktop]
+    cve_products:
+      - {vendor: "Docker", product: "Docker Desktop"}
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: iterm2
+    kind: macapp
+    name: iTerm2
+    bundle_ids: [com.googlecode.iterm2]
+    casks: [iterm2]
+    cve_products:
+      - {vendor: "George Nachman", product: "iTerm2"}
+    version_scheme: dotted
+    exact: false
+
+  - id: postman
+    kind: macapp
+    name: Postman
+    bundle_ids: [com.postmanlabs.mac]
+    casks: [postman]
+    cve_products:
+      - {vendor: "Postman", product: "Postman"}
+    version_scheme: dotted
+    exact: false
+
+  - id: slack
+    kind: macapp
+    name: Slack
+    bundle_ids: [com.tinyspeck.slackmacgap]
+    casks: [slack]
+    cve_products:
+      - {vendor: "Slack", product: "Slack"}
+    version_scheme: dotted
+    exact: false
+
+  - id: zoom
+    kind: macapp
+    name: Zoom Workplace
+    bundle_ids: [us.zoom.xos]
+    casks: [zoom]
+    cve_products:
+      - {vendor: "Zoom Communications, Inc.", product: "Zoom Workplace Desktop App for macOS"}
+    version_scheme: dotted
+    exact: false
+
+  - id: intellij-idea
+    kind: macapp
+    name: IntelliJ IDEA
+    bundle_ids: [com.jetbrains.intellij, com.jetbrains.intellij.ce]
+    casks: [intellij-idea, intellij-idea-ce]
+    cve_products:
+      - {vendor: "JetBrains", product: "IntelliJ IDEA"}
+    cpes: ["cpe:2.3:a:jetbrains:intellij_idea:"]
+    version_scheme: dotted
+    exact: false
+
+  - id: python
+    kind: runtime
+    name: Python
+    bundle_ids: []
+    cve_products:
+      - {vendor: "Python Software Foundation", product: "CPython"}
+    cpes: ["cpe:2.3:a:python:python:"]
+    version_scheme: dotted
+    exact: false
