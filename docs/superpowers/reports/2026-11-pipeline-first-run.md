@@ -101,3 +101,20 @@ The signed manifest at seq 2 verifies with the public key, and the SHA-256 of al
 - Size target for Debian and Alpine when summed over all release shards (see "Sizes compared with OSV"). Per downloaded shard the target is met.
 - Signals delta is 40% of the snapshot, more than the 20% limit. Proposal: round `percentile` to 2 decimals.
 - For the engine plan: `MAL-` records have severity `unknown`, so the engine must give malicious packages the critical level.
+
+## Second full run, after the review fixes
+
+The branch review found data problems (commit hashes from GIT ranges in fix actions, Firefox ESR matched as Firefox, gaps in the non-Mac text filter). After the fixes, one more `run --full` converted all records again.
+
+| Measure | Value |
+|---|---|
+| Exit code | 0 |
+| Wall time | 219 s (the CVE baseline and the OSV zips were downloaded again) |
+| Maximum resident set size | 352,387,072 bytes (336 MB): below the 1 GB limit |
+| Manifest seq | 3 |
+
+Changes from the fixes:
+
+- cvelist: 1,128 puts and 106 deletes. The new non-Mac rules skip 110 more records (for example "only affected Windows operating systems" and "Docker Desktop for Windows") and keep 30 more (platform lists with only "Unknown" or architecture values now count as no list).
+- osv:PyPI: 1,528 puts. These are records that had a commit hash as a fixed version.
+- signals: 77,044 puts, because `percentile` is now rounded to 2 decimals. This is a one-time change. The daily churn with 2 decimals is simulated above at 4.4% of all signals; measure it again after the next EPSS day.
