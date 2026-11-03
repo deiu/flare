@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/fetch"
 	"github.com/deiu/flare/internal/source"
+	"github.com/deiu/flare/internal/store"
 )
 
 const (
@@ -124,19 +126,25 @@ func (sofaSource) Sync(ctx context.Context, env *source.Env) (source.Stats, erro
 	}
 	var errs []error
 	exploited := map[string]struct{}{}
+	complete := true // every feed gave releases, fresh or cached
 	for _, f := range feeds {
 		rels, newETag, err := r.load(ctx, f, etags[f.key])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", f.storeName(), err))
+			// The exploited set needs both feeds: use the last good body of
+			// this one for it, but not for records or the sweep.
+			cached, cerr := r.cachedReleases(f)
+			if cerr != nil {
+				complete = false
+				continue
+			}
+			addExploited(exploited, cached)
 			continue
 		}
-		for _, rel := range rels {
-			for _, c := range rel.ActivelyExploitedCVEs {
-				exploited[c] = struct{}{}
-			}
-		}
+		addExploited(exploited, rels)
 		if err := r.apply(f, rels); err != nil {
-			return r.stats, fmt.Errorf("%s: %w", f.storeName(), err)
+			errs = append(errs, fmt.Errorf("%s: %w", f.storeName(), err))
+			continue
 		}
 		etags[f.key] = newETag
 	}
@@ -151,19 +159,56 @@ func (sofaSource) Sync(ctx context.Context, env *source.Env) (source.Stats, erro
 			return r.stats, err
 		}
 	}
-	if len(errs) == 0 {
-		list := make([]string, 0, len(exploited))
-		for c := range exploited {
-			list = append(list, c)
+	if complete {
+		if err := r.replaceExploited(exploited); err != nil {
+			return r.stats, errors.Join(append(errs, err)...)
 		}
-		slices.Sort(list)
-		if err := env.Store.ReplaceAppleExploited(list); err != nil {
-			return r.stats, err
-		}
-		log.Info("sofa sync", "exploited", len(list), "puts", r.stats.Puts, "deletes", r.stats.Deletes,
+		log.Info("sofa sync", "exploited", len(exploited), "puts", r.stats.Puts, "deletes", r.stats.Deletes,
 			"warnings", r.stats.Warnings, "duration", time.Since(start))
 	}
 	return r.stats, errors.Join(errs...)
+}
+
+func addExploited(set map[string]struct{}, rels []release) {
+	for _, rel := range rels {
+		for _, c := range rel.ActivelyExploitedCVEs {
+			set[c] = struct{}{}
+		}
+	}
+}
+
+// cachedReleases parses the cached body of a feed.
+func (r *run) cachedReleases(f feedSpec) ([]release, error) {
+	b, err := os.ReadFile(filepath.Join(r.env.Cfg.CacheDir, name, f.key+".json"))
+	if err != nil {
+		return nil, err
+	}
+	return parse(f, b)
+}
+
+// replaceExploited stores the exploited set. An empty set while the store
+// holds a non-empty one is not trusted: it is warned about and skipped.
+func (r *run) replaceExploited(set map[string]struct{}) error {
+	if len(set) == 0 {
+		had := false
+		err := r.env.Store.CVEFacts(func(f store.CVEFacts) error {
+			had = had || f.AppleExploited
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if had {
+			r.warn("feeds list no exploited CVEs; keeping the stored set")
+			return nil
+		}
+	}
+	list := make([]string, 0, len(set))
+	for c := range set {
+		list = append(list, c)
+	}
+	slices.Sort(list)
+	return r.env.Store.ReplaceAppleExploited(list)
 }
 
 // load returns the releases of one feed and the ETag to keep for it. It asks
@@ -209,7 +254,10 @@ func (r *run) load(ctx context.Context, f feedSpec, etag string) ([]release, str
 			return rels, etag, nil
 		}
 		if err := writeAtomic(cache, body); err != nil {
+			// The ETag must not outlive its body: without a cached copy the
+			// next run has to download the feed again.
 			r.warn(fmt.Sprintf("cannot cache %s feed: %v", f.key, err))
+			return rels, "", nil
 		}
 		return rels, resp.ETag, nil
 	}
@@ -287,6 +335,17 @@ func (r *run) record(f feedSpec, rel release) (feed.Record, bool) {
 	if len(aliases) == 0 {
 		aliases = nil
 	}
+	introduced := major + ".0"
+	// A Safari x.0 release has no earlier security release of its own line to
+	// bound a range: Safari lines end when the next major ships, so x.0 fixes
+	// what the previous major's line left open. macOS keeps the empty range
+	// (introduced x.0, fixed x.0): older macOS lines get their own security
+	// releases, and a wider range would flag Macs that are already patched.
+	if f.key == "safari" && strings.Count(ver, ".") == 1 && strings.HasSuffix(ver, ".0") {
+		if n, err := strconv.Atoi(major); err == nil && n > 0 {
+			introduced = strconv.Itoa(n-1) + ".0"
+		}
+	}
 	rec := feed.Record{
 		ID:       id,
 		Aliases:  aliases,
@@ -298,7 +357,7 @@ func (r *run) record(f feedSpec, rel release) (feed.Record, bool) {
 			Ecosystem: feed.EcoAppleOS,
 			Package:   f.pkg,
 			Ranges: []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{
-				{Introduced: major + ".0"}, {Fixed: ver},
+				{Introduced: introduced}, {Fixed: ver},
 			}}},
 			Action: actions.For(feed.EcoAppleOS, f.pkg, id, []string{ver}),
 		}},

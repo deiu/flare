@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -256,11 +257,10 @@ func TestSOFAFeedFailure(t *testing.T) {
 			h.set("/macos.json", func(s *feedServer) { tc.fn(s); s.etag = `"m2"` })
 			// Safari changes too, so we can see it is still written.
 			h.set("/safari.json", func(s *feedServer) { s.etag = `"s2"` })
-			stats, err := h.syncErr(t, false)
+			_, err := h.syncErr(t, false)
 			if err == nil {
 				t.Fatal("no error")
 			}
-			_ = stats
 			recs := h.records(t)
 			if len(recs) != 6 {
 				t.Errorf("records = %d, want 6 (failed feed must not be swept)", len(recs))
@@ -325,7 +325,7 @@ func TestSOFASkipsBadReleases(t *testing.T) {
 	}
 	n := 0
 	for id, r := range h.records(t) {
-		if len(id) > 10 && id[:10] == "SOFA-macOS" {
+		if strings.HasPrefix(id, "SOFA-macOS") {
 			n++
 			if id != "SOFA-macOS-15.1" || !r.Modified.IsZero() {
 				t.Errorf("record %s modified %v", id, r.Modified)
@@ -334,5 +334,105 @@ func TestSOFASkipsBadReleases(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("macOS records = %d, want 1", n)
+	}
+}
+
+func TestSOFAX0Ranges(t *testing.T) {
+	h := newHarness(t)
+	h.sync(t, false)
+	recs := h.records(t)
+	ev := func(id string) []feed.Event { return recs[id].Affected[0].Ranges[0].Events }
+	if got := ev("SOFA-Safari-27.0"); !reflect.DeepEqual(got, []feed.Event{{Introduced: "26.0"}, {Fixed: "27.0"}}) {
+		t.Errorf("Safari 27.0 events = %+v", got)
+	}
+	if got := ev("SOFA-Safari-26.6.1"); got[0].Introduced != "26.0" {
+		t.Errorf("Safari 26.6.1 events = %+v", got)
+	}
+	h.set("/macos.json", func(s *feedServer) {
+		s.body = []byte(`{"OSVersions":[{"SecurityReleases":[{"UpdateName":"m","ProductVersion":"27.0","CVEs":{}}]}]}`)
+		s.etag = `"m2"`
+	})
+	h.sync(t, false)
+	if got := h.records(t)["SOFA-macOS-27.0"].Affected[0].Ranges[0].Events; !reflect.DeepEqual(got, []feed.Event{{Introduced: "27.0"}, {Fixed: "27.0"}}) {
+		t.Errorf("macOS 27.0 events = %+v", got)
+	}
+}
+
+func TestSOFAUnwritableCacheDropsETag(t *testing.T) {
+	h := newHarness(t)
+	// A file where the cache folder should be makes every cache write fail.
+	if err := os.WriteFile(filepath.Join(h.env.Cfg.CacheDir, "sofa"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.sync(t, false)
+	st, _ := h.env.Store.SourceState("sofa")
+	var ex map[string]string
+	if err := json.Unmarshal([]byte(st.Extra), &ex); err != nil || ex["macos"] != "" || ex["safari"] != "" {
+		t.Fatalf("state extra = %q (%v), want no ETags", st.Extra, err)
+	}
+	h.sync(t, false) // server body unchanged
+	for p, f := range h.feed {
+		if len(f.requests) != 2 || f.requests[1] != "" {
+			t.Errorf("%s requests = %q, want two unconditional", p, f.requests)
+		}
+	}
+}
+
+func TestSOFAExploitedUsesCachedBodyOfFailedFeed(t *testing.T) {
+	h := newHarness(t)
+	h.sync(t, false)
+	// macOS fails; Safari now lists no exploited CVEs.
+	h.set("/macos.json", func(s *feedServer) { s.status = 404 })
+	var f map[string]any
+	if err := json.Unmarshal(fixture(t, "safari.json"), &f); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range f["AppVersions"].([]any) {
+		for _, r := range a.(map[string]any)["SecurityReleases"].([]any) {
+			r.(map[string]any)["ActivelyExploitedCVEs"] = []string{}
+		}
+	}
+	body, _ := json.Marshal(f)
+	h.set("/safari.json", func(s *feedServer) { s.body, s.etag = body, `"s2"` })
+	if _, err := h.syncErr(t, false); err == nil {
+		t.Fatal("no error")
+	}
+	if got := h.exploited(t); !reflect.DeepEqual(got, []string{"CVE-2026-86950"}) {
+		t.Errorf("exploited = %v, want the cached macOS set only", got)
+	}
+}
+
+func TestSOFAExploitedSkippedWithoutAnyBody(t *testing.T) {
+	h := newHarness(t)
+	h.sync(t, false)
+	if err := os.RemoveAll(filepath.Join(h.env.Cfg.CacheDir, "sofa", "macos.json")); err != nil {
+		t.Fatal(err)
+	}
+	h.set("/macos.json", func(s *feedServer) { s.status = 404 })
+	h.set("/safari.json", func(s *feedServer) {
+		s.body, s.etag = []byte(`{"AppVersions":[{"SecurityReleases":[{"ProductVersion":"27.1","CVEs":{"CVE-2026-112626":{}}}]}]}`), `"s2"`
+	})
+	if _, err := h.syncErr(t, false); err == nil {
+		t.Fatal("no error")
+	}
+	if got := h.exploited(t); len(got) != 2 {
+		t.Errorf("exploited = %v, want the old set kept", got)
+	}
+}
+
+func TestSOFAEmptyExploitedKeepsStoredSet(t *testing.T) {
+	h := newHarness(t)
+	h.sync(t, false)
+	body := `{"OSVersions":[{"SecurityReleases":[{"ProductVersion":"27.1","CVEs":{"CVE-2026-86950":{}}}]}]}`
+	h.set("/macos.json", func(s *feedServer) { s.body, s.etag = []byte(body), `"m2"` })
+	h.set("/safari.json", func(s *feedServer) {
+		s.body, s.etag = []byte(`{"AppVersions":[{"SecurityReleases":[{"ProductVersion":"27.1","CVEs":{"CVE-2026-112626":{}}}]}]}`), `"s2"`
+	})
+	stats := h.sync(t, false)
+	if stats.Warnings == 0 {
+		t.Error("no warning")
+	}
+	if got := h.exploited(t); len(got) != 2 {
+		t.Errorf("exploited = %v, want the stored set kept", got)
 	}
 }
