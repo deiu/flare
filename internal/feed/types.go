@@ -67,7 +67,8 @@ type Affected struct {
 	Action    Action   `json:"action"`
 }
 
-// Range is a version range; Type is SEMVER, ECOSYSTEM or GIT.
+// Range is a version range; Type is SEMVER or ECOSYSTEM. The pipeline does not
+// publish GIT ranges.
 type Range struct {
 	Type   string  `json:"type"`
 	Events []Event `json:"events,omitempty"`

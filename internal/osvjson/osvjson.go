@@ -15,6 +15,12 @@ import (
 	"github.com/deiu/flare/internal/severity"
 )
 
+// HintNoVersionRange is the confidence hint for a record with an affected
+// entry that has no version data left (the same hint the CVE List converter
+// sets), so the engine does not treat it as "all versions affected" with
+// certainty.
+const HintNoVersionRange = "no_version_range"
+
 const (
 	severitySource = "osv"
 	maxSummary     = 200
@@ -114,7 +120,11 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 		if !ok {
 			rec = *template
 		}
-		rec.Affected = append(rec.Affected, convertAffected(v.ID, a))
+		aff, dropped := convertAffected(v.ID, a)
+		rec.Affected = append(rec.Affected, aff)
+		if dropped && !slices.Contains(rec.ConfidenceHints, HintNoVersionRange) {
+			rec.ConfidenceHints = append(rec.ConfidenceHints, HintNoVersionRange)
+		}
 		out[shard] = rec
 	}
 	return out, warns
@@ -200,10 +210,18 @@ func pickSeverity(v Vuln) (feed.Severity, []string) {
 	return best, warns
 }
 
-func convertAffected(id string, a Affected) feed.Affected {
+// convertAffected converts one affected entry. Only SEMVER and ECOSYSTEM
+// ranges are kept: a GIT range holds commit hashes, which are no use as a
+// fixed version and which the engine cannot compare with an installed
+// version. dropped reports that ranges were removed and that the entry is left
+// with no ranges and no versions list.
+func convertAffected(id string, a Affected) (aff feed.Affected, dropped bool) {
 	var fixed []string
 	var ranges []feed.Range
 	for _, r := range a.Ranges {
+		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
+			continue
+		}
 		ranges = append(ranges, feed.Range{Type: r.Type, Events: slices.Clone(r.Events)})
 		for _, e := range r.Events {
 			if e.Fixed != "" && !slices.Contains(fixed, e.Fixed) {
@@ -211,11 +229,12 @@ func convertAffected(id string, a Affected) feed.Affected {
 			}
 		}
 	}
+	dropped = len(a.Ranges) > 0 && len(ranges) == 0 && len(a.Versions) == 0
 	return feed.Affected{
 		Ecosystem: a.Package.Ecosystem,
 		Package:   a.Package.Name,
 		Ranges:    ranges,
 		Versions:  slices.Clone(a.Versions),
 		Action:    actions.For(a.Package.Ecosystem, a.Package.Name, id, fixed),
-	}
+	}, dropped
 }

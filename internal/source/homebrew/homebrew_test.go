@@ -324,3 +324,30 @@ func TestLiveHomebrewSync(t *testing.T) {
 	}
 	t.Logf("LIVE records=%d warnings=%d with_hints=%d puts=%d by_hint=%v", n, stats.Warnings, hinted, stats.Puts, by)
 }
+
+// The live advisory database has no GIT ranges in Homebrew entries today
+// (checked 2026-11-03). If one appears, its commit hash must not count as a
+// fixed event: the fix string is used, and osvjson's no_version_range hint is
+// kept next to the Homebrew hints.
+func TestHomebrewGitRange(t *testing.T) {
+	dir := t.TempDir()
+	body := `{"id":"BREW-g-1","modified":"2026-10-01T00:00:00Z","database_specific":{"confidence":"low"},
+	"affected":[{"package":{"ecosystem":"Homebrew","name":"g"},
+	 "ranges":[{"type":"GIT","repo":"https://example.com/g","events":[{"introduced":"0"},{"fixed":"4f3a9c1e2b7d"}]}],
+	 "ecosystem_specific":{"fix":"1.4.2"}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "BREW-g-1.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := decodeFile(dir, "BREW-g-1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := res.recs["homebrew"]
+	a := rec.Affected[0]
+	if len(a.Ranges) != 0 || a.Action.Type != feed.ActionBrewUpgrade || !slices.Equal(a.Action.FixedVersions, []string{"1.4.2"}) {
+		t.Fatalf("affected = %+v", a)
+	}
+	if want := []string{"no_version_range", "homebrew_confidence_low"}; !slices.Equal(rec.ConfidenceHints, want) {
+		t.Fatalf("hints = %v, want %v", rec.ConfidenceHints, want)
+	}
+}

@@ -189,3 +189,65 @@ func TestParseBadJSON(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// PYSEC records carry a GIT range (fixed is a commit hash) next to the
+// ECOSYSTEM range. Only the ECOSYSTEM fixed version may reach the action, and
+// the GIT range is not published.
+func TestConvertPYSECDropsGitRange(t *testing.T) {
+	recs, _ := Convert(load(t, "pysec-calibreweb-git.json"), "PyPI")
+	r := recs["pypi"]
+	if len(r.Affected) != 1 {
+		t.Fatalf("affected %+v", r.Affected)
+	}
+	a := r.Affected[0]
+	if a.Action.Type != feed.ActionBumpDependency || strings.Join(a.Action.FixedVersions, ",") != "0.6.16" {
+		t.Fatalf("action %+v", a.Action)
+	}
+	if len(a.Ranges) != 1 || a.Ranges[0].Type != "ECOSYSTEM" {
+		t.Fatalf("ranges %+v", a.Ranges)
+	}
+	if len(a.Versions) != 4 || len(r.ConfidenceHints) != 0 {
+		t.Fatalf("versions %v hints %v", a.Versions, r.ConfidenceHints)
+	}
+}
+
+// An OSS-Fuzz record with only a GIT range and a versions list: the versions
+// list stays, and with no usable fixed version the action is remove_or_mitigate.
+func TestConvertGitOnlyWithVersions(t *testing.T) {
+	recs, _ := Convert(load(t, "osv-ujson-git-versions.json"), "PyPI")
+	r := recs["pypi"]
+	a := r.Affected[0]
+	if len(a.Ranges) != 0 || len(a.Versions) != 17 {
+		t.Fatalf("ranges %+v versions %v", a.Ranges, a.Versions)
+	}
+	if a.Action.Type != feed.ActionRemoveOrMitigate || len(a.Action.FixedVersions) != 0 {
+		t.Fatalf("action %+v", a.Action)
+	}
+	if len(r.ConfidenceHints) != 0 {
+		t.Fatalf("hints %v", r.ConfidenceHints)
+	}
+}
+
+// A record with only a GIT range and no versions list has no version data
+// left, so it gets the no_version_range hint instead of matching every
+// version with certainty.
+func TestConvertGitOnlyNoVersions(t *testing.T) {
+	recs, _ := Convert(load(t, "osv-tensorflow-git-only.json"), "PyPI")
+	r := recs["pypi"]
+	a := r.Affected[0]
+	if len(a.Ranges) != 0 || len(a.Versions) != 0 || a.Action.Type != feed.ActionRemoveOrMitigate {
+		t.Fatalf("affected %+v", a)
+	}
+	if len(r.ConfidenceHints) != 1 || r.ConfidenceHints[0] != "no_version_range" {
+		t.Fatalf("hints %v", r.ConfidenceHints)
+	}
+}
+
+// An entry that has no ranges and no versions in the source is left as it is:
+// only a dropped GIT range adds the hint.
+func TestConvertNoRangesInSourceNoHint(t *testing.T) {
+	r := mustOne(t, Vuln{ID: "X-3", Affected: []Affected{{Package: Package{Ecosystem: "npm", Name: "x"}}}})
+	if len(r.ConfidenceHints) != 0 {
+		t.Fatalf("hints %v", r.ConfidenceHints)
+	}
+}

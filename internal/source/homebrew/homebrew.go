@@ -211,7 +211,11 @@ func decodeFile(dir, rel string) (result, error) {
 	hints := confidenceHints(v)
 	fixes := fixStrings(v)
 	for shard, rec := range recs {
-		rec.ConfidenceHints = hints
+		for _, h := range hints {
+			if !slices.Contains(rec.ConfidenceHints, h) {
+				rec.ConfidenceHints = append(rec.ConfidenceHints, h)
+			}
+		}
 		rec.Affected = useFixStrings(rec, fixes[shard])
 		recs[shard] = rec
 	}
@@ -289,8 +293,13 @@ func fixStrings(v osvjson.Vuln) map[string][]string {
 // hasDigit tells a version from a label such as "bump" or "patch".
 func hasDigit(s string) bool { return strings.ContainsAny(s, "0123456789") }
 
+// hasFixedEvent reports a fixed event in a range that osvjson keeps (SEMVER or
+// ECOSYSTEM; a GIT fixed event is a commit hash).
 func hasFixedEvent(a osvjson.Affected) bool {
 	for _, r := range a.Ranges {
+		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
+			continue
+		}
 		for _, e := range r.Events {
 			if e.Fixed != "" {
 				return true
