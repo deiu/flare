@@ -254,26 +254,132 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]str
 	return kept
 }
 
+// otherOS lists the non-Mac operating systems that the description rules look for.
+const otherOS = `ios|android|windows|linux|chromeos|chrome os|fuchsia`
+
 var (
-	macWords    = regexp.MustCompile(`(?i)\b(mac|macos|mac os|os x)\b`)
-	otherOSWord = regexp.MustCompile(`(?i)\bon (ios|android|windows|linux|chromeos|chrome os|fuchsia)\b`)
+	macWords = regexp.MustCompile(`(?i)\b(mac|macos|mac os|os x)\b`)
+	// notMacText holds the phrasings that limit a whole description to
+	// another operating system: "on Android", "only affected Windows
+	// operating systems", "only affects Firefox for Linux" or "Only Windows
+	// is affected".
+	notMacText = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bon (` + otherOS + `)\b`),
+		regexp.MustCompile(`(?i)\bonly affect(s|ed)?\b[^.]{0,80}?\b(` + otherOS + `)\b`),
+		regexp.MustCompile(`(?i)\bonly (` + otherOS + `) (is|are|was|were) (affected|vulnerable)\b`),
+	}
+	// othersUnaffected says that other systems are unaffected. It counts
+	// only when the sentence before it names another operating system:
+	// "only affected Armv7-A systems" or "Apple M series hardware" names
+	// none, and an OS word elsewhere ("Firefox for Android < 133" in the
+	// list of fixed products) does not count.
+	othersUnaffected = regexp.MustCompile(`(?i)\bother (operating systems|platforms) (are|were) (unaffected|not affected)\b`)
+	otherOSWord      = regexp.MustCompile(`(?i)\b(` + otherOS + `)\b`)
+	// forOS matches "<name> for <OS>" in a product name ("Firefox for iOS"),
+	// forOSAfter the same words right after a product name in a description.
+	forOS      = regexp.MustCompile(`(?i)\bfor (` + otherOS + `)\b`)
+	forOSAfter = regexp.MustCompile(`(?i)^\s+for\s+(` + otherOS + `)\b`)
+	// macPlatform matches a platforms value that includes macOS. Unix and
+	// POSIX count, because macOS is both.
+	macPlatform = regexp.MustCompile(`(?i)\b(mac|macos|mac os|os x|osx|darwin|apple|unix|posix)\b`)
+	// osPlatform matches a platforms value that names a non-Mac operating
+	// system. Other values (architectures, "Unknown", "All", hardware lines)
+	// do not name an operating system.
+	osPlatform = regexp.MustCompile(`(?i)\b(windows|linux|android|ios|ipados|chromeos|chrome os|fuchsia)\b`)
 )
 
 // notMac reports whether an affected entry is for another platform than
-// macOS. A platforms list decides when present. Without one, the English
-// description decides: it must name another operating system ("on Android")
-// and not mention macOS.
+// macOS. A platforms list decides when at least one value names an operating
+// system: the entry is kept if a value includes macOS. Otherwise the product
+// name and the English description decide; neither may mention macOS. The
+// entry is skipped when the product name reads "<name> for <OS>", when the
+// description limits the issue to another operating system (notMacText, or
+// othersUnaffected with an operating system named), or when every mention of
+// the product in the description reads "<product> for <OS>" ("Docker Desktop
+// for Windows"; but not "Firefox < 80 and Firefox for Android < 80").
 func notMac(a affectedEntry, desc string) bool {
-	if len(a.Platforms) > 0 {
-		for _, p := range a.Platforms {
-			switch strings.ToLower(strings.TrimSpace(p)) {
-			case "mac", "macos", "os x", "apple", "darwin":
-				return false
-			}
+	namesOS := false
+	for _, p := range a.Platforms {
+		if macPlatform.MatchString(p) {
+			return false
 		}
+		if osPlatform.MatchString(p) {
+			namesOS = true
+		}
+	}
+	if namesOS {
 		return true
 	}
-	return otherOSWord.MatchString(desc) && !macWords.MatchString(desc)
+	if macWords.MatchString(desc) || macWords.MatchString(a.Product) {
+		return false
+	}
+	if forOS.MatchString(a.Product) {
+		return true
+	}
+	for _, re := range notMacText {
+		if re.MatchString(desc) {
+			return true
+		}
+	}
+	if othersUnaffectedAfterOS(desc) {
+		return true
+	}
+	return onlyForOtherOS(a.Product, desc)
+}
+
+// othersUnaffectedAfterOS reports whether desc says that other systems are
+// unaffected and the sentence before names another operating system. An OS
+// named in the same sentence is one of the unaffected ones ("32-bit Windows
+// and other operating systems are unaffected").
+func othersUnaffectedAfterOS(desc string) bool {
+	loc := othersUnaffected.FindStringIndex(desc)
+	if loc == nil {
+		return false
+	}
+	end := strings.LastIndex(desc[:loc[0]], ".")
+	if end < 0 {
+		return false
+	}
+	prev := desc[:end]
+	if i := strings.LastIndex(prev, "."); i >= 0 {
+		prev = prev[i+1:]
+	}
+	return otherOSWord.MatchString(prev)
+}
+
+// onlyForOtherOS reports whether product occurs in desc (case-insensitive,
+// as whole words) and every occurrence is followed by "for <OS>".
+func onlyForOtherOS(product, desc string) bool {
+	name := strings.ToLower(strings.TrimSpace(product))
+	if name == "" {
+		return false
+	}
+	text := strings.ToLower(desc)
+	found := false
+	for i := 0; ; {
+		j := strings.Index(text[i:], name)
+		if j < 0 {
+			return found
+		}
+		start, end := i+j, i+j+len(name)
+		i = end
+		if !wordEdge(text, start-1) || !wordEdge(text, end) {
+			continue
+		}
+		if !forOSAfter.MatchString(text[end:]) {
+			return false
+		}
+		found = true
+	}
+}
+
+// wordEdge reports whether text[i] is not a letter or digit (or i is outside text).
+func wordEdge(text string, i int) bool {
+	if i < 0 || i >= len(text) {
+		return true
+	}
+	c := text[i]
+	return !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9')
 }
 
 func sameName(a, b string) bool {

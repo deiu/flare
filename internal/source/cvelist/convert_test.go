@@ -478,6 +478,29 @@ func TestPlatformFilter(t *testing.T) {
 		{"platforms macOS", "A flaw on Windows", `["Windows","macOS"]`, true},
 		{"platforms darwin", "x", `["Darwin"]`, true},
 		{"platforms beat description", "A flaw in Chrome on Android", `["Mac"]`, true},
+		// Mozilla phrasing (no platforms list).
+		{"only affected windows", "This issue only affected Windows operating systems. Other operating systems are unaffected.", "", false},
+		{"only affects product on linux", "This bug only affects Firefox for Linux users.", "", false},
+		{"only affects windows installs", "The flaw only affects installations of Chrome running Windows.", "", false},
+		{"only os is affected", "The archive is extracted outside the target folder. Only Windows is affected.", "", false},
+		{"product for os", "Chrome for Android before 120 allows a remote attacker to spoof the UI.", "", false},
+		{"product for os and plain product", "This vulnerability affects Chrome < 80 and Chrome for Android < 80.", "", true},
+		{"other product for os", "Docker Desktop for Windows before 4.15.0 allows local users to gain privileges.", "", true},
+		{"others unaffected", "A crash in the Windows installer. Other operating systems are not affected.", "", false},
+		{"others unaffected, no os named", "This bug only affected the application on Apple M series hardware. Other platforms were unaffected.", "", true},
+		{"others unaffected, os only in product list", "Certain WebGL operations on Apple silicon could corrupt memory. *This bug only affected the application on Apple M series hardware. Other platforms were unaffected.* This vulnerability affects Chrome < 133 and Chrome for Android < 133.", "", true},
+		{"others unaffected, os in the same sentence", "A crash in the sandbox. 32-bit Windows and other operating systems are unaffected.", "", true},
+		{"others unaffected, cpu named", "This issue only affected Armv7-A systems. Other operating systems are unaffected.", "", true},
+		{"windows and macos", "Chrome for Windows and macOS before 4.15.0 allows local users to gain privileges.", "", true},
+		{"only affected mac", "This issue only affected macOS. Other operating systems are unaffected.", "", true},
+		// A platforms list decides only when a value names an operating system.
+		{"platforms unknown", "A flaw in Chrome", `["Unknown"]`, true},
+		{"platforms architecture only", "A flaw in Chrome", `["x64-based Systems","32-bit Systems"]`, true},
+		{"platforms architecture, text names windows", "A flaw in Chrome for Windows", `["x64"]`, false},
+		{"platforms windows version", "A flaw in Chrome", `["Windows 10 Version 1809 for x64-based Systems"]`, false},
+		{"platforms windows and arch", "A flaw in Chrome", `["Windows","x86"]`, false},
+		{"platforms MacOS among others", "A flaw in Chrome", `["Android","Linux","MacOS","Windows","iOS"]`, true},
+		{"platforms unix", "A flaw in Chrome", `["Linux","Unix"]`, true},
 	}
 	for _, c := range cases {
 		res := chromeWith(t, c.desc, c.platforms, "1.0")
@@ -513,5 +536,24 @@ func TestComparisonVersionText(t *testing.T) {
 	res := chromeWith(t, "d", "", "< 1.x")
 	if len(res.Warnings) != 1 {
 		t.Errorf("warnings %v", res.Warnings)
+	}
+}
+
+func TestNotMacProductName(t *testing.T) {
+	cases := []struct {
+		name, product, desc string
+		want                bool
+	}{
+		{"product for ios", "Firefox for iOS", "The padlock icon could show HTTPS. This vulnerability affects Firefox for iOS < 131.2.", true},
+		{"docker desktop for windows", "Docker Desktop", "Docker Desktop for Windows before 4.15.0 allows local users to gain privileges. Docker Desktop for Windows is affected.", true},
+		{"docker desktop also named alone", "Docker Desktop", "Docker Desktop for Windows before 4.15.0 lets Docker Desktop users gain privileges.", false},
+		{"docker desktop for windows and macos", "Docker Desktop", "Docker Desktop for Windows and macOS before 4.15.0 allows local users to gain privileges.", false},
+		{"word edge", "Zoom", "Zoomer for Windows is affected; Zoom is fine.", false},
+		{"product not named", "Zoom", "A flaw in the client.", false},
+	}
+	for _, c := range cases {
+		if got := notMac(affectedEntry{Product: c.product}, c.desc); got != c.want {
+			t.Errorf("%s: notMac=%v, want %v", c.name, got, c.want)
+		}
 	}
 }
