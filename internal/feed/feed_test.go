@@ -1,0 +1,189 @@
+package feed
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func TestShardID(t *testing.T) {
+	cases := map[string]string{
+		"npm":                  "npm",
+		"PyPI":                 "pypi",
+		"crates.io":            "crates.io",
+		"Ubuntu:22.04:LTS":     "ubuntu-22.04-lts",
+		"Debian:12":            "debian-12",
+		"Alpine:v3.20":         "alpine-v3.20",
+		"Flare:macapp":         "flare-macapp",
+		"Ubuntu:Pro:22.04:LTS": "ubuntu-pro-22.04-lts",
+	}
+	for in, want := range cases {
+		if got := ShardID(in); got != want {
+			t.Errorf("ShardID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func sampleEntries() []Entry {
+	mod := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	return []Entry{
+		{Op: OpPut, ID: "CVE-2026-0001", Vuln: &Record{
+			ID: "CVE-2026-0001", Aliases: []string{"GHSA-xxxx"}, Modified: mod, Kind: KindVuln,
+			Summary:  "bad",
+			Severity: Severity{Level: SeverityHigh, Vector: "CVSS:3.1/AV:N", Source: "cna"},
+			Affected: []Affected{{
+				Ecosystem: EcoMacApp, Package: "com.example.app",
+				Ranges: []Range{{Type: "SEMVER", Events: []Event{{Introduced: "0"}, {Fixed: "1.2.3"}}}},
+				Action: Action{Type: ActionUpdateApp, FixedVersions: []string{"1.2.3"}},
+			}},
+			ConfidenceHints: []string{"exact"}, Refs: []string{"https://example.com"},
+		}},
+		{Op: OpPut, ID: "CVE-2026-0002", Signal: &Signal{
+			CVE: "CVE-2026-0002", Severity: Severity{Level: SeverityCritical},
+			KEV:            &KEVInfo{DateAdded: "2026-11-01", RequiredAction: "patch", Ransomware: true},
+			AppleExploited: true, EPSS: 0.5, Percentile: 0.9,
+		}},
+		{Op: OpDel, ID: "CVE-2026-0003"},
+	}
+}
+
+func TestCodecRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := sampleEntries()
+	for _, e := range in {
+		if err := w.Write(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(buf.Bytes(), []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+		t.Fatalf("missing zstd magic: % x", buf.Bytes()[:4])
+	}
+	var out []Entry
+	err = ReadEntries(&buf, func(e Entry) error { out = append(out, e); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(in, out) {
+		t.Fatalf("round trip mismatch:\n in=%+v\nout=%+v", in, out)
+	}
+}
+
+func TestJSONFieldNames(t *testing.T) {
+	b, err := json.Marshal(sampleEntries()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{`"confidence_hints"`, `"fixed_versions"`, `"vuln"`} {
+		if !bytes.Contains(b, []byte(k)) {
+			t.Errorf("missing %s in %s", k, b)
+		}
+	}
+	b, _ = json.Marshal(sampleEntries()[1])
+	for _, k := range []string{`"apple_exploited"`, `"date_added"`, `"required_action"`} {
+		if !bytes.Contains(b, []byte(k)) {
+			t.Errorf("missing %s in %s", k, b)
+		}
+	}
+}
+
+func sampleManifest() Manifest {
+	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	return Manifest{Version: 1, Generated: t0, Seq: 7, Shards: map[string]ShardInfo{
+		"npm": {Seq: 7,
+			Snapshot: FileRef{Path: "npm/snap.zst", SHA256: "ab", Size: 10, Seq: 5},
+			Deltas:   []DeltaRef{{From: 5, To: 7, Path: "npm/d.zst", SHA256: "cd", Size: 3, Created: t0}}},
+	}}
+}
+
+func TestManifestSignVerify(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	m := sampleManifest()
+	env, err := SignManifest(m, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := VerifyManifest(env, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(m, got) {
+		t.Fatalf("mismatch: %+v vs %+v", m, got)
+	}
+}
+
+func TestManifestTamper(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	env, err := SignManifest(sampleManifest(), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e struct{ Body, Sig string }
+	if err := json.Unmarshal(env, &struct {
+		Body *string `json:"body"`
+		Sig  *string `json:"sig"`
+	}{&e.Body, &e.Sig}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := base64.StdEncoding.DecodeString(e.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body[len(body)/2] ^= 0x01
+	tampered, _ := json.Marshal(map[string]string{
+		"body": base64.StdEncoding.EncodeToString(body), "sig": e.Sig,
+	})
+	if _, err := VerifyManifest(tampered, pub); err != ErrBadSignature {
+		t.Fatalf("tamper: got %v, want ErrBadSignature", err)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	if _, err := VerifyManifest(env, other); err != ErrBadSignature {
+		t.Fatalf("wrong key: got %v, want ErrBadSignature", err)
+	}
+}
+
+func TestGenerateKeyFilesRefusesOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "k.priv"), filepath.Join(dir, "k.pub")
+	if err := GenerateKeyFiles(priv, pub); err != nil {
+		t.Fatal(err)
+	}
+	if err := GenerateKeyFiles(priv, pub); err == nil {
+		t.Fatal("expected error on second call")
+	}
+	st, err := os.Stat(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", st.Mode().Perm())
+	}
+	lp, err := LoadPrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lpub, err := LoadPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !lp.Public().(ed25519.PublicKey).Equal(lpub) {
+		t.Fatal("loaded keys do not match")
+	}
+	env, _ := SignManifest(sampleManifest(), lp)
+	if _, err := VerifyManifest(env, lpub); err != nil {
+		t.Fatal(err)
+	}
+}

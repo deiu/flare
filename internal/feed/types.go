@@ -1,0 +1,155 @@
+// Package feed defines the published feed format shared by the pipeline and the engine.
+package feed
+
+import "time"
+
+// Record kinds.
+const (
+	KindVuln      = "vuln"
+	KindMalicious = "malicious"
+	KindOSRelease = "os_release"
+)
+
+// Severity levels.
+const (
+	SeverityCritical = "critical"
+	SeverityHigh     = "high"
+	SeverityMedium   = "medium"
+	SeverityLow      = "low"
+	SeverityUnknown  = "unknown"
+)
+
+// Action types.
+const (
+	ActionRelaunch         = "relaunch"
+	ActionUpdateApp        = "update_app"
+	ActionUpdateOS         = "update_os"
+	ActionBrewUpgrade      = "brew_upgrade"
+	ActionBumpDependency   = "bump_dependency"
+	ActionRebuildImage     = "rebuild_image"
+	ActionRemoveOrMitigate = "remove_or_mitigate"
+	ActionRemovePackage    = "remove_package"
+)
+
+// Entry operations.
+const (
+	OpPut = "put"
+	OpDel = "del"
+)
+
+// Flare ecosystems.
+const (
+	EcoMacApp     = "Flare:macapp"
+	EcoBrowserExt = "Flare:browser-extension"
+	EcoRuntime    = "Flare:runtime"
+	EcoAppleOS    = "Flare:apple-os"
+)
+
+// Record is a slim form of an OSV vulnerability record.
+type Record struct {
+	ID              string     `json:"id"`
+	Aliases         []string   `json:"aliases,omitempty"`
+	Modified        time.Time  `json:"modified"`
+	Kind            string     `json:"kind"`
+	Summary         string     `json:"summary,omitempty"`
+	Severity        Severity   `json:"severity"`
+	Affected        []Affected `json:"affected,omitempty"`
+	ConfidenceHints []string   `json:"confidence_hints,omitempty"`
+	Refs            []string   `json:"refs,omitempty"`
+}
+
+// Affected describes one affected package.
+type Affected struct {
+	Ecosystem string   `json:"ecosystem"`
+	Package   string   `json:"package"`
+	Ranges    []Range  `json:"ranges,omitempty"`
+	Versions  []string `json:"versions,omitempty"`
+	Action    Action   `json:"action"`
+}
+
+// Range is a version range; Type is SEMVER, ECOSYSTEM or GIT.
+type Range struct {
+	Type   string  `json:"type"`
+	Events []Event `json:"events,omitempty"`
+}
+
+// Event is one range event.
+type Event struct {
+	Introduced   string `json:"introduced,omitempty"`
+	Fixed        string `json:"fixed,omitempty"`
+	LastAffected string `json:"last_affected,omitempty"`
+	Limit        string `json:"limit,omitempty"`
+}
+
+// Action is the remediation the user should take.
+type Action struct {
+	Type          string   `json:"type"`
+	FixedVersions []string `json:"fixed_versions,omitempty"`
+}
+
+// Severity is a severity level with its origin.
+type Severity struct {
+	Level  string `json:"level"`
+	Vector string `json:"vector,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// Signal carries exploitation and severity data for one CVE.
+type Signal struct {
+	CVE            string   `json:"cve"`
+	Severity       Severity `json:"severity"`
+	KEV            *KEVInfo `json:"kev,omitempty"`
+	AppleExploited bool     `json:"apple_exploited,omitempty"`
+	EPSS           float64  `json:"epss,omitempty"`
+	Percentile     float64  `json:"percentile,omitempty"`
+}
+
+// KEVInfo is CISA Known Exploited Vulnerabilities data.
+type KEVInfo struct {
+	DateAdded      string `json:"date_added"`
+	RequiredAction string `json:"required_action,omitempty"`
+	Ransomware     bool   `json:"ransomware,omitempty"`
+}
+
+// EOLCycle is one end-of-life product cycle.
+type EOLCycle struct {
+	Product string   `json:"product"`
+	Cycle   string   `json:"cycle"`
+	EOL     bool     `json:"eol"`
+	EOLDate string   `json:"eol_date,omitempty"`
+	Latest  string   `json:"latest,omitempty"`
+	Purls   []string `json:"purls,omitempty"`
+}
+
+// Product is one entry of the product mapping.
+type Product struct {
+	ID            string          `json:"id"`
+	Kind          string          `json:"kind"`
+	Name          string          `json:"name"`
+	BundleIDs     []string        `json:"bundle_ids,omitempty"`
+	Casks         []string        `json:"casks,omitempty"`
+	ExtensionIDs  []string        `json:"extension_ids,omitempty"`
+	CVEProducts   []VendorProduct `json:"cve_products,omitempty"`
+	CPEs          []string        `json:"cpes,omitempty"`
+	VersionScheme string          `json:"version_scheme,omitempty"`
+	Exact         bool            `json:"exact,omitempty"`
+	Exposed       string          `json:"exposed,omitempty"`
+	SelfUpdates   bool            `json:"self_updates,omitempty"`
+}
+
+// VendorProduct is a CVE vendor and product pair.
+type VendorProduct struct {
+	Vendor  string `json:"vendor"`
+	Product string `json:"product"`
+}
+
+// Entry is one line of a shard file. A put sets exactly one of Vuln, Signal,
+// EOL or Product. A del sets none.
+type Entry struct {
+	Op      string    `json:"op"`
+	ID      string    `json:"id"`
+	Vuln    *Record   `json:"vuln,omitempty"`
+	Signal  *Signal   `json:"signal,omitempty"`
+	EOL     *EOLCycle `json:"eol,omitempty"`
+	Product *Product  `json:"product,omitempty"`
+}
