@@ -1,6 +1,7 @@
 package eol
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/config"
@@ -103,9 +105,14 @@ func TestEOLFailedOrEmptyProductKeepsCycles(t *testing.T) {
 	}
 	f.status["nodejs"] = 500
 	f.bodies["python"] = []byte(`{"result":{"name":"python","releases":[]}}`)
+	var logBuf bytes.Buffer
+	env.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
 	stats, err := New().Sync(context.Background(), env)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if l := logBuf.String(); !strings.Contains(l, `product=python error="no releases"`) || strings.Contains(l, "<nil>") {
+		t.Fatalf("log = %s", l)
 	}
 	if stats.Warnings != 2 {
 		t.Fatalf("warnings = %d, want 2 (failed and empty)", stats.Warnings)

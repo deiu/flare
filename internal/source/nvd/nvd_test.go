@@ -2,6 +2,7 @@ package nvd
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -228,7 +229,11 @@ func TestFirstVectorOrder(t *testing.T) {
 		`{}`: "",
 	}
 	for in, want := range cases {
-		if got := firstVector([]byte(in)); got != want {
+		var m map[string][]metric
+		if err := json.Unmarshal([]byte(in), &m); err != nil {
+			t.Fatal(err)
+		}
+		if got := pickVector(m); got != want {
 			t.Errorf("%s: got %q, want %q", in, got, want)
 		}
 	}
@@ -243,5 +248,30 @@ func TestLimit(t *testing.T) {
 	}
 	if got := Limit(true); got != (fetch.Limit{Requests: 50, Per: 30 * time.Second}) {
 		t.Fatalf("key: %+v", got)
+	}
+}
+
+// A vector that does not parse is recorded with an unknown severity and the
+// check time, so it is not asked again for 7 days; it gives one warning.
+func TestNVDBadVectorRecordedAsUnknown(t *testing.T) {
+	env, f := setup(t, "CVE-2026-1001")
+	f.body = []byte(`{"vulnerabilities":[{"cve":{"metrics":{"cvssMetricV31":[{"type":"Primary","cvssData":{"vectorString":"CVSS:3.1/AV:X"}}]}}}]}`)
+	stats, err := New().Sync(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Warnings != 1 {
+		t.Fatalf("warnings = %d", stats.Warnings)
+	}
+	g := facts(t, env.Store)["CVE-2026-1001"]
+	if g.NVDChecked.IsZero() || g.NVD.Level != "unknown" {
+		t.Fatalf("facts = %+v", g)
+	}
+	n := len(f.queries)
+	if _, err := New().Sync(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.queries) != n {
+		t.Fatal("rechecked within 7 days")
 	}
 }

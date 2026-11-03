@@ -7,12 +7,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-C", dir}, args...)
+	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", dir}, args...)
 	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -201,5 +202,22 @@ func TestGitSyncSkipsSymlinksAndEmptySubdir(t *testing.T) {
 	}
 	if _, err := Sync(context.Background(), "file://"+repo, dir, ""); err == nil {
 		t.Error("empty subdir: want error")
+	}
+}
+
+func TestGitArgsLowSpeedOnNetworkCommands(t *testing.T) {
+	cases := []struct {
+		dir  string
+		args []string
+		want string
+	}{
+		{"", []string{"clone", "--depth", "1", "u", "d"}, "-c core.hooksPath=/dev/null -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 clone --depth 1 u d"},
+		{"d", []string{"fetch", "--depth", "1", "origin", "HEAD"}, "-c core.hooksPath=/dev/null -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 -C d fetch --depth 1 origin HEAD"},
+		{"d", []string{"diff", "HEAD"}, "-c core.hooksPath=/dev/null -C d diff HEAD"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(gitArgs(c.dir, c.args), " "); got != c.want {
+			t.Errorf("gitArgs(%q, %v) = %q, want %q", c.dir, c.args, got, c.want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ package eol
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -103,6 +104,9 @@ func (eolSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 				return stats, ctx.Err()
 			}
 			stats.Warnings++
+			if err == nil {
+				err = errors.New("no releases")
+			}
 			log.Warn("EOL product skipped", "source", name, "product", prod, "error", err)
 			keep[prod] = true
 			continue

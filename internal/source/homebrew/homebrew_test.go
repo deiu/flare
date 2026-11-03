@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/config"
@@ -31,7 +32,7 @@ func fixture(t *testing.T, name string) []byte {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-C", dir}, args...)
+	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", dir}, args...)
 	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -349,5 +350,40 @@ func TestHomebrewGitRange(t *testing.T) {
 	}
 	if want := []string{"no_version_range", "homebrew_confidence_low"}; !slices.Equal(rec.ConfidenceHints, want) {
 		t.Fatalf("hints = %v, want %v", rec.ConfidenceHints, want)
+	}
+}
+
+// A full sync of a clone with no advisory files (or no advisories/ folder)
+// must fail before the sweep, which would otherwise delete every stored record.
+func TestHomebrewFullWithNoFilesFails(t *testing.T) {
+	for _, tc := range []struct {
+		name, keep, want string
+	}{
+		{"folder missing", "README.md", "advisories folder is missing"},
+		{"folder empty", "advisories/README.md", "no advisory files"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			put(t, h.repo, highFile, fixture(t, highFile))
+			commit(t, h.repo)
+			h.sync(t, false)
+			git(t, h.repo, "rm", "-q", "-r", "advisories")
+			p := filepath.Join(h.repo, tc.keep)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			commit(t, h.repo)
+			seq, _ := h.env.Store.BeginRun()
+			h.env.Seq, h.env.Full = seq, true
+			if _, err := h.src.Sync(context.Background(), h.env); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if len(h.records(t)) != 1 {
+				t.Fatalf("records = %v", h.records(t))
+			}
+		})
 	}
 }

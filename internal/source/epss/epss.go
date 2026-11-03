@@ -30,6 +30,10 @@ func (epssSource) Name() string { return name }
 
 func round3(x float64) float64 { return math.Round(x*1000) / 1000 }
 
+// round2 is used for the percentile: it moves a little every day for most
+// CVEs, and 3 decimals rewrite about 40% of the signals shard each day.
+func round2(x float64) float64 { return math.Round(x*100) / 100 }
+
 // parse streams the gzip CSV. Rows that do not parse are counted in bad and
 // the first three are kept in examples. Zero rows is an error.
 func parse(r io.Reader) (rows []store.EPSSRow, bad int, examples []string, err error) {
@@ -74,7 +78,7 @@ func parse(r io.Reader) (rows []store.EPSSRow, bad int, examples []string, err e
 			noteBad(strings.Join(rec, ","))
 			continue
 		}
-		rows = append(rows, store.EPSSRow{CVE: rec[0], EPSS: round3(e), Percentile: round3(p)})
+		rows = append(rows, store.EPSSRow{CVE: rec[0], EPSS: round3(e), Percentile: round2(p)})
 	}
 	if len(rows) == 0 {
 		return nil, 0, nil, fmt.Errorf("file has no rows")

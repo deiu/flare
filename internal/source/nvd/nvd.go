@@ -66,17 +66,9 @@ type response struct {
 // metricOrder is the order in which metric arrays are tried.
 var metricOrder = []string{"cvssMetricV40", "cvssMetricV31", "cvssMetricV30", "cvssMetricV2"}
 
-// firstVector returns the vector of a metrics object (the JSON of the "metrics"
-// field): in the first non-empty array of metricOrder, the first Primary
-// entry, else the first entry. It returns "" if there is none.
-func firstVector(rawMetrics []byte) string {
-	var m map[string][]metric
-	if err := json.Unmarshal(rawMetrics, &m); err != nil {
-		return ""
-	}
-	return pickVector(m)
-}
-
+// pickVector returns the vector of a metrics object: in the first non-empty
+// array of metricOrder, the first Primary entry, else the first entry. It
+// returns "" if there is none.
 func pickVector(m map[string][]metric) string {
 	for _, key := range metricOrder {
 		list := m[key]
@@ -149,7 +141,6 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 			}
 			stats.Warnings++
 			log.Warn("NVD lookup failed", "source", name, "cve", f.CVE, "error", err)
-			continue
 		}
 		if !record {
 			continue
@@ -166,7 +157,9 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 }
 
 // lookup asks the NVD about one CVE. record is false when the check must not
-// be stored.
+// be stored. A vector that does not parse gives an unknown severity that is
+// recorded (so it is not asked again for recheckAfter) and an error for the
+// warning.
 func lookup(ctx context.Context, env *source.Env, cve string, hdr http.Header) (sev feed.Severity, record bool, err error) {
 	u := env.Cfg.Sources.NVD + "?cveId=" + url.QueryEscape(cve)
 	resp, err := env.Fetch.Get(ctx, u, fetch.Conditional{}, hdr)
@@ -195,7 +188,7 @@ func lookup(ctx context.Context, env *source.Env, cve string, hdr http.Header) (
 	}
 	sev, err = severity.FromVector(vec, name)
 	if err != nil {
-		return sev, false, err
+		return unknown, true, fmt.Errorf("vector %q: %w", vec, err)
 	}
 	return sev, true, nil
 }

@@ -172,15 +172,28 @@ var redirecting = []string{
 	"GIT_PREFIX=", "GIT_CEILING_DIRECTORIES=", "GIT_DISCOVERY_ACROSS_FILESYSTEM=",
 }
 
-// runGit runs one Git command, in dir when dir is not empty, without prompts
-// or hooks, and returns its stdout.
-func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+// lowSpeed makes a network command fail when the transfer stays below 1000
+// bytes per second for 60 seconds, so a stalled transfer cannot hold the run
+// lock for hours.
+var lowSpeed = []string{"-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"}
+
+// gitArgs returns the full Git argument list: hooks off, the low-speed limit
+// for network commands (clone and fetch), then -C dir when dir is not empty.
+func gitArgs(dir string, args []string) []string {
 	full := []string{"-c", "core.hooksPath=/dev/null"}
+	if len(args) > 0 && (args[0] == "clone" || args[0] == "fetch") {
+		full = append(full, lowSpeed...)
+	}
 	if dir != "" {
 		full = append(full, "-C", dir)
 	}
-	full = append(full, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	return append(full, args...)
+}
+
+// runGit runs one Git command, in dir when dir is not empty, without prompts
+// or hooks, and returns its stdout.
+func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", gitArgs(dir, args)...)
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return slices.ContainsFunc(redirecting, func(p string) bool { return strings.HasPrefix(kv, p) })
 	})

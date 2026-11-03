@@ -634,3 +634,29 @@ func TestCVEListEmptyBaselineFailsBeforeSweep(t *testing.T) {
 	}
 	eq(t, h.ids(macShard), []string{"CVE-2026-0001"})
 }
+
+// A cached baseline that does not open as a zip (for example after a power
+// loss) is deleted and downloaded again once.
+func TestCVEListDamagedCachedBaselineDownloadsAgain(t *testing.T) {
+	h := newHarness(t)
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001"), "CVE-2026-0002": other("CVE-2026-0002")}, nil))
+	h.sync()
+	cached := filepath.Join(h.env.Cfg.CacheDir, "cvelist", "baseline.zip")
+	if err := os.WriteFile(cached, []byte("not a zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "products.yaml")
+	os.WriteFile(path, []byte("products:\n  - {id: w, kind: macapp, name: W, cve_products: [{vendor: Acme, product: Widget}], version_scheme: dotted}\n"), 0o644)
+	m, err := mapping.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.env.Mapping = m // a mapping change makes the next run full and reuse the cached baseline
+	h.f.reset()
+	h.sync()
+	eq(t, h.ids(macShard), []string{"CVE-2026-0002"})
+	eq(t, h.f.downloads(), []string{
+		"/dl/" + tag(day1, "1400") + "/2026-11-03_all_CVEs_at_midnight.zip.zip",
+		"/dl/" + tag(day1, "1400") + "/2026-11-03_delta_CVEs_at_1400Z.zip",
+	})
+}

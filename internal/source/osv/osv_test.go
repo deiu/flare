@@ -321,7 +321,9 @@ func TestOSVWithdrawn(t *testing.T) {
 	}
 }
 
-func TestOSVNotFoundDeletes(t *testing.T) {
+// A record listed in modified_id.csv that gives 404 keeps its stored copy (the
+// 404 can be transient, and hourly runs never sweep); the cursor moves on.
+func TestOSVNotFoundKeepsCopy(t *testing.T) {
 	h := newHarness(t)
 	h.seedFour()
 	h.sync()
@@ -330,8 +332,31 @@ func TestOSVNotFoundDeletes(t *testing.T) {
 	delete(h.f.records, "A-3")
 	h.f.mu.Unlock()
 	s := h.sync()
-	if s.Deletes != 1 || s.Warnings != 1 || h.ids("npm")["A-3"] {
-		t.Fatalf("stats %+v", s)
+	if s.Deletes != 0 || s.Warnings != 1 || !h.ids("npm")["A-3"] {
+		t.Fatalf("stats %+v ids %v", s, h.ids("npm"))
+	}
+	if want := ts(20).Format(time.RFC3339Nano); h.cursor() != want {
+		t.Fatalf("cursor %q want %q", h.cursor(), want)
+	}
+}
+
+// A valid all.zip with no records must fail before the sweep, which would
+// otherwise delete every stored record.
+func TestOSVFullEmptyZipFails(t *testing.T) {
+	h := newHarness(t)
+	h.seedFour()
+	h.sync()
+	var buf bytes.Buffer
+	zip.NewWriter(&buf).Close()
+	h.f.rawZip = buf.Bytes()
+	h.env.Full = true
+	seq, _ := h.st.BeginRun()
+	h.env.Seq = seq
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil || !strings.Contains(err.Error(), "no records") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(h.ids("npm")) != 4 {
+		t.Fatalf("ids %v", h.ids("npm"))
 	}
 }
 

@@ -184,6 +184,10 @@ func (r *run) full(ctx context.Context, old store.State) error {
 			files = append(files, f)
 		}
 	}
+	if len(files) == 0 {
+		// The sweep below would delete every stored record.
+		return fmt.Errorf("%s holds no records", dest)
+	}
 	seen := map[string]map[string]struct{}{}
 	keep := map[string]struct{}{} // IDs of records that did not parse
 	err = consumeJobs(ctx, r, r.env.Workers, files, func(ctx context.Context, f *zip.File) result {
@@ -361,7 +365,9 @@ func (r *run) fetchOne(ctx context.Context, id string) result {
 	if err != nil {
 		var se *fetch.StatusError
 		if errors.As(err, &se) && se.Code == http.StatusNotFound {
-			return result{id: id, gone: true, warns: []string{fmt.Sprintf("record %s listed but not found", id)}}
+			// Keep the stored copy: the 404 can be transient, and the sweep of
+			// the next full sync removes records that are really gone.
+			return result{id: id, gone: true, warns: []string{fmt.Sprintf("record %s listed but not found; keeping the stored copy", id)}}
 		}
 		return result{id: id, err: err}
 	}
@@ -376,11 +382,11 @@ func (r *run) fetchOne(ctx context.Context, id string) result {
 }
 
 func (r *run) applyIncremental(res result) error {
-	if res.bad {
+	if res.bad || res.gone {
 		return nil // keep what we have
 	}
 	recs := res.recs
-	if res.withdrawn || res.gone {
+	if res.withdrawn {
 		recs = nil
 	}
 	for shard, rec := range recs {

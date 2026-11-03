@@ -199,12 +199,15 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 		_, serr := os.Stat(baselinePath)
 		reuse = serr == nil
 	}
-	if !reuse {
+	download := func() error {
 		a, ok := newest.asset(func(n string) bool { return strings.HasSuffix(n, baselineSuffix) })
 		if !ok {
 			return fmt.Errorf("release %s has no baseline asset", newest.Tag)
 		}
-		if err := r.downloadBaseline(ctx, a.URL, baselinePath); err != nil {
+		return r.downloadBaseline(ctx, a.URL, baselinePath)
+	}
+	if !reuse {
+		if err := download(); err != nil {
 			return err
 		}
 	}
@@ -212,6 +215,17 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 	r.seen = map[string]map[string]struct{}{}
 	r.keep = map[string]struct{}{}
 	zr, err := zip.OpenReader(baselinePath)
+	if err != nil && reuse {
+		// A damaged cached copy (for example after a power loss): download it again once.
+		r.warn(fmt.Sprintf("cached baseline %s does not open (%v); downloading it again", baselinePath, err))
+		if rerr := os.Remove(baselinePath); rerr != nil && !os.IsNotExist(rerr) {
+			return rerr
+		}
+		if err := download(); err != nil {
+			return err
+		}
+		zr, err = zip.OpenReader(baselinePath)
+	}
 	if err != nil {
 		return fmt.Errorf("open %s: %w", baselinePath, err)
 	}
@@ -333,6 +347,9 @@ func (r *run) downloadBaseline(ctx context.Context, url, dest string) error {
 		return err
 	}
 	_, err = io.Copy(f, rc)
+	if err == nil {
+		err = f.Sync() // the rename must not publish a file whose data is not on disk
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

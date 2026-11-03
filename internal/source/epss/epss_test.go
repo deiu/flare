@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,15 +90,11 @@ func TestEPSSParse(t *testing.T) {
 	if stats.Warnings != 0 {
 		t.Fatalf("warnings = %d", stats.Warnings)
 	}
-	got := map[string]score{}
-	if err := env.Store.CVEFacts(func(f store.CVEFacts) error {
-		got[f.CVE] = score{f.EPSS, f.Percentile}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	got := scores(t, env)
+	// epss keeps 3 decimals, percentile 2 (so daily percentile drift does
+	// not rewrite most of the signals shard).
 	want := map[string]score{
-		"CVE-1999-0001": {0.048, 0.919},
+		"CVE-1999-0001": {0.048, 0.92},
 		"CVE-1999-0002": {0.123, 0.5},
 		"CVE-1999-0003": {0.001, 0}, // 0.0005 rounds half away from zero
 		"CVE-1999-0004": {1, 1},
@@ -113,8 +110,25 @@ func TestEPSSParse(t *testing.T) {
 	}
 }
 
+// scores returns the stored EPSS scores of the CVEs that CVEFacts lists (a
+// CVE with no EPSS row has zero scores).
+func scores(t *testing.T, env *source.Env) map[string]score {
+	t.Helper()
+	got := map[string]score{}
+	if err := env.Store.CVEFacts(func(f store.CVEFacts) error {
+		got[f.CVE] = score{f.EPSS, f.Percentile}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 func TestEPSSBadRowsAreOneWarning(t *testing.T) {
 	env, f := setup(t)
+	if err := env.Store.ReplaceKEV(kevOf([]string{"CVE-1-1", "CVE-1-2", "CVE-1-3", "CVE-1-4", "CVE-1-5"})); err != nil {
+		t.Fatal(err)
+	}
 	f.body = gz(t, "#model_version:v1\ncve,epss,percentile\nCVE-1-1,0.5,0.5\nCVE-1-2,abc,0.5\nCVE-1-3,0.5\nCVE-1-4,2,0.5\nXX,0.1,0.1\nCVE-1-5,0.2,0.2\n")
 	stats, err := New().Sync(context.Background(), env)
 	if err != nil {
@@ -123,13 +137,25 @@ func TestEPSSBadRowsAreOneWarning(t *testing.T) {
 	if stats.Warnings != 1 {
 		t.Fatalf("warnings = %d, want 1 summary warning", stats.Warnings)
 	}
+	// Only the good rows are stored; the bad ones (CVE-1-2 to CVE-1-4) have none.
+	want := map[string]score{"CVE-1-1": {0.5, 0.5}, "CVE-1-2": {}, "CVE-1-3": {}, "CVE-1-4": {}, "CVE-1-5": {0.2, 0.2}}
+	if got := scores(t, env); !maps.Equal(got, want) {
+		t.Fatalf("stored scores = %v, want %v", got, want)
+	}
 }
 
 func TestEPSSNotModifiedAndErrorsKeepData(t *testing.T) {
 	env, f := setup(t)
 	ctx := context.Background()
+	if err := env.Store.ReplaceKEV(kevOf([]string{"CVE-1999-0001", "CVE-1999-0002"})); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := New().Sync(ctx, env); err != nil {
 		t.Fatal(err)
+	}
+	want := scores(t, env)
+	if len(want) != 2 {
+		t.Fatalf("stored scores = %v", want)
 	}
 	if _, err := New().Sync(ctx, env); err != nil {
 		t.Fatal(err)
@@ -151,6 +177,9 @@ func TestEPSSNotModifiedAndErrorsKeepData(t *testing.T) {
 		}
 		if st, _ := env.Store.SourceState(New().Name()); st.ETag != `"e1"` {
 			t.Fatalf("%s: ETag changed to %q", label, st.ETag)
+		}
+		if got := scores(t, env); !maps.Equal(got, want) {
+			t.Fatalf("%s: stored scores = %v, want %v", label, got, want)
 		}
 	}
 }

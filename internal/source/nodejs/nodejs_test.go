@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -31,7 +32,7 @@ func fixture(t *testing.T, name string) []byte {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-C", dir}, args...)
+	full := append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C", dir}, args...)
 	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -491,5 +492,25 @@ func TestNodeIndexAlways304IsBounded(t *testing.T) {
 	defer mu.Unlock()
 	if n != 3 { // 1 for the first run, 2 for the second
 		t.Errorf("requests = %d", n)
+	}
+}
+
+// A full pass over a clone with no vulnerability files must fail before the
+// sweep, which would otherwise delete every stored record.
+func TestNodeFullWithNoFilesFails(t *testing.T) {
+	h := newHarness(t)
+	h.put(t, "1.json", fixture(t, "1.json"))
+	h.commit(t)
+	h.sync(t, false)
+	git(t, h.repo, "rm", "-q", "vuln/core/1.json")
+	h.put(t, "index.json", []byte("{}"))
+	h.commit(t)
+	seq, _ := h.env.Store.BeginRun()
+	h.env.Seq, h.env.Full = seq, true
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil || !strings.Contains(err.Error(), "no vulnerability files") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(h.records(t)) != 1 {
+		t.Fatalf("records = %v", h.records(t))
 	}
 }

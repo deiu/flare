@@ -204,6 +204,10 @@ func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes, release
 		}
 	}
 	files = slices.DeleteFunc(slices.Clone(files), func(rel string) bool { return path.Base(rel) == indexFile })
+	if all && len(files) == 0 {
+		// The sweep would delete every stored record.
+		return fmt.Errorf("the clone has no vulnerability files under %s", subdir)
+	}
 	seen := map[string]struct{}{} // IDs with a stored record
 	keep := map[string]struct{}{} // IDs of files that could not be used
 	err := source.Consume(ctx, r.env.Workers, files,

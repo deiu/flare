@@ -80,6 +80,13 @@ func (r *run) warn(msg string) {
 }
 
 func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes) error {
+	if ch.Full && len(ch.Changed) == 0 {
+		// The sweep would delete every stored record.
+		if _, err := os.Stat(filepath.Join(dir, subdir)); os.IsNotExist(err) {
+			return fmt.Errorf("the %s folder is missing from the clone", subdir)
+		}
+		return fmt.Errorf("the clone has no advisory files under %s", subdir)
+	}
 	seen := map[string]map[string]struct{}{}
 	keep := map[string]struct{}{} // IDs of files that did not parse
 	var shards []string
