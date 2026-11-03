@@ -10,8 +10,9 @@
 #   casks          Homebrew cask names.
 #   extension_ids  Browser extension IDs (browser_extension kind).
 #   cve_products   Vendor and product strings as written in CVE records (case-insensitive).
-#   cpes           CPE prefixes; must start with "cpe:2.3:" and end with ":" so that
-#                  cpe:2.3:a:google:chrome: does not match chrome_os.
+#   cpes           CPE prefixes of the form cpe:2.3:<a|o|h>:<vendor>:<product>: (with
+#                  the final colon, so that cpe:2.3:a:google:chrome: does not match
+#                  chrome_os).
 #   version_scheme How versions compare: semver or dotted.
 #   exact          true only after the vendor/product strings are confirmed against real CVE data.
 #   exposed        internet_content if the app handles untrusted internet content; else omit.
@@ -31,7 +32,7 @@ products:
       - {vendor: "Google", product: "Chrome"}
     cpes: ["cpe:2.3:a:google:chrome:"]
     version_scheme: dotted
-    exact: false
+    exact: true
     exposed: internet_content
     self_updates: true
 
@@ -44,7 +45,7 @@ products:
       - {vendor: "Mozilla", product: "Firefox"}
     cpes: ["cpe:2.3:a:mozilla:firefox:"]
     version_scheme: dotted
-    exact: false
+    exact: true
     exposed: internet_content
     self_updates: true
 
@@ -57,7 +58,7 @@ products:
       - {vendor: "Microsoft", product: "Visual Studio Code"}
     cpes: ["cpe:2.3:a:microsoft:visual_studio_code:"]
     version_scheme: dotted
-    exact: false
+    exact: true
     exposed: internet_content
     self_updates: true
 
@@ -68,8 +69,10 @@ products:
     casks: [cursor]
     cve_products:
       - {vendor: "cursor", product: "cursor"}
+      - {vendor: "getcursor", product: "cursor"}
+    cpes: ["cpe:2.3:a:cursor:cursor:"]
     version_scheme: dotted
-    exact: false
+    exact: true
     exposed: internet_content
     self_updates: true
 
@@ -80,8 +83,10 @@ products:
     casks: [docker-desktop]
     cve_products:
       - {vendor: "Docker", product: "Docker Desktop"}
+      - {vendor: "Docker Inc.", product: "Docker Desktop"}
+    cpes: ["cpe:2.3:a:docker:desktop:", "cpe:2.3:a:docker:docker_desktop:"]
     version_scheme: dotted
-    exact: false
+    exact: true
     exposed: internet_content
     self_updates: true
 
@@ -91,37 +96,47 @@ products:
     bundle_ids: [com.googlecode.iterm2]
     casks: [iterm2]
     cve_products:
-      - {vendor: "George Nachman", product: "iTerm2"}
+      - {vendor: "iTerm2", product: "iTerm2"}
+    cpes: ["cpe:2.3:a:iterm2:iterm2:", "cpe:2.3:a:gnachman:iterm2:"]
     version_scheme: dotted
-    exact: false
+    exact: true
 
-  - id: postman
-    kind: macapp
-    name: Postman
-    bundle_ids: [com.postmanlabs.mac]
-    casks: [postman]
-    cve_products:
-      - {vendor: "Postman", product: "Postman"}
-    version_scheme: dotted
-    exact: false
-
-  - id: slack
-    kind: macapp
-    name: Slack
-    bundle_ids: [com.tinyspeck.slackmacgap]
-    casks: [slack]
-    cve_products:
-      - {vendor: "Slack", product: "Slack"}
-    version_scheme: dotted
-    exact: false
-
+  # Zoom Workplace. The vendor and product strings change from record to record,
+  # so several pairs are listed. They cover macOS and multi-platform clients;
+  # Windows-only, Linux-only, mobile-only, Rooms and SDK-only pairs are left out.
+  # exact stays false because the multi-platform pairs also carry versions of
+  # the other platforms.
   - id: zoom
     kind: macapp
     name: Zoom Workplace
     bundle_ids: [us.zoom.xos]
     casks: [zoom]
     cve_products:
-      - {vendor: "Zoom Communications, Inc.", product: "Zoom Workplace Desktop App for macOS"}
+      - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace Apps"}
+      - {vendor: "Zoom Video Communications, Inc.", product: "Zoom Clients"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace Apps, SDKs, Rooms Clients, and Rooms Controllers"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for MacOS"}
+      - {vendor: "Zoom Communications", product: "Zoom Clients"}
+      - {vendor: "Zoom Communications", product: "Zoom Workplace"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings (for Android, iOS, Linux, macOS, and Windows)"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace"}
+      - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace Apps and SDKs"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Clients"}
+      - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace Clients"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace Desktop App for macOS, Zoom Meeting SDK for macOS, Zoom Rooms Client for macOS"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom (for Android, iOS, Linux, macOS, and Windows) clients before version 5.13.5"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for MacOS (Standard and for IT Admin)"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for macOS"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace Desktop App for macOS and Zoom Meeting SDK for macOS"}
+      - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace Desktop App for macOS"}
+      - {vendor: "Zoom Communications, Inc", product: "Zoom Workplace app for macOS"}
+      - {vendor: "Zoom Communications Inc.", product: "Zoom Workplace for macOS"}
+      - {vendor: "Zoom Video Communications, Inc.", product: "Zoom Desktop Client for macOS"}
+      - {vendor: "Zoom Video Communications, Inc.", product: "Zoom for MacOS Client"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom (for Android, iOS, Linux, macOS, and Windows)"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings Installer for macOS (Standard and for IT Admin)"}
+      - {vendor: "Zoom Video Communications Inc", product: "Zoom Client for Meetings for IT Admin macOS installers"}
+    cpes: ["cpe:2.3:a:zoom:workplace_desktop:", "cpe:2.3:a:zoom:workplace_app:"]
     version_scheme: dotted
     exact: false
 
@@ -134,7 +149,7 @@ products:
       - {vendor: "JetBrains", product: "IntelliJ IDEA"}
     cpes: ["cpe:2.3:a:jetbrains:intellij_idea:"]
     version_scheme: dotted
-    exact: false
+    exact: true
 
   - id: python
     kind: runtime
@@ -142,6 +157,6 @@ products:
     bundle_ids: []
     cve_products:
       - {vendor: "Python Software Foundation", product: "CPython"}
-    cpes: ["cpe:2.3:a:python:python:"]
+    cpes: ["cpe:2.3:a:python:cpython:", "cpe:2.3:a:python_software_foundation:cpython:"]
     version_scheme: dotted
-    exact: false
+    exact: true

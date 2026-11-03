@@ -172,9 +172,14 @@ func TestRepoMappingLoads(t *testing.T) {
 	for _, p := range m.Products() {
 		have[p.ID] = true
 	}
-	for _, id := range []string{"vscode", "cursor", "docker-desktop", "chrome", "firefox", "iterm2", "postman", "slack", "zoom", "intellij-idea", "python"} {
+	for _, id := range []string{"vscode", "cursor", "docker-desktop", "chrome", "firefox", "iterm2", "zoom", "intellij-idea", "python"} {
 		if !have[id] {
 			t.Errorf("missing %s", id)
+		}
+	}
+	for _, id := range []string{"postman", "slack"} { // no macOS app CVE records exist for these
+		if have[id] {
+			t.Errorf("%s should not be mapped", id)
 		}
 	}
 }
@@ -241,5 +246,19 @@ func TestRepoMappingMatches(t *testing.T) {
 	}
 	if p, ok := m.Match("Microsoft", "Visual Studio Code", nil); !ok || p.ID != "vscode" {
 		t.Fatalf("vendor/product: got %q %v", p.ID, ok)
+	}
+	for _, c := range []struct{ vendor, product, id string }{
+		{"iTerm2", "iTerm2", "iterm2"},
+		{"Docker Inc.", "Docker Desktop", "docker-desktop"},
+		{"getcursor", "cursor", "cursor"},
+		{"Python Software Foundation", "CPython", "python"},
+		{"Zoom Video Communications Inc", "Zoom Client for Meetings for MacOS", "zoom"},
+	} {
+		if p, ok := m.Match(c.vendor, c.product, nil); !ok || p.ID != c.id {
+			t.Errorf("%s/%s: got %q %v, want %s", c.vendor, c.product, p.ID, ok, c.id)
+		}
+	}
+	if _, ok := m.Match("Google", "ChromeOS", []string{"cpe:2.3:o:google:chrome_os:1:*:*:*:*:*:*:*"}); ok {
+		t.Error("ChromeOS must not match chrome")
 	}
 }

@@ -195,7 +195,7 @@ type hit struct {
 	ranges   []feed.Range
 	versions []string
 	fixed    []string
-	skipped  int  // affected version entries that gave nothing and were not placeholders
+	skipped  int  // affected version entries that gave no range or version; placeholders count
 	affected bool // some matched CNA entry says the product is affected
 }
 
