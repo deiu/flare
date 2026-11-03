@@ -15,6 +15,7 @@
 #                  chrome_os).
 #   version_scheme How versions compare: semver or dotted.
 #   exact          true only after the vendor/product strings are confirmed against real CVE data.
+#                  Products that share a bundle ID must all be exact: false.
 #   exposed        internet_content if the app handles untrusted internet content; else omit.
 #   self_updates   true if the app updates itself.
 #
@@ -36,8 +37,11 @@ products:
     exposed: internet_content
     self_updates: true
 
-  # Firefox ESR is a separate vendor/product pair ("Mozilla"/"Firefox ESR") and
-  # is not included; firefox@esr users are not covered by this entry.
+  # Firefox ESR installs as Firefox.app with the same bundle ID,
+  # org.mozilla.firefox, but has its own CVE product ("Firefox ESR") and
+  # version line. The engine must choose between firefox and firefox-esr by
+  # the app's update channel (engine plan). Until it does, both entries are
+  # exact: false, so findings are not_sure instead of certain.
   - id: firefox
     kind: macapp
     name: Mozilla Firefox
@@ -47,7 +51,20 @@ products:
       - {vendor: "Mozilla", product: "Firefox"}
     cpes: ["cpe:2.3:a:mozilla:firefox:"]
     version_scheme: dotted
-    exact: true
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: firefox-esr
+    kind: macapp
+    name: Mozilla Firefox ESR
+    bundle_ids: [org.mozilla.firefox]
+    casks: [firefox@esr]
+    cve_products:
+      - {vendor: "Mozilla", product: "Firefox ESR"}
+    cpes: ["cpe:2.3:a:mozilla:firefox_esr:"]
+    version_scheme: dotted
+    exact: false
     exposed: internet_content
     self_updates: true
 

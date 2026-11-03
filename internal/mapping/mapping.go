@@ -108,7 +108,37 @@ func Parse(raw []byte, name string) (*Mapping, error) {
 			m.cpes = append(m.cpes, cpePrefix{prefix: strings.ToLower(c), index: i})
 		}
 	}
+	if err := checkSharedBundleIDs(m.products); err != nil {
+		return nil, fmt.Errorf("mapping: %w", err)
+	}
 	return m, nil
+}
+
+// checkSharedBundleIDs allows two products to share a bundle ID (Firefox and
+// Firefox ESR install the same app) only when all of them are exact: false.
+// The engine cannot tell such products apart from the bundle ID alone, so a
+// certain finding would be a false positive for one of them.
+func checkSharedBundleIDs(products []feed.Product) error {
+	byBundle := map[string][]feed.Product{}
+	for _, p := range products {
+		for _, b := range p.BundleIDs {
+			byBundle[b] = append(byBundle[b], p)
+		}
+	}
+	for _, p := range products {
+		for _, b := range p.BundleIDs {
+			sharers := byBundle[b]
+			if len(sharers) < 2 {
+				continue
+			}
+			for _, o := range sharers {
+				if o.Exact {
+					return fmt.Errorf("bundle ID %q is shared by several products, so %s must be exact: false", b, o.ID)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func convert(fp fileProduct) feed.Product {

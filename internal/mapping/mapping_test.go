@@ -3,6 +3,8 @@ package mapping
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -283,5 +285,55 @@ func TestParseNamesSourceInErrors(t *testing.T) {
 	_, err := Parse([]byte("products: []\n"), "inline.yaml")
 	if err == nil || !strings.Contains(err.Error(), "inline.yaml") {
 		t.Fatalf("err = %v, want one that names inline.yaml", err)
+	}
+}
+
+// Firefox ESR has the same bundle ID as Firefox. Both entries must be
+// exact: false until the engine chooses by update channel.
+func TestRepoMappingFirefoxESR(t *testing.T) {
+	m, err := Load("../../mapping/products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	esr, ok := m.Match("Mozilla", "Firefox ESR", nil)
+	if !ok || esr.ID != "firefox-esr" || esr.Exact || !slices.Equal(esr.Casks, []string{"firefox@esr"}) {
+		t.Fatalf("esr = %+v %v", esr, ok)
+	}
+	ff, ok := m.Match("Mozilla", "Firefox", nil)
+	if !ok || ff.ID != "firefox" || ff.Exact {
+		t.Fatalf("firefox = %+v %v", ff, ok)
+	}
+	if !slices.Equal(ff.BundleIDs, esr.BundleIDs) {
+		t.Fatalf("bundle ids %v %v", ff.BundleIDs, esr.BundleIDs)
+	}
+	if p, ok := m.Match("", "", []string{"cpe:2.3:a:mozilla:firefox_esr:115.0:*:*:*:*:*:*:*"}); !ok || p.ID != "firefox-esr" {
+		t.Fatalf("esr cpe = %+v %v", p, ok)
+	}
+}
+
+func TestSharedBundleID(t *testing.T) {
+	entry := func(id string, exact bool) string {
+		return "  - id: " + id + "\n    kind: macapp\n    name: " + id + "\n    bundle_ids: [org.example.app]\n" +
+			"    cve_products: [{vendor: V, product: " + id + "}]\n    version_scheme: dotted\n    exact: " + strconv.FormatBool(exact) + "\n"
+	}
+	tests := []struct {
+		name    string
+		a, b    bool
+		wantErr bool
+	}{
+		{"both not exact", false, false, false},
+		{"first exact", true, false, true},
+		{"second exact", false, true, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadString(t, "products:\n"+entry("a", tc.a)+entry("b", tc.b))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), "org.example.app") {
+				t.Fatalf("error does not name the bundle ID: %v", err)
+			}
+		})
 	}
 }
