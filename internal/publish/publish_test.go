@@ -96,7 +96,7 @@ func (e *env) publish(seq int64, retention time.Duration, now time.Time) feed.Ma
 func (e *env) checkDisk(m feed.Manifest) {
 	e.t.Helper()
 	got := e.readManifest()
-	if !reflect.DeepEqual(normalize(got), normalize(m)) {
+	if !reflect.DeepEqual(normalize(e.t, got), normalize(e.t, m)) {
 		e.t.Fatalf("manifest on disk differs from returned manifest:\n%+v\n%+v", got, m)
 	}
 	e.checkFiles(got)
@@ -138,10 +138,16 @@ func (e *env) checkFile(shard, path, sum string, size int64) {
 }
 
 // normalize drops monotonic clock readings so DeepEqual compares wall times.
-func normalize(m feed.Manifest) feed.Manifest {
-	b, _ := json.Marshal(m)
+func normalize(t *testing.T, m feed.Manifest) feed.Manifest {
+	t.Helper()
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out feed.Manifest
-	json.Unmarshal(b, &out)
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
@@ -644,5 +650,301 @@ func TestPublishEmptyShardSnapshot(t *testing.T) {
 	}
 	if got := e.replay(si); len(got) != 0 {
 		t.Fatalf("empty shard replays to %v", got)
+	}
+}
+
+func TestPublishShardRevival(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	e.put("a", "A-2", "two", s1)
+	e.put("b", "B-1", "one", s1)
+	e.publish(s1, time.Hour, t0)
+
+	// Run 2 deletes every record of a: the manifest lists a delta of dels.
+	s2 := e.begin()
+	e.del("a", "A-1", s2)
+	e.del("a", "A-2", s2)
+	m := e.publish(s2, time.Hour, t0.Add(time.Minute))
+	checkInvariant(t, m)
+	a, ok := m.Shards["a"]
+	if !ok || a.Seq != s2 {
+		t.Fatalf("emptied shard a = %+v, listed %v", a, ok)
+	}
+	var last *feed.DeltaRef
+	for i := range a.Deltas {
+		if a.Deltas[i].To == s2 {
+			last = &a.Deltas[i]
+		}
+	}
+	if last == nil || last.From != s1 {
+		t.Fatalf("no delta %d-%d: %+v", s1, s2, a.Deltas)
+	}
+	n := 0
+	err := feed.ReadEntries(bytes.NewReader(e.readFile(last.Path)), func(x feed.Entry) error {
+		n++
+		if x.Op != feed.OpDel {
+			return fmt.Errorf("entry %s has op %q, want del", x.ID, x.Op)
+		}
+		return nil
+	})
+	if err != nil || n != 2 {
+		t.Fatalf("delete delta: %d entries, %v", n, err)
+	}
+
+	// Run 3 is quiet: the change log is pruned and a has no records, but a
+	// stays listed.
+	s3 := e.begin()
+	m = e.publish(s3, time.Hour, t0.Add(2*time.Minute))
+	checkInvariant(t, m)
+	if a, ok := m.Shards["a"]; !ok || a.Seq != s2 || len(e.replay(a)) != 0 {
+		t.Fatalf("quiet emptied shard a = %+v, listed %v", a, ok)
+	}
+
+	// Run 4 revives a: rule (b) adds a delta and every listed file exists.
+	s4 := e.begin()
+	e.put("a", "A-3", "three", s4)
+	m = e.publish(s4, time.Hour, t0.Add(3*time.Minute))
+	checkInvariant(t, m)
+	a = m.Shards["a"]
+	if a.Seq != s4 || len(a.Deltas) == 0 || a.Deltas[len(a.Deltas)-1].From != s2 {
+		t.Fatalf("revived shard a = %+v", a)
+	}
+	if got := e.replay(a); !reflect.DeepEqual(got, e.current("a")) {
+		t.Fatalf("revived shard a content = %v", got)
+	}
+}
+
+func statFile(t *testing.T, out, rel string) os.FileInfo {
+	t.Helper()
+	fi, err := os.Stat(filepath.Join(out, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi
+}
+
+func TestPublishFailAfterManifest(t *testing.T) {
+	t.Cleanup(func() { beforeManifest, afterManifest = nil, nil })
+	e := newEnv(t)
+	s1 := e.begin()
+	for i := 0; i < 20; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("A-%d", i), 500), s1)
+	}
+	e.put("b", "B-1", noise("B-1", 500), s1)
+	e.publish(s1, time.Hour, t0)
+
+	// Run 2 fails after the manifest rename: the state is not saved.
+	s2 := e.begin()
+	e.put("a", "A-0", "changed", s2)
+	boom := errors.New("state fail")
+	afterManifest = func() error { return boom }
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute)); !errors.Is(err, boom) {
+		t.Fatalf("publish err = %v, want state fail", err)
+	}
+	afterManifest = nil
+	m2 := e.readManifest()
+	e.checkFiles(m2)
+	checkInvariant(t, m2)
+	if m2.Seq != s2 || m2.Shards["a"].Seq != s2 {
+		t.Fatalf("manifest 2 = %+v", m2)
+	}
+	if p, _ := e.st.PublishState("a"); p.LastPublishedSeq != s1 {
+		t.Fatalf("state of a saved: %+v", p)
+	}
+	raw2, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run 3 crashes before the manifest: manifest 2 stays valid.
+	s3 := e.begin()
+	e.put("b", "B-2", "new", s3)
+	beforeManifest = func() error { return boom }
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute)); !errors.Is(err, boom) {
+		t.Fatalf("publish err = %v, want boom", err)
+	}
+	beforeManifest = nil
+	if raw, _ := os.ReadFile(filepath.Join(e.out, "manifest.json")); !bytes.Equal(raw, raw2) {
+		t.Fatal("manifest 2 changed")
+	}
+	e.checkFiles(e.readManifest())
+
+	// Run 4 succeeds and publishes every change since the saved state.
+	s4 := e.begin()
+	e.put("a", "A-1", "changed too", s4)
+	m := e.publish(s4, time.Hour, t0.Add(3*time.Minute))
+	checkInvariant(t, m)
+	for _, sh := range []string{"a", "b"} {
+		if si := m.Shards[sh]; si.Seq != s4 {
+			t.Fatalf("shard %s seq = %d, want %d", sh, si.Seq, s4)
+		}
+		if got := e.replay(m.Shards[sh]); !reflect.DeepEqual(got, e.current(sh)) {
+			t.Fatalf("shard %s content differs", sh)
+		}
+	}
+}
+
+func TestPublishReusesExistingSnapshot(t *testing.T) {
+	t.Cleanup(func() { afterManifest = nil })
+	e := newEnv(t)
+	s1 := e.begin()
+	for i := 0; i < 20; i++ {
+		e.put("b", fmt.Sprintf("B-%d", i), noise(fmt.Sprintf("B-%d", i), 500), s1)
+	}
+	e.publish(s1, time.Hour, t0)
+	s2 := e.begin()
+	e.put("b", "B-0", "changed", s2)
+	e.publish(s2, time.Hour, t0.Add(time.Minute))
+
+	// Run 3: the snapshot ages out, so rule (c) writes snapshot-2, and the
+	// state is not saved.
+	s3 := e.begin()
+	afterManifest = func() error { return errors.New("state fail") }
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(61*time.Minute)); err == nil {
+		t.Fatal("want error")
+	}
+	afterManifest = nil
+	m3 := e.readManifest()
+	snap := m3.Shards["b"].Snapshot
+	if snap.Seq != s2 {
+		t.Fatalf("manifest 3 snapshot = %+v", snap)
+	}
+	before := statFile(t, e.out, snap.Path)
+
+	// Run 4: rule (c) fires again for the same target. The listed file
+	// must not be replaced.
+	s4 := e.begin()
+	m := e.publish(s4, time.Hour, t0.Add(62*time.Minute))
+	checkInvariant(t, m)
+	if got := m.Shards["b"].Snapshot; got != snap {
+		t.Fatalf("snapshot = %+v, want %+v", got, snap)
+	}
+	if !os.SameFile(before, statFile(t, e.out, snap.Path)) {
+		t.Fatal("existing snapshot file was replaced")
+	}
+	if got := e.replay(m.Shards["b"]); !reflect.DeepEqual(got, e.current("b")) {
+		t.Fatal("content differs")
+	}
+}
+
+func TestPublishRefreshesSnapshotCreated(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	for i := 0; i < 20; i++ {
+		e.put("a", fmt.Sprintf("A-%d", i), noise(fmt.Sprintf("A-%d", i), 500), s1)
+	}
+	m := e.publish(s1, time.Hour, t0)
+	snap := m.Shards["a"].Snapshot
+	before := statFile(t, e.out, snap.Path)
+
+	// A quiet run after retention: the snapshot is current, so only its
+	// creation time moves.
+	s2 := e.begin()
+	at := t0.Add(2 * time.Hour)
+	m = e.publish(s2, time.Hour, at)
+	if got := m.Shards["a"].Snapshot; got != snap {
+		t.Fatalf("snapshot = %+v, want %+v", got, snap)
+	}
+	if !os.SameFile(before, statFile(t, e.out, snap.Path)) {
+		t.Fatal("current snapshot file was rewritten")
+	}
+	p, err := e.st.PublishState("a")
+	if err != nil || !p.SnapshotCreated.Equal(at) {
+		t.Fatalf("SnapshotCreated = %v, want %v (%v)", p.SnapshotCreated, at, err)
+	}
+
+	// A small change soon after: the refreshed snapshot is young, so no new
+	// snapshot.
+	s3 := e.begin()
+	e.put("a", "A-0", "changed", s3)
+	m = e.publish(s3, time.Hour, at.Add(time.Minute))
+	checkInvariant(t, m)
+	if si := m.Shards["a"]; si.Snapshot.Seq != s1 || si.Seq != s3 || len(si.Deltas) != 1 {
+		t.Fatalf("shard a = %+v", si)
+	}
+}
+
+func TestNeedSnapshotBoundary(t *testing.T) {
+	p := store.PublishState{
+		Snapshot:        feed.FileRef{Seq: 5, Size: 100},
+		SnapshotCreated: t0,
+		Deltas: []feed.DeltaRef{
+			{From: 3, To: 5, Size: 1000}, // before the snapshot: not counted
+			{From: 5, To: 6, Size: 20},
+			{From: 6, To: 7, Size: 30},
+		},
+	}
+	if needSnapshot(p, time.Hour, t0.Add(time.Hour)) {
+		t.Fatal("exactly 50% and exactly retention must not trigger")
+	}
+	p.Deltas[2].Size = 31
+	if !needSnapshot(p, time.Hour, t0) {
+		t.Fatal("over 50% must trigger")
+	}
+	p.Deltas[2].Size = 30
+	if !needSnapshot(p, time.Hour, t0.Add(time.Hour+time.Nanosecond)) {
+		t.Fatal("older than retention must trigger")
+	}
+}
+
+func TestPublishRejectsOldSeq(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	s2 := e.begin()
+	e.put("b", "B-1", "one", s2)
+	e.publish(s2, time.Hour, t0)
+	before, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seq := range []int64{s1, s2} {
+		if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0.Add(time.Minute)); err == nil {
+			t.Fatalf("publish at seq %d after %d: want error", seq, s2)
+		}
+	}
+	if after, _ := os.ReadFile(filepath.Join(e.out, "manifest.json")); !bytes.Equal(before, after) {
+		t.Fatal("manifest changed")
+	}
+	s3 := e.begin()
+	e.publish(s3, time.Hour, t0.Add(time.Minute))
+}
+
+func TestPublishCleanupError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	e := newEnv(t)
+	s1 := e.begin()
+	e.put("a", "A-1", "one", s1)
+	e.put("b", "B-1", "one", s1)
+	e.publish(s1, time.Hour, t0)
+	// A folder that no shard writes to, with a stale file that cannot be
+	// deleted.
+	dir := filepath.Join(e.out, "shards", "old")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "snapshot-99.jsonl.zst"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+
+	s2 := e.begin()
+	e.put("a", "A-1", "changed", s2)
+	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute))
+	if !errors.Is(err, ErrCleanup) {
+		t.Fatalf("err = %v, want ErrCleanup", err)
+	}
+	if m.Seq != s2 {
+		t.Fatalf("manifest seq = %d, want %d", m.Seq, s2)
+	}
+	e.checkDisk(m)
+	if p, _ := e.st.PublishState("a"); p.LastPublishedSeq != s2 {
+		t.Fatalf("state not saved: %+v", p)
 	}
 }

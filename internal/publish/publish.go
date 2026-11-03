@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,8 +25,14 @@ import (
 	"github.com/deiu/flare/internal/store"
 )
 
-// beforeManifest is a test hook. It runs right before manifest.json is written.
-var beforeManifest func() error
+// Test hooks, nil in production. beforeManifest runs right before
+// manifest.json is written; afterManifest runs after its rename, before the
+// publish state is saved.
+var beforeManifest, afterManifest func() error
+
+// ErrCleanup wraps a failure to delete unlisted files. The publish itself is
+// complete when Publish returns it; the next run deletes the files left.
+var ErrCleanup = errors.New("publish: cleanup failed")
 
 const (
 	manifestName = "manifest.json"
@@ -40,25 +47,46 @@ const (
 // is older than retention. Deltas older than retention are dropped once the
 // snapshot has passed them.
 //
+// The manifest lists every shard with records or changes, and every shard
+// published before, so an emptied shard stays listed. seq must be greater than
+// every saved LastPublishedSeq.
+//
 // After manifest.json is in place, Publish saves the publish state, prunes the
 // change log up to seq and deletes unlisted snapshot and delta files. If the
-// deletion fails, Publish returns the manifest with the error.
+// deletion fails, Publish returns the manifest and an error that wraps
+// ErrCleanup; the publish is complete.
+//
+// A reader whose seq has no listed delta that starts at it must download the
+// snapshot.
 func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time) (feed.Manifest, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return feed.Manifest{}, errors.New("publish: invalid private key")
 	}
-	shards, err := st.Shards()
+	shards, err := listShards(st)
 	if err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: list shards: %w", err)
+	}
+	states := make(map[string]store.PublishState, len(shards))
+	for _, shard := range shards {
+		if shard == "" || shard == "." || shard == ".." || strings.ContainsAny(shard, `/\`) {
+			return feed.Manifest{}, fmt.Errorf("publish: invalid shard name %q", shard)
+		}
+		p, err := st.PublishState(shard)
+		if err != nil {
+			return feed.Manifest{}, fmt.Errorf("publish: state of %s: %w", shard, err)
+		}
+		if p.LastPublishedSeq >= seq {
+			return feed.Manifest{}, fmt.Errorf("publish: seq %d is not after the published seq %d of %s", seq, p.LastPublishedSeq, shard)
+		}
+		states[shard] = p
 	}
 	root := filepath.Join(outDir, shardsDir)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
 	}
 	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards))}
-	states := make(map[string]store.PublishState, len(shards))
 	for _, shard := range shards {
-		p, err := publishShard(st, outDir, shard, seq, retention, now)
+		p, err := publishShard(st, outDir, shard, states[shard], seq, retention, now)
 		if err != nil {
 			return feed.Manifest{}, fmt.Errorf("publish: shard %s: %w", shard, err)
 		}
@@ -86,6 +114,11 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	if err := syncDir(outDir); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
 	}
+	if afterManifest != nil {
+		if err := afterManifest(); err != nil {
+			return feed.Manifest{}, err
+		}
+	}
 	for _, shard := range shards {
 		if err := st.SetPublishState(shard, states[shard]); err != nil {
 			return feed.Manifest{}, fmt.Errorf("publish: save state of %s: %w", shard, err)
@@ -96,21 +129,38 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		return feed.Manifest{}, fmt.Errorf("publish: prune changes: %w", err)
 	}
 	if err := removeUnlisted(outDir, m); err != nil {
-		return m, fmt.Errorf("publish: remove old files: %w", err)
+		return m, fmt.Errorf("%w: %w", ErrCleanup, err)
 	}
 	return m, nil
 }
 
+// listShards returns the shards with records or changes, and the shards
+// published before. An emptied shard stays listed, so readers learn of its
+// deletes and its files stay valid if it gets records again.
+func listShards(st *store.Store) ([]string, error) {
+	live, err := st.Shards()
+	if err != nil {
+		return nil, err
+	}
+	published, err := st.PublishedShards()
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(live)+len(published))
+	var out []string
+	for _, sh := range append(live, published...) {
+		if !seen[sh] {
+			seen[sh] = true
+			out = append(out, sh)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // publishShard writes the snapshot and delta files of one shard and returns
 // its new publish state. It does not save the state.
-func publishShard(st *store.Store, outDir, shard string, seq int64, retention time.Duration, now time.Time) (store.PublishState, error) {
-	if shard == "" || shard == "." || shard == ".." || strings.ContainsAny(shard, `/\`) {
-		return store.PublishState{}, errors.New("invalid shard name")
-	}
-	p, err := st.PublishState(shard)
-	if err != nil {
-		return p, err
-	}
+func publishShard(st *store.Store, outDir, shard string, p store.PublishState, seq int64, retention time.Duration, now time.Time) (store.PublishState, error) {
 	dir := filepath.Join(outDir, shardsDir, shard)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return p, err
@@ -135,7 +185,7 @@ func publishShard(st *store.Store, outDir, shard string, seq int64, retention ti
 			// The listed snapshot already holds the state at this seq;
 			// rewriting a file the old manifest lists is not crash safe.
 			p.SnapshotCreated = now
-		} else if err := writeSnapshot(st, outDir, shard, p.LastPublishedSeq, now, &p); err != nil {
+		} else if err := snapshotAt(st, outDir, shard, p.LastPublishedSeq, now, &p); err != nil {
 			return p, err
 		}
 	}
@@ -170,7 +220,7 @@ func keepDeltas(deltas []feed.DeltaRef, snapSeq int64, retention time.Duration, 
 // writeSnapshot writes every current record of the shard as the snapshot at
 // seq and records it in p.
 func writeSnapshot(st *store.Store, outDir, shard string, seq int64, now time.Time, p *store.PublishState) error {
-	rel := path.Join(shardsDir, shard, fmt.Sprintf("snapshot-%d.jsonl.zst", seq))
+	rel := snapshotPath(shard, seq)
 	ref, _, err := writeEntries(outDir, rel, false, func(fn func(feed.Entry) error) error { return st.All(shard, fn) })
 	if err != nil {
 		return err
@@ -179,6 +229,34 @@ func writeSnapshot(st *store.Store, outDir, shard string, seq int64, now time.Ti
 	p.SnapshotSeq = seq
 	p.SnapshotCreated = now
 	return nil
+}
+
+// snapshotAt makes the rule (c) snapshot at seq. If snapshot-<seq> is already
+// on disk, an earlier publish wrote it at the same seq (its state was not
+// saved), and an old manifest may list it; so Publish uses that file and does
+// not rename over it.
+func snapshotAt(st *store.Store, outDir, shard string, seq int64, now time.Time, p *store.PublishState) error {
+	rel := snapshotPath(shard, seq)
+	f, err := os.Open(filepath.Join(outDir, filepath.FromSlash(rel)))
+	if errors.Is(err, os.ErrNotExist) {
+		return writeSnapshot(st, outDir, shard, seq, now, p)
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	hc := &hashCounter{h: sha256.New()}
+	if _, err := io.Copy(hc, f); err != nil {
+		return err
+	}
+	p.Snapshot = feed.FileRef{Path: rel, SHA256: hex.EncodeToString(hc.h.Sum(nil)), Size: hc.n, Seq: seq}
+	p.SnapshotSeq = seq
+	p.SnapshotCreated = now
+	return nil
+}
+
+func snapshotPath(shard string, seq int64) string {
+	return path.Join(shardsDir, shard, fmt.Sprintf("snapshot-%d.jsonl.zst", seq))
 }
 
 // writeDelta writes the changes in (from, to] as one delta. It reports false
