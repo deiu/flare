@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.7.3",
+  "id": "BREW-abcde-CPANSA-Mojolicious-2021-02",
+  "published": "2026-08-13T09:10:09Z",
+  "modified": "2026-10-29T02:49:04Z",
+  "upstream": [
+    "CPANSA-Mojolicious-2021-02"
+  ],
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Homebrew",
+        "name": "abcde",
+        "purl": "pkg:brew/abcde"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "2.9.3_1"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {
+        "fix": null,
+        "range_state": "affected",
+        "upstream_fixed_in": "9.19",
+        "resource": "Mojo::Base",
+        "resource_purl": "pkg:cpan/SRI/Mojolicious@8.64"
+      }
+    }
+  ],
+  "database_specific": {
+    "source": "matched",
+    "strategy": "cpansa",
+    "confidence": "medium",
+    "upstream_evidence": [
+      {
+        "strategy": "cpansa",
+        "ecosystem": "CPAN",
+        "name": "Mojolicious",
+        "subject_version": "8.64",
+        "key": "pkg:cpan/SRI/Mojolicious@8.64",
+        "resource": "Mojo::Base"
+      }
+    ]
+  },
+  "summary": "Small sessions could be used as part of a brute-force attack to decode the session secret.",
+  "details": "Small sessions could be used as part of a brute-force attack to decode the session secret.\n",
+  "references": [
+    {
+      "type": "WEB",
+      "url": "https://github.com/mojolicious/mojo/pull/1791"
+    }
+  ]
+}
