@@ -156,19 +156,25 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 			h.log.Warn("could not close the store", "error", cerr)
 		}
 	}()
+	// Publish refuses a seq that is not after the feed; check it before the
+	// sources, so a store that is behind the feed does not cost a whole run.
+	// Check before BeginRun: a refused run must not use up a seq, or enough
+	// refused runs would let a stale store publish over the feed.
+	last, err := st.LastRunSeq()
+	if err != nil {
+		return rep, fmt.Errorf("read the run seq: %w", err)
+	}
+	if fseq, ok, ferr := publish.FeedSeq(cfg.OutDir); ferr != nil {
+		return rep, fmt.Errorf("read the published feed: %w", ferr)
+	} else if ok && last+1 <= fseq {
+		return rep, fmt.Errorf("%w: the feed in %s is at seq %d but this run would be seq %d; "+
+			"pipeline.db at %s is older than the feed (deleted or restored?). Restore the newer pipeline.db, "+
+			"or move the feed folder away to start a new feed (engines must then be reset)",
+			publish.ErrSeqBehindFeed, cfg.OutDir, fseq, last+1, cfg.DBPath)
+	}
 	seq, err := st.BeginRun()
 	if err != nil {
 		return rep, fmt.Errorf("begin run: %w", err)
-	}
-	// Publish refuses a seq that is not after the feed; check it before the
-	// sources, so a store that is behind the feed does not cost a whole run.
-	if fseq, ok, ferr := publish.FeedSeq(cfg.OutDir); ferr != nil {
-		return rep, fmt.Errorf("read the published feed: %w", ferr)
-	} else if ok && seq <= fseq {
-		return rep, fmt.Errorf("%w: the feed in %s is at seq %d but this run is seq %d; "+
-			"pipeline.db at %s is older than the feed (deleted or restored?). Restore the newer pipeline.db, "+
-			"or move the feed folder away to start a new feed (engines must then be reset)",
-			publish.ErrSeqBehindFeed, cfg.OutDir, fseq, seq, cfg.DBPath)
 	}
 	rep = Report{Seq: seq, Stats: map[string]source.Stats{}, Errors: map[string]error{}}
 

@@ -46,6 +46,20 @@ func TestBeginRun(t *testing.T) {
 	}
 }
 
+func TestLastRunSeq(t *testing.T) {
+	s := openTemp(t)
+	if got, err := s.LastRunSeq(); err != nil || got != 0 {
+		t.Fatalf("fresh LastRunSeq = %d, %v; want 0", got, err)
+	}
+	s.BeginRun()
+	s.BeginRun()
+	for range 2 {
+		if got, err := s.LastRunSeq(); err != nil || got != 2 {
+			t.Fatalf("LastRunSeq = %d, %v; want 2 (read only)", got, err)
+		}
+	}
+}
+
 func TestPutDedup(t *testing.T) {
 	s := openTemp(t)
 	seq, _ := s.BeginRun()

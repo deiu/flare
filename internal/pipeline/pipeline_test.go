@@ -617,14 +617,26 @@ func TestRunFeedAheadOfStoreFails(t *testing.T) {
 		}
 	}
 	before := w.hits.Load()
-	_, err := run(context.Background(), w.cfg, Options{}, testHooks())
-	if !errors.Is(err, publish.ErrSeqBehindFeed) || !strings.Contains(err.Error(), "pipeline.db") {
-		t.Fatalf("err = %v, want ErrSeqBehindFeed naming pipeline.db", err)
+	// More refused runs than the feed seq: a refused run must not use up a
+	// seq, or the check would pass after enough hourly runs.
+	for i := range 4 {
+		_, err := run(context.Background(), w.cfg, Options{}, testHooks())
+		if !errors.Is(err, publish.ErrSeqBehindFeed) || !strings.Contains(err.Error(), "pipeline.db") {
+			t.Fatalf("run %d: err = %v, want ErrSeqBehindFeed naming pipeline.db", i, err)
+		}
 	}
 	if n := w.hits.Load(); n != before {
 		t.Errorf("%d requests after the seq check failed", n-before)
 	}
 	if m := w.manifest(t); m.Seq != 2 {
 		t.Errorf("manifest seq %d, want 2 (unchanged)", m.Seq)
+	}
+	st, err := store.Open(w.cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if last, err := st.LastRunSeq(); err != nil || last != 0 {
+		t.Errorf("LastRunSeq = %d, %v; want 0 (refused runs use no seq)", last, err)
 	}
 }

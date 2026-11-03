@@ -103,6 +103,17 @@ func (s *Store) Ping() error {
 	return err
 }
 
+// LastRunSeq returns the sequence number of the last run (0 on a fresh
+// database). It does not change it.
+func (s *Store) LastRunSeq() (int64, error) {
+	var seq int64
+	err := s.db.QueryRow(`SELECT seq FROM run_seq WHERE id = 1`).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
 // BeginRun returns the next global sequence number (1 on a fresh database).
 func (s *Store) BeginRun() (int64, error) {
 	var seq int64

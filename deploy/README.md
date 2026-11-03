@@ -79,6 +79,13 @@ Exit codes:
 - 3: another run holds the lock. This run did nothing.
 - 64: a usage error.
 
+### "this run would be seq N" (exit 1)
+
+The run refuses to start when the feed folder holds a newer feed than `pipeline.db` knows. This occurs when `pipeline.db` was deleted, or restored from an older backup, and the feed folder stayed. The refused run changes nothing. To recover, do one of these:
+
+1. Put back the newer `pipeline.db` (and its `-wal` file, if there is one).
+2. Start a new feed: stop the job, move the feed folder (`out_dir`) away, and run `flare-pipeline run --full`. The new feed starts again at a lower seq, so every engine that used the old feed must be reset.
+
 ## Look at the feed
 
 ```sh
