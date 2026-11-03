@@ -117,52 +117,61 @@ func (r *run) warn(msg string) {
 func (r *run) loadIndex(ctx context.Context, etag string) (releases []*semver.Version, newETag string, changed bool, err error) {
 	cache := filepath.Join(r.env.Cfg.CacheDir, distCache)
 	cached, cerr := os.ReadFile(cache)
-	cond := fetch.Conditional{}
-	if cerr == nil && !r.env.Full && etag != "" {
-		cond.ETag = etag
-	}
-	resp, err := r.env.Fetch.Get(ctx, r.env.Cfg.Sources.NodeDistIndex, cond, nil)
-	if err != nil {
-		return nil, "", false, err
-	}
-	defer func() {
+	useETag := cerr == nil && !r.env.Full && etag != ""
+	for {
+		cond := fetch.Conditional{}
+		if useETag {
+			cond.ETag = etag
+		}
+		resp, err := r.env.Fetch.Get(ctx, r.env.Cfg.Sources.NodeDistIndex, cond, nil)
+		if err != nil {
+			return nil, "", false, err
+		}
+		notModified := resp.Status == 304
+		body := cached
+		if !notModified {
+			body, err = readAll(resp)
+		}
 		if resp.Body != nil {
 			resp.Body.Close()
 		}
-	}()
-	body := cached
-	if resp.Status != 304 {
-		if body, err = readAll(resp); err != nil {
+		if err != nil {
 			return nil, "", false, err
 		}
-		changed = true
-	}
-	releases, err = parseIndex(body)
-	if err != nil {
-		return nil, "", false, err
-	}
-	if changed {
+		releases, skipped, err := parseIndex(body)
+		if err != nil {
+			if notModified {
+				// The cached copy is corrupt: ask again without a validator.
+				r.warn("cached index.json is unusable, fetching it again: " + err.Error())
+				useETag = false
+				continue
+			}
+			return nil, "", false, err
+		}
+		if skipped > 0 {
+			r.warn(fmt.Sprintf("index.json: %d entries with an unparsable version", skipped))
+		}
+		if notModified {
+			return releases, etag, false, nil
+		}
 		if err := writeAtomic(cache, body); err != nil {
 			r.warn("cannot cache index.json: " + err.Error())
 		}
+		return releases, resp.ETag, true, nil
 	}
-	newETag = resp.ETag
-	if resp.Status == 304 {
-		newETag = etag
-	}
-	return releases, newETag, changed, nil
 }
 
 // parseIndex returns the released (not prerelease) versions of an index.json
-// body, sorted ascending.
-func parseIndex(body []byte) ([]*semver.Version, error) {
+// body, sorted ascending, and the number of entries whose version did not parse.
+func parseIndex(body []byte) ([]*semver.Version, int, error) {
 	var rows []struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return nil, fmt.Errorf("index.json: %w", err)
+		return nil, 0, fmt.Errorf("index.json: %w", err)
 	}
 	var out []*semver.Version
+	skipped := 0
 	for _, row := range rows {
 		s := strings.TrimPrefix(row.Version, "v")
 		if s == "" || strings.Contains(s, "-") {
@@ -170,13 +179,15 @@ func parseIndex(body []byte) ([]*semver.Version, error) {
 		}
 		if v, err := semver.NewVersion(s); err == nil {
 			out = append(out, v)
+		} else {
+			skipped++
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("index.json: no released versions")
+		return nil, skipped, fmt.Errorf("index.json: no released versions")
 	}
 	slices.SortFunc(out, func(a, b *semver.Version) int { return a.Compare(b) })
-	return out, nil
+	return out, skipped, nil
 }
 
 func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes, releases []*semver.Version, indexChanged bool) error {

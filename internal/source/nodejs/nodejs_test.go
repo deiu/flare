@@ -420,3 +420,38 @@ func TestParseConstraint(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeCorruptCachedIndexIsRefetched(t *testing.T) {
+	h := newHarness(t)
+	h.put(t, "1.json", fixture(t, "1.json"))
+	h.commit(t)
+	h.sync(t, false)
+	cache := filepath.Join(h.env.Cfg.CacheDir, distCache)
+	if err := os.WriteFile(cache, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.requests = nil
+	stats := h.sync(t, false) // the server answers 304 to the stored ETag
+	if stats.Warnings != 1 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if !slices.Equal(h.requests, []string{`"v1"`, ""}) {
+		t.Errorf("requests = %q", h.requests)
+	}
+	if b, _ := os.ReadFile(cache); string(b) == "{not json" {
+		t.Error("cache not repaired")
+	}
+	if _, ok := h.records(t)["NODE-1"]; !ok {
+		t.Error("record lost")
+	}
+}
+
+func TestNodeUnparsableIndexVersionsWarn(t *testing.T) {
+	h := newHarness(t)
+	h.setIndex(indexOf("v8.1.3", "v8.1.4", "vfoo", "v7.x.y"), `"a"`)
+	h.put(t, "1.json", fixture(t, "1.json"))
+	h.commit(t)
+	if stats := h.sync(t, false); stats.Warnings != 1 || stats.Puts != 1 {
+		t.Fatalf("stats = %+v", stats)
+	}
+}
