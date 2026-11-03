@@ -514,3 +514,23 @@ func TestNodeFullWithNoFilesFails(t *testing.T) {
 		t.Fatalf("records = %v", h.records(t))
 	}
 }
+
+func TestNodeIncrementalMissingFolderFails(t *testing.T) {
+	h := newHarness(t)
+	h.put(t, "1.json", fixture(t, "1.json"))
+	h.commit(t)
+	h.sync(t, false)
+	git(t, h.repo, "rm", "-q", "-r", "vuln")
+	if err := os.WriteFile(filepath.Join(h.repo, "README.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.commit(t)
+	seq, _ := h.env.Store.BeginRun()
+	h.env.Seq, h.env.Full = seq, false
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil || !strings.Contains(err.Error(), "folder is missing") {
+		t.Fatalf("err = %v, want the missing folder error", err)
+	}
+	if n := len(h.records(t)); n != 1 {
+		t.Fatalf("%d records, want 1 (unchanged)", n)
+	}
+}

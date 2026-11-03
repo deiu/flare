@@ -80,11 +80,13 @@ func (r *run) warn(msg string) {
 }
 
 func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes) error {
+	// A missing folder means upstream moved it. Git then lists every file as
+	// deleted, so an incremental pass would delete every stored record too.
+	if _, err := os.Stat(filepath.Join(dir, subdir)); os.IsNotExist(err) {
+		return fmt.Errorf("the %s folder is missing from the clone", subdir)
+	}
 	if ch.Full && len(ch.Changed) == 0 {
 		// The sweep would delete every stored record.
-		if _, err := os.Stat(filepath.Join(dir, subdir)); os.IsNotExist(err) {
-			return fmt.Errorf("the %s folder is missing from the clone", subdir)
-		}
 		return fmt.Errorf("the clone has no advisory files under %s", subdir)
 	}
 	seen := map[string]map[string]struct{}{}

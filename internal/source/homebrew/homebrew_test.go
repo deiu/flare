@@ -387,3 +387,23 @@ func TestHomebrewFullWithNoFilesFails(t *testing.T) {
 		})
 	}
 }
+
+func TestHomebrewIncrementalMissingFolderFails(t *testing.T) {
+	h := newHarness(t)
+	put(t, h.repo, highFile, fixture(t, highFile))
+	commit(t, h.repo)
+	h.sync(t, false)
+	git(t, h.repo, "rm", "-q", "-r", "advisories")
+	if err := os.WriteFile(filepath.Join(h.repo, "README.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, h.repo)
+	seq, _ := h.env.Store.BeginRun()
+	h.env.Seq, h.env.Full = seq, false
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil || !strings.Contains(err.Error(), "advisories folder is missing") {
+		t.Fatalf("err = %v, want the missing folder error", err)
+	}
+	if n := len(h.records(t)); n != 1 {
+		t.Fatalf("%d records, want 1 (unchanged)", n)
+	}
+}

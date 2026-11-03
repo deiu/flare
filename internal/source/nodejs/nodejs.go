@@ -195,6 +195,11 @@ func parseIndex(body []byte) ([]*semver.Version, []string, error) {
 }
 
 func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes, releases []*semver.Version, indexChanged bool) error {
+	// A missing folder means upstream moved it. Git then lists every file as
+	// deleted, so an incremental pass would delete every stored record too.
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(subdir))); os.IsNotExist(err) {
+		return fmt.Errorf("the %s folder is missing from the clone", subdir)
+	}
 	all := ch.Full || indexChanged
 	files := ch.Changed
 	if all {
