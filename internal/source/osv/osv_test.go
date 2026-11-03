@@ -61,6 +61,7 @@ type fakeOSV struct {
 	padOld   int    // extra old CSV lines
 	afterZip func()
 	eco      string
+	rawZip   []byte // served instead of a generated zip
 	failID   string // record whose file returns 500
 
 	zipHits    atomic.Int32
@@ -88,6 +89,10 @@ func (f *fakeOSV) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case name == "all.zip":
 		f.zipHits.Add(1)
+		if f.rawZip != nil {
+			w.Write(f.rawZip)
+			return
+		}
 		f.mu.Lock()
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
@@ -408,5 +413,62 @@ func TestOSVForceFull(t *testing.T) {
 	s := h.sync()
 	if s.Deletes != 1 || h.ids("npm")["A-4"] {
 		t.Fatalf("stats %+v", s)
+	}
+}
+
+func TestOSVIncrementalBadRecordKeepsCopy(t *testing.T) {
+	h := newHarness(t)
+	h.seedFour()
+	h.sync()
+	h.f.set("A-3", ts(20), []byte("{not json"))
+	s := h.sync()
+	if s.Warnings != 1 || s.Deletes != 0 || !h.ids("npm")["A-3"] {
+		t.Fatalf("stats %+v ids %v", s, h.ids("npm"))
+	}
+	if want := ts(20).Format(time.RFC3339Nano); h.cursor() != want {
+		t.Fatalf("cursor %q want %q", h.cursor(), want)
+	}
+}
+
+func TestOSVFullBadRecordKeepsCopy(t *testing.T) {
+	h := newHarness(t)
+	h.seedFour()
+	h.sync()
+	h.f.records["A-3"] = []byte("{not json")
+	h.env.Full = true
+	s := h.sync()
+	if s.Warnings != 1 || s.Deletes != 0 || !h.ids("npm")["A-3"] || len(h.ids("npm")) != 4 {
+		t.Fatalf("stats %+v ids %v", s, h.ids("npm"))
+	}
+}
+
+func TestOSVFullCorruptZipEntryFails(t *testing.T) {
+	h := newHarness(t)
+	h.seedFour()
+	h.sync()
+	before := h.cursor()
+	// Stored (uncompressed) entry with a flipped data byte: CRC mismatch.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for id, b := range h.f.records {
+		fw, _ := zw.CreateHeader(&zip.FileHeader{Name: id + ".json", Method: zip.Store})
+		fw.Write(b)
+	}
+	zw.Close()
+	raw := buf.Bytes()
+	i := bytes.Index(raw, []byte(`"summary":"s"`))
+	if i < 0 {
+		t.Fatal("marker not found")
+	}
+	raw[i+len(`"summary":"`)] = 'X'
+	h.f.rawZip = raw
+	h.env.Full = true
+	seq, _ := h.st.BeginRun()
+	h.env.Seq = seq
+	if _, err := h.src.Sync(context.Background(), h.env); err == nil {
+		t.Fatal("want error")
+	}
+	if len(h.ids("npm")) != 4 || h.cursor() != before {
+		t.Fatalf("store changed: %v cursor %q", h.ids("npm"), h.cursor())
 	}
 }

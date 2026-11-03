@@ -53,18 +53,21 @@ type result struct {
 }
 
 type run struct {
-	s     *osvSource
-	env   *source.Env
-	stats source.Stats
+	s      *osvSource
+	env    *source.Env
+	log    *slog.Logger
+	stats  source.Stats
+	shards []string // shards of this source before an incremental sync
 }
 
 // Sync runs a full or an incremental sync.
 func (s *osvSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error) {
-	if env.Log == nil {
-		env.Log = slog.Default()
+	log := env.Log
+	if log == nil {
+		log = slog.Default()
 	}
 	start := time.Now()
-	r := &run{s: s, env: env}
+	r := &run{s: s, env: env, log: log}
 	st, err := env.Store.SourceState(s.name)
 	if err != nil {
 		return source.Stats{}, err
@@ -76,7 +79,7 @@ func (s *osvSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 		err = r.incremental(ctx, st, cursor)
 		if errors.Is(err, errTooMany) {
 			mode = "full"
-			r.stats = source.Stats{}
+			r.stats = source.Stats{Warnings: r.stats.Warnings}
 			err = r.full(ctx, st)
 		}
 	} else {
@@ -85,7 +88,7 @@ func (s *osvSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 	if err != nil {
 		return r.stats, fmt.Errorf("%s: %w", s.name, err)
 	}
-	env.Log.Info("osv sync", "ecosystem", s.eco, "mode", mode, "puts", r.stats.Puts,
+	log.Info("osv sync", "ecosystem", s.eco, "mode", mode, "puts", r.stats.Puts,
 		"deletes", r.stats.Deletes, "warnings", r.stats.Warnings, "duration", time.Since(start))
 	return r.stats, nil
 }
@@ -102,7 +105,7 @@ func (r *run) url(parts ...string) string {
 
 func (r *run) warn(msg string) {
 	r.stats.Warnings++
-	r.env.Log.Warn(msg, "source", r.s.name)
+	r.log.Warn(msg, "source", r.s.name)
 }
 
 // csvLines streams modified_id.csv (newest first) and calls fn for each line
@@ -183,9 +186,14 @@ func (r *run) full(ctx context.Context, old store.State) error {
 		}
 	}
 	seen := map[string]map[string]struct{}{}
+	keep := map[string]struct{}{} // IDs of records that did not parse
 	err = consumeJobs(ctx, r, r.env.Workers, files, func(ctx context.Context, f *zip.File) result {
 		return r.decodeZipEntry(f)
 	}, func(res result) error {
+		if res.bad {
+			keep[res.id] = struct{}{} // keep stored copies through the sweep
+			return nil
+		}
 		if res.withdrawn {
 			return nil // not stored; the sweep removes older copies
 		}
@@ -208,6 +216,12 @@ func (r *run) full(ctx context.Context, old store.State) error {
 		return err
 	}
 	for _, shard := range shards {
+		if seen[shard] == nil {
+			seen[shard] = map[string]struct{}{}
+		}
+		for id := range keep {
+			seen[shard][id] = struct{}{}
+		}
 		n, err := r.env.Store.DeleteMissing(r.s.name, shard, seen[shard], r.env.Seq)
 		if err != nil {
 			return err
@@ -228,16 +242,21 @@ func (r *run) full(ctx context.Context, old store.State) error {
 
 func (r *run) decodeZipEntry(f *zip.File) result {
 	id := strings.TrimSuffix(filepath.Base(f.Name), ".json")
+	// A damaged archive entry is not a bad record: stop before the sweep.
 	rc, err := f.Open()
 	if err != nil {
-		return result{id: id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", f.Name, err)}}
+		return result{id: id, err: fmt.Errorf("zip entry %s: %w", f.Name, err)}
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(rc)
 	if err != nil {
-		return result{id: id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", f.Name, err)}}
+		return result{id: id, err: fmt.Errorf("zip entry %s: %w", f.Name, err)}
 	}
-	return r.decode(id, b)
+	res := r.decode(id, b)
+	if !res.bad && res.id != id {
+		res.warns = append(res.warns, fmt.Sprintf("zip entry %s holds record %s", f.Name, res.id))
+	}
+	return res
 }
 
 func (r *run) decode(id string, b []byte) result {
@@ -368,6 +387,10 @@ func (r *run) incremental(ctx context.Context, st store.State, cursor time.Time)
 		return nil // empty list or nothing at or after the cursor
 	}
 
+	r.shards, err = r.env.Store.ShardsOf(r.s.name)
+	if err != nil {
+		return err
+	}
 	conc := r.env.Cfg.HTTPConcurrency
 	err = consumeJobs(ctx, r, conc, ids, r.fetchOne, r.applyIncremental)
 	if err != nil {
@@ -402,20 +425,20 @@ func (r *run) fetchOne(ctx context.Context, id string) result {
 }
 
 func (r *run) applyIncremental(res result) error {
-	for shard, rec := range res.recs {
+	if res.bad {
+		return nil // keep what we have
+	}
+	recs := res.recs
+	if res.withdrawn || res.gone {
+		recs = nil
+	}
+	for shard, rec := range recs {
 		if err := r.put(shard, res.id, rec); err != nil {
 			return err
 		}
 	}
-	if res.bad {
-		return nil // keep what we have
-	}
-	shards, err := r.env.Store.ShardsOf(r.s.name)
-	if err != nil {
-		return err
-	}
-	for _, shard := range shards {
-		if _, ok := res.recs[shard]; ok {
+	for _, shard := range r.shards {
+		if _, ok := recs[shard]; ok {
 			continue
 		}
 		deleted, err := r.env.Store.Delete(r.s.name, shard, res.id, r.env.Seq)
