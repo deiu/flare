@@ -1,0 +1,221 @@
+// Package osvjson parses OSV vulnerability JSON and converts one record into
+// slim feed records, one per shard.
+package osvjson
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/deiu/flare/internal/actions"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/severity"
+)
+
+const (
+	severitySource = "osv"
+	maxSummary     = 200
+	maxRefs        = 4
+)
+
+// Event is one range event. OSV events are one-key objects, which feed.Event
+// decodes directly.
+type Event = feed.Event
+
+// Vuln is an OSV vulnerability record.
+type Vuln struct {
+	ID               string          `json:"id"`
+	Modified         time.Time       `json:"modified"`
+	Withdrawn        *time.Time      `json:"withdrawn,omitempty"`
+	Aliases          []string        `json:"aliases,omitempty"`
+	Upstream         []string        `json:"upstream,omitempty"`
+	Summary          string          `json:"summary,omitempty"`
+	Details          string          `json:"details,omitempty"`
+	Severity         []Severity      `json:"severity,omitempty"`
+	Affected         []Affected      `json:"affected,omitempty"`
+	References       []Reference     `json:"references,omitempty"`
+	DatabaseSpecific json.RawMessage `json:"database_specific,omitempty"`
+}
+
+// Severity is one OSV severity entry (CVSS_V4, CVSS_V3, CVSS_V2 or Ubuntu).
+type Severity struct {
+	Type  string `json:"type"`
+	Score string `json:"score"`
+}
+
+// Affected is one OSV affected entry.
+type Affected struct {
+	Package           Package         `json:"package"`
+	Ranges            []Range         `json:"ranges,omitempty"`
+	Versions          []string        `json:"versions,omitempty"`
+	EcosystemSpecific json.RawMessage `json:"ecosystem_specific,omitempty"`
+	DatabaseSpecific  json.RawMessage `json:"database_specific,omitempty"`
+}
+
+// Package identifies the affected package.
+type Package struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+	Purl      string `json:"purl,omitempty"`
+}
+
+// Range is an OSV version range.
+type Range struct {
+	Type   string  `json:"type"`
+	Events []Event `json:"events,omitempty"`
+}
+
+// Reference is an OSV reference.
+type Reference struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+// Parse decodes one OSV record.
+func Parse(b []byte) (Vuln, error) {
+	var v Vuln
+	if err := json.Unmarshal(b, &v); err != nil {
+		return Vuln{}, fmt.Errorf("parse OSV record: %w", err)
+	}
+	return v, nil
+}
+
+// Convert returns one record per shard, keyed by shard ID, for the affected
+// entries whose ecosystem base (text before the first ":") equals base. It
+// also returns human-readable warnings. It does not look at Withdrawn.
+func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
+	var warns []string
+	out := map[string]feed.Record{}
+	var template *feed.Record // shared record fields, built on first match
+
+	for _, a := range v.Affected {
+		eco := a.Package.Ecosystem
+		if b, _, _ := strings.Cut(eco, ":"); b != base {
+			continue
+		}
+		if template == nil {
+			sev, w := pickSeverity(v)
+			warns = append(warns, w...)
+			template = &feed.Record{
+				ID:       v.ID,
+				Aliases:  aliases(v),
+				Modified: v.Modified,
+				Kind:     kind(v.ID),
+				Summary:  summary(v),
+				Severity: sev,
+				Refs:     refs(v),
+			}
+		}
+		shard := feed.ShardID(eco)
+		rec, ok := out[shard]
+		if !ok {
+			rec = *template
+		}
+		rec.Affected = append(rec.Affected, convertAffected(v.ID, a))
+		out[shard] = rec
+	}
+	return out, warns
+}
+
+func kind(id string) string {
+	if strings.HasPrefix(id, "MAL-") {
+		return feed.KindMalicious
+	}
+	return feed.KindVuln
+}
+
+func aliases(v Vuln) []string {
+	all := append(slices.Clone(v.Aliases), v.Upstream...)
+	sort.Strings(all)
+	return slices.Compact(all)
+}
+
+func summary(v Vuln) string {
+	s := strings.TrimSpace(v.Summary)
+	if s == "" {
+		s, _, _ = strings.Cut(strings.TrimSpace(v.Details), "\n")
+		s = strings.TrimSpace(s)
+	}
+	if r := []rune(s); len(r) > maxSummary {
+		s = string(r[:maxSummary])
+	}
+	return s
+}
+
+func refs(v Vuln) []string {
+	first := "https://osv.dev/vulnerability/" + v.ID
+	out := []string{first}
+	seen := map[string]bool{first: true}
+	add := func(wantPriority bool) {
+		for _, r := range v.References {
+			priority := r.Type == "ADVISORY" || r.Type == "FIX"
+			if priority != wantPriority || r.URL == "" || seen[r.URL] || len(out) > maxRefs {
+				continue
+			}
+			seen[r.URL] = true
+			out = append(out, r.URL)
+		}
+	}
+	add(true)
+	add(false)
+	return out
+}
+
+// pickSeverity chooses the best valid CVSS vector (v4, v3, v2), then the
+// database_specific label, then an Ubuntu severity entry.
+func pickSeverity(v Vuln) (feed.Severity, []string) {
+	var warns []string
+	var cands []feed.Severity
+	for _, typ := range []string{"CVSS_V4", "CVSS_V3", "CVSS_V2"} {
+		for _, s := range v.Severity {
+			if s.Type != typ {
+				continue
+			}
+			sev, err := severity.FromVector(s.Score, severitySource)
+			if err != nil {
+				warns = append(warns, fmt.Sprintf("%s: skipping invalid %s vector %q: %v", v.ID, typ, s.Score, err))
+				continue
+			}
+			cands = append(cands, sev)
+		}
+	}
+	var ds struct {
+		Severity string `json:"severity"`
+	}
+	if len(v.DatabaseSpecific) > 0 && json.Unmarshal(v.DatabaseSpecific, &ds) == nil && ds.Severity != "" {
+		cands = append(cands, severity.FromLabel(ds.Severity, severitySource))
+	}
+	for _, s := range v.Severity {
+		if s.Type == "Ubuntu" {
+			cands = append(cands, severity.FromLabel(s.Score, severitySource))
+		}
+	}
+	best := severity.Best(cands...)
+	if best.Level == feed.SeverityUnknown {
+		best.Source = severitySource
+	}
+	return best, warns
+}
+
+func convertAffected(id string, a Affected) feed.Affected {
+	var fixed []string
+	var ranges []feed.Range
+	for _, r := range a.Ranges {
+		ranges = append(ranges, feed.Range{Type: r.Type, Events: slices.Clone(r.Events)})
+		for _, e := range r.Events {
+			if e.Fixed != "" && !slices.Contains(fixed, e.Fixed) {
+				fixed = append(fixed, e.Fixed)
+			}
+		}
+	}
+	return feed.Affected{
+		Ecosystem: a.Package.Ecosystem,
+		Package:   a.Package.Name,
+		Ranges:    ranges,
+		Versions:  slices.Clone(a.Versions),
+		Action:    actions.For(a.Package.Ecosystem, a.Package.Name, id, fixed),
+	}
+}
