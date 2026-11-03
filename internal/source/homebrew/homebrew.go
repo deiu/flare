@@ -5,7 +5,6 @@ package homebrew
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,18 +19,13 @@ import (
 	"github.com/deiu/flare/internal/osvjson"
 	"github.com/deiu/flare/internal/source"
 	"github.com/deiu/flare/internal/source/gitsync"
+	"github.com/deiu/flare/internal/store"
 )
 
 const (
 	name   = "homebrew"
 	subdir = "advisories"
 	base   = "Homebrew"
-
-	// Cursor values in the source state. A run that stops between the Git
-	// update and the last write leaves stateDirty, and the next run starts
-	// from a new clone, because the clone is already ahead of the store.
-	stateDirty  = "applying"
-	stateSynced = "synced"
 )
 
 type homebrewSource struct{}
@@ -65,40 +59,10 @@ func (homebrewSource) Sync(ctx context.Context, env *source.Env) (source.Stats, 
 	}
 	start := time.Now()
 	r := &run{env: env, log: log}
-	st, err := env.Store.SourceState(name)
-	if err != nil {
-		return source.Stats{}, err
-	}
 	dir := filepath.Join(env.Cfg.CacheDir, "git", "homebrew-advisories")
-	// Mark the run before Git moves the clone. A run that stops anywhere
-	// after this leaves the marker, and the next run starts from a new clone.
-	// A Git error restores the previous state.
-	prev := st
-	forceClone := env.Full || st.Cursor != stateSynced
-	st.Cursor = stateDirty
-	if err := env.Store.SetSourceState(name, st); err != nil {
-		return source.Stats{}, err
-	}
-	fail := func(err error) (source.Stats, error) {
-		if rerr := env.Store.SetSourceState(name, prev); rerr != nil {
-			err = errors.Join(err, rerr)
-		}
-		return source.Stats{}, fmt.Errorf("%s: %w", name, err)
-	}
-	if forceClone {
-		if err := os.RemoveAll(dir); err != nil {
-			return fail(err)
-		}
-	}
-	ch, err := gitsync.Sync(ctx, env.Cfg.Sources.HomebrewGit, dir, subdir)
+	ch, err := source.SyncGit(ctx, env, name, env.Cfg.Sources.HomebrewGit, dir, subdir,
+		func(ch gitsync.Changes, _ *store.State) error { return r.apply(ctx, dir, ch) })
 	if err != nil {
-		return fail(err)
-	}
-	if err := r.apply(ctx, dir, ch); err != nil {
-		return r.stats, fmt.Errorf("%s: %w", name, err)
-	}
-	st.Cursor = stateSynced
-	if err := env.Store.SetSourceState(name, st); err != nil {
 		return r.stats, err
 	}
 	mode := "incremental"
