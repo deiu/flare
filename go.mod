@@ -1,11 +1,12 @@
 module github.com/deiu/flare
 
-go 1.25
+go 1.25.0
 
 require gopkg.in/yaml.v3 v3.0.1
 
 require (
 	github.com/klauspost/compress v1.20.3
+	golang.org/x/time v0.15.0
 	modernc.org/sqlite v1.44.3
 )
 
