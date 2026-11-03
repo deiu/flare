@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -185,5 +186,53 @@ func TestGenerateKeyFilesRefusesOverwrite(t *testing.T) {
 	env, _ := SignManifest(sampleManifest(), lp)
 	if _, err := VerifyManifest(env, lpub); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerifyManifestRejects(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	env, err := SignManifest(sampleManifest(), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e struct {
+		Body string `json:"body"`
+		Sig  string `json:"sig"`
+	}
+	if err := json.Unmarshal(env, &e); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(body, sig string) []byte {
+		b, _ := json.Marshal(map[string]string{"body": body, "sig": sig})
+		return b
+	}
+	sig, _ := base64.StdEncoding.DecodeString(e.Sig)
+	flipped := append([]byte(nil), sig...)
+	flipped[0] ^= 0x01
+	cases := []struct {
+		name string
+		env  []byte
+		pub  ed25519.PublicKey
+	}{
+		{"tampered sig", mk(e.Body, base64.StdEncoding.EncodeToString(flipped)), pub},
+		{"malformed json", []byte(`{"body":`), pub},
+		{"not json", []byte(`garbage`), pub},
+		{"invalid base64 body", mk("!!!not-base64!!!", e.Sig), pub},
+		{"invalid base64 sig", mk(e.Body, "!!!not-base64!!!"), pub},
+		{"empty sig", mk(e.Body, ""), pub},
+		{"truncated sig", mk(e.Body, base64.StdEncoding.EncodeToString(sig[:32])), pub},
+		{"missing keys", []byte(`{}`), pub},
+		{"missing sig", []byte(`{"body":"` + e.Body + `"}`), pub},
+		{"missing body", []byte(`{"sig":"` + e.Sig + `"}`), pub},
+		{"nil public key", env, nil},
+		{"short public key", env, pub[:16]},
+		{"long public key", env, append(append(ed25519.PublicKey(nil), pub...), 0)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := VerifyManifest(tc.env, tc.pub); !errors.Is(err, ErrBadSignature) {
+				t.Fatalf("got %v, want ErrBadSignature", err)
+			}
+		})
 	}
 }
