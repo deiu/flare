@@ -1,7 +1,7 @@
 # Flare: design
 
 Date: 2026-11-03
-Status: ready for owner approval (builder check done)
+Status: approved by the owner on 2026-11-03 (builder check done)
 
 "Flare" is the name of the repository. It is the working name of the product.
 
