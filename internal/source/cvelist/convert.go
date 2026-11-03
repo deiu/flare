@@ -24,6 +24,7 @@ const (
 const (
 	hintNoVersionRange  = "no_version_range"
 	hintMappingNotExact = "mapping_not_exact"
+	hintPartialRange    = "partial_version_range"
 )
 
 const (
@@ -86,11 +87,12 @@ type affectedEntry struct {
 }
 
 type versionEntry struct {
-	Version         string `json:"version"`
-	Status          string `json:"status"`
-	LessThan        string `json:"lessThan"`
-	LessThanOrEqual string `json:"lessThanOrEqual"`
-	VersionType     string `json:"versionType"`
+	Version         string            `json:"version"`
+	Status          string            `json:"status"`
+	LessThan        string            `json:"lessThan"`
+	LessThanOrEqual string            `json:"lessThanOrEqual"`
+	VersionType     string            `json:"versionType"`
+	Changes         []json.RawMessage `json:"changes"`
 }
 
 // Convert turns one CVE JSON 5.x record into its severities and the feed
@@ -117,11 +119,14 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		break
 	}
 
-	hits := matchProducts(rec, m)
+	hits := matchProducts(rec, m, id, &res.Warnings)
 	if len(hits) == 0 {
 		return res, nil
 	}
-	modified, _ := time.Parse(time.RFC3339, rec.Metadata.DateUpdated)
+	modified, err := time.Parse(time.RFC3339, rec.Metadata.DateUpdated)
+	if err != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s: bad dateUpdated %q: %v", id, rec.Metadata.DateUpdated, err))
+	}
 	base := feed.Record{
 		ID:       id,
 		Modified: modified,
@@ -144,11 +149,14 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		aff := feed.Affected{Ecosystem: eco, Package: h.product.ID, Ranges: h.ranges, Versions: h.versions}
 		aff.Action = actions.For(eco, h.product.ID, id, h.fixed)
 		r.Affected = append(r.Affected, aff)
-		if len(h.ranges) == 0 && len(h.versions) == 0 {
-			r.ConfidenceHints = addHint(r.ConfidenceHints, hintNoVersionRange)
+		switch {
+		case len(h.ranges) == 0 && len(h.versions) == 0:
+			r.ConfidenceHints = appendUnique(r.ConfidenceHints, hintNoVersionRange)
+		case h.skipped > 0:
+			r.ConfidenceHints = appendUnique(r.ConfidenceHints, hintPartialRange)
 		}
 		if !h.product.Exact {
-			r.ConfidenceHints = addHint(r.ConfidenceHints, hintMappingNotExact)
+			r.ConfidenceHints = appendUnique(r.ConfidenceHints, hintMappingNotExact)
 		}
 		res.Records[shard] = r
 	}
@@ -187,13 +195,17 @@ type hit struct {
 	ranges   []feed.Range
 	versions []string
 	fixed    []string
+	skipped  int  // affected version entries that gave nothing and were not placeholders
+	affected bool // some matched CNA entry says the product is affected
 }
 
 // matchProducts matches each CNA affected entry to the mapping and merges the
-// entries that match the same product. A CNA entry also uses the CPEs of the
-// ADP entries that name the same vendor and product, or all ADP CPEs when the
-// CNA lists a single entry.
-func matchProducts(rec cveRecord, m *mapping.Mapping) []*hit {
+// entries that match the same product. The vendor and product pair wins; ADP
+// CPEs are used only when it does not match. They come from the ADP entries
+// that name the same vendor and product, or from all ADP entries when the CNA
+// lists a single entry. A product is kept only if a matched entry has an
+// affected version or defaultStatus "affected".
+func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]string) []*hit {
 	var adpEntries []affectedEntry
 	for _, adp := range rec.Containers.ADP {
 		adpEntries = append(adpEntries, adp.Affected...)
@@ -202,15 +214,17 @@ func matchProducts(rec cveRecord, m *mapping.Mapping) []*hit {
 	var hits []*hit
 	byID := map[string]*hit{}
 	for _, a := range cna {
-		cpes := append([]string(nil), a.CPEs...)
-		for _, e := range adpEntries {
-			if len(cna) == 1 || (sameName(e.Vendor, a.Vendor) && sameName(e.Product, a.Product)) {
-				cpes = append(cpes, e.CPEs...)
-			}
-		}
-		p, ok := m.Match(a.Vendor, a.Product, cpes)
+		p, ok := m.Match(a.Vendor, a.Product, nil)
 		if !ok {
-			continue
+			cpes := append([]string(nil), a.CPEs...)
+			for _, e := range adpEntries {
+				if len(cna) == 1 || (sameName(e.Vendor, a.Vendor) && sameName(e.Product, a.Product)) {
+					cpes = append(cpes, e.CPEs...)
+				}
+			}
+			if p, ok = m.Match("", "", cpes); !ok {
+				continue
+			}
 		}
 		h := byID[p.ID]
 		if h == nil {
@@ -218,9 +232,16 @@ func matchProducts(rec cveRecord, m *mapping.Mapping) []*hit {
 			byID[p.ID] = h
 			hits = append(hits, h)
 		}
-		h.addVersions(a.Versions)
+		label := fmt.Sprintf("%s %s/%s", id, a.Vendor, a.Product)
+		h.addEntry(a, label, warnings)
 	}
-	return hits
+	kept := hits[:0]
+	for _, h := range hits {
+		if h.affected {
+			kept = append(kept, h)
+		}
+	}
+	return kept
 }
 
 func sameName(a, b string) bool {
@@ -230,79 +251,110 @@ func sameName(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-// addVersions converts the affected versions entries into ranges and exact versions.
-func (h *hit) addVersions(entries []versionEntry) {
-	for _, v := range entries {
+// addEntry adds the affected versions of one CNA entry to the hit.
+func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
+	if a.DefaultStatus == "affected" {
+		h.affected = true
+	}
+	for _, v := range a.Versions {
 		if v.Status != "affected" {
 			continue
 		}
-		version := strings.TrimSpace(v.Version)
-		switch {
-		case v.LessThan != "" || v.LessThanOrEqual != "":
-			h.addRange(v, version)
-		case usable(version) && !noVersion(version):
-			h.versions = appendUnique(h.versions, version)
+		h.affected = true
+		reason := h.addVersion(v)
+		if reason != "" {
+			h.skipped++
+			*warnings = append(*warnings, fmt.Sprintf("%s: skipped version entry %q: %s", label, v.Version, reason))
 		}
 	}
 }
 
-func (h *hit) addRange(v versionEntry, version string) {
+// addVersion converts one affected version entry. It returns why the entry
+// was skipped, or "" when it was used or carries no version information.
+func (h *hit) addVersion(v versionEntry) string {
+	version := strings.TrimSpace(v.Version)
+	lt, lte := strings.TrimSpace(v.LessThan), strings.TrimSpace(v.LessThanOrEqual)
+	if lt == "" && lte == "" {
+		if isPlaceholder(version, false) {
+			return ""
+		}
+		if reason := unusable(v, version); reason != "" {
+			return reason
+		}
+		h.versions = appendUnique(h.versions, version)
+		return ""
+	}
+	if reason := unusable(v, version); reason != "" {
+		return reason
+	}
 	introduced := "0"
-	if usable(version) && !isPlaceholder(version) {
+	if !isPlaceholder(version, true) {
 		introduced = version
 	}
 	var end feed.Event
-	switch {
-	case strings.TrimSpace(v.LessThan) != "":
-		bound := strings.TrimSpace(v.LessThan)
-		if !usable(bound) || isPlaceholder(bound) {
-			return
+	if lt != "" {
+		if isPlaceholder(lt, true) || badVersion(lt) {
+			return "unusable lessThan " + lt
 		}
 		// Chrome repeats the fixed version in "version"; that is not a start.
-		if introduced == bound {
+		if introduced == lt {
 			introduced = "0"
 		}
-		end = feed.Event{Fixed: bound}
-		h.fixed = appendUnique(h.fixed, bound)
-	default:
-		bound := strings.TrimSpace(v.LessThanOrEqual)
-		if !usable(bound) || isPlaceholder(bound) {
-			return
+		end = feed.Event{Fixed: lt}
+		h.fixed = appendUnique(h.fixed, lt)
+	} else {
+		if isPlaceholder(lte, true) || badVersion(lte) {
+			return "unusable lessThanOrEqual " + lte
 		}
-		end = feed.Event{LastAffected: bound}
-	}
-	if version != "" && !usable(version) {
-		return
+		end = feed.Event{LastAffected: lte}
 	}
 	typ := "ECOSYSTEM"
 	if strings.EqualFold(v.VersionType, "semver") {
 		typ = "SEMVER"
 	}
 	h.ranges = append(h.ranges, feed.Range{Type: typ, Events: []feed.Event{{Introduced: introduced}, end}})
+	return ""
 }
 
-// noVersion reports whether s says "no exact version given".
-func noVersion(s string) bool {
+// unusable returns why a version entry cannot be converted, or "".
+func unusable(v versionEntry, version string) string {
+	switch {
+	case strings.EqualFold(v.VersionType, "git"):
+		return "git version type"
+	case len(v.Changes) > 0:
+		return "has changes, the range would be too wide"
+	case !isPlaceholder(version, true) && badVersion(version):
+		return "unusable version"
+	}
+	return ""
+}
+
+// isPlaceholder reports whether s says "no version given". With zeroCounts a
+// version of "0" also counts, which is right for a range start but not for an
+// exact version.
+func isPlaceholder(s string, zeroCounts bool) bool {
 	switch strings.ToLower(s) {
 	case "", "*", "n/a", "unspecified":
 		return true
+	case "0":
+		return zeroCounts
 	}
 	return false
 }
 
-// isPlaceholder reports whether a version string says "no version given".
-func isPlaceholder(s string) bool {
-	switch strings.ToLower(s) {
-	case "", "0", "*", "n/a", "unspecified":
+// badVersion reports whether s is not one plain version. Text such as
+// ">= 1.0, < 2.0" is a range in words, and a component of "*" or "x" (6.1.*,
+// 1.x) is a wildcard; this package parses neither.
+func badVersion(s string) bool {
+	if strings.ContainsAny(s, " ,<>=") {
 		return true
 	}
+	for _, c := range strings.Split(s, ".") {
+		if c == "*" || strings.EqualFold(c, "x") {
+			return true
+		}
+	}
 	return false
-}
-
-// usable reports whether s looks like one version. Text such as ">= 1.0, < 2.0"
-// is a range in words, which this package does not parse.
-func usable(s string) bool {
-	return !strings.ContainsAny(s, " ,<>=")
 }
 
 func appendUnique(list []string, s string) []string {
@@ -313,8 +365,6 @@ func appendUnique(list []string, s string) []string {
 	}
 	return append(list, s)
 }
-
-func addHint(hints []string, hint string) []string { return appendUnique(hints, hint) }
 
 func summary(c cnaContainer) string {
 	for _, d := range c.Descriptions {

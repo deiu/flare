@@ -182,7 +182,7 @@ func TestMalformedJSON(t *testing.T) {
 }
 
 func cveDoc(cna string, adp string) []byte {
-	return []byte(`{"cveMetadata":{"cveId":"CVE-2099-0001","state":"PUBLISHED"},"containers":{"cna":` + cna + `,"adp":[` + adp + `]}}`)
+	return []byte(`{"cveMetadata":{"cveId":"CVE-2099-0001","state":"PUBLISHED","dateUpdated":"2099-01-02T03:04:05.000Z"},"containers":{"cna":` + cna + `,"adp":[` + adp + `]}}`)
 }
 
 func TestInvalidVectorWarnsAndFallsThrough(t *testing.T) {
@@ -262,5 +262,146 @@ func TestSummaryTruncatedTo200Runes(t *testing.T) {
 	}
 	if n := len([]rune(res.Records["flare-macapp"].Summary)); n != 200 {
 		t.Errorf("summary runes %d", n)
+	}
+}
+
+func chromeCNA(defaultStatus, versions string) string {
+	ds := ""
+	if defaultStatus != "" {
+		ds = `"defaultStatus":"` + defaultStatus + `",`
+	}
+	return `{"affected":[{"vendor":"Google","product":"Chrome",` + ds + `"versions":[` + versions + `]}]}`
+}
+
+func TestDefaultStatusRules(t *testing.T) {
+	cases := map[string]struct {
+		cna  string
+		want bool
+	}{
+		"unaffected only":               {chromeCNA("unaffected", `{"version":"1.0","status":"unaffected"}`), false},
+		"unknown, no affected":          {chromeCNA("unknown", ``), false},
+		"no status, no versions":        {chromeCNA("", ``), false},
+		"default affected, no versions": {chromeCNA("affected", ``), true},
+		"affected version":              {chromeCNA("unaffected", `{"version":"1.0","status":"affected"}`), true},
+	}
+	for name, c := range cases {
+		res, err := Convert(cveDoc(c.cna, ""), testMapping(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(res.Records) == 1; got != c.want {
+			t.Errorf("%s: record present = %v, want %v", name, got, c.want)
+		}
+	}
+	res, _ := Convert(cveDoc(chromeCNA("affected", ``), ""), testMapping(t))
+	if !slices.Contains(res.Records["flare-macapp"].ConfidenceHints, "no_version_range") {
+		t.Errorf("hints %v", res.Records["flare-macapp"].ConfidenceHints)
+	}
+}
+
+func TestDroppedRangeLeavesNoFixedVersion(t *testing.T) {
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":">= 1.0","lessThan":"1.5","status":"affected"}`), ""), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, aff := oneAffected(t, res, "flare-macapp")
+	if len(aff.Ranges) != 0 || len(aff.Action.FixedVersions) != 0 || aff.Action.Type != feed.ActionRemoveOrMitigate {
+		t.Errorf("affected %+v", aff)
+	}
+	if len(res.Warnings) != 1 || !slices.Contains(rec.ConfidenceHints, "no_version_range") {
+		t.Errorf("warnings %v hints %v", res.Warnings, rec.ConfidenceHints)
+	}
+}
+
+func TestPartialRangeHint(t *testing.T) {
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"3.2","status":"affected"},{"version":"4.0","lessThan":"*","status":"affected"}`), ""), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, aff := oneAffected(t, res, "flare-macapp")
+	if len(aff.Ranges) != 1 || !slices.Equal(aff.Action.FixedVersions, []string{"3.2"}) {
+		t.Errorf("affected %+v", aff)
+	}
+	if !slices.Contains(rec.ConfidenceHints, "partial_version_range") || slices.Contains(rec.ConfidenceHints, "no_version_range") {
+		t.Errorf("hints %v", rec.ConfidenceHints)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "lessThan") {
+		t.Errorf("warnings %v", res.Warnings)
+	}
+}
+
+func TestSkippedEntryKinds(t *testing.T) {
+	for name, v := range map[string]string{
+		"git":      `{"version":"abc","lessThan":"def","status":"affected","versionType":"git"}`,
+		"changes":  `{"version":"1.0","lessThanOrEqual":"2.0","status":"affected","changes":[{"at":"1.5","status":"unaffected"}]}`,
+		"wildcard": `{"version":"6.1.*","status":"affected"}`,
+		"x":        `{"version":"1.0","lessThan":"1.x","status":"affected"}`,
+	} {
+		res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"9","status":"affected"},`+v), ""), testMapping(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, aff := oneAffected(t, res, "flare-macapp")
+		if len(aff.Ranges) != 1 || len(aff.Versions) != 0 || len(res.Warnings) != 1 ||
+			!slices.Contains(rec.ConfidenceHints, "partial_version_range") {
+			t.Errorf("%s: affected %+v warnings %v hints %v", name, aff, res.Warnings, rec.ConfidenceHints)
+		}
+	}
+}
+
+func TestRangeWithRealStart(t *testing.T) {
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"}`), ""), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, aff := oneAffected(t, res, "flare-macapp")
+	want := []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "1.0"}, {Fixed: "2.0"}}}}
+	if !reflect.DeepEqual(aff.Ranges, want) || len(res.Warnings) != 0 {
+		t.Errorf("ranges %+v warnings %v", aff.Ranges, res.Warnings)
+	}
+}
+
+func TestADPCPEPairing(t *testing.T) {
+	cna := `{"affected":[
+	 {"vendor":"Mozilla","product":"Firefox","versions":[{"version":"unspecified","lessThan":"124.0.1","status":"affected"}]},
+	 {"vendor":"Mozilla","product":"Firefox ESR","versions":[{"version":"unspecified","lessThan":"115.9.1","status":"affected"}]},
+	 {"vendor":"Mozilla","product":"Thunderbird","versions":[{"version":"unspecified","lessThan":"115.9.0","status":"affected"}]}]}`
+	adp := `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[
+	 {"vendor":"mozilla","product":"firefox","cpes":["cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*"]},
+	 {"vendor":"mozilla","product":"firefox_esr","cpes":["cpe:2.3:a:mozilla:firefox_esr:*:*:*:*:*:*:*:*"]},
+	 {"vendor":"mozilla","product":"thunderbird","cpes":["cpe:2.3:a:mozilla:thunderbird:*:*:*:*:*:*:*:*"]}]}`
+	res, err := Convert(cveDoc(cna, adp), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, aff := oneAffected(t, res, "flare-macapp")
+	want := []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, {Fixed: "124.0.1"}}}}
+	if aff.Package != "firefox" || !reflect.DeepEqual(aff.Ranges, want) {
+		t.Errorf("affected %+v", aff)
+	}
+}
+
+func TestVendorProductMatchBeatsADPCPE(t *testing.T) {
+	cna := `{"affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"0","lessThan":"5","status":"affected"}]}]}`
+	adp := `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"google","product":"chrome","cpes":["cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*"]}]}`
+	res, err := Convert(cveDoc(cna, adp), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, aff := oneAffected(t, res, "flare-macapp")
+	if aff.Package != "chrome" {
+		t.Errorf("package %q", aff.Package)
+	}
+}
+
+func TestBadDateWarns(t *testing.T) {
+	doc := `{"cveMetadata":{"cveId":"CVE-2099-0002","state":"PUBLISHED","dateUpdated":"yesterday"},"containers":{"cna":` +
+		chromeCNA("", `{"version":"0","lessThan":"5","status":"affected"}`) + `}}`
+	res, err := Convert([]byte(doc), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "dateUpdated") {
+		t.Errorf("warnings %v", res.Warnings)
 	}
 }
