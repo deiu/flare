@@ -382,15 +382,42 @@ func TestADPCPEPairing(t *testing.T) {
 }
 
 func TestVendorProductMatchBeatsADPCPE(t *testing.T) {
-	cna := `{"affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"0","lessThan":"5","status":"affected"}]}]}`
-	adp := `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"google","product":"chrome","cpes":["cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*"]}]}`
+	// svg-optimizer is later in the mapping than chrome, which the ADP CPE matches.
+	cna := `{"affected":[{"vendor":"fnando","product":"svg_optimizer","versions":[{"version":"0","lessThan":"5","status":"affected"}]}]}`
+	adp := `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"fnando","product":"svg_optimizer","cpes":["cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"]}]}`
 	res, err := Convert(cveDoc(cna, adp), testMapping(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, aff := oneAffected(t, res, "flare-macapp")
-	if aff.Package != "chrome" {
+	if aff.Package != "svg-optimizer" {
 		t.Errorf("package %q", aff.Package)
+	}
+}
+
+func TestPlaceholderBesideRangeIsPartial(t *testing.T) {
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"},{"version":"*","status":"affected"}`), ""), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, aff := oneAffected(t, res, "flare-macapp")
+	if len(aff.Ranges) != 1 || !slices.Contains(rec.ConfidenceHints, "partial_version_range") {
+		t.Errorf("affected %+v hints %v", aff, rec.ConfidenceHints)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings %v", res.Warnings)
+	}
+}
+
+func TestMissingDateNoWarning(t *testing.T) {
+	doc := `{"cveMetadata":{"cveId":"CVE-2099-0003","state":"PUBLISHED"},"containers":{"cna":` +
+		chromeCNA("", `{"version":"0","lessThan":"5","status":"affected"}`) + `}}`
+	res, err := Convert([]byte(doc), testMapping(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings %v", res.Warnings)
 	}
 }
 

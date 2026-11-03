@@ -124,7 +124,7 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		return res, nil
 	}
 	modified, err := time.Parse(time.RFC3339, rec.Metadata.DateUpdated)
-	if err != nil {
+	if err != nil && rec.Metadata.DateUpdated != "" {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("%s: bad dateUpdated %q: %v", id, rec.Metadata.DateUpdated, err))
 	}
 	base := feed.Record{
@@ -264,19 +264,25 @@ func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
 		reason := h.addVersion(v)
 		if reason != "" {
 			h.skipped++
+		}
+		if reason != "" && reason != noInfo {
 			*warnings = append(*warnings, fmt.Sprintf("%s: skipped version entry %q: %s", label, v.Version, reason))
 		}
 	}
 }
 
+// noInfo is the skip reason of an entry with no version at all. It counts as
+// skipped but needs no warning.
+const noInfo = "no version information"
+
 // addVersion converts one affected version entry. It returns why the entry
-// was skipped, or "" when it was used or carries no version information.
+// was skipped, or "" when it was used.
 func (h *hit) addVersion(v versionEntry) string {
 	version := strings.TrimSpace(v.Version)
 	lt, lte := strings.TrimSpace(v.LessThan), strings.TrimSpace(v.LessThanOrEqual)
 	if lt == "" && lte == "" {
 		if isPlaceholder(version, false) {
-			return ""
+			return noInfo
 		}
 		if reason := unusable(v, version); reason != "" {
 			return reason
