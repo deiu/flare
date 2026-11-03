@@ -391,3 +391,17 @@ func TestReaderIsReadOnly(t *testing.T) {
 		t.Fatal("write through reader succeeded")
 	}
 }
+
+func TestPing(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ping(); err != nil {
+		t.Fatalf("Ping on an open store = %v", err)
+	}
+	s.Close()
+	if err := s.Ping(); err == nil {
+		t.Fatal("Ping on a closed store = nil, want an error")
+	}
+}

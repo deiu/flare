@@ -96,6 +96,13 @@ func (s *Store) Close() error {
 	return err
 }
 
+// Ping runs a cheap query on the writer connection. An error means the store
+// can no longer be written.
+func (s *Store) Ping() error {
+	_, err := s.db.Exec(`SELECT count(*) FROM run_seq`)
+	return err
+}
+
 // BeginRun returns the next global sequence number (1 on a fresh database).
 func (s *Store) BeginRun() (int64, error) {
 	var seq int64

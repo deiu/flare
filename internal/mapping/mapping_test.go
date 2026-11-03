@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
+	mappingdata "github.com/deiu/flare/mapping"
 )
 
 const chromeYAML = `products:
@@ -260,5 +261,27 @@ func TestRepoMappingMatches(t *testing.T) {
 	}
 	if _, ok := m.Match("Google", "ChromeOS", []string{"cpe:2.3:o:google:chrome_os:1:*:*:*:*:*:*:*"}); ok {
 		t.Error("ChromeOS must not match chrome")
+	}
+}
+
+func TestParseEmbeddedMapping(t *testing.T) {
+	m, err := Parse(mappingdata.Products, "embedded products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromFile, err := Load("../../mapping/products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Hash() != fromFile.Hash() || len(m.Products()) != len(fromFile.Products()) {
+		t.Fatalf("embedded mapping hash %s with %d products; file hash %s with %d products",
+			m.Hash(), len(m.Products()), fromFile.Hash(), len(fromFile.Products()))
+	}
+}
+
+func TestParseNamesSourceInErrors(t *testing.T) {
+	_, err := Parse([]byte("products: []\n"), "inline.yaml")
+	if err == nil || !strings.Contains(err.Error(), "inline.yaml") {
+		t.Fatalf("err = %v, want one that names inline.yaml", err)
 	}
 }

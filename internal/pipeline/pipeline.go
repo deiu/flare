@@ -1,0 +1,212 @@
+// Package pipeline runs every source into the store, one after the other, and
+// then publishes the signed feed.
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/deiu/flare/internal/config"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/fetch"
+	"github.com/deiu/flare/internal/mapping"
+	"github.com/deiu/flare/internal/publish"
+	"github.com/deiu/flare/internal/source"
+	"github.com/deiu/flare/internal/source/cvelist"
+	"github.com/deiu/flare/internal/source/eol"
+	"github.com/deiu/flare/internal/source/epss"
+	"github.com/deiu/flare/internal/source/homebrew"
+	"github.com/deiu/flare/internal/source/kev"
+	"github.com/deiu/flare/internal/source/mappingsrc"
+	"github.com/deiu/flare/internal/source/nodejs"
+	"github.com/deiu/flare/internal/source/nvd"
+	"github.com/deiu/flare/internal/source/osv"
+	"github.com/deiu/flare/internal/source/signals"
+	"github.com/deiu/flare/internal/source/sofa"
+	"github.com/deiu/flare/internal/store"
+	mappingdata "github.com/deiu/flare/mapping"
+)
+
+// signalsName is the source that always runs: it derives the signals shard
+// from the facts the other sources stored.
+const signalsName = "signals"
+
+// ErrUnknownSource means Options.Only names a source that is not in the run.
+var ErrUnknownSource = errors.New("unknown source")
+
+// Options controls one run.
+type Options struct {
+	Full bool     // force a full sync of every source
+	Only []string // run only these sources (and signals); empty runs all
+}
+
+// Report is the outcome of one run.
+type Report struct {
+	Seq      int64
+	Stats    map[string]source.Stats // per source that ran
+	Errors   map[string]error        // per source that failed
+	Manifest feed.Manifest           // the published manifest
+}
+
+// hooks holds what tests replace.
+type hooks struct {
+	log     *slog.Logger
+	retries int // fetch.Options.Retries
+	now     func() time.Time
+	sources func(config.Config) []source.Source
+}
+
+func defaultHooks() hooks {
+	return hooks{log: slog.Default(), now: time.Now, sources: allSources}
+}
+
+// allSources returns every source in run order.
+func allSources(cfg config.Config) []source.Source {
+	out := []source.Source{mappingsrc.New(), cvelist.New()}
+	for _, eco := range cfg.OSVEcosystems {
+		out = append(out, osv.New(eco))
+	}
+	return append(out, homebrew.New(), nodejs.New(), sofa.New(), kev.New(), epss.New(), nvd.New(), eol.New(), signals.New())
+}
+
+// Sources returns the names of the sources a run with only would sync, in
+// run order. An empty only selects every source; signals is always selected.
+// A name that is not a source of cfg gives an error that wraps
+// ErrUnknownSource.
+func Sources(cfg config.Config, only []string) ([]string, error) {
+	srcs, err := selectSources(allSources(cfg), only)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(srcs))
+	for i, s := range srcs {
+		names[i] = s.Name()
+	}
+	return names, nil
+}
+
+func selectSources(all []source.Source, only []string) ([]source.Source, error) {
+	if len(only) == 0 {
+		return all, nil
+	}
+	for _, n := range only {
+		if !slices.ContainsFunc(all, func(s source.Source) bool { return s.Name() == n }) {
+			return nil, fmt.Errorf("%w %q", ErrUnknownSource, n)
+		}
+	}
+	var out []source.Source
+	for _, s := range all {
+		if s.Name() == signalsName || slices.Contains(only, s.Name()) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// loadMapping loads the mapping file at path, or the mapping built into the
+// binary when path is empty.
+func loadMapping(path string) (*mapping.Mapping, error) {
+	if path == "" {
+		return mapping.Parse(mappingdata.Products, "built-in products.yaml")
+	}
+	return mapping.Load(path)
+}
+
+// Run syncs the selected sources into the store at cfg.DBPath, then publishes
+// the feed to cfg.OutDir.
+//
+// The signing key and the mapping are loaded first, so a bad key fails the run
+// before any download. A source error is logged and recorded in
+// Report.Errors, and the run goes on; the source keeps what it stored before.
+// If the store fails its check after a source error, or ctx ends, the run
+// stops without publishing and Run returns an error. Publish runs after the
+// sources, also when some of them failed. A failure to delete old feed files
+// is only logged.
+//
+// The caller must hold the run lock.
+func Run(ctx context.Context, cfg config.Config, o Options) (Report, error) {
+	return run(ctx, cfg, o, defaultHooks())
+}
+
+func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report, err error) {
+	srcs, err := selectSources(h.sources(cfg), o.Only)
+	if err != nil {
+		return rep, err
+	}
+	key, err := feed.LoadPrivateKey(cfg.SigningKey)
+	if err != nil {
+		return rep, fmt.Errorf("load signing key: %w", err)
+	}
+	m, err := loadMapping(cfg.MappingFile)
+	if err != nil {
+		return rep, err
+	}
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return rep, fmt.Errorf("open store: %w", err)
+	}
+	defer func() {
+		if cerr := st.Close(); cerr != nil && err == nil {
+			// The feed is published; the next run opens the store again.
+			h.log.Warn("could not close the store", "error", cerr)
+		}
+	}()
+	seq, err := st.BeginRun()
+	if err != nil {
+		return rep, fmt.Errorf("begin run: %w", err)
+	}
+	rep = Report{Seq: seq, Stats: map[string]source.Stats{}, Errors: map[string]error{}}
+
+	withKey := cfg.NVD.APIKeyEnv != "" && os.Getenv(cfg.NVD.APIKeyEnv) != ""
+	env := &source.Env{
+		Store: st,
+		Fetch: fetch.New(fetch.Options{
+			Concurrency: cfg.HTTPConcurrency,
+			RateLimits:  map[string]fetch.Limit{nvd.Host: nvd.Limit(withKey)},
+			Retries:     h.retries,
+		}),
+		Cfg:     cfg,
+		Mapping: m,
+		Seq:     seq,
+		Full:    o.Full,
+		Log:     h.log,
+		Workers: cfg.Workers,
+	}
+	h.log.Info("run started", "seq", seq, "full", o.Full, "sources", len(srcs))
+	for _, s := range srcs {
+		name := s.Name()
+		start := time.Now()
+		stats, serr := s.Sync(ctx, env)
+		rep.Stats[name] = stats
+		if serr == nil {
+			h.log.Info("source done", "source", name, "puts", stats.Puts, "deletes", stats.Deletes,
+				"warnings", stats.Warnings, "duration", time.Since(start))
+			continue
+		}
+		if ctx.Err() != nil {
+			return rep, fmt.Errorf("run stopped during %s: %w", name, context.Cause(ctx))
+		}
+		if perr := st.Ping(); perr != nil {
+			return rep, fmt.Errorf("store failed during %s: %w", name, errors.Join(serr, perr))
+		}
+		rep.Errors[name] = serr
+		h.log.Error("source failed", "source", name, "error", serr, "duration", time.Since(start))
+	}
+
+	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, h.now().UTC())
+	if errors.Is(err, publish.ErrCleanup) {
+		h.log.Warn("old feed files not deleted; the next run tries again", "error", err)
+		err = nil
+	}
+	if err != nil {
+		return rep, err
+	}
+	rep.Manifest = man
+	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors))
+	return rep, nil
+}

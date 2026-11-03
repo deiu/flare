@@ -69,15 +69,21 @@ func Load(path string) (*Mapping, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mapping: %w", err)
 	}
+	return Parse(raw, path)
+}
+
+// Parse validates the mapping file content raw. name identifies the content in
+// error messages.
+func Parse(raw []byte, name string) (*Mapping, error) {
 	var doc fileDoc
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("mapping: parse %s: %w", path, err)
+		return nil, fmt.Errorf("mapping: parse %s: %w", name, err)
 	}
 
 	if len(doc.Products) == 0 {
-		return nil, fmt.Errorf("mapping: %s has no products", path)
+		return nil, fmt.Errorf("mapping: %s has no products", name)
 	}
 	sum := sha256.Sum256(raw)
 	m := &Mapping{hash: hex.EncodeToString(sum[:]), byVP: map[string]int{}}

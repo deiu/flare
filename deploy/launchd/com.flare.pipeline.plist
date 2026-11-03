@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.flare.pipeline</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/flare-pipeline</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/Users/YOU/Library/Application Support/flare-pipeline/pipeline.yaml</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>3600</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>Nice</key>
+	<integer>10</integer>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/YOU/Library/Logs/flare-pipeline.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/YOU/Library/Logs/flare-pipeline.log</string>
+</dict>
+</plist>

@@ -2,46 +2,233 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/deiu/flare/internal/config"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/lock"
+	"github.com/deiu/flare/internal/pipeline"
 	"github.com/deiu/flare/internal/source/cvelist"
 )
+
+// Exit codes.
+const (
+	exitOK            = 0
+	exitFatal         = 1  // store, signing key, config, mapping or publish error
+	exitSourceFailed  = 2  // the run published, but one or more sources failed
+	exitLocked        = 3  // another run holds the lock
+	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
+	defaultServeAddr  = "127.0.0.1:8787"
+	defaultConfigPath = "pipeline.yaml"
+)
+
+const usage = "usage: flare-pipeline <run|serve|keygen|mapping-candidates> [flags]"
 
 var subcommands = []string{"run", "serve", "keygen", "mapping-candidates"}
 
 func main() {
-	os.Exit(dispatch(os.Args[1:]))
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func dispatch(args []string) int {
+// cmdFlags holds the parsed flags of one subcommand.
+type cmdFlags struct {
+	config, query, addr, only string
+	full                      bool
+	nice                      int
+}
+
+// newFlagSet returns the flag set of subcommand name, bound to f.
+func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
+	set := flag.NewFlagSet(name, flag.ContinueOnError)
+	set.SetOutput(stderr)
+	set.StringVar(&f.config, "config", defaultConfigPath, "path to the configuration file")
+	switch name {
+	case "run":
+		set.BoolVar(&f.full, "full", false, "force a full sync of every source")
+		set.StringVar(&f.only, "only", "", "comma-separated sources to run (signals always runs)")
+		set.IntVar(&f.nice, "nice", 10, "process priority to set (0 keeps the current priority)")
+	case "serve":
+		set.StringVar(&f.addr, "addr", defaultServeAddr, "address to serve the feed folder on")
+	case "mapping-candidates":
+		set.StringVar(&f.query, "query", "", "text to look for in CVE vendor and product names")
+	}
+	return set
+}
+
+func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintf(os.Stderr, "usage: flare-pipeline <%s> [flags]\n", "run|serve|keygen|mapping-candidates")
-		return 2
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
 	}
 	name := args[0]
 	if !slices.Contains(subcommands, name) {
-		fmt.Fprintf(os.Stderr, "flare-pipeline: unknown subcommand %q\n", name)
-		return 2
+		fmt.Fprintf(stderr, "flare-pipeline: unknown subcommand %q\n%s\n", name, usage)
+		return exitUsage
 	}
-	set := flag.NewFlagSet(name, flag.ContinueOnError)
-	configPath := set.String("config", "pipeline.yaml", "path to the configuration file")
-	query := set.String("query", "", "text to look for in CVE vendor and product names (mapping-candidates)")
-	if err := set.Parse(args[1:]); err != nil {
-		return 2
+	var f cmdFlags
+	set := newFlagSet(name, &f, stderr)
+	if err := set.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	} else if err != nil {
+		return exitUsage
 	}
-	if name == "mapping-candidates" {
-		return mappingCandidates(*configPath, *query, os.Stdout, os.Stderr)
+	if set.NArg() > 0 {
+		fmt.Fprintf(stderr, "flare-pipeline %s: unexpected arguments %v\n", name, set.Args())
+		return exitUsage
 	}
-	fmt.Fprintf(os.Stderr, "flare-pipeline %s (config %s): not implemented\n", name, *configPath)
-	return 1
+	switch name {
+	case "run":
+		return runCmd(f, stdout, stderr)
+	case "serve":
+		return serveCmd(f.config, f.addr, stderr)
+	case "keygen":
+		return keygenCmd(f.config, stdout, stderr)
+	default:
+		return mappingCandidates(f.config, f.query, stdout, stderr)
+	}
+}
+
+// splitOnly parses the --only list.
+func splitOnly(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
+	cfg, err := config.Load(f.config)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	only := splitOnly(f.only)
+	names, err := pipeline.Sources(cfg, only)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline run: --only: %v\n", err)
+		return exitUsage
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o700); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	release, err := lock.Acquire(cfg.DBPath + ".lock")
+	if errors.Is(err, lock.ErrLocked) {
+		fmt.Fprintln(stderr, "flare-pipeline: another run is in progress")
+		return exitLocked
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	defer release()
+	if f.nice != 0 {
+		if err := syscall.Setpriority(syscall.PRIO_PROCESS, 0, f.nice); err != nil {
+			slog.Warn("could not lower the process priority", "nice", f.nice, "error", err)
+		}
+	}
+	if err := os.MkdirAll(cfg.OutDir, 0o755); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only})
+	printSummary(stdout, names, rep)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+	}
+	return exitCode(rep, err)
+}
+
+// printSummary prints one line per source that ran, in run order, and the
+// manifest sequence number when the run published.
+func printSummary(w io.Writer, names []string, rep pipeline.Report) {
+	for _, n := range names {
+		st, ok := rep.Stats[n]
+		if !ok {
+			continue
+		}
+		line := fmt.Sprintf("%s puts=%d deletes=%d warnings=%d", n, st.Puts, st.Deletes, st.Warnings)
+		if err := rep.Errors[n]; err != nil {
+			line += " error: " + err.Error()
+		}
+		fmt.Fprintln(w, line)
+	}
+	if rep.Manifest.Seq != 0 {
+		fmt.Fprintf(w, "manifest seq=%d\n", rep.Manifest.Seq)
+	}
+}
+
+// exitCode maps the outcome of pipeline.Run to the process exit code.
+func exitCode(rep pipeline.Report, err error) int {
+	switch {
+	case errors.Is(err, pipeline.ErrUnknownSource):
+		return exitUsage
+	case err != nil:
+		return exitFatal
+	case len(rep.Errors) > 0:
+		return exitSourceFailed
+	default:
+		return exitOK
+	}
+}
+
+func serveCmd(configPath, addr string, stderr io.Writer) int {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           http.FileServer(http.Dir(cfg.OutDir)),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	slog.Info("serving the feed", "addr", addr, "dir", cfg.OutDir)
+	if err := srv.ListenAndServe(); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline serve: %v\n", err)
+		return exitFatal
+	}
+	return exitOK
+}
+
+func keygenCmd(configPath string, stdout, stderr io.Writer) int {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.SigningKey), 0o700); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline keygen: %v\n", err)
+		return exitFatal
+	}
+	pub := cfg.SigningKey + ".pub"
+	if err := feed.GenerateKeyFiles(cfg.SigningKey, pub); err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline keygen: %v\n", err)
+		return exitFatal
+	}
+	fmt.Fprintf(stdout, "private key: %s\npublic key: %s\n", cfg.SigningKey, pub)
+	return exitOK
 }
 
 // mappingCandidates prints the vendor and product pairs of the cached CVE
@@ -49,21 +236,21 @@ func dispatch(args []string) int {
 func mappingCandidates(configPath, query string, stdout, stderr io.Writer) int {
 	if query == "" {
 		fmt.Fprintln(stderr, "flare-pipeline mapping-candidates: --query is required")
-		return 2
+		return exitUsage
 	}
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
-		return 1
+		return exitFatal
 	}
 	baseline := filepath.Join(cfg.CacheDir, "cvelist", "baseline.zip")
 	if _, err := os.Stat(baseline); errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintln(stderr, "no cached CVE baseline; run a full cvelist sync first")
-		return 1
+		return exitFatal
 	}
 	if err := cvelist.Candidates(baseline, query, stdout); err != nil {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
-		return 1
+		return exitFatal
 	}
-	return 0
+	return exitOK
 }
