@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
@@ -89,12 +90,14 @@ func isUnknown(s feed.Severity) bool { return s.Level == "" || s.Level == "unkno
 
 // candidates lists the CVEs to look up. It collects them first so that the
 // HTTP calls run outside the store iterator.
-func candidates(st *store.Store, now time.Time, max int) ([]store.CVEFacts, error) {
+//
+// CVEs that were never checked come first, then the rechecks that waited
+// longest. The backlog can be larger than one recheck period of lookups; in
+// CVE ID order, rechecks of low IDs would then take every place and the
+// CVEs with the highest IDs would never be checked.
+func candidates(st *store.Store, now time.Time, limit int) ([]store.CVEFacts, error) {
 	var out []store.CVEFacts
 	err := st.CVEFacts(func(f store.CVEFacts) error {
-		if len(out) >= max {
-			return nil
-		}
 		if !isUnknown(f.CNA) || !isUnknown(f.ADP) {
 			return nil
 		}
@@ -104,7 +107,13 @@ func candidates(st *store.Store, now time.Time, max int) ([]store.CVEFacts, erro
 		out = append(out, f)
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	// Stable: CVEs with the same check time stay in CVE ID order. A zero
+	// time (never checked) is before every real time.
+	slices.SortStableFunc(out, func(a, b store.CVEFacts) int { return a.NVDChecked.Compare(b.NVDChecked) })
+	return out[:max(0, min(len(out), limit))], nil
 }
 
 // Sync looks up at most MaxLookupsPerRun CVEs. A 404 or an answer without

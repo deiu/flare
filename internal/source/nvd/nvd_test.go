@@ -150,6 +150,38 @@ func TestNVDSkipsRecentlyChecked(t *testing.T) {
 	}
 }
 
+// The live backlog (about 40,000 CVEs) is larger than one week of lookups
+// (200 an hour), so CVEs that are due for a recheck must not take the places
+// of CVEs that were never checked. Without this order, the CVEs with the
+// highest IDs are never checked.
+func TestNVDNeverCheckedBeforeRecheck(t *testing.T) {
+	env, f := setup(t, "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "CVE-2026-1004")
+	env.Cfg.NVD.MaxLookupsPerRun = 2
+	now := time.Now()
+	high := feed.Severity{Level: "high", Source: "nvd"}
+	if err := env.Store.SetNVDSeverity("CVE-2026-1001", high, now.Add(-8*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.SetNVDSeverity("CVE-2026-1002", high, now.Add(-9*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New().Sync(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.queries) != 2 || f.queries[0] != "CVE-2026-1003" || f.queries[1] != "CVE-2026-1004" {
+		t.Fatalf("queried %v, want the two CVEs that were never checked", f.queries)
+	}
+	// The next run takes the recheck that waited longest first.
+	f.queries = nil
+	env.Cfg.NVD.MaxLookupsPerRun = 1
+	if _, err := New().Sync(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.queries) != 1 || f.queries[0] != "CVE-2026-1002" {
+		t.Fatalf("queried %v, want CVE-2026-1002 (checked 9 days ago)", f.queries)
+	}
+}
+
 func TestNVDSkipsKnownSeverity(t *testing.T) {
 	env, f := setup(t, "CVE-2026-1001")
 	if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: "CVE-2026-1001",

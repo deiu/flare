@@ -118,3 +118,32 @@ Changes from the fixes:
 - cvelist: 1,128 puts and 106 deletes. The new non-Mac rules skip 110 more records (for example "only affected Windows operating systems" and "Docker Desktop for Windows") and keep 30 more (platform lists with only "Unknown" or architecture values now count as no list).
 - osv:PyPI: 1,528 puts. These are records that had a commit hash as a fixed version.
 - signals: 77,044 puts, because `percentile` is now rounded to 2 decimals. This is a one-time change. The daily churn with 2 decimals is simulated above at 4.4% of all signals; measure it again after the next EPSS day.
+
+## Severity coverage (store at seq 3)
+
+The engine notifies by severity, so a CVE without a severity can hide a real problem. This count uses the store after the second full run. NVD lookups were off (the default).
+
+Of the 85,956 CVEs in `signals`, 39,865 (46%) have severity `unknown`: no CNA score and no CISA ADP score. None of them is in KEV. These 39,865 CVEs are exactly the NVD candidates (`CVEFacts` gives only CVEs that a record uses, or KEV CVEs).
+
+Records with no severity from the record itself or from a signal (malicious records not counted):
+
+| Shard group | Records | Malicious | No severity |
+|---|---|---|---|
+| npm | 230,395 | 222,727 | 1 |
+| debian (all releases) | 181,981 | 0 | 40,300 |
+| alpine (all releases) | 91,654 | 0 | 802 |
+| pypi | 26,150 | 11,951 | 1,240 |
+| homebrew | 15,989 | 0 | 217 |
+| go | 9,635 | 20 | 779 |
+| flare-macapp | 6,060 | 0 | 2,045 |
+| flare-runtime | 278 | 0 | 13 |
+| flare-apple-os | 156 | 0 | 41 |
+
+In `flare-macapp`, the gap is in old browser CVEs: Chrome 1,293 of 4,660, Firefox 535 of 829 and Firefox ESR 209 of 269. By CVE year, almost all CVEs from 2016 to 2021 have no score, about half of the 2022 and 2023 CVEs have no score, and only one CVE from 2024 to 2026 has no score (CISA ADP adds scores from 2024). An up-to-date browser does not match these old CVEs, so the gap affects users with old app versions and Debian base images most.
+
+Time to fill the gap with NVD on (`nvd.enabled: true`):
+
+- 200 lookups per run (the default) and one run each hour: about 200 runs, which is 8 to 9 days. Without an API key, NVD allows 5 requests in 30 seconds, so 200 lookups take about 20 minutes of each run.
+- With a free API key (50 requests in 30 seconds), `max_lookups_per_run: 2000` takes about 20 minutes per run and fills the gap in about 20 runs.
+
+Defect found and fixed: a CVE with an NVD answer is checked again after 7 days, and the candidates were taken in CVE ID order. With 200 lookups each hour (33,600 in 7 days) and 39,865 candidates, the rechecks of low IDs would take all places after the first week, and the CVEs with the highest IDs would never be checked. Now CVEs that were never checked come first, then the rechecks that waited longest (test `TestNVDNeverCheckedBeforeRecheck`).
