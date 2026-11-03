@@ -126,7 +126,7 @@ func TestHomebrewConvert(t *testing.T) {
 	}
 
 	high := recs["BREW-abi3audit-CVE-2024-35195"]
-	if !slices.Equal(high.ConfidenceHints, []string{"homebrew_range_fixed"}) {
+	if len(high.ConfidenceHints) != 0 {
 		t.Errorf("high hints = %v", high.ConfidenceHints)
 	}
 	a := high.Affected[0]
@@ -141,7 +141,9 @@ func TestHomebrewHintsAndFixString(t *testing.T) {
 	"affected":[
 	 {"package":{"ecosystem":"Homebrew","name":"x"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}],"ecosystem_specific":{"fix":"1.2.3","range_state":"unknown"}},
 	 {"package":{"ecosystem":"Homebrew","name":"y"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}],"ecosystem_specific":{"fix":null,"range_state":"unknown"}},
-	 {"package":{"ecosystem":"Homebrew","name":"z"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}],"ecosystem_specific":{"fix":"9.9","range_state":"affected"}}]}`
+	 {"package":{"ecosystem":"Homebrew","name":"z"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}],"ecosystem_specific":{"fix":"9.9","range_state":"affected"}},
+	 {"package":{"ecosystem":"Homebrew","name":"b"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}],"ecosystem_specific":{"fix":"bump","range_state":"fixed"}},
+	 {"package":{"ecosystem":"Homebrew","name":"p"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}],"ecosystem_specific":{"fix":"patch"}}]}`
 	put(t, h.repo, "BREW-x-1.json", []byte(body))
 	commit(t, h.repo)
 	h.sync(t, false)
@@ -158,6 +160,11 @@ func TestHomebrewHintsAndFixString(t *testing.T) {
 	}
 	if !slices.Equal(z.FixedVersions, []string{"2.0"}) {
 		t.Errorf("z = %+v", z)
+	}
+	for i, name := range []string{"bump", "patch"} {
+		if a := rec.Affected[3+i].Action; a.Type != feed.ActionRemoveOrMitigate || len(a.FixedVersions) != 0 {
+			t.Errorf("fix %q = %+v", name, a)
+		}
 	}
 }
 
@@ -221,6 +228,45 @@ func TestHomebrewFullSweep(t *testing.T) {
 	}
 }
 
+func TestHomebrewMovedFileKeepsRecord(t *testing.T) {
+	h := newHarness(t)
+	put(t, h.repo, mediumFile, fixture(t, mediumFile))
+	commit(t, h.repo)
+	h.sync(t, false)
+	if err := os.MkdirAll(filepath.Join(h.repo, "advisories", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, h.repo, "mv", "advisories/"+mediumFile, "advisories/sub/"+mediumFile)
+	commit(t, h.repo)
+	h.sync(t, false)
+	if _, ok := h.records(t)["BREW-abcde-CPANSA-Mojolicious-2021-02"]; !ok || len(h.records(t)) != 1 {
+		t.Fatalf("records = %v", h.records(t))
+	}
+}
+
+func TestHomebrewInterruptedRunForcesFullSync(t *testing.T) {
+	h := newHarness(t)
+	put(t, h.repo, mediumFile, fixture(t, mediumFile))
+	commit(t, h.repo)
+	h.sync(t, false)
+	rec := feed.Record{ID: "BREW-ghost-1"}
+	if _, err := h.env.Store.Put("homebrew", "homebrew", feed.Entry{Op: feed.OpPut, ID: rec.ID, Vuln: &rec}, h.env.Seq); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := h.env.Store.SourceState("homebrew")
+	st.Cursor = "applying"
+	if err := h.env.Store.SetSourceState("homebrew", st); err != nil {
+		t.Fatal(err)
+	}
+	stats := h.sync(t, false)
+	if stats.Deletes != 1 || len(h.records(t)) != 1 {
+		t.Errorf("stats = %+v, records = %d", stats, len(h.records(t)))
+	}
+	if st, _ := h.env.Store.SourceState("homebrew"); st.Cursor != "synced" {
+		t.Errorf("cursor = %q", st.Cursor)
+	}
+}
+
 func TestHomebrewGitErrorLeavesStore(t *testing.T) {
 	h := newHarness(t)
 	put(t, h.repo, mediumFile, fixture(t, mediumFile))
@@ -262,15 +308,19 @@ func TestLiveHomebrewSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, hinted := 0, 0
+	by := map[string]int{}
 	err = st.All("homebrew", func(e feed.Entry) error {
 		n++
 		if len(e.Vuln.ConfidenceHints) > 0 {
 			hinted++
+		}
+		for _, h := range e.Vuln.ConfidenceHints {
+			by[h]++
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("LIVE records=%d warnings=%d with_hints=%d puts=%d", n, stats.Warnings, hinted, stats.Puts)
+	t.Logf("LIVE records=%d warnings=%d with_hints=%d puts=%d by_hint=%v", n, stats.Warnings, hinted, stats.Puts, by)
 }

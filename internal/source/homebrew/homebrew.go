@@ -5,6 +5,7 @@ package homebrew
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -69,18 +70,29 @@ func (homebrewSource) Sync(ctx context.Context, env *source.Env) (source.Stats, 
 		return source.Stats{}, err
 	}
 	dir := filepath.Join(env.Cfg.CacheDir, "git", "homebrew-advisories")
-	if env.Full || st.Cursor != stateSynced {
-		if err := os.RemoveAll(dir); err != nil { // force a new clone
-			return source.Stats{}, fmt.Errorf("%s: %w", name, err)
+	// Mark the run before Git moves the clone. A run that stops anywhere
+	// after this leaves the marker, and the next run starts from a new clone.
+	// A Git error restores the previous state.
+	prev := st
+	forceClone := env.Full || st.Cursor != stateSynced
+	st.Cursor = stateDirty
+	if err := env.Store.SetSourceState(name, st); err != nil {
+		return source.Stats{}, err
+	}
+	fail := func(err error) (source.Stats, error) {
+		if rerr := env.Store.SetSourceState(name, prev); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+		return source.Stats{}, fmt.Errorf("%s: %w", name, err)
+	}
+	if forceClone {
+		if err := os.RemoveAll(dir); err != nil {
+			return fail(err)
 		}
 	}
 	ch, err := gitsync.Sync(ctx, env.Cfg.Sources.HomebrewGit, dir, subdir)
 	if err != nil {
-		return source.Stats{}, fmt.Errorf("%s: %w", name, err)
-	}
-	st.Cursor = stateDirty
-	if err := env.Store.SetSourceState(name, st); err != nil {
-		return source.Stats{}, err
+		return fail(err)
 	}
 	if err := r.apply(ctx, dir, ch); err != nil {
 		return r.stats, fmt.Errorf("%s: %w", name, err)
@@ -153,6 +165,9 @@ func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes) error {
 	}
 	for _, rel := range ch.Deleted {
 		id := strings.TrimSuffix(path.Base(rel), ".json")
+		if seenAnywhere(seen, id) {
+			continue // a moved file: the new copy was stored above
+		}
 		for _, shard := range shards {
 			if err := r.del(shard, id); err != nil {
 				return err
@@ -160,6 +175,15 @@ func (r *run) apply(ctx context.Context, dir string, ch gitsync.Changes) error {
 		}
 	}
 	return nil
+}
+
+func seenAnywhere(seen map[string]map[string]struct{}, id string) bool {
+	for _, ids := range seen {
+		if _, ok := ids[id]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *run) sweep(seen map[string]map[string]struct{}, keep map[string]struct{}) error {
@@ -246,7 +270,7 @@ func parseEcosystemSpecific(raw json.RawMessage) ecosystemSpecific {
 
 // confidenceHints returns the hints for a record: the record-level
 // database_specific.confidence when it is not "high", then each affected
-// entry's range_state when it is not "affected". Hints are deduplicated.
+// entry's range_state when it is neither "affected" nor "fixed". Hints are deduplicated.
 func confidenceHints(v osvjson.Vuln) []string {
 	var hints []string
 	add := func(h string) {
@@ -267,7 +291,7 @@ func confidenceHints(v osvjson.Vuln) []string {
 		if !isHomebrew(a) {
 			continue
 		}
-		if rs := parseEcosystemSpecific(a.EcosystemSpecific).RangeState; rs != "" && rs != "affected" {
+		if rs := parseEcosystemSpecific(a.EcosystemSpecific).RangeState; rs != "" && rs != "affected" && rs != "fixed" {
 			add("homebrew_range_" + rs)
 		}
 	}
@@ -289,7 +313,7 @@ func fixStrings(v osvjson.Vuln) map[string][]string {
 			continue
 		}
 		fix := ""
-		if f := parseEcosystemSpecific(a.EcosystemSpecific).Fix; f != nil && !hasFixedEvent(a) {
+		if f := parseEcosystemSpecific(a.EcosystemSpecific).Fix; f != nil && hasDigit(*f) && !hasFixedEvent(a) {
 			fix = *f
 		}
 		shard := feed.ShardID(a.Package.Ecosystem)
@@ -297,6 +321,9 @@ func fixStrings(v osvjson.Vuln) map[string][]string {
 	}
 	return out
 }
+
+// hasDigit tells a version from a label such as "bump" or "patch".
+func hasDigit(s string) bool { return strings.ContainsAny(s, "0123456789") }
 
 func hasFixedEvent(a osvjson.Affected) bool {
 	for _, r := range a.Ranges {

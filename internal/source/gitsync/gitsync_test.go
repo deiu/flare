@@ -138,3 +138,68 @@ func TestGitSyncErrorOnBadURL(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestGitSyncNestedDirDoesNotTouchParent(t *testing.T) {
+	repo := newRepo(t)
+	write(t, repo, "advisories/a.json", `{}`)
+	commit(t, repo)
+
+	parent := t.TempDir()
+	git(t, parent, "init", "-q")
+	write(t, parent, "work.txt", "mine")
+	commit(t, parent)
+	write(t, parent, "work.txt", "uncommitted")
+	head, _ := exec.Command("git", "-C", parent, "rev-parse", "HEAD").Output()
+
+	dir := filepath.Join(parent, "cache", "clone")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := Sync(context.Background(), "file://"+repo, dir, "advisories")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ch.Full || len(ch.Changed) != 1 {
+		t.Fatalf("sync = %+v", ch)
+	}
+	if b, _ := os.ReadFile(filepath.Join(parent, "work.txt")); string(b) != "uncommitted" {
+		t.Errorf("parent file = %q", b)
+	}
+	if got, _ := exec.Command("git", "-C", parent, "rev-parse", "HEAD").Output(); string(got) != string(head) {
+		t.Errorf("parent HEAD moved")
+	}
+}
+
+func TestGitSyncOriginChangeReclones(t *testing.T) {
+	repo := newRepo(t)
+	write(t, repo, "advisories/a.json", `{}`)
+	commit(t, repo)
+	other := newRepo(t)
+	write(t, other, "advisories/z.json", `{}`)
+	commit(t, other)
+	dir := filepath.Join(t.TempDir(), "clone")
+	if _, err := Sync(context.Background(), "file://"+repo, dir, "advisories"); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := Sync(context.Background(), "file://"+other, dir, "advisories")
+	if err != nil || !ch.Full || !reflect.DeepEqual(ch.Changed, []string{"advisories/z.json"}) {
+		t.Fatalf("sync = %+v, %v", ch, err)
+	}
+}
+
+func TestGitSyncSkipsSymlinksAndEmptySubdir(t *testing.T) {
+	repo := newRepo(t)
+	write(t, repo, "advisories/a.json", `{}`)
+	if err := os.Symlink("a.json", filepath.Join(repo, "advisories", "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, repo)
+	dir := filepath.Join(t.TempDir(), "clone")
+	ch, err := Sync(context.Background(), "file://"+repo, dir, "advisories")
+	if err != nil || !reflect.DeepEqual(ch.Changed, []string{"advisories/a.json"}) {
+		t.Fatalf("sync = %+v, %v", ch, err)
+	}
+	if _, err := Sync(context.Background(), "file://"+repo, dir, ""); err == nil {
+		t.Error("empty subdir: want error")
+	}
+}

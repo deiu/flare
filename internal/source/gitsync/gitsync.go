@@ -5,11 +5,14 @@ package gitsync
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -22,27 +25,57 @@ type Changes struct {
 }
 
 // Sync clones url into dir, or updates an existing clone, and returns the
-// ".json" files under subdir that changed. A missing or broken clone is
-// replaced by a new shallow clone and reported with Full set.
+// ".json" files under subdir that changed. A missing, broken or foreign clone
+// (not a repository rooted at dir, or one whose origin is not url) is
+// replaced by a new shallow clone and reported with Full set. Symbolic links
+// are never reported.
 func Sync(ctx context.Context, url, dir, subdir string) (Changes, error) {
-	if _, err := runGit(ctx, "-C", dir, "rev-parse", "--git-dir"); err != nil {
+	if strings.Trim(subdir, "/") == "" {
+		return Changes{}, errors.New("gitsync: empty subdir")
+	}
+	subdir = strings.Trim(subdir, "/")
+	if !isClone(ctx, url, dir) {
 		return clone(ctx, url, dir, subdir)
 	}
-	if _, err := runGit(ctx, "-C", dir, "fetch", "--depth", "1", "origin", "HEAD"); err != nil {
-		return Changes{}, err
+	if _, err := runGit(ctx, dir, "fetch", "--depth", "1", "origin", "HEAD"); err != nil {
+		return Changes{}, redact(err)
 	}
-	out, err := runGit(ctx, "-C", dir, "diff", "--name-status", "-z", "HEAD", "FETCH_HEAD", "--", subdir)
+	out, err := runGit(ctx, dir, "diff", "--name-status", "-z", "HEAD", "FETCH_HEAD", "--", subdir)
 	if err != nil {
-		return Changes{}, err
+		return Changes{}, redact(err)
 	}
 	ch, err := parseNameStatus(out, subdir)
 	if err != nil {
 		return Changes{}, err
 	}
-	if _, err := runGit(ctx, "-C", dir, "reset", "--hard", "FETCH_HEAD"); err != nil {
-		return Changes{}, err
+	if _, err := runGit(ctx, dir, "reset", "--hard", "FETCH_HEAD"); err != nil {
+		return Changes{}, redact(err)
 	}
+	ch.Changed = slices.DeleteFunc(ch.Changed, func(rel string) bool {
+		fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
+		return err != nil || !fi.Mode().IsRegular()
+	})
 	return ch, nil
+}
+
+// isClone reports whether dir is the root of a clone of url. A directory that
+// only sits inside another work tree is not a clone: running reset there would
+// touch the parent repository.
+func isClone(ctx context.Context, url, dir string) bool {
+	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err != nil || !fi.IsDir() {
+		return false
+	}
+	top, err := runGit(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false
+	}
+	want, err1 := filepath.EvalSymlinks(dir)
+	got, err2 := filepath.EvalSymlinks(strings.TrimSpace(string(top)))
+	if err1 != nil || err2 != nil || want != got {
+		return false
+	}
+	origin, err := runGit(ctx, dir, "remote", "get-url", "origin")
+	return err == nil && strings.TrimSpace(string(origin)) == url
 }
 
 func clone(ctx context.Context, url, dir, subdir string) (Changes, error) {
@@ -52,9 +85,9 @@ func clone(ctx context.Context, url, dir, subdir string) (Changes, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return Changes{}, err
 	}
-	if _, err := runGit(ctx, "clone", "--depth", "1", "--quiet", url, dir); err != nil {
+	if _, err := runGit(ctx, "", "clone", "--depth", "1", "--quiet", "--", url, dir); err != nil {
 		_ = os.RemoveAll(dir) // do not leave a half clone behind
-		return Changes{}, err
+		return Changes{}, redact(err)
 	}
 	ch := Changes{Full: true}
 	root := filepath.Join(dir, filepath.FromSlash(subdir))
@@ -65,7 +98,7 @@ func clone(ctx context.Context, url, dir, subdir string) (Changes, error) {
 			}
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(p, ".json") {
+		if d.IsDir() || !d.Type().IsRegular() || !strings.HasSuffix(p, ".json") {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, p)
@@ -125,11 +158,33 @@ func parseNameStatus(out []byte, subdir string) (Changes, error) {
 	return ch, nil
 }
 
-// runGit runs one Git command without prompts or hooks and returns its stdout.
-func runGit(ctx context.Context, args ...string) ([]byte, error) {
-	full := append([]string{"-c", "core.hooksPath=/dev/null"}, args...)
+var credentials = regexp.MustCompile(`://[^/@\s]*@`)
+
+// redact removes "user:pass@" from URLs in an error message.
+func redact(err error) error {
+	return errors.New(credentials.ReplaceAllString(err.Error(), "://***@"))
+}
+
+// redirecting lists the variables that make Git work on another repository.
+var redirecting = []string{
+	"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_OBJECT_DIRECTORY=",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_COMMON_DIR=", "GIT_NAMESPACE=",
+	"GIT_PREFIX=", "GIT_CEILING_DIRECTORIES=", "GIT_DISCOVERY_ACROSS_FILESYSTEM=",
+}
+
+// runGit runs one Git command, in dir when dir is not empty, without prompts
+// or hooks, and returns its stdout.
+func runGit(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	full := []string{"-c", "core.hooksPath=/dev/null"}
+	if dir != "" {
+		full = append(full, "-C", dir)
+	}
+	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return slices.ContainsFunc(redirecting, func(p string) bool { return strings.HasPrefix(kv, p) })
+	})
+	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
