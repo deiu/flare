@@ -65,6 +65,16 @@ type Result struct {
 	Size         int64
 }
 
+// StatusError is returned when the server answers with an unexpected status.
+type StatusError struct {
+	URL  string
+	Code int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("fetch %s: unexpected status %d", e.URL, e.Code)
+}
+
 // Client is safe for concurrent use.
 type Client struct {
 	http      *http.Client
@@ -187,7 +197,7 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
 			release()
-			err = fmt.Errorf("fetch %s: unexpected status %d", u, resp.StatusCode)
+			err = &StatusError{URL: u.String(), Code: resp.StatusCode}
 			retryable = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
 				wait = d
