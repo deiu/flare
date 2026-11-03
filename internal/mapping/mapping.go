@@ -76,6 +76,9 @@ func Load(path string) (*Mapping, error) {
 		return nil, fmt.Errorf("mapping: parse %s: %w", path, err)
 	}
 
+	if len(doc.Products) == 0 {
+		return nil, fmt.Errorf("mapping: %s has no products", path)
+	}
 	sum := sha256.Sum256(raw)
 	m := &Mapping{hash: hex.EncodeToString(sum[:]), byVP: map[string]int{}}
 	seen := map[string]bool{}
@@ -140,8 +143,8 @@ func validate(p feed.Product) error {
 		}
 	}
 	for _, c := range p.CPEs {
-		if !strings.HasPrefix(strings.ToLower(c), "cpe:2.3:") || !strings.HasSuffix(c, ":") {
-			return fmt.Errorf("%s: cpe prefix %q must start with \"cpe:2.3:\" and end with \":\"", p.ID, c)
+		if !validCPEPrefix(c) {
+			return fmt.Errorf("%s: cpe prefix %q must have the form cpe:2.3:<a|o|h>:<vendor>:<product>:", p.ID, c)
 		}
 	}
 	switch p.VersionScheme {
@@ -155,6 +158,24 @@ func validate(p feed.Product) error {
 		return fmt.Errorf("%s: unknown exposed %q", p.ID, p.Exposed)
 	}
 	return nil
+}
+
+// validCPEPrefix accepts only cpe:2.3:<part>:<vendor>:<product>: with a, o or
+// h as part and non-empty vendor and product, so a prefix cannot match every CPE.
+func validCPEPrefix(c string) bool {
+	rest, ok := strings.CutPrefix(strings.ToLower(c), "cpe:2.3:")
+	if !ok {
+		return false
+	}
+	rest, ok = strings.CutSuffix(rest, ":")
+	if !ok {
+		return false
+	}
+	f := strings.Split(rest, ":")
+	if len(f) != 3 || f[1] == "" || f[2] == "" {
+		return false
+	}
+	return f[0] == "a" || f[0] == "o" || f[0] == "h"
 }
 
 func vpKey(vendor, product string) string {

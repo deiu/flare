@@ -107,13 +107,17 @@ func TestLoadRejectsUnknownKind(t *testing.T) {
 
 func TestLoadValidation(t *testing.T) {
 	tests := map[string]struct{ old, new, want string }{
-		"no match keys": {"    cve_products:\n      - {vendor: Google, product: Chrome}\n    cpes: [\"cpe:2.3:a:google:chrome:\"]\n", "", "cve_products"},
-		"bad scheme":    {"dotted", "roman", "version_scheme"},
-		"bad exposed":   {"internet_content", "lan", "exposed"},
-		"cpe prefix":    {"cpe:2.3:a:google:chrome:", "cpe:2.3:a:google:chrome", "cpe"},
-		"cpe start":     {"cpe:2.3:a:google:chrome:", "google:chrome:", "cpe"},
-		"unknown key":   {"casks:", "cask:", "cask"},
-		"empty id":      {"id: chrome", "id: \"\"", "id"},
+		"no match keys":    {"    cve_products:\n      - {vendor: Google, product: Chrome}\n    cpes: [\"cpe:2.3:a:google:chrome:\"]\n", "", "cve_products"},
+		"bad scheme":       {"dotted", "roman", "version_scheme"},
+		"bad exposed":      {"internet_content", "lan", "exposed"},
+		"cpe prefix":       {"cpe:2.3:a:google:chrome:", "cpe:2.3:a:google:chrome", "cpe"},
+		"cpe start":        {"cpe:2.3:a:google:chrome:", "google:chrome:", "cpe"},
+		"unknown key":      {"casks:", "cask:", "cask"},
+		"empty id":         {"id: chrome", "id: \"\"", "empty id"},
+		"cpe too broad":    {"cpe:2.3:a:google:chrome:", "cpe:2.3:", "cpe"},
+		"cpe no product":   {"cpe:2.3:a:google:chrome:", "cpe:2.3:a:google:", "cpe"},
+		"cpe bad part":     {"cpe:2.3:a:google:chrome:", "cpe:2.3:x:google:chrome:", "cpe"},
+		"cpe empty vendor": {"cpe:2.3:a:google:chrome:", "cpe:2.3:a::chrome:", "cpe"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -172,5 +176,70 @@ func TestRepoMappingLoads(t *testing.T) {
 		if !have[id] {
 			t.Errorf("missing %s", id)
 		}
+	}
+}
+
+func TestLoadRejectsEmptyFile(t *testing.T) {
+	for _, c := range []string{"", "products: []\n", "# nothing\n"} {
+		if _, err := loadString(t, c); err == nil {
+			t.Fatalf("want error for %q", c)
+		}
+	}
+}
+
+func TestMatchOrderingCPEVersusVendorProduct(t *testing.T) {
+	cpeFirst := `products:
+  - id: a
+    kind: macapp
+    name: A
+    cpes: ["cpe:2.3:a:acme:widget:"]
+    version_scheme: dotted
+  - id: b
+    kind: macapp
+    name: B
+    cve_products: [{vendor: V, product: P}]
+    version_scheme: dotted
+`
+	vpFirst := `products:
+  - id: b
+    kind: macapp
+    name: B
+    cve_products: [{vendor: V, product: P}]
+    version_scheme: dotted
+  - id: a
+    kind: macapp
+    name: A
+    cpes: ["cpe:2.3:a:acme:widget:"]
+    version_scheme: dotted
+`
+	cpes := []string{"cpe:2.3:a:acme:widget:1.0:*:*:*:*:*:*:*"}
+	tests := []struct{ name, yaml, want string }{
+		{"cpe product first", cpeFirst, "a"},
+		{"vendor product first", vpFirst, "b"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := loadString(t, tc.yaml)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, ok := m.Match("v", "p", cpes)
+			if !ok || p.ID != tc.want {
+				t.Fatalf("got %q %v, want %q", p.ID, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestRepoMappingMatches(t *testing.T) {
+	m, err := Load("../../mapping/products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := m.Match("x", "y", []string{"cpe:2.3:a:google:chrome:142.0:*:*:*:*:*:*:*"}); !ok || p.ID != "chrome" {
+		t.Fatalf("cpe: got %q %v", p.ID, ok)
+	}
+	if p, ok := m.Match("Microsoft", "Visual Studio Code", nil); !ok || p.ID != "vscode" {
+		t.Fatalf("vendor/product: got %q %v", p.ID, ok)
 	}
 }
