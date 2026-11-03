@@ -5,25 +5,46 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/pipeline"
 	"github.com/deiu/flare/internal/source"
 )
 
-// writeConfig writes a config whose paths are all in a temp folder.
+// deadURL is a local address where nothing listens, so no test can reach
+// the network.
+const deadURL = "http://127.0.0.1:1"
+
+// writeConfig writes a config whose paths are all in a temp folder and whose
+// sources are all a dead local address (HTTP) or a missing local path (Git).
 func writeConfig(t *testing.T) (cfgPath, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	cfgPath = filepath.Join(dir, "pipeline.yaml")
+	missingRepo := filepath.Join(dir, "no-such-repo")
 	body := strings.Join([]string{
 		"cache_dir: " + filepath.Join(dir, "cache"),
 		"out_dir: " + filepath.Join(dir, "feed"),
 		"db_path: " + filepath.Join(dir, "state", "pipeline.db"),
 		"signing_key: " + filepath.Join(dir, "keys", "feed.key"),
 		"osv_ecosystems: [npm]",
+		"sources:",
+		"  osv: " + deadURL + "/osv",
+		"  cve_list_releases_api: " + deadURL + "/releases",
+		"  kev: " + deadURL + "/kev.json",
+		"  epss: " + deadURL + "/epss.csv.gz",
+		"  sofa_macos: " + deadURL + "/macos.json",
+		"  sofa_safari: " + deadURL + "/safari.json",
+		"  homebrew_git: " + missingRepo,
+		"  node_security_git: " + missingRepo,
+		"  node_dist_index: " + deadURL + "/index.json",
+		"  eol: " + deadURL + "/eol",
+		"  nvd: " + deadURL + "/nvd",
 	}, "\n") + "\n"
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -147,7 +168,7 @@ func TestRunFlagDefaults(t *testing.T) {
 	if err := set.Parse([]string{"--only", " kev, epss ,,"}); err != nil {
 		t.Fatal(err)
 	}
-	if f.nice != 10 || f.full || f.config != "pipeline.yaml" {
+	if f.nice != 10 || f.full || f.config != "pipeline.yaml" || f.timeout != 3*time.Hour {
 		t.Fatalf("flags = %+v", f)
 	}
 	if got := splitOnly(f.only); len(got) != 2 || got[0] != "kev" || got[1] != "epss" {
@@ -190,5 +211,39 @@ func TestPrintSummary(t *testing.T) {
 	want := "kev puts=0 deletes=0 warnings=1 error: status 500\nsignals puts=2 deletes=1 warnings=0\nmanifest seq=7\n"
 	if out.String() != want {
 		t.Fatalf("summary:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// Every source URL of the test config is local, so a test run cannot reach
+// the network.
+func TestTestConfigHasNoNetworkURL(t *testing.T) {
+	cfgPath, _ := writeConfig(t)
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := reflect.ValueOf(cfg.Sources)
+	for i := range v.NumField() {
+		u := v.Field(i).String()
+		if !strings.HasPrefix(u, deadURL) && !filepath.IsAbs(u) {
+			t.Errorf("%s = %q is not a local address", v.Type().Field(i).Name, u)
+		}
+	}
+}
+
+// The run deadline ends the run: with --timeout 1ns it stops at once, exits 1
+// and says why.
+func TestRunTimeout(t *testing.T) {
+	cfg, _ := writeConfig(t)
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"keygen", "--config", cfg}, &out, &errw); code != 0 {
+		t.Fatalf("keygen: %d %s", code, errw.String())
+	}
+	errw.Reset()
+	if code := dispatch([]string{"run", "--config", cfg, "--nice=0", "--timeout=1ns"}, &out, &errw); code != 1 {
+		t.Fatalf("exit code %d, want 1; stderr %q", code, errw.String())
+	}
+	if !strings.Contains(errw.String(), "run deadline of 1ns passed") {
+		t.Fatalf("stderr %q does not name the deadline", errw.String())
 	}
 }

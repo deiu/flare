@@ -10,6 +10,7 @@ From the repository root:
 
 ```sh
 go build -o flare-pipeline ./cmd/flare-pipeline
+sudo mkdir -p /usr/local/bin
 sudo install -m 0755 flare-pipeline /usr/local/bin/flare-pipeline
 ```
 
@@ -58,6 +59,8 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline
 
 The first run downloads full data sets and can take a long time. Later runs download only changes.
 
+Each run stops after 3 hours, so that a stalled download cannot hold the lock and block the next runs. A stopped run exits with code 1 and does not publish; the next run continues. To change the limit, add `--timeout` with a duration (for example `--timeout=6h`) to `ProgramArguments`. `--timeout=0` removes the limit.
+
 ## Stop the job
 
 ```sh
@@ -71,7 +74,7 @@ The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Ea
 Exit codes:
 
 - 0: the run is complete.
-- 1: a fatal error (store, signing key, config, mapping or publish). Look at the log for the cause.
+- 1: a fatal error (store, signing key, config, mapping or publish), the run deadline (`--timeout`) passed, or the run got a stop signal (Control-C or `launchctl bootout`). Look at the log for the cause. After a stop signal, a second Control-C ends the process at once.
 - 2: one or more sources failed. The run still published the feed; a failed source keeps its data from earlier runs.
 - 3: another run holds the lock. This run did nothing.
 - 64: a usage error.
