@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -279,6 +280,7 @@ func TestCVEFactsOnlyReferencedOrKEV(t *testing.T) {
 }
 
 func TestReplaceEPSSBatch(t *testing.T) {
+	skipSlow(t)
 	s := openTemp(t)
 	rows := make([]EPSSRow, 300000)
 	for i := range rows {
@@ -288,7 +290,7 @@ func TestReplaceEPSSBatch(t *testing.T) {
 	if err := s.ReplaceEPSS(rows); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); !raceEnabled && d > 5*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("ReplaceEPSS took %v", d)
 	}
 	var n int
@@ -369,10 +371,17 @@ func TestPutForcesOpPut(t *testing.T) {
 	}
 }
 
-func TestPutThroughput(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow")
+// skipSlow skips a large test under -short or the race detector, so that
+// `go test -race ./...` stays fast. The plain `go test ./...` runs it.
+func skipSlow(t *testing.T) {
+	t.Helper()
+	if testing.Short() || raceEnabled {
+		t.Skip("slow: skipped under -short and -race")
 	}
+}
+
+func TestPutThroughput(t *testing.T) {
+	skipSlow(t)
 	s := openTemp(t)
 	m := time.Unix(1, 0).UTC()
 	start := time.Now()
@@ -403,5 +412,30 @@ func TestPing(t *testing.T) {
 	s.Close()
 	if err := s.Ping(); err == nil {
 		t.Fatal("Ping on a closed store = nil, want an error")
+	}
+}
+
+// One shard cannot hold the same ID from two sources: the change log and the
+// published files key records by ID only.
+func TestPutRejectsIDOfAnotherSource(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	if _, err := s.Put("cvelist", "flare-runtime", vuln("CVE-1", m, "x"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("nodejs", "flare-runtime", vuln("CVE-1", m, "y"), 1); !errors.Is(err, ErrIDTaken) {
+		t.Fatalf("err = %v, want ErrIDTaken", err)
+	}
+	// The same ID in another shard, and the same source again, are fine.
+	if _, err := s.Put("nodejs", "other", vuln("CVE-1", m, "y"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.Put("cvelist", "flare-runtime", vuln("CVE-1", m, "z"), 2); err != nil || !changed {
+		t.Fatalf("update by the owner: changed %v err %v", changed, err)
+	}
+	var bodies []string
+	s.All("flare-runtime", func(e feed.Entry) error { bodies = append(bodies, e.Vuln.Summary); return nil })
+	if len(bodies) != 1 || bodies[0] != "z" {
+		t.Fatalf("flare-runtime = %v", bodies)
 	}
 }

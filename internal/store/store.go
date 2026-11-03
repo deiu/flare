@@ -138,8 +138,14 @@ func contentHash(e feed.Entry) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// ErrIDTaken means another source already stores a record with the same ID
+// in the shard. IDs must be unique per shard: the change log and the
+// published files key records by ID only.
+var ErrIDTaken = errors.New("store: ID already stored by another source")
+
 // Put stores e for (source, shard, e.ID). It reports false when only
-// Vuln.Modified differs from the stored entry.
+// Vuln.Modified differs from the stored entry. It returns an error that wraps
+// ErrIDTaken when another source stores e.ID in shard.
 func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error) {
 	e.Op = feed.OpPut
 	hash, err := contentHash(e)
@@ -152,9 +158,13 @@ func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error)
 	}
 	changed := false
 	err = s.tx(func(tx *sql.Tx) error {
-		var old string
-		switch err := tx.QueryRow(`SELECT hash FROM records WHERE source=? AND shard=? AND id=?`,
-			source, shard, e.ID).Scan(&old); {
+		// One query reads the rows of every source for (shard, id), another
+		// source first, so the uniqueness check costs no extra query.
+		var owner, old string
+		switch err := tx.QueryRow(`SELECT source, hash FROM records WHERE shard=? AND id=? ORDER BY source=? LIMIT 1`,
+			shard, e.ID, source).Scan(&owner, &old); {
+		case err == nil && owner != source:
+			return fmt.Errorf("%w: %s in shard %s is stored by %s, not %s", ErrIDTaken, e.ID, shard, owner, source)
 		case err == nil && old == hash:
 			return nil
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
