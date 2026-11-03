@@ -348,6 +348,9 @@ func TestPutForcesOpPut(t *testing.T) {
 }
 
 func TestPutThroughput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow")
+	}
 	s := openTemp(t)
 	m := time.Unix(1, 0).UTC()
 	start := time.Now()
@@ -358,4 +361,11 @@ func TestPutThroughput(t *testing.T) {
 		}
 	}
 	t.Logf("100000 sequential Put calls: %v", time.Since(start))
+}
+
+func TestReaderIsReadOnly(t *testing.T) {
+	s := openTemp(t)
+	if _, err := s.rd.Exec(`INSERT INTO run_seq (id, seq) VALUES (1, 1)`); err == nil {
+		t.Fatal("write through reader succeeded")
+	}
 }
