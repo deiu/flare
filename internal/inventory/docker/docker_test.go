@@ -1,0 +1,569 @@
+package docker
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
+	scalibrfs "github.com/google/osv-scalibr/fs"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// shortTempDir returns a folder with a short path. macOS limits a Unix socket
+// path to 104 bytes, and t.TempDir() with the test name can pass that.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// serveDocker serves h on a Unix socket in a new folder and returns the
+// socket path.
+func serveDocker(t *testing.T, h http.Handler) string {
+	t.Helper()
+	sock := filepath.Join(shortTempDir(t), "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return sock
+}
+
+func pingOnly() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_ping" {
+			io.WriteString(w, "OK")
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func TestDockerSocketTimeout(t *testing.T) {
+	// A socket that accepts the connection and never answers is what a hung
+	// Docker Desktop looks like. Connect must give up, not hang the scan.
+	sock := filepath.Join(shortTempDir(t), "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		var held []net.Conn
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				for _, c := range held {
+					c.Close()
+				}
+				return
+			}
+			held = append(held, c)
+		}
+	}()
+
+	// The outer deadline catches a timeout that is not applied: the call
+	// would then end only at 3 s, and the elapsed check fails.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	c, err := connect(ctx, []string{sock}, 50*time.Millisecond)
+	elapsed := time.Since(start)
+	if !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("connect = %v, %v; want ErrNotRunning", c, err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("connect took %v; the ping timeout was not applied", elapsed)
+	}
+}
+
+func TestConnectUsesFirstSocketThatAnswers(t *testing.T) {
+	dir := shortTempDir(t)
+	stale := filepath.Join(dir, "stale.sock")
+	// A socket file with no listener is what Docker Desktop leaves after it
+	// quits.
+	ln, err := net.Listen("unix", stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	live := serveDocker(t, pingOnly())
+
+	tests := []struct {
+		name    string
+		sockets []string
+		want    string
+	}{
+		{"stale then live", []string{filepath.Join(dir, "missing.sock"), stale, live}, live},
+		{"nothing answers", []string{filepath.Join(dir, "missing.sock"), stale}, ""},
+		{"no candidates", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := connect(context.Background(), tt.sockets, time.Second)
+			if tt.want == "" {
+				if !errors.Is(err, ErrNotRunning) {
+					t.Fatalf("connect = %v; want ErrNotRunning", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.socket != tt.want {
+				t.Fatalf("socket = %q, want %q", c.socket, tt.want)
+			}
+		})
+	}
+}
+
+func TestSocketCandidates(t *testing.T) {
+	home := "/Users/x"
+	desktop := "/Users/x/.docker/run/docker.sock"
+	tests := []struct {
+		name, dockerHost string
+		want             []string
+	}{
+		{"default", "", []string{desktop, "/var/run/docker.sock"}},
+		{"unix DOCKER_HOST first", "unix:///tmp/colima.sock", []string{"/tmp/colima.sock", desktop, "/var/run/docker.sock"}},
+		// A TCP Docker host can be another machine; asking it about images
+		// would send the inventory off the Mac.
+		{"tcp DOCKER_HOST ignored", "tcp://10.0.0.5:2375", []string{desktop, "/var/run/docker.sock"}},
+		{"ssh DOCKER_HOST ignored", "ssh://me@box", []string{desktop, "/var/run/docker.sock"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := socketCandidates(tt.dockerHost, home); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("socketCandidates = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestComponentsFromImageFS(t *testing.T) {
+	const digest = "sha256:abc"
+	tests := []struct {
+		name       string
+		dir        string
+		want       []string // ecosystem name version
+		notChecked string
+	}{
+		{
+			// Binary packages built from one source package collapse into the
+			// source, because Debian advisories name the source package; a
+			// binNMU (+b1) uses the source version.
+			name: "debian 12",
+			dir:  "testdata/debian12",
+			want: []string{
+				"Debian:12 glibc 2.36-9+deb12u3",
+				"Debian:12 libzstd 1.5.4+dfsg2-5",
+				"Debian:12 openssl 3.0.11-1~deb12u2",
+			},
+		},
+		{
+			name: "alpine 3.20",
+			dir:  "testdata/alpine320",
+			want: []string{
+				"Alpine:v3.20 musl 1.2.5-r0",
+				"Alpine:v3.20 openssl 3.3.0-r2",
+			},
+		},
+		{
+			// An image with no dpkg or apk database (distroless static,
+			// scratch, an RPM distro) must be listed, never read as safe.
+			name:       "no package database",
+			dir:        "",
+			notChecked: inventory.ReasonDistroNotInFeed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := tt.dir
+			if dir == "" {
+				dir = t.TempDir()
+				if err := os.Mkdir(filepath.Join(dir, "etc"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			comps, nc := componentsFromFS(context.Background(), scalibrfs.DirFS(dir), "app:1", digest)
+			var got []string
+			for _, c := range comps {
+				got = append(got, c.Ecosystem+" "+c.Name+" "+c.Version)
+				if c.Kind != inventory.KindImagePackage || c.Location.ImageRef != "app:1" || c.Location.ImageDigest != digest {
+					t.Errorf("component %+v: want kind image_package, ref app:1, digest %s", c, digest)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("components = %q, want %q", got, tt.want)
+			}
+			var reasons []string
+			for _, n := range nc {
+				reasons = append(reasons, n.Reason)
+			}
+			var wantReasons []string
+			if tt.notChecked != "" {
+				wantReasons = []string{tt.notChecked}
+			}
+			if !reflect.DeepEqual(reasons, wantReasons) {
+				t.Errorf("not checked = %v, want %v", reasons, wantReasons)
+			}
+		})
+	}
+}
+
+func TestExposureByImage(t *testing.T) {
+	tests := []struct {
+		name       string
+		containers []Container
+		want       map[string]inventory.Exposure
+	}{
+		{"published on all interfaces", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 8080}}}},
+			map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 8080", Port: 8080}}},
+		{"published on IPv6 any", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "::", PublicPort: 443}}}},
+			map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 443", Port: 443}}},
+		{"loopback only is not exposed", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 5432}, {IP: "::1", PublicPort: 5432}}}},
+			map[string]inventory.Exposure{}},
+		{"exposed but not published is not exposed", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "", PublicPort: 0}}}},
+			map[string]inventory.Exposure{}},
+		{"lowest port of several containers wins", []Container{
+			{ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 9000}}},
+			{ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 80}, {IP: "0.0.0.0", PublicPort: 3000}}},
+		}, map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 3000", Port: 3000}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := exposureByImage(tt.containers); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("exposureByImage = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// imageTarball builds a "docker save" tarball of a one-layer image that holds
+// the files under dir, as the daemon would return it.
+func imageTarball(t *testing.T, dir string) []byte {
+	t.Helper()
+	var layer bytes.Buffer
+	tw := tar.NewWriter(&layer)
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		hdr, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = filepath.ToSlash(rel)
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		_, err = tw.Write(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	l, err := tarball.LayerFromReader(bytes.NewReader(layer.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := mutate.AppendLayers(empty.Image, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := name.NewTag("app:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := tarball.Write(tag, img, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+type mapCache map[string]inventory.Input
+
+func (m mapCache) Get(path, fingerprint string) (inventory.Input, bool) {
+	in, ok := m[path]
+	if !ok || in.Fingerprint != fingerprint {
+		return inventory.Input{}, false
+	}
+	return in, true
+}
+
+func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
+	saved := imageTarball(t, "testdata/debian12")
+	var saves atomic.Int32
+	var published atomic.Bool
+	published.Store(true)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"Id": "sha256:deb", "RepoTags": []string{"app:1"}, "RepoDigests": []string{"app@sha256:d1"}},
+				// A dangling image has no tag; the engine never scans it.
+				{"Id": "sha256:old", "RepoTags": []string{"<none>:<none>"}, "RepoDigests": []string{}},
+			})
+		case "/containers/json":
+			var ports []map[string]any
+			if published.Load() {
+				ports = []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}}
+			}
+			json.NewEncoder(w).Encode([]map[string]any{{"ImageID": "sha256:deb", "Ports": ports}})
+		case "/images/sha256:deb/get":
+			saves.Add(1)
+			w.Write(saved)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := ScanImages(context.Background(), c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 || len(res.Inputs) != 1 {
+		t.Fatalf("errors %v, inputs %d; want no errors and one input", res.Errors, len(res.Inputs))
+	}
+	in := res.Inputs[0]
+	if in.Kind != KindImage || in.Path != "sha256:deb" || in.Fingerprint != "sha256:d1" {
+		t.Fatalf("input = %s %s %s; want image sha256:deb sha256:d1", in.Kind, in.Path, in.Fingerprint)
+	}
+	if len(res.Components) != 3 {
+		t.Fatalf("got %d components, want 3", len(res.Components))
+	}
+	for _, comp := range res.Components {
+		if !comp.Exposure.Exposed || comp.Exposure.Port != 8080 {
+			t.Errorf("%s exposure = %+v; want exposed on 8080", comp.Name, comp.Exposure)
+		}
+	}
+	for _, comp := range in.Components {
+		// The stored input must not keep exposure: it depends on the running
+		// containers, not on the image digest that keys the cache.
+		if comp.Exposure.Exposed {
+			t.Errorf("cached component %s keeps exposure", comp.Name)
+		}
+	}
+
+	// Second scan: the digest is cached, so the image is not saved again,
+	// and the container no longer publishes a port.
+	published.Store(false)
+	res2, err := ScanImages(context.Background(), c, mapCache{in.Path: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := saves.Load(); n != 1 {
+		t.Fatalf("image saved %d times, want 1", n)
+	}
+	if len(res2.Components) != 3 || len(res2.Inputs) != 1 {
+		t.Fatalf("cached scan gave %d components, %d inputs; want 3 and 1", len(res2.Components), len(res2.Inputs))
+	}
+	for _, comp := range res2.Components {
+		if comp.Exposure.Exposed {
+			t.Errorf("%s is exposed after the container stopped publishing", comp.Name)
+		}
+	}
+}
+
+func TestParseFrom(t *testing.T) {
+	src := `# syntax=docker/dockerfile:1
+ARG BASE=debian:12
+FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS Build
+RUN go build ./...
+
+from node:16-alpine as web
+RUN npm ci
+
+FROM build AS test
+FROM scratch
+FROM \
+  # a comment inside the continuation
+  docker.io/library/python:3.9-slim@sha256:0123
+FROM ${BASE}
+FROM web
+COPY --from=Build /out /out
+`
+	got, err := ParseFrom(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []From{
+		{Name: "golang", Tag: "1.22-alpine", Line: 3},
+		{Name: "node", Tag: "16-alpine", Line: 6},
+		{Name: "docker.io/library/python", Tag: "3.9-slim", Line: 11},
+		{Name: "${BASE}", Tag: "", Line: 14},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseFrom =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestParseBaseImage(t *testing.T) {
+	tests := []struct {
+		name, image, tag string
+		want             BaseImage
+		reason           string
+		rebuild          string // WithCycle of the highest cycle
+		highest          string
+	}{
+		{name: "node major with variant", image: "node", tag: "16-alpine",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "16", Variant: "-alpine"}, highest: "22", rebuild: "node:22-alpine"},
+		{name: "node full version keeps the major", image: "node", tag: "18.20.4-bookworm-slim",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "18", Variant: "-bookworm-slim"}},
+		{name: "python minor with variant", image: "python", tag: "3.9-slim",
+			want: BaseImage{Image: "python", Product: "python", Cycle: "3.9", Variant: "-slim"}},
+		{name: "python patch drops to the minor", image: "python", tag: "3.12.1",
+			want: BaseImage{Image: "python", Product: "python", Cycle: "3.12"}},
+		{name: "python two-digit minor", image: "python", tag: "3.14",
+			want: BaseImage{Image: "python", Product: "python", Cycle: "3.14"}},
+		{name: "golang maps to go", image: "golang", tag: "1.22-alpine3.19",
+			want: BaseImage{Image: "golang", Product: "go", Cycle: "1.22", Variant: "-alpine3.19"}},
+		{name: "debian codename", image: "debian", tag: "buster",
+			want: BaseImage{Image: "debian", Product: "debian", Cycle: "10"}, highest: "12", rebuild: "debian:12"},
+		{name: "debian codename with variant", image: "debian", tag: "bookworm-slim",
+			want: BaseImage{Image: "debian", Product: "debian", Cycle: "12", Variant: "-slim"}},
+		{name: "debian point release", image: "debian", tag: "11.9",
+			want: BaseImage{Image: "debian", Product: "debian", Cycle: "11"}},
+		{name: "ubuntu codename", image: "ubuntu", tag: "jammy-20240101",
+			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "22.04", Variant: "-20240101"}},
+		{name: "ubuntu number", image: "ubuntu", tag: "24.04",
+			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "24.04"}},
+		{name: "alpine patch drops to the minor", image: "alpine", tag: "3.20.3",
+			want: BaseImage{Image: "alpine", Product: "alpine", Cycle: "3.20"}},
+		{name: "docker hub library prefix", image: "docker.io/library/node", tag: "20",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "20"}},
+		{name: "variable image", image: "${BASE}", tag: "", reason: inventory.ReasonNoTag},
+		{name: "variable tag", image: "node", tag: "${NODE_VERSION}-alpine", reason: inventory.ReasonNoTag},
+		{name: "no tag", image: "node", tag: "", reason: inventory.ReasonNoTag},
+		{name: "latest", image: "python", tag: "latest", reason: inventory.ReasonNoTag},
+		{name: "floating name tag", image: "node", tag: "lts-alpine", reason: inventory.ReasonNoTag},
+		{name: "unknown debian name", image: "debian", tag: "sid", reason: inventory.ReasonNoTag},
+		// python:3 floats over every 3.x release, so no cycle can be named.
+		{name: "too short for the cycle", image: "python", tag: "3", reason: inventory.ReasonNoTag},
+		{name: "unknown image", image: "nginx", tag: "1.25", reason: inventory.ReasonEOLProductUnknown},
+		{name: "unknown image without tag", image: "nginx", tag: "", reason: inventory.ReasonEOLProductUnknown},
+		// A namespaced image is not the official one; its tags may mean anything.
+		{name: "namespaced image", image: "bitnami/node", tag: "16", reason: inventory.ReasonEOLProductUnknown},
+		{name: "other registry", image: "ghcr.io/acme/node", tag: "16", reason: inventory.ReasonEOLProductUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, reason := ParseBaseImage(tt.image, tt.tag)
+			if reason != tt.reason {
+				t.Fatalf("reason = %q, want %q", reason, tt.reason)
+			}
+			if tt.reason != "" {
+				return
+			}
+			if got != tt.want {
+				t.Fatalf("ParseBaseImage = %+v, want %+v", got, tt.want)
+			}
+			if tt.rebuild != "" {
+				if r := got.WithCycle(tt.highest); r != tt.rebuild {
+					t.Fatalf("WithCycle(%s) = %q, want %q", tt.highest, r, tt.rebuild)
+				}
+			}
+		})
+	}
+}
+
+func TestScanDockerfiles(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"api/Dockerfile":          "FROM node:16-alpine AS deps\nFROM deps\n",
+		"tools/Dockerfile.dev":    "FROM debian:buster\n",
+		"web/prod.Dockerfile":     "FROM ${BASE}\nFROM nginx:1.25\n",
+		"web/README.md":           "FROM python:3.9\n",
+		"node_modules/Dockerfile": "FROM python:3.8\n",
+	}
+	for p, body := range files {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := ScanDockerfiles([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _ := filepath.EvalSymlinks(root)
+	var comps []string
+	for _, c := range res.Components {
+		rel, _ := filepath.Rel(resolved, c.Location.Path)
+		if c.Kind != inventory.KindBaseImage {
+			t.Errorf("%s kind = %s, want base_image", c.Name, c.Kind)
+		}
+		comps = append(comps, rel+" "+c.Name+":"+c.Version+" "+c.SourceID)
+	}
+	wantComps := []string{
+		"api/Dockerfile node:16-alpine nodejs:16",
+		"tools/Dockerfile.dev debian:buster debian:10",
+	}
+	if !reflect.DeepEqual(comps, wantComps) {
+		t.Errorf("components = %q, want %q", comps, wantComps)
+	}
+	var nc []string
+	for _, n := range res.NotChecked {
+		rel, _ := filepath.Rel(resolved, n.Location)
+		nc = append(nc, rel+" "+n.Name+" "+n.Reason)
+	}
+	wantNC := []string{
+		"web/prod.Dockerfile ${BASE} no_tag",
+		"web/prod.Dockerfile nginx eol_product_unknown",
+	}
+	if !reflect.DeepEqual(nc, wantNC) {
+		t.Errorf("not checked = %q, want %q", nc, wantNC)
+	}
+	if len(res.Inputs) != 3 {
+		t.Errorf("got %d inputs, want one per Dockerfile (3)", len(res.Inputs))
+	}
+}

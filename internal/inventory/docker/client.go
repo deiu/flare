@@ -1,0 +1,244 @@
+// Package docker reads the Docker images and running containers on the Mac,
+// and the base images that Dockerfiles in the selected folders name. It talks
+// to the Docker Engine API over the local Unix socket only, and only when
+// Docker already runs: it never starts Docker Desktop, never pulls an image
+// and never runs the docker command (main design 11.1, engine design 5.4).
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ErrNotRunning says that no Docker socket answered. The engine then skips
+// the image scan; it is not an error for the person.
+var ErrNotRunning = errors.New("docker: not running")
+
+// pingTimeout bounds the whole Connect call, for every socket together. A
+// Docker Desktop that hangs must not hold the scan (main design 11.1: use the
+// API only if the socket answers within 2 s).
+const pingTimeout = 2 * time.Second
+
+// listTimeout bounds one list call after the ping answered, so that a daemon
+// that stops answering later still cannot hang the scan.
+const listTimeout = 30 * time.Second
+
+// saveTimeout bounds the export of one image. An image of several gigabytes
+// takes some time to stream, but a daemon that stalls must not hold the
+// engine lock for ever.
+const saveTimeout = 10 * time.Minute
+
+// maxListBytes keeps a broken or hostile answer to a list call from using the
+// engine's memory budget. A Mac with a thousand images answers with far less.
+const maxListBytes = 32 << 20
+
+// Client talks to one Docker daemon over its Unix socket.
+type Client struct {
+	socket string
+	http   *http.Client
+}
+
+// Image is one local image. Digest is the registry digest of the image
+// ("sha256:..."), or "" for an image that was built on the Mac and never
+// pushed or pulled.
+type Image struct {
+	ID     string
+	Digest string
+	Tags   []string
+}
+
+// Container is one running container and the ports it maps.
+type Container struct {
+	ImageID string
+	Ports   []Port
+}
+
+// Port is one port mapping of a container. PublicPort is 0 when the port is
+// only exposed inside Docker and not published on the Mac.
+type Port struct {
+	IP         string
+	PublicPort int
+}
+
+// Connect finds the Docker socket and checks that the daemon answers. home is
+// the person's home folder. It returns an error that wraps ErrNotRunning when
+// no socket answers within pingTimeout.
+func Connect(ctx context.Context, home string) (*Client, error) {
+	return connect(ctx, socketCandidates(os.Getenv("DOCKER_HOST"), home), pingTimeout)
+}
+
+// socketCandidates lists the sockets to try, in order. DOCKER_HOST is honoured
+// only for a unix:// address: a tcp:// or ssh:// host can be another machine,
+// and asking it about images would send the inventory off the Mac
+// (docs/conventions/inventory-stays-on-the-mac.md). Docker Desktop puts its
+// socket in the home folder; /var/run/docker.sock exists only when its
+// "default socket" setting is on, or for another runtime that links it.
+func socketCandidates(dockerHost, home string) []string {
+	var out []string
+	if p, ok := strings.CutPrefix(dockerHost, "unix://"); ok && p != "" {
+		out = append(out, p)
+	}
+	out = append(out, filepath.Join(home, ".docker", "run", "docker.sock"), "/var/run/docker.sock")
+	return out
+}
+
+// connect tries each socket in order and returns a client for the first that
+// answers GET /_ping. The timeout covers all the attempts together; the
+// tests pass a short one instead of waiting for the real two seconds.
+func connect(ctx context.Context, sockets []string, timeout time.Duration) (*Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	lastErr := errors.New("no Docker socket found")
+	for _, sock := range sockets {
+		if _, err := os.Stat(sock); err != nil {
+			continue
+		}
+		c := newClient(sock)
+		if err := c.ping(ctx); err != nil {
+			lastErr = fmt.Errorf("%s: %w", sock, err)
+			continue
+		}
+		return c, nil
+	}
+	return nil, fmt.Errorf("%w: %v", ErrNotRunning, lastErr)
+}
+
+func newClient(sock string) *Client {
+	var d net.Dialer
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return d.DialContext(ctx, "unix", sock)
+		},
+		// The socket is local; a proxy from the environment must never see
+		// these requests.
+		Proxy: nil,
+	}
+	return &Client{socket: sock, http: &http.Client{Transport: tr}}
+}
+
+// get sends one request to the daemon. The host part of the URL is ignored by
+// the Unix socket dialer. The paths are unversioned, so the daemon answers
+// with its own API version; the fields read here have not changed in years.
+func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: status %d", path, resp.StatusCode)
+	}
+	return resp, nil
+}
+
+func (c *Client) ping(ctx context.Context) error {
+	resp, err := c.get(ctx, "/_ping")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	// Reading the body proves the daemon answers, not just that something
+	// accepted the connection and sent headers.
+	_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
+	return err
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, v any) error {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	resp, err := c.get(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxListBytes)).Decode(v); err != nil {
+		return fmt.Errorf("GET %s: %w", path, err)
+	}
+	return nil
+}
+
+// Images lists the local images (GET /images/json).
+func (c *Client) Images(ctx context.Context) ([]Image, error) {
+	var raw []struct {
+		ID          string   `json:"Id"`
+		RepoTags    []string `json:"RepoTags"`
+		RepoDigests []string `json:"RepoDigests"`
+	}
+	if err := c.getJSON(ctx, "/images/json", &raw); err != nil {
+		return nil, fmt.Errorf("docker: list images: %w", err)
+	}
+	out := make([]Image, 0, len(raw))
+	for _, r := range raw {
+		img := Image{ID: r.ID}
+		for _, t := range r.RepoTags {
+			// Docker lists an image without a tag as "<none>:<none>".
+			if t != "" && t != "<none>:<none>" {
+				img.Tags = append(img.Tags, t)
+			}
+		}
+		for _, d := range r.RepoDigests {
+			if _, dg, ok := strings.Cut(d, "@"); ok {
+				img.Digest = dg
+				break
+			}
+		}
+		out = append(out, img)
+	}
+	return out, nil
+}
+
+// Containers lists the running containers (GET /containers/json). Without
+// all=1 the daemon returns only running ones, which is what exposure needs:
+// a stopped container publishes nothing.
+func (c *Client) Containers(ctx context.Context) ([]Container, error) {
+	var raw []struct {
+		ImageID string `json:"ImageID"`
+		Ports   []struct {
+			IP         string `json:"IP"`
+			PublicPort int    `json:"PublicPort"`
+		} `json:"Ports"`
+	}
+	if err := c.getJSON(ctx, "/containers/json", &raw); err != nil {
+		return nil, fmt.Errorf("docker: list containers: %w", err)
+	}
+	out := make([]Container, 0, len(raw))
+	for _, r := range raw {
+		ct := Container{ImageID: r.ImageID}
+		for _, p := range r.Ports {
+			ct.Ports = append(ct.Ports, Port{IP: p.IP, PublicPort: p.PublicPort})
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+// saveImage writes the image as a "docker save" tarball to w
+// (GET /images/{id}/get). It saves by image ID, so a tag that moves between
+// the list and the save cannot swap in another image.
+func (c *Client) saveImage(ctx context.Context, id string, w io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
+	defer cancel()
+	resp, err := c.get(ctx, "/images/"+url.PathEscape(id)+"/get")
+	if err != nil {
+		return fmt.Errorf("docker: save image %s: %w", id, err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		return fmt.Errorf("docker: save image %s: %w", id, err)
+	}
+	return nil
+}

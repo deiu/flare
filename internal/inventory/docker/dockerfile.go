@@ -1,0 +1,305 @@
+package docker
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// KindDockerfile is the Input kind of a Dockerfile. Its Fingerprint is the
+// SHA-256 of the file.
+const KindDockerfile = "dockerfile"
+
+// maxDockerfileSize keeps a huge file that only has a Dockerfile name from
+// using the engine's memory. A real Dockerfile is a few kilobytes.
+const maxDockerfileSize = 1 << 20
+
+// From is one base image that a Dockerfile builds on. Name is the image as
+// written, without tag or digest ("docker.io/library/node"); Tag is "" when
+// the line has none. Line is the line number of the FROM instruction.
+type From struct {
+	Name string
+	Tag  string
+	Line int
+}
+
+// ParseFrom returns the base images of a Dockerfile, in order. It skips
+// "scratch" and a FROM that names an earlier build stage, because neither is
+// an image from a registry. Comment lines are dropped and continuation lines
+// joined as Docker does. A variable in the image is kept as written; the
+// caller reports it as not checked.
+func ParseFrom(r io.Reader) ([]From, error) {
+	var out []From
+	stages := map[string]bool{}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), maxDockerfileSize)
+	lineNo, start := 0, 0
+	var inst strings.Builder
+	for sc.Scan() {
+		lineNo++
+		line := sc.Text()
+		trimmed := strings.TrimSpace(line)
+		// Docker drops comment lines, also inside a continued instruction.
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if inst.Len() == 0 {
+			if trimmed == "" {
+				continue
+			}
+			start = lineNo
+		}
+		if body, ok := strings.CutSuffix(trimmed, `\`); ok {
+			inst.WriteString(body)
+			inst.WriteByte(' ')
+			continue
+		}
+		inst.WriteString(trimmed)
+		if f, ok := parseFromInstruction(inst.String(), stages); ok {
+			f.Line = start
+			out = append(out, f)
+		}
+		inst.Reset()
+	}
+	if err := sc.Err(); err != nil {
+		return out, err
+	}
+	if inst.Len() > 0 {
+		if f, ok := parseFromInstruction(inst.String(), stages); ok {
+			f.Line = start
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// parseFromInstruction reads one joined instruction. It records the stage
+// name of every FROM, so that a later FROM of that name is not taken for an
+// image. Stage names are not case sensitive in Docker.
+func parseFromInstruction(inst string, stages map[string]bool) (From, bool) {
+	fields := strings.Fields(inst)
+	if len(fields) < 2 || !strings.EqualFold(fields[0], "FROM") {
+		return From{}, false
+	}
+	args := fields[1:]
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return From{}, false
+	}
+	ref := args[0]
+	isStage := stages[strings.ToLower(ref)]
+	if len(args) >= 3 && strings.EqualFold(args[1], "AS") {
+		stages[strings.ToLower(args[2])] = true
+	}
+	if isStage || strings.EqualFold(ref, "scratch") {
+		return From{}, false
+	}
+	name, tag := splitRef(ref)
+	return From{Name: name, Tag: tag}, true
+}
+
+// splitRef splits an image reference into name and tag. A digest is dropped:
+// it pins the image but says nothing about its release. The tag is after the
+// last colon of the last path part, so a registry port
+// ("localhost:5000/app") is not taken for a tag.
+func splitRef(ref string) (name, tag string) {
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
+	}
+	slash := strings.LastIndex(ref, "/")
+	if i := strings.LastIndex(ref, ":"); i > slash {
+		return ref[:i], ref[i+1:]
+	}
+	return ref, ""
+}
+
+// BaseImage is a base image that maps to an endoflife.date product and cycle.
+// Variant is the rest of the tag after the version ("-alpine", "-slim"),
+// kept so that the fix names the same flavour of a supported cycle.
+type BaseImage struct {
+	Image   string // the official image name: "node", "debian"
+	Product string // the endoflife.date product: "nodejs", "debian"
+	Cycle   string // the endoflife.date cycle: "16", "3.9", "22.04"
+	Variant string
+}
+
+// WithCycle names the same image and variant in another cycle, for the
+// rebuild_image action: node:16-alpine with cycle 22 gives "node:22-alpine".
+func (b BaseImage) WithCycle(cycle string) string {
+	return b.Image + ":" + cycle + b.Variant
+}
+
+// eolProduct gives, for each official image Flare checks, its endoflife.date
+// product and how many parts of the version name a cycle: Node.js and
+// Debian cycles are the major version, the others major.minor.
+var eolProduct = map[string]struct {
+	product string
+	parts   int
+}{
+	"debian": {"debian", 1},
+	"ubuntu": {"ubuntu", 2},
+	"alpine": {"alpine", 2},
+	"node":   {"nodejs", 1},
+	"python": {"python", 2},
+	"golang": {"go", 2},
+}
+
+// codenames maps the Debian and Ubuntu release names used as tags to their
+// endoflife.date cycles.
+var codenames = map[string]map[string]string{
+	"debian": {"buster": "10", "bullseye": "11", "bookworm": "12", "trixie": "13", "forky": "14"},
+	"ubuntu": {"focal": "20.04", "jammy": "22.04", "noble": "24.04"},
+}
+
+var leadingVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(.*)$`)
+
+// ParseBaseImage maps an image name and tag to an endoflife.date product and
+// cycle. When it cannot, it returns the not-checked reason:
+// eol_product_unknown for an image that is not one of the official images in
+// eolProduct, and no_tag when the tag does not name one cycle (no tag,
+// "latest", a variable, a floating name such as "lts", or a version too short
+// for the cycle, such as python:3). A variable anywhere gives no_tag, because
+// the image is not known until build time.
+func ParseBaseImage(name, tag string) (BaseImage, string) {
+	if strings.Contains(name, "$") || strings.Contains(tag, "$") {
+		return BaseImage{}, inventory.ReasonNoTag
+	}
+	short := officialName(name)
+	ep, ok := eolProduct[short]
+	if !ok {
+		return BaseImage{}, inventory.ReasonEOLProductUnknown
+	}
+	if tag == "" || tag == "latest" {
+		return BaseImage{}, inventory.ReasonNoTag
+	}
+	b := BaseImage{Image: short, Product: ep.product}
+	head, rest, _ := strings.Cut(tag, "-")
+	if cycle, ok := codenames[short][head]; ok {
+		b.Cycle = cycle
+		if rest != "" {
+			b.Variant = "-" + rest
+		}
+		return b, ""
+	}
+	m := leadingVersion.FindStringSubmatch(tag)
+	if m == nil {
+		return BaseImage{}, inventory.ReasonNoTag
+	}
+	parts := strings.Split(m[1], ".")
+	if len(parts) < ep.parts {
+		return BaseImage{}, inventory.ReasonNoTag
+	}
+	b.Cycle = strings.Join(parts[:ep.parts], ".")
+	b.Variant = m[2]
+	return b, ""
+}
+
+// officialName returns the Docker Hub official image name ("node") for a
+// reference to it, with or without the docker.io and library/ prefixes, and
+// the name unchanged otherwise. A namespaced or other-registry image is not
+// the official one, and its tags may follow other rules.
+func officialName(name string) string {
+	for _, p := range []string{"docker.io/", "index.docker.io/", "registry-1.docker.io/"} {
+		if after, ok := strings.CutPrefix(name, p); ok {
+			name = after
+			break
+		}
+	}
+	return strings.TrimPrefix(name, "library/")
+}
+
+// isDockerfile matches the names Docker and its tools use for a Dockerfile.
+func isDockerfile(base string) bool {
+	return base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")
+}
+
+// ScanDockerfiles finds the Dockerfiles under roots and returns one
+// base_image component for each FROM that maps to an endoflife.date cycle,
+// and a not-checked entry for each other FROM. A component carries the image
+// name in Name, the tag as written in Version, the Dockerfile in
+// Location.Path and the feed's EOL key ("nodejs:16", product and cycle) in
+// SourceID. The match step finds the cycle with SourceID and builds the
+// rebuild_image target with ParseBaseImage(Name, Version) and
+// BaseImage.WithCycle.
+func ScanDockerfiles(roots []string) (Result, error) {
+	var res Result
+	resolved := make([]string, 0, len(roots))
+	for _, r := range roots {
+		abs, err := filepath.EvalSymlinks(r)
+		if err != nil {
+			return res, err
+		}
+		resolved = append(resolved, abs)
+	}
+	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
+		if !isDockerfile(d.Name()) {
+			return nil
+		}
+		in, err := scanDockerfile(path, d)
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			return nil
+		}
+		res.Inputs = append(res.Inputs, in)
+		res.Components = append(res.Components, in.Components...)
+		res.NotChecked = append(res.NotChecked, in.NotChecked...)
+		return nil
+	})
+	return res, err
+}
+
+func scanDockerfile(path string, d fs.DirEntry) (inventory.Input, error) {
+	info, err := d.Info()
+	if err != nil {
+		return inventory.Input{}, err
+	}
+	if info.Size() > maxDockerfileSize {
+		return inventory.Input{Path: path, Kind: KindDockerfile, NotChecked: []inventory.NotChecked{{
+			Kind: inventory.KindBaseImage, Name: d.Name(), Location: path, Reason: inventory.ReasonUnparsed,
+		}}}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return inventory.Input{}, err
+	}
+	sum := sha256.Sum256(data)
+	in := inventory.Input{Path: path, Kind: KindDockerfile, Fingerprint: hex.EncodeToString(sum[:])}
+	froms, err := ParseFrom(strings.NewReader(string(data)))
+	if err != nil {
+		return inventory.Input{}, err
+	}
+	seen := map[string]bool{}
+	for _, f := range froms {
+		key := f.Name + ":" + f.Tag
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		b, reason := ParseBaseImage(f.Name, f.Tag)
+		if reason != "" {
+			in.NotChecked = append(in.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindBaseImage, Name: f.Name, Version: f.Tag, Location: path, Reason: reason,
+			})
+			continue
+		}
+		in.Components = append(in.Components, inventory.Component{
+			Kind:     inventory.KindBaseImage,
+			Name:     b.Image,
+			Version:  f.Tag,
+			SourceID: b.Product + ":" + b.Cycle,
+			Location: inventory.Location{Path: path},
+		})
+	}
+	return in, nil
+}

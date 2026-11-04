@@ -1,0 +1,344 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/google/osv-scalibr/artifact/image/layerscanning/image"
+	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
+	"github.com/google/osv-scalibr/extractor/filesystem"
+	"github.com/google/osv-scalibr/extractor/filesystem/os/apk"
+	apkmeta "github.com/google/osv-scalibr/extractor/filesystem/os/apk/metadata"
+	"github.com/google/osv-scalibr/extractor/filesystem/os/dpkg"
+	dpkgmeta "github.com/google/osv-scalibr/extractor/filesystem/os/dpkg/metadata"
+	scalibrfs "github.com/google/osv-scalibr/fs"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// KindImage is the Input kind of a Docker image. Its Path is the image ID and
+// its Fingerprint the registry digest, or the image ID for an image that has
+// no registry digest.
+const KindImage = "image"
+
+// Result is what one Docker scan found.
+type Result struct {
+	Components []inventory.Component
+	NotChecked []inventory.NotChecked
+	// Errors names each image or file that could not be read and the
+	// problem. One bad image never stops the scan.
+	Errors []string
+	// Inputs are the images or Dockerfiles that were read, for the cache of
+	// the next scan.
+	Inputs []inventory.Input
+}
+
+// ScanImages reads the OS packages of each tagged local image. An image whose
+// fingerprint is in the cache is not exported again; the others are exported
+// one at a time (main design 11.1), so at most one image tarball is on disk.
+// Exposure comes from the running containers and is set on every scan, also
+// for a cached image, because a container can start or stop without any
+// change to the image. A nil cache means no cache.
+func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, error) {
+	var res Result
+	images, err := c.Images(ctx)
+	if err != nil {
+		return res, err
+	}
+	containers, err := c.Containers(ctx)
+	if err != nil {
+		// Without the containers Flare cannot tell which images are exposed,
+		// and a guess either way would be wrong
+		// (docs/conventions/doubt-means-not-sure.md).
+		return res, err
+	}
+	exposed := exposureByImage(containers)
+	slices.SortFunc(images, func(a, b Image) int { return strings.Compare(a.ID, b.ID) })
+
+	for _, img := range images {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		if len(img.Tags) == 0 {
+			// An untagged image is a replaced build or pull. The plan (Task
+			// 17) scans tagged images only, and a finding needs a name the
+			// person knows the image by.
+			continue
+		}
+		tags := slices.Clone(img.Tags)
+		slices.Sort(tags)
+		ref := tags[0]
+		fp := img.Digest
+		if fp == "" {
+			// A locally built image has no registry digest. Its ID is the
+			// hash of its config, which changes with any change of content,
+			// so it is a fingerprint too.
+			fp = img.ID
+		}
+
+		var in inventory.Input
+		hit := false
+		if cache != nil {
+			in, hit = cache.Get(img.ID, fp)
+		}
+		if !hit {
+			comps, nc, err := scanImage(ctx, c, img.ID, ref, fp)
+			if err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %v", ref, img.ID, err))
+				continue
+			}
+			in = inventory.Input{Path: img.ID, Kind: KindImage, Fingerprint: fp, Components: comps, NotChecked: nc}
+		}
+		res.Inputs = append(res.Inputs, in)
+		res.NotChecked = append(res.NotChecked, in.NotChecked...)
+		ex := exposed[img.ID]
+		for _, comp := range in.Components {
+			comp.Exposure = ex
+			res.Components = append(res.Components, comp)
+		}
+	}
+	return res, nil
+}
+
+// scanImage exports one image to a temporary tarball and reads its final
+// file system. The export goes over the socket that Connect found.
+// layerscanning's FromLocalDockerImage is not used: it finds the daemon with
+// the Docker SDK's FromEnv, which reads only DOCKER_HOST and otherwise uses
+// /var/run/docker.sock, so it fails on a Docker Desktop that keeps its socket
+// only in the home folder; it also has no timeout.
+func scanImage(ctx context.Context, c *Client, id, ref, digest string) ([]inventory.Component, []inventory.NotChecked, error) {
+	f, err := os.CreateTemp("", "flare-image-*.tar")
+	if err != nil {
+		return nil, nil, err
+	}
+	tarPath := f.Name()
+	defer os.Remove(tarPath)
+	saveErr := c.saveImage(ctx, id, f)
+	if err := f.Close(); err != nil && saveErr == nil {
+		saveErr = err
+	}
+	if saveErr != nil {
+		return nil, nil, saveErr
+	}
+	img, err := image.FromTarball(tarPath, image.DefaultConfig())
+	if err != nil {
+		return nil, nil, err
+	}
+	// FromTarball copies the files it needs; the tarball can go now, so
+	// that two full copies of a large image are not on disk while the
+	// extractors run.
+	os.Remove(tarPath)
+	defer img.CleanUp()
+	comps, nc := componentsFromFS(ctx, img.FS(), ref, digest)
+	return comps, nc, nil
+}
+
+// fileAPI gives an extractor's FileRequired the path and size of a file.
+type fileAPI struct {
+	path string
+	info fs.FileInfo
+}
+
+func (f fileAPI) Stat() (fs.FileInfo, error) { return f.info, nil }
+func (f fileAPI) Path() string               { return f.path }
+
+// The package databases that the image scan reads. Only these paths are
+// opened, instead of a walk of the whole image, because a walk of a large
+// image would read thousands of files for nothing. distroless images keep
+// one dpkg file per package in status.d. apk has moved its database between
+// Alpine releases; the first path that exists is the one in use, and a
+// merged /usr can make the others links to the same file.
+var (
+	dpkgStatus    = "var/lib/dpkg/status"
+	dpkgStatusDir = "var/lib/dpkg/status.d"
+	apkInstalled  = []string{"lib/apk/db/installed", "var/lib/apk/db/installed", "usr/lib/apk/db/installed"}
+)
+
+// componentsFromFS reads the dpkg and apk databases of an image file system
+// and returns its OS packages, one component per source package. Debian and
+// Alpine advisories name the source package (openssl), not each binary
+// package built from it (libssl3, openssl), so the binaries collapse into
+// their source.
+func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest string) ([]inventory.Component, []inventory.NotChecked) {
+	var nc []inventory.NotChecked
+	notChecked := func(reason string) {
+		nc = append(nc, inventory.NotChecked{
+			Kind: inventory.KindImagePackage, Name: imageRef, Location: digest, Reason: reason,
+		})
+	}
+	dpkgEx, err := dpkg.New(&cpb.PluginConfig{})
+	if err != nil {
+		notChecked(inventory.ReasonUnparsed)
+		return nil, nc
+	}
+	apkEx, err := apk.New(&cpb.PluginConfig{})
+	if err != nil {
+		notChecked(inventory.ReasonUnparsed)
+		return nil, nc
+	}
+
+	type job struct {
+		path string
+		ex   filesystem.Extractor
+	}
+	var jobs []job
+	if exists(fsys, dpkgStatus) {
+		jobs = append(jobs, job{dpkgStatus, dpkgEx})
+	}
+	if entries, err := fsys.ReadDir(dpkgStatusDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				jobs = append(jobs, job{path.Join(dpkgStatusDir, e.Name()), dpkgEx})
+			}
+		}
+	}
+	for _, p := range apkInstalled {
+		if exists(fsys, p) {
+			jobs = append(jobs, job{p, apkEx})
+			break
+		}
+	}
+	if len(jobs) == 0 {
+		// No database that Flare reads: a static or distroless image without
+		// one, scratch, or an RPM distro. It is listed, so that no findings
+		// never read as "safe" for it.
+		notChecked(inventory.ReasonDistroNotInFeed)
+		return nil, nc
+	}
+
+	seen := map[string]bool{}
+	var comps []inventory.Component
+	unparsed := false
+	for _, j := range jobs {
+		pkgs, err := extract(ctx, fsys, j.path, j.ex)
+		if err != nil {
+			unparsed = true
+			continue
+		}
+		for _, p := range pkgs {
+			name, version := p.name, p.version
+			if p.ecosystem == "" {
+				// The extractor could not tell the distro release (no
+				// os-release), and an advisory without its release would
+				// be a guess.
+				unparsed = true
+				continue
+			}
+			key := p.ecosystem + "\x00" + name + "\x00" + version
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			comps = append(comps, inventory.Component{
+				Kind:      inventory.KindImagePackage,
+				Ecosystem: p.ecosystem,
+				Name:      name,
+				Version:   version,
+				SourceID:  imageRef,
+				Location:  inventory.Location{ImageRef: imageRef, ImageDigest: digest},
+			})
+		}
+	}
+	if unparsed {
+		notChecked(inventory.ReasonUnparsed)
+	}
+	slices.SortFunc(comps, func(a, b inventory.Component) int {
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Version, b.Version)
+	})
+	return comps, nc
+}
+
+func exists(fsys scalibrfs.FS, p string) bool {
+	info, err := fsys.Stat(p)
+	return err == nil && !info.IsDir()
+}
+
+type osPackage struct {
+	ecosystem, name, version string
+}
+
+// extract runs one extractor on one database file and maps each package to
+// its source name and version. A dpkg binNMU (version 1.2-1+b1 from source
+// 1.2-1) takes the source version, because the advisories use it.
+func extract(ctx context.Context, fsys scalibrfs.FS, p string, ex filesystem.Extractor) ([]osPackage, error) {
+	info, err := fsys.Stat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !ex.FileRequired(fileAPI{path: p, info: info}) {
+		return nil, errors.New("the extractor declines " + p)
+	}
+	f, err := fsys.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	inv, err := ex.Extract(ctx, &filesystem.ScanInput{FS: fsys, Path: p, Info: info, Reader: f})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]osPackage, 0, len(inv.Packages))
+	for _, pkg := range inv.Packages {
+		op := osPackage{ecosystem: pkg.Ecosystem().String(), name: pkg.Name, version: pkg.Version}
+		switch m := pkg.Metadata.(type) {
+		case *dpkgmeta.Metadata:
+			if m.SourceName != "" {
+				op.name = m.SourceName
+			}
+			if m.SourceVersion != "" {
+				op.version = m.SourceVersion
+			}
+		case *apkmeta.Metadata:
+			if m.OriginName != "" {
+				op.name = m.OriginName
+			}
+		}
+		out = append(out, op)
+	}
+	return out, nil
+}
+
+// exposureByImage says which images have a running container that publishes
+// a port on an address other than loopback (engine design 5.4). A port bound
+// to 127.0.0.1 or ::1 is reachable only from the Mac itself. When an image
+// publishes several ports, the lowest one is the reason, so the result does
+// not depend on the order of the containers.
+func exposureByImage(cs []Container) map[string]inventory.Exposure {
+	out := map[string]inventory.Exposure{}
+	for _, c := range cs {
+		for _, p := range c.Ports {
+			if p.PublicPort <= 0 || isLoopback(p.IP) {
+				continue
+			}
+			if cur, ok := out[c.ImageID]; ok && cur.Port <= p.PublicPort {
+				continue
+			}
+			out[c.ImageID] = inventory.Exposure{
+				Exposed: true,
+				Reason:  fmt.Sprintf("container publishes port %d", p.PublicPort),
+				Port:    p.PublicPort,
+			}
+		}
+	}
+	return out
+}
+
+// isLoopback treats an empty or unparsable address as reachable: a published
+// port whose address Flare cannot read is exposed until shown otherwise.
+func isLoopback(ip string) bool {
+	if ip == "localhost" {
+		return true
+	}
+	parsed := net.ParseIP(ip)
+	return parsed != nil && parsed.IsLoopback()
+}
