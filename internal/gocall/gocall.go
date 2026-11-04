@@ -103,8 +103,9 @@ var (
 // another error when the module cannot be loaded or analysed. Check never
 // changes the files of the module and never lets the go command reach the
 // network (childEnviron). goDir is the folder of the go command that the
-// caller found, or "" when go is on PATH; the child puts it first in its PATH
-// so that the analysis runs that go command (ruling R45).
+// caller found; the engine always passes it, from PATH or from an install
+// place (ruling R45). The child puts it first in its PATH so that the
+// analysis runs that go command; an empty goDir leaves the PATH as it is.
 func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir, goDir string) (map[Key]bool, error) {
 	absModule, err := filepath.Abs(moduleDir)
 	if err != nil {

@@ -76,7 +76,7 @@ From the engine design talk (2026-11-04, details in the engine design):
 - The engine command line is for the test harness only. The UI comes soon after.
 - Golden set in three layers. Layer 3 (the owner's Mac and repos, personal and work) stays on each Mac, with no sync.
 - The builder reviews each harness difference. The owner checks only "Flare only, certain" differences.
-- Packages in Docker images notify only for KEV, a malicious package, or a critical CVE in a running container with a published port.
+- Packages in Docker images notify only for KEV, a certain malicious package, or a critical CVE in a running container with a published port.
 - The user's local agent can read the findings and notifications and help act on them (engine design section 12). The findings may then go to the agent's model provider: an accepted exception to "the inventory stays on the Mac", after a warning.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
