@@ -44,6 +44,7 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
+| `internal/match/` | Match rules: whether an installed version is in an OSV range, and which fixed version to recommend |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |
