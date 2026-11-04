@@ -1,6 +1,8 @@
 package extensions
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,8 +94,10 @@ func TestScanKeepsGoingAfterMalformedFiles(t *testing.T) {
 		t.Fatalf("want 2 errors, got %v", res.Errors)
 	}
 	got := byName(res.Components)
-	if _, ok := got["dddddddddddddddddddddddddddddddd"]; ok {
-		t.Error("an extension with a bad manifest must not be listed")
+	// The extension is installed even when its manifest cannot be read, so it
+	// keeps the version from its folder name.
+	if d := got["dddddddddddddddddddddddddddddddd"]; d.Version != "1.0" {
+		t.Errorf("a bad manifest must fall back to the folder version: %+v", d)
 	}
 	if _, ok := got["golang.go"]; !ok {
 		t.Error("the scan must continue after an error")
@@ -144,5 +148,87 @@ func TestInputsCarryTheExtensionKindAndAFingerprint(t *testing.T) {
 		if in.Kind != "extension" || in.Fingerprint == "" {
 			t.Errorf("bad input %+v", in)
 		}
+	}
+}
+
+func TestScanReadsInsidersAndVSCodiumExtensions(t *testing.T) {
+	res, _ := Scan("testdata/home", nil)
+	got := byName(res.Components)
+	c := got["ms-vscode.cpptools"]
+	if c.Version != "1.20.0" || c.Ecosystem != "VSCode" || !strings.Contains(c.Location.Path, "/.vscode-insiders/") {
+		t.Errorf("Insiders extension wrong: %+v", c)
+	}
+}
+
+func TestScanListsExtensionFoldersWhenExtensionsJSONIsAbsent(t *testing.T) {
+	res, _ := Scan("testdata/home", nil)
+	got := byName(res.Components)
+	py := got["ms-toolsai.jupyter"]
+	if py.Version != "2024.2.1" || py.SourceID != "ms-toolsai.jupyter" || !strings.Contains(py.Location.Path, "/.vscode-oss/") {
+		t.Errorf("platform suffix not removed: %+v", py)
+	}
+	var oss []inventory.Component
+	for _, c := range res.Components {
+		if strings.Contains(c.Location.Path, "/.vscode-oss/") {
+			oss = append(oss, c)
+		}
+	}
+	byOSS := byName(oss)
+	if byOSS["redhat.java"].Version != "1.30.0" {
+		t.Errorf("plain folder wrong: %+v", oss)
+	}
+	if r := byOSS["rust-lang.rust-analyzer"]; r.Version != "0.4.2-beta.1" {
+		t.Errorf("pre-release version wrong: %+v", r)
+	}
+	if _, ok := byOSS["old.thing"]; ok {
+		t.Error("a folder listed in .obsolete must be skipped")
+	}
+	if len(res.NotChecked) != 1 || res.NotChecked[0].Name != "weird-folder" || res.NotChecked[0].Reason != inventory.ReasonUnparsed {
+		t.Errorf("want one unparsed entry, got %+v", res.NotChecked)
+	}
+}
+
+func TestScanReadsFirefoxProfilesFromProfilesIniOnce(t *testing.T) {
+	res, _ := Scan("testdata/home", nil)
+	got := byName(res.Components)
+	if got["ini@example.org"].Version != "2.0" {
+		t.Errorf("profile outside Profiles/ not read: %+v", got["ini@example.org"])
+	}
+	n := 0
+	for _, c := range res.Components {
+		if c.Name == "uBlock0@raymondhill.net" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("a profile in both profiles.ini and the glob must be read once, got %d", n)
+	}
+}
+
+func TestScanFirefoxListsOnlyExtensionTypeAddons(t *testing.T) {
+	res, _ := Scan("testdata/home", nil)
+	got := byName(res.Components)
+	for _, id := range []string{"dark@example.org", "en-US@dictionaries.addons.mozilla.org", "langpack-de@firefox.mozilla.org"} {
+		if _, ok := got[id]; ok {
+			t.Errorf("%s is not an extension and must be skipped", id)
+		}
+	}
+}
+
+func TestChromeEqualVersionsPickTheHighestFolderSuffix(t *testing.T) {
+	res, _ := Scan("testdata/home", nil)
+	if v := byName(res.Components)["ffffffffffffffffffffffffffffffff"].Version; v != "1.2.0-second" {
+		t.Errorf("1.2.0_10 must beat 1.2.0_9, got %q", v)
+	}
+}
+
+func TestChromeEmptyExtensionsFolderHasAFingerprint(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Extensions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := Scan(home, nil)
+	if len(res.Inputs) != 1 || res.Inputs[0].Fingerprint == "" {
+		t.Errorf("want one input with a fingerprint, got %+v", res.Inputs)
 	}
 }

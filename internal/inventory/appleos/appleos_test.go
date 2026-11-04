@@ -40,7 +40,10 @@ func TestScanReadsMacOSAndSafariVersions(t *testing.T) {
 }
 
 func TestScanKeepsThePlainVersionOnARapidSecurityResponse(t *testing.T) {
-	res, _ := Scan("testdata/rsr")
+	res, err := Scan("testdata/rsr")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := byName(res.Components)["macOS"].Version; got != "15.5" {
 		t.Errorf("want 15.5, got %q", got)
 	}

@@ -4,7 +4,8 @@
 // files only and never follows a symbolic link (engine design, section 4).
 //
 // Which editor or browser a component came from is kept in Location.Path:
-// `/.vscode/` or `/.cursor/` for the editors, `/Google/Chrome/` or `/Firefox/`
+// `/.vscode/`, `/.cursor/`, `/.vscode-insiders/` or `/.vscode-oss/` for the
+// editors, `/Google/Chrome/` or `/Firefox/`
 // for the browsers. Matching the browser extensions to products is the job of
 // match.Resolve, so they carry no ecosystem here.
 package extensions
@@ -15,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,16 +49,14 @@ type Result struct {
 // input is read again.
 func Scan(home string, cache inventory.Cache) (Result, error) {
 	var res Result
-	for _, editor := range []string{".vscode", ".cursor"} {
-		scanEditor(filepath.Join(home, editor, "extensions", "extensions.json"), cache, &res)
+	for _, editor := range []string{".vscode", ".cursor", ".vscode-insiders", ".vscode-oss"} {
+		scanEditor(filepath.Join(home, editor, "extensions"), cache, &res)
 	}
 	chrome := filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
 	for _, profile := range chromeProfiles(chrome) {
 		scanChrome(filepath.Join(chrome, profile), cache, &res)
 	}
-	profiles, _ := filepath.Glob(filepath.Join(home, "Library", "Application Support", "Firefox", "Profiles", "*"))
-	sort.Strings(profiles)
-	for _, p := range profiles {
+	for _, p := range firefoxProfiles(filepath.Join(home, "Library", "Application Support", "Firefox")) {
 		scanFirefox(p, cache, &res)
 	}
 	return res, nil
@@ -129,7 +129,15 @@ func readJSONInput(path string, cache inventory.Cache, res *Result) ([]byte, str
 	return data, fp, true
 }
 
-func scanEditor(path string, cache inventory.Cache, res *Result) {
+func scanEditor(dir string, cache inventory.Cache, res *Result) {
+	path := filepath.Join(dir, "extensions.json")
+	if _, ok := regularFile(path); !ok {
+		// The editor writes extensions.json on install, but a copied or
+		// repaired folder can lack it; the folder names still say what is
+		// installed.
+		scanEditorFolders(dir, cache, res)
+		return
+	}
 	data, fp, ok := readJSONInput(path, cache, res)
 	if !ok {
 		return
@@ -158,6 +166,122 @@ func scanEditor(path string, cache inventory.Cache, res *Result) {
 	record(res, path, fp, comps)
 }
 
+// folderName is `<publisher>.<name>-<version>` with an optional platform
+// suffix such as `-darwin-arm64`. The platform list is closed so that a
+// pre-release tag is not taken for a platform.
+var folderName = regexp.MustCompile(`^([^.\s]+\.\S+?)-(\d+(?:\.\d+)+(?:-[A-Za-z][0-9A-Za-z.]*)?)(?:-(?:universal|web|(?:darwin|linux|win32|alpine)-[a-z0-9]+))?$`)
+
+// scanEditorFolders lists the extension folders when extensions.json is absent.
+func scanEditorFolders(dir string, cache inventory.Cache, res *Result) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	// The editor lists folders it replaced in .obsolete, and they stay on
+	// disk until the next start.
+	obsolete := map[string]bool{}
+	if fi, ok := regularFile(filepath.Join(dir, ".obsolete")); ok {
+		if data, err := readLimited(filepath.Join(dir, ".obsolete"), fi); err == nil {
+			_ = json.Unmarshal(data, &obsolete)
+		}
+	}
+	var names []string
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() && !strings.HasPrefix(n, ".") && !obsolete[n] {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	fp := folderFingerprint(names)
+	if cached(cache, dir, fp, res) {
+		return
+	}
+	in := inventory.Input{Path: dir, Kind: KindExtension, Fingerprint: fp}
+	for _, n := range names {
+		m := folderName.FindStringSubmatch(n)
+		if m == nil {
+			in.NotChecked = append(in.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindExtension, Name: n, Location: filepath.Join(dir, n),
+				Reason: inventory.ReasonUnparsed,
+			})
+			continue
+		}
+		id := strings.ToLower(m[1])
+		in.Components = append(in.Components, inventory.Component{
+			Kind: inventory.KindExtension, Ecosystem: EcosystemVSCode, Name: id,
+			Version: m[2], SourceID: id, Location: inventory.Location{Path: filepath.Join(dir, n)},
+		})
+	}
+	res.Components = append(res.Components, in.Components...)
+	res.NotChecked = append(res.NotChecked, in.NotChecked...)
+	res.Inputs = append(res.Inputs, in)
+}
+
+// folderFingerprint is never empty, so an empty folder is still a cacheable
+// input.
+func folderFingerprint(names []string) string {
+	return "folders:" + strings.Join(names, ",")
+}
+
+// firefoxProfiles returns the profile folders from profiles.ini and from the
+// Profiles folder, once each.
+func firefoxProfiles(firefox string) []string {
+	var found []string
+	if data, err := os.ReadFile(filepath.Join(firefox, "profiles.ini")); err == nil && len(data) <= maxFileSize {
+		found = append(found, iniProfiles(firefox, string(data))...)
+	}
+	globbed, _ := filepath.Glob(filepath.Join(firefox, "Profiles", "*"))
+	found = append(found, globbed...)
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range found {
+		fi, err := os.Stat(p)
+		if err != nil || !fi.IsDir() {
+			continue
+		}
+		key := p
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			key = r
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// iniProfiles reads the Path and IsRelative keys of each [ProfileN] section.
+func iniProfiles(firefox, text string) []string {
+	var out []string
+	inProfile, path, rel := false, "", true
+	flush := func() {
+		if inProfile && path != "" {
+			if rel {
+				path = filepath.Join(firefox, path)
+			}
+			out = append(out, path)
+		}
+		path, rel = "", true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "["):
+			flush()
+			inProfile = strings.HasPrefix(line, "[Profile")
+		case strings.HasPrefix(line, "Path="):
+			path = strings.TrimPrefix(line, "Path=")
+		case strings.HasPrefix(line, "IsRelative="):
+			rel = strings.TrimPrefix(line, "IsRelative=") != "0"
+		}
+	}
+	flush()
+	return out
+}
+
 func scanFirefox(profile string, cache inventory.Cache, res *Result) {
 	path := filepath.Join(profile, "extensions.json")
 	data, fp, ok := readJSONInput(path, cache, res)
@@ -168,6 +292,7 @@ func scanFirefox(profile string, cache inventory.Cache, res *Result) {
 		Addons []struct {
 			ID       string `json:"id"`
 			Version  string `json:"version"`
+			Type     string `json:"type"`
 			Location string `json:"location"`
 			IsSystem bool   `json:"isSystem"`
 		} `json:"addons"`
@@ -183,7 +308,8 @@ func scanFirefox(profile string, cache inventory.Cache, res *Result) {
 		if a.IsSystem || a.Location == "app-system-defaults" || a.Location == "app-builtin" {
 			continue
 		}
-		if a.ID == "" || a.Version == "" {
+		// Themes, dictionaries and language packs are data, not code.
+		if a.Type != "extension" || a.ID == "" || a.Version == "" {
 			continue
 		}
 		comps = append(comps, inventory.Component{
@@ -246,7 +372,7 @@ func scanChrome(profile string, cache inventory.Cache, res *Result) {
 	sort.Strings(names)
 	// Chrome rewrites a folder name on each update, so the names say whether
 	// anything changed without reading any manifest.
-	fp := strings.Join(names, ",")
+	fp := "folders:" + strings.Join(names, ",")
 	if cached(cache, extDir, fp, res) {
 		return
 	}
@@ -257,10 +383,18 @@ func scanChrome(profile string, cache inventory.Cache, res *Result) {
 		}
 		// Chrome can keep an old version folder next to the new one for a
 		// while; the highest version is the one that runs.
-		sort.Slice(f.vers, func(i, j int) bool { return versionLess(f.vers[i].version, f.vers[j].version) })
+		sort.Slice(f.vers, func(i, j int) bool {
+			a, b := f.vers[i], f.vers[j]
+			if a.version != b.version {
+				return versionLess(a.version, b.version)
+			}
+			return dirSuffix(a.name) < dirSuffix(b.name)
+		})
 		latest := f.vers[len(f.vers)-1]
 		manifest := filepath.Join(extDir, f.id, latest.name, "manifest.json")
 		version := latest.version
+		// A bad manifest is reported, but the extension is still installed, so
+		// the version from the folder name stands in for it.
 		if fi, ok := regularFile(manifest); ok {
 			data, err := readLimited(manifest, fi)
 			if err == nil {
@@ -273,7 +407,6 @@ func scanChrome(profile string, cache inventory.Cache, res *Result) {
 			}
 			if err != nil {
 				res.Errors = append(res.Errors, manifest+": "+err.Error())
-				continue
 			}
 		}
 		if version == "" {
@@ -293,6 +426,16 @@ func dirVersion(name string) string {
 		return name[:i]
 	}
 	return name
+}
+
+// dirSuffix is the number after the underscore of `1.2.0_1`; Chrome counts it
+// up when it installs the same version again.
+func dirSuffix(name string) int {
+	if i := strings.LastIndex(name, "_"); i > 0 {
+		n, _ := strconv.Atoi(name[i+1:])
+		return n
+	}
+	return 0
 }
 
 // versionLess compares dotted numbers; a part that is not a number counts as 0.
