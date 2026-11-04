@@ -97,8 +97,12 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 	var out []inventory.Component
 	var notChecked []inventory.NotChecked
 	for i, c := range comps {
-		switch c.Kind {
-		case inventory.KindApp, inventory.KindCask, inventory.KindExtension:
+		// An extension that already has an ecosystem (VS Code and its family)
+		// is named by the feed and needs no product; only the coverage check
+		// below applies to it.
+		hasEcosystem := c.Kind == inventory.KindExtension && c.Ecosystem != ""
+		switch {
+		case !hasEcosystem && (c.Kind == inventory.KindApp || c.Kind == inventory.KindCask || c.Kind == inventory.KindExtension):
 			p, ok := lookups[i].product, lookups[i].ok
 			if !ok {
 				notChecked = append(notChecked, notCheckedOf(c, inventory.ReasonNotInMapping))
@@ -110,7 +114,7 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 			c.Ecosystem = mapping.Ecosystem(p.Kind)
 			c.Name = p.ID
 			c.SelfUpdates = c.Kind == inventory.KindCask && p.SelfUpdates
-		case inventory.KindBaseImage:
+		case c.Kind == inventory.KindBaseImage:
 			out = append(out, c)
 			continue
 		}

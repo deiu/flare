@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "key": "vuln|VSCode|ms-python.python|$INPUT/home/.vscode/extensions/extensions.json|2024.2.1|CVE-2024-99301",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "2024.4.0"
+      }
+    }
+  ],
+  "not_checked": [
+    {
+      "kind": "extension",
+      "name": "3 Chrome extensions",
+      "version": "",
+      "location": "$INPUT/home/Library/Application Support/Google/Chrome",
+      "reason": "not_in_mapping"
+    }
+  ]
+}

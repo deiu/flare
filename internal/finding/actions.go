@@ -81,11 +81,8 @@ func buildAction(m match.Match, fix match.Fix) Action {
 			a.Steps = []string{"Commit the updated lock file " + c.Dep.LockFile + "."}
 		}
 	case ActionUpdateOS:
-		product := "macOS"
-		if strings.EqualFold(name, "safari") {
-			product = "Safari"
-		}
-		a.Title = fmt.Sprintf("Update %s to %s", product, fix.Version)
+		product := osProduct(name)
+		a.Title = osTitle(product, fix.Version)
 	case ActionUpdateApp:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
 	case ActionRelaunch:
@@ -148,6 +145,18 @@ func bumpCommand(ecosystem, pkg, fix string) string {
 	return ""
 }
 
+// osProduct names the product of an OS component the way the person knows it.
+func osProduct(name string) string {
+	if strings.EqualFold(name, "safari") {
+		return "Safari"
+	}
+	return "macOS"
+}
+
+func osTitle(product, fixVersion string) string {
+	return fmt.Sprintf("Update %s to %s", product, fixVersion)
+}
+
 // groupKey is what makes findings one action: the same step, with the same title, on the same
 // thing in the same place.
 type groupKey struct{ typ, title, name, location, fix string }
@@ -166,15 +175,26 @@ func Group(fs []Finding) []ActionGroup {
 		name    string
 	}
 	byKey := map[groupKey]*agg{}
+	highest := map[groupKey]Finding{}
 	for _, f := range fs {
 		if f.Tier == Hidden {
 			continue
 		}
 		k := groupKey{f.Action.Type, f.Action.Title, f.Component.Name, locationOf(f.Component), f.Fix.Version}
+		if f.Action.Type == ActionUpdateOS {
+			// Each release of one OS component has its own fix, but the person
+			// does one update that covers them all: the highest fix. So the
+			// fix and the title stay out of the key.
+			k.title, k.fix = "", ""
+		}
 		a, ok := byKey[k]
 		if !ok {
 			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name}
 			byKey[k] = a
+		}
+		if f.Action.Type == ActionUpdateOS && higherFix(f, highest[k]) {
+			highest[k] = f
+			a.g.Action.Title = osTitle(osProduct(f.Component.Name), f.Fix.Version)
 		}
 		a.g.FindingKeys = append(a.g.FindingKeys, f.Key)
 		if tierRank[f.Tier] > tierRank[a.g.Tier] {
@@ -216,4 +236,14 @@ func Group(fs []Finding) []ActionGroup {
 		out[i] = a.g
 	}
 	return out
+}
+
+// higherFix reports whether the fix of f is above the fix of cur. A cur with
+// no fix is below any f. Fixes that cannot be compared leave cur in place.
+func higherFix(f, cur Finding) bool {
+	if cur.Fix.Version == "" {
+		return true
+	}
+	c, err := version.Compare(fixEcosystem(f.Component), f.Fix.Version, cur.Fix.Version)
+	return err == nil && c > 0
 }

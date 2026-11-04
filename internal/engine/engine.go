@@ -23,6 +23,8 @@ import (
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/appleos"
+	"github.com/deiu/flare/internal/inventory/extensions"
 	"github.com/deiu/flare/internal/inventory/homebrew"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/inventory/macapps"
@@ -47,7 +49,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 2
+const cacheVersion = 3
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -91,7 +93,7 @@ var areaScanners = []struct {
 	kinds []string // the inventory.Input kinds the scanner returns
 	scan  areaScanner
 }{
-	{AreaMac, []string{macapps.InputKind, homebrew.KindHomebrew, runtimes.KindRuntime}, scanMac},
+	{AreaMac, []string{macapps.InputKind, homebrew.KindHomebrew, runtimes.KindRuntime, extensions.KindExtension, appleos.KindOSInput}, scanMac},
 	{AreaCode, []string{lockfiles.KindLockfile}, scanCode},
 }
 
@@ -284,7 +286,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	resolved, notChecked := match.Resolve(products, feedEcos, comps)
-	out.NotChecked = append(out.NotChecked, notChecked...)
+	out.NotChecked = append(out.NotChecked, rollupExtensions(notChecked)...)
 
 	mr, err := matchChanged(db, resolved)
 	if err != nil {
@@ -488,6 +490,18 @@ func scanMac(_ context.Context, o Options, env scanEnv) (areaResult, error) {
 		out.Errors = append(out.Errors, fmt.Sprintf("runtimes: %v", err))
 	} else {
 		out.add(rts.Components, rts.NotChecked, rts.Errors, rts.Inputs)
+	}
+	exts, err := extensions.Scan(o.Home, env.Cache(extensions.KindExtension))
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("extensions: %v", err))
+	} else {
+		out.add(exts.Components, exts.NotChecked, exts.Errors, exts.Inputs)
+	}
+	osv, err := appleos.Scan(o.Root)
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("macOS and Safari: %v", err))
+	} else {
+		out.add(osv.Components, osv.NotChecked, osv.Errors, osv.Inputs)
 	}
 	return out, nil
 }

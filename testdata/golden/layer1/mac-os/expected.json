@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "key": "os_release|Flare:apple-os|macOS|$INPUT/root/System/Library/CoreServices/SystemVersion.plist|15.5|SOFA-macOS-15.6",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "update_os",
+      "fix": {
+        "version": "15.6"
+      }
+    },
+    {
+      "key": "os_release|Flare:apple-os|macOS|$INPUT/root/System/Library/CoreServices/SystemVersion.plist|15.5|SOFA-macOS-15.7",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_os",
+      "fix": {
+        "version": "15.7"
+      }
+    }
+  ]
+}

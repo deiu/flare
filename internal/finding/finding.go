@@ -81,7 +81,14 @@ type Mark struct {
 // PrimaryID returns the first CVE ID among the record ID and its aliases, in
 // sorted order, else the record ID. The same flaw has one ID in every
 // ecosystem's record this way, so two records of it make one finding.
+//
+// An OS release is the exception: its aliases are the CVEs that the release
+// fixes, and the release itself is the problem, so its key ID is the record ID.
+// One finding for each release then lets Group name the highest fix.
 func PrimaryID(rec feed.Record) string {
+	if rec.Kind == feed.KindOSRelease {
+		return rec.ID
+	}
 	ids := recordIDs(rec)
 	for _, id := range ids {
 		if strings.HasPrefix(id, "CVE-") {
