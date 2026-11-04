@@ -38,8 +38,10 @@ type PkgKey struct {
 	Ecosystem, Name string
 }
 
-// Changes lists what an ApplyShard call touched, so that later steps can
-// match again only what may have changed.
+// Changes lists what an ApplyShard call touched. ApplyShard itself deletes
+// the stored matches of the packages it lists, so the engine does not need
+// Changes to know what to match again: a sync in another process, whose
+// Changes no scan sees, keeps the stored matches true too.
 //
 // For a record, both its old and its new affected packages are in Packages.
 // A snapshot replaces a whole shard, so it sets All and also lists every
