@@ -301,7 +301,18 @@ func channelOf(app, bundleID string, keys map[string]any) string {
 			return string(m[1])
 		}
 	case chromeBundleID:
-		if ch := strings.ToLower(strings.TrimSpace(str(keys["KSChannelID"]))); ch != "" {
+		// Chrome's own reading of the key (ParseChannelId in
+		// chrome/common/channel_info_mac.mm): an Arm or universal build names
+		// the stable channel "arm64" or "universal", and puts that word with
+		// a dash before the other channels ("universal-extended"). The live
+		// QA found "universal" on a stable Chrome.
+		ch := strings.ToLower(strings.TrimSpace(str(keys["KSChannelID"])))
+		if ch == "arm64" || ch == "universal" {
+			return "stable"
+		}
+		ch = strings.TrimPrefix(ch, "arm64-")
+		ch = strings.TrimPrefix(ch, "universal-")
+		if ch != "" {
 			return ch
 		}
 		return "stable"

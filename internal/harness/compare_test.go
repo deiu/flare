@@ -137,6 +137,38 @@ func TestCompareLocationOnlyCountsWhenToolGivesOne(t *testing.T) {
 	}
 }
 
+// The tools name a place in their own way: osv-scanner names a Go module by
+// its go.sum and an image by its tag and digest, while Flare keeps the go.mod
+// and the image digest. Live layer 2 showed both as a Flare-only finding plus
+// a missed one.
+func TestLocationAgreesWithTheToolNamesOfTheSamePlace(t *testing.T) {
+	goMod := inventory.Component{Location: inventory.Location{Path: "/repo/go.mod", Repo: "/repo"}}
+	image := inventory.Component{Location: inventory.Location{
+		ImageRef:    "alpine@sha256:1855",
+		ImageDigest: "sha256:1855",
+	}}
+	cases := []struct {
+		name    string
+		toolLoc string
+		c       inventory.Component
+		want    bool
+	}{
+		{"go.sum beside the go.mod agrees", "/repo/go.sum", goMod, true},
+		{"go.sum of another module does not agree", "/other/go.sum", goMod, false},
+		{"another file beside the go.mod does not agree", "/repo/package-lock.json", goMod, false},
+		{"image tag with the same digest agrees", "alpine:3.12.0@sha256:1855", image, true},
+		{"image with another digest does not agree", "alpine:3.12.0@sha256:9999", image, false},
+		{"a digest prefix is not the digest", "alpine:3.12.0@sha256:185", image, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := locationAgrees(c.toolLoc, c.c); got != c.want {
+				t.Errorf("locationAgrees(%q) = %v, want %v", c.toolLoc, got, c.want)
+			}
+		})
+	}
+}
+
 func TestCompareSameComponentWithAnotherVulnerabilityDoesNotAgree(t *testing.T) {
 	f := mkFinding("npm", "lodash", "4.17.20", "CVE-2021-23337", nil, finding.Notify, "certain")
 	tf := ToolFinding{Ecosystem: "npm", Package: "lodash", Version: "4.17.20", IDs: []string{"CVE-1999-1"}}
@@ -193,6 +225,25 @@ func TestCompareNormalizesNamesAndGoVersionPrefix(t *testing.T) {
 	}
 	if got := Compare([]finding.Finding{py, goF}, tools, JoinIDs()); len(got) != 0 {
 		t.Fatalf("names and a v prefix must not make differences: %+v", got)
+	}
+}
+
+// osv-scanner writes the PEP 440 normal form ("2.10.0") of a version that a
+// requirements.txt pins as "2.10". Live layer 2 showed each such finding as
+// both a Flare-only and a missed difference.
+func TestComparePyPIVersionsThatPEP440CallEqualAgree(t *testing.T) {
+	f := mkFinding("PyPI", "jinja2", "2.10", "CVE-2019-10906", nil, finding.List, "certain")
+	same := ToolFinding{Ecosystem: "PyPI", Package: "jinja2", Version: "2.10.0", IDs: []string{"CVE-2019-10906"}}
+	if got := Compare([]finding.Finding{f}, []ToolFinding{same}, JoinIDs()); len(got) != 0 {
+		t.Errorf("2.10 and 2.10.0 are one PyPI version: %+v", got)
+	}
+	padded := ToolFinding{Ecosystem: "PyPI", Package: "jinja2", Version: "02.010", IDs: []string{"CVE-2019-10906"}}
+	if got := Compare([]finding.Finding{f}, []ToolFinding{padded}, JoinIDs()); len(got) != 0 {
+		t.Errorf("PEP 440 reads release parts as numbers, so 02.010 is 2.10: %+v", got)
+	}
+	other := ToolFinding{Ecosystem: "PyPI", Package: "jinja2", Version: "2.10.1", IDs: []string{"CVE-2019-10906"}}
+	if got := Compare([]finding.Finding{f}, []ToolFinding{other}, JoinIDs()); len(got) != 2 {
+		t.Errorf("2.10 and 2.10.1 are two versions, want a Flare-only and a missed difference: %+v", got)
 	}
 }
 

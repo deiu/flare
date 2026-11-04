@@ -50,6 +50,8 @@ bin/flare-pipeline run --config pipeline.local.yaml
 
 This publishes the owner's real local feed. It takes a few minutes. If it fails with "this run would be seq N", read `deploy/README.md`.
 
+The first time after the build that keeps Go imports and symbols in the feed (commit 6dc1e1a), use `run --full` instead (`deploy/README.md`). An incremental run does not parse the old Go records again, so they stay without import paths, and the Go call check then checks no module: every critical Go finding stays at `notify`. Check it after the next engine sync: `sqlite3 ~/Library/Application\ Support/Flare/engine/engine.db "select count(*) from records where id like 'GO-%' and json like '%\"imports\"%'"` must not be 0. The full run on 2026-11-04 was done for this reason.
+
 ## 3. Steps
 
 ### Step 1: Build
@@ -66,7 +68,7 @@ All tests must pass before the live steps.
 ### Step 2: Store the code folders **(owner)**
 
 ```sh
-bin/flare-engine folders set ~/dev/repo-a,~/dev/repo-b
+bin/flare-engine folders set "$HOME/dev/repo-a,$HOME/dev/repo-b"
 ```
 
 It asks for a typed `yes` in the terminal, because it acts for the owner.
@@ -114,7 +116,7 @@ Run again until only "Flare only, certain" differences wait for the owner.
 ### Step 5: Layer 3 (the owner's Mac and repos)
 
 ```sh
-bin/flare-harness run --layer 3 --folders ~/dev/repo-a,~/dev/repo-b
+bin/flare-harness run --layer 3 --folders "$HOME/dev/repo-a,$HOME/dev/repo-b"
 bin/flare-harness report --layer 3
 ```
 
@@ -189,7 +191,9 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
    - R42: every whole-Mac scan is saved for the agent, marked incomplete when part of it failed.
    - R43 to R48, from the final review: private registries not checked, an agent cannot hide a notification that was never sent, the go command search, `missing` apart from `stale`, the Docker time budget, and counts instead of app names for the agent.
    - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4).
-3. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).
+   - R50 to R53, from the live QA (section "Engine live QA"): the Go standard library of a go.mod is "not sure", because the go line is only the lowest permitted Go (it was the largest source of `notify` findings); Chrome `universal` and `arm64` are the stable channel; Node.js fixes keep the Node major line; the harness join of go.sum and image digests.
+3. **The memory of the Go call check.** The engine itself stays near 100 to 200 MB, but its Go call child (the govulncheck analysis) used up to 724 MB on the owner's repos. `GOMEMLIMIT=256MiB` is only a soft target and does not stop a larger live heap. Choose: a hard limit (the engine stops a child above it, and that module gets no call data, so its critical findings stay at `notify`), or a higher target for the child only.
+4. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).
 
 ## 6. How to resume with an agent
 

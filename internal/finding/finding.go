@@ -244,10 +244,14 @@ func FactsOf(f Finding) Facts {
 
 // fixEcosystem returns the ecosystem name that ChooseFix compares with. The
 // Go standard library and toolchain follow the Go release line, not module
-// versions (ruling R9).
+// versions (ruling R9). Node.js follows its own major line, not the two
+// number line of the other runtimes.
 func fixEcosystem(c inventory.Component) string {
 	if c.Ecosystem == "Go" && (c.Name == "stdlib" || c.Name == "toolchain") {
 		return "Go:" + c.Name
+	}
+	if c.Ecosystem == feed.EcoRuntime && c.Name == "node" {
+		return feed.EcoRuntime + ":node"
 	}
 	return c.Ecosystem
 }

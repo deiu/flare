@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/deiu/flare/internal/version"
 )
 
 // Target kinds.
@@ -271,6 +273,12 @@ func parseNPMAudit(data, lockData []byte) ([]ToolFinding, error) {
 					skipped++
 					continue
 				}
+				// "nodes" lists the vulnerable nodes of the name for all its
+				// advisories together, so each advisory goes only to the
+				// nodes inside its own range.
+				if in, known := inNPMRange(entry.Version, adv.Range); known && !in {
+					continue
+				}
 				out = append(out, ToolFinding{
 					Tool: "npm-audit", Ecosystem: "npm", Package: name,
 					Version: entry.Version,
@@ -284,6 +292,63 @@ func parseNPMAudit(data, lockData []byte) ([]ToolFinding, error) {
 		return out, fmt.Errorf("%w: %d finding(s) skipped", ErrUnresolvedVersion, skipped)
 	}
 	return out, nil
+}
+
+// inNPMRange says whether version is inside an npm audit range such as
+// "<4.17.21" or ">=3.0.0 <3.5.0 || <2.0.0": sets of comparators joined by
+// "||", each set a list of comparators that must all hold. known is false
+// when the range or the version cannot be read; the caller then keeps the
+// pair, because a lost pair would hide a finding that Flare missed.
+func inNPMRange(v, rng string) (in, known bool) {
+	if strings.TrimSpace(rng) == "" {
+		return false, false
+	}
+	for _, set := range strings.Split(rng, "||") {
+		all := true
+		fields := strings.Fields(set)
+		if len(fields) == 0 {
+			return false, false
+		}
+		for _, c := range fields {
+			if c == "*" {
+				continue
+			}
+			op, bound := "=", c
+			for _, o := range []string{"<=", ">=", "<", ">", "="} {
+				if rest, ok := strings.CutPrefix(c, o); ok {
+					op, bound = o, rest
+					break
+				}
+			}
+			cmp, err := version.Compare("npm", v, bound)
+			if err != nil {
+				return false, false
+			}
+			if !npmOpHolds(op, cmp) {
+				all = false
+			}
+		}
+		if all {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// npmOpHolds says whether a comparison result cmp (version against bound)
+// meets the operator op.
+func npmOpHolds(op string, cmp int) bool {
+	switch op {
+	case "<":
+		return cmp < 0
+	case "<=":
+		return cmp <= 0
+	case ">":
+		return cmp > 0
+	case ">=":
+		return cmp >= 0
+	}
+	return cmp == 0
 }
 
 // ErrUnresolvedVersion is returned together with the findings that could be

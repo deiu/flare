@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -74,6 +75,38 @@ func TestNPMAuditNestedNodeUsesTheVersionOfThatNode(t *testing.T) {
 	}
 	if got[0].Fixed != "" {
 		t.Errorf("a <= range names no fixed version, got %q", got[0].Fixed)
+	}
+}
+
+// npm audit gives one entry per package name, with every advisory of that
+// name in "via" and every vulnerable node in "nodes". Live layer 2 (NodeGoat)
+// showed lodash 4.17.21 paired with GHSA-35jh-r3h4-6jhm, which 4.17.21 fixes,
+// because another node of lodash was in its range.
+func TestNPMAuditAdvisoryGoesOnlyToNodesInsideItsRange(t *testing.T) {
+	report := `{"vulnerabilities":{"lodash":{"name":"lodash","via":[
+	  {"name":"lodash","url":"https://github.com/advisories/GHSA-35jh-r3h4-6jhm","severity":"high","range":"<4.17.21"},
+	  {"name":"lodash","url":"https://github.com/advisories/GHSA-old0-old0-old0","severity":"low","range":">=3.0.0 <3.5.0 || <2.0.0"},
+	  {"name":"lodash","url":"https://github.com/advisories/GHSA-weir-dran-ge00","severity":"low","range":"between two moons"}],
+	  "nodes":["node_modules/lodash","node_modules/a/node_modules/lodash"]}}}`
+	lock := `{"packages":{"node_modules/lodash":{"version":"4.17.21"},"node_modules/a/node_modules/lodash":{"version":"4.17.20"}}}`
+	got, err := parseNPMAudit([]byte(report), []byte(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pairs []string
+	for _, f := range got {
+		pairs = append(pairs, f.Version+" "+f.IDs[0])
+	}
+	slices.Sort(pairs)
+	// A range the parser cannot read keeps every node: a lost pair would
+	// hide a finding that Flare missed.
+	want := []string{
+		"4.17.20 GHSA-35jh-r3h4-6jhm",
+		"4.17.20 GHSA-weir-dran-ge00",
+		"4.17.21 GHSA-weir-dran-ge00",
+	}
+	if !slices.Equal(pairs, want) {
+		t.Errorf("pairs = %v, want %v", pairs, want)
 	}
 }
 

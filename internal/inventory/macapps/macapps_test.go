@@ -202,6 +202,13 @@ func TestMacAppsChannels(t *testing.T) {
 		{"firefox without a channel file", "org.mozilla.firefox", nil, "", ""},
 		{"chrome without KSChannelID is stable", "com.google.Chrome", nil, "", "stable"},
 		{"chrome extended is lowercased", "com.google.Chrome", map[string]any{"KSChannelID": "Extended"}, "", "extended"},
+		// The values of chrome/common/channel_info_mac.mm (ParseChannelId):
+		// Arm and universal builds name the stable channel by the build, and
+		// the other channels with the build as a prefix.
+		{"chrome universal is stable", "com.google.Chrome", map[string]any{"KSChannelID": "universal"}, "", "stable"},
+		{"chrome arm64 is stable", "com.google.Chrome", map[string]any{"KSChannelID": "arm64"}, "", "stable"},
+		{"chrome universal extended is extended", "com.google.Chrome", map[string]any{"KSChannelID": "universal-extended"}, "", "extended"},
+		{"chrome arm64 beta is beta", "com.google.Chrome", map[string]any{"KSChannelID": "arm64-beta"}, "", "beta"},
 		{"other apps have no channel", "com.example.app", map[string]any{"KSChannelID": "beta"}, "", ""},
 	}
 	for _, tc := range cases {

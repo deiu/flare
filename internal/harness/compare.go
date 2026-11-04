@@ -37,7 +37,32 @@ func FindingIDs(f finding.Finding) []string {
 func versionKey(v string) string { return strings.TrimPrefix(v, "v") }
 
 func componentKey(ecosystem, name, version string) string {
-	return ecosystem + "|" + edb.NormalizeName(ecosystem, name) + "|" + versionKey(version)
+	v := versionKey(version)
+	if ecosystem == "PyPI" {
+		v = pep440Release(v)
+	}
+	return ecosystem + "|" + edb.NormalizeName(ecosystem, name) + "|" + v
+}
+
+// pep440Release writes a version that is only a release number in one form:
+// PEP 440 reads each part as a number and calls "2.10", "2.10.0" and
+// "02.010" equal, and osv-scanner writes the second for a requirements.txt
+// pin of the first. So leading zeros and trailing zero parts go. A version
+// with any other part is kept as it is.
+func pep440Release(v string) string {
+	parts := strings.Split(v, ".")
+	for i, p := range parts {
+		if p == "" || strings.Trim(p, "0123456789") != "" {
+			return v
+		}
+		if parts[i] = strings.TrimLeft(p, "0"); parts[i] == "" {
+			parts[i] = "0"
+		}
+	}
+	for len(parts) > 1 && parts[len(parts)-1] == "0" {
+		parts = parts[:len(parts)-1]
+	}
+	return strings.Join(parts, ".")
 }
 
 // locationAgrees is true when the tool gives no location, or when it names
@@ -55,7 +80,18 @@ func locationAgrees(toolLoc string, c inventory.Component) bool {
 			places = append(places, filepath.Join(c.Location.Repo, lock))
 		}
 	}
+	// osv-scanner names an image by its tag and digest ("alpine:3.12.0@sha256:…"),
+	// and Flare keeps the digest apart, so the digest decides.
+	if d := c.Location.ImageDigest; d != "" && strings.HasSuffix(toolLoc, "@"+d) {
+		return true
+	}
 	clean := filepath.Clean(toolLoc)
+	// osv-scanner names a Go module by its go.sum, and Flare by its go.mod.
+	// Both files of one folder are the same module.
+	if filepath.Base(clean) == "go.sum" && filepath.Base(c.Location.Path) == "go.mod" &&
+		filepath.Dir(filepath.Clean(c.Location.Path)) == filepath.Dir(clean) {
+		return true
+	}
 	for _, p := range places {
 		if p == "" {
 			continue

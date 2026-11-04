@@ -3,6 +3,7 @@ package match
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/deiu/flare/internal/edb"
@@ -29,6 +30,9 @@ const (
 	// ReasonChromeChannelPrefix is followed by the Chrome channel, for example
 	// chrome_channel_extended.
 	ReasonChromeChannelPrefix = "chrome_channel_"
+	// ReasonGoLineIsAFloor marks the standard library of a go.mod: the go
+	// line is the lowest Go that may build the module, not the Go that does.
+	ReasonGoLineIsAFloor = "go_line_is_a_floor"
 )
 
 // Feed hints that the engine reads or adds.
@@ -203,6 +207,15 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	// numbers of its own.
 	if c.Runtime != nil && c.Runtime.Manager == "apple" {
 		add(ReasonVendorBuild)
+	}
+	// The go.mod extractor gives the standard library the version of the go
+	// line, but that line is only the lowest Go that may build the module:
+	// the local go command, a toolchain line or GOTOOLCHAIN can pick a newer
+	// one, which may not have the flaw. govulncheck and osv-scanner never
+	// report stdlib from the go line (live QA, 2026-11-04). The standard
+	// library of an installed Go is a runtime component and stays certain.
+	if c.Kind == inventory.KindPackage && c.Ecosystem == "Go" && c.Name == "stdlib" && filepath.Base(c.Location.Path) == "go.mod" {
+		add(ReasonGoLineIsAFloor)
 	}
 	// Engine design section 8, rule 6: the feed has no data of its own for
 	// the Chrome channels other than stable.

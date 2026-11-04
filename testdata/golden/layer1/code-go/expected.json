@@ -9,8 +9,8 @@
     },
     {
       "key": "vuln|Go|stdlib|$INPUT/code:go.mod|1.22.3|CVE-2024-24790",
-      "confidence": "certain",
-      "tier": "list",
+      "confidence": "not_sure",
+      "tier": "top",
       "action_type": "update_app",
       "fix": { "version": "1.22.4" }
     }

@@ -137,6 +137,22 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 			{"chrome", "CVE-2024-4671", Certain, nil},
 		}},
 		{"an entry of another product in the same record does not match", []inventory.Component{macApp("chrome", "stable", "130.0", "")}, nil},
+		// The go line of a go.mod is the lowest Go that may build the module,
+		// not the Go that builds it: the local go command, a toolchain line or
+		// GOTOOLCHAIN can pick a newer one. Live layer 2 showed govulncheck
+		// and osv-scanner never report stdlib from the go line.
+		{"stdlib from the go line of a go.mod is not sure", []inventory.Component{{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
+			Location: inventory.Location{Path: "/repo/go.mod"},
+		}}, []got{{"stdlib", "GO-2024-2887", NotSure, []string{ReasonGoLineIsAFloor}}}},
+		{"a stdlib package from another file than go.mod stays certain", []inventory.Component{{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
+			Location: inventory.Location{Path: "/repo/bin/tool"},
+		}}, []got{{"stdlib", "GO-2024-2887", Certain, nil}}},
+		{"the stdlib of an installed Go stays certain", []inventory.Component{{
+			Kind: inventory.KindRuntime, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
+			Location: inventory.Location{Path: "/usr/local/go/VERSION"}, Runtime: &inventory.RuntimeInfo{Manager: "official"},
+		}}, []got{{"stdlib", "GO-2024-2887", Certain, nil}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

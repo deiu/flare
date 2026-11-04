@@ -65,7 +65,9 @@ func Compare(ecosystem, a, b string) (int, error) {
 // Go standard library and toolchain versions are lines of two numbers ("1.22"),
 // while Go modules use the first number. "Go:stdlib" and "Go:toolchain" are this
 // package's names for those two lines; callers pass them for the packages
-// "stdlib" and "toolchain". Plain "Go" is a module.
+// "stdlib" and "toolchain". Plain "Go" is a module. In the same way,
+// "Flare:runtime:node" is the Node.js line; other runtimes, such as Python
+// ("3.12"), are lines of two numbers.
 func Major(ecosystem, v string) (string, error) {
 	base := baseEcosystem(ecosystem)
 	if base == "Go" {
@@ -77,6 +79,10 @@ func Major(ecosystem, v string) (string, error) {
 	switch ecosystem {
 	case "Go:stdlib", "Go:toolchain":
 		return firstNumbers(v, 2)
+	case "Flare:runtime:node":
+		// Node.js release lines are majors ("26"), and before 1.0 they were
+		// minors ("0.12"), as semver reads them.
+		return semverMajor(v)
 	case "Flare:runtime":
 		return firstNumbers(v, 2)
 	case "Flare:macapp":
@@ -105,8 +111,11 @@ func Major(ecosystem, v string) (string, error) {
 
 // baseEcosystem drops the release suffix: "Debian:12" is "Debian". The Flare
 // ecosystems keep their name because the part after the colon is the ecosystem
-// itself.
+// itself, except a runtime line name: "Flare:runtime:node" is "Flare:runtime".
 func baseEcosystem(ecosystem string) string {
+	if strings.HasPrefix(ecosystem, "Flare:runtime:") {
+		return "Flare:runtime"
+	}
 	if strings.HasPrefix(ecosystem, "Flare:") {
 		return ecosystem
 	}

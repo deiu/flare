@@ -332,6 +332,32 @@ func TestOtherMajorTitle(t *testing.T) {
 	}
 }
 
+// Node.js release lines are majors of one number ("26"), while Python lines
+// are two ("3.12"). The live QA saw Homebrew node 26.8.2 told to "upgrade to
+// a supported major (26.12.1)".
+func TestRuntimeFixKeepsTheReleaseLineOfEachRuntime(t *testing.T) {
+	cases := []struct {
+		name, runtime, installed, fixed string
+		otherMajor                      bool
+	}{
+		{"node fix in the same major", "node", "26.8.2", "26.12.1", false},
+		{"node fix in a later major", "node", "24.8.2", "26.12.1", true},
+		{"node 0.x keeps its two number line", "node", "0.10.48", "0.12.18", true},
+		{"python fix in a later line", "python", "3.12.14", "3.13.1", true},
+		{"python fix in the same line", "python", "3.12.14", "3.12.15", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			comp := runtimeComp(feed.EcoRuntime, c.runtime, c.installed, "homebrew")
+			m := npmMatch(comp, "CVE-2026-8", c.fixed)
+			f := Build([]match.Match{m}, nil, now)[0]
+			if f.Fix.Version != c.fixed || f.Fix.OtherMajor != c.otherMajor {
+				t.Errorf("fix = %+v, want %s with other_major %v", f.Fix, c.fixed, c.otherMajor)
+			}
+		})
+	}
+}
+
 // imageFinding makes a finding of an image package for the group tests.
 func imageFinding(i int, digest, tier, sev string) Finding {
 	return Finding{
