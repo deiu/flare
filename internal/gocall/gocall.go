@@ -15,7 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -51,14 +53,14 @@ var errOutputTooLarge = errors.New("gocall: the child output is larger than the 
 // module or reach the network. childEnviron sets its own values instead.
 var userGoEnv = []string{
 	"GOFLAGS", "GOPROXY", "GONOPROXY", "GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOPRIVATE",
-	"GOINSECURE", "GOWORK", "GOTOOLCHAIN", "GOMEMLIMIT",
+	"GOINSECURE", "GOWORK", "GOTOOLCHAIN", "GOMEMLIMIT", "GOMAXPROCS",
 }
 
 // childCommand returns the command line that starts the child process,
 // without the module and database arguments. In the engine the child is the
 // engine binary itself with the hidden `gocall` subcommand. A test binary is
-// not flare-engine, so tests replace this function with one that starts the
-// test binary, whose TestMain runs Child.
+// not flare-engine, so MainForTests replaces this function with one that
+// starts the test binary.
 var childCommand = func() ([]string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -170,6 +172,9 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 // -mod=vendor; any other module gets -mod=readonly. A module whose
 // dependencies are not on the Mac, or whose go.mod is not tidy, then fails
 // to load, and Check returns an error and no data.
+//
+// GOMAXPROCS is the engine's own, so a background scan, which runs on two
+// threads (main design 11.1), does not let its child use every CPU.
 func childEnviron(moduleDir string) []string {
 	mod := "-mod=readonly"
 	if _, err := os.Stat(filepath.Join(moduleDir, "vendor", "modules.txt")); err == nil {
@@ -189,6 +194,7 @@ func childEnviron(moduleDir string) []string {
 		"GOWORK=off",
 		"GOTOOLCHAIN=local",
 		"GOMEMLIMIT="+childMemLimit,
+		"GOMAXPROCS="+strconv.Itoa(runtime.GOMAXPROCS(0)),
 	)
 }
 

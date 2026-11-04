@@ -1,0 +1,4 @@
+# example.com/vulnlib v1.0.0
+## explicit; go 1.22
+example.com/vulnlib/parse
+example.com/vulnlib/render

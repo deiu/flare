@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Go|example.com/vulnlib|$INPUT/code:go.mod|1.0.0|GO-2099-0001",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "bump_dependency",
+      "fix": { "version": "1.1.0" }
+    },
+    {
+      "key": "vuln|Go|example.com/vulnlib|$INPUT/code:go.mod|1.0.0|GO-2099-0002",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "bump_dependency",
+      "fix": { "version": "1.1.0" }
+    }
+  ]
+}

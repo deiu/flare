@@ -3,14 +3,23 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 )
+
+// TestMain lets this test binary stand in for `flare-engine gocall`: the
+// scan tests run engine.Run in this process, and the test binary has no
+// gocall subcommand (gocall.MainForTests says why).
+func TestMain(m *testing.M) {
+	os.Exit(gocall.MainForTests(m))
+}
 
 // runSyncCmd runs `flare-engine sync` and returns its exit code.
 func runSyncCmd(t *testing.T, feedDir, data string, extra ...string) int {

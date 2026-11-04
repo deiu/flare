@@ -5,9 +5,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/testfeed"
 )
+
+// TestMain lets this test binary stand in for `flare-engine gocall`, the
+// child process that the Go call check of a golden case starts
+// (gocall.MainForTests says why).
+func TestMain(m *testing.M) {
+	os.Exit(gocall.MainForTests(m))
+}
 
 // TestGolden runs every case folder under testdata/golden/layer1. Each case
 // pins the findings of one rule against the frozen feed (engine design 4.1).

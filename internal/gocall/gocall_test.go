@@ -3,7 +3,6 @@ package gocall
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,39 +13,19 @@ import (
 	"github.com/deiu/flare/internal/feed"
 )
 
-// childEnv marks a run of this test binary as the child process of Check.
-const childEnv = "FLARE_GOCALL_TEST_CHILD"
-
-// TestMain lets the test binary stand in for `flare-engine gocall`. Check
-// starts a child process; under `go test` the running binary is not
-// flare-engine, so the test points childCommand at this binary, and this
-// binary runs the same Child function that the gocall subcommand runs.
+// TestMain lets the test binary stand in for `flare-engine gocall`
+// (MainForTests says why).
 func TestMain(m *testing.M) {
-	if os.Getenv(childEnv) == "1" {
-		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "want two arguments: module folder and database folder")
-			os.Exit(2)
-		}
-		if err := Child(context.Background(), os.Args[1], os.Args[2], os.Stdout, os.Stderr); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
+	os.Exit(MainForTests(m))
 }
 
-// useTestChild makes Check start this test binary as its child. It skips the
-// test when the go command, which the analysis needs, is not on PATH.
+// useTestChild skips the test when the go command, which the analysis needs,
+// is not on PATH.
 func useTestChild(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("the go command is not on PATH")
 	}
-	t.Setenv(childEnv, "1")
-	old := childCommand
-	childCommand = func() ([]string, error) { return []string{os.Args[0]}, nil }
-	t.Cleanup(func() { childCommand = old })
 }
 
 // goRecord is a Go record for example.com/vulnlib that names one vulnerable

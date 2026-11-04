@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -80,6 +81,11 @@ type goldenCase struct {
 	// FakeDocker is the Docker that the docker area sees. Left out, Docker
 	// is not running. The case never reads the Docker of the real Mac.
 	FakeDocker *goldenDocker `json:"fake_docker"`
+	// NeedsGo marks a case that runs the Go call check, which needs the go
+	// command. Without go on PATH the case is skipped, not failed: the
+	// engine then has no call data, and the tiers would differ for a reason
+	// that is not a defect.
+	NeedsGo bool `json:"needs_go"`
 }
 
 // goldenDocker is a fake Docker: its images, each with its file system in a
@@ -228,6 +234,11 @@ func RunGolden(t *testing.T, caseDir string) {
 	t.Helper()
 	var c goldenCase
 	goldenReadJSON(t, filepath.Join(caseDir, "case.json"), &c)
+	if c.NeedsGo {
+		if _, err := exec.LookPath("go"); err != nil {
+			t.Skip("the case runs the Go call check, and the go command is not on PATH")
+		}
+	}
 	var want goldenExpected
 	goldenReadJSON(t, filepath.Join(caseDir, "expected.json"), &want)
 	if len(c.Areas) == 0 || len(c.Feed) == 0 {

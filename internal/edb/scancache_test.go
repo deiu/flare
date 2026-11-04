@@ -169,6 +169,9 @@ func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
 			if err := d.SaveFindings([]StoredFinding{{Key: "k", Area: "code", Path: "/a", JSON: []byte(`{}`)}}, nil); err != nil {
 				t.Fatal(err)
 			}
+			if err := d.SaveGoCalls("/a/go.mod", GoCalls{Fingerprint: "1", Called: map[string]bool{"GO-1": false}}); err != nil {
+				t.Fatal(err)
+			}
 
 			if err := d.UseCacheVersion(tc.now); err != nil {
 				t.Fatal(err)
@@ -178,6 +181,9 @@ func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
 			}
 			if _, ok, err := d.Matches("c"); err != nil || ok != tc.kept {
 				t.Errorf("matches kept = %v (%v), want %v", ok, err, tc.kept)
+			}
+			if _, ok, err := d.GoCalls("/a/go.mod"); err != nil || ok != tc.kept {
+				t.Errorf("Go call result kept = %v (%v), want %v", ok, err, tc.kept)
 			}
 			// Feed data and findings are not caches: they always stay.
 			if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 1 {

@@ -321,6 +321,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	stats.Matched, stats.Reused = len(mr.fresh), mr.reused
+	// The Go call check sets GoCalled on the matches before Build reads it.
+	// The stored matches hold no component, so they never keep a result.
+	if err := applyGoCalls(ctx, o, db, mr.matches); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	// The findings are built again from every match with the signals of
 	// now, so a KEV or EPSS change reaches a reused match, and the places of
 	// each finding are counted over the whole scan, as a full match would.

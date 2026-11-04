@@ -74,8 +74,19 @@ CREATE TABLE IF NOT EXISTS matches (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS matches_package ON matches (ecosystem, name_norm);
 
--- The version of the rules that made the inputs and matches rows (key
--- 'version'). UseCacheVersion deletes both caches when it changes.
+-- The result of the last Go call check of each Go module (engine design
+-- 5.3), by the path of its go.mod. fingerprint covers what the check read
+-- (go.mod, go.sum, vendor/modules.txt and the records it checked), so a
+-- scan runs the check again only when one of them changed. json is the
+-- result by record ID, or a failed check, which also waits for a change.
+CREATE TABLE IF NOT EXISTS gocalls (
+    module      TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    json        TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The version of the rules that made the inputs, matches and gocalls rows
+-- (key 'version'). UseCacheVersion deletes these caches when it changes.
 CREATE TABLE IF NOT EXISTS cache_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
