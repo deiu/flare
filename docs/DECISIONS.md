@@ -7,7 +7,7 @@ Last update: 2026-11-04. Use this file to continue the work on a different compu
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | In progress. Plan approved on 2026-11-04. On `main`: Tasks 1 to 14, 18, 19 and the pipeline half of 22. In progress on short-lived branches: Task 15 phase 2, Task 20. First phase done on branches (not on `main`): Tasks 16, 17, 22b. Left: second phases of 16, 17 and 22b, Task 21, Task 23 (live run with the owner). Progress ledger: `.superpowers/sdd/2026-11-04-flare-engine/progress.md` (git-ignored, on the build Mac only). |
+| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done and on `main` (all reviewed). Left: the final whole-branch review and Task 23, the live run on the owner's Mac with the owner checkpoint. Progress ledger: `.superpowers/sdd/2026-11-04-flare-engine/progress.md` (git-ignored, on the build Mac only). |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
