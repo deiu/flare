@@ -233,6 +233,7 @@ func FactsOf(f Finding) Facts {
 		Exposed:    f.Exposed,
 		Confidence: f.Confidence,
 		Class:      ClassOf(f.Component.Kind),
+		EOL:        f.Kind == KindEOL,
 	}
 	if d := f.Component.Dep; d != nil {
 		facts.Dev = d.Dev

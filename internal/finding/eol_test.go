@@ -191,3 +191,19 @@ func TestBuildEOLRebuildsAnEndedBaseImageOnTheHighestSupportedCycle(t *testing.T
 		})
 	}
 }
+
+// TestFactsOfAnEOLFindingAreTheFactsBuildEOLGives checks that a mark on an
+// end-of-life finding, which stores FactsOf of the stored JSON, keeps the
+// facts that the next scan compares with (engine design 6.3). An exposed
+// runtime is used, so every fact that FactsOf reads is set.
+func TestFactsOfAnEOLFindingAreTheFactsBuildEOLGives(t *testing.T) {
+	c := runtimeComp("Flare:runtime", "node", "16.20.0", "nvm")
+	c.Exposure = inventory.Exposure{Exposed: true, Reason: "port 3000"}
+	fs, err := BuildEOL([]inventory.Component{c}, eolData, now)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("BuildEOL = %v, %v, want one finding", fs, err)
+	}
+	if got := FactsOf(fs[0]); got != fs[0].Facts {
+		t.Errorf("FactsOf = %+v, want the facts of BuildEOL %+v", got, fs[0].Facts)
+	}
+}

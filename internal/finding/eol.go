@@ -158,13 +158,7 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 		fix = match.Fix{Version: latest.Latest, OtherMajor: true}
 		action.Title = fmt.Sprintf("Update %s to %s", c.Name, latest.Latest)
 	}
-	facts := Facts{
-		Severity:   feed.SeverityUnknown,
-		Confidence: certain,
-		Class:      ClassOf(c.Kind),
-		EOL:        true,
-	}
-	return Finding{
+	f := Finding{
 		Key:           Key(c, KindEOL, id),
 		Component:     c,
 		Kind:          KindEOL,
@@ -182,10 +176,15 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 		Action:        action,
 		Proof:         []string{},
 		FirstSeen:     now,
-		Tier:          Tier(facts),
 		Blast:         Blast{Chain: []string{}},
-		Facts:         facts,
 	}
+	// The facts come from FactsOf, as in Build, so a mark of the stored
+	// finding stores the same facts that the next scan compares with. The
+	// exposure is one of them: an end-of-life finding that becomes exposed
+	// comes back from a mark like any other finding (engine design 6.3).
+	f.Facts = FactsOf(f)
+	f.Tier = Tier(f.Facts)
+	return f
 }
 
 // rebuildAction is the fix of an end-of-life base image: rebuild on the tag
