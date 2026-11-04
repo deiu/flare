@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,11 @@ import (
 type fakeFetch struct {
 	failClone map[string]bool
 	pulled    []string
+	// present holds the images on the Mac before the run; presentErr makes
+	// the check fail for one image. removed lists the images removed.
+	present    map[string]bool
+	presentErr map[string]bool
+	removed    []string
 }
 
 func (f *fakeFetch) Clone(_ context.Context, url, _ string, dir string) error {
@@ -36,6 +42,18 @@ func (f *fakeFetch) Pull(_ context.Context, ref string) error {
 }
 
 func (f *fakeFetch) LocalImages(context.Context) ([]string, error) { return nil, nil }
+
+func (f *fakeFetch) ImagePresent(_ context.Context, ref string) (bool, error) {
+	if f.presentErr[ref] {
+		return false, errors.New("docker image inspect failed")
+	}
+	return f.present[ref], nil
+}
+
+func (f *fakeFetch) RemoveImage(_ context.Context, ref string) error {
+	f.removed = append(f.removed, ref)
+	return nil
+}
 
 // fakeTool reports one fixed finding for every repo target.
 type fakeTool struct {
@@ -157,6 +175,84 @@ images:
 	md, err := LastReport(o.RunsDir)
 	if err != nil || len(md) == 0 {
 		t.Errorf("LastReport = %d bytes, err %v", len(md), err)
+	}
+}
+
+// imageTool records, for each image target it runs on, whether the harness
+// had already removed an image: the tools must scan the images first.
+type imageTool struct {
+	fetch   *fakeFetch
+	early   *bool
+	scanned *[]string
+}
+
+func (t imageTool) Name() string    { return "scout" }
+func (t imageTool) Available() bool { return true }
+func (t imageTool) Run(_ context.Context, tg Target) ([]ToolFinding, error) {
+	if tg.Kind == TargetImage {
+		*t.scanned = append(*t.scanned, tg.ImageRef)
+		*t.early = *t.early || len(t.fetch.removed) > 0
+	}
+	return nil, nil
+}
+
+// TestRunLayerTwoRemovesOnlyTheImagesItPulled checks that a layer 2 run
+// leaves no test image behind (the owner's next scan with Docker running
+// would alarm on it), removes them only after the tools scanned them, says
+// which it removed, and never removes an image that was there before the
+// run or whose presence it could not check. The images go also when the
+// engine fails.
+func TestRunLayerTwoRemovesOnlyTheImagesItPulled(t *testing.T) {
+	const (
+		had   = "debian:11.0@sha256:b6a47ddbc1de53e0024d19908f5ef7b3d870686f1234fdb2d19770e097db1575"
+		fresh = "alpine:3.13@sha256:a75afd8b57e7f34e4dad8d65e2c7ea2b0e8d0b2f6e5e1e6f8f6e4f7d4c3b2a19"
+		blind = "node:16@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	)
+	for _, engineFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("engine fails %v", engineFails), func(t *testing.T) {
+			dir := t.TempDir()
+			targets := filepath.Join(dir, "targets.yaml")
+			reviews := filepath.Join(dir, "reviews.json")
+			var body strings.Builder
+			body.WriteString("images:\n")
+			for _, ref := range []string{had, fresh, blind} {
+				name, digest, _ := strings.Cut(ref, "@")
+				fmt.Fprintf(&body, "  - ref: %s\n    digest: %s\n", name, digest)
+			}
+			writeFile(t, targets, body.String())
+			writeFile(t, reviews, "[]\n")
+			fetch := &fakeFetch{present: map[string]bool{had: true}, presentErr: map[string]bool{blind: true}}
+			var early bool
+			var scanned []string
+			o := RunOptions{
+				DataDir: filepath.Join(dir, "engine"), CacheDir: filepath.Join(dir, "cache"), RunsDir: filepath.Join(dir, "runs"),
+				TargetsPath: targets, ReviewsPath: reviews, Fetch: fetch,
+				Tools: []Tool{imageTool{fetch: fetch, early: &early, scanned: &scanned}},
+				RunEngine: func(context.Context, engine.Options) (finding.Output, engine.Stats, error) {
+					if engineFails {
+						return finding.Output{}, engine.Stats{}, errors.New("engine broke")
+					}
+					return finding.NewOutput(), engine.Stats{}, nil
+				},
+				Now: func() time.Time { return reportDate },
+			}
+			r, err := RunLayer(context.Background(), 2, o)
+			if engineFails != (err != nil) {
+				t.Fatalf("RunLayer error = %v, want an error: %v", err, engineFails)
+			}
+			if !slices.Equal(fetch.removed, []string{fresh}) {
+				t.Errorf("removed %v, want only the image the run pulled, %s", fetch.removed, fresh)
+			}
+			if engineFails {
+				return
+			}
+			if early || len(scanned) != 3 {
+				t.Errorf("tools scanned %v, an image removed before a tool ran: %v", scanned, early)
+			}
+			if !slices.Equal(r.Removed, []string{fresh}) {
+				t.Errorf("report Removed = %v, want %s", r.Removed, fresh)
+			}
+		})
 	}
 }
 

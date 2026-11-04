@@ -54,7 +54,10 @@ type Report struct {
 	Unreviewed     []Difference   `json:"unreviewed"`
 	OpenFlareWrong []Difference   `json:"open_flare_wrong"`
 	Skipped        []string       `json:"skipped"`
-	Pass           bool           `json:"pass"`
+	// Removed lists the layer 2 images that the run pulled and removed at
+	// its end, so the person knows what left their Docker.
+	Removed []string `json:"removed"`
+	Pass    bool     `json:"pass"`
 }
 
 // BuildReport makes the report of a run from its findings, its differences
@@ -82,6 +85,7 @@ func BuildReport(layer int, date time.Time, findings []finding.Finding, diffs []
 		Errors: map[string]int{}, Missed: map[string]int{},
 		Unreviewed: []Difference{}, OpenFlareWrong: []Difference{},
 		Skipped: append([]string{}, skipped...),
+		Removed: []string{},
 		Pass:    true,
 	}
 	for _, l := range errorLevels {
@@ -193,6 +197,12 @@ func (r Report) Markdown() string {
 	}
 	for _, s := range r.Skipped {
 		fmt.Fprintf(&b, "- %s\n", s)
+	}
+	if len(r.Removed) > 0 {
+		b.WriteString("\n## Removed images\n\n")
+		for _, ref := range r.Removed {
+			fmt.Fprintf(&b, "- %s\n", ref)
+		}
 	}
 	return b.String()
 }

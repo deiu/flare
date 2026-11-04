@@ -104,6 +104,10 @@ type Fetcher interface {
 	Clone(ctx context.Context, url, commit, dir string) error
 	Pull(ctx context.Context, ref string) error
 	LocalImages(ctx context.Context) ([]string, error)
+	// ImagePresent reports whether an image is on the Mac already, so the
+	// run removes only the images that it pulled itself.
+	ImagePresent(ctx context.Context, ref string) (bool, error)
+	RemoveImage(ctx context.Context, ref string) error
 }
 
 // EngineFunc runs one engine scan. It is engine.Run outside tests.
@@ -186,6 +190,9 @@ type plan struct {
 	targets []Target
 	keep    func(finding.Finding) bool
 	skipped []string
+	// pulled are the images that the run pulled and that were not on the
+	// Mac before it; the run removes them at its end.
+	pulled []string
 }
 
 // RunLayer runs layer 2 or 3 and writes the report in a new folder under
@@ -195,7 +202,13 @@ type plan struct {
 // Skipped, and the run goes on with the rest. A failed engine run or a
 // cancelled run returns an error and writes no report, because a report
 // without Flare's findings would be all differences.
-func RunLayer(ctx context.Context, layer int, o RunOptions) (Report, error) {
+//
+// The layer 2 images that the run pulled are removed at its end, also when
+// it fails: the owner's next scan with Docker running would read them and
+// alarm about test images that are vulnerable on purpose. An image that was
+// on the Mac before the run stays. The report lists what was removed; a
+// failed run says it in its error.
+func RunLayer(ctx context.Context, layer int, o RunOptions) (rep Report, err error) {
 	if err := o.check(layer); err != nil {
 		return Report{}, err
 	}
@@ -217,6 +230,19 @@ func RunLayer(ctx context.Context, layer int, o RunOptions) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	cleaned := false
+	defer func() {
+		if cleaned || len(p.pulled) == 0 {
+			return
+		}
+		removed, failed := removeImages(ctx, o.Fetch, p.pulled)
+		if len(removed) > 0 {
+			err = fmt.Errorf("%w (removed the pulled images %s)", err, strings.Join(removed, ", "))
+		}
+		if len(failed) > 0 {
+			err = fmt.Errorf("%w (%s)", err, strings.Join(failed, "; "))
+		}
+	}()
 	var flare []finding.Finding
 	// Empty areas mean every area to the engine, so a layer 2 run whose
 	// fetches all failed must not run the engine at all.
@@ -240,7 +266,12 @@ func RunLayer(ctx context.Context, layer int, o RunOptions) (Report, error) {
 	if err := ctx.Err(); err != nil {
 		return Report{}, err
 	}
+	// The tools have scanned the images, so the pulled ones can go now.
+	removed, failed := removeImages(ctx, o.Fetch, p.pulled)
+	cleaned = true
+	p.skipped = append(p.skipped, failed...)
 	r := BuildReport(layer, now, flare, Compare(flare, tools, nil), marks, p.skipped)
+	r.Removed = append(r.Removed, removed...)
 	if _, err := r.write(o.RunsDir); err != nil {
 		return Report{}, err
 	}
@@ -271,9 +302,15 @@ func planLayer2(ctx context.Context, o RunOptions) (plan, error) {
 	}
 	digests := map[string]bool{}
 	for _, i := range targets.Images {
+		// An image whose presence cannot be checked counts as present, so
+		// the run never removes an image of the owner's.
+		present, perr := o.Fetch.ImagePresent(ctx, i.PullRef())
 		if err := o.Fetch.Pull(ctx, i.PullRef()); err != nil {
 			p.skipped = append(p.skipped, fmt.Sprintf("image %s: %v", i.PullRef(), err))
 			continue
+		}
+		if perr == nil && !present {
+			p.pulled = append(p.pulled, i.PullRef())
 		}
 		digests[i.Digest] = true
 		p.targets = append(p.targets, Target{Kind: TargetImage, ImageRef: i.PullRef()})
@@ -321,6 +358,23 @@ func planLayer3(ctx context.Context, o RunOptions) plan {
 		p.targets = append(p.targets, Target{Kind: TargetImage, ImageRef: ref})
 	}
 	return p
+}
+
+// removeImages removes the images that the run pulled. It runs after a
+// cancel too, so it uses a context of its own: a test image must not stay
+// because the run was stopped. A failed removal is a skipped line, so the
+// person can remove the image by hand.
+func removeImages(ctx context.Context, f Fetcher, refs []string) (removed, failed []string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+	defer cancel()
+	for _, ref := range refs {
+		if err := f.RemoveImage(ctx, ref); err != nil {
+			failed = append(failed, fmt.Sprintf("image %s: not removed: %v", ref, err))
+			continue
+		}
+		removed = append(removed, ref)
+	}
+	return removed, failed
 }
 
 // within reports whether path is dir or inside it.
@@ -415,6 +469,26 @@ func (ExecFetcher) Pull(ctx context.Context, ref string) error {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	_, err := command(ctx, "", nil, "docker", "pull", "--quiet", ref)
+	return err
+}
+
+// ImagePresent asks Docker whether it has the image. Only "no such image"
+// means absent; any other failure is an error, which the run takes as
+// present.
+func (ExecFetcher) ImagePresent(ctx context.Context, ref string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, dockerListTimeout)
+	defer cancel()
+	_, err := command(ctx, "", nil, "docker", "image", "inspect", "--format", "{{.Id}}", ref)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "no such image") {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// RemoveImage removes one image by the reference it was pulled with, the
+// digest included, so no other tag of the owner's is touched.
+func (ExecFetcher) RemoveImage(ctx context.Context, ref string) error {
+	_, err := command(ctx, "", nil, "docker", "image", "rm", ref)
 	return err
 }
 
