@@ -28,6 +28,14 @@ type Output struct {
 	NotChecked    []inventory.NotChecked `json:"not_checked"`
 	Notifications []Notification         `json:"notifications"`
 	Errors        []string               `json:"errors"`
+	Storage       Storage                `json:"storage"`
+}
+
+// Storage is the size of the engine's data folder after the scan, and the
+// size it should stay under (main design 11.1).
+type Storage struct {
+	DataBytes  int64 `json:"data_bytes"`
+	LimitBytes int64 `json:"limit_bytes"`
 }
 
 // NewOutput returns an Output whose maps and lists are empty and not nil, so

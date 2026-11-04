@@ -115,5 +115,9 @@
       ]
     }
   ],
-  "errors": []
+  "errors": [],
+  "storage": {
+    "data_bytes": 1048576,
+    "limit_bytes": 524288000
+  }
 }

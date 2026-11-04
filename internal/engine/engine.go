@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -243,6 +244,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	defer release()
+	// Whatever a crashed or cancelled scan left in tmp is useless now, and
+	// the lock proves that no other engine process uses the folder.
+	if err := emptyTmp(filepath.Join(o.DataDir, "tmp")); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
 	if err != nil {
 		return finding.Output{}, Stats{}, err
@@ -456,6 +462,20 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	out.Findings, out.Marked = active, marked
 	out.Actions = finding.Group(active)
+	// The same condition as the shard prune: only a scan that saw the whole
+	// Mac has a complete findings list, so only then does a missing key mean
+	// "fixed" (ruling R63).
+	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
+		if err := cleanupStale(db, o.Folders, now()); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("stale rows were not removed: %v", err))
+		}
+	}
+	// The size is read after the cleanup and after tmp is empty, so it is
+	// what stays on the disk.
+	out.Storage.LimitBytes = StorageLimitBytes
+	if out.Storage.DataBytes, err = dataBytes(o.DataDir); err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the size of the data folder was not read: %v", err))
+	}
 	// The MCP server answers the agent from the last output (engine design
 	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
 	// folders the owner stored. A partial run (one area, other folders, a
@@ -828,6 +848,84 @@ func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time, w
 		return err
 	}
 	return db.IncrementalVacuum()
+}
+
+// StorageLimitBytes is the size that the data folder should stay under (main
+// design 11.1). A scan above it says so; it never fails because of it.
+const StorageLimitBytes = 500 << 20
+
+// cleanupStale deletes the rows that nothing needs any more (ruling R63). The
+// code folders are given as the owner wrote them and with links resolved,
+// because the scanners store resolved paths.
+func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
+	var all []string
+	for _, f := range folders {
+		if abs, err := filepath.Abs(f); err == nil {
+			all = append(all, abs)
+		}
+		if r, err := filepath.EvalSymlinks(f); err == nil {
+			if r, err = filepath.Abs(r); err == nil {
+				all = append(all, r)
+			}
+		}
+	}
+	_, err := db.Cleanup(now, all)
+	return err
+}
+
+// emptyTmp removes everything in the tmp folder and keeps the folder. A link
+// is removed and never followed, so a link in tmp cannot make the scan delete
+// files outside the data folder; a tmp that is itself a link or a file is
+// removed, and the next user makes the folder again.
+func emptyTmp(dir string) error {
+	fi, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return os.Remove(dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dataBytes is the size of the files in the data folder: the database with
+// its -wal and -shm files, the lock and tmp. A link is not followed and not
+// counted. A file that goes away during the walk is skipped.
+func dataBytes(dir string) (int64, error) {
+	var n int64
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		fi, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		n += fi.Size()
+		return nil
+	})
+	return n, err
 }
 
 // signalIDs returns every ID and alias of the matched records, sorted and

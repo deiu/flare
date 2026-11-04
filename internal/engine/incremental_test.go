@@ -72,7 +72,11 @@ func runJSON(t *testing.T, o Options) (finding.Output, Stats, []byte) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	body, err := json.Marshal(out)
+	// The size of the data folder differs between scans that give the same
+	// findings, so the byte comparison of these tests leaves it out.
+	cmp := out
+	cmp.Storage = finding.Storage{}
+	body, err := json.Marshal(cmp)
 	if err != nil {
 		t.Fatal(err)
 	}

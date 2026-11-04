@@ -450,6 +450,7 @@ func TestOutputJSON(t *testing.T) {
 	out.Generated, out.FeedSeq = now, 42
 	out.Stale["kev"] = "older than 3 days"
 	out.Missing = []string{"ubuntu-24.04"}
+	out.Storage = Storage{DataBytes: 1048576, LimitBytes: 524288000}
 	out.Actions, out.Findings = Group(fs), fs
 	out.Notifications = []Notification{{VulnID: "CVE-2026-0001", Title: "t", Severity: "high", Action: "a", FindingKeys: []string{fs[0].Key}}}
 	got, err := json.MarshalIndent(out, "", "  ")

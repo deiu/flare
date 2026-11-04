@@ -126,6 +126,11 @@ CREATE TABLE IF NOT EXISTS marks (
     date    TEXT NOT NULL,
     tier    TEXT NOT NULL,
     facts   TEXT NOT NULL,
+    -- When a cleanup first saw that no finding has this key any more, as
+    -- RFC 3339 in UTC; empty while the finding exists. Cleanup deletes an
+    -- irrelevant key mark 90 days after it. The date column cannot do this:
+    -- it is the day of the decision, not the day of the fix.
+    gone_since TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (scope, value, who)
 ) WITHOUT ROWID;
 

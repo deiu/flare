@@ -20,6 +20,12 @@ import (
 //go:embed testdata/schema_v1.sql
 var schemaV1 string
 
+// schemaV2 is schema.sql as it was at schema version 2, before marks had a
+// gone_since column.
+//
+//go:embed testdata/schema_v2.sql
+var schemaV2 string
+
 func pragmaInt(t *testing.T, d *DB, name string) int {
 	t.Helper()
 	var v int
@@ -66,16 +72,22 @@ func TestANewDatabaseKeepsFreedPagesForIncrementalVacuum(t *testing.T) {
 // dumpTable returns every row of a table as text, in key order.
 func dumpTable(t *testing.T, db *sql.DB, table string) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT * FROM ` + table + ` ORDER BY 1, 2`)
+	// marks gained a column in schema 3; the upgrade tests compare the
+	// columns that older schemas had.
+	cols := "*"
+	if table == "marks" {
+		cols = "scope, value, who, verdict, reason, date, tier, facts"
+	}
+	rows, err := db.Query(`SELECT ` + cols + ` FROM ` + table + ` ORDER BY 1, 2`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	cols, _ := rows.Columns()
+	names, _ := rows.Columns()
 	var out []string
 	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
+		vals := make([]any, len(names))
+		ptrs := make([]any, len(names))
 		for i := range vals {
 			ptrs[i] = &vals[i]
 		}
@@ -295,5 +307,45 @@ func TestPruneShardsKeepsADistroShardWhenTheCallerDidNotSeeEveryImage(t *testing
 	}
 	if !reflect.DeepEqual(gone, []string{"npm"}) {
 		t.Errorf("pruned %v, want only the package shard [npm]", gone)
+	}
+}
+
+func TestUpgradeToGoneSinceKeepsEveryMarkAndRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.db")
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		schemaV2,
+		`INSERT INTO records VALUES ('D-1','debian-12', x'0102')`,
+		`INSERT INTO marks VALUES ('key','k1','owner','irrelevant','mine','2026-10-02','list','{"f":1}'),
+			('key','tool-key','builder','accepted','r2','2026-10-03','top','{}')`,
+		`PRAGMA user_version = 2`,
+	} {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatalf("%.60s: %v", s, err)
+		}
+	}
+	marksBefore, recordsBefore := dumpTable(t, raw, "marks"), dumpTable(t, raw, "records")
+	raw.Close()
+
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := dumpTable(t, d.rd, "marks"); !reflect.DeepEqual(got, marksBefore) || len(got) != 2 {
+		t.Errorf("marks after the upgrade = %v, want %v", got, marksBefore)
+	}
+	if got := dumpTable(t, d.rd, "records"); !reflect.DeepEqual(got, recordsBefore) {
+		t.Errorf("records after the upgrade = %v, want %v (schema 2 to 3 must not drop them)", got, recordsBefore)
+	}
+	var since string
+	if err := d.rd.QueryRow(`SELECT gone_since FROM marks WHERE value = 'k1'`).Scan(&since); err != nil || since != "" {
+		t.Errorf("gone_since of an old mark = %q, %v, want empty", since, err)
+	}
+	if got := pragmaInt(t, d, "user_version"); got != schemaVersion {
+		t.Errorf("user_version = %d, want %d", got, schemaVersion)
 	}
 }

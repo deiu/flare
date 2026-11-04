@@ -150,6 +150,9 @@ func writeText(w io.Writer, out finding.Output, st engine.Stats) {
 	for _, nc := range out.NotChecked {
 		fmt.Fprintf(w, "  %s %s %s at %s: %s\n", nc.Kind, nc.Name, nc.Version, nc.Location, nc.Reason)
 	}
+	if out.Storage.DataBytes > out.Storage.LimitBytes {
+		fmt.Fprintf(w, "data folder above its limit: %d bytes, limit %d\n", out.Storage.DataBytes, out.Storage.LimitBytes)
+	}
 	if len(out.Errors) > 0 {
 		fmt.Fprintf(w, "errors: %d\n", len(out.Errors))
 		for _, e := range out.Errors {

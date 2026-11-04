@@ -603,3 +603,134 @@ func TestPruningNeedsAScanThatKnowsTheShardsOfTheMac(t *testing.T) {
 		})
 	}
 }
+
+// TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac covers ruling R63: a row
+// of a fixed finding or a removed folder goes only when the scan had the
+// complete findings list.
+func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	tests := []struct {
+		name  string
+		areas []string
+		clean bool
+	}{
+		{"a whole scan deletes them", nil, true},
+		{"a scan of one area keeps them", []string{AreaCode}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas = tc.areas
+			old := testNow.Add(-40 * 24 * time.Hour)
+			if err := withDB(o, func(db *edb.DB) error {
+				if err := db.SaveSettings(edb.Settings{Folders: []string{repo}}); err != nil {
+					return err
+				}
+				if err := db.SaveFindings([]edb.StoredFinding{
+					{Key: "removed", Area: AreaCode, Path: "/no/longer/listed/package-lock.json", FirstSeen: old, JSON: []byte(`{}`)},
+				}, nil); err != nil {
+					return err
+				}
+				return db.SaveNotified([]edb.NotifiedRow{{Key: "fixed", VulnID: "G", Tier: "list", Facts: []byte(`{}`), Date: old}})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			mustRun(t, o)
+			var findings int
+			var notified int
+			if err := withDB(o, func(db *edb.DB) error {
+				n, err := db.Notified()
+				notified = len(n)
+				_, found, ferr := db.FindingJSON("removed")
+				if found {
+					findings = 1
+				}
+				return errors.Join(err, ferr)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if kept := findings == 1 && notified == 1; kept == tc.clean {
+				t.Errorf("finding of a removed folder kept = %d, notified row kept = %d, want both %s", findings, notified, map[bool]string{true: "deleted", false: "kept"}[tc.clean])
+			}
+		})
+	}
+}
+
+func TestScanReportsTheDataSize(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// One real megabyte in the data folder, and a link to eight megabytes
+	// elsewhere that must not count.
+	if err := os.WriteFile(filepath.Join(o.DataDir, "extra.bin"), make([]byte, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "big.bin")
+	if err := os.WriteFile(outside, make([]byte, 8<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(o.DataDir, "link.bin")); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, o)
+	if out.Storage.LimitBytes != 500<<20 {
+		t.Errorf("LimitBytes = %d, want 500 MB", out.Storage.LimitBytes)
+	}
+	if got := out.Storage.DataBytes; got < 1<<20 || got >= 8<<20 {
+		t.Errorf("DataBytes = %d, want the files of the data folder: at least 1 MB, never the linked 8 MB", got)
+	}
+}
+
+func TestRunEmptiesTmpAtTheStartAndFollowsNoLink(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	outside := t.TempDir()
+	keep := filepath.Join(outside, "keep.txt")
+	if err := os.WriteFile(keep, []byte("owner file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(o.DataDir, "tmp")
+	if err := os.MkdirAll(filepath.Join(tmp, "sync-old", "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "sync-old", "deep", "shard.bin"), []byte("left over"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A link to a folder with a file: removing the link must not touch it.
+	if err := os.Symlink(outside, filepath.Join(tmp, "link")); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, o)
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("tmp holds %v (err %v) after a scan, want an empty folder that still exists", left, err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("a file outside the data folder was deleted through a link: %v", err)
+	}
+}
+
+func TestRunRemovesATmpThatIsALinkWithoutTouchingItsTarget(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	outside := t.TempDir()
+	keep := filepath.Join(outside, "keep.txt")
+	if err := os.WriteFile(keep, []byte("owner file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(o.DataDir, "tmp")); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, o)
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("a file behind a tmp link was deleted: %v", err)
+	}
+}

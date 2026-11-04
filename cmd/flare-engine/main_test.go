@@ -302,3 +302,28 @@ func TestFoldersSetNeedsAPerson(t *testing.T) {
 		}
 	}
 }
+
+func TestTextOutputSaysWhenTheDataFolderIsAboveItsLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bytes int64
+		want  bool
+	}{
+		{"above the limit", 600 << 20, true},
+		{"at the limit", 500 << 20, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := finding.NewOutput()
+			out.Storage = finding.Storage{DataBytes: tc.bytes, LimitBytes: 500 << 20}
+			var buf bytes.Buffer
+			writeText(&buf, out, engine.Stats{})
+			// The line is the contract of the owner's request (main design 11.1).
+			if got := strings.Contains(buf.String(), "data folder above its limit"); got != tc.want {
+				t.Errorf("line printed = %v, want %v", got, tc.want)
+			}
+			if len(out.Errors) != 0 {
+				t.Errorf("the size is not an error, got %v", out.Errors)
+			}
+		})
+	}
+}
