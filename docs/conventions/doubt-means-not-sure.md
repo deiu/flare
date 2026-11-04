@@ -1,0 +1,19 @@
+---
+name: doubt-means-not-sure
+subject: Code that decides confidence, severity, exposure or urgency of a match.
+requirement: >
+  A match is `certain` only when the data proves it: a comparable installed
+  version inside a published range and, for a mapped product, a mapping entry
+  that is exact. Any doubt (a confidence hint, a version that cannot be
+  compared, a backport that the data cannot see, a mapping entry that is not
+  exact) gives `not_sure` with the reason. Missing blast radius data never
+  lowers urgency: no Go call data keeps the normal tier, and a dependency
+  whose type is unknown counts as runtime. The tier and notification tables
+  of the specs still apply as written. An input that Flare cannot check goes
+  to the "not checked" list with a reason; it is never skipped without a
+  word.
+purpose: >
+  The owner's worst outcome is a false alarm that makes someone act with no
+  real threat (engine design, section 1), and the next worst is a real
+  problem hidden by a guess.
+---

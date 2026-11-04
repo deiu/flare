@@ -1,0 +1,150 @@
+# Flare: agent guide
+
+A guide for AI-assisted work on this repo, whatever harness reads it. Flare
+tells a developer on macOS which known vulnerabilities affect the tools on
+their Mac, the dependencies in their code and their Docker images, how urgent
+each one is, and what to do. It has three parts: a Go pipeline that collects
+the sources and publishes a signed feed (built), a Go engine that syncs the
+feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
+(not started). Everything runs on the owner's Mac for now.
+
+## How instructions are organized
+
+- This file: the repo map, landmines, verification and working agreements.
+- `docs/conventions/`: the code conventions, one rule per file (`name`,
+  `subject`, `requirement`, `purpose`). Read the ones whose subject your change
+  touches; the review pass checks every diff against them ("Conventions"
+  below).
+- `docs/DECISIONS.md`: where the work is, the owner decisions, the decisions
+  that wait for the owner, and how to continue on another Mac. Read it right
+  after this file in a new session.
+- `docs/superpowers/specs/`: the approved designs (main design, then the
+  engine and test harness design). `docs/superpowers/plans/`: the plans.
+  `docs/superpowers/rulings.md`: every ruling made during a build, with its
+  reason and its cost if wrong. `docs/superpowers/reports/`: live run
+  numbers. These are dated records; do not rewrite them to match later code.
+- `deploy/README.md`: how the owner installs the pipeline as a launchd job.
+
+## Repo map
+
+| Path | What |
+|---|---|
+| `cmd/flare-pipeline/` | Pipeline CLI: `run`, `serve`, `keygen`, `mapping-candidates` |
+| `internal/feed/` | The feed format shared by the pipeline and the engine: records, shards, zstd codec, signed manifest |
+| `internal/store/` | Pipeline SQLite state: records, change log, CVE facts, publish state |
+| `internal/source/` | One package per source (`osv`, `cvelist`, `homebrew`, `nodejs`, `sofa`, `kev`, `epss`, `nvd`, `eol`, `signals`, `mappingsrc`), plus `gitsync` for the two Git sources |
+| `internal/publish/` | Snapshots, deltas, retention and the signed manifest |
+| `internal/pipeline/` | Run order, error handling, the run report |
+| `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
+| `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
+| `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
+| `deploy/launchd/` | The launchd job for the pipeline |
+| `scripts/check-agent-docs.mjs` | The docs gate |
+
+## Landmines
+
+- **Never** start, stop or install the launchd job, and never start a long
+  `flare-pipeline serve`. The owner runs them (`deploy/README.md`).
+- **Secrets**: `feed.key` in `~/Library/Application Support/flare-pipeline/`
+  signs the feed. Never commit it, never print it, never copy it into the
+  repo. The engine plan (Task 3) adds a committed test key for the golden feed;
+  it must never sign a real feed.
+- **Local data is per Mac.** `pipeline.db`, the feed folder and the cache are
+  made by the first `run --full`. Never copy `pipeline.db` or the feed folder
+  between Macs (`docs/DECISIONS.md`, section 2, says how a new Mac gets its
+  signing key). A `pipeline.db` without its feed folder makes the next publish refuse with
+  "this run would be seq N" (`deploy/README.md`).
+- **A run publishes the owner's real feed.** `pipeline.local.yaml` sets only
+  `osv_ecosystems`, so a run writes to the same `pipeline.db` and feed folder
+  as the launchd job and publishes a new seq. A full run
+  (`bin/flare-pipeline run --config pipeline.local.yaml --full`) also
+  downloads from every source and takes 3 to 5 minutes and about 340 MB. Run
+  one only when a task asks for a live step.
+- **`pipeline.local.yaml`** is git-ignored and holds the owner's ecosystem
+  list (`npm, PyPI, Go, Debian, Alpine`). Do not commit it.
+- **Live tests download a lot.** The `cvelist` live test downloads about
+  650 MB into the real cache. Run a live test only for the package you
+  changed.
+
+## Verification (your feedback loop)
+
+Go and Docs must pass before anything is called done. There is no CI; you are
+the gate. Live runs only when the change touches a source or the task asks
+for it, and only for that package.
+
+| Layer | Command |
+|---|---|
+| Go (always) | `go vet ./... && go test -race ./...` |
+| Docs (always) | `node scripts/check-agent-docs.mjs` |
+| Live (one package) | `FLARE_LIVE=1 go test ./internal/source/<package>/` |
+
+What tests cannot show (a real run on the owner's Mac, findings the owner must
+judge) goes to the owner as an explicit "please verify" list.
+
+## Conventions
+
+How the code is written is one file per rule under `docs/conventions/`:
+`name` (the file name, for citing it), `subject` (what it judges),
+`requirement` (the rule, and the only authoritative part) and `purpose` (why).
+Before you write code, tests or docs, open each file below whose line
+describes what you are about to write; every file is listed here (the docs
+gate fails on one that is not):
+
+- `docs/conventions/comments-explain-why.md`: comments say why, in full sentences.
+- `docs/conventions/tests-sit-beside-the-code.md`: where a test lives, and its sentence name.
+- `docs/conventions/tests-earn-their-place.md`: which tests to add, and which never.
+- `docs/conventions/tests-check-meaning-not-words.md`: what a test may assert.
+- `docs/conventions/prove-each-new-test.md`: break each new test once.
+- `docs/conventions/unit-tests-do-not-sleep.md`: clocks and the network in tests.
+- `docs/conventions/doubt-means-not-sure.md`: when a match may be `certain`, and what missing data does.
+- `docs/conventions/inventory-stays-on-the-mac.md`: what may leave the Mac, and where requests go.
+- `docs/conventions/one-change-at-a-time.md`: no refactor folded into a feature.
+- `docs/conventions/docs-in-simple-english.md`: how docs, reports and commit messages are written.
+
+- **Check**: the review pass before a commit reads the diff against every
+  convention whose subject it touches, and each finding names the convention
+  it breaks. A finding that no convention covers is still a finding.
+- **Remember**: when the owner corrects the work and the correction applies to
+  the next task too, propose it as a convention (a new file, or a sharper
+  `requirement` in the file it overlaps). Write it only after the owner
+  approves. If it contradicts an existing file, say so and let the owner
+  choose.
+- A rule an agent needs *before* it acts (a landmine, a command, a process
+  step) stays in this file; a rule a reviewer checks on a diff goes under
+  `docs/conventions/`. None is in both places.
+
+## Working agreements
+
+- **Integration**: commit and push straight to `main` (owner decision,
+  2026-11-03). No feature branches unless the owner asks.
+- **Commits** carry no AI co-author trailer.
+- **Push**: when `git push` over SSH fails with "Permission denied
+  (publickey)", push over HTTPS with the GitHub CLI token instead of asking
+  the owner:
+  `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/deiu/flare.git main`.
+- **Execution**: plans run subagent-driven, as far as possible without
+  questions to the owner, with live tests. A question the plan does not answer
+  becomes a ruling in `docs/superpowers/rulings.md` (decision, reason, cost if
+  wrong), and the owner checks the rulings later.
+- **Owner decisions** go to `docs/DECISIONS.md`. A ruling that changes a rule
+  the owner already approved is said so, in those words, when it goes to the
+  owner.
+
+## Keep these docs truthful and brief (applies to you, the agent)
+
+If your change makes a line here, in `docs/DECISIONS.md` or under
+`docs/conventions/` false, fix it in the same change. A stale line is worse
+than a missing one, because the next agent believes it. Add a line only where
+it would have saved you time: these files are read in full every session.
+
+Search for the old claim before you finish; do not only write the new one.
+`node scripts/check-agent-docs.mjs` checks that every path these docs name
+exists. Counts, states ("not started") and numbers are yours to check.
+
+## Harness-specific config
+
+This `AGENTS.md` is the source of truth for how to work here. Harness files
+add only harness-specific workflow and state no facts about the repo. The root
+`CLAUDE.md` is one line (`@AGENTS.md`), so Claude Code reads this file.
+`.claude/CLAUDE.md` adds the Claude-only layer: delegation to subagents and a
+review pass before a commit.

@@ -1,0 +1,16 @@
+---
+name: inventory-stays-on-the-mac
+subject: Network requests, logs and files written by the pipeline, the engine and the harness.
+requirement: >
+  The pipeline sends requests only to the source URLs in its configuration,
+  with nothing about the Mac; its HTTP requests carry the `flare-pipeline`
+  User-Agent. The engine
+  sends requests only to the configured feed URL and never sends what it
+  found on the Mac. Only the harness runs reference tools that send package
+  lists to their own services, and only when someone starts it. Private names
+  (the owner's repos, apps, packages) never go into a file in Git: layer 3
+  results stay outside the repo.
+purpose: >
+  The main design makes "the inventory goes out of the Mac" an anti-goal; one
+  stray request or one committed report would break that promise.
+---

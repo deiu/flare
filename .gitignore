@@ -1,2 +1,4 @@
 bin/
 pipeline.local.yaml
+.claude/settings.local.json
+.claude/worktrees/

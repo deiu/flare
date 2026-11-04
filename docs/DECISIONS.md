@@ -13,6 +13,7 @@ Last update: 2026-11-04. Use this file to continue the work on a different compu
 
 Documents:
 
+- Agent guide (read it first in a new session, any harness, then this file): `AGENTS.md`, with the code conventions in `docs/conventions/`
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
@@ -38,6 +39,7 @@ Documents:
 6. Signing key. Choose one:
    - Keep the same feed: copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the old Mac through a safe channel. Never put the key in Git.
    - Start a new feed: `bin/flare-pipeline keygen --config pipeline.local.yaml`. This is correct now, because no engine uses the feed yet.
+   On 2026-11-04 the second Mac chose a new feed with its own key. Never copy `pipeline.db` or the feed folder between Macs.
 7. First run: `bin/flare-pipeline run --config pipeline.local.yaml --full`. It takes about 3 to 4 minutes, uses about 336 MB of memory and writes about 40 MB.
 
 The store (`pipeline.db`), the feed and the cache are local data. They are not in Git. A new computer makes them again with the first full run. Do not copy a `pipeline.db` without its feed folder (see "this run would be seq N" in `deploy/README.md`).
