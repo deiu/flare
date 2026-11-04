@@ -11,6 +11,8 @@ require (
 	github.com/klauspost/compress v1.20.3
 	github.com/pandatix/go-cvss v0.6.4
 	golang.org/x/mod v0.41.0
+	golang.org/x/sys v0.48.0
+	howett.net/plist v1.0.1
 	modernc.org/sqlite v1.50.1
 )
 
@@ -55,7 +57,6 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/protobuf v1.36.11 // indirect

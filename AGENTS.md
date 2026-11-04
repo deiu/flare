@@ -46,6 +46,7 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
 | `internal/inventory/` | The inventory types: the components found on the Mac, the inputs that Flare could not check, the shared scan cache contract (`Input`, `Cache`) and the file walker that never follows a link |
 | `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
+| `internal/inventory/macapps/` | The Mac app scan: reads each app's Info.plist in the Applications folders, the Firefox and Chrome update channel and whether an update waits for a relaunch |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
 | `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the action groups and the output JSON |
 | `internal/harness/` | The test harness: the golden layer 1 runner (`TestGolden`), adapters for the reference tools (`npm audit`, `osv-scanner`, `govulncheck`, `brew vulns`, Docker Scout), the join of vulnerability IDs and the comparison with Flare's findings |

@@ -1,0 +1,291 @@
+// Package macapps scans the Mac apps in the Applications folders: the version
+// from each Info.plist, the update channel of Firefox and Chrome, and whether
+// a downloaded update is waiting for a relaunch. The result stays on the Mac
+// (docs/conventions/inventory-stays-on-the-mac.md).
+package macapps
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"howett.net/plist"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// InputKind is the kind of the inputs that this scanner gives to the cache.
+const InputKind = "macapp"
+
+const (
+	firefoxBundleID = "org.mozilla.firefox"
+	chromeBundleID  = "com.google.Chrome"
+	firefoxPrefFile = "Contents/Resources/defaults/pref/channel-prefs.js"
+)
+
+// firefoxChannelRe reads the update channel from the pref line that Firefox
+// ships in channel-prefs.js.
+var firefoxChannelRe = regexp.MustCompile(`pref\(\s*"app\.update\.channel"\s*,\s*"([^"]*)"\s*\)`)
+
+// Result is what a scan found. Inputs is one entry per bundle with a readable
+// Info.plist, for the scan cache. Errors holds problems that did not stop the
+// scan (an unreadable folder, a process list that failed).
+type Result struct {
+	Components []inventory.Component
+	NotChecked []inventory.NotChecked
+	Errors     []string
+	Inputs     []inventory.Input
+}
+
+// Scan reads every app in <root>/Applications and <home>/Applications: the
+// bundles there and in one level of subfolders such as Utilities. A link is
+// never followed, so a link to a bundle outside these folders is not read.
+//
+// cache and procs may be nil. previous gives the input stored by the last scan
+// for an app path; it is where RunningVersion comes from, because a running
+// app that was updated on disk reports the old version only in what an
+// earlier scan stored (ruling R12). With no stored version RunningVersion
+// stays empty and the matcher checks the version on disk.
+//
+// An app with no version is still a component, with an empty version, and
+// the matcher decides: a mapped product then gets not_sure with
+// version_not_comparable, instead of Flare hiding the app. A bundle with no
+// readable Info.plist or no bundle ID goes to NotChecked as unparsed.
+func Scan(root, home string, cache inventory.Cache, procs ProcessLister, previous func(path string) (inventory.Input, bool)) (Result, error) {
+	var res Result
+	var running []Process
+	if procs != nil {
+		var err error
+		running, err = procs.Running()
+		if err != nil {
+			// Without the process list no update is reported as pending; the
+			// apps are still listed, so a scan is not lost for this.
+			res.Errors = append(res.Errors, fmt.Sprintf("process list: %v", err))
+			running = nil
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, base := range []string{root, home} {
+		if base == "" {
+			continue
+		}
+		for _, app := range findApps(filepath.Join(base, "Applications"), &res) {
+			if seen[app] {
+				continue
+			}
+			seen[app] = true
+			scanApp(app, cache, running, previous, &res)
+		}
+	}
+	return res, nil
+}
+
+// findApps lists the .app bundles in dir and in one level of subfolders. A
+// folder that does not exist is normal (no ~/Applications) and is not an
+// error.
+func findApps(dir string, res *Result) []string {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", dir, err))
+		}
+		return nil
+	}
+	var apps []string
+	entries, err := os.ReadDir(resolved)
+	if err != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", dir, err))
+		return nil
+	}
+	for _, e := range entries {
+		// Only a real folder counts: a link is skipped, so nothing outside
+		// the Applications folders is read.
+		if !e.IsDir() {
+			continue
+		}
+		path := filepath.Join(resolved, e.Name())
+		if strings.HasSuffix(e.Name(), ".app") {
+			apps = append(apps, path)
+			continue
+		}
+		subs, err := os.ReadDir(path)
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			continue
+		}
+		for _, s := range subs {
+			if s.IsDir() && strings.HasSuffix(s.Name(), ".app") {
+				apps = append(apps, filepath.Join(path, s.Name()))
+			}
+		}
+	}
+	return apps
+}
+
+func scanApp(app string, cache inventory.Cache, running []Process, previous func(string) (inventory.Input, bool), res *Result) {
+	plistPath := filepath.Join(app, "Contents", "Info.plist")
+	info, err := os.Stat(plistPath)
+	if err != nil {
+		res.NotChecked = append(res.NotChecked, unparsed(app))
+		return
+	}
+	fingerprint := fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+	// The Firefox channel is not in the plist, so a change of the channel file
+	// must also change the fingerprint.
+	if pref, err := os.Stat(filepath.Join(app, firefoxPrefFile)); err == nil {
+		fingerprint += fmt.Sprintf("|%d:%d", pref.ModTime().UnixNano(), pref.Size())
+	}
+
+	var input inventory.Input
+	hit := false
+	if cache != nil {
+		input, hit = cache.Get(app, fingerprint)
+	}
+	if !hit {
+		input = readApp(app, plistPath, fingerprint)
+	}
+
+	// The stored input is the same data as `previous` gives; it is the fallback
+	// for a caller with no previous function.
+	var prev *inventory.Component
+	if previous != nil {
+		if in, ok := previous(app); ok {
+			prev = firstApp(in)
+		}
+	} else if hit {
+		prev = firstApp(input)
+	}
+
+	// The process list changes without any file changing, so pending is
+	// worked out on every scan, also for a cached input.
+	comps := make([]inventory.Component, len(input.Components))
+	for i, c := range input.Components {
+		if c.App != nil {
+			a := *c.App
+			c.App = &a
+			applyPending(&c, info.ModTime(), app, running, prev)
+		}
+		comps[i] = c
+	}
+	input.Components = comps
+
+	if len(input.Components) == 0 && len(input.NotChecked) == 0 {
+		return
+	}
+	res.Components = append(res.Components, input.Components...)
+	res.NotChecked = append(res.NotChecked, input.NotChecked...)
+	// A bundle that failed to parse is not stored, so the next scan reads it
+	// again and a fixed file is seen at once.
+	if len(input.NotChecked) == 0 {
+		res.Inputs = append(res.Inputs, input)
+	}
+}
+
+func firstApp(in inventory.Input) *inventory.Component {
+	for i := range in.Components {
+		if in.Components[i].Kind == inventory.KindApp {
+			return &in.Components[i]
+		}
+	}
+	return nil
+}
+
+func unparsed(app string) inventory.NotChecked {
+	return inventory.NotChecked{
+		Kind:     inventory.KindApp,
+		Name:     strings.TrimSuffix(filepath.Base(app), ".app"),
+		Location: app,
+		Reason:   inventory.ReasonUnparsed,
+	}
+}
+
+// readApp reads the Info.plist of one bundle. It never fails: a plist that
+// cannot be read, or that has no bundle ID (the only key that maps an app to
+// a product), gives a not checked entry.
+func readApp(app, plistPath, fingerprint string) inventory.Input {
+	in := inventory.Input{Path: app, Kind: InputKind, Fingerprint: fingerprint}
+	data, err := os.ReadFile(plistPath)
+	if err != nil {
+		in.NotChecked = []inventory.NotChecked{unparsed(app)}
+		return in
+	}
+	var keys map[string]any
+	if _, err := plist.Unmarshal(data, &keys); err != nil {
+		in.NotChecked = []inventory.NotChecked{unparsed(app)}
+		return in
+	}
+	bundleID := str(keys["CFBundleIdentifier"])
+	if bundleID == "" {
+		in.NotChecked = []inventory.NotChecked{unparsed(app)}
+		return in
+	}
+	version := str(keys["CFBundleShortVersionString"])
+	if version == "" {
+		version = str(keys["CFBundleVersion"])
+	}
+	in.Components = []inventory.Component{{
+		Kind:     inventory.KindApp,
+		Version:  version,
+		SourceID: bundleID,
+		Location: inventory.Location{Path: app},
+		App:      &inventory.AppInfo{BundleID: bundleID, Channel: channelOf(app, bundleID, keys)},
+	}}
+	return in
+}
+
+// channelOf gives the update channel only for the two apps whose channel
+// changes which records apply. Firefox keeps it in a pref file; Chrome keeps
+// it in the plist, and a stable Chrome has no such key (ruling R11).
+func channelOf(app, bundleID string, keys map[string]any) string {
+	switch bundleID {
+	case firefoxBundleID:
+		data, err := os.ReadFile(filepath.Join(app, firefoxPrefFile))
+		if err != nil {
+			return ""
+		}
+		if m := firefoxChannelRe.FindSubmatch(data); m != nil {
+			return string(m[1])
+		}
+	case chromeBundleID:
+		if ch := strings.ToLower(strings.TrimSpace(str(keys["KSChannelID"]))); ch != "" {
+			return ch
+		}
+		return "stable"
+	}
+	return ""
+}
+
+// applyPending sets UpdatePending and RunningVersion. An update is pending
+// when a process runs from inside the bundle and started before the Info.plist
+// was last written: the copy in memory is older than the copy on disk.
+func applyPending(c *inventory.Component, plistTime time.Time, app string, running []Process, prev *inventory.Component) {
+	c.App.UpdatePending = false
+	c.App.RunningVersion = ""
+	prefix := app + string(filepath.Separator)
+	for _, p := range running {
+		if strings.HasPrefix(p.ExecPath, prefix) && p.Start.Before(plistTime) {
+			c.App.UpdatePending = true
+			break
+		}
+	}
+	if !c.App.UpdatePending || prev == nil || prev.Version == "" {
+		return
+	}
+	switch {
+	case prev.Version != c.Version:
+		c.App.RunningVersion = prev.Version
+	case prev.App != nil && prev.App.RunningVersion != c.Version:
+		// The disk version did not change since the scan that saw the old
+		// copy, and that copy is still running.
+		c.App.RunningVersion = prev.App.RunningVersion
+	}
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
