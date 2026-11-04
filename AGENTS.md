@@ -38,9 +38,10 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
 | `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
-| `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (each reports not implemented until its task lands) |
+| `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (`sync` works; the others report not implemented until their task lands) |
 | `internal/engine/` | The engine: options and resource limits now; sync, scan and match are planned |
 | `internal/edb/` | The engine database: feed data in SQLite |
+| `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
 | `deploy/launchd/` | The launchd job for the pipeline |
@@ -52,8 +53,8 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
   `flare-pipeline serve`. The owner runs them (`deploy/README.md`).
 - **Secrets**: `feed.key` in `~/Library/Application Support/flare-pipeline/`
   signs the feed. Never commit it, never print it, never copy it into the
-  repo. The engine plan (Task 3) adds a committed test key for the golden feed;
-  it must never sign a real feed.
+  repo. `testdata/golden/feed/test.key` is a committed test key; it must never
+  sign a real feed.
 - **Local data is per Mac.** `pipeline.db`, the feed folder and the cache are
   made by the first `run --full`. Never copy `pipeline.db` or the feed folder
   between Macs (`docs/DECISIONS.md`, section 2, says how a new Mac gets its

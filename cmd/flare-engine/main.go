@@ -23,12 +23,12 @@ const usage = "usage: flare-engine <sync|scan|mark|gocall> [flags]"
 var subcommands = []string{"sync", "scan", "mark", "gocall"}
 
 func main() {
-	os.Exit(dispatch(os.Args[1:], os.Stderr))
+	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// dispatch runs one subcommand. Each one reports "not implemented" until the
-// task that builds it lands.
-func dispatch(args []string, stderr io.Writer) int {
+// dispatch runs one subcommand. Each one but sync reports "not implemented"
+// until the task that builds it lands.
+func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
@@ -36,6 +36,9 @@ func dispatch(args []string, stderr io.Writer) int {
 	if !slices.Contains(subcommands, args[0]) {
 		fmt.Fprintf(stderr, "flare-engine: unknown subcommand %q\n%s\n", args[0], usage)
 		return exitUsage
+	}
+	if args[0] == "sync" {
+		return syncCmd(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "flare-engine %s: not implemented\n", args[0])
 	return exitFatal

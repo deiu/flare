@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"syscall"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/feedsync"
+	"github.com/deiu/flare/internal/lock"
+)
+
+// syncCmd runs `flare-engine sync`. It is the whole of the command: the scan
+// calls feedsync itself once it knows which ecosystems it needs.
+func syncCmd(args []string, stdout, stderr io.Writer) int {
+	def := engine.DefaultOptions()
+	set := flag.NewFlagSet("sync", flag.ContinueOnError)
+	set.SetOutput(stderr)
+	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
+	pubKey := set.String("pubkey", def.PubKeyPath, "public key file that verifies the manifest")
+	dataDir := set.String("data", def.DataDir, "engine data folder")
+	reset := set.Bool("reset", false, "delete the stored feed data first, to accept an older feed or a new key")
+	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	} else if err != nil {
+		return exitUsage
+	}
+	if set.NArg() > 0 {
+		fmt.Fprintf(stderr, "flare-engine sync: unexpected arguments %v\n", set.Args())
+		return exitUsage
+	}
+
+	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
+		fmt.Fprintf(stderr, "flare-engine sync: %v\n", err)
+		return exitFatal
+	}
+	release, err := lock.Acquire(filepath.Join(*dataDir, "engine.lock"))
+	if errors.Is(err, lock.ErrLocked) {
+		fmt.Fprintln(stderr, "flare-engine sync: another engine process is running")
+		return exitLocked
+	} else if err != nil {
+		fmt.Fprintf(stderr, "flare-engine sync: %v\n", err)
+		return exitFatal
+	}
+	defer release()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := runSync(ctx, *feedURL, *pubKey, *dataDir, *reset, stdout); err != nil {
+		fmt.Fprintf(stderr, "flare-engine sync: %v\n", err)
+		if errors.Is(err, feedsync.ErrSeqBackward) {
+			fmt.Fprintln(stderr, "Run sync with --reset to start again from this feed.")
+		}
+		if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
+			return exitFeedRefused
+		}
+		return exitFatal
+	}
+	return exitOK
+}
+
+// runSync syncs the shards a scan always needs, plus the shard of each
+// ecosystem the database already holds. A first sync on an empty database
+// therefore reads only the shards that every scan needs; a scan adds the
+// shards of its own inventory.
+func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset bool, stdout io.Writer) error {
+	pub, err := feed.LoadPublicKey(pubKeyPath)
+	if err != nil {
+		return err
+	}
+	src, err := feedsync.Open(feedURL)
+	if err != nil {
+		return err
+	}
+	db, err := edb.Open(filepath.Join(dataDir, "engine.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if reset {
+		if err := db.ResetFeed(); err != nil {
+			return err
+		}
+	}
+	known, err := db.Ecosystems()
+	if err != nil {
+		return err
+	}
+	var ecosystems []string
+	for e := range known {
+		ecosystems = append(ecosystems, e)
+	}
+	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "feed seq %d: %d shards updated\n", res.Seq, len(res.Applied))
+	for _, shard := range slices.Sorted(maps.Keys(res.Stale)) {
+		fmt.Fprintf(stdout, "stale: %s: %s\n", shard, res.Stale[shard])
+	}
+	for _, shard := range res.Missing {
+		fmt.Fprintf(stdout, "not in the feed: %s\n", shard)
+	}
+	return nil
+}

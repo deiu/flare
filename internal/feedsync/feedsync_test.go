@@ -1,0 +1,602 @@
+package feedsync
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/testfeed"
+)
+
+// countingSource records every path that is read.
+type countingSource struct {
+	Source
+	mu    sync.Mutex
+	paths []string
+}
+
+func (c *countingSource) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
+	c.mu.Lock()
+	c.paths = append(c.paths, rel)
+	c.mu.Unlock()
+	return c.Source.Get(ctx, rel)
+}
+
+// shardFiles returns the paths read under shards/, which are the downloads
+// other than the manifest.
+func (c *countingSource) shardFiles() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, p := range c.paths {
+		if strings.HasPrefix(p, "shards/") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func testKey(t *testing.T) ed25519.PublicKey {
+	t.Helper()
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+func openDB(t *testing.T) *edb.DB {
+	t.Helper()
+	db, err := edb.Open(filepath.Join(t.TempDir(), "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func folder(t *testing.T, dir string) Source {
+	t.Helper()
+	src, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+// sync runs Sync with the test key and a fresh temp folder.
+func syncFeed(t *testing.T, db *edb.DB, src Source, need ...string) (Result, error) {
+	t.Helper()
+	return Sync(context.Background(), db, src, testKey(t), need, t.TempDir())
+}
+
+func mustSync(t *testing.T, db *edb.DB, src Source, need ...string) Result {
+	t.Helper()
+	res, err := syncFeed(t, db, src, need...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// allShards lists every shard of the test feed.
+func allShards(m feed.Manifest) []string {
+	var out []string
+	for s := range m.Shards {
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// packages returns every package that a record of the seq1 test feed lists.
+func packages(t *testing.T) []edb.PkgKey {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(testfeed.Root(), "seq1", "*.jsonl"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no seq1 files: %v", err)
+	}
+	seen := map[edb.PkgKey]bool{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		for {
+			var e feed.Entry
+			if err := dec.Decode(&e); err != nil {
+				break
+			}
+			if e.Vuln == nil {
+				continue
+			}
+			for _, a := range e.Vuln.Affected {
+				seen[edb.PkgKey{Ecosystem: a.Ecosystem, Name: a.Package}] = true
+			}
+		}
+	}
+	var out []edb.PkgKey
+	for k := range seen {
+		out = append(out, k)
+	}
+	return out
+}
+
+// dump reads what the database holds for every package of the test feed and
+// the sequence of each shard.
+func dump(t *testing.T, db *edb.DB, shards []string) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+	for _, k := range packages(t) {
+		recs, err := db.RecordsFor(k.Ecosystem, k.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[k.Ecosystem+"/"+k.Name] = recs
+	}
+	for _, s := range shards {
+		seq, ok, err := db.ShardSeq(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out["seq/"+s] = [2]any{seq, ok}
+	}
+	return out
+}
+
+func recordIDs(t *testing.T, db *edb.DB, eco, name string) []string {
+	t.Helper()
+	recs, err := db.RecordsFor(eco, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range recs {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+func TestSyncFirstRun(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+	src := &countingSource{Source: folder(t, out)}
+
+	res := mustSync(t, db, src, "npm", "signals", "mapping")
+
+	if got := recordIDs(t, db, "npm", "lodash"); len(got) == 0 {
+		t.Error("npm lodash has no record after the sync")
+	}
+	if got := recordIDs(t, db, "PyPI", "django"); len(got) != 0 {
+		t.Errorf("pypi rows exist although pypi was not needed: %v", got)
+	}
+	for _, p := range src.shardFiles() {
+		if !slices.Contains([]string{"npm", "signals", "mapping"}, strings.Split(p, "/")[1]) {
+			t.Errorf("downloaded %s, which was not needed", p)
+		}
+	}
+	if want := []string{"mapping", "npm", "signals"}; !reflect.DeepEqual(res.Applied, want) {
+		t.Errorf("Applied = %v, want %v", res.Applied, want)
+	}
+	if res.Seq != 1 || len(res.Stale) != 0 || len(res.Missing) != 0 {
+		t.Errorf("Result = %+v", res)
+	}
+	if !res.Changes.All || len(res.Changes.Packages) == 0 {
+		t.Errorf("Changes = %+v, want a snapshot with packages", res.Changes)
+	}
+	hash, seq, err := db.FeedState()
+	if err != nil || hash != keyHash(testKey(t)) || seq != 1 {
+		t.Errorf("FeedState = %q, %d, %v", hash, seq, err)
+	}
+}
+
+func TestSyncDeltaEqualsSnapshot(t *testing.T) {
+	seq1 := filepath.Join(testfeed.Root(), "seq1")
+	seq2 := filepath.Join(testfeed.Root(), "seq2")
+	first, out := t.TempDir(), t.TempDir()
+	m1 := testfeed.Build(t, first, seq1)
+	db := openDB(t)
+	mustSync(t, db, folder(t, first), allShards(m1)...)
+	if len(recordIDs(t, db, "npm", "minimist")) == 0 {
+		t.Fatal("minimist is missing at seq 1")
+	}
+
+	m2 := testfeed.Build(t, out, seq1, seq2)
+	if len(m2.Shards["npm"].Deltas) == 0 {
+		t.Fatal("the seq 2 feed has no npm delta")
+	}
+	src := &countingSource{Source: folder(t, out)}
+	res := mustSync(t, db, src, allShards(m2)...)
+
+	want := []string{m2.Shards["npm"].Deltas[0].Path}
+	if got := src.shardFiles(); !reflect.DeepEqual(got, want) {
+		t.Errorf("downloads = %v, want only the npm delta %v", got, want)
+	}
+	if want := []string{"npm"}; !reflect.DeepEqual(res.Applied, want) {
+		t.Errorf("Applied = %v, want %v", res.Applied, want)
+	}
+	if res.Changes.All {
+		t.Error("a delta must not report a whole-shard change")
+	}
+	if got := recordIDs(t, db, "npm", "minimist"); len(got) != 0 {
+		t.Errorf("minimist still has %v after the delete", got)
+	}
+
+	// A fresh database reads the snapshot (and any delta after it) of seq 2.
+	fresh := openDB(t)
+	mustSync(t, fresh, folder(t, out), allShards(m2)...)
+	if got, want := dump(t, db, allShards(m2)), dump(t, fresh, allShards(m2)); !reflect.DeepEqual(got, want) {
+		t.Errorf("incremental sync and fresh sync differ:\n%v\n%v", got, want)
+	}
+}
+
+func TestSyncBadSignature(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+
+	tampered := t.TempDir()
+	if err := os.CopyFS(tampered, os.DirFS(out)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(tampered, "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change one character inside the signed body.
+	i := bytes.Index(raw, []byte(`"body":"`)) + len(`"body":"`) + 10
+	if raw[i] == 'A' {
+		raw[i] = 'B'
+	} else {
+		raw[i] = 'A'
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	otherPub := filepath.Join(t.TempDir(), "other.key.pub")
+	if err := feed.GenerateKeyFiles(filepath.Join(t.TempDir(), "other.key"), otherPub); err != nil {
+		t.Fatal(err)
+	}
+	other, err := feed.LoadPublicKey(otherPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		dir string
+		pub ed25519.PublicKey
+	}{
+		"a changed manifest body":          {tampered, testKey(t)},
+		"a manifest signed by another key": {out, other},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			src := &countingSource{Source: folder(t, tc.dir)}
+			_, err := Sync(context.Background(), db, src, tc.pub, []string{"npm"}, t.TempDir())
+			if !errors.Is(err, ErrBadSignature) || !errors.Is(err, feed.ErrBadSignature) {
+				t.Fatalf("err = %v, want ErrBadSignature", err)
+			}
+			if files := src.shardFiles(); len(files) != 0 {
+				t.Errorf("downloaded %v before the manifest was verified", files)
+			}
+			if _, ok, _ := db.ShardSeq("npm"); ok {
+				t.Error("a shard was applied")
+			}
+			if hash, seq, _ := db.FeedState(); hash != "" || seq != 0 {
+				t.Errorf("FeedState = %q, %d, want it untouched", hash, seq)
+			}
+		})
+	}
+}
+
+func TestSyncMissingFile(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+
+	// Both stale shards hold an older row that the sync must keep.
+	for _, shard := range []string{"pypi", "go"} {
+		eco := map[string]string{"pypi": "PyPI", "go": "Go"}[shard]
+		old := feed.Record{ID: "OLD-" + shard, Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: eco, Package: "old-" + shard}}}
+		_, err := db.ApplyShard(shard, true, 0, func(fn func(feed.Entry) error) error {
+			return fn(feed.Entry{Op: feed.OpPut, ID: old.ID, Vuln: &old})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// go loses its file. pypi gets a valid file of another shard, which only
+	// the hash in the manifest can tell from the right one.
+	if err := os.Remove(filepath.Join(out, m.Shards["go"].Snapshot.Path)); err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile(filepath.Join(out, m.Shards["npm"].Snapshot.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, m.Shards["pypi"].Snapshot.Path), other, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tmp := t.TempDir()
+	res, err := Sync(context.Background(), db, folder(t, out), testKey(t), []string{"npm", "pypi", "go", "signals"}, tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, shard := range []string{"pypi", "go"} {
+		if res.Stale[shard] == "" {
+			t.Errorf("%s is not in Stale: %v", shard, res.Stale)
+		}
+		if got := recordIDs(t, db, map[string]string{"pypi": "PyPI", "go": "Go"}[shard], "old-"+shard); len(got) != 1 {
+			t.Errorf("the old %s row is gone: %v", shard, got)
+		}
+		if seq, _, _ := db.ShardSeq(shard); seq != 0 {
+			t.Errorf("%s moved to seq %d although it was not applied", shard, seq)
+		}
+	}
+	if want := []string{"npm", "signals"}; !reflect.DeepEqual(res.Applied, want) {
+		t.Errorf("Applied = %v, want %v", res.Applied, want)
+	}
+	if got := recordIDs(t, db, "npm", "lodash"); len(got) == 0 {
+		t.Error("npm was not applied")
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("%d files are left in the temp folder", len(left))
+	}
+}
+
+func TestSyncMissingShardIsNotAnError(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	res := mustSync(t, openDB(t), folder(t, out), "npm", "no-such-shard")
+	if want := []string{"no-such-shard"}; !reflect.DeepEqual(res.Missing, want) {
+		t.Errorf("Missing = %v, want %v", res.Missing, want)
+	}
+	if want := []string{"npm"}; !reflect.DeepEqual(res.Applied, want) {
+		t.Errorf("Applied = %v, want %v", res.Applied, want)
+	}
+}
+
+func TestSyncSeqBackward(t *testing.T) {
+	seq1 := filepath.Join(testfeed.Root(), "seq1")
+	seq2 := filepath.Join(testfeed.Root(), "seq2")
+	newer, older := t.TempDir(), t.TempDir()
+	testfeed.Build(t, newer, seq1, seq2)
+	testfeed.Build(t, older, seq1)
+	db := openDB(t)
+	mustSync(t, db, folder(t, newer), "npm")
+
+	src := &countingSource{Source: folder(t, older)}
+	if _, err := syncFeed(t, db, src, "npm"); !errors.Is(err, ErrSeqBackward) {
+		t.Fatalf("err = %v, want ErrSeqBackward", err)
+	}
+	if files := src.shardFiles(); len(files) != 0 {
+		t.Errorf("downloaded %v from a refused feed", files)
+	}
+	if _, seq, _ := db.FeedState(); seq != 2 {
+		t.Errorf("stored seq = %d, want 2", seq)
+	}
+	if got := recordIDs(t, db, "npm", "minimist"); len(got) != 0 {
+		t.Errorf("the refused feed changed the data: minimist has %v", got)
+	}
+
+	// The reset that --reset runs lets the older feed in.
+	if err := db.ResetFeed(); err != nil {
+		t.Fatal(err)
+	}
+	mustSync(t, db, folder(t, older), "npm")
+	if _, seq, _ := db.FeedState(); seq != 1 {
+		t.Errorf("stored seq after reset = %d, want 1", seq)
+	}
+	if got := recordIDs(t, db, "npm", "minimist"); len(got) == 0 {
+		t.Error("minimist is missing after the reset sync")
+	}
+}
+
+func TestSyncRefusesAnotherKeyAfterTheFirstSync(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+	mustSync(t, db, folder(t, out), "npm")
+
+	// Sign the same feed again with a new key: valid for that key, but not the
+	// key this database trusts.
+	dir := t.TempDir()
+	privPath, pubPath := filepath.Join(dir, "k"), filepath.Join(dir, "k.pub")
+	if err := feed.GenerateKeyFiles(privPath, pubPath); err != nil {
+		t.Fatal(err)
+	}
+	priv, err := feed.LoadPrivateKey(privPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := feed.LoadPublicKey(pubPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := os.ReadFile(filepath.Join(out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := feed.VerifyManifest(env, testKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Seq++
+	resigned, err := feed.SignManifest(m, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "manifest.json"), resigned, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = Sync(context.Background(), db, folder(t, out), pub, []string{"npm"}, t.TempDir())
+	if !errors.Is(err, ErrSeqBackward) {
+		t.Fatalf("err = %v, want ErrSeqBackward", err)
+	}
+	if hash, seq, _ := db.FeedState(); hash != keyHash(testKey(t)) || seq != 1 {
+		t.Errorf("FeedState = %q, %d, want it untouched", hash, seq)
+	}
+}
+
+func TestSyncHTTP(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+
+	// The first four downloads wait until four are in flight, so the test
+	// sees the real peak. If the client allowed fewer than four, the wait
+	// would end by its safety timeout and the peak assertion would fail.
+	var inflight, peak atomic.Int32
+	fourIn := make(chan struct{})
+	files := http.FileServer(http.Dir(out))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/shards/") {
+			n := inflight.Add(1)
+			defer inflight.Add(-1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			if n == 4 {
+				close(fourIn)
+			}
+			select {
+			case <-fourIn:
+			case <-time.After(5 * time.Second):
+			}
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	httpDB, folderDB := openDB(t), openDB(t)
+	src, err := Open(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSync(t, httpDB, src, allShards(m)...)
+	mustSync(t, folderDB, folder(t, out), allShards(m)...)
+
+	if got := peak.Load(); got != 4 {
+		t.Errorf("peak concurrent downloads = %d, want 4", got)
+	}
+	if got, want := dump(t, httpDB, allShards(m)), dump(t, folderDB, allShards(m)); !reflect.DeepEqual(got, want) {
+		t.Errorf("http sync and folder sync differ:\n%v\n%v", got, want)
+	}
+}
+
+func TestSyncDeletesTempFiles(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	tmp := filepath.Join(t.TempDir(), "tmp") // Sync creates it
+	if _, err := Sync(context.Background(), openDB(t), folder(t, out), testKey(t), allShards(m), tmp); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("%d entries are left in the temp folder", len(left))
+	}
+}
+
+// cancelOnShardFile cancels the run when the first shard file is read.
+type cancelOnShardFile struct {
+	Source
+	cancel context.CancelFunc
+}
+
+func (c cancelOnShardFile) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
+	if strings.HasPrefix(rel, "shards/") {
+		c.cancel()
+	}
+	return c.Source.Get(ctx, rel)
+}
+
+func TestSyncStopsWhenCancelled(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tmp := t.TempDir()
+	db := openDB(t)
+	src := cancelOnShardFile{Source: folder(t, out), cancel: cancel}
+	_, err := Sync(ctx, db, src, testKey(t), allShards(m), tmp)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("%d entries are left in the temp folder", len(left))
+	}
+}
+
+func TestNeededShards(t *testing.T) {
+	always := []string{"eol", "flare-apple-os", "flare-macapp", "flare-runtime", "homebrew", "mapping", "signals"}
+	for name, tc := range map[string]struct {
+		in   []string
+		want []string
+	}{
+		"no inventory":                                {nil, always},
+		"ecosystem names map to shards":               {[]string{"PyPI", "Debian:12", "npm"}, slices.Concat(always, []string{"debian-12", "npm", "pypi"})},
+		"duplicates and shards that are always there": {[]string{"npm", "npm", "Homebrew"}, slices.Concat(always, []string{"npm"})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := NeededShards(tc.in)
+			want := slices.Clone(tc.want)
+			slices.Sort(want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("NeededShards(%v) = %v, want %v", tc.in, got, want)
+			}
+		})
+	}
+}
+
+func TestOpenFeedLocations(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	for name, loc := range map[string]string{"folder path": out, "file URL": "file://" + out} {
+		t.Run(name, func(t *testing.T) {
+			src, err := Open(loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rc, err := src.Get(context.Background(), "manifest.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rc.Close()
+		})
+	}
+}
+
+func TestSourceRefusesPathOutsideTheFeed(t *testing.T) {
+	out := t.TempDir()
+	src := folder(t, out)
+	for _, p := range []string{"../manifest.json", "/etc/passwd", "shards/../../x", ""} {
+		if rc, err := src.Get(context.Background(), p); err == nil {
+			rc.Close()
+			t.Errorf("Get(%q) succeeded", p)
+		}
+	}
+}
