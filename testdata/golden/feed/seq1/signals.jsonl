@@ -1,0 +1,3 @@
+{"op":"put","id":"CVE-2023-4863","signal":{"cve":"CVE-2023-4863","severity":{"level":"high","source":"nvd"},"kev":{"date_added":"2023-09-13","required_action":"Apply updates per vendor instructions."},"epss":0.94,"percentile":0.999}}
+{"op":"put","id":"CVE-2021-23337","signal":{"cve":"CVE-2021-23337","severity":{"level":"critical","source":"nvd"},"epss":0.012,"percentile":0.78}}
+{"op":"put","id":"CVE-2024-35195","signal":{"cve":"CVE-2024-35195","severity":{"level":"medium","source":"nvd"},"epss":0.5,"percentile":0.9}}

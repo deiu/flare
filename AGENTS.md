@@ -38,6 +38,11 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
 | `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
+| `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (each reports not implemented until its task lands) |
+| `internal/engine/` | The engine: options and resource limits now; sync, scan and match are planned |
+| `internal/edb/` | The engine database: feed data in SQLite |
+| `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
+| `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |
 

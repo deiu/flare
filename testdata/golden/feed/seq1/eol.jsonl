@@ -1,0 +1,4 @@
+{"op":"put","id":"debian:10","eol":{"product":"debian","cycle":"10","eol":true,"eol_date":"2022-09-10","latest":"10.13"}}
+{"op":"put","id":"debian:12","eol":{"product":"debian","cycle":"12","eol":false,"eol_date":"2026-06-10","latest":"12.7"}}
+{"op":"put","id":"nodejs:16","eol":{"product":"nodejs","cycle":"16","eol":true,"eol_date":"2023-09-11","latest":"16.20.2"}}
+{"op":"put","id":"nodejs:22","eol":{"product":"nodejs","cycle":"22","eol":false,"eol_date":"2027-04-30","latest":"22.9.0"}}
