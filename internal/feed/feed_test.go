@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestShardID(t *testing.T) {
@@ -232,6 +234,42 @@ func TestVerifyManifestRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := VerifyManifest(tc.env, tc.pub); !errors.Is(err, ErrBadSignature) {
 				t.Fatalf("got %v, want ErrBadSignature", err)
+			}
+		})
+	}
+}
+
+// zstdFrameWithWindow returns an empty zstd frame whose header declares a
+// window of 1<<log bytes. The encoder cannot write a window above 512 MiB, so
+// the header is built by hand: magic, a frame descriptor with no flags, the
+// window descriptor (exponent log-10, mantissa 0), then one last empty raw
+// block.
+func zstdFrameWithWindow(log int) []byte {
+	return []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, byte(log-10) << 3, 0x01, 0x00, 0x00}
+}
+
+// TestReadEntriesRefusesHugeWindow guards the decoder memory limit (pipeline
+// ruling 8): a hostile feed must not make the engine allocate a huge window.
+func TestReadEntriesRefusesHugeWindow(t *testing.T) {
+	cases := []struct {
+		name    string
+		log     int
+		refused bool
+	}{
+		// Above the 512 MiB ceiling that the library enforces without our option.
+		{"1 GiB window", 30, true},
+		// Below that ceiling, so only our 64 MiB limit can refuse it.
+		{"256 MiB window", 28, true},
+		{"32 MiB window", 25, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := ReadEntries(bytes.NewReader(zstdFrameWithWindow(c.log)), func(Entry) error { return nil })
+			if c.refused && !errors.Is(err, zstd.ErrWindowSizeExceeded) {
+				t.Fatalf("err = %v, want zstd.ErrWindowSizeExceeded", err)
+			}
+			if !c.refused && err != nil {
+				t.Fatalf("err = %v, want nil", err)
 			}
 		})
 	}

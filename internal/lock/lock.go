@@ -8,8 +8,9 @@ import (
 	"syscall"
 )
 
-// ErrLocked means another process holds the lock.
-var ErrLocked = errors.New("another flare-pipeline run holds the lock")
+// ErrLocked means another process holds the lock. Both flare-pipeline and
+// flare-engine use it, so the message names neither.
+var ErrLocked = errors.New("another run holds the lock")
 
 // Acquire takes an exclusive non-blocking lock on path. Call release to free it.
 func Acquire(path string) (release func(), err error) {

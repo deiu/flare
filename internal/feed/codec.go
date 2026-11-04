@@ -30,9 +30,17 @@ func (w *Writer) Write(e Entry) error { return w.enc.Encode(e) }
 // Close flushes and ends the zstd stream. It does not close the underlying writer.
 func (w *Writer) Close() error { return w.zw.Close() }
 
+// maxDecoderMemory limits the zstd window of a stream. The library clamps the
+// window it accepts to this value, so a hostile frame cannot make the reader
+// allocate a huge history (pipeline ruling 8). Our own shards are far smaller.
+const maxDecoderMemory = 64 << 20
+
 // ReadEntries decodes a zstd JSON-lines stream and calls fn for each entry.
 func ReadEntries(r io.Reader, fn func(Entry) error) error {
-	zr, err := zstd.NewReader(r)
+	// One decoder goroutine keeps memory and CPU low on the owner's Mac.
+	zr, err := zstd.NewReader(r,
+		zstd.WithDecoderMaxMemory(maxDecoderMemory),
+		zstd.WithDecoderConcurrency(1))
 	if err != nil {
 		return err
 	}

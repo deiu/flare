@@ -1,0 +1,77 @@
+// Package engine syncs the signed feed and scans the Mac. This file holds the
+// options that every entry point shares and the resource limits.
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"time"
+)
+
+// Scan areas. An empty Areas list means all three.
+const (
+	AreaMac    = "mac"
+	AreaCode   = "code"
+	AreaDocker = "docker"
+)
+
+const (
+	// memoryLimit is the soft memory limit of the engine (main design 11.1).
+	// The engine runs next to the owner's work, so it must stay small.
+	memoryLimit = 256 << 20
+	// backgroundWorkers is the worker count and GOMAXPROCS of a background run.
+	backgroundWorkers = 2
+)
+
+// Options holds everything a sync or scan needs. Tests point Home and Root at
+// fixture trees and Now at a fixed clock.
+type Options struct {
+	DataDir    string // the engine's state folder, holds engine.lock
+	FeedURL    string // a folder path or an http(s) URL of the feed
+	PubKeyPath string // the public key that verifies the manifest
+	Folders    []string
+	Areas      []string // AreaMac, AreaCode, AreaDocker
+	Background bool     // a quiet run for launchd
+	Workers    int
+	Home, Root string // the home folder and the filesystem root to scan
+	Now        func() time.Time
+	// NoNotifyState stops the run from recording which findings were already
+	// notified, so a dry run does not use up a notification.
+	NoNotifyState bool
+}
+
+// DefaultOptions returns the options of a normal run on the owner's Mac.
+// A failure to find the home folder leaves the paths relative to it, and the
+// first read of them fails with a clear path in the error.
+func DefaultOptions() Options {
+	home, _ := os.UserHomeDir()
+	support := filepath.Join(home, "Library", "Application Support")
+	return Options{
+		DataDir:    filepath.Join(support, "Flare", "engine"),
+		FeedURL:    filepath.Join(support, "flare-pipeline", "feed"),
+		PubKeyPath: filepath.Join(support, "flare-pipeline", "feed.key.pub"),
+		Areas:      []string{AreaMac, AreaCode, AreaDocker},
+		Workers:    max(1, runtime.NumCPU()/2),
+		Home:       home,
+		Root:       "/",
+		Now:        time.Now,
+	}
+}
+
+// ApplyResourceLimits sets the process limits that main design 11.1 requires
+// and returns the options with Workers adjusted. It leaves the memory limit
+// alone when GOMEMLIMIT is set, because that is the owner's explicit choice.
+// A background run gets two CPUs and two workers so it never competes with
+// the owner's work.
+func ApplyResourceLimits(o Options) Options {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(memoryLimit)
+	}
+	if o.Background {
+		runtime.GOMAXPROCS(backgroundWorkers)
+		o.Workers = backgroundWorkers
+	}
+	return o
+}

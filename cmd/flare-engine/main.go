@@ -1,0 +1,42 @@
+// Command flare-engine syncs the signed Flare feed and scans this Mac.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"slices"
+)
+
+// Exit codes.
+const (
+	exitOK          = 0
+	exitFatal       = 1  // any error that stops the run
+	exitAreaFailed  = 2  // one or more areas failed; the output is still written
+	exitLocked      = 3  // another engine process holds engine.lock
+	exitFeedRefused = 4  // the feed failed verification
+	exitUsage       = 64 // no subcommand or an unknown one
+)
+
+const usage = "usage: flare-engine <sync|scan|mark|gocall> [flags]"
+
+var subcommands = []string{"sync", "scan", "mark", "gocall"}
+
+func main() {
+	os.Exit(dispatch(os.Args[1:], os.Stderr))
+}
+
+// dispatch runs one subcommand. Each one reports "not implemented" until the
+// task that builds it lands.
+func dispatch(args []string, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, usage)
+		return exitUsage
+	}
+	if !slices.Contains(subcommands, args[0]) {
+		fmt.Fprintf(stderr, "flare-engine: unknown subcommand %q\n%s\n", args[0], usage)
+		return exitUsage
+	}
+	fmt.Fprintf(stderr, "flare-engine %s: not implemented\n", args[0])
+	return exitFatal
+}
