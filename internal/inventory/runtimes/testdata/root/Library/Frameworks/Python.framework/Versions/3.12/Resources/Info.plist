@@ -6,7 +6,5 @@
 	<string>org.python.python</string>
 	<key>CFBundleShortVersionString</key>
 	<string>3.12.4</string>
-	<key>CFBundleVersion</key>
-	<string>3.12.4</string>
 </dict>
 </plist>

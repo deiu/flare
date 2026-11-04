@@ -94,9 +94,14 @@ func Scan(root, home string, cache inventory.Cache) (Result, error) {
 
 	s.versionDirs(filepath.Join(home, ".nvm", "versions", "node"), nodeLang, managerNVM, "",
 		func(n string) string { return strings.TrimPrefix(n, "v") })
+	// The asdf node plugin is called nodejs by default, but a person can add it
+	// under the name node.
 	s.versionDirs(filepath.Join(home, ".asdf", "installs", "nodejs"), nodeLang, managerASDF, "", identity)
+	s.versionDirs(filepath.Join(home, ".asdf", "installs", "node"), nodeLang, managerASDF, "", identity)
 	s.homebrew(root, nodeLang, func(n string) bool { return n == "node" || strings.HasPrefix(n, "node@") })
-	s.file(filepath.Join(root, "usr", "local", "include", "node", "node_version.h"), nodeLang, managerOfficial, nodeHeaderVersion)
+	include := filepath.Join(root, "usr", "local", "include")
+	s.file(filepath.Join(include, "node", "node_version.h"), nodeLang, managerOfficial, nodeHeaderVersion,
+		include, filepath.Join(include, "node"))
 
 	s.versionDirs(filepath.Join(home, ".pyenv", "versions"), pythonLang, managerPyenv, "", identity)
 	s.versionDirs(filepath.Join(home, ".asdf", "installs", "python"), pythonLang, managerASDF, "", identity)
@@ -105,7 +110,8 @@ func Scan(root, home string, cache inventory.Cache) (Result, error) {
 	s.framework(filepath.Join(root, "Library", "Developer", "CommandLineTools", "Library", "Frameworks", "Python3.framework", "Versions"), managerApple)
 
 	s.file(filepath.Join(root, "usr", "local", "go", "VERSION"), goLang, managerOfficial, goVersionFile)
-	s.homebrew(root, goLang, func(n string) bool { return n == "go" })
+	s.versionDirs(filepath.Join(home, ".asdf", "installs", "golang"), goLang, managerASDF, "", identity)
+	s.homebrew(root, goLang, func(n string) bool { return n == "go" || strings.HasPrefix(n, "go@") })
 	s.versionDirs(filepath.Join(home, "go", "pkg", "mod", "golang.org"), goLang, managerGoroot, "toolchain@v0.0.1-go", toolchainVersion)
 
 	return res, nil
@@ -171,7 +177,7 @@ func (s *scanner) versionDirs(dir string, l lang, manager, prefix string, versio
 			// A link is never followed: asdf can link a version to a folder
 			// elsewhere, and what it points to is not read, so it is said.
 			if !e.IsDir() {
-				in.NotChecked = append(in.NotChecked, notChecked(l, "", path))
+				in.NotChecked = append(in.NotChecked, notChecked(l, e.Name(), path))
 				continue
 			}
 			v := version(strings.TrimPrefix(e.Name(), prefix))
@@ -205,11 +211,30 @@ func (s *scanner) framework(versions, manager string) {
 }
 
 // file reads one file that holds a version. A file that is missing is not a
-// problem; a file that is there but gives no version is reported.
-func (s *scanner) file(path string, l lang, manager string, parse func(path string) (string, error)) {
-	info, err := os.Stat(path)
+// problem; a file that is there but gives no version is reported. guards are
+// the folders above the file that must not be links: on an Intel Mac Homebrew
+// links /usr/local/include/node into the Cellar, and reading through that link
+// would call a Homebrew node "official" (and certain). A link into a Cellar is
+// left to the Cellar scan, which gives the same node with manager homebrew;
+// any other link is not followed and is reported.
+func (s *scanner) file(path string, l lang, manager string, parse func(path string) (string, error), guards ...string) {
+	info, err := os.Lstat(path)
 	if err != nil {
 		s.readError(path, err)
+		return
+	}
+	for _, g := range append(guards, path) {
+		gi, err := os.Lstat(g)
+		if err != nil || gi.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		target, _ := os.Readlink(g)
+		if !strings.Contains(filepath.ToSlash(target), "/Cellar/") {
+			s.add(inventory.Input{
+				Path: path, Kind: KindRuntime, Fingerprint: "runtime:link:" + target,
+				NotChecked: []inventory.NotChecked{notChecked(l, "", path)},
+			})
+		}
 		return
 	}
 	fp := fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
@@ -228,6 +253,9 @@ func (s *scanner) file(path string, l lang, manager string, parse func(path stri
 // input adds the stored input when the cache has it for this fingerprint, and
 // reads the input with build otherwise.
 func (s *scanner) input(path, fp string, build func() inventory.Input) {
+	// The kind leads the fingerprint so that a Homebrew input of the same path
+	// is never taken for this one in the cache.
+	fp = KindRuntime + ":" + fp
 	if s.cache != nil {
 		if in, ok := s.cache.Get(path, fp); ok {
 			s.add(in)

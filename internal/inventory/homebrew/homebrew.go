@@ -93,7 +93,10 @@ func scanPackage(path, name string, kind inventory.Kind, cache inventory.Cache, 
 		fmt.Fprintf(h, "%s\x00%d\x00", v.Name(), info.ModTime().UnixNano())
 		folders = append(folders, v)
 	}
-	fp := hex.EncodeToString(h.Sum(nil))
+	// The kind leads the fingerprint because the runtime scan reads some of
+	// the same Cellar folders (node, python, go) under the same path; the two
+	// inputs must never be taken for each other in the cache.
+	fp := KindHomebrew + ":" + hex.EncodeToString(h.Sum(nil))
 
 	if cache != nil {
 		if in, ok := cache.Get(path, fp); ok {
@@ -133,7 +136,19 @@ func scanPackage(path, name string, kind inventory.Kind, cache inventory.Cache, 
 // isVersion says whether a version folder name is a version. HEAD builds,
 // "latest" casks and the like have no version to compare, so the engine must
 // say it did not check them instead of guessing (doubt-means-not-sure). A
-// real version starts with a digit.
+// real version starts with a digit and holds only letters, digits and
+// . - _ +; a cask folder such as "1.2.3,456" holds a build number that the
+// version compare cannot read, so it is not checked.
 func isVersion(name string) bool {
-	return name != "" && name[0] >= '0' && name[0] <= '9'
+	if name == "" || name[0] < '0' || name[0] > '9' {
+		return false
+	}
+	for _, r := range name {
+		ok := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r == '.' || r == '-' || r == '_' || r == '+'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }

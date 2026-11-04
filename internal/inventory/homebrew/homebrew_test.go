@@ -59,13 +59,13 @@ func TestScanReportsVersionsThatAreNotVersionsAsNotChecked(t *testing.T) {
 		}
 		got[string(n.Kind)+"|"+n.Name+"|"+n.Version] = n.Location
 	}
-	for _, key := range []string{"formula|neovim|HEAD-abc1234", "formula|tmux|latest", "cask|some-tool|latest"} {
+	for _, key := range []string{"formula|neovim|HEAD-abc1234", "formula|tmux|latest", "cask|some-tool|latest", "cask|odd-cask|1.2.3,456"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("missing not-checked entry %s; have %v", key, got)
 		}
 	}
-	if len(got) != 3 {
-		t.Errorf("not checked = %v, want exactly 3", got)
+	if len(got) != 4 {
+		t.Errorf("not checked = %v, want exactly 4", got)
 	}
 }
 

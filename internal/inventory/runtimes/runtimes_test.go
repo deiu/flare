@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/homebrew"
 )
 
 type mapCache map[string]inventory.Input
@@ -52,12 +53,15 @@ func TestScanFindsEveryManagersRuntimes(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"apple|Flare:runtime|python|3.9.6|root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist",
+		"asdf|Flare:runtime|node|18.19.0|home/.asdf/installs/node/18.19.0",
 		"asdf|Flare:runtime|node|20.11.1|home/.asdf/installs/nodejs/20.11.1",
 		"asdf|Flare:runtime|python|3.11.9|home/.asdf/installs/python/3.11.9",
+		"asdf|Go|stdlib|1.21.5|home/.asdf/installs/golang/1.21.5",
 		"goroot|Go|stdlib|1.22.3|home/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.22.3.darwin-arm64",
 		"homebrew|Flare:runtime|node|18.20.3|root/opt/homebrew/Cellar/node@18/18.20.3",
 		"homebrew|Flare:runtime|node|22.3.0|root/opt/homebrew/Cellar/node/22.3.0_1",
 		"homebrew|Flare:runtime|python|3.12.4|root/opt/homebrew/Cellar/python@3.12/3.12.4",
+		"homebrew|Go|stdlib|1.21.13|root/opt/homebrew/Cellar/go@1.21/1.21.13",
 		"homebrew|Go|stdlib|1.22.3|root/opt/homebrew/Cellar/go/1.22.3",
 		"nvm|Flare:runtime|node|16.20.0|home/.nvm/versions/node/v16.20.0",
 		"nvm|Flare:runtime|node|22.3.0|home/.nvm/versions/node/v22.3.0",
@@ -82,7 +86,7 @@ func TestScanReportsFoldersThatAreNotVersionsAsNotChecked(t *testing.T) {
 		got = append(got, n.Name+"|"+n.Version)
 	}
 	sort.Strings(got)
-	want := []string{"node|ref:main", "python|3.13-dev", "python|miniconda3-latest"}
+	want := []string{"node|ref:main", "python|3.13-dev", "python|linked", "python|miniconda3-latest"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("not checked = %v, want %v", got, want)
 	}
@@ -137,5 +141,93 @@ func TestScanSkipsAnUnchangedInputAndReadsAChangedOne(t *testing.T) {
 	want := "from-cache:node@,python@3.12.4,python@3.13.0"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("components = %v, want %s", got, want)
+	}
+}
+
+func TestScanDoesNotCallALinkedNodeHeaderOfficial(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target      string
+		notChecked  int
+		wantManager string
+	}{
+		"link into the Cellar is left to the Cellar scan": {"Cellar/node/22.3.0/include/node", 0, "homebrew"},
+		"link elsewhere is reported, not read":            {"elsewhere/node", 1, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			local := filepath.Join(root, "usr", "local")
+			header := filepath.Join(local, tc.target, "node_version.h")
+			if err := os.MkdirAll(filepath.Dir(header), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(header, []byte("#define NODE_MAJOR_VERSION 22\n#define NODE_MINOR_VERSION 3\n#define NODE_PATCH_VERSION 0\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(local, "include"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(local, tc.target), filepath.Join(local, "include", "node")); err != nil {
+				t.Fatal(err)
+			}
+			res, _ := Scan(root, t.TempDir(), nil)
+			for _, c := range res.Components {
+				if c.Runtime.Manager == "official" {
+					t.Errorf("component %+v reported as official through a link", c)
+				}
+				if c.Runtime.Manager != tc.wantManager {
+					t.Errorf("manager = %q, want %q", c.Runtime.Manager, tc.wantManager)
+				}
+			}
+			if len(res.NotChecked) != tc.notChecked {
+				t.Errorf("not checked = %v, want %d", res.NotChecked, tc.notChecked)
+			}
+		})
+	}
+}
+
+func TestHomebrewAndRuntimeScansKeepTheirOwnCachedInputs(t *testing.T) {
+	root, home := fixture(t)
+	hres, _ := homebrew.Scan(root, nil)
+	rres, _ := Scan(root, home, nil)
+	// One cache for both scans, keyed by path alone, so the runtime inputs
+	// replace the Homebrew ones for the Cellar folders of node, python and go.
+	// A fingerprint that does not name the kind makes a scan return the other
+	// scan's components for those folders.
+	cache := mapCache{}
+	for _, in := range append(append([]inventory.Input{}, hres.Inputs...), rres.Inputs...) {
+		cache[in.Path] = in
+	}
+	h2, _ := homebrew.Scan(root, cache)
+	r2, _ := Scan(root, home, cache)
+	if len(h2.Components) != len(hres.Components) || len(r2.Components) != len(rres.Components) {
+		t.Fatalf("components with cache: homebrew %d (want %d), runtimes %d (want %d)",
+			len(h2.Components), len(hres.Components), len(r2.Components), len(rres.Components))
+	}
+	for _, c := range h2.Components {
+		if c.Kind == inventory.KindRuntime {
+			t.Errorf("homebrew scan returned the runtime %+v", c)
+		}
+	}
+	for _, c := range r2.Components {
+		if c.Kind != inventory.KindRuntime || c.Runtime == nil {
+			t.Errorf("runtime scan returned %+v", c)
+		}
+	}
+}
+
+func TestScanReadsPythonVersionFromBundleVersionWhenThereIsNoShortVersion(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Library", "Frameworks", "Python.framework", "Versions", "3.10", "Resources")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleVersion</key><string>3.10.14</string></dict></plist>`
+	if err := os.WriteFile(filepath.Join(dir, "Info.plist"), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := Scan(root, t.TempDir(), nil)
+	if len(res.Components) != 1 || res.Components[0].Version != "3.10.14" {
+		t.Fatalf("got %+v", res)
 	}
 }
