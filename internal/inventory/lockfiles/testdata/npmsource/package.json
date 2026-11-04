@@ -1,0 +1,8 @@
+{
+  "name": "demo",
+  "dependencies": {
+    "lodash": "^4.17.21",
+    "gitdep": "github:user/gitdep#0123456789abcdef0123456789abcdef01234567",
+    "localdep": "file:../localdep"
+  }
+}

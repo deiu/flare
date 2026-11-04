@@ -1,0 +1,5 @@
+{
+  "name": "demo",
+  "dependencies": { "express": "^4.0.0" },
+  "devDependencies": { "lodash": "^4.17.0", "semver": "^7.0.0", "vitest": "^1.0.0" }
+}

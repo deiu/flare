@@ -102,5 +102,6 @@ const (
 	ReasonDistroNotInFeed    = "distro_not_in_feed"
 	ReasonNoTag              = "no_tag"
 	ReasonUnparsed           = "unparsed"
+	ReasonNotFromRegistry    = "not_from_registry"
 	ReasonEOLProductUnknown  = "eol_product_unknown"
 )

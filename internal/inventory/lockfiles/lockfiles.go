@@ -179,33 +179,30 @@ func (s *scanner) scan(ctx context.Context, roots []string, cache inventory.Cach
 }
 
 // repoOf returns the nearest folder with a .git entry, looking from the file's
-// folder up to the selected root, and the root itself when there is none. The
-// search stops at the root so that a dotfiles repository in the home folder
-// does not claim every project.
+// folder up through its parents (past the selected root, because a root may be
+// a sub-folder of a repository), and the selected root when there is none. It
+// only checks that .git exists and never reads inside it.
 func repoOf(path string, roots []string, memo map[string]string) string {
-	root := ""
-	for _, r := range roots {
-		if strings.HasPrefix(path, r+string(filepath.Separator)) && len(r) > len(root) {
-			root = r
-		}
-	}
 	dir := filepath.Dir(path)
-	start := dir
-	if got, ok := memo[start]; ok {
+	if got, ok := memo[dir]; ok {
 		return got
 	}
-	repo := root
-	for {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			repo = dir
-			break
+	repo := ""
+	for _, r := range roots {
+		if strings.HasPrefix(path, r+string(filepath.Separator)) && len(r) > len(repo) {
+			repo = r
 		}
-		if dir == root || dir == filepath.Dir(dir) {
-			break
-		}
-		dir = filepath.Dir(dir)
 	}
-	memo[start] = repo
+	for cur := dir; ; cur = filepath.Dir(cur) {
+		if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
+			repo = cur
+			break
+		}
+		if cur == filepath.Dir(cur) {
+			break
+		}
+	}
+	memo[dir] = repo
 	return repo
 }
 
@@ -249,12 +246,13 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			manifestName = ""
 		}
 	}
-	fp := fingerprint(d.Name(), data, manifestName, manifest)
+	fp := fingerprint(d.Name(), repo, data, manifestName, manifest)
 
 	if cache != nil {
-		if comps, ok := cache.Get(path, fp); ok {
-			res.Components = append(res.Components, comps...)
-			res.Inputs = append(res.Inputs, inventory.Input{Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps})
+		if in, ok := cache.Get(path, fp); ok {
+			res.Components = append(res.Components, in.Components...)
+			res.NotChecked = append(res.NotChecked, in.NotChecked...)
+			res.Inputs = append(res.Inputs, in)
 			return
 		}
 	}
@@ -290,17 +288,37 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 	}
 	seen := map[string]bool{}
 	var comps []inventory.Component
+	var unchecked []inventory.NotChecked
+	skip := func(pkg *extractor.Package, reason string) {
+		unchecked = append(unchecked, inventory.NotChecked{
+			Kind: inventory.KindPackage, Name: pkg.Name, Version: pkg.Version,
+			Location: path, Reason: reason,
+		})
+	}
 	for _, pkg := range inv.Packages {
 		if pkg.Name == "" {
 			continue
 		}
+		if notFromRegistry(pkg, di) {
+			// A git commit, a folder or a workspace member has a version number
+			// that says nothing about the code; matching it against registry
+			// advisories would be a guess (docs/conventions/doubt-means-not-sure.md).
+			name, version := pkg.Name, pkg.Version
+			if ref, ok := di.localReplaced[name]; ok {
+				name, version = ref.path, ref.version
+			} else if version == "" && pkg.SourceCode != nil {
+				version = pkg.SourceCode.Commit
+			}
+			unchecked = append(unchecked, inventory.NotChecked{
+				Kind: inventory.KindPackage, Name: name, Version: version,
+				Location: path, Reason: inventory.ReasonNotFromRegistry,
+			})
+			continue
+		}
 		if !pinned(pkg) {
 			// A range such as "requests>=2" is not an installed version, and a
-			// guess would risk a false alarm (docs/conventions/doubt-means-not-sure.md).
-			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
-				Kind: inventory.KindPackage, Name: pkg.Name, Location: path,
-				Reason: inventory.ReasonUnparsed,
-			})
+			// guess would risk a false alarm.
+			skip(pkg, inventory.ReasonUnparsed)
 			continue
 		}
 		key := pkg.Name + "@" + pkg.Version
@@ -309,7 +327,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		}
 		seen[key] = true
 		direct, known := di.direct(pkg.Name)
-		dev := hasDevGroup(pkg) || (known && di.devFromManifest(pkg.Name, groupsOf(pkg)))
+		dev := hasDevGroup(pkg) || di.dev(pkg.Name, pkg.Version)
 		var chain []string
 		if !direct {
 			chain = di.chains[key]
@@ -332,7 +350,10 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		return strings.Compare(a.Version, b.Version)
 	})
 	res.Components = append(res.Components, comps...)
-	res.Inputs = append(res.Inputs, inventory.Input{Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps})
+	res.NotChecked = append(res.NotChecked, unchecked...)
+	res.Inputs = append(res.Inputs, inventory.Input{
+		Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps, NotChecked: unchecked,
+	})
 }
 
 // pinned says whether a package has an exact version. Only the requirements
@@ -345,6 +366,19 @@ func pinned(pkg *extractor.Package) bool {
 		return m.VersionComparator == "" || m.VersionComparator == "==" || m.VersionComparator == "==="
 	}
 	return true
+}
+
+// notFromRegistry says whether a package comes from git, a folder or a
+// workspace instead of the public registry, or is a Go module that a replace
+// directive points at a local folder.
+func notFromRegistry(pkg *extractor.Package, di depInfo) bool {
+	if pkg.SourceCode != nil && pkg.SourceCode.Commit != "" {
+		return true
+	}
+	if _, ok := di.localReplaced[pkg.Name]; ok {
+		return true
+	}
+	return di.isNonRegistry(pkg.Name, pkg.Version)
 }
 
 func groupsOf(pkg *extractor.Package) []string {
@@ -373,10 +407,11 @@ func manifestFor(id string) string {
 }
 
 // fingerprint covers the lock file and its manifest, because the direct and
-// dev flags come from the manifest: a change there must read the input again.
-func fingerprint(lockName string, lock []byte, manifestName string, manifest []byte) string {
+// dev flags come from the manifest, and the repo path, because a moved root or
+// a new .git changes the stored locations: each must read the input again.
+func fingerprint(lockName, repo string, lock []byte, manifestName string, manifest []byte) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%d\x00", lockName, len(lock))
+	fmt.Fprintf(h, "%s\x00%s\x00%d\x00", lockName, repo, len(lock))
 	h.Write(lock)
 	fmt.Fprintf(h, "\x00%s\x00%d\x00", manifestName, len(manifest))
 	h.Write(manifest)

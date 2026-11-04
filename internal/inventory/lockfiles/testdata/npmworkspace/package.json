@@ -1,0 +1,5 @@
+{
+  "name": "root",
+  "workspaces": ["packages/*"],
+  "dependencies": { "lodash": "^4.17.21" }
+}

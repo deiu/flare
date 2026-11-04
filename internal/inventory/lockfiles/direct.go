@@ -3,18 +3,20 @@ package lockfiles
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 	"golang.org/x/mod/modfile"
+	"gopkg.in/yaml.v3"
 )
 
-// depInfo says which dependencies of one lock file are direct. OSV-Scalibr
-// does not give this, so it is read from the manifest next to the lock file.
-// A zero depInfo means the manifest is missing: nothing is known, and the
-// blast radius then assumes the worst.
+// depInfo says which dependencies of one lock file are direct, which are dev,
+// and which do not come from the public registry. OSV-Scalibr does not give
+// the first two, so they are read from the manifest next to the lock file and
+// from the lock file graph. A zero depInfo means the manifest is missing:
+// nothing is known, and the blast radius then assumes the worst.
 type depInfo struct {
 	known bool
 	// all marks a format where every entry is direct (requirements.txt).
@@ -26,12 +28,27 @@ type depInfo struct {
 	norm func(string) string
 	// goMod marks a go.mod, where the "stdlib" entry is the toolchain.
 	goMod bool
-	// devOnly holds names that the manifest lists only as dev dependencies.
-	devOnly   map[string]bool
-	deriveDev bool
+	// workspaces is true when the project has workspace members. A package
+	// that the root manifest does not list may be a direct dependency of a
+	// member, so it is unknown rather than transitive.
+	workspaces bool
+	// localReplaced maps the folder path that the go.mod extractor reports (the
+	// target of a replace directive that points at a local folder) to the
+	// module that was required.
+	localReplaced map[string]modRef
+	// runtime holds "name@version" of every package that a runtime root
+	// reaches. It is used only when graph is true.
+	runtime map[string]bool
+	graph   bool
 	// chains maps "name@version" to the shortest chain from a direct dependency.
 	chains map[string][]string
+	// nonRegistry holds "name@version" (name normalized for PyPI) of packages
+	// that the lock file says come from git, a path or a workspace.
+	nonRegistry map[string]bool
 }
+
+// modRef is a required Go module.
+type modRef struct{ path, version string }
 
 func (d depInfo) direct(name string) (direct, known bool) {
 	if !d.known {
@@ -47,27 +64,42 @@ func (d depInfo) direct(name string) (direct, known bool) {
 	if d.norm != nil {
 		name = d.norm(name)
 	}
-	return d.names[name], true
+	if d.names[name] {
+		return true, true
+	}
+	if d.workspaces {
+		return false, false
+	}
+	return false, true
 }
 
-// devFromManifest is used for yarn and pnpm v9, whose lock files do not mark
-// dev packages: a name only in devDependencies is dev. An extractor that gave
-// groups is trusted instead, because a package that is also a runtime
-// dependency of another package has no dev group and must stay runtime.
-func (d depInfo) devFromManifest(name string, groups []string) bool {
-	return d.deriveDev && len(groups) == 0 && d.devOnly[name]
+// dev says whether a package is reachable from no runtime root. It is false
+// whenever the lock file cannot give the graph.
+func (d depInfo) dev(name, version string) bool {
+	return d.graph && !d.runtime[name+"@"+version]
 }
 
-var pnpmVersionRe = regexp.MustCompile(`(?m)^lockfileVersion:\s*['"]?(\d+)`)
+func (d depInfo) isNonRegistry(name, version string) bool {
+	if d.norm != nil {
+		name = d.norm(name)
+	}
+	return d.nonRegistry[name+"@"+version]
+}
 
 func loadDirect(id, lockName string, lock, manifest []byte) (depInfo, error) {
 	switch id {
 	case fmtNPM, fmtYarn, fmtPnpm:
-		return loadNode(id, lockName, lock, manifest)
+		return loadNode(id, lock, manifest)
 	case fmtRequirements:
 		return depInfo{known: true, all: true}, nil
-	case fmtPoetry, fmtUV:
-		return loadTOML(manifest, pyprojectNames)
+	case fmtPoetry:
+		d, err := loadTOML(manifest, pyprojectNames)
+		d.nonRegistry = poetrySources(lock)
+		return d, err
+	case fmtUV:
+		d, err := loadTOML(manifest, pyprojectNames)
+		d.nonRegistry = uvSources(lock)
+		return d, err
 	case fmtPipfile:
 		return loadTOML(manifest, pipfileNames)
 	case fmtGoMod:
@@ -76,70 +108,91 @@ func loadDirect(id, lockName string, lock, manifest []byte) (depInfo, error) {
 	return depInfo{}, nil
 }
 
-func loadNode(id, lockName string, lock, manifest []byte) (depInfo, error) {
+func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 	var pkg struct {
 		Dependencies         map[string]json.RawMessage `json:"dependencies"`
 		DevDependencies      map[string]json.RawMessage `json:"devDependencies"`
 		OptionalDependencies map[string]json.RawMessage `json:"optionalDependencies"`
+		Workspaces           json.RawMessage            `json:"workspaces"`
 	}
 	if err := json.Unmarshal(manifest, &pkg); err != nil {
 		return depInfo{}, err
 	}
-	d := depInfo{known: true, names: map[string]bool{}, devOnly: map[string]bool{}}
-	for n := range pkg.Dependencies {
-		d.names[n] = true
-	}
-	for n := range pkg.OptionalDependencies {
-		d.names[n] = true
-	}
-	for n := range pkg.DevDependencies {
-		if !d.names[n] {
-			d.devOnly[n] = true
+	d := depInfo{known: true, names: map[string]bool{}}
+	for _, m := range []map[string]json.RawMessage{pkg.Dependencies, pkg.OptionalDependencies, pkg.DevDependencies} {
+		for n := range m {
+			d.names[n] = true
 		}
 	}
-	for n := range pkg.DevDependencies {
-		d.names[n] = true
-	}
+	d.workspaces = len(pkg.Workspaces) > 0 && string(pkg.Workspaces) != "null" && string(pkg.Workspaces) != "[]"
 	switch id {
-	case fmtYarn:
-		d.deriveDev = true
-	case fmtPnpm:
-		// Before lockfile v9 the extractor gives dev groups itself.
-		m := pnpmVersionRe.FindSubmatch(lock)
-		v := 0
-		if m != nil {
-			v, _ = strconv.Atoi(string(m[1]))
-		}
-		d.deriveDev = v >= 9
 	case fmtNPM:
-		d.chains = npmChains(lock)
+		d.chains, d.nonRegistry = npmLockInfo(lock)
+	case fmtPnpm:
+		d.runtime, d.graph = pnpmRuntime(lock)
+		d.workspaces = d.workspaces || pnpmHasWorkspaces(lock)
+	case fmtYarn:
+		var roots []string
+		for n, raw := range pkg.Dependencies {
+			roots = append(roots, n+"@"+rawString(raw))
+		}
+		for n, raw := range pkg.OptionalDependencies {
+			roots = append(roots, n+"@"+rawString(raw))
+		}
+		if !d.workspaces {
+			d.runtime, d.graph = yarnRuntime(lock, roots)
+		}
 	}
 	return d, nil
 }
 
+func rawString(r json.RawMessage) string {
+	var s string
+	_ = json.Unmarshal(r, &s)
+	return s
+}
+
 type npmLockEntry struct {
+	Name                 string            `json:"name"`
 	Version              string            `json:"version"`
+	Resolved             string            `json:"resolved"`
+	Link                 bool              `json:"link"`
 	Dependencies         map[string]string `json:"dependencies"`
 	OptionalDependencies map[string]string `json:"optionalDependencies"`
 	DevDependencies      map[string]string `json:"devDependencies"`
 }
 
-// npmChains returns, for lockfileVersion 2 and 3, the shortest chain of
-// package names from a direct dependency to each installed package. It walks
-// the "packages" map breadth first, resolving each dependency the way Node
-// does: the nearest node_modules folder up the tree that has it. A lock file
-// without a "packages" map (version 1) gives no chains.
-func npmChains(lock []byte) map[string][]string {
+// npmLockInfo reads a lockfileVersion 2 or 3 lock file. It returns, first, the
+// shortest chain of package names from a direct dependency to each installed
+// package, found breadth first by resolving each dependency the way Node does
+// (the nearest node_modules folder up the tree that has it). Second, the
+// packages that are local: a "file:" source or a folder outside node_modules,
+// such as a workspace member. A lock file without a "packages" map
+// (lockfileVersion 1) gives neither.
+func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool) {
 	var doc struct {
 		Packages map[string]npmLockEntry `json:"packages"`
 	}
 	if json.Unmarshal(lock, &doc) != nil || len(doc.Packages) == 0 {
-		return nil
+		return nil, nil
 	}
 	pk := doc.Packages
+	local = map[string]bool{}
+	for key, e := range pk {
+		if key == "" || e.Link {
+			continue
+		}
+		if !strings.HasPrefix(key, "node_modules/") && !strings.Contains(key, "/node_modules/") || strings.HasPrefix(e.Resolved, "file:") {
+			name := e.Name
+			if name == "" {
+				name = nodeName(key)
+			}
+			local[name+"@"+e.Version] = true
+		}
+	}
 	root, ok := pk[""]
 	if !ok {
-		return nil
+		return nil, local
 	}
 	chainOf := map[string][]string{}
 	var queue []string
@@ -151,8 +204,7 @@ func npmChains(lock []byte) map[string][]string {
 		if _, done := chainOf[key]; done {
 			return
 		}
-		chain := append(append([]string(nil), parent...), name)
-		chainOf[key] = chain
+		chainOf[key] = append(append([]string(nil), parent...), name)
 		queue = append(queue, key)
 	}
 	for _, deps := range []map[string]string{root.Dependencies, root.DevDependencies, root.OptionalDependencies} {
@@ -169,17 +221,17 @@ func npmChains(lock []byte) map[string][]string {
 			}
 		}
 	}
-	out := map[string][]string{}
+	chains = map[string][]string{}
 	for key, chain := range chainOf {
 		if len(chain) < 2 {
 			continue
 		}
 		id := nodeName(key) + "@" + pk[key].Version
-		if old, ok := out[id]; !ok || len(chain) < len(old) {
-			out[id] = chain
+		if old, ok := chains[id]; !ok || len(chain) < len(old) {
+			chains[id] = chain
 		}
 	}
-	return out
+	return chains, local
 }
 
 // resolveNode finds the lock entry that a dependency of the package at key
@@ -209,7 +261,192 @@ func nodeName(key string) string {
 	if i := strings.LastIndex(key, "node_modules/"); i >= 0 {
 		return key[i+len("node_modules/"):]
 	}
-	return key
+	return path.Base(key)
+}
+
+// pnpmDep reads an importer entry, which is a map with "version" in lockfile
+// v9 and a plain string before.
+type pnpmDep struct{ Version string }
+
+func (p *pnpmDep) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		p.Version = n.Value
+		return nil
+	}
+	var m struct {
+		Version string `yaml:"version"`
+	}
+	if err := n.Decode(&m); err != nil {
+		return err
+	}
+	p.Version = m.Version
+	return nil
+}
+
+type pnpmLock struct {
+	Importers map[string]struct {
+		Dependencies         map[string]pnpmDep `yaml:"dependencies"`
+		OptionalDependencies map[string]pnpmDep `yaml:"optionalDependencies"`
+	} `yaml:"importers"`
+	Snapshots map[string]struct {
+		Dependencies         map[string]string `yaml:"dependencies"`
+		OptionalDependencies map[string]string `yaml:"optionalDependencies"`
+	} `yaml:"snapshots"`
+}
+
+func pnpmHasWorkspaces(lock []byte) bool {
+	var doc pnpmLock
+	if yaml.Unmarshal(lock, &doc) != nil {
+		return false
+	}
+	return len(doc.Importers) > 1
+}
+
+// pnpmID turns a dependency value of a lock file (for example
+// "1.0.0(react@18.0.0)" or an alias "real@1.0.0") into "name@version". It
+// returns false for link: and file: values.
+func pnpmID(name, value string) (string, bool) {
+	if i := strings.Index(value, "("); i >= 0 {
+		value = value[:i]
+	}
+	if value == "" || strings.HasPrefix(value, "link:") || strings.HasPrefix(value, "file:") {
+		return "", false
+	}
+	if value[0] >= '0' && value[0] <= '9' {
+		return name + "@" + value, true
+	}
+	return value, true
+}
+
+// pnpmRuntime returns the "name@version" of every package that the runtime
+// roots (dependencies and optionalDependencies of every importer) reach in a
+// lockfile v9 graph. It reports false when the file has no such graph (an
+// older format has no snapshots section), because then dev cannot be derived.
+func pnpmRuntime(lock []byte) (map[string]bool, bool) {
+	var doc pnpmLock
+	if yaml.Unmarshal(lock, &doc) != nil || len(doc.Importers) == 0 || !pnpmV9(lock) {
+		return nil, false
+	}
+	edges := map[string][]string{}
+	for key, snap := range doc.Snapshots {
+		if i := strings.Index(key, "("); i >= 0 {
+			key = key[:i]
+		}
+		key = strings.Trim(key, "'")
+		for _, deps := range []map[string]string{snap.Dependencies, snap.OptionalDependencies} {
+			for n, v := range deps {
+				if id, ok := pnpmID(n, v); ok {
+					edges[key] = append(edges[key], id)
+				}
+			}
+		}
+	}
+	reach := map[string]bool{}
+	var queue []string
+	push := func(id string) {
+		if !reach[id] {
+			reach[id] = true
+			queue = append(queue, id)
+		}
+	}
+	for _, imp := range doc.Importers {
+		for _, deps := range []map[string]pnpmDep{imp.Dependencies, imp.OptionalDependencies} {
+			for n, v := range deps {
+				if id, ok := pnpmID(n, v.Version); ok {
+					push(id)
+				}
+			}
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, next := range edges[id] {
+			push(next)
+		}
+	}
+	return reach, true
+}
+
+var pnpmVersionRe = regexp.MustCompile(`(?m)^lockfileVersion:\s*['"]?(\d+)`)
+
+func pnpmV9(lock []byte) bool {
+	m := pnpmVersionRe.FindSubmatch(lock)
+	return m != nil && len(m[1]) == 1 && m[1][0] >= '9'
+}
+
+// yarnRuntime reads a classic (v1) yarn.lock and returns the "name@version" of
+// every package that the runtime roots reach. Each root is "name@range" as
+// written in package.json. It reports false for the berry format, or when a
+// runtime edge cannot be followed: a graph with a hole could call a runtime
+// package dev, and a wrong dev flag lowers urgency.
+func yarnRuntime(lock []byte, roots []string) (map[string]bool, bool) {
+	if !strings.Contains(string(lock), "# yarn lockfile v1") {
+		return nil, false
+	}
+	type entry struct {
+		id   string
+		deps []string
+	}
+	byKey := map[string]*entry{}
+	var cur *entry
+	section := ""
+	for _, line := range strings.Split(string(lock), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		switch {
+		case !strings.HasPrefix(line, " "):
+			cur = &entry{}
+			section = ""
+			for _, k := range strings.Split(strings.TrimSuffix(line, ":"), ",") {
+				byKey[strings.Trim(strings.TrimSpace(k), `"`)] = cur
+			}
+		case cur == nil:
+		case strings.HasPrefix(line, "    "):
+			if section == "dependencies" || section == "optionalDependencies" {
+				f := strings.Fields(strings.TrimSpace(line))
+				if len(f) == 2 {
+					cur.deps = append(cur.deps, strings.Trim(f[0], `"`)+"@"+strings.Trim(f[1], `"`))
+				}
+			}
+		default:
+			t := strings.TrimSpace(line)
+			if strings.HasSuffix(t, ":") {
+				section = strings.TrimSuffix(t, ":")
+			} else {
+				section = ""
+				if v, ok := strings.CutPrefix(t, "version "); ok {
+					cur.id = strings.Trim(v, `"`)
+				}
+			}
+		}
+	}
+	// The name of an entry comes from its header key, so build ids last.
+	ids := map[*entry]string{}
+	for k, e := range byKey {
+		if e.id != "" {
+			ids[e] = k[:strings.LastIndex(k, "@")] + "@" + e.id
+		}
+	}
+	reach := map[string]bool{}
+	seen := map[*entry]bool{}
+	queue := append([]string(nil), roots...)
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		e, ok := byKey[k]
+		if !ok || ids[e] == "" {
+			return nil, false
+		}
+		if seen[e] {
+			continue
+		}
+		seen[e] = true
+		reach[ids[e]] = true
+		queue = append(queue, e.deps...)
+	}
+	return reach, true
 }
 
 var nonNameRe = regexp.MustCompile(`[-_.]+`)
@@ -230,7 +467,55 @@ func loadTOML(manifest []byte, names func(map[string]any) []string) (depInfo, er
 	for _, n := range names(doc) {
 		d.names[normalizePyPI(n)] = true
 	}
+	d.workspaces = asMap(asMap(asMap(doc["tool"])["uv"])["workspace"]) != nil
 	return d, nil
+}
+
+// uvSources lists the uv.lock packages whose source is not a registry: git, a
+// path, a directory, an editable folder, a virtual project or a workspace
+// member. The uv extractor shows only git sources, so the file is read here.
+func uvSources(lock []byte) map[string]bool {
+	var doc struct {
+		Package []struct {
+			Name    string         `toml:"name"`
+			Version string         `toml:"version"`
+			Source  map[string]any `toml:"source"`
+		} `toml:"package"`
+	}
+	out := map[string]bool{}
+	if _, err := toml.Decode(string(lock), &doc); err != nil {
+		return out
+	}
+	for _, p := range doc.Package {
+		if _, registry := p.Source["registry"]; !registry && len(p.Source) > 0 {
+			out[normalizePyPI(p.Name)+"@"+p.Version] = true
+		}
+	}
+	return out
+}
+
+// poetrySources lists the poetry.lock packages from git, a file, a folder or a
+// URL, or from a private index.
+func poetrySources(lock []byte) map[string]bool {
+	var doc struct {
+		Package []struct {
+			Name    string `toml:"name"`
+			Version string `toml:"version"`
+			Source  struct {
+				Type string `toml:"type"`
+			} `toml:"source"`
+		} `toml:"package"`
+	}
+	out := map[string]bool{}
+	if _, err := toml.Decode(string(lock), &doc); err != nil {
+		return out
+	}
+	for _, p := range doc.Package {
+		if p.Source.Type != "" {
+			out[normalizePyPI(p.Name)+"@"+p.Version] = true
+		}
+	}
+	return out
 }
 
 func asMap(v any) map[string]any {
@@ -295,14 +580,34 @@ func pipfileNames(doc map[string]any) []string {
 	return append(keys(asMap(doc["packages"])), keys(asMap(doc["dev-packages"]))...)
 }
 
+// loadGoMod reads the requirements and the replace directives. The go.mod
+// extractor reports a replaced module under the name and version of its
+// replacement, so the replacement inherits the directness of the module it
+// replaces. A module replaced by a local folder has no version to check; the
+// extractor reports it under the folder path, which maps back to the module
+// that was required.
 func loadGoMod(name string, data []byte) (depInfo, error) {
-	f, err := modfile.ParseLax(name, data, nil)
+	f, err := modfile.Parse(name, data, nil)
+	if err != nil {
+		// ParseLax ignores replace directives, so it is only a fallback for a
+		// file that the strict parser rejects.
+		f, err = modfile.ParseLax(name, data, nil)
+	}
 	if err != nil {
 		return depInfo{}, fmt.Errorf("go.mod: %w", err)
 	}
-	d := depInfo{known: true, goMod: true, names: map[string]bool{}}
+	d := depInfo{known: true, goMod: true, names: map[string]bool{}, localReplaced: map[string]modRef{}}
+	versions := map[string]string{}
 	for _, r := range f.Require {
 		d.names[r.Mod.Path] = !r.Indirect
+		versions[r.Mod.Path] = r.Mod.Version
+	}
+	for _, r := range f.Replace {
+		if r.New.Version == "" {
+			d.localReplaced[r.New.Path] = modRef{r.Old.Path, versions[r.Old.Path]}
+		} else if direct, ok := d.names[r.Old.Path]; ok {
+			d.names[r.New.Path] = direct
+		}
 	}
 	return d, nil
 }

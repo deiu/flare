@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/google/osv-scalibr/extractor/filesystem"
@@ -47,8 +48,8 @@ func TestPackageLockDevDirectChain(t *testing.T) {
 	if !lodash.Dep.Direct || !lodash.Dep.DirectKnown || lodash.Dep.Dev {
 		t.Errorf("lodash should be a direct runtime dependency: %+v", lodash.Dep)
 	}
-	if lodash.Dep.LockFile != "package-lock.json" {
-		t.Errorf("LockFile = %q, want a path relative to the repo", lodash.Dep.LockFile)
+	if filepath.IsAbs(lodash.Dep.LockFile) || filepath.Join(lodash.Location.Repo, lodash.Dep.LockFile) != lodash.Location.Path {
+		t.Errorf("LockFile = %q, want the lock file path relative to the repo %q", lodash.Dep.LockFile, lodash.Location.Repo)
 	}
 
 	chalk := find(t, res, "chalk")
@@ -140,11 +141,11 @@ func (c countingExtractor) Extract(ctx context.Context, in *filesystem.ScanInput
 	return c.Extractor.Extract(ctx, in)
 }
 
-type mapCache map[string][]inventory.Component
+type mapCache map[string]inventory.Input
 
-func (m mapCache) Get(path, fp string) ([]inventory.Component, bool) {
-	c, ok := m[path+"\x00"+fp]
-	return c, ok
+func (m mapCache) Get(path, fp string) (inventory.Input, bool) {
+	in, ok := m[path+"\x00"+fp]
+	return in, ok
 }
 
 func TestCacheHitSkipsExtraction(t *testing.T) {
@@ -168,7 +169,7 @@ func TestCacheHitSkipsExtraction(t *testing.T) {
 
 	cache := mapCache{}
 	for _, in := range first.Inputs {
-		cache[in.Path+"\x00"+in.Fingerprint] = in.Components
+		cache[in.Path+"\x00"+in.Fingerprint] = in
 	}
 	calls = 0
 	second, err := s.scan(context.Background(), roots, cache)
@@ -206,5 +207,182 @@ func TestChangedManifestChangesFingerprint(t *testing.T) {
 	b := write(`{"dependencies":{"vitest":"1.0.0"},"x":1}`)
 	if a == b {
 		t.Error("the dev flag depends on package.json, so a change there must change the fingerprint")
+	}
+}
+
+func TestDevMeansUnreachableFromRuntimeRoots(t *testing.T) {
+	tests := []struct {
+		fixture string
+		// want maps "name@version" to its Dev flag.
+		want map[string]bool
+	}{
+		{"pnpmshared", map[string]bool{
+			"express@4.18.0": false,
+			"lodash@4.17.21": false, // dev root, but express needs it at runtime
+			"semver@5.7.2":   false, // another version of a dev name, reached at runtime
+			"semver@7.5.4":   true,
+			"vitest@1.0.0":   true,
+		}},
+		{"yarnshared", map[string]bool{
+			"express@4.18.0": false,
+			"lodash@4.17.21": false,
+			"semver@5.7.2":   false,
+			"semver@7.5.4":   true,
+			"vitest@1.0.0":   true,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			res := scanFixture(t, tt.fixture)
+			if len(res.Errors) != 0 {
+				t.Fatalf("errors: %v", res.Errors)
+			}
+			got := map[string]bool{}
+			for _, c := range res.Components {
+				got[c.Name+"@"+c.Version] = c.Dep.Dev
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("dev flags = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func notCheckedByName(res Result) map[string]string {
+	out := map[string]string{}
+	for _, n := range res.NotChecked {
+		out[n.Name] = n.Reason
+	}
+	return out
+}
+
+func componentNames(res Result) []string {
+	var out []string
+	for _, c := range res.Components {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestNotFromRegistryIsNotChecked(t *testing.T) {
+	tests := []struct {
+		fixture        string
+		wantComponents []string
+		wantNotChecked map[string]string
+	}{
+		{"npmsource", []string{"lodash"}, map[string]string{
+			"gitdep": inventory.ReasonNotFromRegistry, "localdep": inventory.ReasonNotFromRegistry}},
+		{"uvsource", []string{"requests"}, map[string]string{
+			"gitlib": inventory.ReasonNotFromRegistry, "member": inventory.ReasonNotFromRegistry}},
+		{"npmworkspace", []string{"leftpad", "lodash"}, map[string]string{"a": inventory.ReasonNotFromRegistry}},
+		{"gomodreplace", []string{"example.com/forked", "github.com/google/uuid", "stdlib"}, map[string]string{
+			"example.com/local": inventory.ReasonNotFromRegistry}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			res := scanFixture(t, tt.fixture)
+			if len(res.Errors) != 0 {
+				t.Fatalf("errors: %v", res.Errors)
+			}
+			got := componentNames(res)
+			slices.Sort(got)
+			if !reflect.DeepEqual(got, tt.wantComponents) {
+				t.Errorf("components = %v, want %v", got, tt.wantComponents)
+			}
+			if nc := notCheckedByName(res); !reflect.DeepEqual(nc, tt.wantNotChecked) {
+				t.Errorf("not checked = %v, want %v", nc, tt.wantNotChecked)
+			}
+		})
+	}
+}
+
+func TestWorkspaceMemberDependencyIsUnknown(t *testing.T) {
+	res := scanFixture(t, "npmworkspace")
+	if lodash := find(t, res, "lodash"); !lodash.Dep.Direct || !lodash.Dep.DirectKnown {
+		t.Errorf("lodash is in the root package.json: %+v", lodash.Dep)
+	}
+	// leftpad is needed by a workspace member, which the root manifest does not
+	// show, so it is unknown and not "transitive".
+	if lp := find(t, res, "leftpad"); lp.Dep.DirectKnown {
+		t.Errorf("leftpad directness must be unknown: %+v", lp.Dep)
+	}
+}
+
+func TestGoReplaceKeepsDirectnessOfTheReplacedModule(t *testing.T) {
+	res := scanFixture(t, "gomodreplace")
+	// The extractor reports the replacement module; it is built in place of the
+	// required module, so it is direct like that module.
+	forked := find(t, res, "example.com/forked")
+	if forked.Version != "1.2.1" || !forked.Dep.Direct || !forked.Dep.DirectKnown {
+		t.Errorf("forked = %+v dep %+v", forked, forked.Dep)
+	}
+	if uuid := find(t, res, "github.com/google/uuid"); !uuid.Dep.Direct || !uuid.Dep.DirectKnown {
+		t.Errorf("uuid = %+v", uuid.Dep)
+	}
+}
+
+func TestCacheHitKeepsNotChecked(t *testing.T) {
+	roots := []string{filepath.Join("testdata", "pypi"), filepath.Join("testdata", "npmsource")}
+	s, err := newScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.scan(context.Background(), roots, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.NotChecked) != 3 {
+		t.Fatalf("first scan not checked = %+v, want requests, gitdep and localdep", first.NotChecked)
+	}
+	cache := mapCache{}
+	for _, in := range first.Inputs {
+		cache[in.Path+"\x00"+in.Fingerprint] = in
+	}
+	second, err := s.scan(context.Background(), roots, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(notCheckedByName(second), notCheckedByName(first)) || len(second.NotChecked) != len(first.NotChecked) {
+		t.Errorf("cached scan not checked = %+v, want %+v", second.NotChecked, first.NotChecked)
+	}
+}
+
+func TestRepoIsNearestGitFolderAboveRoot(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(top, "sub", "proj")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile(filepath.Join("testdata", "gomod", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), mod, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scan := func() Result {
+		res, err := Scan(context.Background(), []string{root}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	before := scan()
+	if got := before.Components[0].Location.Repo; got != root {
+		t.Errorf("without .git the repo is the selected root; got %q", got)
+	}
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after := scan()
+	if got := after.Components[0].Location.Repo; got != top {
+		t.Errorf("repo = %q, want the parent folder with .git %q", got, top)
+	}
+	if before.Inputs[0].Fingerprint == after.Inputs[0].Fingerprint {
+		t.Error("a new .git changes the stored locations, so the fingerprint must change")
 	}
 }
