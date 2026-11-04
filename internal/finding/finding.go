@@ -1,0 +1,236 @@
+package finding
+
+import (
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+)
+
+// Finding kinds. They are the record kinds; "eol" is reserved for the
+// end-of-life findings that arrive later.
+const (
+	KindVuln      = feed.KindVuln
+	KindMalicious = feed.KindMalicious
+	KindOSRelease = feed.KindOSRelease
+	KindEOL       = "eol"
+)
+
+// Finding is one component affected by one vulnerability (main design 8).
+// The JSON names are the contract that the harness, the agent and the app
+// read.
+type Finding struct {
+	Key       string              `json:"key"`
+	Component inventory.Component `json:"component"`
+	Kind      string              `json:"kind"`
+	VulnID    string              `json:"vuln_id"`
+	RecordID  string              `json:"record_id"`
+	Aliases   []string            `json:"aliases"`
+	Summary   string              `json:"summary"`
+	Severity  feed.Severity       `json:"severity"`
+	// KEV is nil when none of the record's CVEs is in the KEV list.
+	KEV            *feed.KEVInfo `json:"kev,omitempty"`
+	AppleExploited bool          `json:"apple_exploited"`
+	EPSS           float64       `json:"epss"`
+	Percentile     float64       `json:"percentile"`
+	Exposed        bool          `json:"exposed"`
+	ExposedReason  string        `json:"exposed_reason"`
+	Confidence     string        `json:"confidence"`
+	Reasons        []string      `json:"reasons"`
+	Ranges         []feed.Range  `json:"ranges"`
+	Fix            match.Fix     `json:"fix"`
+	Action         Action        `json:"action"`
+	Proof          []string      `json:"proof"`
+	// FirstSeen is set to the scan time by Build. The store that remembers
+	// earlier scans replaces it with the first time the key was seen.
+	FirstSeen time.Time `json:"first_seen"`
+	Tier      string    `json:"tier"`
+	Blast     Blast     `json:"blast"`
+	Mark      *Mark     `json:"mark,omitempty"`
+	// Facts is what the tier was computed from. Marks and notifications
+	// compare it with an earlier scan (MoreUrgent). It is not part of the
+	// JSON, because its content is already shown by the fields above.
+	Facts Facts `json:"-"`
+}
+
+// Blast says how far a problem reaches, so the developer can judge it. It
+// changes the urgency and never removes a finding (engine design 5).
+type Blast struct {
+	Direct      bool     `json:"direct"`
+	DirectKnown bool     `json:"direct_known"`
+	Dev         bool     `json:"dev"`
+	Chain       []string `json:"chain"`
+	// Places counts the findings with the same ecosystem, name, version and
+	// vulnerability ID: the number of places that carry the problem.
+	Places   int   `json:"places"`
+	GoCalled *bool `json:"go_called"`
+}
+
+// Mark is a verdict that a person gave a finding.
+type Mark struct {
+	Who     string    `json:"who"`
+	Verdict string    `json:"verdict"`
+	Reason  string    `json:"reason"`
+	Date    time.Time `json:"date"`
+}
+
+// PrimaryID returns the first CVE ID among the record ID and its aliases, in
+// sorted order, else the record ID. The same flaw has one ID in every
+// ecosystem's record this way, so two records of it make one finding.
+func PrimaryID(rec feed.Record) string {
+	ids := recordIDs(rec)
+	for _, id := range ids {
+		if strings.HasPrefix(id, "CVE-") {
+			return id
+		}
+	}
+	return rec.ID
+}
+
+// recordIDs returns the record ID and its aliases, sorted.
+func recordIDs(rec feed.Record) []string {
+	ids := append([]string{rec.ID}, rec.Aliases...)
+	sort.Strings(ids)
+	return slices.Compact(ids)
+}
+
+// Build turns matches into findings, one for each component and primary ID.
+// When two matches give the same key, the certain one wins and the proof
+// links of both are kept: a Homebrew node can match a Homebrew record and a
+// Flare runtime record for the same CVE, and it is one problem. The result is
+// sorted by key, so two scans of the same Mac give the same list.
+func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Finding {
+	type entry struct {
+		f       Finding
+		version string
+	}
+	byKey := map[string]*entry{}
+	for _, m := range ms {
+		f := fromMatch(m, sig, now)
+		e, ok := byKey[f.Key]
+		if !ok {
+			byKey[f.Key] = &entry{f: f, version: m.Version}
+			continue
+		}
+		// Both proof lists stay, whichever finding wins.
+		loser := f
+		if f.Confidence == match.Certain && e.f.Confidence != match.Certain {
+			loser = e.f
+			e.f, e.version = f, m.Version
+		}
+		for _, p := range loser.Proof {
+			if !slices.Contains(e.f.Proof, p) {
+				e.f.Proof = append(e.f.Proof, p)
+			}
+		}
+	}
+
+	out := make([]Finding, 0, len(byKey))
+	places := map[string]int{}
+	placeKey := func(f Finding, version string) string {
+		return strings.Join([]string{f.Component.Ecosystem, f.Component.Name, version, f.VulnID}, "|")
+	}
+	for _, e := range byKey {
+		places[placeKey(e.f, e.version)]++
+	}
+	for _, e := range byKey {
+		e.f.Blast.Places = places[placeKey(e.f, e.version)]
+		out = append(out, e.f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// fromMatch makes the finding of one match.
+func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding {
+	c := m.Component
+	rec := m.Record
+	id := PrimaryID(rec)
+
+	// The key and the fix use the version that decided the match, which is
+	// the running version of an app (ruling R12).
+	keyed := c
+	keyed.Version = m.Version
+
+	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
+
+	f := Finding{
+		Key:           Key(keyed, rec.Kind, id),
+		Component:     c,
+		Kind:          rec.Kind,
+		VulnID:        id,
+		RecordID:      rec.ID,
+		Aliases:       nonNil(rec.Aliases),
+		Summary:       rec.Summary,
+		Severity:      Severity(rec, sig),
+		Exposed:       c.Exposure.Exposed,
+		ExposedReason: c.Exposure.Reason,
+		Confidence:    m.Confidence,
+		Reasons:       nonNil(m.Reasons),
+		Ranges:        m.Affected.Ranges,
+		Fix:           fix,
+		Proof:         nonNil(rec.Refs),
+		FirstSeen:     now,
+		Blast:         Blast{Chain: []string{}},
+	}
+	if f.Ranges == nil {
+		f.Ranges = []feed.Range{}
+	}
+
+	// KEV, Apple and EPSS data come from the signals of every ID of the
+	// record. The first KEV entry in ID order is shown, so the result does
+	// not depend on map order.
+	for _, sid := range recordIDs(rec) {
+		s, ok := sig[sid]
+		if !ok {
+			continue
+		}
+		if s.KEV != nil && f.KEV == nil {
+			k := *s.KEV
+			f.KEV = &k
+		}
+		f.AppleExploited = f.AppleExploited || s.AppleExploited
+		f.EPSS = max(f.EPSS, s.EPSS)
+		f.Percentile = max(f.Percentile, s.Percentile)
+	}
+
+	f.Facts = Facts{
+		Severity:   f.Severity.Level,
+		KEV:        f.KEV != nil,
+		Malicious:  rec.Kind == feed.KindMalicious,
+		Exposed:    c.Exposure.Exposed,
+		Confidence: m.Confidence,
+		Class:      ClassOf(c.Kind),
+	}
+	if d := c.Dep; d != nil {
+		f.Facts.Dev = d.Dev
+		f.Facts.GoCalled = d.GoCalled
+		f.Blast = Blast{
+			Direct: d.Direct, DirectKnown: d.DirectKnown, Dev: d.Dev,
+			Chain: nonNil(d.Chain), GoCalled: d.GoCalled,
+		}
+	}
+	f.Tier = Tier(f.Facts)
+	f.Action = buildAction(m, fix)
+	return f
+}
+
+// fixEcosystem returns the ecosystem name that ChooseFix compares with. The
+// Go standard library and toolchain follow the Go release line, not module
+// versions (ruling R9).
+func fixEcosystem(c inventory.Component) string {
+	if c.Ecosystem == "Go" && (c.Name == "stdlib" || c.Name == "toolchain") {
+		return "Go:" + c.Name
+	}
+	return c.Ecosystem
+}
+
+// nonNil returns a copy of s that is never nil, so the JSON shows an empty
+// list and not null.
+func nonNil(s []string) []string {
+	return append([]string{}, s...)
+}

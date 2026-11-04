@@ -1,0 +1,206 @@
+package finding
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+)
+
+// Action types. The first group comes from the pipeline (main design 6.1
+// step 5); the engine adds relaunch, remove_package and remove_or_mitigate.
+const (
+	ActionBrewUpgrade      = "brew_upgrade"
+	ActionBumpDependency   = "bump_dependency"
+	ActionRemovePackage    = "remove_package"
+	ActionUpdateOS         = "update_os"
+	ActionUpdateApp        = "update_app"
+	ActionRelaunch         = "relaunch"
+	ActionRebuildImage     = "rebuild_image"
+	ActionRemoveOrMitigate = "remove_or_mitigate"
+)
+
+// Action is what the person does to fix a finding. Flare shows the command
+// and never runs it (main design 6.1).
+type Action struct {
+	Type    string   `json:"type"`
+	Title   string   `json:"title"`
+	Command string   `json:"command"`
+	Steps   []string `json:"steps"`
+}
+
+// buildAction picks the action of a match. A malicious package is removed,
+// whatever the feed says. With no usable fix there is nothing to update to.
+// Otherwise the pipeline's action stands, except that an app whose update is
+// already on disk needs only a relaunch.
+func buildAction(m match.Match, fix match.Fix) Action {
+	c := m.Component
+	name := c.Name
+	hasFixed := len(m.Affected.Action.FixedVersions) > 0
+
+	typ := m.Affected.Action.Type
+	switch {
+	case m.Record.Kind == feed.KindMalicious:
+		typ = ActionRemovePackage
+	case fix.NoFix || !hasFixed:
+		typ = ActionRemoveOrMitigate
+	case typ == ActionUpdateApp && c.App != nil && c.App.UpdatePending:
+		typ = ActionRelaunch
+	}
+
+	a := Action{Type: typ, Steps: []string{}}
+	switch typ {
+	case ActionRemovePackage:
+		a.Title = "Remove " + name
+		a.Steps = []string{
+			"Remove " + name + " from the project.",
+			"Change to a safe version if one exists.",
+			"Rotate the secrets on this Mac, because install scripts can already have run.",
+		}
+	case ActionRemoveOrMitigate:
+		if hasFixed {
+			a.Title = "No fix in your major version: upgrade to a supported major, or remove " + name
+		} else {
+			a.Title = "No fix exists: remove " + name + " or limit its use"
+		}
+	case ActionBrewUpgrade:
+		pkg := sourceOr(c)
+		a.Title = fmt.Sprintf("Upgrade %s to %s", name, fix.Version)
+		a.Command = "brew upgrade " + pkg
+		if c.Kind == inventory.KindCask {
+			a.Command = "brew upgrade --cask " + pkg
+		}
+	case ActionBumpDependency:
+		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
+		a.Command = bumpCommand(c.Ecosystem, name, fix.Version)
+		if c.Dep != nil && c.Dep.LockFile != "" {
+			a.Steps = []string{"Commit the updated lock file " + c.Dep.LockFile + "."}
+		}
+	case ActionUpdateOS:
+		product := "macOS"
+		if strings.EqualFold(name, "safari") {
+			product = "Safari"
+		}
+		a.Title = fmt.Sprintf("Update %s to %s", product, fix.Version)
+	case ActionUpdateApp:
+		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
+	case ActionRelaunch:
+		a.Title = "Relaunch " + name
+	case ActionRebuildImage:
+		a.Title = "Rebuild " + imageOr(c) + " on a newer tag"
+	default:
+		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
+	}
+
+	// A fix in a higher major is a bigger step than the person may expect,
+	// so the title says it. A relaunch has no version to choose.
+	if fix.OtherMajor && typ != ActionRelaunch && typ != ActionRemovePackage && typ != ActionRemoveOrMitigate {
+		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
+	}
+	return a
+}
+
+// sourceOr returns the raw identity the scanner saw (the formula or cask
+// name), else the component name.
+func sourceOr(c inventory.Component) string {
+	if c.SourceID != "" {
+		return c.SourceID
+	}
+	return c.Name
+}
+
+// imageOr returns the image reference, else the component name.
+func imageOr(c inventory.Component) string {
+	if c.Location.ImageRef != "" {
+		return c.Location.ImageRef
+	}
+	return c.Name
+}
+
+// bumpCommand returns the command that moves a dependency to a fixed
+// version, or "" for an ecosystem with no known command.
+func bumpCommand(ecosystem, pkg, fix string) string {
+	switch ecosystem {
+	case "npm":
+		return "npm install " + pkg + "@" + fix
+	case "PyPI":
+		return "pip install '" + pkg + ">=" + fix + "'"
+	case "Go":
+		return "go get " + pkg + "@v" + strings.TrimPrefix(fix, "v")
+	}
+	return ""
+}
+
+// groupKey is what makes findings one action: the same step on the same
+// thing in the same place.
+type groupKey struct{ typ, name, location, fix string }
+
+// Group collects findings into actions (main design 7.3): 40 CVEs in one
+// image with the same rebuild are one action. A group takes the highest tier
+// of its findings. Hidden findings make no group. The order is tier, then
+// KEV first, then exposed, then severity, then the highest EPSS, then name.
+func Group(fs []Finding) []ActionGroup {
+	type agg struct {
+		g       ActionGroup
+		kev     bool
+		exposed bool
+		sev     int
+		epss    float64
+		name    string
+		loc     string
+	}
+	byKey := map[groupKey]*agg{}
+	for _, f := range fs {
+		if f.Tier == Hidden {
+			continue
+		}
+		k := groupKey{f.Action.Type, f.Component.Name, locationOf(f.Component), f.Fix.Version}
+		a, ok := byKey[k]
+		if !ok {
+			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name, loc: k.location}
+			byKey[k] = a
+		}
+		a.g.FindingKeys = append(a.g.FindingKeys, f.Key)
+		if tierRank[f.Tier] > tierRank[a.g.Tier] {
+			a.g.Tier = f.Tier
+		}
+		a.kev = a.kev || f.KEV != nil
+		a.exposed = a.exposed || f.Exposed
+		a.sev = max(a.sev, rankOf(f.Severity.Level))
+		a.epss = max(a.epss, f.EPSS)
+	}
+
+	aggs := make([]*agg, 0, len(byKey))
+	for _, a := range byKey {
+		sort.Strings(a.g.FindingKeys)
+		aggs = append(aggs, a)
+	}
+	sort.Slice(aggs, func(i, j int) bool {
+		a, b := aggs[i], aggs[j]
+		switch {
+		case a.g.Tier != b.g.Tier:
+			return tierRank[a.g.Tier] > tierRank[b.g.Tier]
+		case a.kev != b.kev:
+			return a.kev
+		case a.exposed != b.exposed:
+			return a.exposed
+		case a.sev != b.sev:
+			return a.sev > b.sev
+		case a.epss != b.epss:
+			return a.epss > b.epss
+		case a.name != b.name:
+			return a.name < b.name
+		}
+		// The first key is unique to a group, so the order is total.
+		return a.g.FindingKeys[0] < b.g.FindingKeys[0]
+	})
+
+	out := make([]ActionGroup, len(aggs))
+	for i, a := range aggs {
+		out[i] = a.g
+	}
+	return out
+}

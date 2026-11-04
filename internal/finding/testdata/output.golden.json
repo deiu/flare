@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "generated": "2026-11-04T12:00:00Z",
+  "feed_seq": 42,
+  "stale": {
+    "kev": "older than 3 days"
+  },
+  "actions": [
+    {
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file /code/app/package-lock.json."
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|npm|lodash|/code/app:package-lock.json|4.17.0|CVE-2026-0001"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "key": "vuln|npm|lodash|/code/app:package-lock.json|4.17.0|CVE-2026-0001",
+      "component": {
+        "Kind": "package",
+        "Ecosystem": "npm",
+        "Name": "lodash",
+        "Version": "4.17.0",
+        "SourceID": "",
+        "Location": {
+          "Path": "/code/app",
+          "Repo": "/code/app",
+          "ImageRef": "",
+          "ImageDigest": ""
+        },
+        "Dep": {
+          "LockFile": "/code/app/package-lock.json",
+          "Direct": true,
+          "DirectKnown": true,
+          "Dev": false,
+          "Chain": null,
+          "GoCalled": null
+        },
+        "App": null,
+        "Runtime": null,
+        "Exposure": {
+          "Exposed": false,
+          "Reason": "",
+          "Port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2026-0001",
+      "record_id": "CVE-2026-0001",
+      "aliases": [
+        "GHSA-1"
+      ],
+      "summary": "Prototype pollution",
+      "severity": {
+        "level": "high"
+      },
+      "apple_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [],
+      "fix": {
+        "version": "4.17.21",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file /code/app/package-lock.json."
+        ]
+      },
+      "proof": [
+        "https://example.test/CVE-2026-0001"
+      ],
+      "first_seen": "2026-11-04T12:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": true,
+        "direct_known": true,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    }
+  ],
+  "marked": [],
+  "not_checked": [],
+  "notifications": [
+    {
+      "vuln_id": "CVE-2026-0001",
+      "title": "t",
+      "severity": "high",
+      "kev": false,
+      "action": "a",
+      "finding_keys": [
+        "vuln|npm|lodash|/code/app:package-lock.json|4.17.0|CVE-2026-0001"
+      ]
+    }
+  ],
+  "errors": []
+}

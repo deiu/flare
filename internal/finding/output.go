@@ -1,0 +1,43 @@
+package finding
+
+import (
+	"time"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// SchemaVersion is the version of the Output JSON. The app reads it, so a
+// change that breaks a reader raises it.
+const SchemaVersion = 1
+
+// Output is the JSON that the harness, the agent and the app read (main
+// design 8).
+type Output struct {
+	Schema        int                    `json:"schema"`
+	Generated     time.Time              `json:"generated"`
+	FeedSeq       int64                  `json:"feed_seq"`
+	Stale         map[string]string      `json:"stale"`
+	Actions       []ActionGroup          `json:"actions"`
+	Findings      []Finding              `json:"findings"`
+	Marked        []Finding              `json:"marked"`
+	NotChecked    []inventory.NotChecked `json:"not_checked"`
+	Notifications []Notification         `json:"notifications"`
+	Errors        []string               `json:"errors"`
+}
+
+// ActionGroup is one action with the findings it fixes.
+type ActionGroup struct {
+	Action      Action   `json:"action"`
+	Tier        string   `json:"tier"`
+	FindingKeys []string `json:"finding_keys"`
+}
+
+// Notification is one alert that Flare sends. The notification step fills it.
+type Notification struct {
+	VulnID      string   `json:"vuln_id"`
+	Title       string   `json:"title"`
+	Severity    string   `json:"severity"`
+	KEV         bool     `json:"kev"`
+	Action      string   `json:"action"`
+	FindingKeys []string `json:"finding_keys"`
+}

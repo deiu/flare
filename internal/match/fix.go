@@ -4,12 +4,12 @@ import "github.com/deiu/flare/internal/version"
 
 // Fix is the fixed version to recommend for an installed version.
 type Fix struct {
-	Version string
+	Version string `json:"version"`
 	// OtherMajor is true when Version is in a higher major line than the
 	// installed version, so the advice is "upgrade to a supported major".
-	OtherMajor bool
+	OtherMajor bool `json:"other_major"`
 	// NoFix is true when no fixed version qualifies.
-	NoFix bool
+	NoFix bool `json:"no_fix"`
 }
 
 // ChooseFix picks the lowest fixed version above installed in the same major
