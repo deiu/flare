@@ -26,10 +26,6 @@ import (
 	"github.com/deiu/flare/internal/feed"
 )
 
-// now is the clock of Sync; a test replaces it, so that no test has to wait
-// for a shard to age.
-var now = time.Now
-
 const (
 	manifestPath = "manifest.json"
 	// maxManifestSize stops a hostile host from filling memory with a manifest.
@@ -124,8 +120,10 @@ func (f *fetched) removeFiles() {
 //
 // Downloads run at most four at a time. Writes to the database run one shard
 // at a time, because the database has a single writer. tmpDir holds the
-// downloads and is empty again when Sync returns.
-func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, need []string, tmpDir string) (Result, error) {
+// downloads and is empty again when Sync returns. at is the time that each
+// needed shard is marked as last needed; the caller gives it so that a test
+// needs no real clock.
+func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, need []string, tmpDir string, at time.Time) (Result, error) {
 	m, err := readManifest(ctx, src, pub)
 	if err != nil {
 		return Result{}, err
@@ -191,7 +189,7 @@ func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, ne
 	// A needed shard is marked even when it was up to date or stale: the
 	// mark says only that a scan wanted it, which is what keeps PruneShards
 	// away from it. A cancelled run marks too, because the scan needed them.
-	if err := db.MarkShardsNeeded(need, now()); err != nil {
+	if err := db.MarkShardsNeeded(need, at); err != nil {
 		return res, err
 	}
 

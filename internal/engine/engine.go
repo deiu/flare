@@ -266,6 +266,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 
 	out := finding.NewOutput()
 	out.Generated = now()
+	// A failed VACUUM leaves a valid database with a large file; say so, once
+	// per scan, until a later Open succeeds.
+	if err := db.VacuumErr(); err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the database file was not compacted: %v", err))
+	}
 
 	// clean holds each selected area that gave no error. A selected area
 	// with no scanner yet is clean: it found nothing, and holds no stored
@@ -274,6 +279,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	for _, name := range areas {
 		clean[name] = true
 	}
+	// errored holds each area that gave an error. Unlike clean it is not set
+	// by an area that is only not covered (no code folder): that area gave a
+	// complete answer, and a pruning decision needs only that.
+	errored := map[string]bool{}
 	var dockerCov dockerCoverage
 	var stats Stats
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
@@ -290,7 +299,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		res, err := a.scan(ctx, o, env)
 		if err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
-			clean[a.area] = false
+			clean[a.area], errored[a.area] = false, true
 			continue
 		}
 		if a.area == AreaDocker {
@@ -304,7 +313,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		inputs = append(inputs, res.Inputs...)
 		for _, e := range res.Errors {
 			out.Errors = append(out.Errors, a.area+": "+e)
-			clean[a.area] = false
+			clean[a.area], errored[a.area] = false, true
 		}
 	}
 	// A cancelled scan stops here, so that it cannot store a partial result
@@ -324,12 +333,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.cached(inputs)
 
-	seq, stale, missing, err := syncFeed(ctx, o, db, comps)
+	seq, stale, missing, err := syncFeed(ctx, o, db, comps, now())
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if mayPruneShards(o, wholeMac, clean, dockerCov) {
-		if err := pruneUnusedShards(db, comps, now()); err != nil {
+	if pkgs, distro := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
+		if err := pruneUnusedShards(db, comps, now(), distro); err != nil {
 			// A failed prune only leaves old shards in the file.
 			out.Errors = append(out.Errors, fmt.Sprintf("unused feed data was not removed: %v", err))
 		}
@@ -759,7 +768,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 // syncFeed brings the shards that the components need up to date and
 // returns the feed seq, the stale shards and the needed shards that the feed
 // does not list. With NoSync it only reads the stored seq.
-func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component) (int64, map[string]string, []string, error) {
+func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component, at time.Time) (int64, map[string]string, []string, error) {
 	if o.NoSync {
 		_, seq, err := db.FeedState()
 		return seq, nil, nil, err
@@ -772,7 +781,7 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	res, err := feedsync.Sync(ctx, db, src, pub, neededShards(comps), filepath.Join(o.DataDir, "tmp"))
+	res, err := feedsync.Sync(ctx, db, src, pub, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
 	if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
 		return 0, nil, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
 	}
@@ -797,27 +806,24 @@ func neededShards(comps []inventory.Component) []string {
 // before a scan drops it (ruling R62).
 const unusedShardAge = 30 * 24 * time.Hour
 
-// mayPruneShards says whether this scan knows the full list of needed
-// shards (ruling R62). Only a scan of the whole Mac does, with every area
-// clean and the images all read: a scan of one area, of other folders, with
-// no sync, with a failed area, or while Docker is stopped misses components,
-// and the shards that they need would look unused.
-func mayPruneShards(o Options, wholeMac bool, clean map[string]bool, dock dockerCoverage) bool {
-	if o.NoSync || !wholeMac || !dock.images {
-		return false
+// mayPruneShards says which shards this scan may drop (ruling R62). Only a
+// scan of the whole Mac that synced, with no error in the Mac and code areas,
+// knows the package shards that the Mac needs; a code area that is only not
+// covered (no folder) gave a complete answer, since no code needs a shard.
+// A distro shard is also known only when Docker answered and every image was
+// read, so a stopped Docker never drops one.
+func mayPruneShards(o Options, wholeMac bool, errored map[string]bool, dock dockerCoverage) (packages, distro bool) {
+	if o.NoSync || !wholeMac || errored[AreaMac] || errored[AreaCode] {
+		return false, false
 	}
-	for _, ok := range clean {
-		if !ok {
-			return false
-		}
-	}
-	return true
+	return true, dock.images && !errored[AreaDocker]
 }
 
-// pruneUnusedShards drops the package and distro shards that no scan needed
-// for unusedShardAge, then gives the freed pages back to the disk.
-func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time) error {
-	gone, err := db.PruneShards(neededShards(comps), now, unusedShardAge)
+// pruneUnusedShards drops the shards that no scan needed for unusedShardAge,
+// then gives the freed pages back to the disk. Distro shards are dropped
+// only when withDistro is set.
+func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time, withDistro bool) error {
+	gone, err := db.PruneShards(neededShards(comps), now, unusedShardAge, withDistro)
 	if err != nil || len(gone) == 0 {
 		return err
 	}

@@ -108,7 +108,7 @@ func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset boo
 	for e := range known {
 		ecosystems = append(ecosystems, e)
 	}
-	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"))
+	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Now())
 	if err != nil {
 		return err
 	}

@@ -82,9 +82,26 @@ func folder(t *testing.T, dir string) Source {
 }
 
 // sync runs Sync with the test key and a fresh temp folder.
+// testAt is the time that a test sync marks its shards with.
+var testAt = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+
 func syncFeed(t *testing.T, db *edb.DB, src Source, need ...string) (Result, error) {
 	t.Helper()
-	return Sync(context.Background(), db, src, testKey(t), need, t.TempDir())
+	return syncFeedAt(t, db, src, testAt, need...)
+}
+
+func syncFeedAt(t *testing.T, db *edb.DB, src Source, at time.Time, need ...string) (Result, error) {
+	t.Helper()
+	return Sync(context.Background(), db, src, testKey(t), need, t.TempDir(), at)
+}
+
+func mustSyncAt(t *testing.T, db *edb.DB, src Source, at time.Time, need ...string) Result {
+	t.Helper()
+	res, err := syncFeedAt(t, db, src, at, need...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 func mustSync(t *testing.T, db *edb.DB, src Source, need ...string) Result {
@@ -292,7 +309,7 @@ func TestSyncBadSignature(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db := openDB(t)
 			src := &countingSource{Source: folder(t, tc.dir)}
-			_, err := Sync(context.Background(), db, src, tc.pub, []string{"npm"}, t.TempDir())
+			_, err := Sync(context.Background(), db, src, tc.pub, []string{"npm"}, t.TempDir(), testAt)
 			if !errors.Is(err, ErrBadSignature) || !errors.Is(err, feed.ErrBadSignature) {
 				t.Fatalf("err = %v, want ErrBadSignature", err)
 			}
@@ -340,7 +357,7 @@ func TestSyncMissingFile(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	res, err := Sync(context.Background(), db, folder(t, out), testKey(t), []string{"npm", "pypi", "go", "signals"}, tmp)
+	res, err := Sync(context.Background(), db, folder(t, out), testKey(t), []string{"npm", "pypi", "go", "signals"}, tmp, testAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +470,7 @@ func TestSyncRefusesAnotherKeyAfterTheFirstSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = Sync(context.Background(), db, folder(t, out), pub, []string{"npm"}, t.TempDir())
+	_, err = Sync(context.Background(), db, folder(t, out), pub, []string{"npm"}, t.TempDir(), testAt)
 	if !errors.Is(err, ErrSeqBackward) {
 		t.Fatalf("err = %v, want ErrSeqBackward", err)
 	}
@@ -511,7 +528,7 @@ func TestSyncDeletesTempFiles(t *testing.T) {
 	out := t.TempDir()
 	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	tmp := filepath.Join(t.TempDir(), "tmp") // Sync creates it
-	if _, err := Sync(context.Background(), openDB(t), folder(t, out), testKey(t), allShards(m), tmp); err != nil {
+	if _, err := Sync(context.Background(), openDB(t), folder(t, out), testKey(t), allShards(m), tmp, testAt); err != nil {
 		t.Fatal(err)
 	}
 	left, err := os.ReadDir(tmp)
@@ -544,7 +561,7 @@ func TestSyncStopsWhenCancelled(t *testing.T) {
 	tmp := t.TempDir()
 	db := openDB(t)
 	src := cancelOnShardFile{Source: folder(t, out), cancel: cancel}
-	_, err := Sync(ctx, db, src, testKey(t), allShards(m), tmp)
+	_, err := Sync(ctx, db, src, testKey(t), allShards(m), tmp, testAt)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -703,16 +720,12 @@ func TestSyncMarksNeededShardsSoAnUnusedOneCanBePrunedLater(t *testing.T) {
 	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	db := openDB(t)
 	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	now = func() time.Time { return start }
-	t.Cleanup(func() { now = time.Now })
-
-	mustSync(t, db, folder(t, out), "npm", "pypi", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), start, "npm", "pypi", "signals", "mapping")
 	// A later scan needs npm only, 31 days on.
 	later := start.Add(31 * 24 * time.Hour)
-	now = func() time.Time { return later }
-	mustSync(t, db, folder(t, out), "npm", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), later, "npm", "signals", "mapping")
 
-	gone, err := db.PruneShards([]string{"npm"}, later, 30*24*time.Hour)
+	gone, err := db.PruneShards([]string{"npm"}, later, 30*24*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,14 +739,12 @@ func TestPrunedShardIsSyncedAgainWhenAnImageNeedsIt(t *testing.T) {
 	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	db := openDB(t)
 	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	now = func() time.Time { return start }
-	t.Cleanup(func() { now = time.Now })
-	mustSync(t, db, folder(t, out), "pypi", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), start, "pypi", "signals", "mapping")
 	want := recordIDs(t, db, "PyPI", "requests")
 	if len(want) == 0 {
 		t.Fatal("the test feed has no PyPI requests record")
 	}
-	if gone, err := db.PruneShards(nil, start.Add(40*24*time.Hour), 30*24*time.Hour); err != nil || !slices.Contains(gone, "pypi") {
+	if gone, err := db.PruneShards(nil, start.Add(40*24*time.Hour), 30*24*time.Hour, true); err != nil || !slices.Contains(gone, "pypi") {
 		t.Fatalf("PruneShards = %v, %v", gone, err)
 	}
 	if got := recordIDs(t, db, "PyPI", "requests"); len(got) != 0 {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
@@ -34,7 +35,7 @@ func syncedDB(t *testing.T) *edb.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	need := feedsync.NeededShards([]string{"npm", "PyPI", "Go"})
-	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, t.TempDir()); err != nil {
+	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, t.TempDir(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return db

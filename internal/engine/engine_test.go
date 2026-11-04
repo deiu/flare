@@ -507,75 +507,98 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	}
 }
 
-// TestRunDropsAShardNoScanNeededForThirtyDaysOnlyInAWholeMacScan covers
-// ruling R62: a scan of one area has an incomplete list of the shards that
-// the Mac needs, so it must not drop any.
-func TestRunDropsAShardNoScanNeededForThirtyDaysOnlyInAWholeMacScan(t *testing.T) {
-	o := codeOptions(t, builtFeed(t, "seq1"))
-	o.Areas = nil
-	o.Docker = (&fakeDocker{}).connect
-	// With no code folder the code area is not covered, and no scan knows
-	// which code shards the Mac needs.
+// unusedRecord is a record of an ecosystem, for a shard that a test marks as
+// unused.
+func unusedRecord(id, eco, pkg string) feed.Entry {
+	r := feed.Record{ID: id, Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: eco, Package: pkg}}}
+	return feed.Entry{Op: feed.OpPut, ID: id, Vuln: &r}
+}
+
+// TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused covers ruling R62: a
+// scan drops a shard that no scan needed for 40 days only when it saw
+// everything that could need it.
+func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writeLodash(t, repo)
-	unused := func() {
-		t.Helper()
-		if err := withDB(o, func(db *edb.DB) error {
-			if err := db.SaveSettings(edb.Settings{Folders: []string{repo}}); err != nil {
-				return err
+	gone := filepath.Join(t.TempDir(), "gone")
+	tests := []struct {
+		name       string
+		areas      []string
+		folders    []string
+		docker     func(context.Context, string) (docker.API, error)
+		wantPkg    bool // the old package shard is kept
+		wantDistro bool // the old distro shard is kept
+	}{
+		{"a whole scan with Docker answering drops both", nil, []string{repo}, (&fakeDocker{}).connect, false, false},
+		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true},
+		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false},
+		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true},
+		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas, o.Docker = tc.areas, tc.docker
+			if err := withDB(o, func(db *edb.DB) error {
+				if err := db.SaveSettings(edb.Settings{Folders: tc.folders}); err != nil {
+					return err
+				}
+				old := testNow.Add(-40 * 24 * time.Hour)
+				for shard, e := range map[string]feed.Entry{
+					"maven":     unusedRecord("M-1", "Maven", "log4j"),
+					"debian-12": unusedRecord("D-1", "Debian:12", "openssl"),
+				} {
+					if _, err := db.ApplyShard(shard, true, 1, func(fn func(feed.Entry) error) error { return fn(e) }); err != nil {
+						return err
+					}
+					if err := db.MarkShardsNeeded([]string{shard}, old); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
-			entries := func(func(feed.Entry) error) error { return nil }
-			if _, err := db.ApplyShard("debian-12", true, 1, entries); err != nil {
-				return err
+			mustRun(t, o)
+			kept := func(shard string) (ok bool) {
+				if err := withDB(o, func(db *edb.DB) (err error) { _, ok, err = db.ShardSeq(shard); return }); err != nil {
+					t.Fatal(err)
+				}
+				return
 			}
-			return db.MarkShardsNeeded([]string{"debian-12"}, testNow.Add(-40*24*time.Hour))
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stored := func() bool {
-		t.Helper()
-		var ok bool
-		if err := withDB(o, func(db *edb.DB) (err error) { _, ok, err = db.ShardSeq("debian-12"); return }); err != nil {
-			t.Fatal(err)
-		}
-		return ok
-	}
-
-	unused()
-	one := o
-	one.Areas = []string{AreaCode}
-	mustRun(t, one)
-	if !stored() {
-		t.Error("a scan of one area dropped a shard")
-	}
-	mustRun(t, o)
-	if stored() {
-		t.Error("a whole scan kept a shard that no scan needed for 40 days")
+			if got := kept("maven"); got != tc.wantPkg {
+				t.Errorf("package shard kept = %v, want %v", got, tc.wantPkg)
+			}
+			if got := kept("debian-12"); got != tc.wantDistro {
+				t.Errorf("distro shard kept = %v, want %v", got, tc.wantDistro)
+			}
+		})
 	}
 }
 
-func TestPruningNeedsAScanThatKnowsEveryNeededShard(t *testing.T) {
-	whole := Options{}
-	allClean := map[string]bool{AreaMac: true, AreaCode: true, AreaDocker: true}
+func TestPruningNeedsAScanThatKnowsTheShardsOfTheMac(t *testing.T) {
+	images := dockerCoverage{images: true}
 	rows := []struct {
-		name  string
-		o     Options
-		whole bool
-		clean map[string]bool
-		dock  dockerCoverage
-		want  bool
+		name         string
+		o            Options
+		whole        bool
+		errored      map[string]bool
+		dock         dockerCoverage
+		pkgs, distro bool
 	}{
-		{"a whole clean scan", whole, true, allClean, dockerCoverage{images: true}, true},
-		{"a scan of one area", whole, false, map[string]bool{AreaCode: true}, dockerCoverage{images: true}, false},
-		{"a scan with no sync", Options{NoSync: true}, true, allClean, dockerCoverage{images: true}, false},
-		{"an area that failed", whole, true, map[string]bool{AreaMac: true, AreaCode: false, AreaDocker: true}, dockerCoverage{images: true}, false},
-		{"images that were not all read", whole, true, allClean, dockerCoverage{}, false},
+		{"a whole clean scan", Options{}, true, nil, images, true, true},
+		{"a scan of one area", Options{}, false, nil, images, false, false},
+		{"a scan with no sync", Options{NoSync: true}, true, nil, images, false, false},
+		{"a mac area error", Options{}, true, map[string]bool{AreaMac: true}, images, false, false},
+		{"a code area error", Options{}, true, map[string]bool{AreaCode: true}, images, false, false},
+		{"images that were not all read", Options{}, true, nil, dockerCoverage{}, true, false},
+		{"a docker area error", Options{}, true, map[string]bool{AreaDocker: true}, images, true, false},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
-			if got := mayPruneShards(r.o, r.whole, r.clean, r.dock); got != r.want {
-				t.Errorf("mayPruneShards = %v, want %v", got, r.want)
+			pkgs, distro := mayPruneShards(r.o, r.whole, r.errored, r.dock)
+			if pkgs != r.pkgs || distro != r.distro {
+				t.Errorf("mayPruneShards = %v, %v, want %v, %v", pkgs, distro, r.pkgs, r.distro)
 			}
 		})
 	}

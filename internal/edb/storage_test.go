@@ -56,8 +56,8 @@ func TestANewDatabaseKeepsFreedPagesForIncrementalVacuum(t *testing.T) {
 	if got := pragmaInt(t, d, "user_version"); got != schemaVersion {
 		t.Errorf("user_version = %d, want %d", got, schemaVersion)
 	}
-	// 2 is INCREMENTAL. It must be set before the first table exists, or
-	// only a VACUUM can set it later.
+	// 2 is INCREMENTAL. Open reaches it with a VACUUM of the empty file,
+	// because the pragma before the first table has no effect in WAL mode.
 	if got := pragmaInt(t, d, "auto_vacuum"); got != 2 {
 		t.Errorf("auto_vacuum = %d, want 2", got)
 	}
@@ -206,7 +206,7 @@ func TestPruneShardsDropsOnlyShardsUnusedForTheGivenTime(t *testing.T) {
 	mustMark(t, d, []string{"debian-12"}, now.Add(-31*24*time.Hour))
 	mustMark(t, d, []string{"alpine-v3.20"}, now.Add(-2*24*time.Hour))
 
-	gone, err := d.PruneShards(nil, now, 30*24*time.Hour)
+	gone, err := d.PruneShards(nil, now, 30*24*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestPruneShardsKeepsNeededShardsCoreShardsAndShardsNeverMarkedNeeded(t *tes
 	// pypi was never marked: its last_needed is NULL.
 	mustMark(t, d, []string{"debian-12", "npm", "flare-macapp", feed.ShardSignals, feed.ShardEOL, feed.ShardMapping}, old)
 
-	gone, err := d.PruneShards([]string{"debian-12"}, now, 30*24*time.Hour)
+	gone, err := d.PruneShards([]string{"debian-12"}, now, 30*24*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestPruneShardsDropsTheMatchesOfThePrunedShard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := d.PruneShards([]string{"npm"}, now, 30*24*time.Hour); err != nil {
+	if _, err := d.PruneShards([]string{"npm"}, now, 30*24*time.Hour, true); err != nil {
 		t.Fatal(err)
 	}
 	got := dumpTable(t, d.rd, "matches")
@@ -279,5 +279,21 @@ func mustMark(t *testing.T, d *DB, shards []string, at time.Time) {
 	t.Helper()
 	if err := d.MarkShardsNeeded(shards, at); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPruneShardsKeepsADistroShardWhenTheCallerDidNotSeeEveryImage(t *testing.T) {
+	d := openTemp(t)
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	apply(t, d, "debian-12", true, 1, put(rec("D-1", "Debian:12", "openssl", "0", "1")))
+	apply(t, d, "npm", true, 1, put(rec("N-1", "npm", "lodash", "0", "1")))
+	mustMark(t, d, []string{"debian-12", "npm"}, now.Add(-40*24*time.Hour))
+
+	gone, err := d.PruneShards(nil, now, 30*24*time.Hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gone, []string{"npm"}) {
+		t.Errorf("pruned %v, want only the package shard [npm]", gone)
 	}
 }

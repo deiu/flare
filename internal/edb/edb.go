@@ -88,7 +88,9 @@ func Open(path string) (*DB, error) {
 	return &DB{db: db, rd: rd, vacuumErr: vacuumErr}, nil
 }
 
-// VacuumErr returns the error of the VACUUM that the upgrade to schema 2\n// needs, or nil. The database works without it and the next Open tries again;\n// only the file stays large until then.
+// VacuumErr returns the error of the VACUUM that the upgrade to schema 2
+// needs, or nil. The database works without it and the next Open tries again;
+// only the file stays large until then.
 func (d *DB) VacuumErr() error { return d.vacuumErr }
 
 // ErrNoDatabase means OpenReadOnly found no database file: no engine
@@ -307,14 +309,17 @@ func prunable(shard string) bool {
 
 // PruneShards drops the records, the affected index, the stored matches of
 // its packages and the shard state of each package or distro shard that is
-// not in needed and was last needed more than unusedFor before now. It returns
-// the shards it dropped, sorted. A shard whose last_needed is NULL is kept:
+// not in needed and was last needed more than unusedFor before now. A distro
+// shard (one whose records list an OS release such as Debian:12) is a
+// candidate only when withDistro is true: the caller knows whether it saw
+// every image, and without that the need of a distro shard is unknown. It
+// returns the shards it dropped, sorted. A shard whose last_needed is NULL is kept:
 // nothing says how long it was unused, and the next sync that needs it marks
 // it. Findings are not touched; the next scan removes those whose records
 // are gone by the normal rules. Dropping the shard state makes a later sync
 // download the shard again. Call IncrementalVacuum afterwards to shrink the
 // file.
-func (d *DB) PruneShards(needed []string, now time.Time, unusedFor time.Duration) ([]string, error) {
+func (d *DB) PruneShards(needed []string, now time.Time, unusedFor time.Duration, withDistro bool) ([]string, error) {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return nil, err
@@ -342,6 +347,20 @@ func (d *DB) PruneShards(needed []string, now time.Time, unusedFor time.Duration
 	}
 	if err := closeRows(rows); err != nil {
 		return nil, err
+	}
+	if !withDistro {
+		kept := gone[:0]
+		for _, shard := range gone {
+			var distro int
+			err := tx.QueryRow(`SELECT count(*) FROM affected WHERE shard = ? AND ecosystem LIKE '%:%'`, shard).Scan(&distro)
+			if err != nil {
+				return nil, err
+			}
+			if distro == 0 {
+				kept = append(kept, shard)
+			}
+		}
+		gone = kept
 	}
 	for _, shard := range gone {
 		ch := Changes{Packages: map[PkgKey]bool{}, CVEs: map[string]bool{}}

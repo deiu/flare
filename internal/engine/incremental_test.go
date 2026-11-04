@@ -130,7 +130,7 @@ func syncOnly(t *testing.T, o Options, feedDir string) {
 		t.Fatal(err)
 	}
 	need := feedsync.NeededShards([]string{"npm"})
-	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, filepath.Join(o.DataDir, "tmp")); err != nil {
+	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, filepath.Join(o.DataDir, "tmp"), testNow); err != nil {
 		t.Fatal(err)
 	}
 }
