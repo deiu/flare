@@ -25,37 +25,37 @@ const (
 // match.Resolve from the product mapping, and SourceID keeps the raw identity
 // that the scanner saw (bundle ID, cask, extension ID, formula, image ref).
 type Component struct {
-	Kind      Kind
-	Ecosystem string
-	Name      string
-	Version   string
-	SourceID  string
-	Location  Location
-	Dep       *DepInfo
-	App       *AppInfo
-	Runtime   *RuntimeInfo
-	Exposure  Exposure
+	Kind      Kind         `json:"kind"`
+	Ecosystem string       `json:"ecosystem"`
+	Name      string       `json:"name"`
+	Version   string       `json:"version"`
+	SourceID  string       `json:"source_id"`
+	Location  Location     `json:"location"`
+	Dep       *DepInfo     `json:"dep,omitempty"`
+	App       *AppInfo     `json:"app,omitempty"`
+	Runtime   *RuntimeInfo `json:"runtime,omitempty"`
+	Exposure  Exposure     `json:"exposure"`
 }
 
 // Location says where a component was found: a path on disk, the repository
 // it belongs to, or the Docker image that holds it.
 type Location struct {
-	Path        string
-	Repo        string
-	ImageRef    string
-	ImageDigest string
+	Path        string `json:"path"`
+	Repo        string `json:"repo"`
+	ImageRef    string `json:"image_ref"`
+	ImageDigest string `json:"image_digest"`
 }
 
 // DepInfo describes a code dependency. DirectKnown is false when the lock file
 // cannot say whether the dependency is direct; the blast radius then assumes
 // the worst. GoCalled is nil when no Go call data exists.
 type DepInfo struct {
-	LockFile    string
-	Direct      bool
-	DirectKnown bool
-	Dev         bool
-	Chain       []string
-	GoCalled    *bool
+	LockFile    string   `json:"lock_file"`
+	Direct      bool     `json:"direct"`
+	DirectKnown bool     `json:"direct_known"`
+	Dev         bool     `json:"dev"`
+	Chain       []string `json:"chain"`
+	GoCalled    *bool    `json:"go_called"`
 }
 
 // AppInfo describes a Mac app. Channel is the update channel the app reports
@@ -64,35 +64,35 @@ type DepInfo struct {
 // version on disk, because the running copy is the one exposed until a
 // relaunch.
 type AppInfo struct {
-	BundleID       string
-	Channel        string
-	UpdatePending  bool
-	RunningVersion string
+	BundleID       string `json:"bundle_id"`
+	Channel        string `json:"channel"`
+	UpdatePending  bool   `json:"update_pending"`
+	RunningVersion string `json:"running_version"`
 }
 
 // RuntimeInfo says which manager installed a language runtime: nvm, pyenv,
 // asdf, homebrew, official, apple or goroot. A Homebrew or Apple build can
 // carry fixes that the upstream version number does not show.
 type RuntimeInfo struct {
-	Manager string
+	Manager string `json:"manager"`
 }
 
 // Exposure says whether a component is reachable from outside, and why.
 type Exposure struct {
-	Exposed bool
-	Reason  string
-	Port    int
+	Exposed bool   `json:"exposed"`
+	Reason  string `json:"reason"`
+	Port    int    `json:"port"`
 }
 
 // NotChecked is an input that Flare could not check, with the reason. It is
 // shown to the person, because no findings must never read as "safe" for an
 // input that was never checked (engine design, section 8, rule 5).
 type NotChecked struct {
-	Kind     Kind
-	Name     string
-	Version  string
-	Location string
-	Reason   string
+	Kind     Kind   `json:"kind"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Location string `json:"location"`
+	Reason   string `json:"reason"`
 }
 
 // Reasons for a NotChecked entry.

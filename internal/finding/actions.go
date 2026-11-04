@@ -8,6 +8,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/version"
 )
 
 // Action types. The first group comes from the pipeline (main design 6.1
@@ -47,7 +48,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		typ = ActionRemovePackage
 	case fix.NoFix || !hasFixed:
 		typ = ActionRemoveOrMitigate
-	case typ == ActionUpdateApp && c.App != nil && c.App.UpdatePending:
+	case typ == ActionUpdateApp && relaunchFixes(m, fix):
 		typ = ActionRelaunch
 	}
 
@@ -103,6 +104,19 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	return a
 }
 
+// relaunchFixes reports whether a relaunch is enough (ruling R14): the
+// running copy decided the match, and the version on disk is already at or
+// above the fix. A disk copy that is still below the fix needs an update, and
+// a version that cannot be compared is not shown to be fixed.
+func relaunchFixes(m match.Match, fix match.Fix) bool {
+	c := m.Component
+	if c.App == nil || !c.App.UpdatePending || m.Version == c.Version {
+		return false
+	}
+	cmp, err := version.Compare(fixEcosystem(c), c.Version, fix.Version)
+	return err == nil && cmp >= 0
+}
+
 // sourceOr returns the raw identity the scanner saw (the formula or cask
 // name), else the component name.
 func sourceOr(c inventory.Component) string {
@@ -134,9 +148,9 @@ func bumpCommand(ecosystem, pkg, fix string) string {
 	return ""
 }
 
-// groupKey is what makes findings one action: the same step on the same
+// groupKey is what makes findings one action: the same step, with the same title, on the same
 // thing in the same place.
-type groupKey struct{ typ, name, location, fix string }
+type groupKey struct{ typ, title, name, location, fix string }
 
 // Group collects findings into actions (main design 7.3): 40 CVEs in one
 // image with the same rebuild are one action. A group takes the highest tier
@@ -150,17 +164,16 @@ func Group(fs []Finding) []ActionGroup {
 		sev     int
 		epss    float64
 		name    string
-		loc     string
 	}
 	byKey := map[groupKey]*agg{}
 	for _, f := range fs {
 		if f.Tier == Hidden {
 			continue
 		}
-		k := groupKey{f.Action.Type, f.Component.Name, locationOf(f.Component), f.Fix.Version}
+		k := groupKey{f.Action.Type, f.Action.Title, f.Component.Name, locationOf(f.Component), f.Fix.Version}
 		a, ok := byKey[k]
 		if !ok {
-			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name, loc: k.location}
+			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name}
 			byKey[k] = a
 		}
 		a.g.FindingKeys = append(a.g.FindingKeys, f.Key)

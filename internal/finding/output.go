@@ -25,6 +25,21 @@ type Output struct {
 	Errors        []string               `json:"errors"`
 }
 
+// NewOutput returns an Output whose maps and lists are empty and not nil, so
+// the JSON never shows null where a reader expects a list or an object.
+func NewOutput() Output {
+	return Output{
+		Schema:        SchemaVersion,
+		Stale:         map[string]string{},
+		Actions:       []ActionGroup{},
+		Findings:      []Finding{},
+		Marked:        []Finding{},
+		NotChecked:    []inventory.NotChecked{},
+		Notifications: []Notification{},
+		Errors:        []string{},
+	}
+}
+
 // ActionGroup is one action with the findings it fixes.
 type ActionGroup struct {
 	Action      Action   `json:"action"`

@@ -33,7 +33,7 @@ type Finding struct {
 	Summary   string              `json:"summary"`
 	Severity  feed.Severity       `json:"severity"`
 	// KEV is nil when none of the record's CVEs is in the KEV list.
-	KEV            *feed.KEVInfo `json:"kev,omitempty"`
+	KEV            *feed.KEVInfo `json:"kev"`
 	AppleExploited bool          `json:"apple_exploited"`
 	EPSS           float64       `json:"epss"`
 	Percentile     float64       `json:"percentile"`
@@ -117,8 +117,11 @@ func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Findin
 			continue
 		}
 		// Both proof lists stay, whichever finding wins.
+		// Certain wins; on a tie the lowest record ID wins, so the result
+		// does not depend on the order of the matches.
 		loser := f
-		if f.Confidence == match.Certain && e.f.Confidence != match.Certain {
+		if f.Confidence == match.Certain && e.f.Confidence != match.Certain ||
+			f.Confidence == e.f.Confidence && f.RecordID < e.f.RecordID {
 			loser = e.f
 			e.f, e.version = f, m.Version
 		}
@@ -127,6 +130,7 @@ func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Findin
 				e.f.Proof = append(e.f.Proof, p)
 			}
 		}
+		sort.Strings(e.f.Proof)
 	}
 
 	out := make([]Finding, 0, len(byKey))

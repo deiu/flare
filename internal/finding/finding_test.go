@@ -105,30 +105,56 @@ func TestBuildMergesCertainWins(t *testing.T) {
 }
 
 func TestRelaunch(t *testing.T) {
-	c := inventory.Component{
-		Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "Firefox", Version: "130.0",
-		Location: inventory.Location{Path: "/Applications/Firefox.app"},
-		App:      &inventory.AppInfo{UpdatePending: true, RunningVersion: "128.0"},
+	tests := []struct {
+		name          string
+		disk, running string
+		pending       bool
+		decided       string // the version that decided the match
+		want          string
+	}{
+		{"running copy old, disk still below the fix", "128.2", "127.0", true, "127.0", ActionUpdateApp},
+		{"running copy old, disk has the fix", "130.0", "127.0", true, "127.0", ActionRelaunch},
+		{"disk copy decided the match", "128.2", "127.0", true, "128.2", ActionUpdateApp},
+		{"no pending update", "130.0", "127.0", false, "127.0", ActionUpdateApp},
 	}
-	m := match.Match{
-		Component: c,
-		Record:    feed.Record{ID: "CVE-2026-0002", Kind: feed.KindVuln},
-		Affected:  feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: []string{"128.5"}}},
-		Version:   "128.0", Confidence: match.Certain,
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := inventory.Component{
+				Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "Firefox", Version: tt.disk,
+				Location: inventory.Location{Path: "/Applications/Firefox.app"},
+				App:      &inventory.AppInfo{UpdatePending: tt.pending, RunningVersion: tt.running},
+			}
+			m := match.Match{
+				Component: c,
+				Record:    feed.Record{ID: "CVE-2026-0002", Kind: feed.KindVuln},
+				Affected:  feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: []string{"128.5"}}},
+				Version:   tt.decided, Confidence: match.Certain,
+			}
+			got := Build([]match.Match{m}, nil, now)[0]
+			if got.Action.Type != tt.want {
+				t.Errorf("action = %+v, want type %s", got.Action, tt.want)
+			}
+			// The key carries the version that decided the match.
+			if want := "vuln|Flare:macapp|Firefox|/Applications/Firefox.app|" + tt.decided + "|CVE-2026-0002"; got.Key != want {
+				t.Errorf("key = %q, want %q", got.Key, want)
+			}
+		})
 	}
-	got := Build([]match.Match{m}, nil, now)[0]
-	if got.Action.Type != ActionRelaunch || got.Action.Title != "Relaunch Firefox" {
-		t.Errorf("action = %+v", got.Action)
-	}
-	// The key carries the running version that decided the match.
-	if got.Key != "vuln|Flare:macapp|Firefox|/Applications/Firefox.app|128.0|CVE-2026-0002" {
-		t.Errorf("key = %q", got.Key)
-	}
+}
 
-	c.App.UpdatePending = false
-	m.Component = c
-	if a := Build([]match.Match{m}, nil, now)[0].Action; a.Type != ActionUpdateApp || a.Title != "Update Firefox to 128.5" {
-		t.Errorf("without a pending update, action = %+v", a)
+func TestMergeTieLowestRecordID(t *testing.T) {
+	c := npmComp("a", "1.0.0")
+	m1 := npmMatch(c, "CVE-2026-0010", "1.1.0")
+	m1.Record.Aliases = []string{"CVE-2026-0010"}
+	m1.Record.ID, m1.Record.Summary, m1.Record.Refs = "GHSA-b", "second", []string{"https://z"}
+	m2 := npmMatch(c, "CVE-2026-0010", "1.1.0")
+	m2.Record.Summary, m2.Record.Refs = "first", []string{"https://y"}
+	// GHSA-b sorts after CVE-2026-0010, so the CVE record must win.
+	for _, ms := range [][]match.Match{{m1, m2}, {m2, m1}} {
+		f := Build(ms, nil, now)
+		if len(f) != 1 || f[0].Summary != "first" || !slices.Equal(f[0].Proof, []string{"https://y", "https://z"}) {
+			t.Errorf("got %+v", f)
+		}
 	}
 }
 
@@ -313,24 +339,43 @@ func TestGroupOrder(t *testing.T) {
 	}
 }
 
+func TestGroupOrderTieBreaks(t *testing.T) {
+	mk := func(i int, name string, exposed bool, sev string, epss float64) Finding {
+		f := imageFinding(i, "sha256:"+name, Notify, sev)
+		f.Component.Name, f.Exposed, f.EPSS = name, exposed, epss
+		return f
+	}
+	// Each finding beats the next on one rule only, and loses on the later
+	// rules, so a rule that is out of order puts them in the wrong place.
+	exposedLowSev := mk(1, "z-exposed", true, feed.SeverityHigh, 0.1)
+	critical := mk(2, "y-critical", false, feed.SeverityCritical, 0.1)
+	highEPSS := mk(3, "x-epss", false, feed.SeverityHigh, 0.9)
+	lowEPSS := mk(4, "b-name", false, feed.SeverityHigh, 0.2)
+	sameEPSSA := mk(5, "a-name", false, feed.SeverityHigh, 0.2)
+
+	got := Group([]Finding{sameEPSSA, lowEPSS, highEPSS, critical, exposedLowSev})
+	var keys []string
+	for _, g := range got {
+		keys = append(keys, g.FindingKeys[0])
+	}
+	want := []string{exposedLowSev.Key, critical.Key, highEPSS.Key, sameEPSSA.Key, lowEPSS.Key}
+	if !slices.Equal(keys, want) {
+		t.Errorf("order = %v, want %v", keys, want)
+	}
+}
+
 func TestOutputJSON(t *testing.T) {
 	c := npmComp("lodash", "4.17.0")
 	m := npmMatch(c, "CVE-2026-0001", "4.17.21")
 	m.Record.Summary = "Prototype pollution"
 	m.Record.Aliases = []string{"GHSA-1"}
 	fs := Build([]match.Match{m}, nil, now)
-	fs[0].Mark = nil
 
-	out := Output{
-		Schema: SchemaVersion, Generated: now, FeedSeq: 42,
-		Stale:         map[string]string{"kev": "older than 3 days"},
-		Actions:       Group(fs),
-		Findings:      fs,
-		Marked:        []Finding{},
-		NotChecked:    []inventory.NotChecked{},
-		Notifications: []Notification{{VulnID: "CVE-2026-0001", Title: "t", Severity: "high", Action: "a", FindingKeys: []string{fs[0].Key}}},
-		Errors:        []string{},
-	}
+	out := NewOutput()
+	out.Generated, out.FeedSeq = now, 42
+	out.Stale["kev"] = "older than 3 days"
+	out.Actions, out.Findings = Group(fs), fs
+	out.Notifications = []Notification{{VulnID: "CVE-2026-0001", Title: "t", Severity: "high", Action: "a", FindingKeys: []string{fs[0].Key}}}
 	got, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -342,5 +387,31 @@ func TestOutputJSON(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("JSON differs from testdata/output.golden.json:\n%s", got)
+	}
+}
+
+func TestGroupSplitsOnTitle(t *testing.T) {
+	a := imageFinding(1, "sha256:abc", List, feed.SeverityHigh)
+	a.Action.Title = "one"
+	b := imageFinding(2, "sha256:abc", List, feed.SeverityHigh)
+	b.Action.Title = "two"
+	if got := Group([]Finding{a, b}); len(got) != 2 {
+		t.Errorf("got %d groups, want 2 for two titles", len(got))
+	}
+}
+
+func TestNewOutputHasNoNull(t *testing.T) {
+	b, err := json.Marshal(NewOutput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range m {
+		if string(v) == "null" {
+			t.Errorf("%s is null", k)
+		}
 	}
 }

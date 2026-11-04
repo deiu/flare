@@ -25,31 +25,29 @@
     {
       "key": "vuln|npm|lodash|/code/app:package-lock.json|4.17.0|CVE-2026-0001",
       "component": {
-        "Kind": "package",
-        "Ecosystem": "npm",
-        "Name": "lodash",
-        "Version": "4.17.0",
-        "SourceID": "",
-        "Location": {
-          "Path": "/code/app",
-          "Repo": "/code/app",
-          "ImageRef": "",
-          "ImageDigest": ""
+        "kind": "package",
+        "ecosystem": "npm",
+        "name": "lodash",
+        "version": "4.17.0",
+        "source_id": "",
+        "location": {
+          "path": "/code/app",
+          "repo": "/code/app",
+          "image_ref": "",
+          "image_digest": ""
         },
-        "Dep": {
-          "LockFile": "/code/app/package-lock.json",
-          "Direct": true,
-          "DirectKnown": true,
-          "Dev": false,
-          "Chain": null,
-          "GoCalled": null
+        "dep": {
+          "lock_file": "/code/app/package-lock.json",
+          "direct": true,
+          "direct_known": true,
+          "dev": false,
+          "chain": null,
+          "go_called": null
         },
-        "App": null,
-        "Runtime": null,
-        "Exposure": {
-          "Exposed": false,
-          "Reason": "",
-          "Port": 0
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
         }
       },
       "kind": "vuln",
@@ -62,6 +60,7 @@
       "severity": {
         "level": "high"
       },
+      "kev": null,
       "apple_exploited": false,
       "epss": 0,
       "percentile": 0,
