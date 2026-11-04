@@ -261,9 +261,11 @@ func signalIDs(ms []match.Match) []string {
 // area that gave no error and, for code, a path under a scanned folder. Only
 // there is a stored finding that the scan did not see known to be fixed. A
 // stale or missing shard covers nothing, because its old or absent data may
-// be why a finding is gone. It returns nil when nothing is covered.
+// be why a finding is gone. A scan with NoSync covers nothing either: the
+// engine cannot know whether its stored shards are current, or whether a
+// needed shard was ever synced. It returns nil when nothing is covered.
 func coverage(o Options, clean map[string]bool, stale map[string]string) func(area, path string) bool {
-	if len(stale) > 0 {
+	if o.NoSync || len(stale) > 0 {
 		return nil
 	}
 	// The scanner stores paths with links resolved, so the folders are

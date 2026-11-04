@@ -243,14 +243,17 @@ func TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding(t *testing.T) {
 		onlyA       bool     // the middle scan selects folder A only
 		middleFeed  string
 		thirdFeed   string
+		noSync      bool // the middle scan runs with NoSync
 		want        time.Time
 	}{
-		{"a finding seen again keeps its first time", false, nil, false, "seq1", "seq1", t1},
-		{"a scan without the code area keeps a code finding", true, []string{AreaMac}, false, "seq1", "seq1", t1},
-		{"a complete scan without the finding makes it new when it comes back", true, nil, false, "seq1", "seq1", t3},
-		{"a scan with a stale npm shard keeps a finding it did not see", true, nil, false, "seq2-npm-gone", "seq2", t1},
-		{"a scan of a feed with no npm shard keeps a finding it did not see", true, nil, false, "no-npm", "seq1", t1},
-		{"a scan of folder A keeps the findings of folder B", false, nil, true, "seq1", "seq1", t1},
+		{"a finding seen again keeps its first time", false, nil, false, "seq1", "seq1", false, t1},
+		{"a scan without the code area keeps a code finding", true, []string{AreaMac}, false, "seq1", "seq1", false, t1},
+		{"a complete scan without the finding makes it new when it comes back", true, nil, false, "seq1", "seq1", false, t3},
+		{"a code-only scan without the finding makes it new when it comes back", true, []string{AreaCode}, false, "seq1", "seq1", false, t3},
+		{"a scan with a stale npm shard keeps a finding it did not see", true, nil, false, "seq2-npm-gone", "seq2", false, t1},
+		{"a scan of a feed with no npm shard keeps a finding it did not see", true, nil, false, "no-npm", "seq1", false, t1},
+		{"a scan of folder A keeps the findings of folder B", false, nil, true, "seq1", "seq1", false, t1},
+		{"a scan with NoSync keeps a finding it did not see", true, nil, false, "seq1", "seq1", true, t1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -281,7 +284,9 @@ func TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding(t *testing.T) {
 			if tc.onlyA {
 				middle = []string{repoA}
 			}
+			o.NoSync = tc.noSync
 			scan(t2, tc.middleFeed, tc.middleAreas, middle...)
+			o.NoSync = false
 			writeLodash(t, repoB)
 			out := scan(t3, tc.thirdFeed, []string{AreaCode}, repoA, repoB)
 
