@@ -428,3 +428,29 @@ func TestGoCallFindsGoOutsideThePath(t *testing.T) {
 		})
 	}
 }
+
+// TestMissingModulesGiveTheDownloadReason: a check that failed because the
+// modules are not on the Mac is listed with a reason that tells the person
+// what to run, and the reason stays on the later scans that reuse the stored
+// failure.
+func TestMissingModulesGiveTheDownloadReason(t *testing.T) {
+	f := &fakeGoCalls{haveGo: true, err: fmt.Errorf("%w: exit status 1: main.go:3:8: module lookup disabled by GOPROXY=off", gocall.ErrModulesNotDownloaded)}
+	useFakeGoCalls(t, f)
+	dir := writeGoModule(t, "example.com/vulnlib")
+	o := codeOptions(t, builtFeed(t, "seq1"), dir)
+	for i := 0; i < 2; i++ {
+		out := mustRun(t, o)
+		var reasons []string
+		for _, nc := range out.NotChecked {
+			if nc.Location == filepath.Join(dir, "go.mod") {
+				reasons = append(reasons, nc.Reason)
+			}
+		}
+		if len(reasons) != 1 || reasons[0] != inventory.ReasonGoModulesNotDownloaded {
+			t.Errorf("scan %d: not checked reasons = %q, want [%s]", i+1, reasons, inventory.ReasonGoModulesNotDownloaded)
+		}
+		if f.runs != 1 {
+			t.Errorf("scan %d: checks run = %d, want 1", i+1, f.runs)
+		}
+	}
+}

@@ -51,7 +51,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 9
+const cacheVersion = 10
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -362,7 +362,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if slices.Contains(areas, AreaMac) {
 		comps = applyPorts(ctx, o, comps, &out)
 	}
-	resolved, notChecked := match.Resolve(products, feedEcos, comps)
+	// The standard library of a go.mod is matched at the Go that builds the
+	// module when every local Go agrees on it (ruling R58).
+	localsOf := o.LocalGos
+	if localsOf == nil {
+		localsOf = func() []LocalGo { return localGos(o.Home) }
+	}
+	locals := localsOf()
+	resolved, notChecked := match.Resolve(products, feedEcos, resolveStdlib(comps, locals, os.ReadFile))
 	resolved = ports.Apply(resolved, nil, nil, products)
 	out.NotChecked = append(out.NotChecked, rollupImages(rollupExtensions(notChecked), comps)...)
 

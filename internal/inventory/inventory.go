@@ -63,6 +63,10 @@ type DepInfo struct {
 	Dev         bool     `json:"dev"`
 	Chain       []string `json:"chain"`
 	GoCalled    *bool    `json:"go_called"`
+	// StdlibBuild is set on the standard library of a go.mod when Flare
+	// worked out the Go that builds the module and put its version in
+	// Version, instead of the go line (ruling R58).
+	StdlibBuild bool `json:"stdlib_build"`
 }
 
 // AppInfo describes a Mac app. Channel is the update channel the app reports
@@ -144,6 +148,10 @@ const (
 	// memory limit (ruling R57). No call data was made, and the check is not
 	// run again until go.mod, go.sum, the records or the go command change.
 	ReasonGoCallMemoryLimit = "go_call_memory_limit"
+	// ReasonGoModulesNotDownloaded marks a go.mod whose Go call check failed
+	// because a dependency is not in the module cache (ruling R58). The
+	// person can run `go mod download` in that folder.
+	ReasonGoModulesNotDownloaded = "go_modules_not_downloaded"
 	// ReasonNoCodeFolders says that the code area ran with no folder chosen,
 	// so no lock file was read. It is a normal state for a person who has
 	// not chosen folders yet, not an error, but the code was not checked.

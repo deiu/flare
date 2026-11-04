@@ -45,7 +45,8 @@
           "direct_known": true,
           "dev": false,
           "chain": null,
-          "go_called": null
+          "go_called": null,
+          "stdlib_build": false
         },
         "exposure": {
           "exposed": false,

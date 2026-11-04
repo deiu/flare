@@ -63,6 +63,11 @@ type Options struct {
 	// returns an error that wraps docker.ErrNotRunning when Docker is not
 	// running.
 	Docker func(ctx context.Context, home string) (docker.API, error)
+	// LocalGos lists the go commands that the person can type, for the Go
+	// that builds a go.mod (ruling R58). Nil means the Gos of this Mac
+	// (localGos); tests and the golden cases give a fixed list, so that a
+	// result never depends on the Mac that runs them.
+	LocalGos func() []LocalGo
 }
 
 // DefaultOptions returns the options of a normal run on the owner's Mac.

@@ -429,3 +429,19 @@ func TestChildStoppedByTheMemoryLimitGivesNoCallData(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckTellsModulesThatAreNotDownloaded: a module whose requirement is
+// not in the module cache fails in a way that the person can mend with
+// `go mod download`, so Check says so with its own error.
+func TestCheckTellsModulesThatAreNotDownloaded(t *testing.T) {
+	useTestChild(t)
+	t.Setenv("GOMODCACHE", t.TempDir())
+	dir := writeModule(t, map[string]string{
+		"go.mod":  "module example.com/app\n\ngo 1.22\n\nrequire example.com/absent v1.0.0\n",
+		"main.go": "package main\n\nimport _ \"example.com/absent\"\n\nfunc main() {}\n",
+	})
+	recs := []feed.Record{goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe")}
+	if _, err := Check(context.Background(), dir, recs, t.TempDir(), ""); !errors.Is(err, ErrModulesNotDownloaded) {
+		t.Errorf("Check error = %v, want ErrModulesNotDownloaded", err)
+	}
+}

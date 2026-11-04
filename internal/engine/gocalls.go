@@ -149,6 +149,9 @@ func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, 
 			if r.MemoryLimit {
 				e.Reason = inventory.ReasonGoCallMemoryLimit
 			}
+			if r.ModulesMissing {
+				e.Reason = inventory.ReasonGoModulesNotDownloaded
+			}
 			nc = append(nc, e)
 		}
 		results[mod.path] = r.Called
@@ -256,6 +259,8 @@ func goCallRun(ctx context.Context, o Options, db *edb.DB, mod *goModule, fp, go
 		r.Failed, r.MemoryLimit = true, true
 	case bctx.Err() != nil:
 		return edb.GoCalls{}, used, nil
+	case errors.Is(cerr, gocall.ErrModulesNotDownloaded):
+		r.Failed, r.ModulesMissing = true, true
 	default:
 		r.Failed = true
 	}

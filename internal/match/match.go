@@ -214,7 +214,10 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	// one, which may not have the flaw. govulncheck and osv-scanner never
 	// report stdlib from the go line (live QA, 2026-11-04). The standard
 	// library of an installed Go is a runtime component and stays certain.
-	if c.Kind == inventory.KindPackage && c.Ecosystem == "Go" && c.Name == "stdlib" && filepath.Base(c.Location.Path) == "go.mod" {
+	// The engine sets StdlibBuild when it worked out the Go that builds the
+	// module and gave the component that version (ruling R58).
+	if c.Kind == inventory.KindPackage && c.Ecosystem == "Go" && c.Name == "stdlib" && filepath.Base(c.Location.Path) == "go.mod" &&
+		(c.Dep == nil || !c.Dep.StdlibBuild) {
 		add(ReasonGoLineIsAFloor)
 	}
 	// Engine design section 8, rule 6: the feed has no data of its own for

@@ -145,6 +145,10 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
 			Location: inventory.Location{Path: "/repo/go.mod"},
 		}}, []got{{"stdlib", "GO-2024-2887", NotSure, []string{ReasonGoLineIsAFloor}}}},
+		{"stdlib whose build Go is known is certain", []inventory.Component{{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
+			Location: inventory.Location{Path: "/repo/go.mod"}, Dep: &inventory.DepInfo{StdlibBuild: true},
+		}}, []got{{"stdlib", "GO-2024-2887", Certain, nil}}},
 		{"a stdlib package from another file than go.mod stays certain", []inventory.Component{{
 			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "stdlib", Version: "1.22.1",
 			Location: inventory.Location{Path: "/repo/bin/tool"},

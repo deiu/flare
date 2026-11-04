@@ -292,6 +292,8 @@ func RunGolden(t *testing.T, caseDir string) {
 			return strings.ReplaceAll(p, goldenInputToken, input), nil
 		},
 		Docker: goldenDockerConnect(c.FakeDocker, input),
+		// No local Go, so a case never depends on the Gos of the Mac.
+		LocalGos: func() []engine.LocalGo { return nil },
 	}
 	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
 		o.Folders = []string{filepath.Join(input, "code")}

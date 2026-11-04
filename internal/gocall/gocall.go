@@ -108,6 +108,10 @@ var (
 	// ErrMemoryLimit means the child passed its hard memory limit and
 	// stopped itself.
 	ErrMemoryLimit = errors.New("gocall: the analysis passed its memory limit")
+	// ErrModulesNotDownloaded means the go command could not load the
+	// module because a dependency is not in the module cache (the check
+	// never downloads). The person can run `go mod download` in the folder.
+	ErrModulesNotDownloaded = errors.New("gocall: the modules are not downloaded")
 )
 
 // The two modes of the child: `imports` lists the import paths of the
@@ -362,9 +366,19 @@ func runChild(ctx context.Context, moduleDir, dbDir, goDir, scanMode string) ([]
 		return nil, ErrMemoryLimit
 	case errors.As(err, &exit) && exit.ExitCode() == exitUsage:
 		return nil, fmt.Errorf("%w: %s", ErrChildUnavailable, lastLine(stderr.String()))
+	case modulesNotDownloaded(stderr.String()):
+		return nil, fmt.Errorf("%w: %s", ErrModulesNotDownloaded, lastLine(stderr.String()))
 	default:
 		return nil, fmt.Errorf("gocall: %w: %s", err, lastLine(stderr.String()))
 	}
+}
+
+// modulesNotDownloaded says whether the child's standard error shows a
+// dependency that is not on the Mac. The text is the whole of it, not the last
+// line, because the child ends with its own "exit status" line.
+func modulesNotDownloaded(stderr string) bool {
+	return strings.Contains(stderr, "module lookup disabled by GOPROXY=off") ||
+		strings.Contains(stderr, "missing go.sum entry")
 }
 
 // childEnviron returns the environment of the child process: the user's

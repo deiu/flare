@@ -81,6 +81,8 @@ func codeOptions(t *testing.T, feedDir string, folders ...string) Options {
 		Docker: dockerStopped,
 		// Nor does any test run lsof on it.
 		Ports: fixedPorts{},
+		// Nor does any test depend on the Gos of the real Mac.
+		LocalGos: func() []LocalGo { return nil },
 	}
 }
 

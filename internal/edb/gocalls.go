@@ -16,7 +16,8 @@ import (
 // a module) to whether the module calls the record's vulnerable function; a
 // key with no entry has no call data. Failed is true when the check could
 // not finish, Timeout when it ran out of time, and MemoryLimit when the
-// child passed its memory limit; then Called is empty.
+// child passed its memory limit, and ModulesMissing when the modules are not
+// downloaded; then Called is empty.
 // CheckedAt is when the check ran: the engine runs a failed check, or one
 // that found a function not called, again after some time.
 type GoCalls struct {
@@ -25,7 +26,10 @@ type GoCalls struct {
 	Failed      bool
 	Timeout     bool
 	MemoryLimit bool
-	CheckedAt   time.Time
+	// ModulesMissing says the check failed because a dependency is not in
+	// the module cache.
+	ModulesMissing bool
+	CheckedAt      time.Time
 }
 
 // storedGoCalls is the JSON of one gocalls row.
@@ -34,7 +38,9 @@ type storedGoCalls struct {
 	Failed      bool            `json:"failed"`
 	Timeout     bool            `json:"timeout"`
 	MemoryLimit bool            `json:"memory_limit"`
-	CheckedAt   time.Time       `json:"checked_at"`
+	// ModulesMissing was added later; a row without it reads as false.
+	ModulesMissing bool      `json:"modules_missing"`
+	CheckedAt      time.Time `json:"checked_at"`
 }
 
 // GoCalls returns the stored result for the module whose go.mod is at
@@ -54,13 +60,13 @@ func (d *DB) GoCalls(module string) (GoCalls, bool, error) {
 	if err := json.Unmarshal([]byte(body), &s); err != nil {
 		return GoCalls{}, false, nil
 	}
-	return GoCalls{Fingerprint: fp, Called: s.Called, Failed: s.Failed, Timeout: s.Timeout, MemoryLimit: s.MemoryLimit, CheckedAt: s.CheckedAt}, true, nil
+	return GoCalls{Fingerprint: fp, Called: s.Called, Failed: s.Failed, Timeout: s.Timeout, MemoryLimit: s.MemoryLimit, ModulesMissing: s.ModulesMissing, CheckedAt: s.CheckedAt}, true, nil
 }
 
 // SaveGoCalls stores the result for the module whose go.mod is at module,
 // replacing the stored one.
 func (d *DB) SaveGoCalls(module string, r GoCalls) error {
-	body, err := json.Marshal(storedGoCalls{Called: r.Called, Failed: r.Failed, Timeout: r.Timeout, MemoryLimit: r.MemoryLimit, CheckedAt: r.CheckedAt})
+	body, err := json.Marshal(storedGoCalls{Called: r.Called, Failed: r.Failed, Timeout: r.Timeout, MemoryLimit: r.MemoryLimit, ModulesMissing: r.ModulesMissing, CheckedAt: r.CheckedAt})
 	if err != nil {
 		return err
 	}
