@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"slices"
 	"strings"
 	"time"
@@ -275,7 +276,44 @@ func RunLayer(ctx context.Context, layer int, o RunOptions) (rep Report, err err
 	if _, err := r.write(o.RunsDir); err != nil {
 		return Report{}, err
 	}
+	// The report is safe on disk. A folder that cannot be removed is left
+	// for the next run, which counts it again, so the error is dropped.
+	_ = pruneRuns(o.RunsDir, keepRuns)
 	return r, nil
+}
+
+// keepRuns is how many run folders of a layer stay. A layer 3 run is up to
+// 5 MB, and nothing else removes them.
+const keepRuns = 10
+
+// runFolder is the name that Report.write gives a run folder: its UTC time,
+// so the names sort by time.
+var runFolder = regexp.MustCompile(`^\d{8}T\d{6}Z$`)
+
+// pruneRuns deletes the run folders in runsDir that are older than the keep
+// newest. It touches only real folders whose name has the run folder form: a
+// file, a link (never followed, never removed) and any other name stay.
+func pruneRuns(runsDir string, keep int) error {
+	entries, err := os.ReadDir(runsDir)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, e := range entries {
+		// Type() comes from lstat, so a link to a folder is not IsDir.
+		if e.Type().IsDir() && runFolder.MatchString(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) <= keep {
+		return nil
+	}
+	sort.Strings(names)
+	var errs []error
+	for _, n := range names[:len(names)-keep] {
+		errs = append(errs, os.RemoveAll(filepath.Join(runsDir, n)))
+	}
+	return errors.Join(errs...)
 }
 
 // planLayer2 fetches the targets and scans only them: the code area on the

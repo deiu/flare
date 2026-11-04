@@ -28,7 +28,11 @@ var schema string
 // Store is the SQLite-backed pipeline state.
 type Store struct {
 	db *sql.DB // writer, one connection
-	rd *sql.DB // readers for iterators
+	// path is the database file; Compact reads the free disk space of its
+	// folder through freeBytes, which tests replace.
+	path      string
+	freeBytes func(dir string) (uint64, error)
+	rd        *sql.DB // readers for iterators
 }
 
 // State is the sync state of one source.
@@ -67,14 +71,20 @@ type PublishState struct {
 	Deltas                        []feed.DeltaRef
 }
 
-// Open opens or creates the database at path (WAL mode, busy timeout 5000 ms).
+// Open opens or creates the database at path (WAL mode, busy timeout 5000 ms,
+// a WAL file that shrinks back to 64 MiB after a checkpoint). A new database
+// is made in incremental auto_vacuum mode.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if err := settleNewDatabase(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: set auto_vacuum: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: init schema: %w", err)
@@ -84,7 +94,28 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, rd: rd}, nil
+	return &Store{db: db, rd: rd, path: path, freeBytes: freeDiskBytes}, nil
+}
+
+// settleNewDatabase puts a database that has no table yet into incremental
+// auto_vacuum mode. SQLite takes that mode only before the first table or
+// with a VACUUM, and the WAL pragma of the DSN has already written the file
+// header, so the pragma alone has no effect; a VACUUM of the empty file
+// applies it and costs nothing. A database with tables is left as it is:
+// Compact converts it.
+func settleNewDatabase(db *sql.DB) error {
+	var tables int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables > 0 {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`VACUUM`)
+	return err
 }
 
 // Close closes the database.

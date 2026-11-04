@@ -191,6 +191,12 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	if rep.Manifest.Seq != 0 {
 		fmt.Fprintf(w, "manifest seq=%d\n", rep.Manifest.Seq)
 	}
+	if rep.CompactNote != "" {
+		fmt.Fprintln(w, rep.CompactNote)
+	}
+	if rep.CompactErr != nil {
+		fmt.Fprintf(w, "compact error: %v\n", rep.CompactErr)
+	}
 }
 
 // exitCode maps the outcome of pipeline.Run to the process exit code.

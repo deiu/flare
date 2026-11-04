@@ -466,6 +466,32 @@ func TestRunPartialFailure(t *testing.T) {
 	}
 }
 
+func TestACompactFailureDoesNotFailAPublishedRun(t *testing.T) {
+	w := newWorld(t)
+	h := testHooks()
+	var gotFull bool
+	h.compact = func(_ *store.Store, full bool) (string, error) {
+		gotFull = full
+		return "", errors.New("disk is full")
+	}
+	rep, err := run(context.Background(), w.cfg, Options{Full: true}, h)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !gotFull {
+		t.Error("compact did not get full = true from run --full")
+	}
+	if rep.CompactErr == nil {
+		t.Error("the compact error is not in the report")
+	}
+	if len(rep.Errors) != 0 {
+		t.Errorf("Errors = %v, a compact error must not count as a source error", rep.Errors)
+	}
+	if m := w.manifest(t); m.Seq != rep.Seq {
+		t.Errorf("manifest seq %d, report seq %d: the run did not publish", m.Seq, rep.Seq)
+	}
+}
+
 func TestRunMissingKeyFailsFast(t *testing.T) {
 	w := newWorld(t)
 	if err := os.Remove(w.cfg.SigningKey); err != nil {

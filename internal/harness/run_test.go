@@ -288,3 +288,74 @@ func writeFile(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+// writeFileIn is writeFile for a path whose folders may not exist yet.
+func writeFileIn(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, body)
+}
+
+func TestHarnessKeepsTheTenNewestRuns(t *testing.T) {
+	dir := t.TempDir()
+	targets := filepath.Join(dir, "targets.yaml")
+	reviews := filepath.Join(dir, "reviews.json")
+	writeFile(t, targets, "repos: []\nimages: []\n")
+	writeFile(t, reviews, "[]\n")
+	runs := filepath.Join(dir, "runs")
+	// Twelve old runs, the oldest first; the new run makes the 13th.
+	var old []string
+	for day := 1; day <= 12; day++ {
+		name := fmt.Sprintf("202601%02dT120000Z", day)
+		old = append(old, name)
+		writeFileIn(t, filepath.Join(runs, name, "report.json"), "{}\n")
+	}
+	// What is not a run folder stays: a folder with another name, a file
+	// with a run name, and a link with a run name that points outside.
+	writeFileIn(t, filepath.Join(runs, "notes", "keep.txt"), "x\n")
+	writeFileIn(t, filepath.Join(runs, "20250101T000000Z.txt"), "x\n")
+	outside := filepath.Join(dir, "outside")
+	writeFileIn(t, filepath.Join(outside, "keep.txt"), "x\n")
+	if err := os.Symlink(outside, filepath.Join(runs, "20240101T000000Z")); err != nil {
+		t.Fatal(err)
+	}
+	o := RunOptions{
+		Engine:      engine.Options{Home: dir, FeedURL: "feed", PubKeyPath: "key"},
+		DataDir:     filepath.Join(dir, "engine"),
+		CacheDir:    filepath.Join(dir, "cache"),
+		RunsDir:     runs,
+		TargetsPath: targets,
+		ReviewsPath: reviews,
+		Fetch:       &fakeFetch{},
+		RunEngine: func(context.Context, engine.Options) (finding.Output, engine.Stats, error) {
+			return finding.NewOutput(), engine.Stats{}, nil
+		},
+		Now: func() time.Time { return time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC) },
+	}
+	if _, err := RunLayer(context.Background(), 2, o); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range old {
+		_, err := os.Stat(filepath.Join(runs, name))
+		kept := err == nil
+		// The 9 newest old runs stay beside the new one.
+		if want := i >= 3; kept != want {
+			t.Errorf("run %s kept = %v, want %v", name, kept, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(runs, "20260201T120000Z", "report.json")); err != nil {
+		t.Errorf("the new run is gone: %v", err)
+	}
+	for _, p := range []string{
+		filepath.Join(runs, "notes", "keep.txt"),
+		filepath.Join(runs, "20250101T000000Z.txt"),
+		filepath.Join(runs, "20240101T000000Z"),
+		filepath.Join(outside, "keep.txt"),
+	} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("%s was removed: %v", p, err)
+		}
+	}
+}

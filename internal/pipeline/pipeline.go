@@ -51,6 +51,12 @@ type Report struct {
 	Stats    map[string]source.Stats // per source that ran
 	Errors   map[string]error        // per source that failed
 	Manifest feed.Manifest           // the published manifest
+	// CompactNote says why the full VACUUM was skipped (low disk space), and
+	// CompactErr is the error of the compaction. Both come after a publish
+	// that already succeeded, so neither fails the run or changes the exit
+	// code.
+	CompactNote string
+	CompactErr  error
 }
 
 // hooks holds what tests replace.
@@ -59,10 +65,12 @@ type hooks struct {
 	retries int // fetch.Options.Retries
 	now     func() time.Time
 	sources func(config.Config) []source.Source
+	compact func(st *store.Store, full bool) (string, error)
 }
 
 func defaultHooks() hooks {
-	return hooks{log: slog.Default(), now: time.Now, sources: allSources}
+	return hooks{log: slog.Default(), now: time.Now, sources: allSources,
+		compact: func(st *store.Store, full bool) (string, error) { return st.Compact(full) }}
 }
 
 // allSources returns every source in run order.
@@ -228,6 +236,15 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	}
 	rep.Manifest = man
 	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors))
+	// The feed is out, so a compaction problem is only reported: the next
+	// run tries again.
+	rep.CompactNote, rep.CompactErr = h.compact(st, o.Full)
+	if rep.CompactNote != "" {
+		h.log.Warn(rep.CompactNote)
+	}
+	if rep.CompactErr != nil {
+		h.log.Warn("could not compact the store", "error", rep.CompactErr)
+	}
 	return rep, nil
 }
 
