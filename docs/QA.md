@@ -1,6 +1,8 @@
 # Flare engine: QA plan (Task 23)
 
-This is the plan for the live check of the engine on the owner's Mac. It is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`. The live check has not started.
+This is the plan for the live check of the engine on the owner's Mac. It is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.
+
+Status (2026-11-04): steps 1 to 5 are done. Layer 2 passes. Layer 3 waits for the owner checkpoint (step 6). Step 7 is done except the container exposure check. Step 8 waits for the owner. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`.
 
 Read this file, then `docs/DECISIONS.md`, before you start. An agent can run most steps. The owner must do the steps marked **(owner)**.
 

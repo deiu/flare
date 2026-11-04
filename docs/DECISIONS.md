@@ -1,13 +1,13 @@
 # Flare: decisions and status
 
-Last update: 2026-11-04. Use this file to continue the work on a different computer.
+Last update: 2026-11-04 (engine QA). Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`; the final whole-branch review and its fixes are done (2026-11-04). Left: Task 23, the live QA on the owner's Mac. The QA plan is `docs/QA.md`. |
+| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA, is in progress (2026-11-04): steps 1 to 5 are done, layer 2 passes, every layer 3 difference that is not "Flare only, certain" has a builder review, and the fixes are rulings R50 to R55. Left for the owner: step 6 (959 "Flare only, certain" differences of layer 3), step 8 (agent check), the container part of step 7, and the decisions in the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -20,6 +20,7 @@ Documents:
 - Engine plan (23 tasks; 1 to 22 done, Task 23 is the QA): `docs/superpowers/plans/2026-11-04-flare-engine.md`
 - Engine QA plan (how to run and judge the live check, and what waits for the owner): `docs/QA.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
+- Engine live QA report: `docs/superpowers/reports/2026-11-engine-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
 
