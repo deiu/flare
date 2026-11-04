@@ -242,8 +242,12 @@ func TestResolveGivesAnEngineComponentOnlyForAProductWithAnEngine(t *testing.T) 
 	noVersion := appWithEngine("company.thebrowser.Browser", "1.0", "/Users/me/Applications/Arc.app", feed.EngineChromium, "")
 
 	comps, nc := Resolve(products, ecos, []inventory.Component{arc, zen, chrome, noVersion})
-	if len(nc) != 0 {
-		t.Fatalf("not checked = %+v, want none", nc)
+	// An app whose engine version is unknown is listed, so that a missing
+	// engine check never reads as a clean one.
+	wantNC := []inventory.NotChecked{{Kind: inventory.KindApp, Name: "arc", Version: "1.0",
+		Location: "/Users/me/Applications/Arc.app", Reason: inventory.ReasonEngineVersionUnknown}}
+	if !reflect.DeepEqual(nc, wantNC) {
+		t.Fatalf("not checked = %+v, want %+v", nc, wantNC)
 	}
 	type row struct {
 		Name, Version, Path, Host string

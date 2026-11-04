@@ -120,6 +120,11 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 			c.Name = p.ID
 			c.SelfUpdates = c.Kind == inventory.KindCask && p.SelfUpdates
 			host = &p
+			// A product with an engine whose version is unknown must not look
+			// checked through its engine (doubt-means-not-sure).
+			if c.Kind == inventory.KindApp && p.Engine != "" && (c.App == nil || c.App.EngineVersion == "") {
+				notChecked = append(notChecked, notCheckedOf(c, inventory.ReasonEngineVersionUnknown))
+			}
 		case c.Kind == inventory.KindBaseImage:
 			out = append(out, c)
 			continue

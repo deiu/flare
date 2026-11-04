@@ -53,9 +53,9 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	}
 
 	// The engine of an app is fixed by updating the app. The fixed version is
-	// a Chrome or Firefox version, which the person never sees on the app, and
-	// "remove chrome" would name a program that is not installed.
-	if host := hostProduct(c); host != "" && m.Record.Kind != feed.KindMalicious {
+	// a Chrome or Firefox version, which the person never sees on the app.
+	// With no fix, the normal no-fix action stays: an update would not help.
+	if host := hostProduct(c); host != "" && typ != ActionRemoveOrMitigate && typ != ActionRemovePackage {
 		return Action{Type: ActionUpdateApp, Title: "Update " + host, Steps: []string{}}
 	}
 

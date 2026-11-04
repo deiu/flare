@@ -522,15 +522,25 @@ func TestEngineFindingJoinsTheUpdateOfTheHostApp(t *testing.T) {
 		Location: inventory.Location{Path: "/Applications/Arc.app"},
 		App:      &inventory.AppInfo{HostProduct: "arc"},
 	}
-	for _, fixed := range [][]string{{"155.0.1"}, nil} {
+	for _, tc := range []struct {
+		fixed    []string
+		wantType string
+	}{
+		{[]string{"155.0.1"}, ActionUpdateApp},
+		// With no fix, saying that an update fixes it would be false.
+		{nil, ActionRemoveOrMitigate},
+	} {
 		m := match.Match{
 			Component: engine, Record: feed.Record{ID: "CVE-2026-9", Kind: feed.KindVuln},
-			Affected: feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: fixed}},
+			Affected: feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: tc.fixed}},
 			Version:  engine.Version, Confidence: match.NotSure, Reasons: []string{match.ReasonBrowserEngine},
 		}
 		f := Build([]match.Match{m}, nil, now)[0]
-		if f.Action.Type != ActionUpdateApp || f.Action.Title != "Update arc" {
-			t.Errorf("fixed %v: action = %+v, want update_app titled \"Update arc\" (no engine version, no \"chrome\")", fixed, f.Action)
+		if f.Action.Type != tc.wantType {
+			t.Errorf("fixed %v: action type = %q, want %q", tc.fixed, f.Action.Type, tc.wantType)
+		}
+		if tc.fixed != nil && f.Action.Title != "Update arc" {
+			t.Errorf("fixed %v: title = %q, want \"Update arc\" (no engine version, no \"chrome\")", tc.fixed, f.Action.Title)
 		}
 		// The same group as the findings of Arc itself, not a second group
 		// for "chrome" at the Arc path.

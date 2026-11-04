@@ -478,3 +478,18 @@ func TestMacAppsReadsTheGeckoMilestone(t *testing.T) {
 		t.Fatal("a changed platform.ini must change the fingerprint")
 	}
 }
+
+func TestMacAppsChromiumFrameworkChangeBreaksCache(t *testing.T) {
+	root, home := newRoot(t)
+	app := writeApp(t, filepath.Join(root, "Applications"), "Arc.app", map[string]any{
+		"CFBundleIdentifier": "company.thebrowser.Browser", "CFBundleShortVersionString": "1.167.1",
+	})
+	writeFramework(t, app, "ArcCore", "versioned", "154.0.8037.98", true)
+	first := scan(t, root, home, nil, nil)
+
+	writeFramework(t, app, "ArcCore", "versioned", "155.0.1.1", true)
+	second := scan(t, root, home, nil, nil)
+	if first.Inputs[0].Fingerprint == second.Inputs[0].Fingerprint {
+		t.Fatal("a changed engine framework must change the fingerprint")
+	}
+}

@@ -137,8 +137,11 @@ const (
 	ReasonDistroNotInFeed    = "distro_not_in_feed"
 	ReasonNoTag              = "no_tag"
 	ReasonUnparsed           = "unparsed"
-	ReasonNotFromRegistry    = "not_from_registry"
-	ReasonEOLProductUnknown  = "eol_product_unknown"
+	// ReasonEngineVersionUnknown marks an app whose product ships a browser
+	// engine but whose engine version could not be read.
+	ReasonEngineVersionUnknown = "engine_version_unknown"
+	ReasonNotFromRegistry      = "not_from_registry"
+	ReasonEOLProductUnknown    = "eol_product_unknown"
 	// ReasonFormatNotSupported says that the file is a lock file of an
 	// ecosystem in the feed, in a format that Flare does not read (bun).
 	ReasonFormatNotSupported = "format_not_supported"

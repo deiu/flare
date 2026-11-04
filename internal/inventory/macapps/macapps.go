@@ -190,9 +190,11 @@ func scanApp(app string, cache inventory.Cache, running []Process, previous func
 		fingerprint += fmt.Sprintf("|%d:%d", pref.ModTime().UnixNano(), pref.Size())
 	}
 
-	// The same for the Gecko version: it sits in a file beside the plist.
-	if ini, err := os.Stat(filepath.Join(app, geckoIniFile)); err == nil {
-		fingerprint += fmt.Sprintf("|%d:%d", ini.ModTime().UnixNano(), ini.Size())
+	// The same for the files that give the engine version.
+	for _, f := range engineFiles(app) {
+		if st, err := os.Stat(f); err == nil {
+			fingerprint += fmt.Sprintf("|%d:%d", st.ModTime().UnixNano(), st.Size())
+		}
 	}
 
 	var input inventory.Input
@@ -307,35 +309,52 @@ func engineOf(app string) (engine, version string) {
 			return feed.EngineGecko, string(m[1])
 		}
 	}
-	frameworks, err := os.ReadDir(filepath.Join(app, "Contents", "Frameworks"))
-	if err != nil {
-		return "", ""
-	}
-	for _, e := range frameworks {
-		if !strings.HasSuffix(e.Name(), ".framework") {
+	for _, base := range frameworkBases(app) {
+		if _, err := os.Stat(filepath.Join(base, "Helpers")); err != nil {
 			continue
 		}
-		fw := filepath.Join(app, "Contents", "Frameworks", e.Name())
-		// Arc keeps the files under Versions/A; Chrome's own layout has the
-		// same folder, so both are tried, the versioned one first.
-		for _, base := range []string{filepath.Join(fw, "Versions", "A"), fw} {
-			if _, err := os.Stat(filepath.Join(base, "Helpers")); err != nil {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(base, "Resources", "Info.plist"))
-			if err != nil {
-				continue
-			}
-			var keys map[string]any
-			if _, err := plist.Unmarshal(data, &keys); err != nil {
-				continue
-			}
-			if v := str(keys["CFBundleShortVersionString"]); chromiumVersionRe.MatchString(v) {
-				return feed.EngineChromium, v
-			}
+		data, err := os.ReadFile(filepath.Join(base, "Resources", "Info.plist"))
+		if err != nil {
+			continue
+		}
+		var keys map[string]any
+		if _, err := plist.Unmarshal(data, &keys); err != nil {
+			continue
+		}
+		if v := str(keys["CFBundleShortVersionString"]); chromiumVersionRe.MatchString(v) {
+			return feed.EngineChromium, v
 		}
 	}
 	return "", ""
+}
+
+// frameworkBases lists the folders of each framework of an app that can hold
+// its Resources and Helpers: Versions/A first (Arc), then the framework
+// itself (a flat layout, as Chrome has).
+func frameworkBases(app string) []string {
+	dir := filepath.Join(app, "Contents", "Frameworks")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var bases []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".framework") {
+			fw := filepath.Join(dir, e.Name())
+			bases = append(bases, filepath.Join(fw, "Versions", "A"), fw)
+		}
+	}
+	return bases
+}
+
+// engineFiles lists the files that the engine version is read from, so that a
+// change of one changes the fingerprint of the app.
+func engineFiles(app string) []string {
+	files := []string{filepath.Join(app, geckoIniFile)}
+	for _, base := range frameworkBases(app) {
+		files = append(files, filepath.Join(base, "Resources", "Info.plist"))
+	}
+	return files
 }
 
 // executableOf names the main executable of a bundle. A bundle with no
