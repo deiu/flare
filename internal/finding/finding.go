@@ -202,17 +202,8 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 		f.Percentile = max(f.Percentile, s.Percentile)
 	}
 
-	f.Facts = Facts{
-		Severity:   f.Severity.Level,
-		KEV:        f.KEV != nil,
-		Malicious:  rec.Kind == feed.KindMalicious,
-		Exposed:    c.Exposure.Exposed,
-		Confidence: m.Confidence,
-		Class:      ClassOf(c.Kind),
-	}
+	f.Facts = FactsOf(f)
 	if d := c.Dep; d != nil {
-		f.Facts.Dev = d.Dev
-		f.Facts.GoCalled = d.GoCalled
 		f.Blast = Blast{
 			Direct: d.Direct, DirectKnown: d.DirectKnown, Dev: d.Dev,
 			Chain: nonNil(d.Chain), GoCalled: d.GoCalled,
@@ -221,6 +212,26 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	f.Tier = Tier(f.Facts)
 	f.Action = buildAction(m, fix)
 	return f
+}
+
+// FactsOf returns the facts of a finding from its fields. Build uses it, and
+// so does a mark of a stored finding, whose JSON has no facts: with one
+// function the two can never disagree, and a mark never compares with facts
+// that a scan would not give.
+func FactsOf(f Finding) Facts {
+	facts := Facts{
+		Severity:   f.Severity.Level,
+		KEV:        f.KEV != nil,
+		Malicious:  f.Kind == KindMalicious,
+		Exposed:    f.Exposed,
+		Confidence: f.Confidence,
+		Class:      ClassOf(f.Component.Kind),
+	}
+	if d := f.Component.Dep; d != nil {
+		facts.Dev = d.Dev
+		facts.GoCalled = d.GoCalled
+	}
+	return facts
 }
 
 // fixEcosystem returns the ecosystem name that ChooseFix compares with. The
