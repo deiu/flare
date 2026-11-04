@@ -861,22 +861,6 @@ const StorageLimitBytes = 500 << 20
 // code folders are given as the owner wrote them and with links resolved,
 // because the scanners store resolved paths.
 func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
-	// The notification IDs of every stored finding keep their notified rows
-	// quiet (R28, R59). The table holds this scan's findings, marked ones
-	// too, and also those of an area that this scan did not cover (images
-	// while Docker is stopped); a row must not go in that case, or the alert
-	// would come again when Docker answers.
-	live := map[string]bool{}
-	bodies, err := db.StoredFindingJSONs()
-	if err != nil {
-		return err
-	}
-	for _, body := range bodies {
-		var f finding.Finding
-		if json.Unmarshal(body, &f) == nil {
-			live[finding.NotifyID(f)] = true
-		}
-	}
 	var all []string
 	for _, f := range folders {
 		if abs, err := filepath.Abs(f); err == nil {
@@ -888,7 +872,15 @@ func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
 			}
 		}
 	}
-	_, err = db.Cleanup(now, all, live)
+	// The notification IDs of the stored findings keep their notified rows
+	// quiet (R28, R59). A finding that cannot be read gives no ID.
+	_, err := db.Cleanup(now, all, func(body []byte) string {
+		var f finding.Finding
+		if json.Unmarshal(body, &f) != nil {
+			return ""
+		}
+		return finding.NotifyID(f)
+	})
 	return err
 }
 

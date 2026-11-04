@@ -27,8 +27,9 @@ type CleanupStats struct {
 // Cleanup deletes, in one transaction, the rows that nothing needs any more:
 //
 //   - notified rows that are not live for 30 days. A row is live when its
-//     key is a stored finding or its vuln (the notification ID) is in
-//     liveNotifyIDs, because a component that updates and stays vulnerable
+//     key is a stored finding or its vuln (the notification ID) is the
+//     notification ID of a stored finding, because a component that updates
+//     and stays vulnerable
 //     gets a new key, and the old row is then the only thing that keeps its
 //     vuln or group quiet (rulings R28, R59, R61). notified.gone_since is set
 //     when a cleanup first sees the row not live and cleared when it is live
@@ -44,13 +45,18 @@ type CleanupStats struct {
 // difference whose key is a tool key and never a finding key, and the marks
 // of scope vuln, component and image are patterns that stay for good.
 //
-// The caller must pass a complete findings list and the notification IDs of
-// all its findings: a scan that did not see the whole Mac must not call this,
-// because a finding it did not cover would look fixed. codeFolders should
-// list each folder as it was given and with links resolved, because the
-// scanner stores resolved paths. When the free pages are then more than 10%
-// of the file, it runs an incremental vacuum.
-func (d *DB) Cleanup(now time.Time, codeFolders []string, liveNotifyIDs map[string]bool) (CleanupStats, error) {
+// notifyIDOf gives the notification ID of one stored finding JSON, or ""
+// when it cannot tell; edb cannot read the JSON itself (see StoredFinding).
+// The IDs are read after the code findings outside codeFolders are deleted,
+// so a removed folder does not keep notified rows live, and one row at a
+// time, so that a long list of findings is never in memory at once.
+//
+// Only a scan with a complete findings list may call this: a scan that did
+// not see the whole Mac must not, because a finding it did not cover would
+// look fixed. codeFolders should list each folder as it was given and with
+// links resolved, because the scanner stores resolved paths. When the free
+// pages are then more than 10% of the file, it runs an incremental vacuum.
+func (d *DB) Cleanup(now time.Time, codeFolders []string, notifyIDOf func(findingJSON []byte) string) (CleanupStats, error) {
 	var st CleanupStats
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -61,7 +67,11 @@ func (d *DB) Cleanup(now time.Time, codeFolders []string, liveNotifyIDs map[stri
 	if st.Findings, err = deleteFindingsOutside(tx, codeFolders); err != nil {
 		return st, err
 	}
-	if st.Notified, err = expireNotified(tx, now, liveNotifyIDs); err != nil {
+	live, err := liveNotifyIDs(tx, notifyIDOf)
+	if err != nil {
+		return st, err
+	}
+	if st.Notified, err = expireNotified(tx, now, live); err != nil {
 		return st, err
 	}
 	res, err := tx.Exec(`DELETE FROM gocalls WHERE module NOT IN (SELECT path FROM inputs)`)
@@ -113,6 +123,29 @@ func deleteFindingsOutside(tx *sql.Tx, folders []string) (int, error) {
 		}
 	}
 	return len(drop), nil
+}
+
+// liveNotifyIDs returns the notification IDs of the stored findings. The
+// table holds this scan's findings, marked ones too, and also those of an
+// area that the scan did not cover (images while Docker is stopped); their
+// rows must stay, or the alert would come again when Docker answers.
+func liveNotifyIDs(tx *sql.Tx, notifyIDOf func([]byte) string) (map[string]bool, error) {
+	rows, err := tx.Query(`SELECT json FROM findings`)
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]bool{}
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if id := notifyIDOf(body); id != "" {
+			live[id] = true
+		}
+	}
+	return live, closeRows(rows)
 }
 
 func underAny(path string, folders []string) bool {

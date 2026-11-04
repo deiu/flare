@@ -1,6 +1,7 @@
 package edb
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,18 +26,38 @@ func finding(key, area, path string) StoredFinding {
 	return StoredFinding{Key: key, Area: area, Path: path, FirstSeen: cleanupNow, JSON: []byte(`{}`)}
 }
 
-func mustCleanup(t *testing.T, d *DB, now time.Time, folders ...string) CleanupStats {
-	t.Helper()
-	return mustCleanupLive(t, d, now, nil, folders...)
+// notifying is a stored finding whose notification ID is id. The test JSON
+// holds only that ID, and notifyIDOf reads it as the engine reads a finding.
+func notifying(key, area, path, id string) StoredFinding {
+	f := finding(key, area, path)
+	f.JSON = []byte(`{"notify_id":"` + id + `"}`)
+	return f
 }
 
-func mustCleanupLive(t *testing.T, d *DB, now time.Time, live map[string]bool, folders ...string) CleanupStats {
+func notifyIDOf(body []byte) string {
+	var f struct {
+		NotifyID string `json:"notify_id"`
+	}
+	json.Unmarshal(body, &f)
+	return f.NotifyID
+}
+
+func mustCleanup(t *testing.T, d *DB, now time.Time, folders ...string) CleanupStats {
 	t.Helper()
-	st, err := d.Cleanup(now, folders, live)
+	st, err := d.Cleanup(now, folders, notifyIDOf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return st
+}
+
+// dropAllFindings deletes every stored finding, as a scan that covered
+// everything and found nothing does.
+func dropAllFindings(t *testing.T, d *DB) {
+	t.Helper()
+	if err := d.SaveFindings(nil, func(string, string, string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func notifiedKeys(t *testing.T, d *DB) []string {
@@ -89,15 +110,19 @@ func TestCleanupKeepsANotifiedRowWhoseVulnHasALiveFindingUnderAnotherKey(t *test
 	if err := d.SaveNotified([]NotifiedRow{notifiedRow("old-key", "CVE-1", 60)}); err != nil {
 		t.Fatal(err)
 	}
-	live := map[string]bool{"CVE-1": true}
-	mustCleanupLive(t, d, cleanupNow, live)
-	mustCleanupLive(t, d, cleanupNow.Add(days(200)), live)
+	live := notifying("new-key", "mac", "/p", "CVE-1")
+	saveFindings(t, d, live)
+	mustCleanup(t, d, cleanupNow)
+	mustCleanup(t, d, cleanupNow.Add(days(200)))
 	if got := notifiedKeys(t, d); !slices.Equal(got, []string{"old-key"}) {
 		t.Fatalf("keys = %v, want the row of a live vuln kept", got)
 	}
 	// The clock runs only while the vuln is not live, and it restarts after.
+	dropAllFindings(t, d)
 	mustCleanup(t, d, cleanupNow.Add(days(210)))
-	mustCleanupLive(t, d, cleanupNow.Add(days(230)), live)
+	saveFindings(t, d, live)
+	mustCleanup(t, d, cleanupNow.Add(days(230)))
+	dropAllFindings(t, d)
 	mustCleanup(t, d, cleanupNow.Add(days(250)))
 	mustCleanup(t, d, cleanupNow.Add(days(270)))
 	if got := notifiedKeys(t, d); len(got) != 1 {
@@ -259,6 +284,20 @@ func TestCleanupDeletesFindingsOfARemovedCodeFolder(t *testing.T) {
 	}
 	if st.Findings != 2 {
 		t.Errorf("stats.Findings = %d, want 2", st.Findings)
+	}
+}
+
+func TestCleanupDoesNotKeepANotifiedRowLiveThroughARemovedCodeFolder(t *testing.T) {
+	d := openTemp(t)
+	// The only finding of CVE-9 is in a code folder that the owner removed.
+	saveFindings(t, d, notifying("removed", "code", "/old/go.mod", "CVE-9"))
+	if err := d.SaveNotified([]NotifiedRow{notifiedRow("old-key", "CVE-9", 60)}); err != nil {
+		t.Fatal(err)
+	}
+	mustCleanup(t, d, cleanupNow, "/repo")
+	st := mustCleanup(t, d, cleanupNow.Add(days(31)), "/repo")
+	if got := notifiedKeys(t, d); len(got) != 0 || st.Notified != 1 {
+		t.Errorf("keys after 31 days = %v, stats %d, want the row gone: its finding went with the folder", got, st.Notified)
 	}
 }
 
