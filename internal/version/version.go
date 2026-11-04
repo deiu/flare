@@ -58,7 +58,9 @@ func Compare(ecosystem, a, b string) (int, error) {
 
 // Major returns the part of v that names its major line, or "" when the
 // ecosystem has no major rule. Debian, Alpine and Ubuntu fixes always stay in
-// the same release, so they have none.
+// the same release, so they have none. A Mac app updates itself to the newest
+// release, so it has none either (ruling R26): the fix is the lowest fixed
+// version above the installed one.
 //
 // Go standard library and toolchain versions are lines of two numbers ("1.22"),
 // while Go modules use the first number. "Go:stdlib" and "Go:toolchain" are this
@@ -77,7 +79,14 @@ func Major(ecosystem, v string) (string, error) {
 		return firstNumbers(v, 2)
 	case "Flare:runtime":
 		return firstNumbers(v, 2)
-	case "Flare:apple-os", "Flare:macapp", "Flare:browser-extension":
+	case "Flare:macapp":
+		// The number is still read, so that a version that is not dotted is
+		// not comparable here, as it is in Compare.
+		if _, err := firstNumbers(v, 1); err != nil {
+			return "", err
+		}
+		return "", nil
+	case "Flare:apple-os", "Flare:browser-extension":
 		return firstNumbers(v, 1)
 	case "Homebrew":
 		rest, _ := splitRevision(v)

@@ -96,7 +96,7 @@ func TestMajor(t *testing.T) {
 		{"runtime major line is two numbers", "Flare:runtime", "3.12.1", "3.12", false},
 		{"apple os major is the first number", "Flare:apple-os", "15.5", "15", false},
 		{"Homebrew major ignores the revision", "Homebrew", "2.9.3_1", "2", false},
-		{"Mac app major is the first number", "Flare:macapp", "131.0.6778.86", "131", false},
+		{"Mac app has no major rule", "Flare:macapp", "131.0.6778.86", "", false},
 		{"browser extension major is the first number", "Flare:browser-extension", "1.2.3", "1", false},
 		{"npm four numbers are not comparable", "npm", "1.2.3.4", "", true},
 		{"Debian has no major rule", "Debian:12", "1.2-3", "", false},

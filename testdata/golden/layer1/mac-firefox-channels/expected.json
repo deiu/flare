@@ -6,8 +6,7 @@
       "tier": "list",
       "action_type": "update_app",
       "fix": {
-        "version": "126.0",
-        "other_major": true
+        "version": "126.0"
       }
     },
     {
