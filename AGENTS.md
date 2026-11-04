@@ -48,6 +48,7 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
 | `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the action groups and the output JSON |
+| `internal/harness/` | The test harness: the golden layer 1 runner (`TestGolden`), adapters for the reference tools (`npm audit`, `osv-scanner`, `govulncheck`, `brew vulns`, Docker Scout), the join of vulnerability IDs and the comparison with Flare's findings |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`) |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |

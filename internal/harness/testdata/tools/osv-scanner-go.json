@@ -1,0 +1,287 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/tmp/t19/gomod/go.mod",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "golang.org/x/text",
+            "version": "0.3.5",
+            "ecosystem": "Go",
+            "purl": "pkg:golang/golang.org/x/text@0.3.5"
+          },
+          "groups": [
+            {
+              "ids": [
+                "GO-2021-0113",
+                "GHSA-ppp9-7jff-5vj2"
+              ],
+              "aliases": [
+                "CVE-2021-38561",
+                "GHSA-ppp9-7jff-5vj2",
+                "GO-2021-0113"
+              ],
+              "experimental_analysis": {
+                "GO-2021-0113": {
+                  "called": true,
+                  "unimportant": false
+                }
+              },
+              "max_severity": "7.5"
+            },
+            {
+              "ids": [
+                "GO-2022-1059",
+                "GHSA-69ch-w2m2-3vjp"
+              ],
+              "aliases": [
+                "CVE-2022-32149",
+                "GHSA-69ch-w2m2-3vjp",
+                "GO-2022-1059"
+              ],
+              "experimental_analysis": {
+                "GO-2022-1059": {
+                  "called": false,
+                  "unimportant": false
+                }
+              },
+              "max_severity": "7.5"
+            },
+            {
+              "ids": [
+                "GO-2026-5970"
+              ],
+              "aliases": [
+                "CVE-2026-56852",
+                "GO-2026-5970"
+              ],
+              "experimental_analysis": {
+                "GO-2026-5970": {
+                  "called": false,
+                  "unimportant": false
+                }
+              },
+              "max_severity": ""
+            },
+            {
+              "ids": [
+                "GO-2026-6629"
+              ],
+              "aliases": [
+                "CVE-2026-56851",
+                "GO-2026-6629"
+              ],
+              "experimental_analysis": {
+                "GO-2026-6629": {
+                  "called": false,
+                  "unimportant": false
+                }
+              },
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "aliases": [
+                "CVE-2021-38561",
+                "GHSA-ppp9-7jff-5vj2"
+              ],
+              "credits": [
+                {
+                  "name": "Guido Vranken"
+                }
+              ],
+              "database_specific": {
+                "review_status": "REVIEWED",
+                "url": "https://pkg.go.dev/vuln/GO-2021-0113"
+              },
+              "id": "GO-2021-0113",
+              "related": [
+                "CGA-rxmv-qq37-m2jc",
+                "RHBA-2023:1649",
+                "RHSA-2023:0407"
+              ],
+              "schema_version": "1.7.3",
+              "summary": "Out-of-bounds read in golang.org/x/text/language"
+            },
+            {
+              "aliases": [
+                "CVE-2022-32149",
+                "GHSA-69ch-w2m2-3vjp"
+              ],
+              "credits": [
+                {
+                  "name": "Adam Korczynski (ADA Logics)"
+                },
+                {
+                  "name": "OSS-Fuzz"
+                }
+              ],
+              "database_specific": {
+                "review_status": "REVIEWED",
+                "url": "https://pkg.go.dev/vuln/GO-2022-1059"
+              },
+              "id": "GO-2022-1059",
+              "related": [
+                "CGA-wf56-6rqf-4crj"
+              ],
+              "schema_version": "1.7.3",
+              "summary": "Denial of service via crafted Accept-Language header in golang.org/x/text/language"
+            },
+            {
+              "aliases": [
+                "CVE-2026-56852"
+              ],
+              "credits": [
+                {
+                  "name": "Viky Choi (\"vikychoi\" on GitHub)"
+                }
+              ],
+              "database_specific": {
+                "review_status": "REVIEWED",
+                "url": "https://pkg.go.dev/vuln/GO-2026-5970"
+              },
+              "id": "GO-2026-5970",
+              "related": [
+                "RHSA-2026:40964",
+                "RHSA-2026:41020",
+                "RHSA-2026:42083",
+                "RHSA-2026:42230",
+                "RHSA-2026:42241",
+                "RHSA-2026:43015",
+                "RHSA-2026:43119",
+                "RHSA-2026:43311",
+                "RHSA-2026:43554",
+                "RHSA-2026:43581",
+                "RHSA-2026:43716",
+                "RHSA-2026:43797",
+                "RHSA-2026:43799",
+                "RHSA-2026:43801",
+                "RHSA-2026:43803",
+                "RHSA-2026:43852",
+                "RHSA-2026:43866",
+                "RHSA-2026:43873",
+                "RHSA-2026:43906",
+                "RHSA-2026:44151",
+                "RHSA-2026:44152",
+                "RHSA-2026:44162",
+                "RHSA-2026:44430",
+                "RHSA-2026:44451",
+                "RHSA-2026:44479",
+                "RHSA-2026:46953",
+                "RHSA-2026:46960",
+                "RHSA-2026:46988",
+                "RHSA-2026:48306",
+                "RHSA-2026:49317",
+                "RHSA-2026:49360",
+                "RHSA-2026:51065",
+                "RHSA-2026:52912",
+                "RHSA-2026:54364",
+                "RHSA-2026:54549",
+                "RHSA-2026:68334",
+                "RHSA-2026:68335",
+                "RHSA-2026:69258",
+                "RHSA-2026:70201"
+              ],
+              "schema_version": "1.8.0",
+              "summary": "Infinite loop on invalid input in golang.org/x/text"
+            },
+            {
+              "aliases": [
+                "CVE-2026-56851"
+              ],
+              "credits": [
+                {
+                  "name": "Omkhar Arasaratnam (GitHub: omkhar)"
+                }
+              ],
+              "database_specific": {
+                "review_status": "REVIEWED",
+                "url": "https://pkg.go.dev/vuln/GO-2026-6629"
+              },
+              "id": "GO-2026-6629",
+              "related": [
+                "RHSA-2026:58472",
+                "RHSA-2026:62391",
+                "RHSA-2026:68717",
+                "RHSA-2026:68729",
+                "RHSA-2026:70031",
+                "RHSA-2026:70537",
+                "RHSA-2026:70670",
+                "RHSA-2026:70700",
+                "RHSA-2026:72496",
+                "RHSA-2026:72570",
+                "RHSA-2026:72750",
+                "RHSA-2026:73401",
+                "RHSA-2026:73522",
+                "RHSA-2026:73523",
+                "RHSA-2026:73524",
+                "RHSA-2026:74536",
+                "RHSA-2026:74861",
+                "RHSA-2026:74948",
+                "RHSA-2026:75151",
+                "RHSA-2026:76430",
+                "RHSA-2026:76448",
+                "RHSA-2026:76606",
+                "RHSA-2026:76677"
+              ],
+              "schema_version": "1.9.0",
+              "summary": "Panic parsing crafted input in x/text/secure/precis in golang.org/x/text"
+            },
+            {
+              "aliases": [
+                "CVE-2022-32149",
+                "GO-2022-1059"
+              ],
+              "database_specific": {
+                "cwe_ids": [
+                  "CWE-772"
+                ],
+                "github_reviewed": true,
+                "github_reviewed_at": "2022-10-28T20:11:26Z",
+                "nvd_published_at": "2022-10-14T15:15:00Z",
+                "severity": "HIGH"
+              },
+              "id": "GHSA-69ch-w2m2-3vjp",
+              "schema_version": "1.9.0",
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "golang.org/x/text/language Denial of service via crafted Accept-Language header"
+            },
+            {
+              "aliases": [
+                "CVE-2021-38561",
+                "GO-2021-0113"
+              ],
+              "database_specific": {
+                "cwe_ids": [
+                  "CWE-125"
+                ],
+                "github_reviewed": true,
+                "github_reviewed_at": "2023-01-09T20:02:12Z",
+                "nvd_published_at": "2022-12-26T06:15:00Z",
+                "severity": "HIGH"
+              },
+              "id": "GHSA-ppp9-7jff-5vj2",
+              "schema_version": "1.9.0",
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "golang.org/x/text/language Out-of-bounds Read vulnerability"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

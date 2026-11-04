@@ -1,0 +1,69 @@
+{
+  "findings": [
+    {
+      "formula": "gh",
+      "version": "2.96.0",
+      "tag": "v2.96.0",
+      "repo_url": "https://github.com/cli/cli",
+      "vulnerabilities": [
+        {
+          "id": "CVE-2026-64652",
+          "severity": "LOW",
+          "summary": "GitHub CLI: Partial token disclosure in `gh auth status` output",
+          "aliases": [
+            "GHSA-cg6r-mpgc-h9mm",
+            "GO-2026-6766"
+          ],
+          "fixed_versions": [
+            "55dbb4dc6b7edb10b48e3d7fc5bccd32318d1b55",
+            "3f6a16a9f8c7fe9676aa8d8f47b399310dd231c3",
+            "2.97.0"
+          ]
+        },
+        {
+          "id": "CVE-2026-64653",
+          "severity": "UNKNOWN",
+          "summary": "GitHub CLI: Unescaped variable components in request URLs could allow path traversal",
+          "aliases": [
+            "GHSA-4fjg-2h4q-fwg3",
+            "GO-2026-6765"
+          ],
+          "fixed_versions": [
+            "55dbb4dc6b7edb10b48e3d7fc5bccd32318d1b55",
+            "0c2eea6338a2323cfff000160b9b5a56a38d2a06"
+          ]
+        },
+        {
+          "id": "CVE-2026-64654",
+          "severity": "UNKNOWN",
+          "summary": "GitHub CLI: Terminal escape sequence injection in multiple `gh` commands",
+          "aliases": [
+            "GHSA-3m3g-3wcr-px46"
+          ],
+          "fixed_versions": [
+            "55dbb4dc6b7edb10b48e3d7fc5bccd32318d1b55",
+            "2a1409fe88d416cc85fc96fb5bc473f83ed5a054"
+          ]
+        },
+        {
+          "id": "CVE-2026-64655",
+          "severity": "UNKNOWN",
+          "summary": "GitHub CLI: Attestation Verification Bypass via Unescaped Regex Metacharacters in SAN Matching",
+          "aliases": [
+            "GHSA-mm27-mwq9-fr5g",
+            "GO-2026-6767"
+          ],
+          "fixed_versions": [
+            "55dbb4dc6b7edb10b48e3d7fc5bccd32318d1b55"
+          ]
+        }
+      ],
+      "patched": []
+    }
+  ],
+  "skipped_formulae": [],
+  "checked": 22,
+  "complete": false,
+  "outdated_without_sbom": [],
+  "unscanned_formulae": {}
+}
