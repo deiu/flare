@@ -1,0 +1,14 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Google Chrome.app|120.0|CVE-2024-4671",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "relaunch",
+      "fix": {
+        "version": "124.0.6367.201",
+        "other_major": true
+      }
+    }
+  ]
+}

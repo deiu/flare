@@ -42,7 +42,8 @@ type Result struct {
 
 // Scan reads every app in <root>/Applications and <home>/Applications: the
 // bundles there and in one level of subfolders such as Utilities. A link is
-// never followed, so a link to a bundle outside these folders is not read.
+// never followed, so a link to a bundle outside these folders is not read;
+// it is listed as not checked instead.
 //
 // cache and procs may be nil. previous gives the input stored by the last scan
 // for an app path; it is where RunningVersion comes from, because a running
@@ -102,12 +103,13 @@ func findApps(dir string, res *Result) []string {
 		return nil
 	}
 	for _, e := range entries {
-		// Only a real folder counts: a link is skipped, so nothing outside
-		// the Applications folders is read.
+		path := filepath.Join(resolved, e.Name())
+		if skipLink(path, e, res) {
+			continue
+		}
 		if !e.IsDir() {
 			continue
 		}
-		path := filepath.Join(resolved, e.Name())
 		if strings.HasSuffix(e.Name(), ".app") {
 			apps = append(apps, path)
 			continue
@@ -118,12 +120,34 @@ func findApps(dir string, res *Result) []string {
 			continue
 		}
 		for _, s := range subs {
+			sub := filepath.Join(path, s.Name())
+			if skipLink(sub, s, res) {
+				continue
+			}
 			if s.IsDir() && strings.HasSuffix(s.Name(), ".app") {
-				apps = append(apps, filepath.Join(path, s.Name()))
+				apps = append(apps, sub)
 			}
 		}
 	}
 	return apps
+}
+
+// skipLink reports whether e is a link that the scan will not follow, and
+// lists it as not checked. A link could lead outside the Applications
+// folders, so it is never read; but a silent skip would let an app that the
+// person runs read as "no findings" (doubt-means-not-sure). Only a link to an
+// app or to a folder counts; a link to a plain file is not an app.
+func skipLink(path string, e os.DirEntry, res *Result) bool {
+	if e.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	if !strings.HasSuffix(e.Name(), ".app") {
+		if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+			return true
+		}
+	}
+	res.NotChecked = append(res.NotChecked, unparsed(path))
+	return true
 }
 
 func scanApp(app string, cache inventory.Cache, running []Process, previous func(string) (inventory.Input, bool), res *Result) {

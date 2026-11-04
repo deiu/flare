@@ -2,6 +2,7 @@ package macapps
 
 import (
 	"bytes"
+	"errors"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -33,6 +34,12 @@ func (SystemProcs) Running() ([]Process, error) {
 		}
 		start := time.Unix(int64(p.Proc.P_starttime.Sec), int64(p.Proc.P_starttime.Usec)*1000)
 		out = append(out, Process{PID: pid, ExecPath: path, Start: start})
+	}
+	// A table with processes but no readable path means the kernel refused
+	// every read, and an empty list would read as "nothing is running", which
+	// hides every pending relaunch.
+	if len(procs) > 0 && len(out) == 0 {
+		return nil, errors.New("macapps: no process path could be read")
 	}
 	return out, nil
 }

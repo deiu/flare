@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"time"
+
+	"github.com/deiu/flare/internal/inventory/macapps"
 )
 
 // Scan areas. An empty Areas list means all three.
@@ -43,6 +45,9 @@ type Options struct {
 	// NoSync scans with the feed data already in the database. The app sets
 	// it on a network that it must not use (main design 11.1).
 	NoSync bool
+	// Procs lists the running processes for the pending relaunch check of
+	// Mac apps. Nil means the processes of this Mac; tests give a fixed list.
+	Procs macapps.ProcessLister
 }
 
 // DefaultOptions returns the options of a normal run on the owner's Mac.

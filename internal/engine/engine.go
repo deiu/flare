@@ -24,6 +24,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
+	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
 )
@@ -88,6 +89,7 @@ var areaScanners = []struct {
 	kinds []string // the inventory.Input kinds the scanner returns
 	scan  areaScanner
 }{
+	{AreaMac, []string{macapps.InputKind}, scanMac},
 	{AreaCode, []string{lockfiles.KindLockfile}, scanCode},
 }
 
@@ -426,6 +428,31 @@ func checkOptions(o Options) ([]string, error) {
 		}
 	}
 	return areas, nil
+}
+
+// scanMac is the Mac area. Later scanners of this area (Homebrew, runtimes)
+// run from this function too and add their inputs to the result.
+func scanMac(_ context.Context, o Options, env scanEnv) (areaResult, error) {
+	var procs macapps.ProcessLister = macapps.SystemProcs{}
+	if o.Procs != nil {
+		procs = o.Procs
+	}
+	var prevErr error
+	previous := func(path string) (inventory.Input, bool) {
+		in, ok, err := env.Previous(macapps.InputKind, path)
+		if err != nil && prevErr == nil {
+			prevErr = err
+		}
+		return in, ok
+	}
+	res, err := macapps.Scan(o.Root, o.Home, env.Cache(macapps.InputKind), procs, previous)
+	if err == nil {
+		err = prevErr
+	}
+	if err != nil {
+		return areaResult{}, err
+	}
+	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs}, nil
 }
 
 // errNoCodeFolders fails the code area when it is selected with no folder:

@@ -1,0 +1,23 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|firefox|$INPUT/root/Applications/Firefox.app|125.0|CVE-2024-4367",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "126.0",
+        "other_major": true
+      }
+    },
+    {
+      "key": "vuln|Flare:macapp|firefox-esr|$INPUT/home/Applications/Firefox.app|115.0|CVE-2024-4777",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "115.11"
+      }
+    }
+  ]
+}

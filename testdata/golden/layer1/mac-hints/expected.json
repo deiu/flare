@@ -1,0 +1,32 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|iterm2|$INPUT/root/Applications/iTerm.app|3.5.0|CVE-2024-99101",
+      "confidence": "not_sure",
+      "tier": "top",
+      "action_type": "remove_or_mitigate",
+      "fix": {
+        "no_fix": true
+      }
+    },
+    {
+      "key": "vuln|Flare:macapp|zoom|$INPUT/root/Applications/Zoom.app|5.0|CVE-2024-99102",
+      "confidence": "not_sure",
+      "tier": "top",
+      "action_type": "update_app",
+      "fix": {
+        "version": "6.0",
+        "other_major": true
+      }
+    },
+    {
+      "key": "vuln|Flare:macapp|cursor|$INPUT/root/Applications/Cursor.app|1.0|CVE-2024-99103",
+      "confidence": "not_sure",
+      "tier": "hidden",
+      "action_type": "remove_or_mitigate",
+      "fix": {
+        "no_fix": true
+      }
+    }
+  ]
+}

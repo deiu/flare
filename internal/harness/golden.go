@@ -21,6 +21,7 @@ import (
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -53,7 +54,26 @@ type goldenCase struct {
 	// FeedTamper breaks the built feed. "signature" changes one byte of the
 	// manifest signature.
 	FeedTamper string `json:"feed_tamper"`
+	// FakeProcesses is the process list that the Mac app scan sees. The case
+	// never reads the processes of the real Mac. ExecPath may hold $INPUT.
+	FakeProcesses []goldenProcess `json:"fake_processes"`
+	// PreviousInput names a folder beside input/ that is scanned first, at the
+	// same path, before input/ replaces it: the stored result of the first
+	// scan is what the second one compares against (a stored app version).
+	PreviousInput string `json:"previous_input"`
 }
+
+// goldenProcess is one fake running process. Start is an RFC 3339 time; a
+// time long ago is before every file in the copied input, which are new.
+type goldenProcess struct {
+	ExecPath string `json:"exec_path"`
+	Start    string `json:"start"`
+}
+
+// goldenProcs is the fixed process list of a case.
+type goldenProcs []macapps.Process
+
+func (g goldenProcs) Running() ([]macapps.Process, error) { return g, nil }
 
 // goldenExpected is expected.json. A list that is left out must be empty in
 // the output: an entry that no one expected is a change too.
@@ -93,7 +113,19 @@ func RunGolden(t *testing.T, caseDir string) {
 	testfeed.Build(t, feedDir, c.Feed...)
 	goldenTamper(t, feedDir, c.FeedTamper)
 
-	input := goldenCopyInput(t, filepath.Join(caseDir, "input"))
+	first := "input"
+	if c.PreviousInput != "" {
+		first = c.PreviousInput
+	}
+	input := goldenCopyInput(t, filepath.Join(caseDir, first))
+	procs := goldenProcs{}
+	for _, p := range c.FakeProcesses {
+		start, err := time.Parse(time.RFC3339, p.Start)
+		if err != nil {
+			t.Fatalf("%s: fake process start: %v", caseDir, err)
+		}
+		procs = append(procs, macapps.Process{PID: len(procs) + 1, ExecPath: strings.ReplaceAll(p.ExecPath, goldenInputToken, input), Start: start})
+	}
 	o := engine.Options{
 		DataDir:       t.TempDir(),
 		FeedURL:       feedDir,
@@ -104,11 +136,27 @@ func RunGolden(t *testing.T, caseDir string) {
 		Root:          filepath.Join(input, "root"),
 		Now:           func() time.Time { return goldenNow },
 		NoNotifyState: true,
+		// The scan never reads the processes of the real Mac. The first scan
+		// of a two step case sees no process, so nothing is pending yet.
+		Procs: goldenProcs{},
 	}
 	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
 		o.Folders = []string{filepath.Join(input, "code")}
 	}
 
+	if c.PreviousInput != "" {
+		if _, _, err := engine.Run(context.Background(), o); err != nil {
+			t.Fatalf("first scan of %s: %v", c.PreviousInput, err)
+		}
+		// The second scan reads the same path with the new files.
+		if err := os.RemoveAll(input); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.CopyFS(input, os.DirFS(filepath.Join(caseDir, "input"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.Procs = procs
 	out, _, err := engine.Run(context.Background(), o)
 	if want.Error != "" {
 		target, ok := goldenErrors[want.Error]

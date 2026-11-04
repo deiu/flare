@@ -1,0 +1,15 @@
+{
+  "areas": [
+    "mac"
+  ],
+  "feed": [
+    "seq1"
+  ],
+  "previous_input": "input-before",
+  "fake_processes": [
+    {
+      "exec_path": "$INPUT/root/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "start": "2020-01-01T00:00:00Z"
+    }
+  ]
+}

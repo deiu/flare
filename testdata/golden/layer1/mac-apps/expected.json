@@ -1,0 +1,33 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Google Chrome.app|100.0.4896.60|CVE-2023-4863",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "update_app",
+      "fix": {
+        "version": "116.0.5845.187",
+        "other_major": true
+      }
+    },
+    {
+      "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Google Chrome.app|100.0.4896.60|CVE-2024-4671",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "124.0.6367.201",
+        "other_major": true
+      }
+    }
+  ],
+  "not_checked": [
+    {
+      "kind": "app",
+      "name": "com.example.mystery",
+      "version": "2.0",
+      "location": "$INPUT/root/Applications/Mystery.app",
+      "reason": "not_in_mapping"
+    }
+  ]
+}
