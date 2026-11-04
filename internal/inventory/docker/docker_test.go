@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -392,7 +393,7 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := ScanImages(context.Background(), c, nil)
+	res, err := ScanImages(context.Background(), c, nil, Budget{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +438,7 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 	// Second scan: the digest is cached, so the image is not saved again,
 	// and the container no longer publishes a port.
 	published.Store(false)
-	res2, err := ScanImages(context.Background(), c, mapCache{in.Path: in})
+	res2, err := ScanImages(context.Background(), c, mapCache{in.Path: in}, Budget{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,5 +623,121 @@ func TestScanDockerfiles(t *testing.T) {
 	}
 	if len(res.Inputs) != 3 {
 		t.Errorf("got %d inputs, want one per Dockerfile (3)", len(res.Inputs))
+	}
+}
+
+// clockAPI is an API whose image reads take took of a fake clock, so a test
+// can spend the scan budget without waiting.
+type clockAPI struct {
+	images []Image
+	now    time.Time
+	took   time.Duration
+	read   []string
+}
+
+func (a *clockAPI) Images(context.Context) ([]Image, error)         { return a.images, nil }
+func (a *clockAPI) Containers(context.Context) ([]Container, error) { return nil, nil }
+func (a *clockAPI) ImageFS(_ context.Context, id string) (scalibrfs.FS, func(), error) {
+	a.read = append(a.read, id)
+	a.now = a.now.Add(a.took)
+	return scalibrfs.DirFS("testdata/debian12"), func() {}, nil
+}
+
+// TestScanImagesStopsReadingAtTheBudget checks ruling R47: the images that
+// the budget does not reach are listed as scan_budget and the result is
+// partial, so their stored findings stay; an image in the cache is still
+// given, because it needs no read.
+func TestScanImagesStopsReadingAtTheBudget(t *testing.T) {
+	api := &clockAPI{took: 2 * time.Minute, now: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC), images: []Image{
+		{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"a:1"}},
+		{ID: "sha256:b", Digest: "sha256:db", Tags: []string{"b:1"}},
+		{ID: "sha256:c", Digest: "sha256:dc", Tags: []string{"c:1"}},
+		{ID: "sha256:d", Digest: "sha256:dd", Tags: []string{"d:1"}},
+		{ID: "sha256:e", Digest: "sha256:de", Tags: []string{"e:1"}},
+	}}
+	cached := inventory.Input{Path: "sha256:e", Kind: KindImage, Fingerprint: "sha256:de",
+		Components: []inventory.Component{{Kind: inventory.KindImagePackage, Name: "openssl"}}}
+	res, err := ScanImages(context.Background(), api, mapCache{cached.Path: cached},
+		Budget{Limit: 5 * time.Minute, Now: func() time.Time { return api.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a starts at 0, b at 2 and c at 4 minutes; d would start at 6.
+	if want := []string{"sha256:a", "sha256:b", "sha256:c"}; !slices.Equal(api.read, want) {
+		t.Errorf("read %v, want %v", api.read, want)
+	}
+	var nc []string
+	for _, n := range res.NotChecked {
+		nc = append(nc, n.Name+" "+n.Reason)
+	}
+	if want := []string{"d:1 scan_budget"}; !slices.Equal(nc, want) {
+		t.Errorf("not checked = %q, want %q", nc, want)
+	}
+	if !res.Partial || len(res.Errors) != 0 {
+		t.Errorf("partial %v, errors %v; want a partial result with no error", res.Partial, res.Errors)
+	}
+	var inputs []string
+	for _, in := range res.Inputs {
+		inputs = append(inputs, in.Path)
+	}
+	if want := []string{"sha256:a", "sha256:b", "sha256:c", "sha256:e"}; !slices.Equal(inputs, want) {
+		t.Errorf("inputs %v, want %v", inputs, want)
+	}
+}
+
+// TestScanImagesGivesTheInputsReadBeforeACancel checks that a cancelled
+// scan still returns the images it read, so the engine can store them and
+// the next scan does not read them again (ruling R47).
+func TestScanImagesGivesTheInputsReadBeforeACancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	api := &cancelAPI{clockAPI: clockAPI{images: []Image{
+		{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"a:1"}},
+		{ID: "sha256:b", Digest: "sha256:db", Tags: []string{"b:1"}},
+		{ID: "sha256:c", Digest: "sha256:dc", Tags: []string{"c:1"}},
+	}}, cancelAt: "sha256:b", cancel: cancel}
+	res, err := ScanImages(ctx, api, nil, Budget{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if len(res.Inputs) != 1 || res.Inputs[0].Path != "sha256:a" {
+		t.Errorf("inputs = %+v, want only sha256:a", res.Inputs)
+	}
+}
+
+// cancelAPI cancels the scan when it is asked for one image.
+type cancelAPI struct {
+	clockAPI
+	cancelAt string
+	cancel   func()
+}
+
+func (a *cancelAPI) ImageFS(ctx context.Context, id string) (scalibrfs.FS, func(), error) {
+	if id == a.cancelAt {
+		a.cancel()
+		return nil, nil, ctx.Err()
+	}
+	return a.clockAPI.ImageFS(ctx, id)
+}
+
+// blockingAPI is an API whose image read waits until its context ends, like
+// the export of a very large image.
+type blockingAPI struct{ clockAPI }
+
+func (a *blockingAPI) ImageFS(ctx context.Context, _ string) (scalibrfs.FS, func(), error) {
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
+}
+
+// TestScanImagesListsAnImageThatTheBudgetCutsOff checks that a read the end
+// of the budget stops is a scan_budget entry and not an error line: the
+// image is fine, the scan only ran out of time (ruling R47).
+func TestScanImagesListsAnImageThatTheBudgetCutsOff(t *testing.T) {
+	api := &blockingAPI{clockAPI{images: []Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"a:1"}}}}}
+	res, err := ScanImages(context.Background(), api, nil, Budget{Limit: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 || len(res.NotChecked) != 1 || res.NotChecked[0].Reason != inventory.ReasonScanBudget || !res.Partial {
+		t.Errorf("errors %v, not checked %+v, partial %v; want one scan_budget entry and a partial result", res.Errors, res.NotChecked, res.Partial)
 	}
 }

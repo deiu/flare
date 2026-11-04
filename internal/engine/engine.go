@@ -55,6 +55,19 @@ const cacheVersion = 5
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
+// The time that one scan may spend reading Docker images (ruling R47). An
+// image export can take minutes, so without a limit a Mac with many new
+// images would hold engine.lock, and the agent's scan, for a long time; the
+// images not reached are read by the next scans. A background scan gets
+// less, like the Go call check (ruling R38). dockerClock is time.Now; tests
+// replace it to spend the budget without waiting.
+const (
+	dockerBudgetUser       = 5 * time.Minute
+	dockerBudgetBackground = 2 * time.Minute
+)
+
+var dockerClock = time.Now
+
 // areaResult is what one scan area found. Errors names each input the area
 // could not read; the rest of the area still counts. Inputs holds every input
 // the scanner went through, read or taken from the cache.
@@ -295,8 +308,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 	}
 	// A cancelled scan stops here, so that it cannot store a partial result
-	// as if it were the whole Mac.
+	// as if it were the whole Mac. The inputs read so far are stored first,
+	// with no deletion (ruling R47): they are caches that stay true on their
+	// own, and without them a scan that is always cancelled (the agent's
+	// time limit on a Mac with many new images) would read the same images
+	// again every time and never finish.
 	if err := ctx.Err(); err != nil {
+		if serr := db.SaveInputs(inputs, nil); serr != nil {
+			return finding.Output{}, Stats{}, errors.Join(err, serr)
+		}
 		return finding.Output{}, Stats{}, err
 	}
 	if err := env.cache.err; err != nil {
@@ -687,9 +707,17 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 	case err != nil:
 		out.Errors = append(out.Errors, fmt.Sprintf("images: %v", err))
 	default:
-		res, err := docker.ScanImages(ctx, api, env.Cache(docker.KindImage))
+		budget := docker.Budget{Limit: dockerBudgetUser, Now: dockerClock}
+		if o.Background {
+			budget.Limit = dockerBudgetBackground
+		}
+		res, err := docker.ScanImages(ctx, api, env.Cache(docker.KindImage), budget)
 		if err != nil {
+			// The images read before the error are kept for the cache, so a
+			// cancelled scan does not read them again (ruling R47). The error
+			// line keeps the image part from counting as covered.
 			out.Errors = append(out.Errors, fmt.Sprintf("images: %v", err))
+			out.Inputs = append(out.Inputs, res.Inputs...)
 		} else {
 			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
 			out.docker.images = len(res.Errors) == 0 && !res.Partial

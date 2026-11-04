@@ -141,4 +141,7 @@ const (
 	// so no lock file was read. It is a normal state for a person who has
 	// not chosen folders yet, not an error, but the code was not checked.
 	ReasonNoCodeFolders = "no_code_folders"
+	// ReasonScanBudget marks an image that the scan had no time left to read
+	// (ruling R47). A later scan reads it; its stored findings stay.
+	ReasonScanBudget = "scan_budget"
 )

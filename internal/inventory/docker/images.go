@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/osv-scalibr/artifact/image/layerscanning/image"
 	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
@@ -57,6 +58,16 @@ type API interface {
 	ImageFS(ctx context.Context, id string) (scalibrfs.FS, func(), error)
 }
 
+// Budget is the time that ScanImages may spend reading images (ruling R47).
+// Each new image needs an export of the whole image, so a Mac with many new
+// or large images could hold engine.lock for a long time; the images not
+// reached are read by the next scans. A zero Limit means no limit. Now is the
+// clock, time.Now when nil; tests give a fake one.
+type Budget struct {
+	Limit time.Duration
+	Now   func() time.Time
+}
+
 // maxImageSize is the largest image that the scan exports. A larger image
 // would need several gigabytes of temporary disk twice over (the export and
 // the copy that layerscanning makes), so it is listed as not checked instead.
@@ -68,8 +79,19 @@ const maxImageSize = 2 << 30
 // Exposure comes from the running containers and is set on every scan, also
 // for a cached image, because a container can start or stop without any
 // change to the image. A nil cache means no cache.
-func ScanImages(ctx context.Context, api API, cache inventory.Cache) (Result, error) {
+//
+// Reading stops when the budget is spent: each image that still needs a read
+// is listed as scan_budget and the result is Partial, so its stored findings
+// stay; a cached image is still given. An image whose read the end of the
+// budget cuts off is listed the same way. When ctx ends, the result holds
+// the images read so far with the error, so the caller can keep them.
+func ScanImages(ctx context.Context, api API, cache inventory.Cache, budget Budget) (Result, error) {
 	var res Result
+	now := budget.Now
+	if now == nil {
+		now = time.Now
+	}
+	start := now()
 	// One engine runs at a time (engine.lock), so a tarball of this name
 	// that is still there was left by a scan that was killed.
 	removeStaleTarballs()
@@ -131,7 +153,24 @@ func ScanImages(ctx context.Context, api API, cache inventory.Cache) (Result, er
 			in, hit = cache.Get(img.ID, fp)
 		}
 		if !hit {
-			comps, nc, err := scanImage(ctx, api, img.ID, ref, fp)
+			left := budget.Limit - now().Sub(start)
+			if budget.Limit > 0 && left <= 0 {
+				res.NotChecked = append(res.NotChecked, budgetEntry(ref, fp))
+				res.Partial = true
+				continue
+			}
+			rctx, cancel := ctx, context.CancelFunc(func() {})
+			if budget.Limit > 0 {
+				rctx, cancel = context.WithTimeout(ctx, left)
+			}
+			comps, nc, err := scanImage(rctx, api, img.ID, ref, fp)
+			budgetEnded := rctx.Err() != nil && ctx.Err() == nil
+			cancel()
+			if err != nil && budgetEnded {
+				res.NotChecked = append(res.NotChecked, budgetEntry(ref, fp))
+				res.Partial = true
+				continue
+			}
 			if err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %v", ref, img.ID, err))
 				continue
@@ -147,6 +186,12 @@ func ScanImages(ctx context.Context, api API, cache inventory.Cache) (Result, er
 		}
 	}
 	return res, nil
+}
+
+// budgetEntry is the not checked entry of an image that the budget did not
+// reach.
+func budgetEntry(ref, fp string) inventory.NotChecked {
+	return inventory.NotChecked{Kind: inventory.KindImagePackage, Name: ref, Location: fp, Reason: inventory.ReasonScanBudget}
 }
 
 func scanImage(ctx context.Context, api API, id, ref, digest string) ([]inventory.Component, []inventory.NotChecked, error) {

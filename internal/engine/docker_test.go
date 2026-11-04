@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,13 +27,20 @@ type fakeDocker struct {
 	images     []docker.Image
 	fs         map[string]string // image ID to folder
 	containers []docker.Container
+	// onRead, when set, runs before each image read; an error fails the read.
+	onRead func(ctx context.Context, id string) error
 }
 
 func (f *fakeDocker) Images(context.Context) ([]docker.Image, error) { return f.images, nil }
 func (f *fakeDocker) Containers(context.Context) ([]docker.Container, error) {
 	return f.containers, nil
 }
-func (f *fakeDocker) ImageFS(_ context.Context, id string) (scalibrfs.FS, func(), error) {
+func (f *fakeDocker) ImageFS(ctx context.Context, id string) (scalibrfs.FS, func(), error) {
+	if f.onRead != nil {
+		if err := f.onRead(ctx, id); err != nil {
+			return nil, nil, err
+		}
+	}
 	return scalibrfs.DirFS(f.fs[id]), func() {}, nil
 }
 
@@ -241,5 +250,89 @@ func TestDockerNotRunningIsListedAndIsNoError(t *testing.T) {
 	}
 	if strings.Join(reasons, ",") != inventory.ReasonDockerNotRunning {
 		t.Errorf("not checked reasons = %v, want only %s", reasons, inventory.ReasonDockerNotRunning)
+	}
+}
+
+// threeImages returns a fake Docker with three Debian images, a, b and c.
+func threeImages(t *testing.T) *fakeDocker {
+	t.Helper()
+	dir := filepath.Join(resolved(t, t.TempDir()), "image")
+	writeDebianImage(t, dir)
+	f := &fakeDocker{fs: map[string]string{}}
+	for _, id := range []string{"a", "b", "c"} {
+		f.images = append(f.images, docker.Image{ID: "sha256:" + id, Digest: "sha256:d" + id, Tags: []string{id + ":1"}})
+		f.fs["sha256:"+id] = dir
+	}
+	return f
+}
+
+// TestDockerImageBudgetDependsOnTheScanMode checks ruling R47: a user scan
+// reads images for 5 minutes and a background scan for 2; the images not
+// reached are scan_budget entries, not error lines.
+func TestDockerImageBudgetDependsOnTheScanMode(t *testing.T) {
+	tests := []struct {
+		name       string
+		background bool
+		want       []string // the images given scan_budget
+	}{
+		{"a user scan reads for 5 minutes", false, []string{"c:1"}},
+		{"a background scan reads for 2 minutes", true, []string{"b:1", "c:1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := testNow
+			old := dockerClock
+			t.Cleanup(func() { dockerClock = old })
+			dockerClock = func() time.Time { return clock }
+			f := threeImages(t)
+			// Each read takes 3 minutes of the fake clock.
+			f.onRead = func(context.Context, string) error { clock = clock.Add(3 * time.Minute); return nil }
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas = []string{AreaDocker}
+			o.Docker = f.connect
+			o.Background = tt.background
+			out := mustRun(t, o)
+			if len(out.Errors) != 0 {
+				t.Errorf("Errors = %q, want none", out.Errors)
+			}
+			var got []string
+			for _, nc := range out.NotChecked {
+				if nc.Reason == inventory.ReasonScanBudget {
+					got = append(got, nc.Name)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("scan_budget entries = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCancelledScanKeepsTheImagesItRead checks ruling R47: a scan cancelled
+// while it reads images stores the images it finished, so the next scan
+// takes them from the cache and does not export them again.
+func TestCancelledScanKeepsTheImagesItRead(t *testing.T) {
+	f := threeImages(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.onRead = func(ctx context.Context, id string) error {
+		if id == "sha256:b" {
+			cancel()
+			return ctx.Err()
+		}
+		return nil
+	}
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaDocker}
+	o.Docker = f.connect
+	if _, _, err := Run(ctx, o); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want context.Canceled", err)
+	}
+
+	var read []string
+	f.onRead = func(_ context.Context, id string) error { read = append(read, id); return nil }
+	mustRun(t, o)
+	if want := []string{"sha256:b", "sha256:c"}; !slices.Equal(read, want) {
+		t.Errorf("the next scan read %v, want %v: sha256:a was read before the cancel", read, want)
 	}
 }
