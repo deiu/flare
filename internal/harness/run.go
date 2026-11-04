@@ -304,7 +304,8 @@ func planLayer3(ctx context.Context, o RunOptions) plan {
 	p.eng.NoNotifyState = true
 	p.eng.Folders = o.Folders
 	p.eng.Areas = []string{engine.AreaMac, engine.AreaDocker}
-	// The code area fails without folders, so it is selected only with some.
+	// Without folders the code area only reports no_code_folders, which is
+	// no difference a tool can show, so it is selected only with some.
 	if len(o.Folders) > 0 {
 		p.eng.Areas = []string{engine.AreaMac, engine.AreaCode, engine.AreaDocker}
 	}

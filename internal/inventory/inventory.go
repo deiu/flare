@@ -133,4 +133,8 @@ const (
 	// finish: its findings keep their normal tier, and this entry says why
 	// none was lowered (engine design 5.3).
 	ReasonGoCallCheckFailed = "go_call_check_failed"
+	// ReasonNoCodeFolders says that the code area ran with no folder chosen,
+	// so no lock file was read. It is a normal state for a person who has
+	// not chosen folders yet, not an error, but the code was not checked.
+	ReasonNoCodeFolders = "no_code_folders"
 )

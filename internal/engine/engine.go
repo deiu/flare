@@ -67,6 +67,10 @@ type areaResult struct {
 	// images need a running Docker and the Dockerfiles do not, so an error
 	// in one must not keep the stored findings of the other.
 	docker dockerCoverage
+	// notCovered is true when the area gave no error but did not read what
+	// it stands for (the code area with no folder). The area is then not
+	// clean, so the scan deletes none of its stored findings.
+	notCovered bool
 }
 
 // dockerCoverage says which part of the docker area ran with no error:
@@ -278,6 +282,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 		if a.area == AreaDocker {
 			dockerCov = res.docker
+		}
+		if res.notCovered {
+			clean[a.area] = false
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
@@ -629,15 +636,18 @@ func (r *areaResult) add(comps []inventory.Component, nc []inventory.NotChecked,
 	r.Inputs = append(r.Inputs, ins...)
 }
 
-// errNoCodeFolders fails the code area when it is selected with no folder:
-// an empty result would read as code with no problems.
-var errNoCodeFolders = errors.New("no code folders selected")
-
 // scanCode reads the lock files under the selected folders. A lock file
 // whose fingerprint is unchanged gives its stored components.
+//
+// With no folder, the area gives one not checked entry and no error: a person
+// who has not chosen folders yet has nothing broken, and an error line would
+// make every whole scan fail (exit 2). An empty result must still not read as
+// code with no problems, so the entry says why, and the area is not clean.
 func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	if len(o.Folders) == 0 {
-		return areaResult{}, errNoCodeFolders
+		return areaResult{notCovered: true, NotChecked: []inventory.NotChecked{{
+			Kind: inventory.KindPackage, Name: "code folders", Reason: inventory.ReasonNoCodeFolders,
+		}}}, nil
 	}
 	res, err := lockfiles.Scan(ctx, o.Folders, env.Cache(lockfiles.KindLockfile))
 	if err != nil {

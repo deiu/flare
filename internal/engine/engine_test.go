@@ -177,7 +177,6 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 		findings int
 	}{
 		{"a folder that is gone fails the code area", []string{filepath.Join(t.TempDir(), "gone")}, 0},
-		{"the code area with no folder selected says so", nil, 0},
 		{"a lock file that cannot be parsed leaves the others", []string{broken, good}, 1},
 	}
 	for _, tc := range tests {
@@ -196,6 +195,45 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 				t.Errorf("FeedSeq = %d, want 1: the run must go on to the sync", out.FeedSeq)
 			}
 		})
+	}
+}
+
+// TestCodeAreaWithNoFoldersIsNotCheckedAndNotAnError checks that a scan
+// with no code folder (none given, none stored) gives a no_code_folders
+// entry and no error line, so a whole scan before the person chose folders
+// does not fail; and that it deletes no stored code finding, because the
+// code was not checked.
+func TestCodeAreaWithNoFoldersIsNotCheckedAndNotAnError(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	first := mustRun(t, o)
+	if len(first.Findings) != 1 {
+		t.Fatalf("findings = %v, want the lodash finding", keysOf(first.Findings))
+	}
+
+	o.Folders = nil
+	out := mustRun(t, o)
+	if len(out.Errors) != 0 {
+		t.Errorf("Errors = %q, want none", out.Errors)
+	}
+	var reasons []string
+	for _, nc := range out.NotChecked {
+		reasons = append(reasons, nc.Reason)
+	}
+	if !slices.Equal(reasons, []string{inventory.ReasonNoCodeFolders}) {
+		t.Errorf("not checked reasons = %v, want only no_code_folders", reasons)
+	}
+	var seen map[string]time.Time
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		seen, err = db.FindingsFirstSeen()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := seen[first.Findings[0].Key]; !ok {
+		t.Errorf("the stored lodash finding was deleted by a scan that read no code")
 	}
 }
 
