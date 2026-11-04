@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/engine"
 )
 
 func mkMark(scope, value, who, verdict string) edb.MarkRecord {
@@ -109,5 +111,120 @@ func TestLayer2ReviewsKeepNoLocalPath(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Value != key || got[0].Who != edb.WhoBuilder || !got[0].Date.Equal(m.Date) {
 		t.Errorf("LoadReviews = %+v, want the key %q back", got, key)
+	}
+}
+
+// TestLayer3ReviewKeepsTheOwnersMark checks that a layer 3 review never
+// replaces the owner's irrelevant mark in the real engine store: the store
+// keeps one record per scope, value and who, and a mark hides a finding
+// while a review does not.
+func TestLayer3ReviewKeepsTheOwnersMark(t *testing.T) {
+	o := RunOptions{DataDir: t.TempDir()}
+	key := "vuln|npm|lodash|/repo:package-lock.json|4.17.20|CVE-2021-23337"
+	mark := mkMark(edb.ScopeKey, key, edb.WhoOwner, edb.VerdictIrrelevant)
+	if err := withEngineDB(o.DataDir, func(db *edb.DB) error { return db.AddMark(mark) }); err != nil {
+		t.Fatal(err)
+	}
+	steps := []struct {
+		name    string
+		review  edb.MarkRecord
+		wantErr error
+	}{
+		{"an owner review on the owner's mark is refused",
+			mkMark(edb.ScopeKey, key, edb.WhoOwner, edb.VerdictAccepted), ErrBadReview},
+		{"a builder review on the same key is stored beside it",
+			mkMark(edb.ScopeKey, key, edb.WhoBuilder, edb.VerdictToolWrong), nil},
+		{"an owner review on a pattern is stored",
+			mkMark(edb.ScopeVuln, "CVE-2021-23337", edb.WhoOwner, edb.VerdictAccepted), nil},
+		{"a second owner review replaces the first",
+			mkMark(edb.ScopeVuln, "CVE-2021-23337", edb.WhoOwner, edb.VerdictFlareWrong), nil},
+	}
+	for _, s := range steps {
+		if err := AddReview(3, o, s.review); !errors.Is(err, s.wantErr) {
+			t.Errorf("%s: error = %v, want %v", s.name, err, s.wantErr)
+		}
+	}
+	marks, err := LoadReviews(3, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, m := range marks {
+		got[m.Scope+" "+m.Who] = m.Verdict
+	}
+	want := map[string]string{
+		"key owner":   edb.VerdictIrrelevant,
+		"key builder": edb.VerdictToolWrong,
+		"vuln owner":  edb.VerdictFlareWrong,
+	}
+	if len(got) != len(want) {
+		t.Errorf("records = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("record %s = %q, want %q (all: %v)", k, got[k], v, got)
+		}
+	}
+}
+
+// TestLayer2ReviewRefusesTheHomeFolder checks that a review that names a
+// local path outside the clone folder is refused: the file is in Git, and
+// the path holds the owner's user name.
+func TestLayer2ReviewRefusesTheHomeFolder(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "Users", "someone")
+	reviews := filepath.Join(dir, "reviews.json")
+	writeFile(t, reviews, "[]\n")
+	o := RunOptions{
+		Engine:   engine.Options{Home: home},
+		CacheDir: filepath.Join(home, "Library", "Caches", "flare-harness", "layer2"),
+		DataDir:  filepath.Join(dir, "engine"), ReviewsPath: reviews,
+	}
+	inCache := "vuln|npm|lodash|" + filepath.Join(o.CacheDir, "nodegoat") + ":package-lock.json|4.17.4|CVE-2021-23337"
+	private := "vuln|npm|lodash|" + filepath.Join(home, "work", "app") + ":package-lock.json|4.17.4|CVE-2021-23337"
+	withReason := func(m edb.MarkRecord, reason string) edb.MarkRecord { m.Reason = reason; return m }
+	cases := []struct {
+		name    string
+		m       edb.MarkRecord
+		wantErr error
+	}{
+		{"a key in the clone folder is stored", mkMark(edb.ScopeKey, inCache, edb.WhoBuilder, edb.VerdictAccepted), nil},
+		{"a key in another home folder is refused", mkMark(edb.ScopeKey, private, edb.WhoBuilder, edb.VerdictAccepted), ErrBadReview},
+		{"a reason with a home path is refused",
+			withReason(mkMark(edb.ScopeVuln, "CVE-2021-23337", edb.WhoBuilder, edb.VerdictAccepted), "see "+home+"/notes.txt"), ErrBadReview},
+	}
+	for _, c := range cases {
+		if err := AddReview(2, o, c.m); !errors.Is(err, c.wantErr) {
+			t.Errorf("%s: error = %v, want %v", c.name, err, c.wantErr)
+		}
+	}
+	body, err := os.ReadFile(reviews)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "someone") {
+		t.Errorf("the review file holds a local path: %s", body)
+	}
+}
+
+// TestReviewCoverCountsDifferencesOfTheLastReport checks the count that the
+// review command prints, so that a pattern that covers more than meant is
+// seen: one vuln review covers the missed differences of two packages.
+func TestReviewCoverCountsDifferencesOfTheLastReport(t *testing.T) {
+	runs := t.TempDir()
+	a := ToolFinding{Tool: "osv-scanner", Ecosystem: "npm", Package: "qs", Version: "6.5.1", IDs: []string{"GHSA-hrpp-h998-j3pp", "CVE-2022-24999"}}
+	b := ToolFinding{Tool: "osv-scanner", Ecosystem: "npm", Package: "express", Version: "4.17.1", IDs: []string{"CVE-2022-24999"}}
+	c := ToolFinding{Tool: "osv-scanner", Ecosystem: "npm", Package: "ms", Version: "0.7.0", IDs: []string{"CVE-2017-20162"}}
+	var diffs []Difference
+	for _, t := range []ToolFinding{a, b, c} {
+		diffs = append(diffs, Difference{Type: Missed, Key: toolKey(t), Tools: []ToolFinding{t}})
+	}
+	if _, err := BuildReport(2, reportDate, nil, diffs, nil, nil).write(runs); err != nil {
+		t.Fatal(err)
+	}
+	o := RunOptions{RunsDir: runs}
+	n, err := CoveredByLastReport(2, o, mkMark(edb.ScopeVuln, "cve-2022-24999", edb.WhoBuilder, edb.VerdictToolWrong))
+	if err != nil || n != 2 {
+		t.Errorf("covered = %d, err %v; want the two packages of the CVE", n, err)
 	}
 }

@@ -85,11 +85,14 @@ func (d *DB) Marks() ([]MarkRecord, error) {
 	return out, rows.Err()
 }
 
-// DeleteMark deletes the mark of who on scope and value. The marks of
-// others on the same thing stay: the owner removing a mark must not remove
-// the builder's review. It returns ErrNoMark when there is no such mark.
-func (d *DB) DeleteMark(scope, value, who string) error {
-	res, err := d.db.Exec(`DELETE FROM marks WHERE scope = ? AND value = ? AND who = ?`, scope, value, who)
+// DeleteMark deletes the record of who on scope and value when its verdict
+// is verdict. The records of others on the same thing stay: the owner
+// removing a mark must not remove the builder's review. The verdict is part
+// of the match because one person keeps one record per scope and value, and
+// that record may be a harness review: removing an irrelevant mark must not
+// remove it. It returns ErrNoMark when there is no such record.
+func (d *DB) DeleteMark(scope, value, who, verdict string) error {
+	res, err := d.db.Exec(`DELETE FROM marks WHERE scope = ? AND value = ? AND who = ? AND verdict = ?`, scope, value, who, verdict)
 	if err != nil {
 		return err
 	}
@@ -98,7 +101,7 @@ func (d *DB) DeleteMark(scope, value, who string) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: %s %q by %s", ErrNoMark, scope, value, who)
+		return fmt.Errorf("%w: %s %q by %s with verdict %s", ErrNoMark, scope, value, who, verdict)
 	}
 	return nil
 }

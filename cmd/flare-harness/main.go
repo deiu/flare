@@ -129,11 +129,19 @@ func reviewCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	m := edb.MarkRecord{Scope: *scope, Value: *value, Who: *who, Verdict: *verdict, Reason: *reason}
-	if err := harness.AddReview(*layer, harness.DefaultRunOptions(*layer), m); err != nil {
+	o := harness.DefaultRunOptions(*layer)
+	if err := harness.AddReview(*layer, o, m); err != nil {
 		fmt.Fprintf(stderr, "flare-harness review: %v\n", err)
 		return errorCode(err)
 	}
 	fmt.Fprintf(stdout, "stored the %s review of %s %s: %s\n", *who, *scope, *value, *verdict)
+	// The count shows a pattern that covers more than meant. It only
+	// informs: the review is stored either way.
+	if n, err := harness.CoveredByLastReport(*layer, o, m); err != nil {
+		fmt.Fprintf(stdout, "no last report to count the covered differences: %v\n", err)
+	} else {
+		fmt.Fprintf(stdout, "it covers %d open differences of the last report\n", n)
+	}
 	return exitOK
 }
 

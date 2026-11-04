@@ -101,12 +101,12 @@ func Mark(o Options, key, reason string) error {
 	})
 }
 
-// Unmark removes the owner's mark on one finding key. A review by the
-// builder on the same key stays. It returns edb.ErrNoMark when the owner has
-// no mark there.
+// Unmark removes the owner's irrelevant mark on one finding key. A review on
+// the same key stays, the builder's and the owner's harness review alike. It
+// returns edb.ErrNoMark when the owner has no irrelevant mark there.
 func Unmark(o Options, key string) error {
 	return withDB(o, func(db *edb.DB) error {
-		return db.DeleteMark(edb.ScopeKey, key, edb.WhoOwner)
+		return db.DeleteMark(edb.ScopeKey, key, edb.WhoOwner, edb.VerdictIrrelevant)
 	})
 }
 

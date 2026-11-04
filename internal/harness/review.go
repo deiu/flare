@@ -167,13 +167,34 @@ func AddReview(layer int, o RunOptions, m edb.MarkRecord) error {
 	if m.Date.IsZero() {
 		m.Date = o.now()
 	}
+	if layer == 2 {
+		m.Value = strings.ReplaceAll(m.Value, layer2Token, o.CacheDir)
+		if err := checkNoLocalPath(o, m); err != nil {
+			return err
+		}
+	}
 	if m.Scope == edb.ScopeKey {
 		if err := fillFromFinding(o.DataDir, &m); err != nil {
 			return err
 		}
 	}
 	if layer == 3 {
-		return withEngineDB(o.DataDir, func(db *edb.DB) error { return db.AddMark(m) })
+		return withEngineDB(o.DataDir, func(db *edb.DB) error {
+			// The store keeps one record per scope, value and who, so an
+			// owner review would replace the owner's irrelevant mark on the
+			// same thing and show a finding the owner hid.
+			marks, err := db.Marks()
+			if err != nil {
+				return err
+			}
+			for _, x := range marks {
+				if x.Scope == m.Scope && x.Value == m.Value && x.Who == m.Who && x.Verdict == edb.VerdictIrrelevant {
+					return fmt.Errorf("%w: the %s has an irrelevant mark on %s %q; a review would replace it, so remove the mark first or review with another scope",
+						ErrBadReview, m.Who, m.Scope, m.Value)
+				}
+			}
+			return db.AddMark(m)
+		})
 	}
 	marks, err := readReviewFile(o.ReviewsPath, o.CacheDir)
 	if err != nil {
@@ -184,6 +205,53 @@ func AddReview(layer int, o RunOptions, m edb.MarkRecord) error {
 	})
 	marks = append(marks, m)
 	return writeReviewFile(o.ReviewsPath, o.CacheDir, marks)
+}
+
+// checkNoLocalPath refuses a layer 2 review that names a path in the home
+// folder outside the clone folder: the review file is in Git, and such a
+// path holds the owner's user name (inventory-stays-on-the-mac). The clone
+// folder itself is allowed, because the file stores it as the token.
+func checkNoLocalPath(o RunOptions, m edb.MarkRecord) error {
+	home := o.Engine.Home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return nil
+	}
+	value := m.Value
+	if o.CacheDir != "" {
+		value = strings.ReplaceAll(value, o.CacheDir, layer2Token)
+	}
+	if strings.Contains(value, home) || strings.Contains(m.Reason, home) {
+		return fmt.Errorf("%w: a layer 2 review goes into Git and must not name a path in %s", ErrBadReview, home)
+	}
+	return nil
+}
+
+// CoveredByLastReport counts the differences of the last report of a layer
+// that a record covers. The review command prints it, so that a pattern that
+// answers more differences than meant is seen before the next run. The
+// report holds the differences that are still open: the unreviewed ones and
+// those with a flare_wrong verdict.
+func CoveredByLastReport(layer int, o RunOptions, m edb.MarkRecord) (int, error) {
+	r, err := lastReport(o.RunsDir)
+	if err != nil {
+		return 0, err
+	}
+	if layer == 2 {
+		m.Value = strings.ReplaceAll(m.Value, layer2Token, o.CacheDir)
+	}
+	n := 0
+	seen := map[string]bool{}
+	for _, d := range slices.Concat(r.Unreviewed, r.OpenFlareWrong) {
+		id := d.Type + "\x00" + d.Key
+		if !seen[id] && covers(m, d) {
+			n++
+		}
+		seen[id] = true
+	}
+	return n, nil
 }
 
 func checkReview(m edb.MarkRecord) error {
@@ -302,6 +370,9 @@ func writeReviewFile(path, cacheDir string, marks []edb.MarkRecord) error {
 	if err != nil {
 		return err
 	}
+	// The temp file is in the same folder, because a rename across file
+	// systems fails; .gitignore lists its name, so a crash leaves nothing to
+	// commit by mistake.
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, append(body, '\n'), 0o644); err != nil {
 		return err

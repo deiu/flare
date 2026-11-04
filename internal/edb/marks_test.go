@@ -38,14 +38,19 @@ func TestMarksKeepOneVerdictPerScopeValueAndWho(t *testing.T) {
 		t.Errorf("owner mark = %+v, want the second one with its date, tier and facts", o)
 	}
 
+	// A delete names the verdict, so removing an irrelevant mark can never
+	// remove a review of the same person, and the reverse.
+	if err := d.DeleteMark("vuln", "CVE-2021-23337", "owner", "accepted"); !errors.Is(err, ErrNoMark) {
+		t.Errorf("delete with another verdict error = %v, want ErrNoMark", err)
+	}
 	// The owner removes only the owner's own mark; the review stays.
-	if err := d.DeleteMark("vuln", "CVE-2021-23337", "owner"); err != nil {
+	if err := d.DeleteMark("vuln", "CVE-2021-23337", "owner", "irrelevant"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = d.Marks(); err != nil || len(got) != 1 || got[0].Who != "builder" {
 		t.Errorf("marks after the delete = %+v (err %v), want only the builder review", got, err)
 	}
-	if err := d.DeleteMark("vuln", "CVE-2021-23337", "owner"); !errors.Is(err, ErrNoMark) {
+	if err := d.DeleteMark("vuln", "CVE-2021-23337", "owner", "irrelevant"); !errors.Is(err, ErrNoMark) {
 		t.Errorf("second delete error = %v, want ErrNoMark", err)
 	}
 }

@@ -92,3 +92,30 @@ func TestMarkHidesAStoredFindingUntilRemoved(t *testing.T) {
 		t.Errorf("second Unmark error = %v, want edb.ErrNoMark", err)
 	}
 }
+
+// TestUnmarkLeavesAnOwnerReview checks that removing the owner's mark never
+// removes a harness review that the owner gave the same key: both are owner
+// records on one scope and value, and only the irrelevant one is a mark.
+func TestUnmarkLeavesAnOwnerReview(t *testing.T) {
+	o := Options{DataDir: t.TempDir()}
+	key := "vuln|npm|lodash|/repo:package-lock.json|4.17.20|CVE-2021-23337"
+	review := edb.MarkRecord{Scope: edb.ScopeKey, Value: key, Who: edb.WhoOwner, Verdict: edb.VerdictToolWrong,
+		Reason: "the tool reads another tracker", Date: testNow}
+	if err := withDB(o, func(db *edb.DB) error { return db.AddMark(review) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := Unmark(o, key); !errors.Is(err, edb.ErrNoMark) {
+		t.Errorf("Unmark on an owner review error = %v, want edb.ErrNoMark", err)
+	}
+	var marks []edb.MarkRecord
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		marks, err = db.Marks()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(marks) != 1 || marks[0].Verdict != edb.VerdictToolWrong {
+		t.Errorf("marks after Unmark = %+v, want the owner review kept", marks)
+	}
+}

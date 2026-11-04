@@ -245,12 +245,38 @@ func (r Report) write(runsDir string) (string, error) {
 	return dir, os.WriteFile(filepath.Join(dir, reportMD), []byte(r.Markdown()), 0o600)
 }
 
-// LastReport returns the Markdown of the newest run in runsDir. Run folders
-// are named by date in a form that sorts by time.
+// LastReport returns the Markdown of the newest run in runsDir.
 func LastReport(runsDir string) ([]byte, error) {
-	entries, err := os.ReadDir(runsDir)
+	dir, err := lastRunDir(runsDir)
 	if err != nil {
 		return nil, err
+	}
+	return os.ReadFile(filepath.Join(dir, reportMD))
+}
+
+// lastReport reads the JSON report of the newest run in runsDir.
+func lastReport(runsDir string) (Report, error) {
+	dir, err := lastRunDir(runsDir)
+	if err != nil {
+		return Report{}, err
+	}
+	body, err := os.ReadFile(filepath.Join(dir, reportJSON))
+	if err != nil {
+		return Report{}, err
+	}
+	var r Report
+	if err := json.Unmarshal(body, &r); err != nil {
+		return Report{}, fmt.Errorf("harness: %s: %w", dir, err)
+	}
+	return r, nil
+}
+
+// lastRunDir returns the newest run folder. Run folders are named by date in
+// a form that sorts by time.
+func lastRunDir(runsDir string) (string, error) {
+	entries, err := os.ReadDir(runsDir)
+	if err != nil {
+		return "", err
 	}
 	var names []string
 	for _, e := range entries {
@@ -259,8 +285,8 @@ func LastReport(runsDir string) ([]byte, error) {
 		}
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("harness: no report in %s", runsDir)
+		return "", fmt.Errorf("harness: no report in %s", runsDir)
 	}
 	sort.Strings(names)
-	return os.ReadFile(filepath.Join(runsDir, names[len(names)-1], reportMD))
+	return filepath.Join(runsDir, names[len(names)-1]), nil
 }
