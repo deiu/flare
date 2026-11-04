@@ -15,7 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/vuln/scan"
@@ -35,6 +37,23 @@ const (
 	childWaitDelay = 5 * time.Second
 )
 
+// maxOutput is the most child output that Check keeps in memory. The stream
+// holds the records Check wrote and the call traces, which for one module is
+// far smaller; more means something is wrong, and Check gives no data. Tests
+// lower it.
+var maxOutput = 64 << 20
+
+// errOutputTooLarge means the child wrote more than maxOutput bytes.
+var errOutputTooLarge = errors.New("gocall: the child output is larger than the limit")
+
+// userGoEnv lists the go settings of the user's environment that the child
+// does not inherit, because each one could let the go command write to the
+// module or reach the network. childEnviron sets its own values instead.
+var userGoEnv = []string{
+	"GOFLAGS", "GOPROXY", "GONOPROXY", "GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOPRIVATE",
+	"GOINSECURE", "GOWORK", "GOTOOLCHAIN", "GOMEMLIMIT",
+}
+
 // childCommand returns the command line that starts the child process,
 // without the module and database arguments. In the engine the child is the
 // engine binary itself with the hidden `gocall` subcommand. A test binary is
@@ -52,11 +71,13 @@ var childCommand = func() ([]string, error) {
 // calls one of the record's vulnerable symbols. The result maps a record ID
 // to true when govulncheck finds a call path to a vulnerable symbol, and to
 // false when govulncheck saw the module at a vulnerable version but found no
-// call. A record that govulncheck did not report at all, or that names no
-// import paths, has no entry: that is missing data, and missing data never
-// lowers urgency (engine design 5.3). Check writes its database in a new
-// folder under tmpDir and removes it at the end. Any failure returns an error
-// and no result.
+// call. A record that govulncheck did not report at all, or that has a Go
+// entry with no import paths, has no entry: that is missing data, and
+// missing data never lowers urgency (engine design 5.3). Check writes its
+// database in a new folder under tmpDir and removes it at the end. Any
+// failure returns an error and no result. Check never changes the files of
+// the module and never lets the go command reach the network
+// (childEnviron).
 func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir string) (map[string]bool, error) {
 	absModule, err := filepath.Abs(moduleDir)
 	if err != nil {
@@ -112,29 +133,82 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], moduleDir, dbDir)...)
-	// GOPROXY=off and GOTOOLCHAIN=local stop the go command that the
-	// analysis runs from downloading a module or a toolchain: a download
-	// would send the module's dependency names to a proxy, and the engine
-	// sends requests only to the feed URL (convention
-	// inventory-stays-on-the-mac). A module whose dependencies are not on
-	// the Mac then fails to load, and Check returns an error and no data.
-	// Later values win over the same keys in os.Environ.
-	cmd.Env = append(os.Environ(),
-		"GOMEMLIMIT="+childMemLimit,
-		"GOPROXY=off",
-		"GOTOOLCHAIN=local",
-	)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Env = childEnviron(moduleDir)
+	// The child runs `go list`, which starts more processes. A new process
+	// group lets the timeout kill all of them; a kill of the child alone
+	// would leave `go list` running.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = childWaitDelay
-	if err := cmd.Run(); err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("gocall: %w", ctxErr)
-		}
+	stdout := &limitedBuffer{max: maxOutput}
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	switch {
+	case stdout.over:
+		return nil, errOutputTooLarge
+	case err == nil:
+		return stdout.buf.Bytes(), nil
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("gocall: %w", ctx.Err())
+	default:
 		return nil, fmt.Errorf("gocall: %w: %s", err, lastLine(stderr.String()))
 	}
-	return stdout.Bytes(), nil
+}
+
+// childEnviron returns the environment of the child process: the user's
+// environment without the go settings in userGoEnv, plus fixed values.
+//
+// The engine never changes the user's files (main design non-goal) and
+// sends requests only to the feed URL (convention
+// inventory-stays-on-the-mac). So the go command that the analysis runs
+// must not update go.mod or go.sum, download a module (which sends the
+// dependency names to a proxy), ask the checksum database, or download a
+// toolchain. GOFLAGS is set, not only removed, because without it a GOFLAGS
+// from `go env -w` would apply. A module with a vendor folder needs
+// -mod=vendor; any other module gets -mod=readonly. A module whose
+// dependencies are not on the Mac, or whose go.mod is not tidy, then fails
+// to load, and Check returns an error and no data.
+func childEnviron(moduleDir string) []string {
+	mod := "-mod=readonly"
+	if _, err := os.Stat(filepath.Join(moduleDir, "vendor", "modules.txt")); err == nil {
+		mod = "-mod=vendor"
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(userGoEnv, name) {
+			env = append(env, kv)
+		}
+	}
+	return append(env,
+		"GOFLAGS="+mod,
+		"GOPROXY=off",
+		"GOSUMDB=off",
+		"GOWORK=off",
+		"GOTOOLCHAIN=local",
+		"GOMEMLIMIT="+childMemLimit,
+	)
+}
+
+// limitedBuffer keeps at most max bytes. A write past the limit fails, which
+// stops the copy of the child's output and closes the pipe, so the child
+// stops too.
+type limitedBuffer struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
+}
+
+// Write keeps p, or fails with errOutputTooLarge when p would pass the
+// limit.
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		b.over = true
+		return 0, errOutputTooLarge
+	}
+	return b.buf.Write(p)
 }
 
 // lastLine returns the last non-empty line of the child's error output,
@@ -190,15 +264,19 @@ type osvImport struct {
 // layout that govulncheck accepts for a file:// database. It returns the IDs
 // it wrote.
 //
-// A record is written only with its Go entries that name import paths. For
-// an entry without them, govulncheck counts every function of the module as
-// vulnerable, so its answer says whether the code calls the module at all,
-// not the vulnerable function; such a record gets no entry. Only SEMVER
-// ranges are written, with
-// introduced and fixed events, because those are all that govulncheck reads.
-// A last_affected event is dropped, which makes the range open-ended; that
-// can only turn a "not called" into "called" or into no entry, never lower
-// urgency. Versions lose a leading "v", as OSV writes Go versions.
+// A record is written only when each of its Go entries names import paths.
+// For an entry without them, govulncheck counts every function of the module
+// as vulnerable, so its answer says whether the code calls the module at
+// all, not the vulnerable function. A record written without that entry
+// could give "not called" while the code calls the function that entry
+// covers, so the whole record is skipped and gets no entry (convention
+// doubt-means-not-sure).
+//
+// Only SEMVER ranges are written, with introduced and fixed events, because
+// those are all that govulncheck reads. A last_affected event is dropped,
+// which makes the range open-ended; that can only turn a "not called" into
+// "called" or into no entry, never lower urgency. Versions lose a leading
+// "v", as OSV writes Go versions.
 func writeDB(dir string, recs []feed.Record) (map[string]bool, error) {
 	ids := map[string]bool{}
 	for _, r := range recs {
@@ -207,9 +285,14 @@ func writeDB(dir string, recs []feed.Record) (map[string]bool, error) {
 		if r.ID == "" || r.ID != filepath.Base(r.ID) || strings.HasPrefix(r.ID, ".") {
 			continue
 		}
+		if slices.ContainsFunc(r.Affected, func(a feed.Affected) bool {
+			return a.Ecosystem == "Go" && len(a.Imports) == 0
+		}) {
+			continue
+		}
 		e := osvEntry{ID: r.ID, Modified: r.Modified, Aliases: r.Aliases}
 		for _, a := range r.Affected {
-			if a.Ecosystem != "Go" || len(a.Imports) == 0 {
+			if a.Ecosystem != "Go" {
 				continue
 			}
 			oa := osvAffected{Package: osvPackage{Ecosystem: "Go", Name: a.Package}}

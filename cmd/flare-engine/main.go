@@ -21,8 +21,10 @@ const (
 	exitUsage       = 64 // no subcommand or an unknown one
 )
 
-const usage = "usage: flare-engine <sync|scan|mark|gocall> [flags]"
+const usage = "usage: flare-engine <sync|scan|mark> [flags]"
 
+// subcommands has gocall too, which usage does not show: it is the child
+// process of the Go call check, which only the engine starts.
 var subcommands = []string{"sync", "scan", "mark", "gocall"}
 
 func main() {
