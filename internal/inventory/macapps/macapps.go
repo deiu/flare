@@ -272,9 +272,19 @@ func readApp(app, plistPath, fingerprint string) inventory.Input {
 		Version:  version,
 		SourceID: bundleID,
 		Location: inventory.Location{Path: app},
-		App:      &inventory.AppInfo{BundleID: bundleID, Channel: channelOf(app, bundleID, keys)},
+		App: &inventory.AppInfo{BundleID: bundleID, Channel: channelOf(app, bundleID, keys),
+			Executable: executableOf(app, keys)},
 	}}
 	return in
+}
+
+// executableOf names the main executable of a bundle. A bundle with no
+// CFBundleExecutable key is launched by its bundle name, the old default.
+func executableOf(app string, keys map[string]any) string {
+	if exe := str(keys["CFBundleExecutable"]); exe != "" && !strings.ContainsRune(exe, filepath.Separator) {
+		return exe
+	}
+	return strings.TrimSuffix(filepath.Base(app), ".app")
 }
 
 // channelOf gives the update channel only for the two apps whose channel
@@ -300,14 +310,22 @@ func channelOf(app, bundleID string, keys map[string]any) string {
 }
 
 // applyPending sets UpdatePending and RunningVersion. An update is pending
-// when a process runs from inside the bundle and started before the Info.plist
-// was last written: the copy in memory is older than the copy on disk.
+// when the main executable of the bundle runs and started before the
+// Info.plist was last written: the copy in memory is older than the copy on
+// disk. Only the main executable counts. A helper (a crash handler, a login
+// item) of the old copy can keep running after the person relaunched the
+// app, and counting it would keep the old version for ever, so a fixed app
+// could still alarm.
 func applyPending(c *inventory.Component, plistTime time.Time, app string, running []Process, prev *inventory.Component) {
 	c.App.UpdatePending = false
 	c.App.RunningVersion = ""
-	prefix := app + string(filepath.Separator)
+	exe := c.App.Executable
+	if exe == "" {
+		exe = strings.TrimSuffix(filepath.Base(app), ".app")
+	}
+	main := filepath.Join(app, "Contents", "MacOS", exe)
 	for _, p := range running {
-		if strings.HasPrefix(p.ExecPath, prefix) && p.Start.Before(plistTime) {
+		if p.ExecPath == main && p.Start.Before(plistTime) {
 			c.App.UpdatePending = true
 			break
 		}

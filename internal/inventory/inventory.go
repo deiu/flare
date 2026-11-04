@@ -71,8 +71,12 @@ type DepInfo struct {
 // version on disk, because the running copy is the one exposed until a
 // relaunch.
 type AppInfo struct {
-	BundleID       string `json:"bundle_id"`
-	Channel        string `json:"channel"`
+	BundleID string `json:"bundle_id"`
+	Channel  string `json:"channel"`
+	// Executable is the main executable in Contents/MacOS (CFBundleExecutable).
+	// Only a process of it says which copy of the app runs: a helper of the
+	// old copy can outlive a relaunch.
+	Executable     string `json:"executable"`
 	UpdatePending  bool   `json:"update_pending"`
 	RunningVersion string `json:"running_version"`
 }

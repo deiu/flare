@@ -273,29 +273,39 @@ func TestMacAppsPendingRelaunch(t *testing.T) {
 		prevRunning string
 		wantPending bool
 		wantRunning string
+		// helper adds a helper process of the bundle that started before the
+		// update; only the main executable decides.
+		helper bool
 	}{
-		{"started before the update with an older stored version", before, false, "100", "", true, "100"},
-		{"started before the update with no stored version", before, false, "", "", true, ""},
-		{"started after the update", after, false, "100", "", false, ""},
-		{"process outside the bundle", before, true, "100", "", false, ""},
-		{"stored version equal to the disk version", before, false, "101", "", true, ""},
-		{"stored running version is kept while still pending", before, false, "101", "100", true, "100"},
+		{"started before the update with an older stored version", before, false, "100", "", true, "100", false},
+		{"started before the update with no stored version", before, false, "", "", true, "", false},
+		{"started after the update", after, false, "100", "", false, "", false},
+		{"process outside the bundle", before, true, "100", "", false, "", false},
+		{"stored version equal to the disk version", before, false, "101", "", true, "", false},
+		{"stored running version is kept while still pending", before, false, "101", "100", true, "100", false},
+		{"an old helper does not keep a relaunched app pending", after, false, "100", "", false, "", true},
+		{"an old helper alone does not make the app pending", time.Time{}, false, "100", "", false, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root, home := newRoot(t)
 			app := writeApp(t, filepath.Join(root, "Applications"), "Chrome.app", map[string]any{
 				"CFBundleIdentifier": "com.google.Chrome", "CFBundleShortVersionString": "101",
+				"CFBundleExecutable": "Google Chrome",
 			})
 			setPlistTime(t, app, plistTime)
 			exec := filepath.Join(app, "Contents", "MacOS", "Google Chrome")
 			if tc.outside {
 				exec = filepath.Join(root, "Applications", "Chrome.app.helper", "x")
 			}
-			procs := fakeProcs{procs: []Process{
-				{PID: 1, ExecPath: "/usr/sbin/cfprefsd", Start: before},
-				{PID: 2, ExecPath: exec, Start: tc.procStart},
-			}}
+			procs := fakeProcs{procs: []Process{{PID: 1, ExecPath: "/usr/sbin/cfprefsd", Start: before}}}
+			if !tc.procStart.IsZero() {
+				procs.procs = append(procs.procs, Process{PID: 2, ExecPath: exec, Start: tc.procStart})
+			}
+			if tc.helper {
+				procs.procs = append(procs.procs, Process{PID: 3, Start: before, ExecPath: filepath.Join(app,
+					"Contents", "Frameworks", "Google Chrome Framework.framework", "Helpers", "chrome_crashpad_handler")})
+			}
 			var previous func(string) (inventory.Input, bool)
 			if tc.prevVersion != "" {
 				previous = func(path string) (inventory.Input, bool) {
@@ -322,6 +332,7 @@ func TestMacAppsPendingRelaunchIsRecheckedOnCacheHit(t *testing.T) {
 	root, home := newRoot(t)
 	app := writeApp(t, filepath.Join(root, "Applications"), "Chrome.app", map[string]any{
 		"CFBundleIdentifier": "com.google.Chrome", "CFBundleShortVersionString": "101",
+		"CFBundleExecutable": "x",
 	})
 	plistTime := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	setPlistTime(t, app, plistTime)
