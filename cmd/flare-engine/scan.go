@@ -70,7 +70,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
-	out, err := engine.Run(ctx, o)
+	out, stats, err := engine.Run(ctx, o)
 	if err != nil {
 		fmt.Fprintf(stderr, "flare-engine scan: %v\n", err)
 		switch {
@@ -88,7 +88,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *format == "text" {
-		writeText(stdout, out)
+		writeText(stdout, out, stats)
 	} else {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -116,10 +116,12 @@ func splitList(s string) []string {
 }
 
 // writeText prints the debugging summary of engine design 7: the feed state,
-// the number of findings by tier and by action, the not checked list and the
-// errors.
-func writeText(w io.Writer, out finding.Output) {
+// the work the scan did and reused, the number of findings by tier and by
+// action, the not checked list and the errors.
+func writeText(w io.Writer, out finding.Output, st engine.Stats) {
 	fmt.Fprintf(w, "feed seq %d\n", out.FeedSeq)
+	fmt.Fprintf(w, "inputs: %d, %d from the cache\n", st.InputsRead, st.InputsCached)
+	fmt.Fprintf(w, "components: %d matched, %d reused\n", st.Matched, st.Reused)
 	for _, shard := range slices.Sorted(maps.Keys(out.Stale)) {
 		fmt.Fprintf(w, "stale: %s: %s\n", shard, out.Stale[shard])
 	}

@@ -47,14 +47,32 @@ CREATE TABLE IF NOT EXISTS products (
 -- The inputs that the scanners read (a lock file, an image, an app), with
 -- the fingerprint of what was read and the components and not checked
 -- entries it gave as JSON. A scan skips an input whose fingerprint did not
--- change. The path is the key, because inventory.Cache looks inputs up by
--- path and fingerprint.
+-- change. Kind is part of the key, because two scanners can read one path
+-- (a Cellar folder is a formula and a runtime).
 CREATE TABLE IF NOT EXISTS inputs (
-    path        TEXT PRIMARY KEY,
     kind        TEXT NOT NULL,
+    path        TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
-    json        TEXT NOT NULL
+    json        TEXT NOT NULL,
+    PRIMARY KEY (kind, path)
 ) WITHOUT ROWID;
+
+-- The matches of each component at the last scan that matched it, as JSON.
+-- component is the identity of the component as it was matched, so a
+-- changed component has no row. A change to a record deletes the rows of
+-- its packages through the index on ecosystem and normalized name, so a row
+-- that is left is still true. area and path say which scan area found the
+-- component and where, so that a scan deletes only the rows of what it
+-- covered.
+CREATE TABLE IF NOT EXISTS matches (
+    component TEXT PRIMARY KEY,
+    area      TEXT NOT NULL,
+    path      TEXT NOT NULL,
+    ecosystem TEXT NOT NULL,
+    name_norm TEXT NOT NULL,
+    json      TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS matches_package ON matches (ecosystem, name_norm);
 
 -- The findings of the scans, by finding key. first_seen is the first scan
 -- that found the key and is kept when a later scan finds it again; json is

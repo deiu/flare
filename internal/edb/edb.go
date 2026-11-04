@@ -59,6 +59,10 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("edb: migrate: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("edb: init schema: %w", err)
@@ -69,6 +73,30 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	return &DB{db: db, rd: rd}, nil
+}
+
+// schemaVersion is the version of schema.sql that migrate brings a database
+// to. It is stored in PRAGMA user_version.
+const schemaVersion = 1
+
+// migrate changes the tables of an older database that CREATE TABLE IF NOT
+// EXISTS cannot change, before the schema runs. Version 0 had an inputs
+// table keyed by path alone, which nothing ever wrote; two scanners can read
+// the same path as two kinds of input, so the table is dropped and the
+// schema makes it again keyed by kind and path.
+func migrate(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v >= schemaVersion {
+		return nil
+	}
+	if _, err := db.Exec(`DROP TABLE IF EXISTS inputs`); err != nil {
+		return err
+	}
+	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+	return err
 }
 
 // Close closes the database.
@@ -123,14 +151,16 @@ func (d *DB) SetFeed(pubKeyHash string, seq int64) error {
 
 // ResetFeed deletes all feed data, the shard sequences and the stored feed
 // state, so the next sync starts from nothing. It is for a feed whose key
-// changed: old data from another feed must not mix with the new one.
+// changed: old data from another feed must not mix with the new one. The
+// stored matches go too, because they were made from the old records and no
+// change list names the records that a reset drops.
 func (d *DB) ResetFeed() error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signals", "eol", "products"} {
+	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signals", "eol", "products", "matches"} {
 		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
 			return err
 		}
@@ -176,6 +206,9 @@ func (d *DB) ApplyShard(shard string, snapshot bool, toSeq int64, entries func(f
 	}
 	err = entries(func(e feed.Entry) error { return applyEntry(tx, shard, e, &ch) })
 	if err != nil {
+		return Changes{}, err
+	}
+	if err := dropMatches(tx, ch); err != nil {
 		return Changes{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO shard_state (shard, seq) VALUES (?, ?)

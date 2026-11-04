@@ -5,6 +5,8 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
@@ -38,39 +41,125 @@ var ErrBadOptions = errors.New("engine: bad options")
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
 // areaResult is what one scan area found. Errors names each input the area
-// could not read; the rest of the area still counts.
+// could not read; the rest of the area still counts. Inputs holds every input
+// the scanner went through, read or taken from the cache.
 type areaResult struct {
 	Components []inventory.Component
 	NotChecked []inventory.NotChecked
 	Errors     []string
+	Inputs     []inventory.Input
 }
 
 // areaScanner scans one area. An error means the whole area failed.
-type areaScanner func(ctx context.Context, o Options) (areaResult, error)
+//
+// A scanner plugs in with one line in areaScanners and one function, and
+// keeps this contract so that a scan with few changes stays fast (main
+// design 11.1):
+//
+//   - For each input it computes the fingerprint first and asks
+//     env.Cache(kind); on a hit it uses the stored components and not
+//     checked entries and does not read the input again.
+//   - It returns every input it went through in areaResult.Inputs, a cache
+//     hit too. The engine stores them for the next scan, and deletes a stored
+//     input of its kinds that a clean scan of its area did not return.
+//   - Its input kinds are listed in its registry line, and the component
+//     kinds it finds in areaOf.
+type areaScanner func(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 
-// areaScanners are the areas that have a scanner, in the order they run. An
-// area adds its scanner here and nowhere else. A selected area with no
-// scanner finds nothing, which is not an error.
+// areaScanners are the scanners, in the order they run. An area may have
+// several, each with its own input kinds. A selected area with no scanner
+// finds nothing, which is not an error.
 var areaScanners = []struct {
-	name string
-	scan areaScanner
+	area  string
+	kinds []string // the inventory.Input kinds the scanner returns
+	scan  areaScanner
 }{
-	{AreaCode, scanCode},
+	{AreaCode, []string{lockfiles.KindLockfile}, scanCode},
+}
+
+// Stats counts the work a scan did and the work it took from the last scans
+// (main design 11.1). It is a debugging aid for the text output and is not
+// part of the output JSON.
+type Stats struct {
+	// Matched counts the components matched against the records in this
+	// scan, and Reused those whose stored matches were still true.
+	Matched, Reused int
+	// InputsRead counts every input that the scanners went through, and
+	// InputsCached those of them whose fingerprint had not changed, so their
+	// stored components were used and the input was not read again.
+	InputsRead, InputsCached int
+}
+
+// scanEnv is what a scanner gets from the engine besides the options.
+type scanEnv struct {
+	cache *inputCache
+}
+
+// Cache returns the input cache for one input kind. Inputs are stored by
+// kind and path, because two scanners can read the same path (a Cellar
+// folder is a formula and a runtime) and must not get each other's
+// components.
+func (e scanEnv) Cache(kind string) inventory.Cache {
+	return kindCache{c: e.cache, kind: kind}
+}
+
+// Previous returns the input of kind stored for path by the last scan that
+// read it, whatever its fingerprint. A Mac app scan reads the version of the
+// last scan from it: a copy that still runs is that version until a
+// relaunch.
+func (e scanEnv) Previous(kind, path string) (inventory.Input, bool, error) {
+	return e.cache.db.Input(kind, path)
+}
+
+// inputCache answers the cache lookups of every scanner from the inputs
+// table and counts the hits. Scanners may look up from several goroutines.
+type inputCache struct {
+	db   *edb.DB
+	mu   sync.Mutex
+	hits int
+	err  error
+}
+
+// kindCache is the inventory.Cache of one input kind.
+type kindCache struct {
+	c    *inputCache
+	kind string
+}
+
+// Get returns the stored input when its fingerprint is unchanged. A database
+// error is kept for Run and counts as a miss, because the Cache interface has
+// no error and a miss only reads the input again.
+func (k kindCache) Get(path, fingerprint string) (inventory.Input, bool) {
+	in, ok, err := k.c.db.Input(k.kind, path)
+	k.c.mu.Lock()
+	defer k.c.mu.Unlock()
+	if err != nil {
+		if k.c.err == nil {
+			k.c.err = err
+		}
+		return inventory.Input{}, false
+	}
+	if !ok || in.Fingerprint != fingerprint {
+		return inventory.Input{}, false
+	}
+	k.c.hits++
+	return in, true
 }
 
 // Run does one scan: it takes engine.lock, scans the selected areas, syncs
 // the shards their ecosystems need, matches, builds the findings, stores them
-// and returns the output.
+// and returns the output. Inputs and matches that did not change are taken
+// from the last scans; Stats counts that work.
 //
 // An area that fails, or an input that an area cannot read, adds a line to
 // Output.Errors and the run goes on, because the other areas still give true
 // findings. A refused feed returns ErrFeedRefused, a held lock returns
 // lock.ErrLocked, and any other error stops the run with no output: a
 // partial match would read as fewer problems.
-func Run(ctx context.Context, o Options) (finding.Output, error) {
+func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	areas, err := checkOptions(o)
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	now := time.Now
 	if o.Now != nil {
@@ -78,16 +167,16 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 	}
 
 	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	release, err := lock.Acquire(filepath.Join(o.DataDir, "engine.lock"))
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	defer release()
 	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	defer db.Close()
 
@@ -101,33 +190,45 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 	for _, name := range areas {
 		clean[name] = true
 	}
+	var stats Stats
+	env := scanEnv{cache: &inputCache{db: db}}
+	kindArea := map[string]string{}
 	var comps []inventory.Component
+	var inputs []inventory.Input
 	for _, a := range areaScanners {
-		if !slices.Contains(areas, a.name) {
+		for _, k := range a.kinds {
+			kindArea[k] = a.area
+		}
+		if !slices.Contains(areas, a.area) {
 			continue
 		}
-		res, err := a.scan(ctx, o)
+		res, err := a.scan(ctx, o, env)
 		if err != nil {
-			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.name, err))
-			clean[a.name] = false
+			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
+			clean[a.area] = false
 			continue
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
+		inputs = append(inputs, res.Inputs...)
 		for _, e := range res.Errors {
-			out.Errors = append(out.Errors, a.name+": "+e)
-			clean[a.name] = false
+			out.Errors = append(out.Errors, a.area+": "+e)
+			clean[a.area] = false
 		}
 	}
 	// A cancelled scan stops here, so that it cannot store a partial result
 	// as if it were the whole Mac.
 	if err := ctx.Err(); err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
+	if err := env.cache.err; err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.hits
 
 	seq, stale, err := syncFeed(ctx, o, db, comps)
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	out.FeedSeq = seq
 	maps.Copy(out.Stale, stale)
@@ -137,31 +238,141 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 	// components go to the not checked list (doubt-means-not-sure).
 	feedEcos, err := db.Ecosystems()
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	products, err := db.Products()
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
 	resolved, notChecked := match.Resolve(products, feedEcos, comps)
 	out.NotChecked = append(out.NotChecked, notChecked...)
 
-	ms, err := match.MatchAll(db, resolved)
+	mr, err := matchChanged(db, resolved)
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
-	sig, err := db.Signals(signalIDs(ms))
+	stats.Matched, stats.Reused = len(mr.fresh), mr.reused
+	// The findings are built again from every match with the signals of
+	// now, so a KEV or EPSS change reaches a reused match, and the places of
+	// each finding are counted over the whole scan, as a full match would.
+	sig, err := db.Signals(signalIDs(mr.matches))
 	if err != nil {
-		return finding.Output{}, err
+		return finding.Output{}, Stats{}, err
 	}
-	fs := finding.Build(ms, sig, out.Generated)
+	fs := finding.Build(mr.matches, sig, out.Generated)
 
-	if err := storeFindings(db, fs, coverage(o, clean, out.Stale)); err != nil {
-		return finding.Output{}, err
+	covered := coverage(o, clean, out.Stale)
+	if err := storeFindings(db, fs, covered); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	// Inputs and matches are caches whose rows stay true on their own, so
+	// they are stored after the findings, each in its own transaction: a
+	// crash between them costs only work that the next scan does again.
+	var inputCovered func(kind, path string) bool
+	if covered != nil {
+		inputCovered = func(kind, path string) bool {
+			area, ok := kindArea[kind]
+			return ok && covered(area, path)
+		}
+	}
+	if err := db.SaveInputs(inputs, inputCovered); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	if err := db.SaveMatches(mr.fresh, mr.current, covered); err != nil {
+		return finding.Output{}, Stats{}, err
 	}
 	out.Findings = fs
 	out.Actions = finding.Group(fs)
-	return out, nil
+	return out, stats, nil
+}
+
+// storedMatch is one match without its component. The component is the
+// identity of the stored row, so the live component is put back on load.
+type storedMatch struct {
+	Record     feed.Record   `json:"record"`
+	Affected   feed.Affected `json:"affected"`
+	Version    string        `json:"version"`
+	Confidence string        `json:"confidence"`
+	Reasons    []string      `json:"reasons"`
+}
+
+// matchResult is what matchChanged gives Run: every match of the scan, the
+// rows of the components matched again, the identity of every component and
+// the number of components whose stored matches were used.
+type matchResult struct {
+	matches []match.Match
+	fresh   []edb.StoredMatches
+	current map[string]bool
+	reused  int
+}
+
+// matchChanged matches only the components that have no stored matches, and
+// takes the stored matches of the others (main design 11.1). A match depends
+// only on the component as Resolve gave it and on the records of its package.
+// The row identity is the component itself, so a changed component, or one
+// that a new product mapping resolves another way, has no row; and
+// ApplyShard deletes the rows of each package whose records change. A row
+// that is left is what MatchAll would give now.
+func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) {
+	r := matchResult{current: make(map[string]bool, len(comps))}
+	for _, c := range comps {
+		id, err := componentID(c)
+		if err != nil {
+			return matchResult{}, err
+		}
+		r.current[id] = true
+		body, ok, err := db.Matches(id)
+		if err != nil {
+			return matchResult{}, err
+		}
+		if ok {
+			var stored []storedMatch
+			if err := json.Unmarshal(body, &stored); err != nil {
+				return matchResult{}, fmt.Errorf("engine: stored matches of %s %q are damaged: %w", c.Ecosystem, c.Name, err)
+			}
+			for _, s := range stored {
+				r.matches = append(r.matches, match.Match{
+					Component: c, Record: s.Record, Affected: s.Affected,
+					Version: s.Version, Confidence: s.Confidence, Reasons: s.Reasons,
+				})
+			}
+			r.reused++
+			continue
+		}
+		ms, err := match.MatchAll(db, []inventory.Component{c})
+		if err != nil {
+			return matchResult{}, err
+		}
+		r.matches = append(r.matches, ms...)
+		// A component with no match is stored too, as an empty list: most
+		// components have none, and each would be matched in every scan.
+		stored := make([]storedMatch, 0, len(ms))
+		for _, m := range ms {
+			stored = append(stored, storedMatch{
+				Record: m.Record, Affected: m.Affected, Version: m.Version, Confidence: m.Confidence, Reasons: m.Reasons,
+			})
+		}
+		body, err = json.Marshal(stored)
+		if err != nil {
+			return matchResult{}, err
+		}
+		r.fresh = append(r.fresh, edb.StoredMatches{
+			Component: id, Area: areaOf(c.Kind), Path: c.Location.Path,
+			Ecosystem: c.Ecosystem, Name: c.Name, JSON: body,
+		})
+	}
+	return r, nil
+}
+
+// componentID is the SHA-256 of the component as JSON: every field that a
+// match can read is in it, so equal IDs match the same records the same way.
+func componentID(c inventory.Component) (string, error) {
+	body, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // checkOptions returns the areas to scan. An empty Home or DataDir is
@@ -188,17 +399,17 @@ func checkOptions(o Options) ([]string, error) {
 // an empty result would read as code with no problems.
 var errNoCodeFolders = errors.New("no code folders selected")
 
-// scanCode reads the lock files under the selected folders. The cache is
-// nil, so every lock file is read again.
-func scanCode(ctx context.Context, o Options) (areaResult, error) {
+// scanCode reads the lock files under the selected folders. A lock file
+// whose fingerprint is unchanged gives its stored components.
+func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	if len(o.Folders) == 0 {
 		return areaResult{}, errNoCodeFolders
 	}
-	res, err := lockfiles.Scan(ctx, o.Folders, nil)
+	res, err := lockfiles.Scan(ctx, o.Folders, env.Cache(lockfiles.KindLockfile))
 	if err != nil {
 		return areaResult{}, err
 	}
-	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors}, nil
+	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs}, nil
 }
 
 // syncFeed brings the shards that the components need up to date and

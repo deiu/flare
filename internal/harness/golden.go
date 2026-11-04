@@ -109,7 +109,7 @@ func RunGolden(t *testing.T, caseDir string) {
 		o.Folders = []string{filepath.Join(input, "code")}
 	}
 
-	out, err := engine.Run(context.Background(), o)
+	out, _, err := engine.Run(context.Background(), o)
 	if want.Error != "" {
 		target, ok := goldenErrors[want.Error]
 		if !ok {

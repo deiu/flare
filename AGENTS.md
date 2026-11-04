@@ -39,8 +39,8 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
 | `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
 | `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (`sync` and `scan` work; the others report not implemented until their task lands) |
-| `internal/engine/` | The engine: options, resource limits and `Run` (one scan: areas, sync, match, findings, output); only the `code` area has a scanner so far |
-| `internal/edb/` | The engine database in SQLite: feed data, the stored findings and the `inputs` table |
+| `internal/engine/` | The engine: options, resource limits and `Run` (one scan: areas, sync, match, findings, output); it reads again only changed inputs and matches again only changed components; only the `code` area has a scanner so far |
+| `internal/edb/` | The engine database in SQLite: feed data, the stored findings, and the inputs and matches that the next scan reuses |
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |

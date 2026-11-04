@@ -95,7 +95,7 @@ func TestRunRefusesOptionsItCannotUse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			o := codeOptions(t, t.TempDir())
 			tc.change(&o)
-			if _, err := Run(context.Background(), o); !errors.Is(err, ErrBadOptions) {
+			if _, _, err := Run(context.Background(), o); !errors.Is(err, ErrBadOptions) {
 				t.Errorf("Run error = %v, want ErrBadOptions", err)
 			}
 		})
@@ -109,7 +109,7 @@ func TestRunStopsWhenAnotherEngineHoldsTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, err := Run(context.Background(), o); !errors.Is(err, lock.ErrLocked) {
+	if _, _, err := Run(context.Background(), o); !errors.Is(err, lock.ErrLocked) {
 		t.Errorf("Run error = %v, want lock.ErrLocked", err)
 	}
 }
@@ -133,7 +133,7 @@ func TestRunRefusesAFeedThatFailsVerification(t *testing.T) {
 		{"a feed older than the stored one", func(t *testing.T, o *Options) {
 			newer := *o
 			newer.FeedURL = builtFeed(t, "seq1", "seq2")
-			if _, err := Run(context.Background(), newer); err != nil {
+			if _, _, err := Run(context.Background(), newer); err != nil {
 				t.Fatalf("scan with the newer feed: %v", err)
 			}
 		}, feedsync.ErrSeqBackward},
@@ -142,7 +142,7 @@ func TestRunRefusesAFeedThatFailsVerification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			o := codeOptions(t, seq1, repo)
 			tc.setup(t, &o)
-			out, err := Run(context.Background(), o)
+			out, _, err := Run(context.Background(), o)
 			if !errors.Is(err, ErrFeedRefused) || !errors.Is(err, tc.cause) {
 				t.Fatalf("Run error = %v, want ErrFeedRefused wrapping %v", err, tc.cause)
 			}
@@ -172,7 +172,7 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := Run(context.Background(), codeOptions(t, builtFeed(t, "seq1"), tc.folders...))
+			out, _, err := Run(context.Background(), codeOptions(t, builtFeed(t, "seq1"), tc.folders...))
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
@@ -267,7 +267,7 @@ func TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding(t *testing.T) {
 				o.FeedURL = feeds[feedName]
 				o.Areas = areas
 				o.Folders = folders
-				out, err := Run(context.Background(), o)
+				out, _, err := Run(context.Background(), o)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -310,14 +310,14 @@ func TestRunWithNoSyncUsesTheStoredFeed(t *testing.T) {
 	repo := t.TempDir()
 	writeLodash(t, repo)
 	o := codeOptions(t, builtFeed(t, "seq1"), repo)
-	if _, err := Run(context.Background(), o); err != nil {
+	if _, _, err := Run(context.Background(), o); err != nil {
 		t.Fatalf("first scan: %v", err)
 	}
 	// A feed and a key that do not exist prove that nothing is read.
 	o.NoSync = true
 	o.FeedURL = filepath.Join(t.TempDir(), "gone")
 	o.PubKeyPath = filepath.Join(t.TempDir(), "gone.pub")
-	out, err := Run(context.Background(), o)
+	out, _, err := Run(context.Background(), o)
 	if err != nil {
 		t.Fatalf("scan with NoSync: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := t.TempDir()
 			writeLodash(t, repo)
-			out, err := Run(context.Background(), codeOptions(t, tc.feed(t), repo))
+			out, _, err := Run(context.Background(), codeOptions(t, tc.feed(t), repo))
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
