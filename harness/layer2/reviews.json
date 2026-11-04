@@ -1,1 +1,1330 @@
-[]
+[
+  {
+    "scope": "component",
+    "value": "Go|stdlib",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Ruling R50: Flare matches the stdlib of a go.mod at its go line (1.13 here) as not_sure, because the go line is only the lowest Go that may build the module. govulncheck reports the stdlib of the local go command (1.25.0), which Flare checks in the mac area as an installed runtime, not in a repo scan. Neither version is proven to be the one that builds the module.",
+    "date": "2026-11-04T21:02:39.932382Z"
+  },
+  {
+    "scope": "key",
+    "value": "malicious|npm|fsevents|$LAYER2/nodegoat:package-lock.json|1.2.9|MAL-2023-462",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "A malicious-package record (OSV kind malicious) is critical with the remove_package action and notifies when certain (main design 7.4); npm audit gives the related advisory GHSA-xv2f-5jw4-v95m with an upgrade to 1.2.11. https://osv.dev/vulnerability/MAL-2023-462 https://osv.dev/vulnerability/GHSA-xv2f-5jw4-v95m",
+    "date": "2026-11-04T21:02:39.084182Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": true,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2022-0905",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:N), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/advisories/GHSA-jr9c-h74f-2v28 https://github.com/go-gitea/gitea",
+    "date": "2026-11-04T21:02:39.098912Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2022-1058",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://github.com/advisories/GHSA-4rqq-rxvc-v2rc https://github.com/go-gitea/gitea/commit/e3d8e92bdc67562783de9a76b5b7842b68daeb48",
+    "date": "2026-11-04T21:02:39.112519Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-20706",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://github.com/go-gitea/gitea https://github.com/go-gitea/gitea/security/advisories/GHSA-cr4g-f395-h25h",
+    "date": "2026-11-04T21:02:39.125991Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-20736",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, high (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://blog.gitea.com/release-of-1.25.4 https://github.com/advisories/GHSA-hgr3-x44x-33hx",
+    "date": "2026-11-04T21:02:39.139704Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-55982",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-mg4f-x9v4-6h2p https://github.com/go-gitea/gitea/security/advisories/GHSA-mg4f-x9v4-6h2p",
+    "date": "2026-11-04T21:02:39.152878Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-56443",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:H), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-7p4h-3gxq-x3h3 https://nvd.nist.gov/vuln/detail/CVE-2026-56443",
+    "date": "2026-11-04T21:02:39.165839Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-56654",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-683j-3ff6-hh2x https://github.com/go-gitea/gitea/security/advisories/GHSA-683j-3ff6-hh2x",
+    "date": "2026-11-04T21:02:39.178756Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-56755",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, medium (CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-6hm7-3pwj-22rm https://github.com/go-gitea/gitea/security/advisories/GHSA-6hm7-3pwj-22rm",
+    "date": "2026-11-04T21:02:39.19181Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-58422",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://blog.gitea.com/release-of-1.26.3-and-1.26.4 https://github.com/go-gitea/gitea/commit/c43eb7c33a100ffc7b2367adf165f7085e0ccdc5",
+    "date": "2026-11-04T21:02:39.204802Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|CVE-2026-58434",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, high (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://osv.dev/vulnerability/GHSA-j2w3-9c3r-g83q https://github.com/go-gitea/gitea/security/advisories/GHSA-j2w3-9c3r-g83q",
+    "date": "2026-11-04T21:02:39.217358Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|GO-2026-5091",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the osv score, unknown (no vector), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GO-2026-5091 https://github.com/go-gitea/gitea/security/advisories/GHSA-3m6q-h5gj-7mrw",
+    "date": "2026-11-04T21:02:39.230311Z",
+    "tier": "list",
+    "facts": {
+      "severity": "unknown",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|code.gitea.io/gitea|$LAYER2/vulnerable-golang:go.mod|1.9.0-dev|GO-2026-6074",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the osv score, unknown (no vector), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GO-2026-6074 https://github.com/go-gitea/gitea/security/advisories/GHSA-rjvx-x5h2-6px5",
+    "date": "2026-11-04T21:02:39.243084Z",
+    "tier": "list",
+    "facts": {
+      "severity": "unknown",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/go-gitea/gitea|$LAYER2/vulnerable-golang:go.mod|1.2.3|CVE-2026-20750",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-rw22-5hhq-pfpf https://nvd.nist.gov/vuln/detail/CVE-2026-20750",
+    "date": "2026-11-04T21:02:39.25596Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/go-gitea/gitea|$LAYER2/vulnerable-golang:go.mod|1.2.3|CVE-2026-20800",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, medium (CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://osv.dev/vulnerability/GHSA-2vgv-hgv4-22mh https://nvd.nist.gov/vuln/detail/CVE-2026-20800",
+    "date": "2026-11-04T21:02:39.268329Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/go-gitea/gitea|$LAYER2/vulnerable-golang:go.mod|1.2.3|CVE-2026-20883",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, medium (CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://osv.dev/vulnerability/GHSA-j8xr-c56q-m8jj https://nvd.nist.gov/vuln/detail/CVE-2026-20883",
+    "date": "2026-11-04T21:02:39.280788Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/go-gitea/gitea|$LAYER2/vulnerable-golang:go.mod|1.2.3|CVE-2026-20897",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-393c-qgvj-3xph https://nvd.nist.gov/vuln/detail/CVE-2026-20897",
+    "date": "2026-11-04T21:02:39.293249Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/go-gitea/gitea|$LAYER2/vulnerable-golang:go.mod|1.2.3|CVE-2026-20912",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, critical (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. It notifies as a critical runtime dependency; the GO record has no import paths, so the Go call check cannot lower it (missing data never lowers urgency). https://osv.dev/vulnerability/GHSA-4xx9-vc8v-87hv https://nvd.nist.gov/vuln/detail/CVE-2026-20912",
+    "date": "2026-11-04T21:02:39.305618Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|github.com/gophish/gophish|$LAYER2/vulnerable-golang:go.mod|0.1.2|CVE-2025-70963",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, high (CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:L), before the record severity (decision log 5); osv-scanner gives medium; govulncheck gives no severity. The match itself agrees. https://github.com/advisories/GHSA-9f8m-9547-2gqm https://github.com/gophish/gophish",
+    "date": "2026-11-04T21:02:39.318854Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|golang.org/x/crypto|$LAYER2/vulnerable-golang:go.mod|0.0.0-20190308221718-c2843e01d9a2|CVE-2023-48795",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Same fix: Flare names the pseudo-version of the fix commit (0.0.0-20231218163308-9d2ee975ef9f), which is the commit of v0.17.0 that govulncheck names; the record lists both. https://osv.dev/vulnerability/GO-2023-2402",
+    "date": "2026-11-04T21:02:39.331339Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|golang.org/x/net|$LAYER2/vulnerable-golang:go.mod|0.0.0-20200324143707-d3edc9973b7e|CVE-2023-44487",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "KEV (added 2023-10-10) makes it notify at any severity. Flare takes the CISA ADP score 7.5 high (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H) before the record (decision log 5); osv-scanner shows the GHSA CVSS 4.0 medium. https://osv.dev/vulnerability/GHSA-qppj-fm5r-hxr3 https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+    "date": "2026-11-04T21:02:17.830443Z",
+    "tier": "notify",
+    "facts": {
+      "severity": "high",
+      "kev": true,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|golang.org/x/net|$LAYER2/vulnerable-golang:go.mod|0.0.0-20200324143707-d3edc9973b7e|CVE-2023-45288",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cisa-adp score, high (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://go.dev/cl/576155 https://go.dev/issue/65051",
+    "date": "2026-11-04T21:02:39.343711Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|google.golang.org/grpc|$LAYER2/vulnerable-golang:go.mod|1.23.0|GO-2023-2153",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the osv score, unknown (no vector), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GO-2023-2153 https://github.com/grpc/grpc-go/commit/f2180b4d5403d2210b30b93098eb7da31c05c721",
+    "date": "2026-11-04T21:02:39.356667Z",
+    "tier": "list",
+    "facts": {
+      "severity": "unknown",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|Go|google.golang.org/grpc|$LAYER2/vulnerable-golang:go.mod|1.23.0|GO-2026-6061",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the osv score, unknown (no vector), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GO-2026-6061 https://github.com/grpc/grpc-go/security/advisories/GHSA-hrxh-6v49-42gf",
+    "date": "2026-11-04T21:02:39.370377Z",
+    "tier": "list",
+    "facts": {
+      "severity": "unknown",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2023-47627",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/d5c12ba890557a575c313bb3017910d7616fce3d",
+    "date": "2026-11-04T21:02:39.383832Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2024-23334",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp/commit/1c335944d6a8b1298baf179b7c0b3069f10c514b https://github.com/aio-libs/aiohttp/pull/8079",
+    "date": "2026-11-04T21:02:39.397908Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-53643",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://github.com/advisories/GHSA-9548-qrrj-x5pj https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.410833Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69224",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://github.com/advisories/GHSA-69f9-5gxw-wvc2 https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.423238Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69225",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://github.com/advisories/GHSA-mqqc-3gqh-h2x8 https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.436399Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69226",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://github.com/advisories/GHSA-54jq-c3m8-4m76 https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.449055Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69227",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://github.com/advisories/GHSA-jj3x-wxrx-4x23 https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.461429Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69228",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://github.com/advisories/GHSA-6jhg-hg63-jvvf https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.473956Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69229",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives medium. The match itself agrees. https://github.com/advisories/GHSA-g84x-mcqj-x9qq https://github.com/aio-libs/aiohttp/commit/4ed97a4e46eaf61bd0f05063245f613469700229",
+    "date": "2026-11-04T21:02:39.487049Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2025-69230",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives low. The match itself agrees. https://github.com/advisories/GHSA-fh55-r93g-j68g https://github.com/aio-libs/aiohttp",
+    "date": "2026-11-04T21:02:39.499573Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-34513",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/c4d77c3533122be353b8afca8e8675e3b4cbda98",
+    "date": "2026-11-04T21:02:39.512499Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-34520",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives critical. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/9370b9714a7a56003cacd31a9b4ae16eab109ba4",
+    "date": "2026-11-04T21:02:39.525564Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-34993",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:C/C:L/I:H/A:L), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://access.redhat.com/errata/RHSA-2026:24977 https://access.redhat.com/errata/RHSA-2026:34456",
+    "date": "2026-11-04T21:02:39.538645Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-50269",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/bf88077ebb14f4c29924b8e8904cba20c55c28b8",
+    "date": "2026-11-04T21:02:39.551112Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-54275",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/security/advisories/GHSA-4m7w-qmgq-4wj5",
+    "date": "2026-11-04T21:02:39.564045Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-54279",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/a329a7aacad5284f087af36103aff778746da0f2",
+    "date": "2026-11-04T21:02:39.576892Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|aiohttp|$LAYER2/dvpwa:requirements.txt|3.5.3|CVE-2026-54280",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/aio-libs/aiohttp https://github.com/aio-libs/aiohttp/commit/a762eda5242f6490d6ba667533193f8b473ad587",
+    "date": "2026-11-04T21:02:39.589389Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|idna|$LAYER2/dvpwa:requirements.txt|2.8|CVE-2024-3651",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.0/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/advisories/GHSA-jjg7-2v4v-x38h https://github.com/kjd/idna",
+    "date": "2026-11-04T21:02:39.602192Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|PyPI|jinja2|$LAYER2/dvpwa:requirements.txt|2.10|CVE-2024-56326",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N), before the record severity (decision log 5); osv-scanner gives high. The match itself agrees. https://github.com/advisories/GHSA-q2x7-8rv6-6q7h https://github.com/pallets/jinja",
+    "date": "2026-11-04T21:02:39.614647Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|adm-zip|$LAYER2/nodegoat:package-lock.json|0.4.4|CVE-2026-114104",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-p634-w6r4-rjp2 https://github.com/cthackers/adm-zip/security/advisories/GHSA-p634-w6r4-rjp2",
+    "date": "2026-11-04T21:02:39.627063Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|babel-traverse|$LAYER2/nodegoat:package-lock.json|6.11.4|CVE-2023-45133",
+    "who": "builder",
+    "verdict": "tool_wrong",
+    "reason": "babel-traverse has no fixed version (the package is deprecated); 7.23.2 is the fix of the other package @babel/traverse, which npm audit names. https://osv.dev/vulnerability/GHSA-67hx-6x53-jw92",
+    "date": "2026-11-04T21:02:39.639526Z",
+    "tier": "list",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|cookie|$LAYER2/nodegoat:package-lock.json|0.3.1|CVE-2024-47764",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N), before the record severity (decision log 5); npm-audit gives low; osv-scanner gives no severity. The match itself agrees. https://osv.dev/vulnerability/GHSA-pxg6-pf52-xh8x https://github.com/jshttp/cookie/security/advisories/GHSA-pxg6-pf52-xh8x",
+    "date": "2026-11-04T21:02:39.652085Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|decode-uri-component|$LAYER2/nodegoat:package-lock.json|0.2.0|CVE-2026-45822",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N/E:U/S:N/AU:Y/R:U/V:D/RE:M/U:Amber), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-vcc3-ghjq-m6fr https://nvd.nist.gov/vuln/detail/CVE-2026-45822",
+    "date": "2026-11-04T21:02:39.664539Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|diff|$LAYER2/nodegoat:package-lock.json|1.4.0|CVE-2026-24001",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); npm-audit gives low; osv-scanner gives low. The match itself agrees. https://osv.dev/vulnerability/GHSA-73rr-hh4g-fpgx https://nvd.nist.gov/vuln/detail/CVE-2026-24001",
+    "date": "2026-11-04T21:02:39.678112Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|express|$LAYER2/nodegoat:package-lock.json|4.16.4|CVE-2024-43796",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L), before the record severity (decision log 5); npm-audit gives low; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-qw6h-vgh9-j6wx https://nvd.nist.gov/vuln/detail/CVE-2024-43796",
+    "date": "2026-11-04T21:02:39.691496Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|grunt|$LAYER2/nodegoat:package-lock.json|1.0.3|CVE-2022-0436",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:3.0/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-j383-35pm-c5h4 https://nvd.nist.gov/vuln/detail/CVE-2022-0436",
+    "date": "2026-11-04T21:02:39.704499Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|handlebars|$LAYER2/nodegoat:package-lock.json|4.0.5|CVE-2021-23369",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L/E:P/RL:O/RC:C), before the record severity (decision log 5); npm-audit gives critical. The match itself agrees. https://osv.dev/vulnerability/GHSA-f2jv-r9rf-7988 https://nvd.nist.gov/vuln/detail/CVE-2021-23369",
+    "date": "2026-11-04T21:02:39.717411Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|handlebars|$LAYER2/nodegoat:package-lock.json|4.0.5|CVE-2021-23383",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L/E:P/RL:O/RC:C), before the record severity (decision log 5); npm-audit gives critical. The match itself agrees. https://osv.dev/vulnerability/GHSA-765h-qjxv-5f44 https://nvd.nist.gov/vuln/detail/CVE-2021-23383",
+    "date": "2026-11-04T21:02:39.733024Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|i|$LAYER2/nodegoat:package-lock.json|0.3.6|CVE-2021-3820",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L), before the record severity (decision log 5); npm-audit gives high; osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-x55w-vjjp-222r https://nvd.nist.gov/vuln/detail/CVE-2021-3820",
+    "date": "2026-11-04T21:02:39.74663Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|lodash|$LAYER2/nodegoat:package-lock.json|4.13.1|CVE-2025-13465",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P), before the record severity (decision log 5); npm-audit gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg https://nvd.nist.gov/vuln/detail/CVE-2025-13465",
+    "date": "2026-11-04T21:02:39.760482Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|lodash|$LAYER2/nodegoat:package-lock.json|4.17.11|CVE-2025-13465",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg https://nvd.nist.gov/vuln/detail/CVE-2025-13465",
+    "date": "2026-11-04T21:02:39.775046Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|lodash|$LAYER2/nodegoat:package-lock.json|4.17.20|CVE-2025-13465",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg https://nvd.nist.gov/vuln/detail/CVE-2025-13465",
+    "date": "2026-11-04T21:02:39.788286Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|lodash|$LAYER2/nodegoat:package-lock.json|4.17.21|CVE-2025-13465",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P), before the record severity (decision log 5); npm-audit gives medium; npm-audit gives medium; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg https://nvd.nist.gov/vuln/detail/CVE-2025-13465",
+    "date": "2026-11-04T21:02:39.801474Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|npm-user-validate|$LAYER2/nodegoat:package-lock.json|0.1.5|CVE-2020-7754",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, high (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H), before the record severity (decision log 5); npm-audit gives high; npm-audit gives low. The match itself agrees. https://github.com/npm/npm-user-validate/commit/c8a87dac1a4cc6988b5418f30411a8669bef204e https://github.com/npm/npm-user-validate/security/advisories/GHSA-xgh6-85xh-479p",
+    "date": "2026-11-04T21:02:39.814687Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|path-to-regexp|$LAYER2/nodegoat:package-lock.json|0.1.7|CVE-2024-45296",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Flare merges the records that share this CVE (GHSA-9wv6-86v2-598j with aliases CVE-2026-4867 and GHSA-37ch-88jc-xwx2) and names 0.1.13, which fixes all of them; npm audit names 0.1.10, the fix of the first advisory only. https://osv.dev/vulnerability/GHSA-9wv6-86v2-598j https://osv.dev/vulnerability/GHSA-37ch-88jc-xwx2",
+    "date": "2026-11-04T21:02:39.827429Z",
+    "tier": "list",
+    "facts": {
+      "severity": "high",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|request|$LAYER2/nodegoat:package-lock.json|2.36.0|CVE-2017-16026",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "The OSV record GHSA-7xfp-9c55-5vqj now gives introduced 2.2.6, fixed 2.68.0 (and 2.49.0 to 2.68.0); npm audit uses the older range with 2.47.0. https://osv.dev/vulnerability/GHSA-7xfp-9c55-5vqj",
+    "date": "2026-11-04T21:02:39.840765Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|semver|$LAYER2/nodegoat:package-lock.json|5.3.0|CVE-2022-25883",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L/E:P), before the record severity (decision log 5); npm-audit gives high; npm-audit gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-c2qf-rxjj-qqgw https://nvd.nist.gov/vuln/detail/CVE-2022-25883",
+    "date": "2026-11-04T21:02:39.854349Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|semver|$LAYER2/nodegoat:package-lock.json|5.6.0|CVE-2022-25883",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L/E:P), before the record severity (decision log 5); npm-audit gives high; osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-c2qf-rxjj-qqgw https://nvd.nist.gov/vuln/detail/CVE-2022-25883",
+    "date": "2026-11-04T21:02:39.867513Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|semver|$LAYER2/nodegoat:package-lock.json|5.7.0|CVE-2022-25883",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L/E:P), before the record severity (decision log 5); npm-audit gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-c2qf-rxjj-qqgw https://nvd.nist.gov/vuln/detail/CVE-2022-25883",
+    "date": "2026-11-04T21:02:39.880096Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|send|$LAYER2/nodegoat:package-lock.json|0.16.2|CVE-2024-43799",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L), before the record severity (decision log 5); npm-audit gives low; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-m6fv-jmcg-4jfg https://nvd.nist.gov/vuln/detail/CVE-2024-43799",
+    "date": "2026-11-04T21:02:39.892978Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|serve-static|$LAYER2/nodegoat:package-lock.json|1.13.2|CVE-2024-43800",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, medium (CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L), before the record severity (decision log 5); npm-audit gives low; osv-scanner gives medium. The match itself agrees. https://osv.dev/vulnerability/GHSA-cm22-4g7w-348p https://nvd.nist.gov/vuln/detail/CVE-2024-43800",
+    "date": "2026-11-04T21:02:39.906335Z",
+    "tier": "list",
+    "facts": {
+      "severity": "medium",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": false,
+      "go_called": null,
+      "eol": false
+    }
+  },
+  {
+    "scope": "key",
+    "value": "vuln|npm|uuid|$LAYER2/nodegoat:package-lock.json|3.3.2|CVE-2026-41907",
+    "who": "builder",
+    "verdict": "accepted",
+    "reason": "Severity source: Flare takes the cna score, critical (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U), before the record severity (decision log 5); npm-audit gives medium; osv-scanner gives high. The match itself agrees. https://osv.dev/vulnerability/GHSA-w5hq-g745-h8pq https://nvd.nist.gov/vuln/detail/CVE-2026-41907",
+    "date": "2026-11-04T21:02:39.919049Z",
+    "tier": "list",
+    "facts": {
+      "severity": "critical",
+      "kev": false,
+      "malicious": false,
+      "exposed": false,
+      "confidence": "certain",
+      "class": "code",
+      "dev": true,
+      "go_called": null,
+      "eol": false
+    }
+  }
+]
