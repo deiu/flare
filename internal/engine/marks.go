@@ -65,11 +65,48 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 	return notes, db.SaveNotified(save)
 }
 
+// ErrWouldReplaceReview means an owner mark would replace the owner's
+// harness review on the same scope and value: the store keeps one record per
+// scope, value and who, and the review is an answer that the harness needs.
+// It is the mirror of the rule that harness.AddReview has for the mark.
+var ErrWouldReplaceReview = errors.New("engine: the owner has a harness review on this key")
+
+// ErrAgentRefused means the agent asked for a change that engine design 12.5
+// does not allow it: a mark on a finding that notifies because of KEV or a
+// malicious package, or the removal of a mark that the owner made.
+var ErrAgentRefused = errors.New("engine: the agent may not do this")
+
 // Mark stores the owner's irrelevant mark on one stored finding, with the
 // tier and facts that the finding has now: the finding comes back when a
 // later scan finds it more urgent than that (engine design 6.3). It takes
 // engine.lock, because only one engine process may write the database.
 func Mark(o Options, key, reason string) error {
+	return markAs(o, edb.WhoOwner, key, reason, nil)
+}
+
+// AgentMark stores the agent's irrelevant mark on one stored finding (engine
+// design 12.5). It hides the finding like an owner mark and follows the same
+// "comes back when more urgent" rule. A finding whose tier is notify because
+// it is in KEV or is a malicious package is refused with ErrAgentRefused: the
+// person must see it, whatever the agent thinks of it.
+func AgentMark(o Options, key, reason string) error {
+	return markAs(o, edb.WhoAgent, key, reason, func(f finding.Finding) error {
+		if f.Tier != finding.Notify {
+			return nil
+		}
+		switch {
+		case f.Kind == finding.KindMalicious:
+			return fmt.Errorf("%w: %s is a malicious package and notifies; only the owner can mark it", ErrAgentRefused, key)
+		case f.KEV != nil:
+			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
+		}
+		return nil
+	})
+}
+
+// markAs stores the irrelevant mark of who on one stored finding. refuse, when
+// set, may turn the finding down before anything is written.
+func markAs(o Options, who, key, reason string, refuse func(finding.Finding) error) error {
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("%w: a mark needs a reason", ErrBadOptions)
 	}
@@ -78,6 +115,16 @@ func Mark(o Options, key, reason string) error {
 		now = o.Now
 	}
 	return withDB(o, func(db *edb.DB) error {
+		marks, err := db.Marks()
+		if err != nil {
+			return err
+		}
+		for _, m := range marks {
+			if m.Scope == edb.ScopeKey && m.Value == key && m.Who == who && m.Verdict != edb.VerdictIrrelevant {
+				return fmt.Errorf("%w: %s gave %q a %s review; a mark would replace it, so the review stays",
+					ErrWouldReplaceReview, who, key, m.Verdict)
+			}
+		}
 		body, ok, err := db.FindingJSON(key)
 		if err != nil {
 			return err
@@ -89,13 +136,18 @@ func Mark(o Options, key, reason string) error {
 		if err := json.Unmarshal(body, &f); err != nil {
 			return fmt.Errorf("engine: stored finding %q cannot be read: %w", key, err)
 		}
+		if refuse != nil {
+			if err := refuse(f); err != nil {
+				return err
+			}
+		}
 		// The stored JSON has no facts; FactsOf gives the ones Build gave.
 		facts, err := json.Marshal(finding.FactsOf(f))
 		if err != nil {
 			return err
 		}
 		return db.AddMark(edb.MarkRecord{
-			Scope: edb.ScopeKey, Value: key, Who: edb.WhoOwner, Verdict: edb.VerdictIrrelevant,
+			Scope: edb.ScopeKey, Value: key, Who: who, Verdict: edb.VerdictIrrelevant,
 			Reason: reason, Date: now(), Tier: f.Tier, Facts: facts,
 		})
 	})
@@ -107,6 +159,29 @@ func Mark(o Options, key, reason string) error {
 func Unmark(o Options, key string) error {
 	return withDB(o, func(db *edb.DB) error {
 		return db.DeleteMark(edb.ScopeKey, key, edb.WhoOwner, edb.VerdictIrrelevant)
+	})
+}
+
+// AgentUnmark removes the agent's irrelevant mark on one finding key. The
+// agent cannot remove a mark that the owner made (engine design 12.5): when
+// only the owner has a mark there, the answer is ErrAgentRefused, so the agent
+// learns why and does not take it as "no mark".
+func AgentUnmark(o Options, key string) error {
+	return withDB(o, func(db *edb.DB) error {
+		err := db.DeleteMark(edb.ScopeKey, key, edb.WhoAgent, edb.VerdictIrrelevant)
+		if !errors.Is(err, edb.ErrNoMark) {
+			return err
+		}
+		marks, merr := db.Marks()
+		if merr != nil {
+			return merr
+		}
+		for _, m := range marks {
+			if m.Scope == edb.ScopeKey && m.Value == key && m.Who == edb.WhoOwner && m.Verdict == edb.VerdictIrrelevant {
+				return fmt.Errorf("%w: the owner marked %s; only the owner can remove that mark", ErrAgentRefused, key)
+			}
+		}
+		return err
 	})
 }
 

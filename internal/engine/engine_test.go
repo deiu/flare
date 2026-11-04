@@ -2,13 +2,17 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
@@ -374,5 +378,35 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 				t.Errorf("NotChecked = %+v, want lodash with %s", out.NotChecked, inventory.ReasonEcosystemNotInFeed)
 			}
 		})
+	}
+}
+
+// TestRunReadsStoredFoldersAndSavesItsOutput checks the two things that agent
+// access needs from a scan (engine design 12.3 and 12.4): a scan given no
+// folders reads the folders that the owner stored, so an agent's scan covers
+// the same code, and every scan leaves its output for the MCP server to read.
+func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{repo}}) }); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, o)
+	if len(out.Findings) != 1 || len(out.Errors) != 0 {
+		t.Fatalf("findings %v, errors %v, want the lodash finding of the stored folder", keysOf(out.Findings), out.Errors)
+	}
+	var saved finding.Output
+	if err := withDB(o, func(db *edb.DB) error {
+		body, ok, err := db.LastOutput()
+		if err != nil || !ok {
+			return fmt.Errorf("last output: ok %v, err %v", ok, err)
+		}
+		return json.Unmarshal(body, &saved)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(keysOf(saved.Findings), keysOf(out.Findings)) || !saved.Generated.Equal(out.Generated) {
+		t.Errorf("saved output has findings %v at %v, want %v at %v", keysOf(saved.Findings), saved.Generated, keysOf(out.Findings), out.Generated)
 	}
 }

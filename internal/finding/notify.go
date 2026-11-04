@@ -1,6 +1,6 @@
 package finding
 
-// This file applies the owner's marks and decides which notifications to
+// This file applies the marks of the owner and the agent and decides which notifications to
 // send (engine design 6.3, main design 7.2).
 
 import (
@@ -36,16 +36,18 @@ func MarkCovers(m edb.MarkRecord, f Finding) bool {
 // cover a finding, the most specific is the one the finding shows.
 var scopeOrder = map[string]int{edb.ScopeKey: 0, edb.ScopeComponent: 1, edb.ScopeImage: 2, edb.ScopeVuln: 3}
 
-// hides reports whether a mark can take a finding out of the list. Only the
-// owner's irrelevant mark does (engine design 6.3); a review with another
-// verdict, or by the builder, is an answer for the harness and changes
-// nothing that the person sees.
+// hides reports whether a mark can take a finding out of the list. Only an
+// irrelevant mark of the owner or of the owner's agent does (engine design
+// 6.3 and 12.5); a review with another verdict, or by the builder, is an
+// answer for the harness and changes nothing that the person sees. The agent
+// mark keeps who agent on the finding, so the app can say "marked by your
+// agent".
 func hides(m edb.MarkRecord) bool {
-	return m.Who == edb.WhoOwner && m.Verdict == edb.VerdictIrrelevant
+	return (m.Who == edb.WhoOwner || m.Who == edb.WhoAgent) && m.Verdict == edb.VerdictIrrelevant
 }
 
 // ApplyMarks splits the findings into the active list and the marked list.
-// An owner's irrelevant mark moves a finding to marked, until the finding is
+// An irrelevant mark of the owner or the agent moves a finding to marked, until the finding is
 // more urgent than at the time of the mark (engine design 6.3); then it is
 // active again and keeps the mark, so the person sees why it came back.
 //

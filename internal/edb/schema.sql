@@ -136,3 +136,20 @@ CREATE TABLE IF NOT EXISTS notified (
     facts TEXT NOT NULL,
     date  TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- The settings that the engine keeps before the app exists (engine design
+-- 12.3): agent access on or off, since when, and the selected code folders.
+-- One row per setting; a missing row is the default (access off, no folders).
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The output of the last scan, as the JSON that the scan command writes. The
+-- MCP server answers the agent from it and never computes findings itself
+-- (engine design 12.4). It has one row.
+CREATE TABLE IF NOT EXISTS last_output (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    generated TEXT NOT NULL,
+    json      TEXT NOT NULL
+);

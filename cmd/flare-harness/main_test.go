@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +37,31 @@ func TestGocallSubcommandRunsTheAnalysis(t *testing.T) {
 	}
 	if !bytes.Contains(stdout.Bytes(), []byte(`"finding"`)) {
 		t.Errorf("stdout has no govulncheck finding message")
+	}
+}
+
+// TestOwnerReviewNeedsAPerson checks ruling R32: an owner review speaks for
+// the owner, so it stops before anything is stored unless a person types yes
+// in a terminal.
+func TestOwnerReviewNeedsAPerson(t *testing.T) {
+	cases := []struct {
+		name     string
+		terminal bool
+		typed    string
+	}{
+		{"no terminal is refused", false, "yes\n"},
+		{"y typed in a terminal is refused", true, "y\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oldIn, oldIs := confirmIn, stdinIsTerminal
+			confirmIn, stdinIsTerminal = strings.NewReader(tc.typed), func() bool { return tc.terminal }
+			defer func() { confirmIn, stdinIsTerminal = oldIn, oldIs }()
+			args := []string{"review", "--layer", "2", "--scope", "vuln", "--value", "CVE-2021-23337",
+				"--verdict", "accepted", "--reason", "only a test", "--who", "owner"}
+			if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitNotConfirmed {
+				t.Errorf("exit code = %d, want %d", code, exitNotConfirmed)
+			}
+		})
 	}
 }

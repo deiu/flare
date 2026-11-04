@@ -16,10 +16,13 @@ const (
 	ScopeImage     = "image"     // the value is an image digest
 )
 
-// Who made a mark or a review (engine design 6.2).
+// Who made a mark or a review (engine design 6.2). The agent is the user's
+// local agent (engine design 12.5): its irrelevant mark hides a finding like
+// the owner's, but it is never a harness review.
 const (
 	WhoOwner   = "owner"
 	WhoBuilder = "builder"
+	WhoAgent   = "agent"
 )
 
 // Verdicts (engine design 4.4 and 6.2). Only irrelevant is a mark that hides

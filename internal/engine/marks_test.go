@@ -119,3 +119,34 @@ func TestUnmarkLeavesAnOwnerReview(t *testing.T) {
 		t.Errorf("marks after Unmark = %+v, want the owner review kept", marks)
 	}
 }
+
+// TestMarkKeepsAnOwnerReview checks the mirror of the harness rule: the store
+// keeps one record per scope, value and who, so an owner mark on a key that
+// has the owner's harness review would replace the review and lose the
+// answer that the harness needs.
+func TestMarkKeepsAnOwnerReview(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	o.NoNotifyState = true
+	key := mustRun(t, o).Findings[0].Key
+	review := edb.MarkRecord{Scope: edb.ScopeKey, Value: key, Who: edb.WhoOwner, Verdict: edb.VerdictAccepted,
+		Reason: "the backport is in this build", Date: testNow}
+	if err := withDB(o, func(db *edb.DB) error { return db.AddMark(review) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := Mark(o, key, "not used"); !errors.Is(err, ErrWouldReplaceReview) {
+		t.Errorf("Mark on an owner review error = %v, want ErrWouldReplaceReview", err)
+	}
+	var marks []edb.MarkRecord
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		marks, err = db.Marks()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(marks) != 1 || marks[0].Verdict != edb.VerdictAccepted {
+		t.Errorf("marks after Mark = %+v, want the owner review kept", marks)
+	}
+}

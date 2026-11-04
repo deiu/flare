@@ -1,0 +1,333 @@
+package agent
+
+// This file holds the nine tools (engine design 12.4 and 12.5). The read
+// tools answer from the last output and the notified table; none of them
+// computes findings. The agent gets the findings, the "not checked" list and
+// the notifications, and never the full inventory (engine design 12.2).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/lock"
+)
+
+// scanTimeout is how long flare_scan waits for its scan. A scan of a Mac with
+// few changes takes seconds; the limit keeps a stuck scan from holding the
+// agent's call and engine.lock for ever.
+const scanTimeout = 10 * time.Minute
+
+// keyParam describes the key parameter of the tools that take one.
+const keyParam = "The finding key, as flare_actions or flare_marked gives it."
+
+// namedTool is one tool with its body.
+type namedTool struct {
+	tool *mcp.Tool
+	fn   toolFunc
+}
+
+// tools returns the nine tools in the order tools/list shows them.
+func (s *server) tools() []namedTool {
+	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
+	noParams := schema(nil)
+	return []namedTool{
+		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
+			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, scan errors and whether agent access is on."}, s.status},
+		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
+			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions},
+		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
+			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding},
+		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
+			Description: "The findings marked irrelevant, with who marked each one (owner or agent), why and when."}, s.marked},
+		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
+			Description: "What Flare found but could not check, with the reason. Not checked never means safe."}, s.notChecked},
+		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
+			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier and date."}, s.notifications},
+		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
+			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan},
+		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(map[string]string{"key": keyParam, "reason": "Why the finding does not matter on this Mac."}),
+			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent."}, s.mark},
+		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(map[string]string{"key": keyParam}),
+			Description: "Remove a mark that the agent made. Marks that the user made cannot be removed by the agent."}, s.unmark},
+	}
+}
+
+// lastOutput returns the output of the last scan, or a no_scan error.
+func (s *server) lastOutput() (finding.Output, error) {
+	var out finding.Output
+	var ok bool
+	err := readDB(s.o, func(db *edb.DB) error {
+		body, found, err := db.LastOutput()
+		if err != nil || !found {
+			return err
+		}
+		ok = true
+		return json.Unmarshal(body, &out)
+	})
+	if err != nil {
+		return finding.Output{}, err
+	}
+	if !ok {
+		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
+	}
+	return out, nil
+}
+
+// brief is the short form of a finding in a list.
+type brief struct {
+	Key        string        `json:"key"`
+	Title      string        `json:"title"`
+	Component  string        `json:"component"`
+	Version    string        `json:"version"`
+	VulnID     string        `json:"vuln_id"`
+	Tier       string        `json:"tier"`
+	Severity   string        `json:"severity"`
+	Confidence string        `json:"confidence"`
+	Mark       *finding.Mark `json:"mark,omitempty"`
+}
+
+func briefOf(f finding.Finding) brief {
+	title := f.Summary
+	if title == "" {
+		title = f.VulnID + " in " + f.Component.Name
+	}
+	return brief{
+		Key: f.Key, Title: title, Component: f.Component.Name, Version: f.Component.Version, VulnID: f.VulnID,
+		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, Mark: f.Mark,
+	}
+}
+
+// statusOf is the scan state of an output (engine design 12.4).
+func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, error) {
+	var seq int64
+	var generated time.Time
+	var hasGenerated bool
+	err := readDB(s.o, func(db *edb.DB) error {
+		var err error
+		if _, seq, err = db.FeedState(); err != nil {
+			return err
+		}
+		generated, hasGenerated, err = db.FeedGenerated()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	data := map[string]any{
+		"last_scan":          out.Generated,
+		"feed_seq":           seq,
+		"stale_shards":       out.Stale,
+		"errors":             out.Errors,
+		"agent_access":       st.AgentAccess,
+		"agent_access_since": st.AgentAccessSince,
+		"findings":           len(out.Findings),
+		"marked":             len(out.Marked),
+		"not_checked":        len(out.NotChecked),
+		"actions":            len(out.Actions),
+	}
+	if hasGenerated {
+		data["feed_generated"] = generated
+		data["feed_age_hours"] = int(s.now().Sub(generated).Hours())
+	}
+	return data, nil
+}
+
+func (s *server) now() time.Time {
+	if s.o.Now != nil {
+		return s.o.Now()
+	}
+	return time.Now()
+}
+
+func (s *server) status(context.Context, toolArgs) (map[string]any, error) {
+	st, err := LoadSettings(s.o)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.lastOutput()
+	var te *toolError
+	if errors.As(err, &te) && te.code == codeNoScan {
+		// The state of the feed and of access is still worth telling.
+		data, err := s.statusOf(finding.NewOutput(), st)
+		if err != nil {
+			return nil, err
+		}
+		data["last_scan"] = nil
+		data["message"] = te.msg
+		return data, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.statusOf(out, st)
+}
+
+// actionEntry is one action with the findings it fixes.
+type actionEntry struct {
+	Action   finding.Action `json:"action"`
+	Tier     string         `json:"tier"`
+	Findings []brief        `json:"findings"`
+}
+
+func (s *server) actions(context.Context, toolArgs) (map[string]any, error) {
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]finding.Finding, len(out.Findings))
+	for _, f := range out.Findings {
+		byKey[f.Key] = f
+	}
+	list := make([]actionEntry, 0, len(out.Actions))
+	for _, g := range out.Actions {
+		e := actionEntry{Action: g.Action, Tier: g.Tier, Findings: []brief{}}
+		for _, k := range g.FindingKeys {
+			if f, ok := byKey[k]; ok {
+				e.Findings = append(e.Findings, briefOf(f))
+			}
+		}
+		list = append(list, e)
+	}
+	return map[string]any{"last_scan": out.Generated, "actions": list}, nil
+}
+
+func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) {
+	if strings.TrimSpace(a.Key) == "" {
+		return nil, fail(codeBadRequest, "key is required")
+	}
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(out.Findings, out.Marked) {
+		if f.Key == a.Key {
+			return map[string]any{"finding": f}, nil
+		}
+	}
+	return nil, fail(codeNotFound, "the last scan has no finding with key %q", a.Key)
+}
+
+func (s *server) marked(context.Context, toolArgs) (map[string]any, error) {
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	list := make([]brief, 0, len(out.Marked))
+	for _, f := range out.Marked {
+		list = append(list, briefOf(f))
+	}
+	return map[string]any{"last_scan": out.Generated, "marked": list}, nil
+}
+
+func (s *server) notChecked(context.Context, toolArgs) (map[string]any, error) {
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"last_scan": out.Generated, "not_checked": out.NotChecked}, nil
+}
+
+// sentEntry is one row of the notified table.
+type sentEntry struct {
+	Key    string    `json:"key"`
+	VulnID string    `json:"vuln_id"`
+	Tier   string    `json:"tier"`
+	Date   time.Time `json:"date"`
+}
+
+func (s *server) notifications(context.Context, toolArgs) (map[string]any, error) {
+	var rows map[string]edb.NotifiedRow
+	if err := readDB(s.o, func(db *edb.DB) error {
+		var err error
+		rows, err = db.Notified()
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	list := make([]sentEntry, 0, len(rows))
+	for _, r := range rows {
+		list = append(list, sentEntry{Key: r.Key, VulnID: r.VulnID, Tier: r.Tier, Date: r.Date})
+	}
+	// The newest first, then by key, so two calls give the same list.
+	slices.SortFunc(list, func(a, b sentEntry) int {
+		if c := b.Date.Compare(a.Date); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
+	return map[string]any{"notifications": list}, nil
+}
+
+// scan runs one scan of the stored folders. It is a background run, and it
+// records no notification as sent (engine design 12.5): only the owner's
+// scans do, so the agent cannot use up a notification before the person
+// sees it. A held engine.lock answers at once, because lock.Acquire does not
+// wait.
+func (s *server) scan(ctx context.Context, _ toolArgs) (map[string]any, error) {
+	o := s.o
+	o.Folders = nil
+	o.Background = true
+	o.Workers = 2
+	o.NoNotifyState = true
+	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	out, _, err := engine.Run(ctx, o)
+	if errors.Is(err, lock.ErrLocked) {
+		return nil, fail(codeScanRunning, "a scan is running; wait, then call flare_status to see when the last scan ended")
+	}
+	if err != nil {
+		return nil, err
+	}
+	st, err := LoadSettings(s.o)
+	if err != nil {
+		return nil, err
+	}
+	return s.statusOf(out, st)
+}
+
+// mark stores the agent's irrelevant mark. The finding moves to the marked
+// list at the next scan, because the server never computes findings.
+func (s *server) mark(_ context.Context, a toolArgs) (map[string]any, error) {
+	if strings.TrimSpace(a.Key) == "" || strings.TrimSpace(a.Reason) == "" {
+		return nil, fail(codeBadRequest, "key and reason are required")
+	}
+	if err := engine.AgentMark(s.o, a.Key, a.Reason); err != nil {
+		return nil, writeError(err)
+	}
+	return map[string]any{"marked": a.Key, "who": edb.WhoAgent,
+		"next": "The finding moves to the marked list at the next scan; call flare_scan to see it now."}, nil
+}
+
+// unmark removes the agent's own mark.
+func (s *server) unmark(_ context.Context, a toolArgs) (map[string]any, error) {
+	if strings.TrimSpace(a.Key) == "" {
+		return nil, fail(codeBadRequest, "key is required")
+	}
+	if err := engine.AgentUnmark(s.o, a.Key); err != nil {
+		return nil, writeError(err)
+	}
+	return map[string]any{"unmarked": a.Key,
+		"next": "The finding is back in the list at the next scan; call flare_scan to see it now."}, nil
+}
+
+// writeError gives a mark or unmark error its code.
+func writeError(err error) error {
+	switch {
+	case errors.Is(err, engine.ErrAgentRefused), errors.Is(err, engine.ErrWouldReplaceReview):
+		return fail(codeRefused, "%v", err)
+	case errors.Is(err, engine.ErrNoFinding), errors.Is(err, edb.ErrNoMark):
+		return fail(codeNotFound, "%v", err)
+	case errors.Is(err, lock.ErrLocked):
+		return fail(codeScanRunning, "a scan is running; try again when it ends")
+	}
+	return err
+}

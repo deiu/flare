@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/deiu/flare/internal/agent"
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/gocall"
@@ -26,10 +27,13 @@ import (
 // Exit codes.
 const (
 	exitOK     = 0
-	exitFatal  = 1  // any error that stops the command
-	exitFailed = 2  // the run finished and the report does not pass
-	exitLocked = 3  // another engine process holds engine.lock
-	exitUsage  = 64 // no subcommand, an unknown one or bad flags
+	exitFatal  = 1 // any error that stops the command
+	exitFailed = 2 // the run finished and the report does not pass
+	exitLocked = 3 // another engine process holds engine.lock
+	// exitNotConfirmed: an owner review had no terminal or no typed yes
+	// (engine design 12.6, ruling R32).
+	exitNotConfirmed = 5
+	exitUsage        = 64 // no subcommand, an unknown one or bad flags
 )
 
 const usage = `usage:
@@ -41,6 +45,13 @@ const usage = `usage:
 // scan and every tool. It keeps a stuck tool from holding engine.lock for
 // ever.
 const runTimeout = 2 * time.Hour
+
+// The person's terminal, for the typed confirmation of an owner review;
+// tests replace both.
+var (
+	confirmIn       io.Reader = os.Stdin
+	stdinIsTerminal           = func() bool { return agent.IsTerminal(os.Stdin) }
+)
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -136,6 +147,19 @@ func reviewCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	m := edb.MarkRecord{Scope: *scope, Value: *value, Who: *who, Verdict: *verdict, Reason: *reason}
+	// Ruling R32: an owner review speaks for the owner, so a person confirms
+	// it in a terminal, and an agent cannot record an owner check by mistake.
+	if *who == edb.WhoOwner {
+		prompt := fmt.Sprintf("Record your %s review of %s %s? Type yes: ", *verdict, *scope, *value)
+		if err := agent.Confirm(confirmIn, stderr, stdinIsTerminal(), prompt); err != nil {
+			if errors.Is(err, agent.ErrNoTerminal) {
+				fmt.Fprintln(stderr, "flare-harness review: an owner review must be run by the owner in a terminal")
+			} else {
+				fmt.Fprintf(stderr, "flare-harness review: %v\n", err)
+			}
+			return exitNotConfirmed
+		}
+	}
 	o := harness.DefaultRunOptions(*layer)
 	if err := harness.AddReview(*layer, o, m); err != nil {
 		fmt.Fprintf(stderr, "flare-harness review: %v\n", err)

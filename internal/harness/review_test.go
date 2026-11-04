@@ -51,8 +51,6 @@ func TestOwnerNeededForCertainOnly(t *testing.T) {
 			[]edb.MarkRecord{mkMark(edb.ScopeComponent, "npm|minimist", edb.WhoBuilder, edb.VerdictAccepted)}, edb.VerdictAccepted, true},
 		{"a record for another vulnerability does not cover", notSureDiff,
 			[]edb.MarkRecord{mkMark(edb.ScopeVuln, "CVE-2021-23337", edb.WhoOwner, edb.VerdictAccepted)}, "", false},
-		{"an agent mark is not a review", missed,
-			[]edb.MarkRecord{mkMark(edb.ScopeVuln, "CVE-2017-18342", "agent", edb.VerdictIrrelevant)}, "", false},
 		{"the owner's verdict wins over the builder's", notSureDiff,
 			[]edb.MarkRecord{
 				mkMark(edb.ScopeKey, notSure.Key, edb.WhoBuilder, edb.VerdictFlareWrong),
@@ -71,6 +69,34 @@ func TestOwnerNeededForCertainOnly(t *testing.T) {
 				t.Errorf("Reviewed = (%q, %v), want (%q, %v)", v, ok, c.wantVerdict, c.wantOK)
 			}
 		})
+	}
+}
+
+// TestHarnessIgnoresAgentMarks checks engine design 12.5: the agent's
+// irrelevant mark hides a finding from the person but is no review, so it
+// neither clears a difference nor takes a flare_wrong finding out of the
+// error counts. Read as an owner record, it would win over the builder's
+// verdict and hide an error.
+func TestHarnessIgnoresAgentMarks(t *testing.T) {
+	wrong := mkFinding("npm", "a", "1.0.0", "CVE-2020-1", nil, "notify", "certain")
+	tool := ToolFinding{Tool: "osv-scanner", Ecosystem: "npm", Package: "b", Version: "1.0.0", IDs: []string{"CVE-2020-2"}}
+	missed := Difference{Type: Missed, Key: toolKey(tool), Tools: []ToolFinding{tool}}
+	certain := Difference{Type: FlareOnlyCertain, Key: wrong.Key, Flare: &wrong}
+	marks := []edb.MarkRecord{
+		mkMark(edb.ScopeVuln, "CVE-2020-2", edb.WhoAgent, edb.VerdictIrrelevant),
+		mkMark(edb.ScopeKey, wrong.Key, edb.WhoBuilder, edb.VerdictFlareWrong),
+		mkMark(edb.ScopeKey, wrong.Key, edb.WhoAgent, edb.VerdictIrrelevant),
+	}
+	r := BuildReport(3, reportDate, nil, []Difference{missed, certain}, marks, nil)
+	unreviewed := map[string]bool{}
+	for _, d := range r.Unreviewed {
+		unreviewed[d.Key] = true
+	}
+	if !unreviewed[missed.Key] || !unreviewed[certain.Key] {
+		t.Errorf("unreviewed = %v, want the missed and the certain difference, which only agent marks cover", unreviewed)
+	}
+	if r.Errors[E1] != 1 || len(r.OpenFlareWrong) != 1 {
+		t.Errorf("errors = %v with %d open flare_wrong, want the builder's flare_wrong as one E1", r.Errors, len(r.OpenFlareWrong))
 	}
 }
 

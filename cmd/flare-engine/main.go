@@ -13,25 +13,27 @@ import (
 // Exit codes.
 const (
 	exitOK          = 0
-	exitFatal       = 1  // any error that stops the run
-	exitAreaFailed  = 2  // one or more areas failed; the output is still written
-	exitLocked      = 3  // another engine process holds engine.lock
-	exitFeedRefused = 4  // the feed failed verification
-	exitUsage       = 64 // no subcommand or an unknown one
+	exitFatal       = 1 // any error that stops the run
+	exitAreaFailed  = 2 // one or more areas failed; the output is still written
+	exitLocked      = 3 // another engine process holds engine.lock
+	exitFeedRefused = 4 // the feed failed verification
+	// exitNotConfirmed: a command that acts for the owner had no terminal or
+	// no typed yes (engine design 12.6).
+	exitNotConfirmed = 5
+	exitUsage        = 64 // no subcommand or an unknown one
 )
 
-const usage = "usage: flare-engine <sync|scan|mark> [flags]"
+const usage = "usage: flare-engine <sync|scan|mark|agent|folders|mcp> [flags]"
 
 // subcommands has gocall too, which usage does not show: it is the child
 // process of the Go call check, which only the engine starts.
-var subcommands = []string{"sync", "scan", "mark", "gocall"}
+var subcommands = []string{"sync", "scan", "mark", "agent", "folders", "mcp", "gocall"}
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// dispatch runs one subcommand. Each one but sync, scan, mark and gocall reports
-// "not implemented" until the task that builds it lands.
+// dispatch runs one subcommand.
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -48,6 +50,12 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return scanCmd(args[1:], stdout, stderr)
 	case "mark":
 		return markCmd(args[1:], stdout, stderr)
+	case "agent":
+		return agentCmd(args[1:], stdout, stderr)
+	case "folders":
+		return foldersCmd(args[1:], stdout, stderr)
+	case "mcp":
+		return mcpCmd(args[1:], stderr)
 	case "gocall":
 		// The hidden child process of the Go call check (gocall.Check). It
 		// is not for people: the engine starts it with its own memory and

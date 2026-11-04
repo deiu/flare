@@ -1,0 +1,166 @@
+// Package agent gives the user's local agent (Claude Code, Cursor, Codex)
+// access to Flare's findings over an MCP server on stdio (engine design 12).
+// Access is off by default; a person turns it on in a terminal. This file
+// holds the settings store and the typed confirmation that guards every
+// command that acts for the owner.
+package agent
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/lock"
+)
+
+// ErrNoTerminal means a command that acts for the owner ran with no terminal
+// on stdin. Engine design 12.6: a person must type the confirmation, so that
+// an honest agent with a shell does not run the command by accident.
+var ErrNoTerminal = errors.New("agent: this command needs a person at a terminal")
+
+// ErrNotConfirmed means the person did not type yes.
+var ErrNotConfirmed = errors.New("agent: not confirmed")
+
+// Warning is what `flare-engine agent enable` shows before it asks (engine
+// design 12.2): the agent's model provider receives the findings and the
+// names in them.
+const Warning = `Agent access lets your local agent (Claude Code, Cursor, Codex and others)
+read what Flare found on this Mac: the findings, the names of the apps,
+packages and repos in them, the "not checked" list and the notifications.
+Your agent sends what it reads to its model provider, so these names leave
+this Mac. The agent can also start a scan and mark a finding irrelevant. It
+cannot change settings or folders, and it cannot remove your marks.
+Turn access off at any time with: flare-engine agent disable
+`
+
+// Confirm asks a person to type yes. With no terminal it returns
+// ErrNoTerminal before it prints anything; any answer other than the word
+// yes returns ErrNotConfirmed, so a stray y or Enter never turns a setting
+// on.
+func Confirm(in io.Reader, out io.Writer, isTerminal bool, prompt string) error {
+	if !isTerminal {
+		return ErrNoTerminal
+	}
+	fmt.Fprint(out, prompt)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if strings.TrimSpace(line) != "yes" {
+		return ErrNotConfirmed
+	}
+	return nil
+}
+
+// IsTerminal reports whether f is a terminal. It asks the terminal driver
+// for its settings, which only a terminal has; a pipe or a file, as an
+// agent's shell gives, fails the call.
+func IsTerminal(f *os.File) bool {
+	_, err := unix.IoctlGetTermios(int(f.Fd()), unix.TIOCGETA)
+	return err == nil
+}
+
+// LoadSettings returns the stored settings. It reads without engine.lock, so
+// a running scan never blocks it.
+func LoadSettings(o engine.Options) (edb.Settings, error) {
+	var s edb.Settings
+	err := readDB(o, func(db *edb.DB) error {
+		var err error
+		s, err = db.Settings()
+		return err
+	})
+	return s, err
+}
+
+// SetAccess turns agent access on or off. The caller has confirmed with a
+// person before it turns access on (engine design 12.3).
+func SetAccess(o engine.Options, on bool, now time.Time) error {
+	return writeSettings(o, func(s *edb.Settings) error {
+		s.AgentAccess = on
+		s.AgentAccessSince = time.Time{}
+		if on {
+			s.AgentAccessSince = now
+		}
+		return nil
+	})
+}
+
+// SetFolders stores the code folders that a scan given none reads. Each is
+// stored as an absolute path, because the MCP server starts in whatever
+// folder the agent runs in.
+func SetFolders(o engine.Options, folders []string) error {
+	abs := make([]string, 0, len(folders))
+	for _, f := range folders {
+		a, err := filepath.Abs(f)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(a); err != nil {
+			return fmt.Errorf("%w: folder %s: %w", engine.ErrBadOptions, a, err)
+		}
+		abs = append(abs, a)
+	}
+	return writeSettings(o, func(s *edb.Settings) error {
+		s.Folders = abs
+		return nil
+	})
+}
+
+// writeSettings changes the stored settings under engine.lock, because only
+// one engine process may write the database.
+func writeSettings(o engine.Options, change func(*edb.Settings) error) error {
+	return withLock(o, func(db *edb.DB) error {
+		s, err := db.Settings()
+		if err != nil {
+			return err
+		}
+		if err := change(&s); err != nil {
+			return err
+		}
+		return db.SaveSettings(s)
+	})
+}
+
+// withLock runs fn with engine.lock held and the engine database open.
+func withLock(o engine.Options, fn func(db *edb.DB) error) error {
+	if o.DataDir == "" {
+		return fmt.Errorf("%w: the data folder must be set", engine.ErrBadOptions)
+	}
+	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+		return err
+	}
+	release, err := lock.Acquire(filepath.Join(o.DataDir, "engine.lock"))
+	if err != nil {
+		return err
+	}
+	defer release()
+	return readDB(o, fn)
+}
+
+// readDB opens the engine database without engine.lock. The MCP server reads
+// this way: it stays open for a whole agent session, and holding the lock
+// would stop the owner's scans and marks. SQLite in WAL mode lets a reader
+// work beside the one writer.
+func readDB(o engine.Options, fn func(db *edb.DB) error) error {
+	if o.DataDir == "" {
+		return fmt.Errorf("%w: the data folder must be set", engine.ErrBadOptions)
+	}
+	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+		return err
+	}
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return fn(db)
+}

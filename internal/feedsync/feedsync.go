@@ -188,6 +188,9 @@ func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, ne
 	if err := db.SetFeed(hash, m.Seq); err != nil {
 		return res, err
 	}
+	if err := db.SetFeedGenerated(m.Generated); err != nil {
+		return res, err
+	}
 	return res, ctx.Err()
 }
 

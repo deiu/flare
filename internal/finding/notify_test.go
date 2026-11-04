@@ -73,6 +73,8 @@ func TestMarkHidesUntilMoreUrgent(t *testing.T) {
 		{"a new KEV entry brings the finding back with its mark", factsJSON(t, high), List, edb.WhoOwner, edb.VerdictIrrelevant, "", withKEV(high), false, true},
 		{"a rise from unknown to low stays marked, because the finding is hidden", factsJSON(t, unknownDoubt), Hidden, edb.WhoOwner, edb.VerdictIrrelevant, "", lowDoubt, true, true},
 		{"mark facts that cannot be read bring the finding back", json.RawMessage(`not json`), List, edb.WhoOwner, edb.VerdictIrrelevant, "", high, false, true},
+		{"an agent mark hides the finding like an owner mark", factsJSON(t, high), List, edb.WhoAgent, edb.VerdictIrrelevant, "", high, true, true},
+		{"an agent mark lets a new KEV entry bring the finding back", factsJSON(t, high), List, edb.WhoAgent, edb.VerdictIrrelevant, "", withKEV(high), false, true},
 		{"a builder review does not move the finding", factsJSON(t, high), List, edb.WhoBuilder, edb.VerdictAccepted, "", high, false, false},
 		{"an owner review that is not irrelevant does not move the finding", factsJSON(t, high), List, edb.WhoOwner, edb.VerdictFlareWrong, "", high, false, false},
 		{"a mark on another key does not touch the finding", factsJSON(t, high), List, edb.WhoOwner, edb.VerdictIrrelevant, "vuln|npm|other|x|1|CVE-1", high, false, false},
@@ -98,7 +100,7 @@ func TestMarkHidesUntilMoreUrgent(t *testing.T) {
 				t.Fatalf("mark = %+v, want a mark: %v", got.Mark, tc.wantMark)
 			}
 			if got.Mark != nil && (got.Mark.Who != tc.who || got.Mark.Reason != m.Reason || !got.Mark.Date.Equal(now)) {
-				t.Errorf("mark = %+v, want the owner's mark with its reason and date", got.Mark)
+				t.Errorf("mark = %+v, want the mark of %s with its reason and date", got.Mark, tc.who)
 			}
 		})
 	}

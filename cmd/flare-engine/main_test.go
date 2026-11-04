@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/deiu/flare/internal/agent"
+	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
@@ -157,23 +160,73 @@ func TestMarkCommandExitCodes(t *testing.T) {
 	key := out.Findings[0].Key
 
 	// The rows run in order on one data folder: the second remove finds no
-	// mark, because the first removed it.
+	// mark, because the first removed it. A mark acts for the owner, so it
+	// needs a terminal and a typed yes (engine design 12.6).
 	steps := []struct {
-		name string
-		args []string
-		want int
+		name     string
+		args     []string
+		terminal bool
+		typed    string
+		want     int
 	}{
-		{"a mark with no reason is a usage error", []string{"--key", key}, exitUsage},
-		{"a mark with no key is a usage error", []string{"--reason", "test only"}, exitUsage},
-		{"a mark on a stored finding is done", []string{"--key", key, "--reason", "test only"}, exitOK},
-		{"a mark on an unknown key fails", []string{"--key", "vuln|npm|x|y|1|CVE-1", "--reason", "typo"}, exitFatal},
-		{"a remove of the mark is done", []string{"--key", key, "--remove"}, exitOK},
-		{"a remove with no mark fails", []string{"--key", key, "--remove"}, exitFatal},
+		{"a mark with no reason is a usage error", []string{"--key", key}, true, "yes\n", exitUsage},
+		{"a mark with no key is a usage error", []string{"--reason", "test only"}, true, "yes\n", exitUsage},
+		{"a mark with no terminal is refused", []string{"--key", key, "--reason", "test only"}, false, "yes\n", exitNotConfirmed},
+		{"a mark answered y is refused", []string{"--key", key, "--reason", "test only"}, true, "y\n", exitNotConfirmed},
+		{"a mark on a stored finding is done", []string{"--key", key, "--reason", "test only"}, true, "yes\n", exitOK},
+		{"a mark on an unknown key fails", []string{"--key", "vuln|npm|x|y|1|CVE-1", "--reason", "typo"}, true, "yes\n", exitFatal},
+		{"a remove with no terminal is refused", []string{"--key", key, "--remove"}, false, "yes\n", exitNotConfirmed},
+		{"a remove of the mark is done", []string{"--key", key, "--remove"}, true, "yes\n", exitOK},
+		{"a remove with no mark fails", []string{"--key", key, "--remove"}, true, "yes\n", exitFatal},
 	}
 	for _, s := range steps {
+		withTerminal(t, s.terminal, s.typed)
 		args := append([]string{"mark", "--data", data}, s.args...)
 		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
 			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+	}
+}
+
+// withTerminal makes the commands read a typed answer from a terminal, or
+// from no terminal, until the test ends.
+func withTerminal(t *testing.T, terminal bool, typed string) {
+	t.Helper()
+	oldIn, oldIs := confirmIn, stdinIsTerminal
+	confirmIn, stdinIsTerminal = strings.NewReader(typed), func() bool { return terminal }
+	t.Cleanup(func() { confirmIn, stdinIsTerminal = oldIn, oldIs })
+}
+
+// TestAgentEnableNeedsAPerson checks engine design 12.3: access turns on only
+// after a typed yes in a terminal, and turning it off needs no person.
+func TestAgentEnableNeedsAPerson(t *testing.T) {
+	data := t.TempDir()
+	steps := []struct {
+		name       string
+		cmd        string
+		terminal   bool
+		typed      string
+		want       int
+		wantAccess bool
+	}{
+		{"enable with no terminal is refused", "enable", false, "yes\n", exitNotConfirmed, false},
+		{"enable answered y is refused", "enable", true, "y\n", exitNotConfirmed, false},
+		{"enable with yes in a terminal turns access on", "enable", true, "yes\n", exitOK, true},
+		{"disable needs no terminal", "disable", false, "", exitOK, false},
+	}
+	for _, s := range steps {
+		withTerminal(t, s.terminal, s.typed)
+		if code := dispatch([]string{"agent", s.cmd, "--data", data}, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
+			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+		o := engine.DefaultOptions()
+		o.DataDir = data
+		st, err := agent.LoadSettings(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.AgentAccess != s.wantAccess {
+			t.Errorf("%s: agent access = %v, want %v", s.name, st.AgentAccess, s.wantAccess)
 		}
 	}
 }

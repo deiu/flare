@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	_ "modernc.org/sqlite" // pure Go SQLite driver
@@ -25,6 +26,7 @@ var schema string
 const (
 	metaPubKeyHash = "pubkey_hash"
 	metaSeq        = "seq"
+	metaGenerated  = "generated"
 )
 
 // DB is the SQLite-backed engine database.
@@ -149,6 +151,33 @@ func (d *DB) SetFeed(pubKeyHash string, seq int64) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// SetFeedGenerated records when the pipeline published the synced manifest.
+// The agent reads the age of the feed from it (engine design 12.4): a seq
+// alone does not say whether the data is days old.
+func (d *DB) SetFeedGenerated(t time.Time) error {
+	_, err := d.db.Exec(`INSERT INTO feed_meta (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaGenerated, t.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+// FeedGenerated returns the publish time of the synced manifest. The bool is
+// false when no sync recorded one.
+func (d *DB) FeedGenerated() (time.Time, bool, error) {
+	var v string
+	err := d.rd.QueryRow(`SELECT value FROM feed_meta WHERE key = ?`, metaGenerated).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("edb: bad stored feed time %q: %w", v, err)
+	}
+	return t, true, nil
 }
 
 // ResetFeed deletes all feed data, the shard sequences and the stored feed

@@ -1,0 +1,444 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/lock"
+	"github.com/deiu/flare/internal/testfeed"
+)
+
+var testNow = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+
+// layer1Code returns the code folder of a golden layer 1 case.
+func layer1Code(name string) string {
+	return filepath.Join(filepath.Dir(testfeed.Root()), "layer1", name, "input", "code")
+}
+
+// testOptions are the options of a code scan of the pypi case (a KEV notify
+// finding for pillow and a list finding for requests) and the malicious case
+// (evil-pkg), with the folders stored as the owner's, so that the agent's
+// scan reads them.
+func testOptions(t *testing.T) engine.Options {
+	t.Helper()
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	o := engine.Options{
+		DataDir:    t.TempDir(),
+		FeedURL:    feedDir,
+		PubKeyPath: testfeed.PubKeyPath(),
+		Areas:      []string{engine.AreaCode},
+		Workers:    1,
+		Home:       t.TempDir(),
+		Root:       t.TempDir(),
+		Now:        func() time.Time { return testNow },
+	}
+	if err := SetFolders(o, []string{layer1Code("code-pypi"), layer1Code("code-malicious")}); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// client talks JSON-RPC to the server over pipes, the way an agent does over
+// stdio, so the wire format is what the tests check.
+type client struct {
+	t   *testing.T
+	enc *json.Encoder
+	dec *json.Decoder
+	id  int
+}
+
+// rpcMessage is a JSON-RPC response or a notification from the server.
+type rpcMessage struct {
+	ID     *int            `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// startServer runs the MCP server on pipes and initializes the session.
+func startServer(t *testing.T, o engine.Options) *client {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(context.Background(), o, inR, outW)
+		outW.Close()
+	}()
+	t.Cleanup(func() {
+		inW.Close()
+		// Drain what the server still writes, so it can finish.
+		go io.Copy(io.Discard, outR)
+		if err := <-done; err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("Serve: %v", err)
+		}
+	})
+	c := &client{t: t, enc: json.NewEncoder(inW), dec: json.NewDecoder(outR)}
+	c.call("initialize", map[string]any{
+		"protocolVersion": "2025-06-18",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "test", "version": "1"},
+	})
+	if err := c.enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized", "params": map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// call sends one request and returns its result. Notifications from the
+// server are skipped.
+func (c *client) call(method string, params any) json.RawMessage {
+	c.t.Helper()
+	c.id++
+	if err := c.enc.Encode(map[string]any{"jsonrpc": "2.0", "id": c.id, "method": method, "params": params}); err != nil {
+		c.t.Fatal(err)
+	}
+	for {
+		var m rpcMessage
+		if err := c.dec.Decode(&m); err != nil {
+			c.t.Fatalf("%s: read the answer: %v", method, err)
+		}
+		if m.ID == nil || *m.ID != c.id {
+			continue
+		}
+		if m.Error != nil {
+			c.t.Fatalf("%s: protocol error %d: %s", method, m.Error.Code, m.Error.Message)
+		}
+		return m.Result
+	}
+}
+
+// toolResult is the JSON object inside a tool result, and whether the result
+// is an error.
+type toolResult struct {
+	body    map[string]json.RawMessage
+	isError bool
+}
+
+// tool calls one tool and decodes the JSON object of its text content.
+func (c *client) tool(name string, args map[string]any) toolResult {
+	c.t.Helper()
+	if args == nil {
+		args = map[string]any{}
+	}
+	var res struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(c.call("tools/call", map[string]any{"name": name, "arguments": args}), &res); err != nil {
+		c.t.Fatal(err)
+	}
+	if len(res.Content) != 1 || res.Content[0].Type != "text" {
+		c.t.Fatalf("%s: content = %+v, want one text item", name, res.Content)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &body); err != nil {
+		c.t.Fatalf("%s: the text is not a JSON object: %v", name, err)
+	}
+	return toolResult{body: body, isError: res.IsError}
+}
+
+// code returns the error code of an error result.
+func (r toolResult) code() string {
+	var s string
+	_ = json.Unmarshal(r.body["error_code"], &s)
+	return s
+}
+
+func enable(t *testing.T, o engine.Options) {
+	t.Helper()
+	if err := SetAccess(o, true, testNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lastOutput reads the output that the last scan saved.
+func lastOutput(t *testing.T, o engine.Options) finding.Output {
+	t.Helper()
+	var out finding.Output
+	err := readDB(o, func(db *edb.DB) error {
+		body, ok, err := db.LastOutput()
+		if err != nil || !ok {
+			return errors.Join(err, errors.New("no saved output"))
+		}
+		return json.Unmarshal(body, &out)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// keyOf returns the key of the active finding of a package.
+func keyOf(t *testing.T, out finding.Output, name string) string {
+	t.Helper()
+	for _, f := range out.Findings {
+		if f.Component.Name == name {
+			return f.Key
+		}
+	}
+	t.Fatalf("no active finding for %s in %d findings", name, len(out.Findings))
+	return ""
+}
+
+var toolNames = []string{
+	"flare_status", "flare_actions", "flare_finding", "flare_marked", "flare_not_checked",
+	"flare_notifications", "flare_scan", "flare_mark_irrelevant", "flare_unmark",
+}
+
+func TestToolsRefuseWhenAccessOff(t *testing.T) {
+	c := startServer(t, testOptions(t))
+	var list struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(c.call("tools/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range list.Tools {
+		names = append(names, tl.Name)
+	}
+	slices.Sort(names)
+	want := slices.Sorted(slices.Values(toolNames))
+	if !slices.Equal(names, want) {
+		t.Errorf("tools = %v, want %v", names, want)
+	}
+	for _, name := range toolNames {
+		args := map[string]any{"key": "vuln|npm|x|y|1|CVE-1", "reason": "test"}
+		if r := c.tool(name, args); !r.isError || r.code() != codeAccessOff {
+			t.Errorf("%s with access off: error %v, code %q, want the access off error", name, r.isError, r.code())
+		}
+	}
+}
+
+func TestEveryResultCarriesPrivacyNote(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	c := startServer(t, o)
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("flare_scan: %s", r.body["error"])
+	}
+	key := keyOf(t, lastOutput(t, o), "requests")
+	for _, name := range []string{"flare_status", "flare_actions", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
+		r := c.tool(name, map[string]any{"key": key})
+		var note string
+		if err := json.Unmarshal(r.body["privacy_note"], &note); err != nil || note == "" {
+			t.Errorf("%s: privacy_note = %s, want the note", name, r.body["privacy_note"])
+		}
+		if r.isError {
+			t.Errorf("%s: error %s", name, r.body["error"])
+		}
+	}
+}
+
+func TestAgentCannotMarkKEVOrMalicious(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	c := startServer(t, o)
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("flare_scan: %s", r.body["error"])
+	}
+	out := lastOutput(t, o)
+	steps := []struct {
+		name    string
+		pkg     string
+		refused bool
+	}{
+		{"a KEV notify finding is refused", "pillow", true},
+		{"a malicious finding is refused", "evil-pkg", true},
+		{"a list finding is marked", "requests", false},
+	}
+	for _, s := range steps {
+		r := c.tool("flare_mark_irrelevant", map[string]any{"key": keyOf(t, out, s.pkg), "reason": "only a test"})
+		if s.refused && (!r.isError || r.code() != codeRefused) {
+			t.Errorf("%s: error %v, code %q, want refused", s.name, r.isError, r.code())
+		}
+		if !s.refused && r.isError {
+			t.Errorf("%s: error %s", s.name, r.body["error"])
+		}
+	}
+
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("second flare_scan: %s", r.body["error"])
+	}
+	next := lastOutput(t, o)
+	if len(next.Marked) != 1 || next.Marked[0].Component.Name != "requests" || next.Marked[0].Mark == nil || next.Marked[0].Mark.Who != edb.WhoAgent {
+		t.Errorf("marked = %+v, want requests marked by the agent", next.Marked)
+	}
+	for _, f := range next.Findings {
+		if f.Component.Name == "requests" {
+			t.Errorf("requests is still active after the agent mark")
+		}
+	}
+}
+
+func TestAgentCannotRemoveOwnerMark(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	c := startServer(t, o)
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("flare_scan: %s", r.body["error"])
+	}
+	out := lastOutput(t, o)
+	owners, agents := keyOf(t, out, "pillow"), keyOf(t, out, "requests")
+	if err := engine.Mark(o, owners, "the owner's own mark"); err != nil {
+		t.Fatal(err)
+	}
+	if r := c.tool("flare_mark_irrelevant", map[string]any{"key": agents, "reason": "only a test"}); r.isError {
+		t.Fatalf("agent mark: %s", r.body["error"])
+	}
+
+	if r := c.tool("flare_unmark", map[string]any{"key": owners}); !r.isError || r.code() != codeRefused {
+		t.Errorf("unmark of the owner's mark: error %v, code %q, want refused", r.isError, r.code())
+	}
+	if r := c.tool("flare_unmark", map[string]any{"key": agents}); r.isError {
+		t.Errorf("unmark of the agent's own mark: %s", r.body["error"])
+	}
+	var marks []edb.MarkRecord
+	if err := readDB(o, func(db *edb.DB) error {
+		var err error
+		marks, err = db.Marks()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(marks) != 1 || marks[0].Value != owners || marks[0].Who != edb.WhoOwner {
+		t.Errorf("marks = %+v, want only the owner's mark", marks)
+	}
+}
+
+func TestAgentScanRecordsNoNotifications(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	c := startServer(t, o)
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("flare_scan: %s", r.body["error"])
+	}
+	var rows map[string]edb.NotifiedRow
+	if err := readDB(o, func(db *edb.DB) error {
+		var err error
+		rows, err = db.Notified()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Errorf("notified rows after the agent's scan = %v, want none", rows)
+	}
+
+	// The owner's scan reads the same stored folders and still notifies.
+	out, _, err := engine.Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Notifications) == 0 {
+		t.Errorf("the owner's scan after the agent's sent no notification, want the pillow and evil-pkg ones")
+	}
+}
+
+func TestAgentScanWhileLocked(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	release, err := lock.Acquire(filepath.Join(o.DataDir, "engine.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	c := startServer(t, o)
+	start := time.Now()
+	r := c.tool("flare_scan", nil)
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("flare_scan took %v with the lock held, want an answer at once", took)
+	}
+	if !r.isError || r.code() != codeScanRunning {
+		t.Errorf("flare_scan with the lock held: error %v, code %q, want the scan running answer", r.isError, r.code())
+	}
+}
+
+func TestConfirmNeedsTerminal(t *testing.T) {
+	cases := []struct {
+		name     string
+		terminal bool
+		typed    string
+		want     error
+	}{
+		{"no terminal is refused before any prompt", false, "yes\n", ErrNoTerminal},
+		{"yes typed in a terminal confirms", true, "yes\n", nil},
+		{"y is not yes", true, "y\n", ErrNotConfirmed},
+		{"nothing typed is not yes", true, "", ErrNotConfirmed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := Confirm(strings.NewReader(tc.typed), &out, tc.terminal, "Type yes: "); !errors.Is(err, tc.want) {
+				t.Errorf("Confirm = %v, want %v", err, tc.want)
+			}
+			if !tc.terminal && out.Len() > 0 {
+				t.Errorf("Confirm with no terminal printed %q, want no prompt", out.String())
+			}
+		})
+	}
+}
+
+// TestSetupPrintsConfigThatParses checks the snippets against the formats of
+// the agents' files: Cursor reads JSON and Codex reads TOML, and a path with
+// a space must survive both, and the shell of the Claude Code command.
+func TestSetupPrintsConfigThatParses(t *testing.T) {
+	path := "/Applications/Flare Engine/bin/flare-engine"
+	var out bytes.Buffer
+	if err := Setup(&out, path); err != nil {
+		t.Fatal(err)
+	}
+	s := Snippets(path)
+	if !strings.Contains(out.String(), s.ClaudeCode) || !strings.Contains(out.String(), s.Cursor) || !strings.Contains(out.String(), s.Codex) {
+		t.Errorf("Setup output does not hold the three snippets:\n%s", out.String())
+	}
+	if want := `claude mcp add flare -- '/Applications/Flare Engine/bin/flare-engine' mcp`; s.ClaudeCode != want {
+		t.Errorf("Claude Code line = %s, want %s", s.ClaudeCode, want)
+	}
+	var cursor struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(s.Cursor), &cursor); err != nil {
+		t.Fatalf("Cursor entry is not JSON: %v", err)
+	}
+	if f := cursor.MCPServers["flare"]; f.Command != path || !slices.Equal(f.Args, []string{"mcp"}) {
+		t.Errorf("Cursor entry = %+v, want the path and mcp", f)
+	}
+	var codex struct {
+		MCPServers map[string]struct {
+			Command string   `toml:"command"`
+			Args    []string `toml:"args"`
+		} `toml:"mcp_servers"`
+	}
+	if _, err := toml.Decode(s.Codex, &codex); err != nil {
+		t.Fatalf("Codex entry is not TOML: %v", err)
+	}
+	if f := codex.MCPServers["flare"]; f.Command != path || !slices.Equal(f.Args, []string{"mcp"}) {
+		t.Errorf("Codex entry = %+v, want the path and mcp", f)
+	}
+}

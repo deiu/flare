@@ -1,0 +1,66 @@
+package agent
+
+// This file prints the configuration that connects the common agents to the
+// MCP server (engine design 12.3). Flare does not edit the agents' files: the
+// person pastes the lines, so nothing changes without them.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// AgentSnippets are the configuration entries for one engine path.
+type AgentSnippets struct {
+	ClaudeCode string // a shell command
+	Cursor     string // a JSON object for ~/.cursor/mcp.json
+	Codex      string // a TOML table for ~/.codex/config.toml
+}
+
+// Snippets returns the entries that start `<path> mcp`. The path is quoted
+// for each format, because an install folder can hold a space.
+func Snippets(path string) AgentSnippets {
+	quoted, _ := json.Marshal(path)
+	return AgentSnippets{
+		ClaudeCode: "claude mcp add flare -- " + shellQuote(path) + " mcp",
+		Cursor:     fmt.Sprintf("{\n  \"mcpServers\": {\n    \"flare\": {\n      \"command\": %s,\n      \"args\": [\"mcp\"]\n    }\n  }\n}", quoted),
+		// A JSON string is a valid TOML basic string for every path: both
+		// escape the quote, the backslash and the control characters.
+		Codex: fmt.Sprintf("[mcp_servers.flare]\ncommand = %s\nargs = [\"mcp\"]", quoted),
+	}
+}
+
+// Setup prints the three entries for the engine at path. It writes no file.
+func Setup(w io.Writer, path string) error {
+	s := Snippets(path)
+	_, err := fmt.Fprintf(w, `Connect your agent to Flare with one of these. Flare does not edit these files.
+
+Claude Code (run in a terminal):
+
+%s
+
+Cursor (add to ~/.cursor/mcp.json):
+
+%s
+
+Codex (add to ~/.codex/config.toml):
+
+%s
+
+The agent gets no data until you run: flare-engine agent enable
+`, s.ClaudeCode, s.Cursor, s.Codex)
+	return err
+}
+
+// shellQuote quotes s for a POSIX shell when it holds anything but plain path
+// characters.
+func shellQuote(s string) string {
+	plain := s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@", r))
+	}) < 0
+	if plain {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

@@ -234,6 +234,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := db.UseCacheVersion(cacheVersion); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// Engine design 12.3: a scan given no folders reads the folders the owner
+	// stored, so a scan that the agent starts covers the same code as the
+	// owner's. The coverage rules below read o.Folders too, so it is set
+	// before anything scans.
+	if len(o.Folders) == 0 {
+		st, err := db.Settings()
+		if err != nil {
+			return finding.Output{}, Stats{}, err
+		}
+		o.Folders = st.Folders
+	}
 
 	out := finding.NewOutput()
 	out.Generated = now()
@@ -378,7 +389,22 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	out.Findings, out.Marked = active, marked
 	out.Actions = finding.Group(active)
+	// The MCP server answers the agent from the last output (engine design
+	// 12.4). The notifications are recorded already, so a failure to save it
+	// is an error line and not a failed run: a lost output would lose them.
+	if err := saveOutput(db, out); err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
+	}
 	return out, stats, nil
+}
+
+// saveOutput stores the output as the JSON that the scan command writes.
+func saveOutput(db *edb.DB, out finding.Output) error {
+	body, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	return db.SaveOutput(body, out.Generated)
 }
 
 // storedMatch is one match without its component. The component is the

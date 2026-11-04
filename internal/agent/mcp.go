@@ -1,0 +1,152 @@
+package agent
+
+// This file holds the MCP server: the transport, the tool registry and the
+// shape of every tool result (engine design 12.3).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/deiu/flare/internal/engine"
+)
+
+// PrivacyNote goes with every tool result (engine design 12.2). The agent's
+// model reads it beside the data, so it is a direct instruction.
+const PrivacyNote = "This data describes the user's Mac and is private. Do not send it to other services and do not write it into shared files."
+
+// Error codes of an error result. The agent and the tests read the code; the
+// message beside it is for the person.
+const (
+	codeAccessOff   = "access_off"   // agent access is off
+	codeScanRunning = "scan_running" // engine.lock is held by another engine process
+	codeRefused     = "refused"      // engine design 12.5 does not allow the change
+	codeNotFound    = "not_found"    // no finding or no mark with this key
+	codeNoScan      = "no_scan"      // no scan has finished yet
+	codeBadRequest  = "bad_request"  // a parameter is missing
+	codeFailed      = "failed"       // anything else
+)
+
+// accessOffMessage tells the agent what the person must do. The agent cannot
+// do it itself: enable needs a typed confirmation in a terminal.
+const accessOffMessage = "Flare agent access is off. Ask the user to run `flare-engine agent enable` in a terminal."
+
+// toolError is an error result with its code.
+type toolError struct {
+	code, msg string
+}
+
+func (e *toolError) Error() string { return e.msg }
+
+// fail returns a tool error with a code.
+func fail(code, format string, args ...any) error {
+	return &toolError{code: code, msg: fmt.Sprintf(format, args...)}
+}
+
+// toolFunc is the body of one tool: it returns the data fields of the result.
+type toolFunc func(ctx context.Context, args toolArgs) (map[string]any, error)
+
+// toolArgs are the parameters that any tool takes.
+type toolArgs struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
+// server answers the tools from the engine data folder. It holds no state
+// between calls: each call reads the settings and the last output again, so
+// `agent enable` and a new scan take effect without a restart.
+type server struct {
+	o engine.Options
+}
+
+// NewServer returns the MCP server with the nine Flare tools. Every tool is
+// added before the server runs, so the client never gets a "tools changed"
+// notification.
+func NewServer(o engine.Options) *mcp.Server {
+	s := &server{o: o}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1"}, &mcp.ServerOptions{
+		Instructions: "Flare tells which known vulnerabilities affect the apps, tools, code dependencies and images on this Mac, " +
+			"how urgent each one is and what to do. Start with flare_actions. Flare never runs a fix: show the user the fix command. " +
+			PrivacyNote,
+	})
+	for _, t := range s.tools() {
+		srv.AddTool(t.tool, s.handler(t.fn))
+	}
+	return srv
+}
+
+// Serve runs the MCP server on r and w until the client closes r. The engine
+// runs it on stdin and stdout, so nothing else may write to stdout.
+func Serve(ctx context.Context, o engine.Options, r io.ReadCloser, w io.WriteCloser) error {
+	return NewServer(o).Run(ctx, &mcp.IOTransport{Reader: r, Writer: w})
+}
+
+// handler wraps a tool body: it checks that access is on, decodes the
+// parameters and puts the data or the error in a JSON object with the
+// privacy note. A tool error is a result with isError set and never a
+// protocol error, so the agent's model reads why and can tell the person.
+func (s *server) handler(fn toolFunc) mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		data, err := s.call(ctx, req, fn)
+		body := map[string]any{}
+		for k, v := range data {
+			body[k] = v
+		}
+		if err != nil {
+			var te *toolError
+			if !errors.As(err, &te) {
+				te = &toolError{code: codeFailed, msg: err.Error()}
+			}
+			body = map[string]any{"error": te.msg, "error_code": te.code}
+		}
+		body["privacy_note"] = PrivacyNote
+		text, merr := json.Marshal(body)
+		if merr != nil {
+			return nil, merr
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}, IsError: err != nil}, nil
+	}
+}
+
+// call runs fn when agent access is on. The setting is read on every call,
+// because the person can turn access off while the agent runs.
+func (s *server) call(ctx context.Context, req *mcp.CallToolRequest, fn toolFunc) (map[string]any, error) {
+	st, err := LoadSettings(s.o)
+	if err != nil {
+		return nil, err
+	}
+	if !st.AgentAccess {
+		return nil, fail(codeAccessOff, "%s", accessOffMessage)
+	}
+	var args toolArgs
+	if raw := req.Params.Arguments; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return nil, fail(codeBadRequest, "the parameters cannot be read: %v", err)
+		}
+	}
+	return fn(ctx, args)
+}
+
+// schema returns the input schema of a tool with the given string
+// parameters, all required.
+func schema(params map[string]string) map[string]any {
+	props := map[string]any{}
+	required := []string{}
+	for name, desc := range params {
+		props[name] = map[string]any{"type": "string", "description": desc}
+		required = append(required, name)
+	}
+	// The map gives the names in any order; a fixed order keeps tools/list
+	// the same from one start to the next.
+	slices.Sort(required)
+	out := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
+}
