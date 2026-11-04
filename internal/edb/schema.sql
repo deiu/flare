@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS matches (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS matches_package ON matches (ecosystem, name_norm);
 
+-- The version of the rules that made the inputs and matches rows (key
+-- 'version'). UseCacheVersion deletes both caches when it changes.
+CREATE TABLE IF NOT EXISTS cache_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
 -- The findings of the scans, by finding key. first_seen is the first scan
 -- that found the key and is kept when a later scan finds it again; json is
 -- the finding of the last scan that found it. area and path say which scan

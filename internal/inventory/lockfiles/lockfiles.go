@@ -49,7 +49,9 @@ type Result struct {
 	// Errors names each file that could not be read and the problem. One bad
 	// file never stops the scan.
 	Errors []string
-	// Inputs are the lock files that were read, for the cache of the next scan.
+	// Inputs are the lock files that were read, for the cache of the next
+	// scan. A lock file that gave an error line is not in it, so it is read
+	// again, and its error shown again, in every scan.
 	Inputs []inventory.Input
 }
 
@@ -257,6 +259,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		}
 	}
 
+	errorsBefore := len(res.Errors)
 	inv, err := f.ex.Extract(ctx, &filesystem.ScanInput{
 		FS:     scalibrfs.DirFS(dir),
 		Path:   d.Name(),
@@ -351,6 +354,13 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 	})
 	res.Components = append(res.Components, comps...)
 	res.NotChecked = append(res.NotChecked, unchecked...)
+	// A cached input brings back its components but no error line. A lock
+	// file whose manifest could not be read must keep its error, or the area
+	// would count as clean and the scan could delete stored findings it
+	// never checked (ruling R21).
+	if len(res.Errors) > errorsBefore {
+		return
+	}
 	res.Inputs = append(res.Inputs, inventory.Input{
 		Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps, NotChecked: unchecked,
 	})

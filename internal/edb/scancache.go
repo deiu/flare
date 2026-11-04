@@ -10,7 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strconv"
 
 	"github.com/deiu/flare/internal/inventory"
 )
@@ -23,7 +23,8 @@ type storedInput struct {
 }
 
 // Input returns the input that the last scan stored for kind and path,
-// whatever its fingerprint. The bool is false when none is stored.
+// whatever its fingerprint. The bool is false when none is stored, or when
+// the stored row cannot be decoded.
 func (d *DB) Input(kind, path string) (inventory.Input, bool, error) {
 	var fp, body string
 	err := d.rd.QueryRow(`SELECT fingerprint, json FROM inputs WHERE kind = ? AND path = ?`, kind, path).Scan(&fp, &body)
@@ -35,7 +36,10 @@ func (d *DB) Input(kind, path string) (inventory.Input, bool, error) {
 	}
 	var s storedInput
 	if err := json.Unmarshal([]byte(body), &s); err != nil {
-		return inventory.Input{}, false, fmt.Errorf("edb: stored input %s %q is damaged: %w", kind, path, err)
+		// A row that cannot be decoded is a miss: the scanner reads the
+		// input again and the next save overwrites the row. The row is only
+		// saved work, so it must never fail a scan.
+		return inventory.Input{}, false, nil
 	}
 	return inventory.Input{Path: path, Kind: kind, Fingerprint: fp, Components: s.Components, NotChecked: s.NotChecked}, true, nil
 }
@@ -199,4 +203,35 @@ func dropMatches(tx *sql.Tx, ch Changes) error {
 		}
 	}
 	return nil
+}
+
+// UseCacheVersion makes the caches belong to cache version v. When the
+// stored version is another one, or none, it deletes the stored inputs and
+// matches, because a build with other rules would make other rows from the
+// same input. Feed data and findings stay: they do not depend on the rules
+// of the build.
+func (d *DB) UseCacheVersion(v int) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var stored string
+	err = tx.QueryRow(`SELECT value FROM cache_meta WHERE key = 'version'`).Scan(&stored)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	want := strconv.Itoa(v)
+	if err == nil && stored == want {
+		return nil
+	}
+	for _, table := range []string{"inputs", "matches"} {
+		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('version', ?)`, want); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

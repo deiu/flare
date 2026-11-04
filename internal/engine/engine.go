@@ -38,6 +38,14 @@ var ErrFeedRefused = errors.New("engine: the feed was refused")
 var ErrBadOptions = errors.New("engine: bad options")
 
 // allAreas is every scan area. An empty Options.Areas means all of them.
+// cacheVersion is the version of the rules that made the stored inputs and
+// matches (ruling R25). A database with another version loses both caches
+// when a scan opens it, so a new build never reuses rows that old rules made.
+// Raise it with any change to the match rules (internal/match), the version
+// compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
+// fills the fields of a Component or computes a fingerprint.
+const cacheVersion = 1
+
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
 // areaResult is what one scan area found. Errors names each input the area
@@ -62,6 +70,12 @@ type areaResult struct {
 //   - It returns every input it went through in areaResult.Inputs, a cache
 //     hit too. The engine stores them for the next scan, and deletes a stored
 //     input of its kinds that a clean scan of its area did not return.
+//   - An input that gave an error line is not returned, so it is read again
+//     in every scan and its error stays; a cache hit would drop the error.
+//   - State that the fingerprint does not cover is applied after a cache hit
+//     too: App.RunningVersion and App.UpdatePending (from the running
+//     processes), Exposure (from the open ports). A cached component holds
+//     the values of the scan that stored it, which may be stale.
 //   - Its input kinds are listed in its registry line, and the component
 //     kinds it finds in areaOf.
 type areaScanner func(ctx context.Context, o Options, env scanEnv) (areaResult, error)
@@ -84,9 +98,10 @@ type Stats struct {
 	// Matched counts the components matched against the records in this
 	// scan, and Reused those whose stored matches were still true.
 	Matched, Reused int
-	// InputsRead counts every input that the scanners went through, and
-	// InputsCached those of them whose fingerprint had not changed, so their
-	// stored components were used and the input was not read again.
+	// InputsRead counts the inputs that the scanners returned, and
+	// InputsCached those of them that came from the cache: their
+	// fingerprint had not changed, so the input was not read again.
+	// InputsCached is never above InputsRead.
 	InputsRead, InputsCached int
 }
 
@@ -112,12 +127,28 @@ func (e scanEnv) Previous(kind, path string) (inventory.Input, bool, error) {
 }
 
 // inputCache answers the cache lookups of every scanner from the inputs
-// table and counts the hits. Scanners may look up from several goroutines.
+// table and remembers the hits. Scanners may look up from several
+// goroutines.
 type inputCache struct {
 	db   *edb.DB
 	mu   sync.Mutex
-	hits int
+	hits map[inputKey]bool
 	err  error
+}
+
+// inputKey names one input as read: a hit counts only when the scanner
+// returns the input with the same fingerprint.
+type inputKey struct{ kind, path, fingerprint string }
+
+// cached counts the returned inputs that came from the cache.
+func (c *inputCache) cached(ins []inventory.Input) int {
+	n := 0
+	for _, in := range ins {
+		if c.hits[inputKey{in.Kind, in.Path, in.Fingerprint}] {
+			n++
+		}
+	}
+	return n
 }
 
 // kindCache is the inventory.Cache of one input kind.
@@ -142,7 +173,7 @@ func (k kindCache) Get(path, fingerprint string) (inventory.Input, bool) {
 	if !ok || in.Fingerprint != fingerprint {
 		return inventory.Input{}, false
 	}
-	k.c.hits++
+	k.c.hits[inputKey{k.kind, path, fingerprint}] = true
 	return in, true
 }
 
@@ -179,6 +210,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	defer db.Close()
+	if err := db.UseCacheVersion(cacheVersion); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 
 	out := finding.NewOutput()
 	out.Generated = now()
@@ -191,7 +225,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		clean[name] = true
 	}
 	var stats Stats
-	env := scanEnv{cache: &inputCache{db: db}}
+	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
 	kindArea := map[string]string{}
 	var comps []inventory.Component
 	var inputs []inventory.Input
@@ -224,7 +258,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := env.cache.err; err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.hits
+	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.cached(inputs)
 
 	seq, stale, err := syncFeed(ctx, o, db, comps)
 	if err != nil {
@@ -325,11 +359,10 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 		if err != nil {
 			return matchResult{}, err
 		}
-		if ok {
-			var stored []storedMatch
-			if err := json.Unmarshal(body, &stored); err != nil {
-				return matchResult{}, fmt.Errorf("engine: stored matches of %s %q are damaged: %w", c.Ecosystem, c.Name, err)
-			}
+		var stored []storedMatch
+		// A row that cannot be decoded is matched again and overwritten:
+		// it is only saved work, and must never fail a scan.
+		if ok && json.Unmarshal(body, &stored) == nil {
 			for _, s := range stored {
 				r.matches = append(r.matches, match.Match{
 					Component: c, Record: s.Record, Affected: s.Affected,
@@ -346,7 +379,7 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 		r.matches = append(r.matches, ms...)
 		// A component with no match is stored too, as an empty list: most
 		// components have none, and each would be matched in every scan.
-		stored := make([]storedMatch, 0, len(ms))
+		stored = make([]storedMatch, 0, len(ms))
 		for _, m := range ms {
 			stored = append(stored, storedMatch{
 				Record: m.Record, Affected: m.Affected, Version: m.Version, Confidence: m.Confidence, Reasons: m.Reasons,

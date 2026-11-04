@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/testfeed"
 )
 
@@ -209,5 +211,119 @@ func TestSignalChangeUpdatesTier(t *testing.T) {
 	}
 	if want := fullRun(t, seq2, repoA, repoB); !bytes.Equal(got, want) {
 		t.Errorf("output differs from a full scan:\n got %s\nwant %s", got, want)
+	}
+}
+
+// TestInputWithAnErrorIsReadAgain checks that an input that gave an error
+// line is not cached: a cache hit would drop the error, the area would count
+// as clean, and the scan could delete stored findings it never checked
+// (ruling R21).
+func TestInputWithAnErrorIsReadAgain(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeProject(t, repo)
+	if err := os.WriteFile(filepath.Join(repo, "package.json"), []byte(`{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	for scan := 1; scan <= 2; scan++ {
+		out, st, _ := runJSON(t, o)
+		if len(out.Errors) != 1 {
+			t.Errorf("scan %d: Errors = %q, want the broken package.json", scan, out.Errors)
+		}
+		if st.InputsCached != 0 {
+			t.Errorf("scan %d: stats = %+v, want no input from the cache", scan, st)
+		}
+	}
+}
+
+// damageRow writes JSON that cannot be decoded into every row of a cache
+// table of the engine database.
+func damageRow(t *testing.T, o Options, table string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE ` + table + ` SET json = '{'`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestDamagedCacheRowIsAMiss checks that a cache row that cannot be decoded
+// is made again and overwritten, and never fails the scan: the row is only
+// saved work.
+func TestDamagedCacheRowIsAMiss(t *testing.T) {
+	tests := []struct {
+		table string
+		want  Stats // the stats of the scan after the damage
+	}{
+		{"inputs", Stats{Matched: 0, Reused: 4, InputsRead: 2, InputsCached: 0}},
+		{"matches", Stats{Matched: 4, Reused: 0, InputsRead: 2, InputsCached: 2}},
+	}
+	for _, tc := range tests {
+		t.Run("a damaged row in "+tc.table, func(t *testing.T) {
+			repoA, repoB := twoRepos(t)
+			o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
+			_, _, want := runJSON(t, o)
+			damageRow(t, o, tc.table)
+
+			_, st, got := runJSON(t, o)
+			if st != tc.want {
+				t.Errorf("stats after the damage = %+v, want %+v", st, tc.want)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("output after the damage differs from the first:\n got %s\nwant %s", got, want)
+			}
+			if _, st, _ := runJSON(t, o); st.Matched != 0 || st.InputsCached != 2 {
+				t.Errorf("stats of the next scan = %+v, want the damaged rows overwritten and reused", st)
+			}
+		})
+	}
+}
+
+// TestRunWithAnotherCacheVersionStartsOver checks that a database stored by
+// a build with other match or scan rules is not reused (ruling R25).
+func TestRunWithAnotherCacheVersionStartsOver(t *testing.T) {
+	repoA, repoB := twoRepos(t)
+	o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
+	runJSON(t, o)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE cache_meta SET value = ?`, cacheVersion-1); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	_, st, _ := runJSON(t, o)
+	if st.Matched != 4 || st.InputsCached != 0 {
+		t.Errorf("stats = %+v, want every component matched and no input from the cache", st)
+	}
+}
+
+// TestInputsCachedCountsOnlyReturnedInputs checks the limit that Stats
+// claims: a cache hit for an input that the scanner then does not return
+// is not counted, so InputsCached is never above InputsRead.
+func TestInputsCachedCountsOnlyReturnedInputs(t *testing.T) {
+	db, err := edb.Open(filepath.Join(t.TempDir(), "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	in := inventory.Input{Kind: "lockfile", Path: "/a", Fingerprint: "1"}
+	if err := db.SaveInputs([]inventory.Input{in}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c := &inputCache{db: db, hits: map[inputKey]bool{}}
+	if _, ok := (scanEnv{cache: c}).Cache("lockfile").Get("/a", "1"); !ok {
+		t.Fatal("the stored input was not a hit")
+	}
+	if n := c.cached(nil); n != 0 {
+		t.Errorf("cached with no returned input = %d, want 0", n)
+	}
+	if n := c.cached([]inventory.Input{in}); n != 1 {
+		t.Errorf("cached with the input returned = %d, want 1", n)
 	}
 }

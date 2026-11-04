@@ -108,6 +108,15 @@ func TestOpenReplacesTheOldInputsTable(t *testing.T) {
 		fingerprint TEXT NOT NULL, json TEXT NOT NULL) WITHOUT ROWID`); err != nil {
 		t.Fatal(err)
 	}
+	// A finding of an earlier scan must survive the migration with its
+	// first time.
+	if _, err := old.Exec(`CREATE TABLE findings (key TEXT PRIMARY KEY, area TEXT NOT NULL, path TEXT NOT NULL,
+		first_seen TEXT NOT NULL, json TEXT NOT NULL) WITHOUT ROWID`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`INSERT INTO findings VALUES ('k', 'code', '/a', '2026-11-01T09:00:00Z', '{}')`); err != nil {
+		t.Fatal(err)
+	}
 	old.Close()
 
 	for range 2 {
@@ -124,6 +133,72 @@ func TestOpenReplacesTheOldInputsTable(t *testing.T) {
 				t.Errorf("Input(%s, %s) = %v, %v, want the saved input", in.Kind, in.Path, ok, err)
 			}
 		}
+		if seen, err := d.FindingsFirstSeen(); err != nil || len(seen) != 1 {
+			t.Errorf("findings = %v, %v, want the finding of the earlier scan", seen, err)
+		}
 		d.Close()
+	}
+}
+
+func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
+	tests := []struct {
+		name   string
+		before int // the version stored before the caches are written; 0 is none
+		now    int
+		kept   bool
+	}{
+		{"the same version keeps the caches", 3, 3, true},
+		{"another version clears them", 3, 4, false},
+		{"no stored version clears them", 0, 3, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := openTemp(t)
+			if tc.before != 0 {
+				if err := d.UseCacheVersion(tc.before); err != nil {
+					t.Fatal(err)
+				}
+			}
+			apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")))
+			if err := d.SaveInputs([]inventory.Input{{Kind: "lockfile", Path: "/a", Fingerprint: "1"}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.SaveMatches([]StoredMatches{{Component: "c", Area: "code", Ecosystem: "npm", Name: "lodash", JSON: []byte(`[]`)}}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.SaveFindings([]StoredFinding{{Key: "k", Area: "code", Path: "/a", JSON: []byte(`{}`)}}, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := d.UseCacheVersion(tc.now); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := d.Input("lockfile", "/a"); err != nil || ok != tc.kept {
+				t.Errorf("input kept = %v (%v), want %v", ok, err, tc.kept)
+			}
+			if _, ok, err := d.Matches("c"); err != nil || ok != tc.kept {
+				t.Errorf("matches kept = %v (%v), want %v", ok, err, tc.kept)
+			}
+			// Feed data and findings are not caches: they always stay.
+			if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 1 {
+				t.Errorf("records = %v, want the lodash record", ids(got))
+			}
+			if seen, _ := d.FindingsFirstSeen(); len(seen) != 1 {
+				t.Errorf("findings = %v, want the stored finding", seen)
+			}
+		})
+	}
+}
+
+func TestDamagedInputRowIsAMiss(t *testing.T) {
+	d := openTemp(t)
+	if err := d.SaveInputs([]inventory.Input{{Kind: "lockfile", Path: "/a", Fingerprint: "1"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.db.Exec(`UPDATE inputs SET json = '{'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := d.Input("lockfile", "/a"); err != nil || ok {
+		t.Errorf("Input of a damaged row = %v, %v, want a miss with no error", ok, err)
 	}
 }
