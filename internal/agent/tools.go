@@ -57,7 +57,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
 			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(map[string]string{"key": keyParam, "reason": "Why the finding does not matter on this Mac."}),
-			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent."}, s.mark, false},
+			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent, nor can a finding that notifies before the user got its notification."}, s.mark, false},
 		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(map[string]string{"key": keyParam}),
 			Description: "Remove a mark that the agent made. Marks that the user made cannot be removed by the agent."}, s.unmark, false},
 	}

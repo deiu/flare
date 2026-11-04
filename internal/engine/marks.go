@@ -92,8 +92,14 @@ func Mark(o Options, key, reason string) error {
 // ErrAgentRefused: the person must see it, whatever the agent thinks of it.
 // A malicious match that is not certain is a top finding (main design 7.2
 // and 7.4), and the agent may mark it like any other top finding.
+//
+// Ruling R44: any other notify finding is refused too while its notification
+// was never sent (no notified row under its notification ID, the OS group ID
+// for macOS). The agent's scans record no notification, so without this rule
+// the agent could hide a finding before the person's next scan ever told
+// them about it.
 func AgentMark(o Options, key, reason string) error {
-	return markAs(o, edb.WhoAgent, key, reason, func(f finding.Finding) error {
+	return markAs(o, edb.WhoAgent, key, reason, func(db *edb.DB, f finding.Finding) error {
 		switch {
 		case f.Kind == finding.KindMalicious && f.Confidence == match.Certain:
 			return fmt.Errorf("%w: %s is a malicious package and notifies; only the owner can mark it", ErrAgentRefused, key)
@@ -102,13 +108,24 @@ func AgentMark(o Options, key, reason string) error {
 		case f.KEV != nil:
 			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
 		}
-		return nil
+		rows, err := db.Notified()
+		if err != nil {
+			return err
+		}
+		id := finding.NotifyID(f)
+		for _, r := range rows {
+			if r.VulnID == id {
+				return nil
+			}
+		}
+		return fmt.Errorf("%w: %s notifies and the person has not been told yet; only the owner can mark it now", ErrAgentRefused, key)
 	})
 }
 
 // markAs stores the irrelevant mark of who on one stored finding. refuse, when
-// set, may turn the finding down before anything is written.
-func markAs(o Options, who, key, reason string, refuse func(finding.Finding) error) error {
+// set, may turn the finding down before anything is written; it reads the
+// database in the same lock, so no scan can change the state it judged.
+func markAs(o Options, who, key, reason string, refuse func(*edb.DB, finding.Finding) error) error {
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("%w: a mark needs a reason", ErrBadOptions)
 	}
@@ -139,7 +156,7 @@ func markAs(o Options, who, key, reason string, refuse func(finding.Finding) err
 			return fmt.Errorf("engine: stored finding %q cannot be read: %w", key, err)
 		}
 		if refuse != nil {
-			if err := refuse(f); err != nil {
+			if err := refuse(db, f); err != nil {
 				return err
 			}
 		}

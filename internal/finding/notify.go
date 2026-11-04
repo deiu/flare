@@ -151,7 +151,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	osGroup := map[string][]Finding{}
 	for _, f := range active {
 		if f.Action.Type == ActionUpdateOS && f.Tier != Hidden {
-			id := notifyID(f)
+			id := NotifyID(f)
 			osGroup[id] = append(osGroup[id], f)
 		}
 	}
@@ -159,7 +159,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		if f.Tier != Notify {
 			continue
 		}
-		id := notifyID(f)
+		id := NotifyID(f)
 		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
 			continue
 		}
@@ -208,9 +208,11 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	return out, now
 }
 
-// notifyID is the ID that the notify-once state is kept under: the primary ID
-// of a finding, or the OS group of an update_os finding.
-func notifyID(f Finding) string {
+// NotifyID is the ID that the notify-once state is kept under: the primary ID
+// of a finding, or the OS group of an update_os finding. A notified row
+// stores it as its VulnID, so a reader can tell whether a finding's
+// notification was sent.
+func NotifyID(f Finding) string {
 	if f.Action.Type == ActionUpdateOS {
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -171,27 +172,45 @@ func storeFinding(t *testing.T, o Options, f finding.Finding) {
 }
 
 // TestAgentMarkRefusals checks which stored findings the agent may mark
-// (engine design 12.5, main design 7.2 and 7.4).
+// (engine design 12.5, main design 7.2 and 7.4, ruling R44). sent lists the
+// notification IDs of the notified rows.
 func TestAgentMarkRefusals(t *testing.T) {
 	kev := &feed.KEVInfo{}
+	npm := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "pkg", Version: "1.0.0"}
+	macOS := inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple", Name: "macos", Version: "15.1"}
+	osGroup := finding.NotifyID(finding.Finding{Component: macOS, Action: finding.Action{Type: finding.ActionUpdateOS}})
 	tests := []struct {
 		name    string
 		f       finding.Finding
+		sent    []string
 		refused bool
 	}{
-		{"certain malicious is refused", finding.Finding{Kind: finding.KindMalicious, Confidence: "certain", Tier: finding.Notify}, true},
-		{"not sure malicious is a top finding the agent may mark", finding.Finding{Kind: finding.KindMalicious, Confidence: "not_sure", Tier: finding.Top}, false},
-		{"KEV notify is refused", finding.Finding{Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, KEV: kev}, true},
-		{"KEV top may be marked", finding.Finding{Kind: finding.KindVuln, Confidence: "not_sure", Tier: finding.Top, KEV: kev}, false},
-		{"list finding may be marked", finding.Finding{Kind: finding.KindVuln, Confidence: "certain", Tier: finding.List}, false},
+		{"certain malicious is refused", finding.Finding{Component: npm, Kind: finding.KindMalicious, Confidence: "certain", Tier: finding.Notify}, []string{"ID-1"}, true},
+		{"not sure malicious is a top finding the agent may mark", finding.Finding{Component: npm, Kind: finding.KindMalicious, Confidence: "not_sure", Tier: finding.Top}, nil, false},
+		{"KEV notify is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, KEV: kev}, []string{"ID-1"}, true},
+		{"KEV top may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "not_sure", Tier: finding.Top, KEV: kev}, nil, false},
+		{"list finding may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.List}, nil, false},
+		{"notify finding never sent is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, nil, true},
+		{"notify finding sent under another ID is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, []string{"ID-2"}, true},
+		{"notify finding already sent may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, []string{"ID-1"}, false},
+		{"OS notify finding sent for its group may be marked", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
+			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{osGroup}, false},
+		{"OS notify finding sent only under its release ID is refused", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
+			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{"ID-1"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			o := Options{DataDir: t.TempDir(), Now: func() time.Time { return testNow }}
 			tt.f.Key = "vuln|npm|pkg|/repo:package-lock.json|1.0.0|ID-1"
 			tt.f.VulnID = "ID-1"
-			tt.f.Component = inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "pkg", Version: "1.0.0"}
 			storeFinding(t, o, tt.f)
+			var rows []edb.NotifiedRow
+			for i, id := range tt.sent {
+				rows = append(rows, edb.NotifiedRow{Key: fmt.Sprintf("other-%d", i), VulnID: id, Tier: finding.Notify, Facts: []byte("{}"), Date: testNow})
+			}
+			if err := withDB(o, func(db *edb.DB) error { return db.SaveNotified(rows) }); err != nil {
+				t.Fatal(err)
+			}
 			err := AgentMark(o, tt.f.Key, "only a test")
 			if tt.refused != errors.Is(err, ErrAgentRefused) || !tt.refused && err != nil {
 				t.Errorf("AgentMark error = %v, want refused %v", err, tt.refused)
