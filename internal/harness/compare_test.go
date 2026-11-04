@@ -159,6 +159,16 @@ func TestCompareJoinsIDsItselfWhenTheCallerPassesNone(t *testing.T) {
 	}
 }
 
+func TestCompareFindingAliasMeetsGHSAOnlyToolReportWithNoCallerIDs(t *testing.T) {
+	f := mkFinding("npm", "lodash", "4.17.20", "CVE-2021-23337", []string{"GHSA-35jh-r3h4-6jhm"}, finding.Notify, "certain")
+	tf := ToolFinding{Ecosystem: "npm", Package: "lodash", Version: "4.17.20", IDs: []string{"GHSA-35jh-r3h4-6jhm"}, Severity: "high", Fixed: "4.17.21"}
+	for name, ids := range map[string]*IDSets{"empty": JoinIDs(), "nil": nil} {
+		if got := Compare([]finding.Finding{f}, []ToolFinding{tf}, ids); len(got) != 0 {
+			t.Errorf("%s set: want agreement, got %+v", name, got)
+		}
+	}
+}
+
 func TestCompareLeavesOutEOLAndOSReleaseFindings(t *testing.T) {
 	eol := mkFinding("Homebrew", "python@3.9", "3.9.1", "eol:python:3.9", nil, finding.Top, "certain")
 	eol.Kind = finding.KindEOL
