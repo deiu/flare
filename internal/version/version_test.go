@@ -1,0 +1,106 @@
+package version
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestCompare(t *testing.T) {
+	tests := []struct {
+		name      string
+		eco, a, b string
+		want      int
+		notComp   bool
+	}{
+		{"Debian epoch and security suffix is newer", "Debian:12", "1:2.30-1+deb11u1", "1:2.30-1", 1, false},
+		{"Alpine revision compares as a number", "Alpine:v3.20", "1.2.3-r1", "1.2.3-r10", -1, false},
+		{"Ubuntu uses Debian rules", "Ubuntu:22.04:LTS", "3.0.2-0ubuntu1.10", "3.0.2-0ubuntu1.9", 1, false},
+		{"PyPI release candidate is older than the release", "PyPI", "1.0rc1", "1.0", -1, false},
+		{"npm prerelease is older than the release", "npm", "1.2.3-beta.1", "1.2.3", -1, false},
+		{"VSCode compares as semver", "VSCode", "2026.1.0", "2025.12.9", 1, false},
+		{"Go newer minor wins", "Go", "1.22.0", "1.21.9", 1, false},
+		{"Go toolchain prefix is ignored", "Go", "go1.22.1", "1.22.1", 0, false},
+		{"Go v prefix is ignored", "Go", "v1.22.1", "1.22.1", 0, false},
+		{"Homebrew revision is newer than no revision", "Homebrew", "2.9.3_1", "2.9.3", 1, false},
+		{"Homebrew revision compares as a number", "Homebrew", "2.9.3_10", "2.9.3_9", 1, false},
+		{"Homebrew new version beats an old revision", "Homebrew", "3.0", "2.9.3_9", 1, false},
+		{"Homebrew equal versions are equal", "Homebrew", "2.9.3_0", "2.9.3", 0, false},
+		{"dotted parts compare as numbers", "Flare:macapp", "131.0.6778.86", "131.0.6778.9", 1, false},
+		{"dotted missing parts count as zero", "Flare:runtime", "3.12", "3.12.0", 0, false},
+		{"dotted leading v is ignored", "Flare:apple-os", "v15.5", "15.4.1", 1, false},
+		{"dotted browser extension", "Flare:browser-extension", "1.2.3", "1.10.0", -1, false},
+		{"dotted text in a part is not comparable", "Flare:macapp", "1.0 (beta)", "1.0", 0, true},
+		{"dotted text in the other version is not comparable", "Flare:macapp", "1.0", "1.0 (beta)", 0, true},
+		{"dotted empty version is not comparable", "Flare:macapp", "", "1.0", 0, true},
+		{"Homebrew text in a part is not comparable", "Homebrew", "1.1.1w", "1.1.1", 0, true},
+		{"unknown ecosystem is not comparable", "Nowhere", "1.0", "1.0", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Compare(tt.eco, tt.a, tt.b)
+			if tt.notComp {
+				if !errors.Is(err, ErrNotComparable) {
+					t.Fatalf("Compare(%q, %q, %q) error = %v, want ErrNotComparable", tt.eco, tt.a, tt.b, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Compare(%q, %q, %q) error = %v", tt.eco, tt.a, tt.b, err)
+			}
+			if got != tt.want {
+				t.Errorf("Compare(%q, %q, %q) = %d, want %d", tt.eco, tt.a, tt.b, got, tt.want)
+			}
+			back, err := Compare(tt.eco, tt.b, tt.a)
+			if err != nil || back != -tt.want {
+				t.Errorf("Compare(%q, %q, %q) = %d, %v, want %d", tt.eco, tt.b, tt.a, back, err, -tt.want)
+			}
+		})
+	}
+}
+
+func TestMajor(t *testing.T) {
+	tests := []struct {
+		name         string
+		eco, v, want string
+		notComp      bool
+	}{
+		{"npm major is the first number", "npm", "6.2.1", "6", false},
+		{"npm 0.x major keeps the minor", "npm", "0.4.2", "0.4", false},
+		{"npm prerelease keeps the first number", "npm", "7.0.0-beta.1", "7", false},
+		{"PyPI major is the first number", "PyPI", "2.31.0", "2", false},
+		{"VSCode major is the first number", "VSCode", "2026.1.0", "2026", false},
+		{"Go module major is the first number", "Go", "v1.9.1", "1", false},
+		{"Go stdlib major line is two numbers", "Go:stdlib", "1.22.3", "1.22", false},
+		{"Go stdlib accepts the go prefix", "Go:stdlib", "go1.22.3", "1.22", false},
+		{"Go toolchain major line is two numbers", "Go:toolchain", "1.23.0", "1.23", false},
+		{"runtime major line is two numbers", "Flare:runtime", "3.12.1", "3.12", false},
+		{"apple os major is the first number", "Flare:apple-os", "15.5", "15", false},
+		{"Homebrew major ignores the revision", "Homebrew", "2.9.3_1", "2", false},
+		{"Mac app major is the first number", "Flare:macapp", "131.0.6778.86", "131", false},
+		{"browser extension major is the first number", "Flare:browser-extension", "1.2.3", "1", false},
+		{"Debian has no major rule", "Debian:12", "1.2-3", "", false},
+		{"Alpine has no major rule", "Alpine:v3.20", "1.2.3-r1", "", false},
+		{"Ubuntu has no major rule", "Ubuntu:22.04:LTS", "3.0.2-0ubuntu1", "", false},
+		{"runtime with one number is not comparable", "Flare:runtime", "3", "", true},
+		{"dotted text is not comparable", "Flare:macapp", "beta", "", true},
+		{"npm text is not comparable", "npm", "latest", "", true},
+		{"unknown ecosystem is not comparable", "Nowhere", "1.0", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Major(tt.eco, tt.v)
+			if tt.notComp {
+				if !errors.Is(err, ErrNotComparable) {
+					t.Fatalf("Major(%q, %q) error = %v, want ErrNotComparable", tt.eco, tt.v, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Major(%q, %q) error = %v", tt.eco, tt.v, err)
+			}
+			if got != tt.want {
+				t.Errorf("Major(%q, %q) = %q, want %q", tt.eco, tt.v, got, tt.want)
+			}
+		})
+	}
+}

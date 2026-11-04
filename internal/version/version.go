@@ -1,0 +1,246 @@
+// Package version compares versions the way each OSV ecosystem does, and
+// names the major line of a version. The matcher uses it to decide whether an
+// installed version is affected and which fixed version is in the same major.
+package version
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/google/osv-scalibr/semantic"
+)
+
+// ErrNotComparable means a version, or its ecosystem, has no ordering rule.
+// Callers lower the confidence to not_sure instead of guessing.
+var ErrNotComparable = errors.New("version not comparable")
+
+// Compare returns -1, 0 or 1 when a is older than, equal to or newer than b
+// under the rules of ecosystem. Any failure wraps ErrNotComparable.
+//
+// Debian, Alpine and Ubuntu ecosystems carry a release suffix ("Debian:12");
+// the suffix does not change the rule.
+func Compare(ecosystem, a, b string) (int, error) {
+	switch baseEcosystem(ecosystem) {
+	case "npm", "PyPI", "Debian", "Alpine", "Ubuntu":
+		return compareSemantic(ecosystem, a, b)
+	case "Go":
+		return compareSemantic("Go", trimGoPrefix(a), trimGoPrefix(b))
+	case "VSCode":
+		// osv-scalibr has no VSCode ecosystem; extensions use semver.
+		return compareSemver(a, b)
+	case "Homebrew":
+		return compareHomebrew(a, b)
+	case "Flare:macapp", "Flare:runtime", "Flare:apple-os", "Flare:browser-extension":
+		return compareDotted(a, b)
+	}
+	return 0, fmt.Errorf("compare %q and %q: unknown ecosystem %q: %w", a, b, ecosystem, ErrNotComparable)
+}
+
+// Major returns the part of v that names its major line, or "" when the
+// ecosystem has no major rule. Debian, Alpine and Ubuntu fixes always stay in
+// the same release, so they have none.
+//
+// Go standard library and toolchain versions are lines of two numbers ("1.22"),
+// while Go modules use the first number. The caller says which one it has with
+// the ecosystem "Go:stdlib" or "Go:toolchain"; plain "Go" is a module.
+func Major(ecosystem, v string) (string, error) {
+	switch ecosystem {
+	case "Go:stdlib", "Go:toolchain":
+		return firstNumbers(trimGoPrefix(v), 2)
+	case "Flare:runtime":
+		return firstNumbers(v, 2)
+	case "Flare:apple-os", "Flare:macapp", "Flare:browser-extension":
+		return firstNumbers(v, 1)
+	case "Homebrew":
+		rest, _ := splitRevision(v)
+		return firstNumbers(rest, 1)
+	case "Go":
+		return semverMajor(trimGoPrefix(v))
+	case "npm", "PyPI", "VSCode":
+		return semverMajor(v)
+	}
+	switch baseEcosystem(ecosystem) {
+	case "Debian", "Alpine", "Ubuntu":
+		return "", nil
+	}
+	return "", fmt.Errorf("major of %q: unknown ecosystem %q: %w", v, ecosystem, ErrNotComparable)
+}
+
+// baseEcosystem drops the release suffix: "Debian:12" is "Debian". The Flare
+// ecosystems keep their name because the part after the colon is the ecosystem
+// itself.
+func baseEcosystem(ecosystem string) string {
+	if strings.HasPrefix(ecosystem, "Flare:") {
+		return ecosystem
+	}
+	base, _, _ := strings.Cut(ecosystem, ":")
+	return base
+}
+
+// trimGoPrefix removes the "go" of toolchain names ("go1.22.1") and the "v" of
+// module versions ("v1.22.1").
+func trimGoPrefix(v string) string {
+	if rest, ok := strings.CutPrefix(v, "go"); ok {
+		return rest
+	}
+	return strings.TrimPrefix(v, "v")
+}
+
+func compareSemantic(ecosystem, a, b string) (int, error) {
+	va, err := semantic.Parse(a, ecosystem)
+	if err != nil {
+		return 0, fmt.Errorf("parse %q for %s: %v: %w", a, ecosystem, err, ErrNotComparable)
+	}
+	// Parse the second version too: CompareStr would not report a bad string
+	// for every ecosystem the same way.
+	vb, err := semantic.Parse(b, ecosystem)
+	if err != nil {
+		return 0, fmt.Errorf("parse %q for %s: %v: %w", b, ecosystem, err, ErrNotComparable)
+	}
+	c, err := va.Compare(vb)
+	if err != nil {
+		return 0, fmt.Errorf("compare %q and %q for %s: %v: %w", a, b, ecosystem, err, ErrNotComparable)
+	}
+	return sign(c), nil
+}
+
+func compareSemver(a, b string) (int, error) {
+	c, err := semantic.ParseSemverVersion(a).Compare(semantic.ParseSemverVersion(b))
+	if err != nil {
+		return 0, fmt.Errorf("compare %q and %q: %v: %w", a, b, err, ErrNotComparable)
+	}
+	return sign(c), nil
+}
+
+// compareHomebrew compares the dotted version first, then the "_N" revision
+// that Homebrew adds when it rebuilds a formula without a new upstream version.
+func compareHomebrew(a, b string) (int, error) {
+	restA, revA := splitRevision(a)
+	restB, revB := splitRevision(b)
+	if c, err := compareDotted(restA, restB); err != nil || c != 0 {
+		return c, err
+	}
+	switch {
+	case revA < revB:
+		return -1, nil
+	case revA > revB:
+		return 1, nil
+	}
+	return 0, nil
+}
+
+// splitRevision splits a trailing "_N" revision. A version without one has
+// revision 0, so "2.9.3" and "2.9.3_0" are equal.
+func splitRevision(v string) (string, uint64) {
+	i := strings.LastIndex(v, "_")
+	if i < 0 {
+		return v, 0
+	}
+	n, err := strconv.ParseUint(v[i+1:], 10, 64)
+	if err != nil {
+		// Leave the text in place; the dotted parse rejects it.
+		return v, 0
+	}
+	return v[:i], n
+}
+
+// compareDotted compares versions made only of numbers and dots. A missing
+// part counts as zero, so "3.12" equals "3.12.0".
+func compareDotted(a, b string) (int, error) {
+	pa, err := dottedParts(a)
+	if err != nil {
+		return 0, err
+	}
+	pb, err := dottedParts(b)
+	if err != nil {
+		return 0, err
+	}
+	for i := 0; i < max(len(pa), len(pb)); i++ {
+		var x, y uint64
+		if i < len(pa) {
+			x = pa[i]
+		}
+		if i < len(pb) {
+			y = pb[i]
+		}
+		switch {
+		case x < y:
+			return -1, nil
+		case x > y:
+			return 1, nil
+		}
+	}
+	return 0, nil
+}
+
+func dottedParts(v string) ([]uint64, error) {
+	s := strings.TrimPrefix(v, "v")
+	if s == "" {
+		return nil, fmt.Errorf("empty version %q: %w", v, ErrNotComparable)
+	}
+	fields := strings.Split(s, ".")
+	parts := make([]uint64, len(fields))
+	for i, f := range fields {
+		n, err := strconv.ParseUint(f, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("version %q has a part %q that is not a number: %w", v, f, ErrNotComparable)
+		}
+		parts[i] = n
+	}
+	return parts, nil
+}
+
+// firstNumbers returns the first n numeric parts of v joined by dots.
+func firstNumbers(v string, n int) (string, error) {
+	fields := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	if len(fields) < n {
+		return "", fmt.Errorf("version %q has fewer than %d parts: %w", v, n, ErrNotComparable)
+	}
+	for i := range n {
+		digits := leadingDigits(fields[i])
+		if digits == "" {
+			return "", fmt.Errorf("version %q has a part %q that is not a number: %w", v, fields[i], ErrNotComparable)
+		}
+		fields[i] = digits
+	}
+	return strings.Join(fields[:n], "."), nil
+}
+
+// semverMajor names the major line of a semver-like version: the first number,
+// except for 0.x versions, where each minor is a breaking change and the line
+// is "0.x".
+func semverMajor(v string) (string, error) {
+	first, err := firstNumbers(v, 1)
+	if err != nil {
+		return "", err
+	}
+	if first != "0" {
+		return first, nil
+	}
+	if two, err := firstNumbers(v, 2); err == nil {
+		return two, nil
+	}
+	return first, nil
+}
+
+// leadingDigits keeps the digits at the start of s, so a prerelease such as
+// "6-beta" still has major 6.
+func leadingDigits(s string) string {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i]
+}
+
+func sign(c int) int {
+	switch {
+	case c < 0:
+		return -1
+	case c > 0:
+		return 1
+	}
+	return 0
+}
