@@ -14,6 +14,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/lock"
+	"github.com/deiu/flare/internal/match"
 )
 
 // ErrNoFinding means a mark names a finding key that no scan stored. A mark
@@ -86,17 +87,18 @@ func Mark(o Options, key, reason string) error {
 
 // AgentMark stores the agent's irrelevant mark on one stored finding (engine
 // design 12.5). It hides the finding like an owner mark and follows the same
-// "comes back when more urgent" rule. A finding whose tier is notify because
-// it is in KEV or is a malicious package is refused with ErrAgentRefused: the
-// person must see it, whatever the agent thinks of it.
+// "comes back when more urgent" rule. A certain malicious package, or a
+// finding whose tier is notify because it is in KEV, is refused with
+// ErrAgentRefused: the person must see it, whatever the agent thinks of it.
+// A malicious match that is not certain is a top finding (main design 7.2
+// and 7.4), and the agent may mark it like any other top finding.
 func AgentMark(o Options, key, reason string) error {
 	return markAs(o, edb.WhoAgent, key, reason, func(f finding.Finding) error {
-		if f.Tier != finding.Notify {
-			return nil
-		}
 		switch {
-		case f.Kind == finding.KindMalicious:
+		case f.Kind == finding.KindMalicious && f.Confidence == match.Certain:
 			return fmt.Errorf("%w: %s is a malicious package and notifies; only the owner can mark it", ErrAgentRefused, key)
+		case f.Tier != finding.Notify:
+			return nil
 		case f.KEV != nil:
 			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
 		}

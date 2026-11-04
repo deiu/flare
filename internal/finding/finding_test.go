@@ -227,10 +227,10 @@ func TestBuildDecisions(t *testing.T) {
 			t.Errorf("tier = %q, want notify for a certain KEV", f.Tier)
 		}
 	})
-	t.Run("malicious is removed and notifies", func(t *testing.T) {
+	t.Run("certain malicious is removed and notifies", func(t *testing.T) {
 		m := npmMatch(npmComp("evil", "1.0.0"), "MAL-1", "1.1.0")
 		m.Record.Kind = feed.KindMalicious
-		m.Confidence = match.NotSure
+		m.Confidence = match.Certain
 		f := Build([]match.Match{m}, nil, now)[0]
 		if f.Action.Type != ActionRemovePackage || len(f.Action.Steps) != 3 || f.Tier != Notify {
 			t.Errorf("action = %+v tier = %q", f.Action, f.Tier)

@@ -62,9 +62,17 @@ func ClassOf(k inventory.Kind) string {
 // worst error (engine design 1), so the rules run in a fixed order and every
 // path that is not proven stops short of notify.
 func Tier(f Facts) string {
-	// Main design 7.4: a malicious package is treated like KEV and notifies
-	// at any confidence, because it cannot be a version-range mistake.
+	// Main design 7.4: a malicious package is treated like KEV, and main
+	// design 7.2 keeps a KEV match that is not certain out of the
+	// notifications. So a malicious match notifies only when it is certain:
+	// a name that the data cannot pin to this package (a version that cannot
+	// be compared, a range hint) is shown near the top with its doubt. A
+	// certain one notifies whatever its blast radius, because a malicious
+	// package does harm when it is installed, not when it is called.
 	if f.Malicious {
+		if f.Confidence != certain {
+			return Top
+		}
 		return Notify
 	}
 

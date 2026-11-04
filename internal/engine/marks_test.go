@@ -2,12 +2,16 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 )
 
 // mustRun runs one scan and fails the test on an error.
@@ -148,5 +152,50 @@ func TestMarkKeepsAnOwnerReview(t *testing.T) {
 	}
 	if len(marks) != 1 || marks[0].Verdict != edb.VerdictAccepted {
 		t.Errorf("marks after Mark = %+v, want the owner review kept", marks)
+	}
+}
+
+// storeFinding writes one finding into the stored findings, as a scan
+// would, so a mark test can choose its tier and confidence directly.
+func storeFinding(t *testing.T, o Options, f finding.Finding) {
+	t.Helper()
+	body, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withDB(o, func(db *edb.DB) error {
+		return db.SaveFindings([]edb.StoredFinding{{Key: f.Key, Area: AreaCode, FirstSeen: testNow, JSON: body}}, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAgentMarkRefusals checks which stored findings the agent may mark
+// (engine design 12.5, main design 7.2 and 7.4).
+func TestAgentMarkRefusals(t *testing.T) {
+	kev := &feed.KEVInfo{}
+	tests := []struct {
+		name    string
+		f       finding.Finding
+		refused bool
+	}{
+		{"certain malicious is refused", finding.Finding{Kind: finding.KindMalicious, Confidence: "certain", Tier: finding.Notify}, true},
+		{"not sure malicious is a top finding the agent may mark", finding.Finding{Kind: finding.KindMalicious, Confidence: "not_sure", Tier: finding.Top}, false},
+		{"KEV notify is refused", finding.Finding{Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, KEV: kev}, true},
+		{"KEV top may be marked", finding.Finding{Kind: finding.KindVuln, Confidence: "not_sure", Tier: finding.Top, KEV: kev}, false},
+		{"list finding may be marked", finding.Finding{Kind: finding.KindVuln, Confidence: "certain", Tier: finding.List}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := Options{DataDir: t.TempDir(), Now: func() time.Time { return testNow }}
+			tt.f.Key = "vuln|npm|pkg|/repo:package-lock.json|1.0.0|ID-1"
+			tt.f.VulnID = "ID-1"
+			tt.f.Component = inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "pkg", Version: "1.0.0"}
+			storeFinding(t, o, tt.f)
+			err := AgentMark(o, tt.f.Key, "only a test")
+			if tt.refused != errors.Is(err, ErrAgentRefused) || !tt.refused && err != nil {
+				t.Errorf("AgentMark error = %v, want refused %v", err, tt.refused)
+			}
+		})
 	}
 }

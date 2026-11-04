@@ -16,8 +16,12 @@ func TestTier(t *testing.T) {
 		f    Facts
 		want string
 	}{
-		// Rule 1: malicious.
-		{"malicious not sure dev code", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Dev: true, Severity: feed.SeverityUnknown}, Notify},
+		// Rule 1: malicious. A not sure malicious match is like a not sure
+		// KEV match: near the top, never a notification (main design 7.2, 7.4).
+		{"malicious not sure dev code", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Dev: true, Severity: feed.SeverityUnknown}, Top},
+		{"malicious not sure critical", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Severity: feed.SeverityCritical}, Top},
+		{"malicious empty confidence is doubt", Facts{Malicious: true, Class: "code", Severity: feed.SeverityCritical}, Top},
+		{"malicious certain dev code", Facts{Malicious: true, Confidence: "certain", Class: "code", Dev: true, Severity: feed.SeverityCritical}, Notify},
 		{"malicious certain image", Facts{Malicious: true, Confidence: "certain", Class: "image", Severity: feed.SeverityCritical}, Notify},
 		{"malicious with go not called", Facts{Malicious: true, Confidence: "certain", Class: "code", GoCalled: no(), Severity: feed.SeverityCritical}, Notify},
 
