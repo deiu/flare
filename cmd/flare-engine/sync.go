@@ -108,7 +108,9 @@ func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset boo
 	for e := range known {
 		ecosystems = append(ecosystems, e)
 	}
-	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Now())
+	// A zero time: this sync is no scan, so it marks no shard as needed and
+	// leaves the prune of ruling R62 to the scans.
+	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
 	if err != nil {
 		return err
 	}

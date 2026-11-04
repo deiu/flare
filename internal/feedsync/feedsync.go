@@ -122,7 +122,9 @@ func (f *fetched) removeFiles() {
 // at a time, because the database has a single writer. tmpDir holds the
 // downloads and is empty again when Sync returns. at is the time that each
 // needed shard is marked as last needed; the caller gives it so that a test
-// needs no real clock.
+// needs no real clock. A zero at marks nothing: only a scan knows which
+// shards its inventory needs, and a standalone sync that marked every shard
+// it holds would keep each of them from the prune forever (ruling R62).
 func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, need []string, tmpDir string, at time.Time) (Result, error) {
 	m, err := readManifest(ctx, src, pub)
 	if err != nil {
@@ -189,8 +191,10 @@ func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, ne
 	// A needed shard is marked even when it was up to date or stale: the
 	// mark says only that a scan wanted it, which is what keeps PruneShards
 	// away from it. A cancelled run marks too, because the scan needed them.
-	if err := db.MarkShardsNeeded(need, at); err != nil {
-		return res, err
+	if !at.IsZero() {
+		if err := db.MarkShardsNeeded(need, at); err != nil {
+			return res, err
+		}
 	}
 
 	// Shard seqs are the truth for what is applied, so recording the feed

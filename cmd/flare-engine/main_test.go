@@ -2,15 +2,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/agent"
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/lock"
@@ -67,6 +72,49 @@ func TestSyncCommandExitCodes(t *testing.T) {
 			t.Errorf("exit code = %d, want %d", code, exitFatal)
 		}
 	})
+}
+
+func TestSyncCommandDoesNotKeepAnUnusedShardFromThePrune(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	data := t.TempDir()
+	dbPath := filepath.Join(data, "engine.db")
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := feedsync.Open(feedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A scan 40 days ago was the last one that needed npm.
+	db, err := edb.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := feedsync.Sync(context.Background(), db, src, pub, []string{"npm"}, t.TempDir(), time.Now().Add(-40*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	// The sync command syncs npm again, because the database holds it, but
+	// it is no scan: it must not say that npm was needed today.
+	if code := runSyncCmd(t, feedDir, data); code != exitOK {
+		t.Fatalf("exit code = %d, want %d", code, exitOK)
+	}
+
+	db, err = edb.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	gone, err := db.PruneShards(nil, time.Now(), 30*24*time.Hour, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(gone, "npm") {
+		t.Errorf("pruned %v, want npm: only a scan marks a shard as needed", gone)
+	}
 }
 
 func TestSyncCommandResetAcceptsAnOlderFeed(t *testing.T) {
