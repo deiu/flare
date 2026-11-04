@@ -1,0 +1,182 @@
+package finding
+
+import (
+	"testing"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/inventory"
+)
+
+func no() *bool  { b := false; return &b }
+func yes() *bool { b := true; return &b }
+
+func TestTier(t *testing.T) {
+	tests := []struct {
+		name string
+		f    Facts
+		want string
+	}{
+		// Rule 1: malicious.
+		{"malicious not sure dev code", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Dev: true, Severity: feed.SeverityUnknown}, Notify},
+		{"malicious certain image", Facts{Malicious: true, Confidence: "certain", Class: "image", Severity: feed.SeverityCritical}, Notify},
+		{"malicious with go not called", Facts{Malicious: true, Confidence: "certain", Class: "code", GoCalled: no(), Severity: feed.SeverityCritical}, Notify},
+
+		// Rule 2: not sure.
+		{"not sure critical", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Top},
+		{"not sure high", Facts{Confidence: "not_sure", Class: "code", Severity: feed.SeverityHigh}, Top},
+		{"not sure critical KEV", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, KEV: true}, Top},
+		{"not sure low KEV", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityLow, KEV: true}, Hidden},
+		{"not sure medium", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium}, Hidden},
+		{"not sure low", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityLow}, Hidden},
+		{"not sure unknown", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityUnknown}, Hidden},
+		{"not sure medium EOL", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, EOL: true}, Hidden},
+		{"empty confidence is doubt", Facts{Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Top},
+
+		// Rule 3: KEV.
+		{"certain KEV low code dev", Facts{Confidence: "certain", KEV: true, Class: "code", Dev: true, Severity: feed.SeverityLow}, Notify},
+		{"certain KEV go not called", Facts{Confidence: "certain", KEV: true, Class: "code", GoCalled: no(), Severity: feed.SeverityHigh}, Notify},
+		{"certain KEV unknown image not exposed", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityUnknown}, Notify},
+
+		// Rule 4: end of life.
+		{"certain EOL", Facts{Confidence: "certain", EOL: true, Class: "tool", Severity: feed.SeverityUnknown}, List},
+		{"certain EOL critical exposed", Facts{Confidence: "certain", EOL: true, Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, List},
+
+		// Rule 5: low.
+		{"certain low", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityLow, Exposed: true}, Hidden},
+
+		// Rule 6: critical, by class.
+		{"critical tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Notify},
+		{"critical tool not exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityCritical}, Top},
+		{"critical code runtime", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical}, Notify},
+		{"critical code go called", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, GoCalled: yes()}, Notify},
+		{"critical code dev", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true}, List},
+		{"critical code go not called", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, GoCalled: no()}, List},
+		{"critical code exposed flag is ignored", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true, Exposed: true}, List},
+		{"critical image not exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical}, Top},
+		{"critical image exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical, Exposed: true}, Notify},
+		{"critical with no class never notifies", Facts{Confidence: "certain", Severity: feed.SeverityCritical, Exposed: true}, Top},
+
+		// Rule 7: the rest.
+		{"high tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityHigh, Exposed: true}, List},
+		{"high code runtime", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityHigh}, List},
+		{"medium image exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityMedium, Exposed: true}, List},
+		{"unknown", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityUnknown, Exposed: true}, List},
+		{"unrecognised severity counts as unknown", Facts{Confidence: "certain", Class: "tool", Severity: "bogus", Exposed: true}, List},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Tier(tt.f); got != tt.want {
+				t.Errorf("Tier(%+v) = %q, want %q", tt.f, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClassOf(t *testing.T) {
+	tests := []struct {
+		kind inventory.Kind
+		want string
+	}{
+		{inventory.KindApp, "tool"},
+		{inventory.KindCask, "tool"},
+		{inventory.KindFormula, "tool"},
+		{inventory.KindExtension, "tool"},
+		{inventory.KindRuntime, "tool"},
+		{inventory.KindOS, "tool"},
+		{inventory.KindPackage, "code"},
+		{inventory.KindImagePackage, "image"},
+		{inventory.KindBaseImage, "image"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.kind), func(t *testing.T) {
+			if got := ClassOf(tt.kind); got != tt.want {
+				t.Errorf("ClassOf(%q) = %q, want %q", tt.kind, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMoreUrgent(t *testing.T) {
+	base := Facts{Severity: feed.SeverityHigh, Confidence: "certain", Class: "tool"}
+	tests := []struct {
+		name             string
+		old, new         Facts
+		oldTier, newTier string
+		want             bool
+	}{
+		{"list to top", base, base, List, Top, true},
+		{"hidden to list", base, base, Hidden, List, true},
+		{"top to notify", base, base, Top, Notify, true},
+		{"top to list", base, base, Top, List, false},
+		{"notify to hidden", base, base, Notify, Hidden, false},
+		{"nothing changed", base, base, List, List, false},
+		{"new KEV in the same tier", base, withKEV(base), Notify, Notify, true},
+		{"KEV already known", withKEV(base), withKEV(base), Notify, Notify, false},
+		{"KEV dropped", withKEV(base), base, Notify, Notify, false},
+		{"severity rises", base, withSev(base, feed.SeverityCritical), List, List, true},
+		{"unknown to low", withSev(base, feed.SeverityUnknown), withSev(base, feed.SeverityLow), Hidden, Hidden, true},
+		{"severity falls", withSev(base, feed.SeverityCritical), base, List, List, false},
+		{"becomes exposed", base, withExposed(base), List, List, true},
+		{"stays exposed", withExposed(base), withExposed(base), List, List, false},
+		{"becomes not exposed", withExposed(base), base, List, List, false},
+		{"tier falls but KEV is new", base, withKEV(base), Top, List, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MoreUrgent(tt.old, tt.new, tt.oldTier, tt.newTier); got != tt.want {
+				t.Errorf("MoreUrgent = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func withKEV(f Facts) Facts           { f.KEV = true; return f }
+func withExposed(f Facts) Facts       { f.Exposed = true; return f }
+func withSev(f Facts, s string) Facts { f.Severity = s; return f }
+
+func TestSeverityFromSignals(t *testing.T) {
+	sig := func(level string) feed.Signal {
+		return feed.Signal{Severity: feed.Severity{Level: level, Vector: "v:" + level, Source: "src:" + level}}
+	}
+	rec := func(kind, id, level string, aliases ...string) feed.Record {
+		return feed.Record{ID: id, Kind: kind, Aliases: aliases, Severity: feed.Severity{Level: level, Vector: "rec", Source: "osv"}}
+	}
+	tests := []struct {
+		name string
+		rec  feed.Record
+		sig  map[string]feed.Signal
+		want feed.Severity
+	}{
+		{"alias CVE signal beats the record", rec(feed.KindVuln, "GHSA-1", "medium", "CVE-1"),
+			map[string]feed.Signal{"CVE-1": sig("critical")}, feed.Severity{Level: "critical", Vector: "v:critical", Source: "src:critical"}},
+		{"highest of several CVE signals", rec(feed.KindVuln, "GHSA-1", "low", "CVE-1", "CVE-2"),
+			map[string]feed.Signal{"CVE-1": sig("high"), "CVE-2": sig("critical")}, feed.Severity{Level: "critical", Vector: "v:critical", Source: "src:critical"}},
+		{"record ID signal counts", rec(feed.KindVuln, "CVE-1", "low"),
+			map[string]feed.Signal{"CVE-1": sig("high")}, feed.Severity{Level: "high", Vector: "v:high", Source: "src:high"}},
+		{"signal wins even when lower than the record", rec(feed.KindVuln, "GHSA-1", "critical", "CVE-1"),
+			map[string]feed.Signal{"CVE-1": sig("medium")}, feed.Severity{Level: "medium", Vector: "v:medium", Source: "src:medium"}},
+		{"unknown signal does not beat the record", rec(feed.KindVuln, "GHSA-1", "high", "CVE-1"),
+			map[string]feed.Signal{"CVE-1": sig("unknown")}, feed.Severity{Level: "high", Vector: "rec", Source: "osv"}},
+		{"unknown signal does not beat a known signal", rec(feed.KindVuln, "GHSA-1", "high", "CVE-1", "CVE-2"),
+			map[string]feed.Signal{"CVE-1": sig("low"), "CVE-2": sig("unknown")}, feed.Severity{Level: "low", Vector: "v:low", Source: "src:low"}},
+		{"no signals keeps the record", rec(feed.KindVuln, "GHSA-1", "medium", "CVE-1"),
+			nil, feed.Severity{Level: "medium", Vector: "rec", Source: "osv"}},
+		{"alias that is not a CVE is ignored", rec(feed.KindVuln, "GHSA-1", "medium", "GHSA-2"),
+			map[string]feed.Signal{"GHSA-2": sig("critical")}, feed.Severity{Level: "medium", Vector: "rec", Source: "osv"}},
+		{"malicious is critical", rec(feed.KindMalicious, "MAL-1", "unknown"),
+			nil, feed.Severity{Level: "critical", Source: "malicious"}},
+		{"malicious ignores signals", rec(feed.KindMalicious, "MAL-1", "low", "CVE-1"),
+			map[string]feed.Signal{"CVE-1": sig("low")}, feed.Severity{Level: "critical", Source: "malicious"}},
+		{"os release takes the highest over every alias", rec(feed.KindOSRelease, "APPLE-1", "unknown", "APPLE-2", "CVE-1"),
+			map[string]feed.Signal{"APPLE-2": sig("high"), "CVE-1": sig("medium")}, feed.Severity{Level: "high", Vector: "v:high", Source: "src:high"}},
+		{"os release with no signal keeps the record", rec(feed.KindOSRelease, "APPLE-1", "unknown", "APPLE-2"),
+			nil, feed.Severity{Level: "unknown", Vector: "rec", Source: "osv"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Severity(tt.rec, tt.sig); got != tt.want {
+				t.Errorf("Severity = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

@@ -46,6 +46,7 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
 | `internal/inventory/` | The inventory types: the components found on the Mac and the inputs that Flare could not check |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
+| `internal/finding/` | Finding severity from the feed signals, and the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |

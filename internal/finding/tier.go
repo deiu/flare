@@ -1,0 +1,150 @@
+package finding
+
+import (
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// Urgency tiers, from the most to the least urgent (engine design 3.3).
+const (
+	Notify = "notify"
+	Top    = "top"
+	List   = "list"
+	Hidden = "hidden"
+)
+
+// Finding classes. They decide which exposure rule applies.
+const (
+	ClassTool  = "tool"
+	ClassCode  = "code"
+	ClassImage = "image"
+)
+
+// certain is the only confidence that the data proves. It matches
+// match.Certain; the package does not import match so that match can use the
+// tiers later without an import cycle.
+const certain = "certain"
+
+// Facts is everything the tier depends on. Fields that the data may lack are
+// written so that the zero value never raises urgency: GoCalled is a pointer
+// because "no call data" must differ from "not called".
+type Facts struct {
+	// Severity is a feed severity level.
+	Severity  string
+	KEV       bool
+	Malicious bool
+	Exposed   bool
+	// Confidence is "certain" or "not_sure".
+	Confidence string
+	Class      string
+	// Dev is true for a dependency that the lock file marks as development.
+	Dev bool
+	// GoCalled is nil without call data, and false when the check found that
+	// the vulnerable function is not called.
+	GoCalled *bool
+	EOL      bool
+}
+
+// ClassOf returns the finding class of a component kind.
+func ClassOf(k inventory.Kind) string {
+	switch k {
+	case inventory.KindPackage:
+		return ClassCode
+	case inventory.KindImagePackage, inventory.KindBaseImage:
+		return ClassImage
+	default:
+		return ClassTool
+	}
+}
+
+// Tier returns the urgency tier of a finding. A wrong notify is the owner's
+// worst error (engine design 1), so the rules run in a fixed order and every
+// path that is not proven stops short of notify.
+func Tier(f Facts) string {
+	// Main design 7.4: a malicious package is treated like KEV and notifies
+	// at any confidence, because it cannot be a version-range mistake.
+	if f.Malicious {
+		return Notify
+	}
+
+	// Main design 7.2 and doubt-means-not-sure: a match that is not proven
+	// never notifies. Only high or critical is shown near the top, and KEV
+	// does not change that. Anything other than "certain" counts as doubt.
+	if f.Confidence != certain {
+		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
+			return Top
+		}
+		return Hidden
+	}
+
+	// Main design 7.2: KEV notifies at any severity. The blast radius never
+	// lowers it (engine design 5.2).
+	if f.KEV {
+		return Notify
+	}
+
+	// Engine design 3.3 and the EOL finding form (section 6.1, last
+	// paragraph): an end-of-life product has no vulnerability, so it is a
+	// list entry. It comes before the severity rules so that a product that
+	// is only out of support never alarms the owner.
+	if f.EOL {
+		return List
+	}
+
+	// Main design 7.2: low severity is not shown.
+	if f.Severity == feed.SeverityLow {
+		return Hidden
+	}
+
+	// Main design 7.2, engine design 5.2 and 5.4: critical depends on whether
+	// the thing can be reached.
+	if f.Severity == feed.SeverityCritical {
+		switch f.Class {
+		case ClassTool:
+			// Mac tools are exposed or not (main design 7.2).
+			return exposedOr(f.Exposed)
+		case ClassCode:
+			// Code dependencies are not exposed on the Mac, so only a
+			// runtime dependency notifies. A missing dev flag or call result
+			// counts as runtime and called, because missing data never lowers
+			// urgency (engine design 5.2 and 5.3).
+			if !f.Dev && (f.GoCalled == nil || *f.GoCalled) {
+				return Notify
+			}
+			return List
+		case ClassImage:
+			// Engine design 5.4: an image is exposed only when a container
+			// from it runs and publishes a port.
+			return exposedOr(f.Exposed)
+		}
+		// A class that the rules do not know is never proven exposed.
+		return Top
+	}
+
+	// Main design 7.1 and 7.2: high, medium and unknown are in the list and
+	// never notify.
+	return List
+}
+
+// exposedOr returns Notify for an exposed finding and Top for the others.
+func exposedOr(exposed bool) string {
+	if exposed {
+		return Notify
+	}
+	return Top
+}
+
+// tierRank orders the tiers. A tier that is not in the table ranks below
+// hidden.
+var tierRank = map[string]int{Hidden: 1, List: 2, Top: 3, Notify: 4}
+
+// MoreUrgent reports whether a finding became more urgent, which is the only
+// reason to notify about it a second time (engine design 3.3 and main design
+// 7.2): a higher tier, a new KEV entry, a higher severity, or a change from
+// not exposed to exposed.
+func MoreUrgent(old, cur Facts, oldTier, newTier string) bool {
+	return tierRank[newTier] > tierRank[oldTier] ||
+		(cur.KEV && !old.KEV) ||
+		rankOf(cur.Severity) > rankOf(old.Severity) ||
+		(cur.Exposed && !old.Exposed)
+}
