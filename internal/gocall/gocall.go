@@ -110,18 +110,20 @@ var (
 	ErrMemoryLimit = errors.New("gocall: the analysis passed its memory limit")
 )
 
-// The two scan modes of the child: `package` reads the imports of the module
-// and is cheap (33 MB in a live run); `symbol` builds the call graph and
-// needs far more memory.
+// The two modes of the child: `imports` lists the import paths of the
+// package graph of the module with `go list -deps` and is cheap; `symbol`
+// runs the govulncheck call analysis, which needs far more memory (724 to
+// 1,134 MB in a live run).
 const (
-	scanPackage = "package"
+	scanImports = "imports"
 	scanSymbol  = "symbol"
 )
 
 // Check reports, for each Go record in recs, whether the module in moduleDir
 // calls one of the record's vulnerable symbols. It runs the import check
-// (the package scan) first: a record with no finding there is "not called",
-// and only the others go to the call analysis. A child above its hard memory
+// (the package graph from `go list -deps`) first: a record none of whose
+// vulnerable import paths is in the graph is "not called", and only the
+// others go to the call analysis. A child above its hard memory
 // limit gives ErrMemoryLimit. The result maps a record and
 // the vulnerable module to true when govulncheck finds a call path to a
 // vulnerable symbol, and to false when govulncheck saw the module at a
@@ -156,35 +158,48 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir, go
 		return map[Key]bool{}, nil
 	}
 
-	// The import check first: a record whose vulnerable package the module
-	// does not import is not called, and that costs a fraction of the
-	// memory of the call analysis. Only the records with a package finding
-	// go to the symbol scan.
-	out, err := runChild(ctx, absModule, dbDir, goDir, scanPackage)
+	// The import check first: a record whose vulnerable packages are all
+	// outside the package graph is not called, and that costs a fraction of
+	// the memory of the call analysis. The graph comes from `go list`, not
+	// from govulncheck's package findings: govulncheck reports a record only
+	// when its own version compare says the module is affected, and a
+	// disagreement with Flare's compare must never lower a finding
+	// (convention doubt-means-not-sure). Only a record with a path in the
+	// graph goes to the symbol scan.
+	out, err := runChild(ctx, absModule, dbDir, goDir, scanImports)
 	if err != nil {
 		return nil, err
 	}
-	imported, err := parseFindings(out, ids)
-	if err != nil {
-		return nil, err
-	}
-	importedIDs := map[string]bool{}
-	for k := range imported {
-		importedIDs[k.ID] = true
+	graph := map[string]bool{}
+	for _, line := range strings.Fields(string(out)) {
+		graph[line] = true
 	}
 	result := map[Key]bool{}
 	var symRecs []feed.Record
 	for _, r := range recs {
-		switch {
-		case !ids[r.ID]:
-		case importedIDs[r.ID]:
-			symRecs = append(symRecs, r)
-		default:
-			for _, a := range r.Affected {
-				if a.Ecosystem == "Go" {
-					result[Key{ID: r.ID, Module: a.Package}] = false
-				}
+		if !ids[r.ID] {
+			continue
+		}
+		inGraph := false
+		// absent holds the modules of the record with no vulnerable path in
+		// the graph; a module with one entry in the graph is not in it.
+		absent := map[string]bool{}
+		for _, a := range r.Affected {
+			if a.Ecosystem != "Go" {
+				continue
 			}
+			here := slices.ContainsFunc(a.Imports, func(im feed.GoImport) bool { return graph[im.Path] })
+			inGraph = inGraph || here
+			if prev, seen := absent[a.Package]; !seen || prev {
+				absent[a.Package] = !here
+			}
+		}
+		if inGraph {
+			symRecs = append(symRecs, r)
+			continue
+		}
+		for m := range absent {
+			result[Key{ID: r.ID, Module: m}] = false
 		}
 	}
 	if len(symRecs) == 0 {
@@ -215,12 +230,12 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir, go
 // Main is the body of the hidden `gocall` subcommand of every binary that
 // runs engine.Run (flare-engine and flare-harness): Check starts the running
 // binary as its child. args are the module folder, the database folder and
-// the scan mode (package or symbol). It returns the exit code: 0, 1 when the
+// the mode (imports or symbol). It returns the exit code: 0, 1 when the
 // analysis failed, exitMemory when it passed the hard memory limit, or 64 for
 // wrong arguments, which runChild reads as "not a gocall child".
 func Main(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 3 || (args[2] != scanPackage && args[2] != scanSymbol) {
-		fmt.Fprintln(stderr, "usage: gocall <module folder> <database folder> package|symbol")
+	if len(args) != 3 || (args[2] != scanImports && args[2] != scanSymbol) {
+		fmt.Fprintln(stderr, "usage: gocall <module folder> <database folder> imports|symbol")
 		return exitUsage
 	}
 	if err := Child(context.Background(), args[0], args[1], args[2], stdout, stderr); err != nil {
@@ -238,7 +253,7 @@ const exitUsage = 64
 // against the OSV files in dbDir and writes its JSON stream to stdout. It is
 // the body of the hidden `flare-engine gocall` subcommand. It runs in the
 // child process only, because the analysis can use far more memory than the
-// rest of the engine. scanMode is package or symbol. A watchdog stops the
+// rest of the engine. scanMode is imports or symbol. A watchdog stops the
 // process with exitMemory when its memory passes the hard limit that Check
 // put in the environment: the scan runs in this process, so the runtime
 // metrics see its memory.
@@ -250,6 +265,17 @@ func Child(ctx context.Context, moduleDir, dbDir, scanMode string, stdout, stder
 			fmt.Fprintln(stderr, "gocall: memory limit")
 			os.Exit(exitMemory)
 		})
+	}
+	if scanMode == scanImports {
+		// Import paths only, offline: the child's environment has GOPROXY=off
+		// and the readonly or vendor flags. A module that cannot be loaded
+		// fails here, as any other failure.
+		cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-f", "{{.ImportPath}}", "./...")
+		cmd.Dir = moduleDir
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+		cmd.Stdin = strings.NewReader("")
+		return cmd.Run()
 	}
 	cmd := scan.Command(ctx, "-C", moduleDir, "-db", "file://"+filepath.ToSlash(dbDir),
 		"-format", "json", "-mode", "source", "-scan", scanMode, "./...")

@@ -11,10 +11,11 @@ import (
 const testChildEnv = "FLARE_GOCALL_TEST_CHILD"
 
 // The settings of the fake child. When fakeLogEnv is set, the test child does
-// not run govulncheck: it appends one line, "<mode> <record IDs of the
-// database>", to that file, and writes a stream that reports a package
-// finding for each ID in fakeImportedEnv (a comma list) in package mode, and
-// a call finding for each record of its database in symbol mode. When
+// not run go or govulncheck: it appends one line, "<mode> <record IDs of the
+// database>", to that file. In imports mode it prints the import paths in
+// fakeImportedEnv (a comma list), one per line, as `go list -deps` does. In
+// symbol mode it writes a call finding for each record of its database, or
+// none when fakeSilentEnv is set. When
 // fakeMemoryEnv names a mode, the child of that mode exits with exitMemory
 // as a child above its hard memory limit does. Tests of other packages never
 // set them.
@@ -22,6 +23,7 @@ const (
 	fakeLogEnv      = "FLARE_GOCALL_TEST_FAKE_LOG"
 	fakeImportedEnv = "FLARE_GOCALL_TEST_FAKE_IMPORTED"
 	fakeMemoryEnv   = "FLARE_GOCALL_TEST_FAKE_MEMORY"
+	fakeSilentEnv   = "FLARE_GOCALL_TEST_FAKE_SILENT"
 )
 
 // fakeChild is the child that the settings above describe. It returns the
@@ -47,16 +49,18 @@ func fakeChild(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "gocall: memory limit")
 		return exitMemory
 	}
-	fmt.Fprintln(stdout, `{"config":{"protocol_version":"v1.0.0"}}`)
-	if mode == scanSymbol {
-		for _, id := range ids {
-			fmt.Fprintf(stdout, `{"finding":{"osv":%q,"trace":[{"module":"example.com/vulnlib","function":"F"}]}}`+"\n", id)
+	if mode == scanImports {
+		for _, p := range strings.Split(os.Getenv(fakeImportedEnv), ",") {
+			if p != "" {
+				fmt.Fprintln(stdout, p)
+			}
 		}
 		return 0
 	}
-	for _, id := range strings.Split(os.Getenv(fakeImportedEnv), ",") {
-		if id != "" {
-			fmt.Fprintf(stdout, `{"finding":{"osv":%q,"trace":[{"module":"example.com/vulnlib","package":"example.com/vulnlib/parse"}]}}`+"\n", id)
+	fmt.Fprintln(stdout, `{"config":{"protocol_version":"v1.0.0"}}`)
+	if os.Getenv(fakeSilentEnv) == "" {
+		for _, id := range ids {
+			fmt.Fprintf(stdout, `{"finding":{"osv":%q,"trace":[{"module":"example.com/vulnlib","function":"F"}]}}`+"\n", id)
 		}
 	}
 	return 0
