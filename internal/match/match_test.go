@@ -110,6 +110,10 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 			[]got{{"two-entries", "GHSA-test-2ent-ries", Certain, nil}}},
 		{"an entry that cannot be compared still matches when no other entry does", []inventory.Component{pkg("npm", "two-entries", "3.0.0")},
 			[]got{{"two-entries", "GHSA-test-2ent-ries", NotSure, []string{ReasonVersionNotComparable}}}},
+		// The OSV converter adds no_version_range only when it drops every
+		// range, so an entry that never had one reaches the engine bare.
+		{"an entry with no range is not sure even without the hint", []inventory.Component{pkg("npm", "no-range", "1.0.0")},
+			[]got{{"no-range", "GHSA-test-no-ra-nge", NotSure, []string{"no_version_range"}}}},
 		{"a hint with no range is not sure", []inventory.Component{macApp("vscode", "", "1.87.0", "")},
 			[]got{{"vscode", "CVE-2024-26156", NotSure, []string{"no_version_range"}}}},
 		{"matches come in component order, then record ID", []inventory.Component{

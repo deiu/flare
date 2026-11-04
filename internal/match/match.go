@@ -28,7 +28,11 @@ const (
 	ReasonChromeChannelPrefix = "chrome_channel_"
 )
 
-const hintMappingNotExact = "mapping_not_exact"
+// Feed hints that the engine reads or adds.
+const (
+	hintMappingNotExact = "mapping_not_exact"
+	hintNoVersionRange  = "no_version_range"
+)
 
 // Match is one component affected by one record. Affected is the entry of the
 // record that names the component. Confidence is Certain only when Reasons is
@@ -157,6 +161,12 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 			continue
 		}
 		add(h)
+	}
+	// An entry with no ranges and no versions affects every version, which
+	// proves nothing about this one. The OSV converter adds the hint only when
+	// it drops every range, so an entry that never had one comes without it.
+	if len(a.Ranges) == 0 && len(a.Versions) == 0 {
+		add(hintNoVersionRange)
 	}
 	if notComparable {
 		add(ReasonVersionNotComparable)
