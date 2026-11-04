@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/inventory"
 )
 
 // MarkCovers reports whether a mark or review applies to a finding. A key
@@ -150,7 +151,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	// The findings of each OS group, for the keys of its notification.
 	osGroup := map[string][]Finding{}
 	for _, f := range active {
-		if f.Action.Type == ActionUpdateOS && f.Tier != Hidden {
+		if f.Component.Kind == inventory.KindOS && f.Tier != Hidden {
 			id := NotifyID(f)
 			osGroup[id] = append(osGroup[id], f)
 		}
@@ -180,23 +181,26 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			keys = append(keys, f.Key)
 		}
 		action := top.Action.Title
-		if top.Action.Type == ActionUpdateOS {
+		if top.Component.Kind == inventory.KindOS {
 			// One update covers every release, so the title names the highest
 			// fix and the keys are all the releases of the group.
 			// The fix is the highest of the whole group, as Group shows it, and
 			// not only of the due findings: a release at a lower tier can have
-			// the higher fix.
-			high := top
+			// the higher fix. Only an update_os release has a fix to name; when
+			// no release of the group has one, the top finding's own action
+			// stays.
+			var high *Finding
 			keys = keys[:0]
 			for _, f := range osGroup[id] {
 				keys = append(keys, f.Key)
-				if higherFix(f, high) {
-					high = f
+				if f.Action.Type == ActionUpdateOS && f.Fix.Version != "" && (high == nil || higherFix(f, *high)) {
+					high = &f
 				}
 			}
-			product := osProduct(top.Component.Name)
-			title = osTitle(product, high.Fix.Version)
-			action = title
+			if high != nil {
+				title = osTitle(osProduct(top.Component.Name), high.Fix.Version)
+				action = title
+			}
 		}
 		sort.Strings(keys)
 		out = append(out, Notification{
@@ -209,11 +213,13 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 }
 
 // NotifyID is the ID that the notify-once state is kept under: the primary ID
-// of a finding, or the OS group of an update_os finding. A notified row
-// stores it as its VulnID, so a reader can tell whether a finding's
-// notification was sent.
+// of a finding, or the OS group of a finding of an OS component. A notified
+// row stores it as its VulnID, so a reader can tell whether a finding's
+// notification was sent. The group is by component kind and not by action:
+// a release with no fixed version (remove_or_mitigate) is still a problem of
+// the same OS, and with its own ID it would alarm the person again.
 func NotifyID(f Finding) string {
-	if f.Action.Type == ActionUpdateOS {
+	if f.Component.Kind == inventory.KindOS {
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	}
 	return f.VulnID

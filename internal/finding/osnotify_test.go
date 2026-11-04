@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/match"
 )
 
 const macGroupID = "update_os:Flare:apple-os:macOS:/sys"
@@ -89,5 +90,40 @@ func TestTwoOSComponentsAtDifferentPathsNeverShareANotification(t *testing.T) {
 	got, _ := Notifications([]Finding{a, b}, nil)
 	if len(got) != 2 {
 		t.Errorf("want two notifications, got %+v", got)
+	}
+}
+
+// noFixRelease is a release finding of the same macOS whose record has no
+// fixed version, so its action is remove_or_mitigate and not update_os.
+func noFixRelease(release string, kev bool) Finding {
+	f := notifyRelease(release, "", "15.5", kev)
+	f.Fix = match.Fix{NoFix: true}
+	f.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove macOS or limit its use"}
+	return f
+}
+
+// TestAnOSReleaseWithNoFixStaysInTheOSGroup checks ruling R31 for a release
+// whose action is not update_os: it is still one problem of the same OS, so
+// it shares the group's notify-once state and its notification.
+func TestAnOSReleaseWithNoFixStaysInTheOSGroup(t *testing.T) {
+	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)}, nil)
+	fs := []Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true), noFixRelease("SOFA-macOS-15.7", true)}
+	if got, _ := Notifications(fs, sent); len(got) != 0 {
+		t.Errorf("a release with no fix of an already notified OS group must stay quiet: %+v", got)
+	}
+
+	got, now := Notifications(fs, nil)
+	if len(got) != 1 || got[0].VulnID != macGroupID || got[0].Title != "Update macOS to 15.6" || len(got[0].FindingKeys) != 2 {
+		t.Errorf("want one group notification with both releases and the fix of the one that has it: %+v", got)
+	}
+	for key, s := range now {
+		if s.VulnID != macGroupID {
+			t.Errorf("sent state of %s is under %q, want the group ID", key, s.VulnID)
+		}
+	}
+
+	only, _ := Notifications([]Finding{noFixRelease("SOFA-macOS-15.7", true)}, nil)
+	if len(only) != 1 || only[0].VulnID != macGroupID || only[0].Action != "No fix exists: remove macOS or limit its use" {
+		t.Errorf("a group with no fix must keep the finding's own action and no update title: %+v", only)
 	}
 }
