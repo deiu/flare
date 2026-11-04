@@ -23,6 +23,7 @@ const InputKind = "macapp"
 const (
 	firefoxBundleID = "org.mozilla.firefox"
 	chromeBundleID  = "com.google.Chrome"
+	safariApp       = "Safari.app"
 	firefoxPrefFile = "Contents/Resources/defaults/pref/channel-prefs.js"
 )
 
@@ -57,8 +58,25 @@ type Result struct {
 // readable Info.plist or no bundle ID goes to NotChecked as unparsed.
 func Scan(root, home string, cache inventory.Cache, procs ProcessLister, previous func(path string) (inventory.Input, bool)) (Result, error) {
 	var res Result
+	var apps []string
+	seen := map[string]bool{}
+	for i, base := range []string{root, home} {
+		if base == "" {
+			continue
+		}
+		// Only the system Applications folder (the first) holds the system
+		// Safari.
+		for _, app := range findApps(filepath.Join(base, "Applications"), i == 0, &res) {
+			if !seen[app] {
+				seen[app] = true
+				apps = append(apps, app)
+			}
+		}
+	}
+
+	// The process table is read only when there is an app to check against it.
 	var running []Process
-	if procs != nil {
+	if procs != nil && len(apps) > 0 {
 		var err error
 		running, err = procs.Running()
 		if err != nil {
@@ -68,19 +86,8 @@ func Scan(root, home string, cache inventory.Cache, procs ProcessLister, previou
 			running = nil
 		}
 	}
-
-	seen := map[string]bool{}
-	for _, base := range []string{root, home} {
-		if base == "" {
-			continue
-		}
-		for _, app := range findApps(filepath.Join(base, "Applications"), &res) {
-			if seen[app] {
-				continue
-			}
-			seen[app] = true
-			scanApp(app, cache, running, previous, &res)
-		}
+	for _, app := range apps {
+		scanApp(app, cache, running, previous, &res)
 	}
 	return res, nil
 }
@@ -88,7 +95,7 @@ func Scan(root, home string, cache inventory.Cache, procs ProcessLister, previou
 // findApps lists the .app bundles in dir and in one level of subfolders. A
 // folder that does not exist is normal (no ~/Applications) and is not an
 // error.
-func findApps(dir string, res *Result) []string {
+func findApps(dir string, system bool, res *Result) []string {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -104,6 +111,13 @@ func findApps(dir string, res *Result) []string {
 	}
 	for _, e := range entries {
 		path := filepath.Join(resolved, e.Name())
+		// Safari is a link into /System/Cryptexes on every current Mac. The
+		// Apple OS scanner reads it as part of the system, so reading it here
+		// too would give one finding twice, and listing the link as not
+		// checked would show a false gap.
+		if system && e.Name() == safariApp {
+			continue
+		}
 		if skipLink(path, e, res) {
 			continue
 		}
@@ -146,7 +160,9 @@ func skipLink(path string, e os.DirEntry, res *Result) bool {
 			return true
 		}
 	}
-	res.NotChecked = append(res.NotChecked, unparsed(path))
+	nc := unparsed(path)
+	nc.Reason = inventory.ReasonLinkNotFollowed
+	res.NotChecked = append(res.NotChecked, nc)
 	return true
 }
 

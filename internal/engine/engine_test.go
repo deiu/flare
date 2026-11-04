@@ -71,6 +71,8 @@ func codeOptions(t *testing.T, feedDir string, folders ...string) Options {
 		Root:          t.TempDir(),
 		Now:           func() time.Time { return testNow },
 		NoNotifyState: true,
+		// No test reads the process table of the real Mac.
+		Procs: noProcs{},
 	}
 }
 

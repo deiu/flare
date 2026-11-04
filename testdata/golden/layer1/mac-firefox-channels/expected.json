@@ -1,7 +1,7 @@
 {
   "findings": [
     {
-      "key": "vuln|Flare:macapp|firefox|$INPUT/root/Applications/Firefox.app|125.0|CVE-2024-4367",
+      "key": "vuln|Flare:macapp|firefox|$INPUT/root/Applications/Firefox.app|110.0|CVE-2024-4367",
       "confidence": "certain",
       "tier": "list",
       "action_type": "update_app",

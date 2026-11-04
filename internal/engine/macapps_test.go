@@ -15,7 +15,8 @@ type noProcs struct{}
 
 func (noProcs) Running() ([]macapps.Process, error) { return nil, nil }
 
-// A (Review Focus 2, matcher half): a mapped app whose
+// TestMacAppsOddPlistGivesNotSureAndNotChecked is the matcher half of the odd
+// plist test (Review Focus 2): a mapped app whose
 // version cannot be ordered is not sure with the reason version_not_comparable,
 // and an app with no Info.plist neither crashes the scan nor vanishes.
 func TestMacAppsOddPlistGivesNotSureAndNotChecked(t *testing.T) {

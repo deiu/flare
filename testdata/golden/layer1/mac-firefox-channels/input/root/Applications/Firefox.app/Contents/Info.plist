@@ -5,6 +5,6 @@
 	<key>CFBundleIdentifier</key>
 	<string>org.mozilla.firefox</string>
 	<key>CFBundleShortVersionString</key>
-	<string>125.0</string>
+	<string>110.0</string>
 </dict>
 </plist>

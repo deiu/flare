@@ -104,4 +104,7 @@ const (
 	ReasonUnparsed           = "unparsed"
 	ReasonNotFromRegistry    = "not_from_registry"
 	ReasonEOLProductUnknown  = "eol_product_unknown"
+	// ReasonLinkNotFollowed marks an app or folder that is a symbolic link:
+	// Flare never follows a link out of the folder it scans.
+	ReasonLinkNotFollowed = "link_not_followed"
 )

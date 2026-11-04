@@ -43,7 +43,7 @@ func TestMacAppsLinkedAppAndFolderAreNotChecked(t *testing.T) {
 	for _, nc := range res.NotChecked {
 		got[filepath.Base(nc.Location)] = nc.Reason
 	}
-	if len(got) != 2 || got["Linked.app"] != inventory.ReasonUnparsed || got["LinkedFolder"] != inventory.ReasonUnparsed {
+	if len(got) != 2 || got["Linked.app"] != inventory.ReasonLinkNotFollowed || got["LinkedFolder"] != inventory.ReasonLinkNotFollowed {
 		t.Fatalf("not checked = %+v", res.NotChecked)
 	}
 }
