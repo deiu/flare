@@ -112,11 +112,14 @@ CREATE TABLE IF NOT EXISTS marks (
     PRIMARY KEY (scope, value, who)
 ) WITHOUT ROWID;
 
--- The findings that a notification was sent for, with the tier and facts
--- (a JSON finding.Facts) at the time it was sent. A finding notifies again
--- only when it is more urgent than this (main design 7.2).
+-- The findings that a notification was sent for, with their primary
+-- vulnerability ID and the tier and facts (a JSON finding.Facts) at the time
+-- it was sent. A CVE notifies again only when a finding of it is more urgent
+-- than its rows (main design 7.2, ruling R28); the rows stay per key so the
+-- history shows each finding that was sent.
 CREATE TABLE IF NOT EXISTS notified (
     key   TEXT PRIMARY KEY,
+    vuln  TEXT NOT NULL,
     tier  TEXT NOT NULL,
     facts TEXT NOT NULL,
     date  TEXT NOT NULL

@@ -5,6 +5,7 @@ package finding
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 
 	"github.com/deiu/flare/internal/edb"
@@ -20,7 +21,9 @@ func MarkCovers(m edb.MarkRecord, f Finding) bool {
 	case edb.ScopeKey:
 		return m.Value == f.Key
 	case edb.ScopeVuln:
-		return m.Value == f.VulnID
+		// A review may name any ID of the record (the tool reported the
+		// GHSA, the finding is keyed by the CVE), so every ID counts.
+		return m.Value == f.VulnID || m.Value == f.RecordID || slices.Contains(f.Aliases, m.Value)
 	case edb.ScopeComponent:
 		return m.Value == f.Component.Ecosystem+"|"+f.Component.Name
 	case edb.ScopeImage:
@@ -87,40 +90,49 @@ func ApplyMarks(fs []Finding, marks []edb.MarkRecord) (active, marked []Finding)
 	return active, marked
 }
 
-// Sent is what a notification recorded about a finding: its tier and facts
-// when it was sent. A later scan notifies the finding again only when it is
-// more urgent than this.
+// Sent is what a notification recorded about a finding: its primary ID, and
+// its tier and facts when it was sent. A later scan notifies that ID again
+// only when a finding of it is more urgent than this.
 type Sent struct {
-	Tier  string
-	Facts Facts
+	VulnID string
+	Tier   string
+	Facts  Facts
 }
 
 // Notifications returns the notifications to send now and the findings they
 // cover, by key, with the tier and facts to record as sent.
 //
-// Main design 7.2: a finding notifies one time, and again only when it
-// becomes more urgent; one CVE in many repos or components is one
-// notification. A finding is due when its tier is notify and it was never
-// sent or is more urgent than when it was sent. The tier check comes first
-// because MoreUrgent is also true for changes that stay below notify (a new
-// exposure on a list finding), and those must never alarm the person.
+// Main design 7.2: one CVE in many repos or components is one notification,
+// and it notifies again only when it becomes more urgent. Ruling R28: the
+// state is per primary ID, not per finding key, because a repeated alarm is
+// the owner's worst error; a version bump that is still affected, a rebuilt
+// image with a new digest or a repo read for the first time gives a new key
+// for a CVE the person was already told about.
+//
+// A finding is due when its tier is notify and it is more urgent than what
+// was sent for its primary ID: the highest tier, KEV, severity and exposure
+// of all the sent rows of that ID (none when the ID was never sent). The
+// tier check comes first because MoreUrgent is also true for changes that
+// stay below notify (a new exposure on a list finding), and those must never
+// alarm the person.
 //
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
 // findings that are not due stay out of it, because they were sent already.
 // The notifications are sorted by vulnerability ID.
 func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[string]Sent) {
+	told := sentByVuln(sent)
 	due := map[string][]Finding{}
 	now := map[string]Sent{}
 	for _, f := range active {
 		if f.Tier != Notify {
 			continue
 		}
-		if s, ok := sent[f.Key]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
+		if s, ok := told[f.VulnID]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
 			continue
 		}
 		due[f.VulnID] = append(due[f.VulnID], f)
-		now[f.Key] = Sent{Tier: f.Tier, Facts: f.Facts}
+		now[f.Key] = Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: f.Facts}
 	}
 
 	out := make([]Notification, 0, len(due))
@@ -143,6 +155,34 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
 	return out, now
+}
+
+// sentByVuln merges the sent rows of each primary ID into the most urgent
+// state the person was told: the highest tier and severity, and KEV or
+// exposed when any row had it. These are the fields that MoreUrgent reads.
+// A merge, and not one chosen row, keeps the result free of the row order:
+// a CVE told once as KEV and once as exposed is not news when it is both.
+func sentByVuln(sent map[string]Sent) map[string]Sent {
+	out := map[string]Sent{}
+	for _, s := range sent {
+		m, ok := out[s.VulnID]
+		if !ok {
+			out[s.VulnID] = Sent{VulnID: s.VulnID, Tier: s.Tier, Facts: Facts{
+				Severity: s.Facts.Severity, KEV: s.Facts.KEV, Exposed: s.Facts.Exposed,
+			}}
+			continue
+		}
+		if tierRank[s.Tier] > tierRank[m.Tier] {
+			m.Tier = s.Tier
+		}
+		if rankOf(s.Facts.Severity) > rankOf(m.Facts.Severity) {
+			m.Facts.Severity = s.Facts.Severity
+		}
+		m.Facts.KEV = m.Facts.KEV || s.Facts.KEV
+		m.Facts.Exposed = m.Facts.Exposed || s.Facts.Exposed
+		out[s.VulnID] = m
+	}
+	return out
 }
 
 // moreUrgentFinding orders findings as the list does (main design 7.3): KEV

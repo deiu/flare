@@ -21,6 +21,8 @@ func repoFinding(repo, vuln string, facts Facts) Finding {
 		Component: c,
 		Kind:      KindVuln,
 		VulnID:    vuln,
+		RecordID:  "GHSA-" + vuln,
+		Aliases:   []string{vuln},
 		Summary:   "Command injection in lodash",
 		Severity:  feed.Severity{Level: facts.Severity},
 		Action:    Action{Type: ActionBumpDependency, Title: "Update lodash to 4.17.21"},
@@ -117,6 +119,7 @@ func TestPatternMark(t *testing.T) {
 		want         []string
 	}{
 		{"a vuln review covers the finding in every repo", edb.ScopeVuln, "CVE-2021-23337", []string{app.Key, tools.Key}},
+		{"a vuln review by another ID of the record covers it too", edb.ScopeVuln, "GHSA-CVE-2021-23337", []string{app.Key, tools.Key}},
 		{"a component review covers every vulnerability of the package", edb.ScopeComponent, "npm|lodash", []string{app.Key, tools.Key, other.Key}},
 		{"an image review covers the packages of that image only", edb.ScopeImage, "sha256:aaa", []string{img.Key}},
 		{"a key review covers one finding", edb.ScopeKey, tools.Key, []string{tools.Key}},
@@ -202,9 +205,9 @@ func TestNotificationsSendOnlyNotifyTierFindings(t *testing.T) {
 		{"a notify finding that was never sent is sent", nil, critical, true},
 		{"a top finding is never sent", nil, criticalTool, false},
 		{"a list finding that becomes exposed is not sent", nil, withExposed(medium), false},
-		{"a sent finding that is more urgent but no longer notify is not sent", &Sent{Tier: Notify, Facts: highKEV}, criticalTool, false},
-		{"a sent finding whose only change is a new exposure is sent again", &Sent{Tier: Notify, Facts: highKEV}, withExposed(highKEV), true},
-		{"a sent finding with no change is not sent", &Sent{Tier: Notify, Facts: critical}, critical, false},
+		{"a sent finding that is more urgent but no longer notify is not sent", &Sent{VulnID: "CVE-2021-23337", Tier: Notify, Facts: highKEV}, criticalTool, false},
+		{"a sent finding whose only change is a new exposure is sent again", &Sent{VulnID: "CVE-2021-23337", Tier: Notify, Facts: highKEV}, withExposed(highKEV), true},
+		{"a sent finding with no change is not sent", &Sent{VulnID: "CVE-2021-23337", Tier: Notify, Facts: critical}, critical, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,8 +223,8 @@ func TestNotificationsSendOnlyNotifyTierFindings(t *testing.T) {
 			if _, ok := now[f.Key]; ok != tc.want {
 				t.Errorf("recorded as sent = %v, want %v", ok, tc.want)
 			}
-			if tc.want && (now[f.Key].Tier != Notify || now[f.Key].Facts != tc.cur) {
-				t.Errorf("recorded %+v, want the current tier and facts", now[f.Key])
+			if tc.want && (now[f.Key].VulnID != f.VulnID || now[f.Key].Tier != Notify || now[f.Key].Facts != tc.cur) {
+				t.Errorf("recorded %+v, want the vulnerability ID and the current tier and facts", now[f.Key])
 			}
 		})
 	}
@@ -243,5 +246,64 @@ func TestNotificationTakesTheMostUrgentFinding(t *testing.T) {
 	// names the CVE and the component.
 	if n.Title != "CVE-2021-23337 in lodash" || !n.KEV || n.Action != "Update lodash in tools" {
 		t.Errorf("notification = %+v, want the title, KEV and action of the KEV finding", n)
+	}
+}
+
+// TestNotifyOncePerVulnID checks ruling R28: a notification is per primary
+// ID, so a finding with a new key for a CVE that was already notified stays
+// quiet unless it is more urgent than what was sent for that CVE.
+func TestNotifyOncePerVulnID(t *testing.T) {
+	const cve = "CVE-2021-23337"
+	critical := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
+	app := repoFinding("/code/app", cve, critical)
+	bumped := app
+	bumped.Key = "vuln|npm|lodash|/code/app:package-lock.json|4.17.20-patch|" + cve
+	exposedImage := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassImage, Exposed: true}
+	image := func(digest string) Finding {
+		f := imageFinding(1, digest, Notify, feed.SeverityCritical)
+		f.VulnID, f.Facts, f.Tier = cve, exposedImage, Tier(exposedImage)
+		return f
+	}
+	sentFor := func(fs ...Finding) map[string]Sent {
+		m := map[string]Sent{}
+		for _, f := range fs {
+			m[f.Key] = Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: f.Facts}
+		}
+		return m
+	}
+
+	tests := []struct {
+		name     string
+		sent     map[string]Sent
+		cur      []Finding
+		wantKeys []string // the keys of the one notification; nil means none
+	}{
+		{"a version bump that is still affected does not notify again", sentFor(app), []Finding{bumped}, nil},
+		{"a rebuilt image with a new digest does not notify again", sentFor(image("sha256:aaa")), []Finding{image("sha256:bbb")}, nil},
+		{"a repo first read in a later scan does not notify again", sentFor(app), []Finding{app, repoFinding("/code/tools", cve, critical)}, nil},
+		{"a CVE told once as KEV and once as exposed is not news when it is both",
+			map[string]Sent{"k1": {VulnID: cve, Tier: Notify, Facts: withKEV(critical)}, "k2": {VulnID: cve, Tier: Notify, Facts: exposedImage}},
+			[]Finding{func() Finding {
+				f := image("sha256:ccc")
+				f.Facts = withKEV(exposedImage)
+				f.KEV = &feed.KEVInfo{}
+				return f
+			}()}, nil},
+		{"a new KEV entry notifies once for the CVE", sentFor(app), []Finding{repoFinding("/code/app", cve, withKEV(critical)), repoFinding("/code/tools", cve, withKEV(critical))},
+			[]string{"vuln|npm|lodash|/code/app:package-lock.json|4.17.20|" + cve, "vuln|npm|lodash|/code/tools:package-lock.json|4.17.20|" + cve}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			notes, now := Notifications(tc.cur, tc.sent)
+			if tc.wantKeys == nil {
+				if len(notes) != 0 || len(now) != 0 {
+					t.Errorf("sent %+v and recorded %v, want nothing", notes, now)
+				}
+				return
+			}
+			if len(notes) != 1 || !slices.Equal(notes[0].FindingKeys, tc.wantKeys) {
+				t.Errorf("notifications = %+v, want one with keys %v", notes, tc.wantKeys)
+			}
+		})
 	}
 }

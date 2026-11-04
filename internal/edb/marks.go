@@ -103,18 +103,20 @@ func (d *DB) DeleteMark(scope, value, who string) error {
 	return nil
 }
 
-// NotifiedRow is one finding that a notification was sent for, with its tier
-// and facts (a JSON finding.Facts) at that time.
+// NotifiedRow is one finding that a notification was sent for, with its
+// primary vulnerability ID and its tier and facts (a JSON finding.Facts) at
+// that time.
 type NotifiedRow struct {
-	Key   string
-	Tier  string
-	Facts json.RawMessage
-	Date  time.Time
+	Key    string
+	VulnID string
+	Tier   string
+	Facts  json.RawMessage
+	Date   time.Time
 }
 
 // Notified returns the notified rows by finding key.
 func (d *DB) Notified() (map[string]NotifiedRow, error) {
-	rows, err := d.rd.Query(`SELECT key, tier, facts, date FROM notified`)
+	rows, err := d.rd.Query(`SELECT key, vuln, tier, facts, date FROM notified`)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,7 @@ func (d *DB) Notified() (map[string]NotifiedRow, error) {
 	for rows.Next() {
 		var n NotifiedRow
 		var facts, date string
-		if err := rows.Scan(&n.Key, &n.Tier, &facts, &date); err != nil {
+		if err := rows.Scan(&n.Key, &n.VulnID, &n.Tier, &facts, &date); err != nil {
 			return nil, err
 		}
 		if n.Date, err = time.Parse(time.RFC3339Nano, date); err != nil {
@@ -147,8 +149,8 @@ func (d *DB) SaveNotified(ns []NotifiedRow) error {
 	}
 	defer tx.Rollback()
 	for _, n := range ns {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO notified (key, tier, facts, date) VALUES (?, ?, ?, ?)`,
-			n.Key, n.Tier, string(n.Facts), n.Date.UTC().Format(time.RFC3339Nano)); err != nil {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO notified (key, vuln, tier, facts, date) VALUES (?, ?, ?, ?, ?)`,
+			n.Key, n.VulnID, n.Tier, string(n.Facts), n.Date.UTC().Format(time.RFC3339Nano)); err != nil {
 			return err
 		}
 	}

@@ -35,8 +35,9 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 // as sent at now. With record false (Options.NoNotifyState) it reads the
 // state and writes nothing, so a dry run does not use up a notification.
 //
-// A stored row whose facts cannot be read counts as never sent: notifying a
-// second time is a smaller error than missing a notify finding.
+// A stored row whose facts cannot be read is left out, as if it was never
+// sent; the other rows of its CVE still count. Notifying a second time is a
+// smaller error than missing a notify finding.
 func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([]finding.Notification, error) {
 	rows, err := db.Notified()
 	if err != nil {
@@ -46,7 +47,7 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 	for key, r := range rows {
 		var f finding.Facts
 		if json.Unmarshal(r.Facts, &f) == nil {
-			sent[key] = finding.Sent{Tier: r.Tier, Facts: f}
+			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f}
 		}
 	}
 	notes, due := finding.Notifications(active, sent)
@@ -59,7 +60,7 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 		if err != nil {
 			return nil, err
 		}
-		save = append(save, edb.NotifiedRow{Key: key, Tier: s.Tier, Facts: body, Date: now})
+		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now})
 	}
 	return notes, db.SaveNotified(save)
 }
