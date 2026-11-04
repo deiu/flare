@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,7 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 		findings int
 	}{
 		{"a folder that is gone fails the code area", []string{filepath.Join(t.TempDir(), "gone")}, 0},
+		{"the code area with no folder selected says so", nil, 0},
 		{"a lock file that cannot be parsed leaves the others", []string{broken, good}, 1},
 	}
 	for _, tc := range tests {
@@ -187,30 +189,81 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 	}
 }
 
-// TestRunFirstSeen runs three scans. The finding is in the first and the
-// third; the middle scan sees it or not, and covers some areas or all.
-func TestRunFirstSeen(t *testing.T) {
-	t1, t2, t3 := testNow, testNow.Add(time.Hour), testNow.Add(2*time.Hour)
-	tests := []struct {
-		name       string
-		middleSees bool
-		middleAll  bool
-		want       time.Time
-	}{
-		{"a finding seen again keeps its first time", true, false, t1},
-		{"a scan of some areas keeps a finding it did not see", false, false, t1},
-		{"after a complete scan without it, a finding that comes back is new", false, true, t3},
+// feedWithoutNPM builds the frozen seq1 feed with every shard but npm.
+func feedWithoutNPM(t *testing.T) string {
+	t.Helper()
+	src := filepath.Join(testfeed.Root(), "seq1")
+	dir := t.TempDir()
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
 	}
-	feedDir := builtFeed(t, "seq1")
+	for _, e := range entries {
+		if e.Name() == "npm.jsonl" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, e.Name()), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return builtFeed(t, dir)
+}
+
+// TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding runs three scans of
+// two repos, A and B, which both have the lodash finding. The first and the
+// third scan see B's finding; the middle scan changes one thing. B's finding
+// keeps its first time unless the middle scan covered B and did not see it
+// (ruling R21).
+func TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding(t *testing.T) {
+	t1, t2, t3 := testNow, testNow.Add(time.Hour), testNow.Add(2*time.Hour)
+	seq2Dirs := []string{"seq1", "seq2"}
+	feeds := map[string]string{
+		"seq1":   builtFeed(t, "seq1"),
+		"seq2":   builtFeed(t, seq2Dirs...),
+		"no-npm": feedWithoutNPM(t),
+	}
+	// The same seq 2 feed, whose npm files cannot be read: npm is stale.
+	gone := t.TempDir()
+	m := testfeed.Build(t, gone, seq2Dirs...)
+	for _, path := range []string{m.Shards["npm"].Snapshot.Path, m.Shards["npm"].Deltas[0].Path} {
+		if err := os.Remove(filepath.Join(gone, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	feeds["seq2-npm-gone"] = gone
+
+	tests := []struct {
+		name        string
+		removeB     bool     // the middle scan runs with no lock file in B
+		middleAreas []string // nil is every area
+		onlyA       bool     // the middle scan selects folder A only
+		middleFeed  string
+		thirdFeed   string
+		want        time.Time
+	}{
+		{"a finding seen again keeps its first time", false, nil, false, "seq1", "seq1", t1},
+		{"a scan without the code area keeps a code finding", true, []string{AreaMac}, false, "seq1", "seq1", t1},
+		{"a complete scan without the finding makes it new when it comes back", true, nil, false, "seq1", "seq1", t3},
+		{"a scan with a stale npm shard keeps a finding it did not see", true, nil, false, "seq2-npm-gone", "seq2", t1},
+		{"a scan of a feed with no npm shard keeps a finding it did not see", true, nil, false, "no-npm", "seq1", t1},
+		{"a scan of folder A keeps the findings of folder B", false, nil, true, "seq1", "seq1", t1},
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := resolved(t, t.TempDir())
-			writeLodash(t, repo)
-			o := codeOptions(t, feedDir, repo)
-			scan := func(at time.Time, areas []string) finding.Output {
+			repoA, repoB := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+			writeLodash(t, repoA)
+			writeLodash(t, repoB)
+			o := codeOptions(t, "")
+			scan := func(at time.Time, feedName string, areas []string, folders ...string) finding.Output {
 				t.Helper()
 				o.Now = func() time.Time { return at }
+				o.FeedURL = feeds[feedName]
 				o.Areas = areas
+				o.Folders = folders
 				out, err := Run(context.Background(), o)
 				if err != nil {
 					t.Fatal(err)
@@ -218,27 +271,53 @@ func TestRunFirstSeen(t *testing.T) {
 				return out
 			}
 
-			scan(t1, []string{AreaCode})
-			if !tc.middleSees {
-				if err := os.Remove(filepath.Join(repo, "package-lock.json")); err != nil {
+			scan(t1, "seq1", []string{AreaCode}, repoA, repoB)
+			if tc.removeB {
+				if err := os.Remove(filepath.Join(repoB, "package-lock.json")); err != nil {
 					t.Fatal(err)
 				}
 			}
-			middle := []string{AreaCode}
-			if tc.middleAll {
-				middle = nil // all areas
+			middle := []string{repoA, repoB}
+			if tc.onlyA {
+				middle = []string{repoA}
 			}
-			scan(t2, middle)
-			writeLodash(t, repo)
-			out := scan(t3, []string{AreaCode})
+			scan(t2, tc.middleFeed, tc.middleAreas, middle...)
+			writeLodash(t, repoB)
+			out := scan(t3, tc.thirdFeed, []string{AreaCode}, repoA, repoB)
 
-			if len(out.Findings) != 1 {
-				t.Fatalf("findings = %v, want the lodash finding", keysOf(out.Findings))
+			var b *finding.Finding
+			for i, f := range out.Findings {
+				if strings.HasPrefix(f.Component.Location.Path, repoB+string(filepath.Separator)) {
+					b = &out.Findings[i]
+				}
 			}
-			if got := out.Findings[0].FirstSeen; !got.Equal(tc.want) {
-				t.Errorf("FirstSeen = %v, want %v", got, tc.want)
+			if b == nil {
+				t.Fatalf("findings = %v, want the lodash finding of B", keysOf(out.Findings))
+			}
+			if !b.FirstSeen.Equal(tc.want) {
+				t.Errorf("FirstSeen = %v, want %v", b.FirstSeen, tc.want)
 			}
 		})
+	}
+}
+
+func TestRunWithNoSyncUsesTheStoredFeed(t *testing.T) {
+	repo := t.TempDir()
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	if _, err := Run(context.Background(), o); err != nil {
+		t.Fatalf("first scan: %v", err)
+	}
+	// A feed and a key that do not exist prove that nothing is read.
+	o.NoSync = true
+	o.FeedURL = filepath.Join(t.TempDir(), "gone")
+	o.PubKeyPath = filepath.Join(t.TempDir(), "gone.pub")
+	out, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("scan with NoSync: %v", err)
+	}
+	if out.FeedSeq != 1 || len(out.Findings) != 1 {
+		t.Errorf("FeedSeq = %d, findings = %v, want seq 1 and the lodash finding", out.FeedSeq, keysOf(out.Findings))
 	}
 }
 
@@ -251,28 +330,7 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 		feed      func(t *testing.T) string
 		wantStale bool
 	}{
-		{"a shard that the feed does not list", func(t *testing.T) string {
-			// The seq folder has every seq1 shard but npm.
-			src := filepath.Join(testfeed.Root(), "seq1")
-			dir := t.TempDir()
-			entries, err := os.ReadDir(src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, e := range entries {
-				if e.Name() == "npm.jsonl" {
-					continue
-				}
-				raw, err := os.ReadFile(filepath.Join(src, e.Name()))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, e.Name()), raw, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			return builtFeed(t, dir)
-		}, false},
+		{"a shard that the feed does not list", feedWithoutNPM, true},
 		{"a shard whose file is gone", func(t *testing.T) string {
 			dir := t.TempDir()
 			m := testfeed.Build(t, dir, "seq1")

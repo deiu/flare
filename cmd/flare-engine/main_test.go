@@ -75,7 +75,7 @@ func TestSyncCommandResetAcceptsAnOlderFeed(t *testing.T) {
 	}
 }
 
-func TestScanCommandExitCodes(t *testing.T) {
+func TestScanCommandExitCodeTellsHowTheScanEnded(t *testing.T) {
 	feedDir := t.TempDir()
 	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
 	repo := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "code-malicious", "input", "code")

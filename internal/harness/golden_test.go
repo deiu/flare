@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/testfeed"
 )
 
@@ -30,5 +31,28 @@ func TestGolden(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Fatalf("no golden cases in %s", root)
+	}
+}
+
+func TestGoldenDiffFailsWhenAKeyRepeats(t *testing.T) {
+	f := goldenFinding{Key: "vuln|npm|lodash|$INPUT/code:package-lock.json|4.17.20|CVE-2021-23337", Confidence: "certain", Tier: "notify"}
+	nc := inventory.NotChecked{Kind: inventory.KindPackage, Name: "flask", Reason: inventory.ReasonUnparsed}
+	tests := []struct {
+		name      string
+		want, got []goldenFinding
+		wantNC    []inventory.NotChecked
+		gotNC     []inventory.NotChecked
+	}{
+		{"a finding twice in the output", []goldenFinding{f}, []goldenFinding{f, f}, nil, nil},
+		{"a finding twice in expected.json", []goldenFinding{f, f}, []goldenFinding{f}, nil, nil},
+		{"a not checked entry twice in the output", nil, nil, []inventory.NotChecked{nc}, []inventory.NotChecked{nc, nc}},
+		{"a not checked entry twice in expected.json", nil, nil, []inventory.NotChecked{nc, nc}, []inventory.NotChecked{nc}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if goldenDiff(tc.want, tc.got) == "" && goldenNotCheckedDiff(tc.wantNC, tc.gotNC) == "" {
+				t.Error("the diff is empty, want a line for the repeated entry")
+			}
+		})
 	}
 }

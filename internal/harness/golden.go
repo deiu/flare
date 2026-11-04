@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -245,19 +244,24 @@ func goldenNotCheckedOf(ncs []inventory.NotChecked, input string) []inventory.No
 	return out
 }
 
-// goldenDiff returns one line for each missing finding, each new finding and
-// each pinned field that differs, sorted by key. It is empty when the lists
-// match.
+// goldenDiff returns one line for each missing finding, each new finding,
+// each pinned field that differs and each key that a list holds twice,
+// sorted. It is empty when the lists match. A repeated key fails, because a
+// map by key would hide the second finding.
 func goldenDiff(want, got []goldenFinding) string {
-	wantBy := map[string]goldenFinding{}
-	for _, f := range want {
-		wantBy[f.Key] = f
-	}
-	gotBy := map[string]goldenFinding{}
-	for _, f := range got {
-		gotBy[f.Key] = f
-	}
 	var lines []string
+	byKey := func(list string, fs []goldenFinding) map[string]goldenFinding {
+		by := map[string]goldenFinding{}
+		for _, f := range fs {
+			if _, ok := by[f.Key]; ok {
+				lines = append(lines, fmt.Sprintf("%s lists %s more than once", list, f.Key))
+			}
+			by[f.Key] = f
+		}
+		return by
+	}
+	wantBy := byKey("expected", want)
+	gotBy := byKey("output", got)
 	for key, w := range wantBy {
 		g, ok := gotBy[key]
 		if !ok {
@@ -284,17 +288,29 @@ func goldenDiff(want, got []goldenFinding) string {
 	return strings.Join(lines, "\n")
 }
 
-// goldenNotCheckedDiff returns the missing and the new not checked entries,
-// one per line.
+// goldenNotCheckedDiff returns the missing and the new not checked entries
+// and each entry that a list holds twice, one per line.
 func goldenNotCheckedDiff(want, got []inventory.NotChecked) string {
 	var lines []string
-	for _, w := range want {
-		if !slices.Contains(got, w) {
+	count := func(list string, ncs []inventory.NotChecked) map[inventory.NotChecked]bool {
+		seen := map[inventory.NotChecked]bool{}
+		for _, nc := range ncs {
+			if seen[nc] {
+				lines = append(lines, fmt.Sprintf("%s lists %+v more than once", list, nc))
+			}
+			seen[nc] = true
+		}
+		return seen
+	}
+	wantSet := count("expected", want)
+	gotSet := count("output", got)
+	for w := range wantSet {
+		if !gotSet[w] {
 			lines = append(lines, fmt.Sprintf("missing %+v", w))
 		}
 	}
-	for _, g := range got {
-		if !slices.Contains(want, g) {
+	for g := range gotSet {
+		if !wantSet[g] {
 			lines = append(lines, fmt.Sprintf("new %+v", g))
 		}
 	}

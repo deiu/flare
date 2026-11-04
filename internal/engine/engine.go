@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
@@ -93,6 +94,13 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 	out := finding.NewOutput()
 	out.Generated = now()
 
+	// clean holds each selected area that gave no error. A selected area
+	// with no scanner yet is clean: it found nothing, and holds no stored
+	// findings either.
+	clean := map[string]bool{}
+	for _, name := range areas {
+		clean[name] = true
+	}
 	var comps []inventory.Component
 	for _, a := range areaScanners {
 		if !slices.Contains(areas, a.name) {
@@ -101,12 +109,14 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 		res, err := a.scan(ctx, o)
 		if err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.name, err))
+			clean[a.name] = false
 			continue
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
 		for _, e := range res.Errors {
 			out.Errors = append(out.Errors, a.name+": "+e)
+			clean[a.name] = false
 		}
 	}
 	// A cancelled scan stops here, so that it cannot store a partial result
@@ -146,8 +156,7 @@ func Run(ctx context.Context, o Options) (finding.Output, error) {
 	}
 	fs := finding.Build(ms, sig, out.Generated)
 
-	complete := len(out.Errors) == 0 && coversAllAreas(areas)
-	if err := storeFindings(db, fs, complete); err != nil {
+	if err := storeFindings(db, fs, coverage(o, clean, out.Stale)); err != nil {
 		return finding.Output{}, err
 	}
 	out.Findings = fs
@@ -175,22 +184,15 @@ func checkOptions(o Options) ([]string, error) {
 	return areas, nil
 }
 
-// coversAllAreas reports whether every area was selected.
-func coversAllAreas(areas []string) bool {
-	for _, a := range allAreas {
-		if !slices.Contains(areas, a) {
-			return false
-		}
-	}
-	return true
-}
+// errNoCodeFolders fails the code area when it is selected with no folder:
+// an empty result would read as code with no problems.
+var errNoCodeFolders = errors.New("no code folders selected")
 
-// scanCode reads the lock files under the selected folders. With no folder
-// selected there is no code to scan. The cache is nil, so every lock file is
-// read again.
+// scanCode reads the lock files under the selected folders. The cache is
+// nil, so every lock file is read again.
 func scanCode(ctx context.Context, o Options) (areaResult, error) {
 	if len(o.Folders) == 0 {
-		return areaResult{}, nil
+		return areaResult{}, errNoCodeFolders
 	}
 	res, err := lockfiles.Scan(ctx, o.Folders, nil)
 	if err != nil {
@@ -229,7 +231,16 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	if err != nil {
 		return 0, nil, err
 	}
-	return res.Seq, res.Stale, nil
+	// A needed shard that the feed does not list is stale too: its
+	// components are not checked, and the output must say why.
+	stale := maps.Clone(res.Stale)
+	if stale == nil {
+		stale = map[string]string{}
+	}
+	for _, shard := range res.Missing {
+		stale[shard] = "not in the feed"
+	}
+	return res.Seq, stale, nil
 }
 
 // signalIDs returns every ID and alias of the matched records, sorted and
@@ -246,11 +257,60 @@ func signalIDs(ms []match.Match) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
+// coverage returns what the scan covered, for SaveFindings (ruling R21): an
+// area that gave no error and, for code, a path under a scanned folder. Only
+// there is a stored finding that the scan did not see known to be fixed. A
+// stale or missing shard covers nothing, because its old or absent data may
+// be why a finding is gone. It returns nil when nothing is covered.
+func coverage(o Options, clean map[string]bool, stale map[string]string) func(area, path string) bool {
+	if len(stale) > 0 {
+		return nil
+	}
+	// The scanner stores paths with links resolved, so the folders are
+	// resolved the same way. A folder that cannot be resolved failed the
+	// code area already.
+	var folders []string
+	for _, f := range o.Folders {
+		r, err := filepath.EvalSymlinks(f)
+		if err != nil {
+			continue
+		}
+		if r, err = filepath.Abs(r); err == nil {
+			folders = append(folders, r)
+		}
+	}
+	return func(area, path string) bool {
+		if !clean[area] {
+			return false
+		}
+		if area != AreaCode {
+			return true
+		}
+		for _, f := range folders {
+			if path == f || strings.HasPrefix(path, f+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// areaOf returns the scan area that finds a component kind. A scanner that
+// adds a kind must add it here, or its findings would count as the mac
+// area's.
+func areaOf(k inventory.Kind) string {
+	switch k {
+	case inventory.KindPackage:
+		return AreaCode
+	case inventory.KindImagePackage, inventory.KindBaseImage:
+		return AreaDocker
+	}
+	return AreaMac
+}
+
 // storeFindings gives each finding the first time its key was seen, then
-// stores the findings. Only a complete scan (every area, no error) drops the
-// stored findings it did not see, because only then is a missing finding
-// known to be fixed.
-func storeFindings(db *edb.DB, fs []finding.Finding, complete bool) error {
+// stores the findings with the area and path that found them.
+func storeFindings(db *edb.DB, fs []finding.Finding, covered func(area, path string) bool) error {
 	seen, err := db.FindingsFirstSeen()
 	if err != nil {
 		return err
@@ -264,7 +324,10 @@ func storeFindings(db *edb.DB, fs []finding.Finding, complete bool) error {
 		if err != nil {
 			return err
 		}
-		rows = append(rows, edb.StoredFinding{Key: fs[i].Key, FirstSeen: fs[i].FirstSeen, JSON: body})
+		c := fs[i].Component
+		rows = append(rows, edb.StoredFinding{
+			Key: fs[i].Key, Area: areaOf(c.Kind), Path: c.Location.Path, FirstSeen: fs[i].FirstSeen, JSON: body,
+		})
 	}
-	return db.SaveFindings(rows, complete)
+	return db.SaveFindings(rows, covered)
 }

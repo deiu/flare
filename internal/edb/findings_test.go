@@ -7,28 +7,28 @@ import (
 	"time"
 )
 
-func TestSaveFindingsKeepsFirstSeenAndDropsOnlyOnReplace(t *testing.T) {
+func TestSaveFindingsKeepsFirstSeenAndDropsOnlyCoveredFindings(t *testing.T) {
 	t1 := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(24 * time.Hour)
-	row := func(key string, seen time.Time) StoredFinding {
-		return StoredFinding{Key: key, FirstSeen: seen, JSON: []byte(`{}`)}
+	row := func(key, path string, seen time.Time) StoredFinding {
+		return StoredFinding{Key: key, Area: "code", Path: path, FirstSeen: seen, JSON: []byte(`{}`)}
 	}
 	tests := []struct {
 		name     string
-		second   []StoredFinding
-		replace  bool
+		covered  func(area, path string) bool
 		wantKeys []string
 	}{
-		{"a partial scan keeps the findings it did not see", []StoredFinding{row("a", t2)}, false, []string{"a", "b"}},
-		{"a full scan drops the findings it did not see", []StoredFinding{row("a", t2)}, true, []string{"a"}},
+		{"a scan that covers nothing keeps the findings it did not see", nil, []string{"a", "b"}},
+		{"a scan drops the findings it did not see where it covered", func(area, path string) bool { return true }, []string{"a"}},
+		{"a scan keeps the findings outside what it covered", func(area, path string) bool { return path == "/repo-a/x" }, []string{"a", "b"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			d := openTemp(t)
-			if err := d.SaveFindings([]StoredFinding{row("a", t1), row("b", t1)}, false); err != nil {
+			if err := d.SaveFindings([]StoredFinding{row("a", "/repo-a/x", t1), row("b", "/repo-b/x", t1)}, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := d.SaveFindings(tc.second, tc.replace); err != nil {
+			if err := d.SaveFindings([]StoredFinding{row("a", "/repo-a/x", t2)}, tc.covered); err != nil {
 				t.Fatal(err)
 			}
 			got, err := d.FindingsFirstSeen()

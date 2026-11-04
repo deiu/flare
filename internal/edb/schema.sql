@@ -58,9 +58,13 @@ CREATE TABLE IF NOT EXISTS inputs (
 
 -- The findings of the scans, by finding key. first_seen is the first scan
 -- that found the key and is kept when a later scan finds it again; json is
--- the finding of the last scan that found it.
+-- the finding of the last scan that found it. area and path say which scan
+-- area found it and where, so that a scan deletes only the stored findings
+-- of what it covered.
 CREATE TABLE IF NOT EXISTS findings (
     key        TEXT PRIMARY KEY,
+    area       TEXT NOT NULL,
+    path       TEXT NOT NULL,
     first_seen TEXT NOT NULL,
     json       TEXT NOT NULL
 ) WITHOUT ROWID;
