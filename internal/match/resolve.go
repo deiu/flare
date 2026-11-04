@@ -1,9 +1,12 @@
 package match
 
 import (
+	"strings"
+
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/mapping"
+	"github.com/deiu/flare/internal/version"
 )
 
 // firefoxBundleID is the bundle ID that Firefox and Firefox ESR share. Only
@@ -23,14 +26,22 @@ const firefoxBundleID = "org.mozilla.firefox"
 // An app whose product has an engine (Arc, Zen) also gives the component of
 // its browser engine (engineComponent).
 //
+// A Homebrew formula that a product lists (kind formula) takes the ecosystem
+// and name of that product and its version without the Homebrew revision,
+// but only when homebrewNames (the normalized names of the packages that the
+// Homebrew records list) has no record for the formula: the Homebrew records
+// are the better source, and two sources must not give twin findings. Its
+// matches are not sure (match.ReasonHomebrewVsUpstream).
+//
 // Other components already carry their feed ecosystem and name, so only the
 // feed coverage check applies to them. A base image is passed on unchanged:
 // it is checked against end-of-life data, not records, and has no ecosystem.
-func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventory.Component) ([]inventory.Component, []inventory.NotChecked) {
+func Resolve(products []feed.Product, feedEcos, homebrewNames map[string]bool, comps []inventory.Component) ([]inventory.Component, []inventory.NotChecked) {
 	byID := map[string]feed.Product{}
 	byBundle := map[string]feed.Product{}
 	byCask := map[string]feed.Product{}
 	byExtension := map[string]feed.Product{}
+	byFormula := map[string]feed.Product{}
 	for _, p := range products {
 		byID[p.ID] = p
 		// The first product wins for a shared key. The mapping allows a shared
@@ -44,6 +55,11 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 		for _, c := range p.Casks {
 			if _, ok := byCask[c]; !ok {
 				byCask[c] = p
+			}
+		}
+		for _, f := range p.Formulas {
+			if _, ok := byFormula[strings.ToLower(f)]; !ok && mapping.Ecosystem(p.Kind) != "" {
+				byFormula[strings.ToLower(f)] = p
 			}
 		}
 		for _, e := range p.ExtensionIDs {
@@ -107,6 +123,16 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 		// extension has no ecosystem until the mapping gives it one.
 		hasEcosystem := c.Kind == inventory.KindExtension && c.Ecosystem == "VSCode"
 		switch {
+		case c.Kind == inventory.KindFormula && c.Ecosystem == "Homebrew":
+			// A formula with no product, or with Homebrew records, is checked
+			// as it is. It is not "not in the mapping": the Homebrew feed
+			// covers it.
+			name := strings.ToLower(c.Name)
+			if p, ok := byFormula[name]; ok && !homebrewNames[name] {
+				c.Ecosystem = mapping.Ecosystem(p.Kind)
+				c.Name = p.ID
+				c.Version = version.TrimHomebrewRevision(c.Version)
+			}
 		case !hasEcosystem && (c.Kind == inventory.KindApp || c.Kind == inventory.KindCask || c.Kind == inventory.KindExtension):
 			p, ok := lookups[i].product, lookups[i].ok
 			if !ok {

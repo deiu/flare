@@ -197,9 +197,10 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	// Engine design 5.5: a Homebrew build can carry a backported fix that the
 	// upstream records of Node.js and CPython cannot see. A formula is always
 	// a Homebrew build. Homebrew records use Homebrew versions, so they are
-	// not doubted here.
+	// not doubted here. A formula that Resolve mapped to an upstream product
+	// (ecosystem Flare:macapp) is matched with upstream records too.
 	homebrew := c.Kind == inventory.KindFormula || (c.Runtime != nil && c.Runtime.Manager == "homebrew")
-	if homebrew && a.Ecosystem == feed.EcoRuntime {
+	if homebrew && (a.Ecosystem == feed.EcoRuntime || a.Ecosystem == feed.EcoMacApp) {
 		add(ReasonHomebrewVsUpstream)
 	}
 	// Ruling R10: a self-updating app updates itself, so the cask folder can

@@ -222,3 +222,20 @@ func TestResetFeedDeletesEverything(t *testing.T) {
 		t.Errorf("ecosystems survived a reset: %v", eco)
 	}
 }
+
+func TestPackageNamesListsTheNormalizedNamesOfOneEcosystem(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, "homebrew", true, 1,
+		put(rec("BREW-1", "Homebrew", "OpenSSL@3", "0", "3.3.1")),
+		put(rec("BREW-2", "Homebrew", "wget", "0", "1.24.5")),
+	)
+	apply(t, d, "npm", true, 1, put(rec("GHSA-1", "npm", "Lodash", "0", "4.17.21")))
+	got, err := d.PackageNames("Homebrew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"openssl@3": true, "wget": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("PackageNames(Homebrew) = %v, want %v", got, want)
+	}
+}

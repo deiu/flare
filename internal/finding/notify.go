@@ -14,6 +14,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/version"
 )
 
 // MarkCovers reports whether a mark or review applies to a finding. A key
@@ -308,10 +309,18 @@ func groupName(c inventory.Component) string {
 
 // groupPath is the location of a tool without its version: when the last
 // folder of the path is the version of the component, as written or with a
-// leading "v", the parent folder stands for it.
+// leading "v", the parent folder stands for it. A Homebrew version folder
+// carries a revision (3.6.4_1) that the version of a formula mapped to an
+// upstream product does not, so the folder is compared with the revision
+// dropped as well.
 func groupPath(c inventory.Component) string {
 	p := c.Location.Path
-	if c.Version != "" && strings.TrimPrefix(filepath.Base(p), "v") == strings.TrimPrefix(c.Version, "v") {
+	if c.Version == "" {
+		return p
+	}
+	want := strings.TrimPrefix(c.Version, "v")
+	base := strings.TrimPrefix(filepath.Base(p), "v")
+	if base == want || version.TrimHomebrewRevision(base) == want {
 		return filepath.Dir(p)
 	}
 	return p

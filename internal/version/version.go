@@ -212,6 +212,14 @@ func compareHomebrew(a, b string) (int, error) {
 	return 0, nil
 }
 
+// TrimHomebrewRevision returns the upstream version of a Homebrew version: the
+// trailing "_N" revision is dropped ("3.6.4_1" is "3.6.4"). Upstream records
+// know no revision.
+func TrimHomebrewRevision(v string) string {
+	rest, _ := splitRevision(v)
+	return rest
+}
+
 // splitRevision splits a trailing "_N" revision. A version without one has
 // revision 0, so "2.9.3" and "2.9.3_0" are equal.
 func splitRevision(v string) (string, uint64) {

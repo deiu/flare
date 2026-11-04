@@ -491,6 +491,21 @@ func TestAFormulaThatIsStillBehindKeepsItsGroupQuiet(t *testing.T) {
 	}
 }
 
+func TestAMappedFormulaWithARevisionFolderKeepsItsGroupQuiet(t *testing.T) {
+	// Resolve gives a mapped formula the version without the Homebrew
+	// revision, while the folder keeps it (3.6.4_1).
+	first := folderTool(inventory.KindFormula, "openssl", "3.6.4", "/opt/homebrew/Cellar/openssl@3/3.6.4_1")
+	if got, want := NotifyID(first), "app|Flare:macapp|openssl|/opt/homebrew/Cellar/openssl@3"; got != want {
+		t.Fatalf("group ID = %q, want %q", got, want)
+	}
+	_, sent := Notifications([]Finding{first}, nil)
+	later := folderTool(inventory.KindFormula, "openssl", "3.6.5", "/opt/homebrew/Cellar/openssl@3/3.6.5_1")
+	later.Key += "|later"
+	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+		t.Errorf("same formula, same urgency, new version folder: %+v", got)
+	}
+}
+
 func TestARuntimeFolderWithAVPrefixKeepsItsGroupQuiet(t *testing.T) {
 	_, sent := Notifications([]Finding{folderTool(inventory.KindRuntime, "node", "20.1.0", "/Users/a/.nvm/versions/node/v20.1.0")}, nil)
 	later := folderTool(inventory.KindRuntime, "node", "20.2.0", "/Users/a/.nvm/versions/node/v20.2.0")

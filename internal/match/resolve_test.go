@@ -73,7 +73,7 @@ func TestResolveFirefoxChannel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			comps, nc := Resolve(products, ecos, []inventory.Component{
+			comps, nc := Resolve(products, ecos, nil, []inventory.Component{
 				app("org.mozilla.firefox", tt.channel, "125.0", "/Applications/Firefox.app"),
 			})
 			want := []resolved{{inventory.KindApp, feed.EcoMacApp, tt.want, "/Applications/Firefox.app"}}
@@ -121,7 +121,7 @@ func TestResolveCaskOnlyWhenNoAppOfTheSameProduct(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			comps, nc := Resolve(products, ecos, tt.comps)
+			comps, nc := Resolve(products, ecos, nil, tt.comps)
 			if got := resolvedOf(comps); !reflect.DeepEqual(got, tt.want) || len(nc) != 0 {
 				t.Errorf("Resolve = %+v, not checked %+v; want %+v and none", got, nc, tt.want)
 			}
@@ -141,7 +141,7 @@ func TestResolveMarksACaskOfASelfUpdatingProduct(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.cask, func(t *testing.T) {
-			comps, _ := Resolve(products, ecos, []inventory.Component{cask(tt.cask, "1.0")})
+			comps, _ := Resolve(products, ecos, nil, []inventory.Component{cask(tt.cask, "1.0")})
 			if len(comps) != 1 || comps[0].SelfUpdates != tt.want {
 				t.Errorf("Resolve = %+v, want one cask with SelfUpdates %v", comps, tt.want)
 			}
@@ -187,7 +187,7 @@ func TestResolveNotChecked(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			comps, nc := Resolve(products, ecos, []inventory.Component{tt.comp})
+			comps, nc := Resolve(products, ecos, nil, []inventory.Component{tt.comp})
 			if len(comps) != 0 || !reflect.DeepEqual(nc, tt.want) {
 				t.Errorf("Resolve = %+v, not checked %+v; want none and %+v", comps, nc, tt.want)
 			}
@@ -205,7 +205,7 @@ func TestResolveKeepsCoveredComponentsAsTheyAre(t *testing.T) {
 		// it has no ecosystem and must not land in the not checked list.
 		{Kind: inventory.KindBaseImage, Name: "debian", Version: "12", SourceID: "debian:12"},
 	}
-	got, nc := Resolve(products, ecos, comps)
+	got, nc := Resolve(products, ecos, nil, comps)
 	if !reflect.DeepEqual(got, comps) || len(nc) != 0 {
 		t.Errorf("Resolve = %+v, not checked %+v; want the input unchanged and none", got, nc)
 	}
@@ -241,7 +241,7 @@ func TestResolveGivesAnEngineComponentOnlyForAProductWithAnEngine(t *testing.T) 
 	chrome := appWithEngine("com.google.Chrome", "120.0", "/Applications/Google Chrome.app", feed.EngineChromium, "120.0.6099.71")
 	noVersion := appWithEngine("company.thebrowser.Browser", "1.0", "/Users/me/Applications/Arc.app", feed.EngineChromium, "")
 
-	comps, nc := Resolve(products, ecos, []inventory.Component{arc, zen, chrome, noVersion})
+	comps, nc := Resolve(products, ecos, nil, []inventory.Component{arc, zen, chrome, noVersion})
 	// An app whose engine version is unknown is listed, so that a missing
 	// engine check never reads as a clean one.
 	wantNC := []inventory.NotChecked{{Kind: inventory.KindApp, Name: "arc", Version: "1.0",
@@ -276,5 +276,55 @@ func TestResolveGivesAnEngineComponentOnlyForAProductWithAnEngine(t *testing.T) 
 		if c.App != nil && c.App.HostProduct != "" && (c.Kind != inventory.KindApp || c.Ecosystem != feed.EcoMacApp) {
 			t.Errorf("engine component must be an app of Flare:macapp, got %s %s", c.Kind, c.Ecosystem)
 		}
+	}
+}
+
+func formula(name, version string) inventory.Component {
+	return inventory.Component{
+		Kind:      inventory.KindFormula,
+		Ecosystem: "Homebrew",
+		Name:      name,
+		Version:   version,
+		SourceID:  name,
+		Location:  inventory.Location{Path: "/opt/homebrew/Cellar/" + name + "/" + version},
+	}
+}
+
+var opensslFormulaProduct = feed.Product{ID: "openssl", Kind: "formula", Formulas: []string{"openssl@3"}}
+
+func TestResolveMapsAFormulaToItsProductWithoutTheRevision(t *testing.T) {
+	ecos := map[string]bool{feed.EcoMacApp: true, "Homebrew": true}
+	comps, nc := Resolve([]feed.Product{opensslFormulaProduct}, ecos, nil, []inventory.Component{formula("openssl@3", "3.6.4_1")})
+	if len(nc) != 0 || len(comps) != 1 {
+		t.Fatalf("got %+v and not checked %+v, want one component", comps, nc)
+	}
+	c := comps[0]
+	if c.Ecosystem != feed.EcoMacApp || c.Name != "openssl" || c.Version != "3.6.4" {
+		t.Errorf("got %s %s %s, want Flare:macapp openssl 3.6.4", c.Ecosystem, c.Name, c.Version)
+	}
+	if c.Kind != inventory.KindFormula || c.SourceID != "openssl@3" || c.Location.Path != "/opt/homebrew/Cellar/openssl@3/3.6.4_1" {
+		t.Errorf("the formula keeps its kind, its source and its folder: %+v", c)
+	}
+}
+
+func TestResolveSkipsAFormulaThatHasHomebrewRecords(t *testing.T) {
+	ecos := map[string]bool{feed.EcoMacApp: true, "Homebrew": true}
+	have := map[string]bool{"openssl@3": true}
+	comps, _ := Resolve([]feed.Product{opensslFormulaProduct}, ecos, have, []inventory.Component{formula("openssl@3", "3.6.4_1")})
+	want := []resolved{{inventory.KindFormula, "Homebrew", "openssl@3", "/opt/homebrew/Cellar/openssl@3/3.6.4_1"}}
+	if got := resolvedOf(comps); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v: two sources must not give twin findings", got, want)
+	}
+	if comps[0].Version != "3.6.4_1" {
+		t.Errorf("a Homebrew record is compared with the Homebrew version, got %q", comps[0].Version)
+	}
+}
+
+func TestResolveLeavesAFormulaThatIsNotMappedAsItIs(t *testing.T) {
+	ecos := map[string]bool{feed.EcoMacApp: true, "Homebrew": true}
+	comps, _ := Resolve([]feed.Product{opensslFormulaProduct}, ecos, nil, []inventory.Component{formula("wget", "1.24.5")})
+	want := []resolved{{inventory.KindFormula, "Homebrew", "wget", "/opt/homebrew/Cellar/wget/1.24.5"}}
+	if got := resolvedOf(comps); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

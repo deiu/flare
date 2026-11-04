@@ -157,6 +157,7 @@ func TestEcosystem(t *testing.T) {
 		"macapp":            feed.EcoMacApp,
 		"browser_extension": feed.EcoBrowserExt,
 		"runtime":           feed.EcoRuntime,
+		"formula":           feed.EcoMacApp,
 		"other":             "",
 	}
 	for k, v := range want {
@@ -370,5 +371,72 @@ func TestMappingRejectsAnUnknownEngine(t *testing.T) {
 	_, err := loadString(t, strings.Replace(engineYAML, "chromium", "webkit", 1))
 	if err == nil {
 		t.Fatal("an unknown engine must be refused")
+	}
+}
+
+const formulaYAML = `products:
+  - id: openssl
+    kind: formula
+    name: OpenSSL
+    formulas: [openssl@3]
+    cve_products:
+      - {vendor: "OpenSSL", product: "OpenSSL"}
+    version_scheme: dotted
+`
+
+func TestMappingAcceptsAFormulaEntryAndKeepsItsFormulas(t *testing.T) {
+	m, err := loadString(t, formulaYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := m.Products()
+	if len(ps) != 1 || !slices.Equal(ps[0].Formulas, []string{"openssl@3"}) {
+		t.Fatalf("products %+v", ps)
+	}
+	if p, ok := m.Match("openssl", "OpenSSL", nil); !ok || p.ID != "openssl" {
+		t.Errorf("a record of the upstream product must reach the formula entry: %q %v", p.ID, ok)
+	}
+}
+
+func TestMappingRejectsAFormulaEntryWithNoFormula(t *testing.T) {
+	_, err := loadString(t, strings.Replace(formulaYAML, "    formulas: [openssl@3]\n", "", 1))
+	if err == nil || !strings.Contains(err.Error(), "formulas") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRepoMappingMapsFormulasToTheirUpstreamProducts(t *testing.T) {
+	m, err := Load("../../mapping/products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byFormula := map[string]feed.Product{}
+	for _, p := range m.Products() {
+		if p.Kind != kindFormula {
+			continue
+		}
+		for _, f := range p.Formulas {
+			byFormula[f] = p
+		}
+	}
+	for formula, want := range map[string]struct{ id, vendor, product string }{
+		"openssl@3":  {"openssl", "OpenSSL", "OpenSSL"},
+		"ruby":       {"ruby", "Ruby", "Ruby"},
+		"boost":      {"boost", "Boost", "Serialization"},
+		"harfbuzz":   {"harfbuzz", "harfbuzz", "harfbuzz"},
+		"brotli":     {"brotli", "Google", "Brotli"},
+		"cairo":      {"cairo", "cairographics", "Cairo"},
+		"jpeg-turbo": {"jpeg-turbo", "n/a", "libjpeg-turbo"},
+		"uv":         {"uv", "astral-sh", "uv"},
+		"sqlite":     {"sqlite", "SQLite", "SQLite"},
+	} {
+		p, ok := byFormula[formula]
+		if !ok || p.ID != want.id {
+			t.Errorf("formula %s: got product %q (found %v), want %s", formula, p.ID, ok, want.id)
+			continue
+		}
+		if got, ok := m.Match(want.vendor, want.product, nil); !ok || got.ID != want.id {
+			t.Errorf("%s/%s must reach %s, got %q %v", want.vendor, want.product, want.id, got.ID, ok)
+		}
 	}
 }

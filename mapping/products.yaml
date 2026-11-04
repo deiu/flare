@@ -4,10 +4,14 @@
 #
 # Keys of each entry under "products":
 #   id             Stable Flare product ID; must be unique.
-#   kind           macapp, browser_extension or runtime.
+#   kind           macapp, browser_extension, runtime or formula.
 #   name           Display name.
 #   bundle_ids     macOS bundle IDs of the app.
 #   casks          Homebrew cask names.
+#   formulas       Homebrew formula names (kind formula; required for it). The engine
+#                  maps an installed formula to the entry only when the Homebrew
+#                  advisories have no record for that formula, and every such
+#                  finding is "not sure", because a formula can carry patches.
 #   extension_ids  Browser extension IDs (browser_extension kind).
 #   cve_products   Vendor and product strings as written in CVE records (case-insensitive).
 #   cpes           CPE prefixes of the form cpe:2.3:<a|o|h>:<vendor>:<product>: (with
@@ -212,3 +216,96 @@ products:
     exact: false
     exposed: internet_content
     self_updates: true
+
+  # Homebrew formulas whose upstream CVE records the Homebrew advisories do
+  # not carry (`brew vulns` found them in the live QA, decision 6). The
+  # strings are the pairs that `mapping-candidates` found in the CVE List. The
+  # engine uses an entry only for a formula that has no Homebrew record, and
+  # the match is always not sure. The kind is formula; the records are
+  # published in the same shard as those of Mac apps.
+  - id: openssl
+    kind: formula
+    name: OpenSSL
+    formulas: [openssl@3]
+    cve_products:
+      - {vendor: "OpenSSL", product: "OpenSSL"}
+      - {vendor: "OpenSSL Software Foundation", product: "OpenSSL"}
+    version_scheme: dotted
+    exact: true
+
+  - id: ruby
+    kind: formula
+    name: Ruby
+    formulas: [ruby]
+    cve_products:
+      - {vendor: "Ruby", product: "Ruby"}
+    version_scheme: dotted
+    exact: true
+
+  # Only one Boost record exists in the CVE List (Boost.Serialization); other
+  # libraries of Boost have none, so this entry finds little.
+  - id: boost
+    kind: formula
+    name: Boost
+    formulas: [boost]
+    cve_products:
+      - {vendor: "Boost", product: "Serialization"}
+    version_scheme: dotted
+    exact: true
+
+  - id: harfbuzz
+    kind: formula
+    name: HarfBuzz
+    formulas: [harfbuzz]
+    cve_products:
+      - {vendor: "harfbuzz", product: "harfbuzz"}
+    version_scheme: dotted
+    exact: true
+
+  - id: brotli
+    kind: formula
+    name: Brotli
+    formulas: [brotli]
+    cve_products:
+      - {vendor: "Google", product: "Brotli"}
+      - {vendor: "Google LLC", product: "Brotli"}
+    version_scheme: dotted
+    exact: true
+
+  - id: cairo
+    kind: formula
+    name: Cairo
+    formulas: [cairo]
+    cve_products:
+      - {vendor: "cairographics", product: "Cairo"}
+    version_scheme: dotted
+    exact: true
+
+  # The vendor of the libjpeg-turbo records is "n/a", so the pair is exact:
+  # false and every finding of it is not sure by the record, too.
+  - id: jpeg-turbo
+    kind: formula
+    name: libjpeg-turbo
+    formulas: [jpeg-turbo]
+    cve_products:
+      - {vendor: "n/a", product: "libjpeg-turbo"}
+    version_scheme: dotted
+    exact: false
+
+  - id: uv
+    kind: formula
+    name: uv
+    formulas: [uv]
+    cve_products:
+      - {vendor: "astral-sh", product: "uv"}
+    version_scheme: dotted
+    exact: true
+
+  - id: sqlite
+    kind: formula
+    name: SQLite
+    formulas: [sqlite]
+    cve_products:
+      - {vendor: "SQLite", product: "SQLite"}
+    version_scheme: dotted
+    exact: true

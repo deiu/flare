@@ -51,7 +51,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 11
+const cacheVersion = 12
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -353,6 +353,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// A formula that the Homebrew records cover is checked with them only
+	// (ruling R61), so Resolve needs to know which formulas those are.
+	brewNames, err := db.PackageNames("Homebrew")
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	// Exposure is applied outside the scanners' cache, because open ports
 	// change with no file change. The port part runs on the raw components,
 	// so the end-of-life findings below see it too; the internet content
@@ -369,7 +375,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		localsOf = func() []LocalGo { return localGos(o.Home) }
 	}
 	locals := localsOf()
-	resolved, notChecked := match.Resolve(products, feedEcos, resolveStdlib(comps, locals, os.ReadFile))
+	resolved, notChecked := match.Resolve(products, feedEcos, brewNames, resolveStdlib(comps, locals, os.ReadFile))
 	resolved = ports.Apply(resolved, nil, nil, products)
 	out.NotChecked = append(out.NotChecked, rollupImages(rollupExtensions(notChecked), comps)...)
 

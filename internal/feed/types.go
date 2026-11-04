@@ -134,11 +134,15 @@ type EOLCycle struct {
 
 // Product is one entry of the product mapping.
 type Product struct {
-	ID            string          `json:"id"`
-	Kind          string          `json:"kind"`
-	Name          string          `json:"name"`
-	BundleIDs     []string        `json:"bundle_ids,omitempty"`
-	Casks         []string        `json:"casks,omitempty"`
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name"`
+	BundleIDs []string `json:"bundle_ids,omitempty"`
+	Casks     []string `json:"casks,omitempty"`
+	// Formulas are the Homebrew formula names that package the product (kind
+	// formula). The engine maps an installed formula to the product only when
+	// the Homebrew records have nothing for that formula.
+	Formulas      []string        `json:"formulas,omitempty"`
 	ExtensionIDs  []string        `json:"extension_ids,omitempty"`
 	CVEProducts   []VendorProduct `json:"cve_products,omitempty"`
 	CPEs          []string        `json:"cpes,omitempty"`

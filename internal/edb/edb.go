@@ -523,6 +523,26 @@ func (d *DB) Ecosystems() (map[string]bool, error) {
 	return out, rows.Err()
 }
 
+// PackageNames returns the normalized names of the packages that at least one
+// stored record lists in the ecosystem. The engine uses it to know which
+// Homebrew formulas the Homebrew advisories already cover.
+func (d *DB) PackageNames(ecosystem string) (map[string]bool, error) {
+	rows, err := d.rd.Query(`SELECT DISTINCT name_norm FROM affected WHERE ecosystem = ?`, ecosystem)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out[name] = true
+	}
+	return out, rows.Err()
+}
+
 func queryJSON[T any](db *sql.DB, query string, args ...any) ([]T, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {

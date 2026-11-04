@@ -245,7 +245,7 @@ func TestMatchFirefoxExactWithChannel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			comps, _ := Resolve(products, ecos, []inventory.Component{tt.comp})
+			comps, _ := Resolve(products, ecos, nil, []inventory.Component{tt.comp})
 			if got := runMatch(t, db, comps); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("MatchAll = %+v, want %+v", got, tt.want)
 			}
@@ -289,8 +289,8 @@ func TestEngineComponentIsNotSureAndKeyedByTheHostApp(t *testing.T) {
 	chrome := appWithEngine("com.google.Chrome", "120.0", "/Applications/Google Chrome.app", feed.EngineChromium, "120.0")
 	chrome.App.Channel = "stable"
 
-	alone, _ := Resolve(products, ecos, []inventory.Component{chrome})
-	both, _ := Resolve(products, ecos, []inventory.Component{arc, chrome})
+	alone, _ := Resolve(products, ecos, nil, []inventory.Component{chrome})
+	both, _ := Resolve(products, ecos, nil, []inventory.Component{arc, chrome})
 	ms, err := MatchAll(db, both)
 	if err != nil {
 		t.Fatal(err)
@@ -327,5 +327,19 @@ func TestEngineComponentIsNotSureAndKeyedByTheHostApp(t *testing.T) {
 		if g.Conf != Certain {
 			t.Errorf("a real Chrome 120.0 must stay certain, got %+v", g)
 		}
+	}
+}
+
+func TestAMappedFormulaIsNotSure(t *testing.T) {
+	db := syncedDB(t)
+	_, ecos := mappingOf(t, db)
+	// The test feed has records for the product chrome only, so a formula is
+	// mapped to it for the test.
+	products := []feed.Product{{ID: "chrome", Kind: "formula", Formulas: []string{"chrome-brew"}}}
+	f := inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "chrome-brew", SourceID: "chrome-brew", Version: "120.0_1"}
+	comps, _ := Resolve(products, ecos, nil, []inventory.Component{f})
+	want := []got{{"chrome", "CVE-2024-4671", NotSure, []string{ReasonHomebrewVsUpstream}}}
+	if got := runMatch(t, db, comps); !reflect.DeepEqual(got, want) {
+		t.Errorf("MatchAll = %+v, want %+v", got, want)
 	}
 }

@@ -22,6 +22,10 @@ const (
 	kindMacApp     = "macapp"
 	kindBrowserExt = "browser_extension"
 	kindRuntime    = "runtime"
+	// kindFormula is a Homebrew formula that packages an upstream project
+	// whose CVE records the Homebrew advisories may not cover. Its records
+	// are published as those of a Mac app (feed.EcoMacApp).
+	kindFormula = "formula"
 )
 
 const exposedInternetContent = "internet_content"
@@ -36,6 +40,7 @@ type fileProduct struct {
 	Name          string              `yaml:"name"`
 	BundleIDs     []string            `yaml:"bundle_ids"`
 	Casks         []string            `yaml:"casks"`
+	Formulas      []string            `yaml:"formulas"`
 	ExtensionIDs  []string            `yaml:"extension_ids"`
 	CVEProducts   []fileVendorProduct `yaml:"cve_products"`
 	CPEs          []string            `yaml:"cpes"`
@@ -149,6 +154,7 @@ func convert(fp fileProduct) feed.Product {
 		Name:          fp.Name,
 		BundleIDs:     fp.BundleIDs,
 		Casks:         fp.Casks,
+		Formulas:      fp.Formulas,
 		ExtensionIDs:  fp.ExtensionIDs,
 		CPEs:          fp.CPEs,
 		VersionScheme: fp.VersionScheme,
@@ -169,6 +175,11 @@ func validate(p feed.Product) error {
 	}
 	switch p.Kind {
 	case kindMacApp, kindBrowserExt, kindRuntime:
+	case kindFormula:
+		// A formula entry that names no formula could never be reached.
+		if len(p.Formulas) == 0 {
+			return fmt.Errorf("%s: a formula entry needs formulas", p.ID)
+		}
 	default:
 		return fmt.Errorf("%s: unknown kind %q", p.ID, p.Kind)
 	}
@@ -267,7 +278,7 @@ func (m *Mapping) Match(vendor, product string, cpes []string) (feed.Product, bo
 // Ecosystem maps a product kind to its Flare ecosystem, or "" if unknown.
 func Ecosystem(kind string) string {
 	switch kind {
-	case kindMacApp:
+	case kindMacApp, kindFormula:
 		return feed.EcoMacApp
 	case kindBrowserExt:
 		return feed.EcoBrowserExt
