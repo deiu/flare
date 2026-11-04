@@ -31,6 +31,14 @@ func MarkCovers(m edb.MarkRecord, f Finding) bool {
 		// GHSA, the finding is keyed by the CVE), so every ID counts.
 		return m.Value == f.VulnID || m.Value == f.RecordID || slices.Contains(f.Aliases, m.Value)
 	case edb.ScopeComponent:
+		// The engine component of Arc or Zen (ruling R60) is named chrome or
+		// firefox, but it is part of the host app: a verdict on Chrome says
+		// nothing about the Chromium that Arc ships. So it answers only to a
+		// mark on the host. The host and its engine are both mapped apps, so
+		// they share the ecosystem.
+		if host := hostProduct(f.Component); host != "" {
+			return m.Value == f.Component.Ecosystem+"|"+host
+		}
 		return m.Value == f.Component.Ecosystem+"|"+f.Component.Name
 	case edb.ScopeImage:
 		return f.Component.Location.ImageDigest != "" && m.Value == f.Component.Location.ImageDigest

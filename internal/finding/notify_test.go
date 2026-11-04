@@ -173,6 +173,49 @@ func TestPatternMark(t *testing.T) {
 	}
 }
 
+func TestComponentMarkCoversAnEngineFindingOnlyThroughItsHostApp(t *testing.T) {
+	app := func(name, host, vuln string) Finding {
+		c := inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: name, Version: "1",
+			Location: inventory.Location{Path: "/Applications/" + name + ".app"}}
+		if host != "" {
+			c.App = &inventory.AppInfo{HostProduct: host}
+			c.Location.Path = "/Applications/" + host + ".app"
+		}
+		return Finding{Key: "vuln|" + name + "|" + host + "|" + vuln, Component: c, Kind: KindVuln, VulnID: vuln}
+	}
+	chrome := app("chrome", "", "CVE-1")
+	arcEngine := app("chrome", "arc", "CVE-1")
+	arc := app("arc", "", "CVE-2")
+	firefox := app("firefox", "", "CVE-3")
+	zenEngine := app("firefox", "zen", "CVE-3")
+	all := []Finding{chrome, arcEngine, arc, firefox, zenEngine}
+
+	tests := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{"a chrome mark covers Chrome only, not the engine of Arc", feed.EcoMacApp + "|chrome", []string{chrome.Key}},
+		{"a firefox mark covers Firefox only, not the engine of Zen", feed.EcoMacApp + "|firefox", []string{firefox.Key}},
+		{"an arc mark covers Arc and its engine", feed.EcoMacApp + "|arc", []string{arcEngine.Key, arc.Key}},
+		{"a zen mark covers the engine of Zen", feed.EcoMacApp + "|zen", []string{zenEngine.Key}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := edb.MarkRecord{Scope: edb.ScopeComponent, Value: tc.value, Who: edb.WhoOwner, Verdict: edb.VerdictIrrelevant}
+			got := []string{}
+			for _, f := range all {
+				if MarkCovers(m, f) {
+					got = append(got, f.Key)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("covered = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNotifyOnceAndEscalate(t *testing.T) {
 	critical := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
 	scan := func(facts Facts) []Finding {
