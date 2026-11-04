@@ -393,10 +393,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// The MCP server answers the agent from the last output (engine design
 	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
 	// folders the owner stored. A partial run (one area, other folders, a
-	// harness run) would hide the rest of the Mac from the agent. The
-	// notifications are recorded already, so a failure to save is an error
-	// line and not a failed run: a lost output would lose them.
-	if wholeMac {
+	// harness run) would hide the rest of the Mac from the agent. A scan in
+	// which an area failed misses that area's findings too, so the last good
+	// output stays. The notifications are recorded already, so a failure to
+	// save is an error line and not a failed run: a lost output would lose
+	// them.
+	allClean := true
+	for _, ok := range clean {
+		allClean = allClean && ok
+	}
+	if wholeMac && allClean {
 		if err := saveOutput(db, out, o.NoNotifyState); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
 		}

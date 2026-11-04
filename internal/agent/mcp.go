@@ -75,7 +75,7 @@ func NewServer(o engine.Options) *mcp.Server {
 			PrivacyNote,
 	})
 	for _, t := range s.tools() {
-		srv.AddTool(t.tool, s.handler(t.fn))
+		srv.AddTool(t.tool, s.handler(t.fn, t.read))
 	}
 	return srv
 }
@@ -90,7 +90,12 @@ func Serve(ctx context.Context, o engine.Options, r io.ReadCloser, w io.WriteClo
 // parameters and puts the data or the error in a JSON object with the
 // privacy note. A tool error is a result with isError set and never a
 // protocol error, so the agent's model reads why and can tell the person.
-func (s *server) handler(fn toolFunc) mcp.ToolHandler {
+//
+// The result of a read tool also carries the errors of the saved scan and
+// whether it was complete, so the agent always sees when the data it answers
+// from is partial and does not tell the person a list is whole when it is
+// not.
+func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		data, err := s.call(ctx, req, fn)
 		body := map[string]any{}
@@ -103,6 +108,14 @@ func (s *server) handler(fn toolFunc) mcp.ToolHandler {
 				te = &toolError{code: codeFailed, msg: err.Error()}
 			}
 			body = map[string]any{"error": te.msg, "error_code": te.code}
+		}
+		var te *toolError
+		if read && !(errors.As(err, &te) && te.code == codeAccessOff) {
+			errs, complete, serr := s.dataState()
+			if serr != nil {
+				return nil, serr
+			}
+			body["errors"], body["complete"] = errs, complete
 		}
 		body["privacy_note"] = PrivacyNote
 		text, merr := json.Marshal(body)

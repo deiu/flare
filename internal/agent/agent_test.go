@@ -18,6 +18,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/lock"
@@ -48,9 +49,11 @@ func testOptions(t *testing.T) engine.Options {
 		Home:       t.TempDir(),
 		Root:       t.TempDir(),
 		Now:        func() time.Time { return testNow },
-		// No test reads the process table of the real Mac or runs lsof on it.
-		Procs: noProcs{},
-		Ports: noPorts{},
+		// No test reads the process table of the real Mac, runs lsof on it or
+		// connects to its Docker.
+		Procs:  noProcs{},
+		Ports:  noPorts{},
+		Docker: func(context.Context, string) (docker.API, error) { return nil, docker.ErrNotRunning },
 	}
 	if err := SetFolders(o, []string{layer1Code("code-pypi"), layer1Code("code-malicious")}); err != nil {
 		t.Fatal(err)
@@ -62,9 +65,9 @@ type noProcs struct{}
 
 func (noProcs) Running() ([]macapps.Process, error) { return nil, nil }
 
-type noPorts struct{}
+type noPorts struct{ err error }
 
-func (noPorts) Listening(context.Context) ([]ports.Listener, error) { return nil, nil }
+func (p noPorts) Listening(context.Context) ([]ports.Listener, error) { return nil, p.err }
 
 // client talks JSON-RPC to the server over pipes, the way an agent does over
 // stdio, so the wire format is what the tests check.
@@ -278,6 +281,36 @@ func TestEveryResultCarriesPrivacyNote(t *testing.T) {
 		}
 		if r.isError {
 			t.Errorf("%s: error %s", name, r.body["error"])
+		}
+		if name == "flare_scan" {
+			continue
+		}
+		var complete bool
+		var errs []string
+		if json.Unmarshal(r.body["complete"], &complete) != nil || !complete || json.Unmarshal(r.body["errors"], &errs) != nil || len(errs) != 0 {
+			t.Errorf("%s: complete %s, errors %s, want a complete scan with no errors", name, r.body["complete"], r.body["errors"])
+		}
+	}
+}
+
+// TestReadToolsSayWhenDataIsPartial checks that every read tool tells the
+// agent when the saved scan is partial, here because the open ports could
+// not be read, so the agent never presents a partial list as whole.
+func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
+	o := testOptions(t)
+	o.Ports = noPorts{err: errors.New("lsof timed out")}
+	enable(t, o)
+	c := startServer(t, o)
+	if r := c.tool("flare_scan", nil); r.isError {
+		t.Fatalf("flare_scan: %s", r.body["error"])
+	}
+	key := keyOf(t, lastOutput(t, o), "requests")
+	for _, name := range []string{"flare_status", "flare_actions", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
+		r := c.tool(name, map[string]any{"key": key})
+		var complete bool
+		var errs []string
+		if json.Unmarshal(r.body["complete"], &complete) != nil || complete || json.Unmarshal(r.body["errors"], &errs) != nil || len(errs) != 1 {
+			t.Errorf("%s: complete %s, errors %s, want an incomplete scan with the ports error", name, r.body["complete"], r.body["errors"])
 		}
 	}
 }

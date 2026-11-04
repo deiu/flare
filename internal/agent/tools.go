@@ -29,10 +29,12 @@ const scanTimeout = 10 * time.Minute
 // keyParam describes the key parameter of the tools that take one.
 const keyParam = "The finding key, as flare_actions or flare_marked gives it."
 
-// namedTool is one tool with its body.
+// namedTool is one tool with its body. A read tool answers from the saved
+// scan and changes nothing.
 type namedTool struct {
 	tool *mcp.Tool
 	fn   toolFunc
+	read bool
 }
 
 // tools returns the nine tools in the order tools/list shows them.
@@ -41,23 +43,23 @@ func (s *server) tools() []namedTool {
 	noParams := schema(nil)
 	return []namedTool{
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
-			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, scan errors and whether agent access is on."}, s.status},
+			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, scan errors and whether agent access is on."}, s.status, true},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
-			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions},
+			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
-			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding},
+			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
-			Description: "The findings marked irrelevant, with who marked each one (owner or agent), why and when."}, s.marked},
+			Description: "The findings marked irrelevant, with who marked each one (owner or agent), why and when."}, s.marked, true},
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
-			Description: "What Flare found but could not check, with the reason. Not checked never means safe."}, s.notChecked},
+			Description: "What Flare found but could not check, with the reason. Not checked never means safe."}, s.notChecked, true},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
-			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier and date."}, s.notifications},
+			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier and date."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
-			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan},
+			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(map[string]string{"key": keyParam, "reason": "Why the finding does not matter on this Mac."}),
-			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent."}, s.mark},
+			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent."}, s.mark, false},
 		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(map[string]string{"key": keyParam}),
-			Description: "Remove a mark that the agent made. Marks that the user made cannot be removed by the agent."}, s.unmark},
+			Description: "Remove a mark that the agent made. Marks that the user made cannot be removed by the agent."}, s.unmark, false},
 	}
 }
 
@@ -83,6 +85,27 @@ func (s *server) lastOutput() (finding.Output, error) {
 		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
 	}
 	return out, nil
+}
+
+// dataState returns the errors of the saved scan and whether it was
+// complete: no error line and no stale shard. With no saved scan there is
+// nothing complete to answer from.
+func (s *server) dataState() ([]string, bool, error) {
+	out, err := s.lastOutput()
+	var te *toolError
+	if errors.As(err, &te) && te.code == codeNoScan {
+		return []string{}, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return out.Errors, completeOf(out), nil
+}
+
+// completeOf reports whether an output covers everything it was asked to:
+// no error line (an area, the ports, a save) and no stale or missing shard.
+func completeOf(out finding.Output) bool {
+	return len(out.Errors) == 0 && len(out.Stale) == 0
 }
 
 // brief is the short form of a finding in a list.
@@ -130,6 +153,7 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		"feed_seq":           seq,
 		"stale_shards":       out.Stale,
 		"errors":             out.Errors,
+		"complete":           completeOf(out),
 		"agent_access":       st.AgentAccess,
 		"agent_access_since": st.AgentAccessSince,
 		"findings":           len(out.Findings),

@@ -17,6 +17,7 @@ import (
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -431,6 +432,11 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	}{
 		{"one area", func(o *Options) { o.Areas = []string{AreaCode} }},
 		{"folders given on the command line", func(o *Options) { o.Folders = []string{repo} }},
+		// A whole scan in which an area failed misses that area's findings,
+		// so the last good output stays.
+		{"a whole scan with a failed area", func(o *Options) {
+			o.Docker = func(context.Context, string) (docker.API, error) { return nil, errors.New("the socket broke") }
+		}},
 	}
 	for i, p := range partial {
 		po := o
