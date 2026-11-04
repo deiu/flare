@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/lock"
 )
 
@@ -51,7 +53,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
 			Description: "The findings marked irrelevant, with who marked each one (owner or agent), why and when."}, s.marked, true},
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
-			Description: "What Flare found but could not check, with the reason. Not checked never means safe."}, s.notChecked, true},
+			Description: "What Flare found but could not check, with the reason. Apps that are not in the product mapping are given as one count. Not checked never means safe."}, s.notChecked, true},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
 			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier and date."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
@@ -158,7 +160,7 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		"agent_access_since": st.AgentAccessSince,
 		"findings":           len(out.Findings),
 		"marked":             len(out.Marked),
-		"not_checked":        len(out.NotChecked),
+		"not_checked":        len(agentNotChecked(out.NotChecked)),
 		"actions":            len(out.Actions),
 	}
 	if hasGenerated {
@@ -260,7 +262,34 @@ func (s *server) notChecked(context.Context, toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"last_scan": out.Generated, "not_checked": out.NotChecked}, nil
+	return map[string]any{"last_scan": out.Generated, "not_checked": agentNotChecked(out.NotChecked)}, nil
+}
+
+// agentNotChecked is the not checked list as the agent gets it (ruling R48).
+// The apps that are not in the mapping are most of the apps on a Mac, and
+// their names are inventory, which the agent does not get (engine design
+// 12.2); so they become one entry with their count. A not checked app tells
+// the agent nothing it can act on beyond that count. Every other entry keeps
+// its name, because it names a gap the person may want to close. The local
+// JSON output keeps the full list for the app.
+func agentNotChecked(list []inventory.NotChecked) []inventory.NotChecked {
+	out := make([]inventory.NotChecked, 0, len(list))
+	apps := 0
+	for _, nc := range list {
+		if nc.Kind == inventory.KindApp && nc.Reason == inventory.ReasonNotInMapping {
+			apps++
+			continue
+		}
+		out = append(out, nc)
+	}
+	if apps > 0 {
+		name := fmt.Sprintf("%d apps not in the mapping", apps)
+		if apps == 1 {
+			name = "1 app not in the mapping"
+		}
+		out = append(out, inventory.NotChecked{Kind: inventory.KindApp, Name: name, Reason: inventory.ReasonNotInMapping})
+	}
+	return out
 }
 
 // sentEntry is one row of the notified table.

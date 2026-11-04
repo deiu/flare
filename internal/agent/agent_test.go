@@ -18,6 +18,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/inventory/ports"
@@ -309,6 +310,57 @@ func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
 		if json.Unmarshal(r.body["complete"], &complete) != nil || complete || json.Unmarshal(r.body["errors"], &errs) != nil || len(errs) != 1 {
 			t.Errorf("%s: complete %s, errors %s, want an incomplete scan with the ports error", name, r.body["complete"], r.body["errors"])
 		}
+	}
+}
+
+// TestNotCheckedGivesTheAgentACountOfUnmappedApps checks ruling R48 and
+// engine design 12.2: the agent does not get the full inventory, so the apps
+// that are not in the mapping reach it as one count; every other not checked
+// entry, and the local output, keep their names.
+func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.NotChecked = []inventory.NotChecked{
+		{Kind: inventory.KindApp, Name: "Private Diary", Location: "/Applications/Private Diary.app", Reason: inventory.ReasonNotInMapping},
+		{Kind: inventory.KindApp, Name: "Banking", Location: "/Applications/Banking.app", Reason: inventory.ReasonNotInMapping},
+		{Kind: inventory.KindApp, Name: "Broken", Location: "/Applications/Broken.app", Reason: inventory.ReasonUnparsed},
+		{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed},
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveOutput(body, testNow); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	c := startServer(t, o)
+	r := c.tool("flare_not_checked", nil)
+	var got []inventory.NotChecked
+	if err := json.Unmarshal(r.body["not_checked"], &got); err != nil {
+		t.Fatalf("not_checked: %v", err)
+	}
+	want := []inventory.NotChecked{
+		{Kind: inventory.KindApp, Name: "Broken", Location: "/Applications/Broken.app", Reason: inventory.ReasonUnparsed},
+		{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed},
+		{Kind: inventory.KindApp, Name: "2 apps not in the mapping", Reason: inventory.ReasonNotInMapping},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("not_checked = %+v, want %+v", got, want)
+	}
+	var count int
+	if err := json.Unmarshal(c.tool("flare_status", nil).body["not_checked"], &count); err != nil || count != len(want) {
+		t.Errorf("status not_checked = %d (%v), want %d", count, err, len(want))
+	}
+	if local := lastOutput(t, o); len(local.NotChecked) != 4 {
+		t.Errorf("the saved output has %d not checked entries, want all 4", len(local.NotChecked))
 	}
 }
 
