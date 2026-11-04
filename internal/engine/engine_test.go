@@ -506,3 +506,77 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 		t.Errorf("saved output from %v with %d notifications, want the recorded scan with its notification", s.Generated, len(s.Notifications))
 	}
 }
+
+// TestRunDropsAShardNoScanNeededForThirtyDaysOnlyInAWholeMacScan covers
+// ruling R62: a scan of one area has an incomplete list of the shards that
+// the Mac needs, so it must not drop any.
+func TestRunDropsAShardNoScanNeededForThirtyDaysOnlyInAWholeMacScan(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = nil
+	o.Docker = (&fakeDocker{}).connect
+	// With no code folder the code area is not covered, and no scan knows
+	// which code shards the Mac needs.
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	unused := func() {
+		t.Helper()
+		if err := withDB(o, func(db *edb.DB) error {
+			if err := db.SaveSettings(edb.Settings{Folders: []string{repo}}); err != nil {
+				return err
+			}
+			entries := func(func(feed.Entry) error) error { return nil }
+			if _, err := db.ApplyShard("debian-12", true, 1, entries); err != nil {
+				return err
+			}
+			return db.MarkShardsNeeded([]string{"debian-12"}, testNow.Add(-40*24*time.Hour))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func() bool {
+		t.Helper()
+		var ok bool
+		if err := withDB(o, func(db *edb.DB) (err error) { _, ok, err = db.ShardSeq("debian-12"); return }); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	unused()
+	one := o
+	one.Areas = []string{AreaCode}
+	mustRun(t, one)
+	if !stored() {
+		t.Error("a scan of one area dropped a shard")
+	}
+	mustRun(t, o)
+	if stored() {
+		t.Error("a whole scan kept a shard that no scan needed for 40 days")
+	}
+}
+
+func TestPruningNeedsAScanThatKnowsEveryNeededShard(t *testing.T) {
+	whole := Options{}
+	allClean := map[string]bool{AreaMac: true, AreaCode: true, AreaDocker: true}
+	rows := []struct {
+		name  string
+		o     Options
+		whole bool
+		clean map[string]bool
+		dock  dockerCoverage
+		want  bool
+	}{
+		{"a whole clean scan", whole, true, allClean, dockerCoverage{images: true}, true},
+		{"a scan of one area", whole, false, map[string]bool{AreaCode: true}, dockerCoverage{images: true}, false},
+		{"a scan with no sync", Options{NoSync: true}, true, allClean, dockerCoverage{images: true}, false},
+		{"an area that failed", whole, true, map[string]bool{AreaMac: true, AreaCode: false, AreaDocker: true}, dockerCoverage{images: true}, false},
+		{"images that were not all read", whole, true, allClean, dockerCoverage{}, false},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			if got := mayPruneShards(r.o, r.whole, r.clean, r.dock); got != r.want {
+				t.Errorf("mayPruneShards = %v, want %v", got, r.want)
+			}
+		})
+	}
+}

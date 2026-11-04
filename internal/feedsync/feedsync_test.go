@@ -697,3 +697,55 @@ func TestHTTPSourceStopsAStalledBody(t *testing.T) {
 		t.Errorf("err = %v, want errIdle", err)
 	}
 }
+
+func TestSyncMarksNeededShardsSoAnUnusedOneCanBePrunedLater(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	now = func() time.Time { return start }
+	t.Cleanup(func() { now = time.Now })
+
+	mustSync(t, db, folder(t, out), "npm", "pypi", "signals", "mapping")
+	// A later scan needs npm only, 31 days on.
+	later := start.Add(31 * 24 * time.Hour)
+	now = func() time.Time { return later }
+	mustSync(t, db, folder(t, out), "npm", "signals", "mapping")
+
+	gone, err := db.PruneShards([]string{"npm"}, later, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gone, []string{"pypi"}) {
+		t.Errorf("pruned %v, want [pypi]: npm was needed today, pypi 31 days ago", gone)
+	}
+}
+
+func TestPrunedShardIsSyncedAgainWhenAnImageNeedsIt(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	now = func() time.Time { return start }
+	t.Cleanup(func() { now = time.Now })
+	mustSync(t, db, folder(t, out), "pypi", "signals", "mapping")
+	want := recordIDs(t, db, "PyPI", "requests")
+	if len(want) == 0 {
+		t.Fatal("the test feed has no PyPI requests record")
+	}
+	if gone, err := db.PruneShards(nil, start.Add(40*24*time.Hour), 30*24*time.Hour); err != nil || !slices.Contains(gone, "pypi") {
+		t.Fatalf("PruneShards = %v, %v", gone, err)
+	}
+	if got := recordIDs(t, db, "PyPI", "requests"); len(got) != 0 {
+		t.Fatalf("records stay after the prune: %v", got)
+	}
+
+	res := mustSync(t, db, folder(t, out), "pypi", "signals", "mapping")
+
+	if !slices.Contains(res.Applied, "pypi") {
+		t.Errorf("Applied = %v, want the snapshot of pypi again", res.Applied)
+	}
+	if got := recordIDs(t, db, "PyPI", "requests"); !reflect.DeepEqual(got, want) {
+		t.Errorf("records after the second sync = %v, want %v", got, want)
+	}
+}

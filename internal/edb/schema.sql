@@ -5,14 +5,19 @@ CREATE TABLE IF NOT EXISTS feed_meta (
 
 CREATE TABLE IF NOT EXISTS shard_state (
     shard TEXT PRIMARY KEY,
-    seq   INTEGER NOT NULL
+    seq   INTEGER NOT NULL,
+    -- The last time a sync said that a scan needed this shard (RFC 3339).
+    -- PruneShards drops a shard that nothing needed for a long time. NULL
+    -- means no sync marked it yet, and such a shard is never pruned.
+    last_needed TEXT
 ) WITHOUT ROWID;
 
 -- A record ID is unique inside one shard only, as in the pipeline store.
+-- data is the record JSON compressed with feed.CompressBlob.
 CREATE TABLE IF NOT EXISTS records (
     id    TEXT NOT NULL,
     shard TEXT NOT NULL,
-    json  TEXT NOT NULL,
+    data  BLOB NOT NULL,
     PRIMARY KEY (shard, id)
 ) WITHOUT ROWID;
 

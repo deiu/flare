@@ -328,6 +328,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	if mayPruneShards(o, wholeMac, clean, dockerCov) {
+		if err := pruneUnusedShards(db, comps, now()); err != nil {
+			// A failed prune only leaves old shards in the file.
+			out.Errors = append(out.Errors, fmt.Sprintf("unused feed data was not removed: %v", err))
+		}
+	}
 	out.FeedSeq = seq
 	maps.Copy(out.Stale, stale)
 	// Ruling R46: a missing shard is a known gap of the feed (an ecosystem
@@ -766,14 +772,7 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	ecos := map[string]bool{}
-	for _, c := range comps {
-		if c.Ecosystem != "" {
-			ecos[c.Ecosystem] = true
-		}
-	}
-	need := feedsync.NeededShards(slices.Sorted(maps.Keys(ecos)))
-	res, err := feedsync.Sync(ctx, db, src, pub, need, filepath.Join(o.DataDir, "tmp"))
+	res, err := feedsync.Sync(ctx, db, src, pub, neededShards(comps), filepath.Join(o.DataDir, "tmp"))
 	if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
 		return 0, nil, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
 	}
@@ -781,6 +780,48 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 		return 0, nil, nil, err
 	}
 	return res.Seq, res.Stale, res.Missing, nil
+}
+
+// neededShards returns the shards that the components need.
+func neededShards(comps []inventory.Component) []string {
+	ecos := map[string]bool{}
+	for _, c := range comps {
+		if c.Ecosystem != "" {
+			ecos[c.Ecosystem] = true
+		}
+	}
+	return feedsync.NeededShards(slices.Sorted(maps.Keys(ecos)))
+}
+
+// unusedShardAge is how long a package or distro shard may go unneeded
+// before a scan drops it (ruling R62).
+const unusedShardAge = 30 * 24 * time.Hour
+
+// mayPruneShards says whether this scan knows the full list of needed
+// shards (ruling R62). Only a scan of the whole Mac does, with every area
+// clean and the images all read: a scan of one area, of other folders, with
+// no sync, with a failed area, or while Docker is stopped misses components,
+// and the shards that they need would look unused.
+func mayPruneShards(o Options, wholeMac bool, clean map[string]bool, dock dockerCoverage) bool {
+	if o.NoSync || !wholeMac || !dock.images {
+		return false
+	}
+	for _, ok := range clean {
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// pruneUnusedShards drops the package and distro shards that no scan needed
+// for unusedShardAge, then gives the freed pages back to the disk.
+func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time) error {
+	gone, err := db.PruneShards(neededShards(comps), now, unusedShardAge)
+	if err != nil || len(gone) == 0 {
+		return err
+	}
+	return db.IncrementalVacuum()
 }
 
 // signalIDs returns every ID and alias of the matched records, sorted and

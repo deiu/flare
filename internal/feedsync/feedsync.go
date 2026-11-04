@@ -20,10 +20,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 )
+
+// now is the clock of Sync; a test replaces it, so that no test has to wait
+// for a shard to age.
+var now = time.Now
 
 const (
 	manifestPath = "manifest.json"
@@ -182,6 +187,13 @@ func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, ne
 		res.Applied = append(res.Applied, r.shard)
 	}
 	slices.Sort(res.Applied)
+
+	// A needed shard is marked even when it was up to date or stale: the
+	// mark says only that a scan wanted it, which is what keeps PruneShards
+	// away from it. A cancelled run marks too, because the scan needed them.
+	if err := db.MarkShardsNeeded(need, now()); err != nil {
+		return res, err
+	}
 
 	// Shard seqs are the truth for what is applied, so recording the feed
 	// seq is safe even when a shard is stale or the run was cancelled.

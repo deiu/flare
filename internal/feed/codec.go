@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -58,4 +59,36 @@ func ReadEntries(r io.Reader, fn func(Entry) error) error {
 			return err
 		}
 	}
+}
+
+// blobCodec holds one encoder and one decoder for whole blobs. A sync writes
+// many thousands of records, and a new zstd encoder per record would allocate
+// its state each time. EncodeAll and DecodeAll are safe for concurrent use,
+// and one goroutine each keeps memory low, as in ReadEntries.
+var blobCodec = sync.OnceValues(func() (*zstd.Encoder, *zstd.Decoder) {
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		panic(err) // only a bad option fails, and the options are constants
+	}
+	dec, err := zstd.NewReader(nil,
+		zstd.WithDecoderMaxMemory(maxDecoderMemory),
+		zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		panic(err)
+	}
+	return enc, dec
+})
+
+// CompressBlob returns b compressed as one zstd frame. The engine database
+// stores each record this way, because plain JSON took 390 MB.
+func CompressBlob(b []byte) []byte {
+	enc, _ := blobCodec()
+	return enc.EncodeAll(b, nil)
+}
+
+// DecompressBlob reverses CompressBlob. It shares the memory limit of
+// ReadEntries, so a damaged or hostile blob cannot allocate a huge buffer.
+func DecompressBlob(b []byte) ([]byte, error) {
+	_, dec := blobCodec()
+	return dec.DecodeAll(b, nil)
 }

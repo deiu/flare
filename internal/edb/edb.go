@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
@@ -35,6 +37,10 @@ const (
 type DB struct {
 	db *sql.DB // writer, one connection
 	rd *sql.DB // reader, query only
+
+	// vacuumErr is the error of the VACUUM that makes the file shrink after
+	// the upgrade to schema 2. The database is valid without it.
+	vacuumErr error
 }
 
 // PkgKey identifies a package; Name is normalized with NormalizeName.
@@ -59,7 +65,7 @@ type Changes struct {
 
 // Open opens or creates the database at path (WAL mode, busy timeout 5000 ms).
 func Open(path string) (*DB, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -73,13 +79,17 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("edb: init schema: %w", err)
 	}
+	vacuumErr := settleAutoVacuum(db)
 	rd, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &DB{db: db, rd: rd}, nil
+	return &DB{db: db, rd: rd, vacuumErr: vacuumErr}, nil
 }
+
+// VacuumErr returns the error of the VACUUM that the upgrade to schema 2\n// needs, or nil. The database works without it and the next Open tries again;\n// only the file stays large until then.
+func (d *DB) VacuumErr() error { return d.vacuumErr }
 
 // ErrNoDatabase means OpenReadOnly found no database file: no engine
 // command has run with this data folder yet.
@@ -104,14 +114,20 @@ func OpenReadOnly(path string) (*DB, error) {
 }
 
 // schemaVersion is the version of schema.sql that migrate brings a database
-// to. It is stored in PRAGMA user_version.
-const schemaVersion = 1
+// to. It is stored in PRAGMA user_version. Version 2 stores records as
+// compressed blobs and keeps when a shard was last needed.
+const schemaVersion = 2
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
-// EXISTS cannot change, before the schema runs. Version 0 had an inputs
-// table keyed by path alone, which nothing ever wrote; two scanners can read
-// the same path as two kinds of input, so the table is dropped and the
-// schema makes it again keyed by kind and path.
+// EXISTS cannot change, before the schema runs.
+//
+// Before version 2 (and in version 0, whose inputs table was keyed by path
+// alone), the tables below were made with other columns. They hold only data
+// that a sync or a scan makes again, so one transaction drops them, and the
+// schema makes them again. The next sync downloads the shards again. The
+// marks, notified rows, settings, findings and the rest of the feed state are
+// not touched: they cannot be made again. A failure before the commit leaves
+// the database as it was.
 func migrate(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -120,10 +136,43 @@ func migrate(db *sql.DB) error {
 	if v >= schemaVersion {
 		return nil
 	}
-	if _, err := db.Exec(`DROP TABLE IF EXISTS inputs`); err != nil {
+	tx, err := db.Begin()
+	if err != nil {
 		return err
 	}
-	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+	defer tx.Rollback()
+	for _, t := range []string{"records", "affected", "shard_state", "inputs", "matches", "gocalls"} {
+		if _, err := tx.Exec(`DROP TABLE IF EXISTS ` + t); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// settleAutoVacuum puts a database that is not yet in incremental auto_vacuum
+// mode into it, with one VACUUM. SQLite takes that mode only before the first
+// table or with a VACUUM. Setting it before the first table has no effect
+// here, because the WAL pragma of the DSN already wrote the file header, so a
+// new database is converted by a VACUUM of an empty file, which costs
+// nothing. VACUUM cannot run inside a transaction and needs free disk space,
+// so this runs after the upgrade commit and its failure is not fatal: the
+// database is valid at schema 2 either way. The check is one pragma read, so
+// every later Open of a database that is still not converted tries again.
+func settleAutoVacuum(db *sql.DB) error {
+	var mode int
+	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`VACUUM`)
 	return err
 }
 
@@ -225,6 +274,98 @@ func (d *DB) ResetFeed() error {
 		}
 	}
 	return tx.Commit()
+}
+
+// MarkShardsNeeded records that a scan needed the shards at time at. A shard
+// with no stored sequence has no row and is skipped: there is nothing to
+// keep, and the next sync that applies it is followed by a new mark.
+func (d *DB) MarkShardsNeeded(shards []string, at time.Time) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, s := range shards {
+		if _, err := tx.Exec(`UPDATE shard_state SET last_needed = ? WHERE shard = ?`,
+			at.UTC().Format(time.RFC3339), s); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// prunable says whether PruneShards may drop a shard: only the package and
+// distro shards. Signals, mapping, eol and the flare-* shards serve every
+// finding, so they are never dropped.
+func prunable(shard string) bool {
+	switch shard {
+	case feed.ShardSignals, feed.ShardMapping, feed.ShardEOL:
+		return false
+	}
+	return !strings.HasPrefix(shard, "flare-")
+}
+
+// PruneShards drops the records, the affected index, the stored matches of
+// its packages and the shard state of each package or distro shard that is
+// not in needed and was last needed more than unusedFor before now. It returns
+// the shards it dropped, sorted. A shard whose last_needed is NULL is kept:
+// nothing says how long it was unused, and the next sync that needs it marks
+// it. Findings are not touched; the next scan removes those whose records
+// are gone by the normal rules. Dropping the shard state makes a later sync
+// download the shard again. Call IncrementalVacuum afterwards to shrink the
+// file.
+func (d *DB) PruneShards(needed []string, now time.Time, unusedFor time.Duration) ([]string, error) {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT shard, last_needed FROM shard_state WHERE last_needed IS NOT NULL ORDER BY shard`)
+	if err != nil {
+		return nil, err
+	}
+	var gone []string
+	for rows.Next() {
+		var shard, last string
+		if err := rows.Scan(&shard, &last); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		t, err := time.Parse(time.RFC3339, last)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("edb: bad stored last_needed %q of shard %s: %w", last, shard, err)
+		}
+		if prunable(shard) && !slices.Contains(needed, shard) && now.Sub(t) > unusedFor {
+			gone = append(gone, shard)
+		}
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, err
+	}
+	for _, shard := range gone {
+		ch := Changes{Packages: map[PkgKey]bool{}, CVEs: map[string]bool{}}
+		if err := clearShard(tx, shard, &ch); err != nil {
+			return nil, err
+		}
+		if err := dropMatches(tx, ch); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`DELETE FROM shard_state WHERE shard = ?`, shard); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return gone, nil
+}
+
+// IncrementalVacuum gives the free pages of the file back to the disk. It
+// does nothing when the database is not in incremental auto_vacuum mode.
+func (d *DB) IncrementalVacuum() error {
+	_, err := d.db.Exec(`PRAGMA incremental_vacuum`)
+	return err
 }
 
 // ShardSeq returns the sequence the shard was last synced to. The bool is
@@ -397,15 +538,15 @@ func applyRecord(tx *sql.Tx, shard string, put bool, e feed.Entry, ch *Changes) 
 	if put && e.Vuln == nil {
 		return fmt.Errorf("edb: put %q in shard %s has no vuln", e.ID, shard)
 	}
-	var old string
-	err := tx.QueryRow(`SELECT json FROM records WHERE shard = ? AND id = ?`, shard, e.ID).Scan(&old)
+	var old []byte
+	err := tx.QueryRow(`SELECT data FROM records WHERE shard = ? AND id = ?`, shard, e.ID).Scan(&old)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return err
 	default:
-		var rec feed.Record
-		if err := json.Unmarshal([]byte(old), &rec); err != nil {
+		rec, err := decodeRecord(old)
+		if err != nil {
 			return fmt.Errorf("edb: stored record %q is damaged: %w", e.ID, err)
 		}
 		for _, a := range rec.Affected {
@@ -425,7 +566,7 @@ func applyRecord(tx *sql.Tx, shard string, put bool, e feed.Entry, ch *Changes) 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO records (id, shard, json) VALUES (?, ?, ?)`, e.ID, shard, string(body)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO records (id, shard, data) VALUES (?, ?, ?)`, e.ID, shard, feed.CompressBlob(body)); err != nil {
 		return err
 	}
 	for _, a := range e.Vuln.Affected {
@@ -440,11 +581,22 @@ func applyRecord(tx *sql.Tx, shard string, put bool, e feed.Entry, ch *Changes) 
 	return nil
 }
 
+// decodeRecord reads a record from its stored compressed blob.
+func decodeRecord(blob []byte) (feed.Record, error) {
+	var rec feed.Record
+	body, err := feed.DecompressBlob(blob)
+	if err != nil {
+		return rec, err
+	}
+	err = json.Unmarshal(body, &rec)
+	return rec, err
+}
+
 // RecordsFor returns the records that list the package, found through the
 // index on ecosystem and normalized name. A record that two shards both hold
 // is returned once.
 func (d *DB) RecordsFor(ecosystem, name string) ([]feed.Record, error) {
-	rows, err := d.rd.Query(`SELECT r.json FROM affected a
+	rows, err := d.rd.Query(`SELECT r.data FROM affected a
 		JOIN records r ON r.shard = a.shard AND r.id = a.record_id
 		WHERE a.ecosystem = ? AND a.name_norm = ?
 		ORDER BY r.id, r.shard`, ecosystem, NormalizeName(ecosystem, name))
@@ -455,12 +607,12 @@ func (d *DB) RecordsFor(ecosystem, name string) ([]feed.Record, error) {
 	var out []feed.Record
 	seen := map[string]bool{}
 	for rows.Next() {
-		var body string
+		var body []byte
 		if err := rows.Scan(&body); err != nil {
 			return nil, err
 		}
-		var rec feed.Record
-		if err := json.Unmarshal([]byte(body), &rec); err != nil {
+		rec, err := decodeRecord(body)
+		if err != nil {
 			return nil, err
 		}
 		if !seen[rec.ID] {
