@@ -296,6 +296,45 @@ func TestNotFromRegistryIsNotChecked(t *testing.T) {
 	}
 }
 
+// TestPrivateRegistryPackageIsNotChecked checks ruling R43: a package that
+// the lock file resolves from a host that is not the public registry is not
+// checked, so a private package whose name a public malicious package copies
+// (dependency confusion) can never match that record as certain. An entry
+// with no resolved URL stays a component. The fixtures have no manifest, so
+// the rule cannot depend on one.
+func TestPrivateRegistryPackageIsNotChecked(t *testing.T) {
+	nfr := inventory.ReasonNotFromRegistry
+	tests := []struct {
+		fixture        string
+		wantComponents []string
+		wantNotChecked map[string]string
+	}{
+		{"privnpm", []string{"leftpad", "lodash", "yarnhosted"}, map[string]string{"acme-utils": nfr}},
+		{"privnpm1", []string{"lodash"}, map[string]string{"acme-utils": nfr, "acme-core": nfr}},
+		{"privyarn", []string{"leftpad", "lodash"}, map[string]string{"@acme/utils": nfr}},
+		{"privpnpm", []string{"left-pad"}, map[string]string{"@acme/utils": nfr}},
+		{"privpnpm6", nil, map[string]string{"left-pad": nfr}},
+		{"privuv", []string{"requests"}, map[string]string{"acme-utils": nfr}},
+		{"privpoetry", []string{"mirrored", "requests"}, map[string]string{"acme-utils": nfr}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			res := scanFixture(t, tt.fixture)
+			if len(res.Errors) != 0 {
+				t.Fatalf("errors: %v", res.Errors)
+			}
+			got := componentNames(res)
+			slices.Sort(got)
+			if !reflect.DeepEqual(got, tt.wantComponents) {
+				t.Errorf("components = %v, want %v", got, tt.wantComponents)
+			}
+			if nc := notCheckedByName(res); !reflect.DeepEqual(nc, tt.wantNotChecked) {
+				t.Errorf("not checked = %v, want %v", nc, tt.wantNotChecked)
+			}
+		})
+	}
+}
+
 func TestWorkspaceMemberDependencyIsUnknown(t *testing.T) {
 	res := scanFixture(t, "npmworkspace")
 	if lodash := find(t, res, "lodash"); !lodash.Dep.Direct || !lodash.Dep.DirectKnown {

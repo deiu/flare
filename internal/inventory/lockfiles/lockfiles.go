@@ -289,6 +289,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 	if err != nil {
 		lockRel = path
 	}
+	foreign := foreignPackages(f.id, data)
 	seen := map[string]bool{}
 	var comps []inventory.Component
 	var unchecked []inventory.NotChecked
@@ -302,10 +303,12 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		if pkg.Name == "" {
 			continue
 		}
-		if notFromRegistry(pkg, di) {
+		if notFromRegistry(pkg, di) || foreign[foreignKey(f.eco, pkg)] {
 			// A git commit, a folder or a workspace member has a version number
 			// that says nothing about the code; matching it against registry
 			// advisories would be a guess (docs/conventions/doubt-means-not-sure.md).
+			// A package from a private registry is another package with the
+			// same name (ruling R43).
 			name, version := pkg.Name, pkg.Version
 			if ref, ok := di.localReplaced[name]; ok {
 				name, version = ref.path, ref.version
@@ -389,6 +392,15 @@ func notFromRegistry(pkg *extractor.Package, di depInfo) bool {
 		return true
 	}
 	return di.isNonRegistry(pkg.Name, pkg.Version)
+}
+
+// foreignKey is the key of a package in the result of foreignPackages.
+func foreignKey(eco string, pkg *extractor.Package) string {
+	name := pkg.Name
+	if eco == "PyPI" {
+		name = normalizePyPI(name)
+	}
+	return name + "@" + pkg.Version
 }
 
 func groupsOf(pkg *extractor.Package) []string {

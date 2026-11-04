@@ -42,8 +42,9 @@ type depInfo struct {
 	graph   bool
 	// chains maps "name@version" to the shortest chain from a direct dependency.
 	chains map[string][]string
-	// nonRegistry holds "name@version" (name normalized for PyPI) of packages
-	// that the lock file says come from git, a path or a workspace.
+	// nonRegistry holds "name@version" of the npm packages that the lock file
+	// says come from a path or a workspace. foreignPackages finds the other
+	// sources that are not the public registry, for every format.
 	nonRegistry map[string]bool
 }
 
@@ -92,14 +93,10 @@ func loadDirect(id, lockName string, lock, manifest []byte) (depInfo, error) {
 		return loadNode(id, lock, manifest)
 	case fmtRequirements:
 		return depInfo{known: true, all: true}, nil
-	case fmtPoetry:
-		d, err := loadTOML(manifest, pyprojectNames)
-		d.nonRegistry = poetrySources(lock)
-		return d, err
-	case fmtUV:
-		d, err := loadTOML(manifest, pyprojectNames)
-		d.nonRegistry = uvSources(lock)
-		return d, err
+	case fmtPoetry, fmtUV:
+		// The packages from git, a path or another index are found by
+		// foreignPackages, which needs no manifest.
+		return loadTOML(manifest, pyprojectNames)
 	case fmtPipfile:
 		return loadTOML(manifest, pipfileNames)
 	case fmtGoMod:
@@ -469,53 +466,6 @@ func loadTOML(manifest []byte, names func(map[string]any) []string) (depInfo, er
 	}
 	d.workspaces = asMap(asMap(asMap(doc["tool"])["uv"])["workspace"]) != nil
 	return d, nil
-}
-
-// uvSources lists the uv.lock packages whose source is not a registry: git, a
-// path, a directory, an editable folder, a virtual project or a workspace
-// member. The uv extractor shows only git sources, so the file is read here.
-func uvSources(lock []byte) map[string]bool {
-	var doc struct {
-		Package []struct {
-			Name    string         `toml:"name"`
-			Version string         `toml:"version"`
-			Source  map[string]any `toml:"source"`
-		} `toml:"package"`
-	}
-	out := map[string]bool{}
-	if _, err := toml.Decode(string(lock), &doc); err != nil {
-		return out
-	}
-	for _, p := range doc.Package {
-		if _, registry := p.Source["registry"]; !registry && len(p.Source) > 0 {
-			out[normalizePyPI(p.Name)+"@"+p.Version] = true
-		}
-	}
-	return out
-}
-
-// poetrySources lists the poetry.lock packages from git, a file, a folder or a
-// URL, or from a private index.
-func poetrySources(lock []byte) map[string]bool {
-	var doc struct {
-		Package []struct {
-			Name    string `toml:"name"`
-			Version string `toml:"version"`
-			Source  struct {
-				Type string `toml:"type"`
-			} `toml:"source"`
-		} `toml:"package"`
-	}
-	out := map[string]bool{}
-	if _, err := toml.Decode(string(lock), &doc); err != nil {
-		return out
-	}
-	for _, p := range doc.Package {
-		if p.Source.Type != "" {
-			out[normalizePyPI(p.Name)+"@"+p.Version] = true
-		}
-	}
-	return out
 }
 
 func asMap(v any) map[string]any {

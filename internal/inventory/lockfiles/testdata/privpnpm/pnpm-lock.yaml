@@ -1,0 +1,21 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      '@acme/utils':
+        specifier: 1.0.0
+        version: 1.0.0
+      left-pad:
+        specifier: 1.3.0
+        version: 1.3.0
+
+packages:
+  '@acme/utils@1.0.0':
+    resolution: {integrity: sha512-aaa, tarball: https://npm.acme.internal/@acme/utils/-/utils-1.0.0.tgz}
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-bbb}
+
+snapshots:
+  '@acme/utils@1.0.0': {}
+  left-pad@1.3.0: {}

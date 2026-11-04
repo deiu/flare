@@ -51,7 +51,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 5
+const cacheVersion = 6
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 

@@ -1,0 +1,38 @@
+[[package]]
+name = "acme-utils"
+version = "1.0.0"
+description = "Internal helpers"
+optional = false
+python-versions = "*"
+files = []
+
+[package.source]
+type = "legacy"
+url = "https://pypi.acme.internal/simple"
+reference = "acme"
+
+[[package]]
+name = "mirrored"
+version = "3.0.0"
+description = "From a source that points at PyPI"
+optional = false
+python-versions = "*"
+files = []
+
+[package.source]
+type = "legacy"
+url = "https://pypi.org/simple"
+reference = "pypi-mirror"
+
+[[package]]
+name = "requests"
+version = "2.31.0"
+description = "HTTP"
+optional = false
+python-versions = "*"
+files = []
+
+[metadata]
+lock-version = "2.0"
+python-versions = "^3.11"
+content-hash = "x"
