@@ -379,11 +379,12 @@ func TestRunWithNoSyncUsesTheStoredFeed(t *testing.T) {
 // The components of its ecosystem are not checked, never silently clean.
 func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 	tests := []struct {
-		name      string
-		feed      func(t *testing.T) string
-		wantStale bool
+		name        string
+		feed        func(t *testing.T) string
+		wantStale   bool
+		wantMissing bool
 	}{
-		{"a shard that the feed does not list", feedWithoutNPM, true},
+		{"a shard that the feed does not list", feedWithoutNPM, false, true},
 		{"a shard whose file is gone", func(t *testing.T) string {
 			dir := t.TempDir()
 			m := testfeed.Build(t, dir, "seq1")
@@ -391,7 +392,7 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 				t.Fatal(err)
 			}
 			return dir
-		}, true},
+		}, true, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -406,6 +407,9 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 			}
 			if _, ok := out.Stale["npm"]; ok != tc.wantStale {
 				t.Errorf("Stale = %v, want npm stale: %v", out.Stale, tc.wantStale)
+			}
+			if got := slices.Contains(out.Missing, "npm"); got != tc.wantMissing {
+				t.Errorf("Missing = %v, want npm missing: %v", out.Missing, tc.wantMissing)
 			}
 			found := false
 			for _, nc := range out.NotChecked {

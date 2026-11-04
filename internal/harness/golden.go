@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -206,10 +207,13 @@ type goldenExpected struct {
 	// goldenErrors). Empty means no error and no lines in Output.Errors.
 	Error string `json:"error"`
 	// Stale is Output.Stale: each shard that could not be brought up to
-	// date, or that the feed does not list, with the reason. Left out, the
-	// output must have none, so that a shard that turns stale in a case
-	// (and with it the coverage of stored findings) shows.
+	// date, with the reason. Left out, the output must have none, so that a
+	// shard that turns stale in a case (and with it the coverage of stored
+	// findings) shows.
 	Stale map[string]string `json:"stale"`
+	// Missing is Output.Missing: the needed shards that the feed does not
+	// list (ruling R46). Left out, the output must have none.
+	Missing []string `json:"missing"`
 }
 
 // goldenFinding is the part of a finding that a case pins: what decides
@@ -337,6 +341,9 @@ func RunGolden(t *testing.T, caseDir string) {
 	}
 	if want.Error == "" && !maps.Equal(want.Stale, out.Stale) {
 		t.Errorf("stale shards = %v, want %v", out.Stale, want.Stale)
+	}
+	if want.Error == "" && !slices.Equal(want.Missing, out.Missing) && len(want.Missing)+len(out.Missing) > 0 {
+		t.Errorf("missing shards = %v, want %v", out.Missing, want.Missing)
 	}
 }
 

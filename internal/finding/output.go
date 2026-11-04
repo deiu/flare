@@ -13,10 +13,15 @@ const SchemaVersion = 1
 // Output is the JSON that the harness, the agent and the app read (main
 // design 8).
 type Output struct {
-	Schema        int                    `json:"schema"`
-	Generated     time.Time              `json:"generated"`
-	FeedSeq       int64                  `json:"feed_seq"`
-	Stale         map[string]string      `json:"stale"`
+	Schema    int               `json:"schema"`
+	Generated time.Time         `json:"generated"`
+	FeedSeq   int64             `json:"feed_seq"`
+	Stale     map[string]string `json:"stale"`
+	// Missing lists the needed shards that the feed does not list at all
+	// (ruling R46), such as an ecosystem the pipeline does not collect. It
+	// is a known gap of the feed, not a broken scan, so it is apart from
+	// Stale; the components of such a shard are in NotChecked.
+	Missing       []string               `json:"missing"`
 	Actions       []ActionGroup          `json:"actions"`
 	Findings      []Finding              `json:"findings"`
 	Marked        []Finding              `json:"marked"`
@@ -31,6 +36,7 @@ func NewOutput() Output {
 	return Output{
 		Schema:        SchemaVersion,
 		Stale:         map[string]string{},
+		Missing:       []string{},
 		Actions:       []ActionGroup{},
 		Findings:      []Finding{},
 		Marked:        []Finding{},

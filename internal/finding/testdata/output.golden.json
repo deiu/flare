@@ -5,6 +5,9 @@
   "stale": {
     "kev": "older than 3 days"
   },
+  "missing": [
+    "ubuntu-24.04"
+  ],
   "actions": [
     {
       "action": {

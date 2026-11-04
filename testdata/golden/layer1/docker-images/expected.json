@@ -55,7 +55,7 @@
       "reason": "distro_not_in_feed"
     }
   ],
-  "stale": {
-    "ubuntu-24.04": "not in the feed"
-  }
+  "missing": [
+    "ubuntu-24.04"
+  ]
 }

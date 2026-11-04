@@ -45,7 +45,7 @@ func (s *server) tools() []namedTool {
 	noParams := schema(nil)
 	return []namedTool{
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
-			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, scan errors and whether agent access is on."}, s.status, true},
+			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors and whether agent access is on."}, s.status, true},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
 			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
@@ -90,8 +90,8 @@ func (s *server) lastOutput() (finding.Output, error) {
 }
 
 // dataState returns the errors of the saved scan and whether it was
-// complete: no error line and no stale shard. With no saved scan there is
-// nothing complete to answer from.
+// complete: no error line and no stale shard. A missing shard does not count
+// (completeOf). With no saved scan there is nothing complete to answer from.
 func (s *server) dataState() ([]string, bool, error) {
 	out, err := s.lastOutput()
 	var te *toolError
@@ -105,7 +105,11 @@ func (s *server) dataState() ([]string, bool, error) {
 }
 
 // completeOf reports whether an output covers everything it was asked to:
-// no error line (an area, the ports, a save) and no stale or missing shard.
+// no error line (an area, the ports, a save) and no stale shard. A missing
+// shard (one the feed never lists, such as Cargo or Ubuntu) is a known gap of
+// the feed and leaves the scan complete (ruling R46): with it, a Mac with one
+// Ubuntu image would never read as complete. The status names the missing
+// shards, and their components are in the not checked list.
 func completeOf(out finding.Output) bool {
 	return len(out.Errors) == 0 && len(out.Stale) == 0
 }
@@ -154,6 +158,7 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		"last_scan":          out.Generated,
 		"feed_seq":           seq,
 		"stale_shards":       out.Stale,
+		"missing_shards":     out.Missing,
 		"errors":             out.Errors,
 		"complete":           completeOf(out),
 		"agent_access":       st.AgentAccess,

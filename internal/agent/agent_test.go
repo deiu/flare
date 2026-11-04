@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -313,6 +314,59 @@ func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
 	}
 }
 
+// saveOutput stores out as the last scan output, as a whole scan does.
+func saveOutput(t *testing.T, o engine.Options, out finding.Output) {
+	t.Helper()
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveOutput(body, testNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMissingShardsLeaveTheScanComplete checks ruling R46: a shard that the
+// feed never lists is a known gap, so the agent reads the scan as complete
+// and sees the gap by name; a stale shard still makes it incomplete.
+func TestMissingShardsLeaveTheScanComplete(t *testing.T) {
+	tests := []struct {
+		name         string
+		stale        map[string]string
+		missing      []string
+		wantComplete bool
+	}{
+		{"a missing shard only", nil, []string{"ubuntu-24.04"}, true},
+		{"a stale shard", map[string]string{"npm": "hash mismatch"}, nil, false},
+		{"neither", nil, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := testOptions(t)
+			enable(t, o)
+			out := finding.NewOutput()
+			out.Generated = testNow
+			maps.Copy(out.Stale, tt.stale)
+			out.Missing = append(out.Missing, tt.missing...)
+			saveOutput(t, o, out)
+			r := startServer(t, o).tool("flare_status", nil)
+			var complete bool
+			var missing []string
+			if err := json.Unmarshal(r.body["complete"], &complete); err != nil || complete != tt.wantComplete {
+				t.Errorf("complete = %s, want %v", r.body["complete"], tt.wantComplete)
+			}
+			if err := json.Unmarshal(r.body["missing_shards"], &missing); err != nil || !slices.Equal(missing, out.Missing) {
+				t.Errorf("missing_shards = %s, want %v", r.body["missing_shards"], out.Missing)
+			}
+		})
+	}
+}
+
 // TestNotCheckedGivesTheAgentACountOfUnmappedApps checks ruling R48 and
 // engine design 12.2: the agent does not get the full inventory, so the apps
 // that are not in the mapping reach it as one count; every other not checked
@@ -328,18 +382,7 @@ func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
 		{Kind: inventory.KindApp, Name: "Broken", Location: "/Applications/Broken.app", Reason: inventory.ReasonUnparsed},
 		{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed},
 	}
-	body, err := json.Marshal(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SaveOutput(body, testNow); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
+	saveOutput(t, o, out)
 
 	c := startServer(t, o)
 	r := c.tool("flare_not_checked", nil)

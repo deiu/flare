@@ -310,6 +310,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	out.FeedSeq = seq
 	maps.Copy(out.Stale, stale)
+	// Ruling R46: a missing shard is a known gap of the feed (an ecosystem
+	// the pipeline does not collect), not a broken scan, so it goes to
+	// Missing and not to Stale, and the agent's complete flag ignores it.
+	// The coverage rules still see both (gaps), because neither has the
+	// records that could prove a stored finding fixed (R36, R36b).
+	out.Missing = append(out.Missing, missing...)
+	slices.Sort(out.Missing)
+	gaps := maps.Clone(out.Stale)
+	for _, shard := range missing {
+		gaps[shard] = "not in the feed"
+	}
 
 	// The ecosystems come from the database after the sync: a shard that the
 	// feed does not list, or that never arrived, has no records, so its
@@ -365,8 +376,8 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
-	covered := coverage(o, clean, dockerCov, out.Stale, missing)
-	if err := storeFindings(db, fs, findingCoverage(covered, out.Stale)); err != nil {
+	covered := coverage(o, clean, dockerCov, gaps, missing)
+	if err := storeFindings(db, fs, findingCoverage(covered, gaps)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	// Inputs and matches are caches whose rows stay true on their own, so
@@ -699,9 +710,8 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 }
 
 // syncFeed brings the shards that the components need up to date and
-// returns the feed seq, the stale shards (the missing ones included, for the
-// output) and the needed shards that the feed does not list. With NoSync it
-// only reads the stored seq.
+// returns the feed seq, the stale shards and the needed shards that the feed
+// does not list. With NoSync it only reads the stored seq.
 func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component) (int64, map[string]string, []string, error) {
 	if o.NoSync {
 		_, seq, err := db.FeedState()
@@ -729,16 +739,7 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	// A needed shard that the feed does not list is stale too: its
-	// components are not checked, and the output must say why.
-	stale := maps.Clone(res.Stale)
-	if stale == nil {
-		stale = map[string]string{}
-	}
-	for _, shard := range res.Missing {
-		stale[shard] = "not in the feed"
-	}
-	return res.Seq, stale, res.Missing, nil
+	return res.Seq, res.Stale, res.Missing, nil
 }
 
 // signalIDs returns every ID and alias of the matched records, sorted and

@@ -127,6 +127,9 @@ func writeText(w io.Writer, out finding.Output, st engine.Stats) {
 	for _, shard := range slices.Sorted(maps.Keys(out.Stale)) {
 		fmt.Fprintf(w, "stale: %s: %s\n", shard, out.Stale[shard])
 	}
+	for _, shard := range out.Missing {
+		fmt.Fprintf(w, "not in the feed: %s\n", shard)
+	}
 
 	tiers := map[string]int{}
 	actions := map[string]int{}
