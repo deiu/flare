@@ -6,8 +6,10 @@ package finding
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
@@ -184,6 +186,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			keys = append(keys, f.Key)
 		}
 		action := top.Action.Title
+		severity, kev := top.Severity.Level, top.KEV != nil
 		if isGrouped(top) {
 			// One update covers every member, so the notification names the
 			// highest fix and the keys are all the members of the group.
@@ -196,13 +199,20 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			sort.Slice(members, func(i, j int) bool { return members[i].Key < members[j].Key })
 			var high *Finding
 			keys = keys[:0]
-			critical, kev := 0, false
+			// The counts, the severity and the KEV flag come from the same
+			// members, so the payload never disagrees with its title. A
+			// vulnerability counts once, however many findings it has.
+			seen, seenCritical := map[string]bool{}, map[string]bool{}
 			for _, f := range members {
 				keys = append(keys, f.Key)
+				seen[f.VulnID] = true
 				if f.Severity.Level == feed.SeverityCritical {
-					critical++
+					seenCritical[f.VulnID] = true
 				}
 				kev = kev || f.KEV != nil
+				if rankOf(f.Severity.Level) > rankOf(severity) {
+					severity = f.Severity.Level
+				}
 				if fixesBy(f, top) && (high == nil || higherFix(f, *high)) {
 					high = &f
 				}
@@ -213,21 +223,15 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 					action = title
 				}
 			} else {
-				title = appTitle(top.Component.Name, len(members), critical, kev)
+				title = appTitle(top.Component.Name, len(seen), len(seenCritical), kev)
 				if high != nil {
 					action = high.Action.Title
 				}
 			}
 		}
 		sort.Strings(keys)
-		severity := top.Severity.Level
-		for _, f := range fs {
-			if isGrouped(f) && rankOf(f.Severity.Level) > rankOf(severity) {
-				severity = f.Severity.Level
-			}
-		}
 		out = append(out, Notification{
-			VulnID: id, Title: title, Severity: severity, KEV: top.KEV != nil,
+			VulnID: id, Title: title, Severity: severity, KEV: kev,
 			Action: action, FindingKeys: keys,
 		})
 	}
@@ -278,16 +282,29 @@ func appTitle(name string, total, critical int, kev bool) string {
 // notification was sent. The group is by component and not by action: a
 // release with no fixed version (remove_or_mitigate) is still a problem of
 // the same OS or app, and with its own ID it would alarm the person again.
-// The app group has no installed version in its ID, so that an update that
-// is still behind keeps the state.
+// The group has no installed version in its ID, so that an update that is
+// still behind keeps the state: a folder that holds the version (a Homebrew
+// Cellar or Caskroom version folder, a runtime folder such as v20.1.0) is
+// replaced by its parent.
 func NotifyID(f Finding) string {
 	switch {
 	case f.Component.Kind == inventory.KindOS:
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	case isGrouped(f):
-		return "app|" + f.Component.Ecosystem + "|" + f.Component.Name + "|" + f.Component.Location.Path
+		return "app|" + f.Component.Ecosystem + "|" + f.Component.Name + "|" + groupPath(f.Component)
 	}
 	return f.VulnID
+}
+
+// groupPath is the location of a tool without its version: when the last
+// folder of the path is the version of the component, as written or with a
+// leading "v", the parent folder stands for it.
+func groupPath(c inventory.Component) string {
+	p := c.Location.Path
+	if c.Version != "" && strings.TrimPrefix(filepath.Base(p), "v") == strings.TrimPrefix(c.Version, "v") {
+		return filepath.Dir(p)
+	}
+	return p
 }
 
 // sentByVuln merges the sent rows of each primary ID into the most urgent

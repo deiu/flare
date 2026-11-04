@@ -330,8 +330,8 @@ func TestNotifyOncePerVulnID(t *testing.T) {
 }
 
 // appVuln is a vulnerability of an exposed app, with the fix version and
-// severity given. It is at tier notify when it is critical or KEV. Chrome and Firefox updates fix many records
-// at once, so the tests make many of them.
+// severity given. It is at tier notify when it is critical or KEV. Chrome and
+// Firefox updates fix many records at once, so the tests make many of them.
 func appVuln(app, vuln, fix, level string, kev bool) Finding {
 	facts := Facts{Severity: level, KEV: kev, Exposed: true, Confidence: "certain", Class: ClassTool}
 	f := Finding{
@@ -470,5 +470,48 @@ func TestAnEndOfLifeFindingOfAToolKeepsItsOwnNotificationID(t *testing.T) {
 	f.VulnID = EOLID("node", "18")
 	if got := NotifyID(f); got != f.VulnID {
 		t.Errorf("an end-of-life finding has no update to group under, got %q", got)
+	}
+}
+
+// folderTool is a tool whose location folder holds its version.
+func folderTool(kind inventory.Kind, name, version, path string) Finding {
+	f := appVuln(name, "CVE-2026-0001", "9.0", feed.SeverityCritical, false)
+	f.Component.Kind = kind
+	f.Component.Version = version
+	f.Component.Location.Path = path
+	return f
+}
+
+func TestAFormulaThatIsStillBehindKeepsItsGroupQuiet(t *testing.T) {
+	_, sent := Notifications([]Finding{folderTool(inventory.KindFormula, "foo", "1.0", "/opt/homebrew/Cellar/foo/1.0")}, nil)
+	later := folderTool(inventory.KindFormula, "foo", "1.1", "/opt/homebrew/Cellar/foo/1.1")
+	later.Key += "|later"
+	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+		t.Errorf("same app, same urgency, new version folder: %+v", got)
+	}
+}
+
+func TestARuntimeFolderWithAVPrefixKeepsItsGroupQuiet(t *testing.T) {
+	_, sent := Notifications([]Finding{folderTool(inventory.KindRuntime, "node", "20.1.0", "/Users/a/.nvm/versions/node/v20.1.0")}, nil)
+	later := folderTool(inventory.KindRuntime, "node", "20.2.0", "/Users/a/.nvm/versions/node/v20.2.0")
+	later.Key += "|later"
+	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+		t.Errorf("same runtime, same urgency, new version folder: %+v", got)
+	}
+}
+
+func TestTheTitleAndTheFieldsOfAnAppGroupAgree(t *testing.T) {
+	a := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false)
+	b := appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityHigh, true)
+	// A second finding of the same vulnerability is not a second vulnerability.
+	dup := a
+	dup.Key += "|again"
+	got, _ := Notifications([]Finding{a, b, dup}, nil)
+	if len(got) != 1 {
+		t.Fatalf("want one notification, got %+v", got)
+	}
+	n := got[0]
+	if n.Title != "Chrome: 2 vulnerabilities, 1 critical, KEV" || n.Severity != feed.SeverityCritical || !n.KEV {
+		t.Errorf("title and fields disagree: %+v", n)
 	}
 }
