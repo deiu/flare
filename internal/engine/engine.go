@@ -700,18 +700,20 @@ func signalIDs(ms []match.Match) []string {
 //
 // A stale shard whose data every finding uses (signals, mapping, eol, and
 // the flare-* shards) covers nothing, because its old data may be why a
-// finding is gone; findingCoverage handles a stale package shard. A shard
-// that the feed does not list (missing) never turns coverage off here: its
-// components are on the not checked list, and one Ubuntu image must not stop
-// every other finding from clearing. A scan with NoSync covers nothing: the
-// engine cannot know whether its stored shards are current. It returns nil
-// when nothing is covered.
+// finding is gone; findingCoverage handles a stale package shard. A missing
+// shard (one the feed does not list) turns coverage off only when it is
+// signals, mapping or eol (ruling R36b): without it every finding that
+// depends on it would read as fixed. A missing package shard, flare-*
+// included, keeps only the findings of its ecosystem (findingCoverage), so
+// that one Ubuntu image does not stop every other finding from clearing. A
+// scan with NoSync covers nothing: the engine cannot know whether its stored
+// shards are current. It returns nil when nothing is covered.
 func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
 	if o.NoSync {
 		return nil
 	}
 	for shard := range stale {
-		if globalShard(shard) && !slices.Contains(missing, shard) {
+		if coreShard(shard) || (globalShard(shard) && !slices.Contains(missing, shard)) {
 			return nil
 		}
 	}
@@ -763,16 +765,22 @@ func areaOf(k inventory.Kind) string {
 	return AreaMac
 }
 
-// globalShard says whether every finding may depend on a shard: the
-// signals give severity and KEV, the mapping resolves the products, the eol
-// data gives the end-of-life findings, and the flare-* shards hold the
-// records of the Mac apps, runtimes and macOS.
-func globalShard(shard string) bool {
+// coreShard says whether a shard holds data outside any one ecosystem: the
+// signals give severity and KEV, the mapping resolves the products, and the
+// eol data gives the end-of-life findings.
+func coreShard(shard string) bool {
 	switch shard {
 	case feed.ShardSignals, feed.ShardMapping, feed.ShardEOL:
 		return true
 	}
-	return strings.HasPrefix(shard, "flare-")
+	return false
+}
+
+// globalShard says whether every finding may depend on a shard: the core
+// shards, and the flare-* shards, which hold the records of the Mac apps,
+// runtimes and macOS.
+func globalShard(shard string) bool {
+	return coreShard(shard) || strings.HasPrefix(shard, "flare-")
 }
 
 // findingCoverage narrows the places covered for the stored findings: a

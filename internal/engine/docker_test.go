@@ -198,7 +198,10 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 		{"a missing Ubuntu shard keeps nothing else", map[string]string{"ubuntu-24.04": "not in the feed"}, []string{"ubuntu-24.04"}, false, true, true},
 		{"a stale signals shard covers nothing", map[string]string{"signals": "hash"}, nil, true, false, false},
 		{"a stale flare shard covers nothing", map[string]string{"flare-macapp": "hash"}, nil, true, false, false},
-		{"a missing eol shard does not turn coverage off", map[string]string{"eol": "not in the feed"}, []string{"eol"}, false, true, true},
+		// Without the eol data every end-of-life finding would read as fixed
+		// (ruling R36b).
+		{"a missing eol shard covers nothing", map[string]string{"eol": "not in the feed"}, []string{"eol"}, true, false, false},
+		{"a missing flare shard keeps only its own findings", map[string]string{"flare-macapp": "not in the feed"}, []string{"flare-macapp"}, false, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
