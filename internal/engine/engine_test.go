@@ -74,7 +74,7 @@ func codeOptions(t *testing.T, feedDir string, folders ...string) Options {
 		// No test reads the process table of the real Mac.
 		Procs: noProcs{},
 		// Nor does any test run lsof on it.
-		Ports: noPorts{},
+		Ports: fixedPorts{},
 	}
 }
 

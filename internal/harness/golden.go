@@ -354,12 +354,11 @@ func goldenFindingsOf(findings []finding.Finding, input string) []goldenFinding 
 	out := make([]goldenFinding, 0, len(findings))
 	for _, f := range findings {
 		out = append(out, goldenFinding{
-			Key:        strings.ReplaceAll(f.Key, input, goldenInputToken),
-			Confidence: f.Confidence,
-			Tier:       f.Tier,
-			ActionType: f.Action.Type,
-			Fix:        f.Fix,
-
+			Key:           strings.ReplaceAll(f.Key, input, goldenInputToken),
+			Confidence:    f.Confidence,
+			Tier:          f.Tier,
+			ActionType:    f.Action.Type,
+			Fix:           f.Fix,
 			ExposedReason: f.ExposedReason,
 		})
 	}

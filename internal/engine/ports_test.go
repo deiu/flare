@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory/ports"
 )
@@ -80,7 +81,38 @@ func TestFailedLsofAddsAnErrorAndRaisesNothing(t *testing.T) {
 	if got := redisFinding(t, out).Tier; got != finding.Top {
 		t.Errorf("tier = %s, want top", got)
 	}
-	if len(out.Errors) != 1 || !strings.HasPrefix(out.Errors[0], "ports: ") {
-		t.Errorf("errors = %q, want one ports line", out.Errors)
+	if len(out.Errors) != 1 || !strings.Contains(out.Errors[0], "lsof timed out") {
+		t.Errorf("errors = %q, want one line that carries the cause", out.Errors)
+	}
+}
+
+// TestFailedLsofKeepsTheMacAreaClean: the inventory is complete without ports,
+// so the stored finding of a formula that is gone is deleted even though the
+// lsof call failed (an area that failed keeps its stored findings).
+func TestFailedLsofKeepsTheMacAreaClean(t *testing.T) {
+	o, cellar := redisOptions(t)
+	first, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := redisFinding(t, first).Key
+	if err := os.RemoveAll(cellar); err != nil {
+		t.Fatal(err)
+	}
+	o.Ports = fixedPorts{err: errors.New("lsof timed out")}
+	out, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Errors) != 1 {
+		t.Errorf("errors = %q, want only the lsof line", out.Errors)
+	}
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, ok, err := db.FindingJSON(key); err != nil || ok {
+		t.Errorf("stored finding still there = %v (err %v), want deleted", ok, err)
 	}
 }

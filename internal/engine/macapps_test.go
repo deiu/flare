@@ -8,15 +8,10 @@ import (
 	"testing"
 
 	"github.com/deiu/flare/internal/inventory/macapps"
-	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/match"
 )
 
 type noProcs struct{}
-
-type noPorts struct{}
-
-func (noPorts) Listening(context.Context) ([]ports.Listener, error) { return nil, nil }
 
 func (noProcs) Running() ([]macapps.Process, error) { return nil, nil }
 

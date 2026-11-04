@@ -70,7 +70,11 @@ func execFrom(m map[int]string) func(int) (string, error) {
 }
 
 func comp(name, path string) inventory.Component {
-	return inventory.Component{Name: name, Location: inventory.Location{Path: path}}
+	return kindComp(inventory.KindApp, name, path)
+}
+
+func kindComp(k inventory.Kind, name, path string) inventory.Component {
+	return inventory.Component{Kind: k, Name: name, Location: inventory.Location{Path: path}}
 }
 
 func TestLoopbackIgnored(t *testing.T) {
@@ -221,5 +225,36 @@ func TestApplyFollowsALinkToTheCellar(t *testing.T) {
 	got := Apply(comps, ls, exec, nil)
 	if got[0].Exposure.Port != 6379 {
 		t.Errorf("exposure = %+v, want port 6379", got[0].Exposure)
+	}
+}
+
+func TestApplyInternetContentIgnoresPackagesAndRuntimesWithAProductName(t *testing.T) {
+	comps := []inventory.Component{
+		kindComp(inventory.KindPackage, "chrome", "/code/app/package-lock.json"),
+		kindComp(inventory.KindRuntime, "chrome", "/opt/x"),
+		kindComp(inventory.KindCask, "chrome", "/opt/homebrew/Caskroom/google-chrome/1"),
+		kindComp(inventory.KindExtension, "chrome", "/ext"),
+	}
+	got := Apply(comps, nil, nil, []feed.Product{{ID: "chrome", Exposed: "internet_content"}})
+	for i, want := range []bool{false, false, true, true} {
+		if got[i].Exposure.Exposed != want {
+			t.Errorf("%s: exposed = %v, want %v", got[i].Kind, got[i].Exposure.Exposed, want)
+		}
+	}
+}
+
+func TestApplyExposesEveryComponentAtTheWinningPath(t *testing.T) {
+	cellar := "/opt/homebrew/Cellar/node/20.1.0"
+	comps := []inventory.Component{
+		kindComp(inventory.KindFormula, "node", cellar),
+		kindComp(inventory.KindRuntime, "node", cellar),
+		kindComp(inventory.KindFormula, "other", "/opt/homebrew/Cellar"),
+	}
+	ls := []Listener{{PID: 1, Addr: "*", Port: 3000}}
+	got := Apply(comps, ls, execFrom(map[int]string{1: cellar + "/bin/node"}), nil)
+	for i, want := range []bool{true, true, false} {
+		if got[i].Exposure.Exposed != want {
+			t.Errorf("component %d (%s): exposed = %v, want %v", i, got[i].Kind, got[i].Exposure.Exposed, want)
+		}
 	}
 }

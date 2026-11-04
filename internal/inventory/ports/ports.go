@@ -148,7 +148,7 @@ const (
 // component whose product has exposed "internet_content" is exposed with no
 // port, unless a port already set it, because the port reason is more
 // specific. Products are matched by ID against Component.Name, which
-// match.Resolve sets to the product ID.
+// match.Resolve sets to the product ID, for apps, casks and extensions only.
 func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (string, error), products []feed.Product) []inventory.Component {
 	out := make([]inventory.Component, len(comps))
 	copy(out, comps)
@@ -173,15 +173,13 @@ func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (s
 		if p == "" {
 			continue
 		}
-		i := owner(out, p)
-		if i < 0 {
-			continue
+		for _, i := range owners(out, p) {
+			e := &out[i].Exposure
+			if e.Exposed && e.Port != 0 && e.Port <= l.Port {
+				continue
+			}
+			*e = inventory.Exposure{Exposed: true, Reason: "listens on port " + strconv.Itoa(l.Port), Port: l.Port}
 		}
-		e := &out[i].Exposure
-		if e.Exposed && e.Port != 0 && e.Port <= l.Port {
-			continue
-		}
-		*e = inventory.Exposure{Exposed: true, Reason: "listens on port " + strconv.Itoa(l.Port), Port: l.Port}
 	}
 
 	internet := map[string]bool{}
@@ -191,7 +189,7 @@ func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (s
 		}
 	}
 	for i := range out {
-		if !out[i].Exposure.Exposed && internet[out[i].Name] {
+		if !out[i].Exposure.Exposed && opensInternet(out[i].Kind) && internet[out[i].Name] {
 			out[i].Exposure = inventory.Exposure{Exposed: true, Reason: reasonInternetContent}
 		}
 	}
@@ -216,18 +214,34 @@ func reachable(addr string) bool {
 	return ip.IsUnspecified() || !ip.IsLoopback()
 }
 
-// owner returns the index of the component whose Location.Path is the longest
-// path prefix of execPath on a segment boundary, or -1.
-func owner(comps []inventory.Component, execPath string) int {
-	best, bestLen := -1, 0
+// opensInternet reports whether a component kind can be a product that opens
+// internet content. A product ID is a name in the mapping of apps, casks and
+// extensions only; an npm package or a runtime that has the same name (a
+// package called "chrome") is not that product.
+func opensInternet(k inventory.Kind) bool {
+	return k == inventory.KindApp || k == inventory.KindCask || k == inventory.KindExtension
+}
+
+// owners returns the indexes of every component whose Location.Path is the
+// longest path prefix of execPath on a segment boundary. More than one
+// component can share that path: the Homebrew formula and the Homebrew
+// runtime both name Cellar/<name>/<version>, and both are exposed by its
+// process.
+func owners(comps []inventory.Component, execPath string) []int {
+	var best []int
+	bestLen := 0
 	for i, c := range comps {
 		root := strings.TrimRight(c.Location.Path, "/")
-		if root == "" || len(root) <= bestLen {
+		if root == "" || len(root) < bestLen {
 			continue
 		}
-		if execPath == root || strings.HasPrefix(execPath, root+"/") {
-			best, bestLen = i, len(root)
+		if execPath != root && !strings.HasPrefix(execPath, root+"/") {
+			continue
 		}
+		if len(root) > bestLen {
+			best, bestLen = nil, len(root)
+		}
+		best = append(best, i)
 	}
 	return best
 }
