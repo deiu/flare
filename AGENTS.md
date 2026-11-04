@@ -5,7 +5,7 @@ tells a developer on macOS which known vulnerabilities affect the tools on
 their Mac, the dependencies in their code and their Docker images, how urgent
 each one is, and what to do. It has three parts: a Go pipeline that collects
 the sources and publishes a signed feed (built), a Go engine that syncs the
-feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar app
+feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift menu bar app
 (not started). Everything runs on the owner's Mac for now.
 
 ## How instructions are organized
@@ -24,6 +24,8 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
   reason and its cost if wrong. `docs/superpowers/reports/`: live run
   numbers. These are dated records; do not rewrite them to match later code.
 - `deploy/README.md`: how the owner installs the pipeline as a launchd job.
+- `docs/QA.md`: the plan for the live QA of the engine (Task 23), the owner's
+  "please verify" list and the decisions that wait for the owner.
 
 ## Repo map
 

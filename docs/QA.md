@@ -1,0 +1,204 @@
+# Flare engine: QA plan (Task 23)
+
+This is the plan for the live check of the engine on the owner's Mac. It is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`. The live check has not started.
+
+Read this file, then `docs/DECISIONS.md`, before you start. An agent can run most steps. The owner must do the steps marked **(owner)**.
+
+## 1. What the QA must show
+
+The success test of the main design: correct findings on the owner's Mac and repos, with no false alarms (main design section 9, engine design section 1).
+
+The QA passes when all of these are true:
+
+- `flare-harness report --layer 2` and `--layer 3` both show `Pass: true`. That means no unreviewed "Flare only, certain" difference and no open `flare_wrong` verdict (engine design 4.5).
+- The owner has checked every "Flare only, certain" difference of both layers (engine design 4.4).
+- No error of level E1 (a wrong notification) is left open.
+- A second scan with no changes takes less than 10 seconds (main design 11.1).
+- Peak memory of a scan is below 300 MB, and the engine data folder is below 500 MB (main design 11.1).
+
+Missed findings (a reference tool finds something, Flare does not) are reviewed one by one, but zero missed findings is not a gate (main design section 9).
+
+## 2. Before you start
+
+### 2.1 Tools
+
+| Tool | Check | Install if missing |
+|---|---|---|
+| Go 1.26.3 or later | `go version` | Homebrew or go.dev |
+| npm | `npm --version` | comes with Node.js |
+| osv-scanner | `osv-scanner --version` | `brew install osv-scanner` |
+| govulncheck | `govulncheck -version` | `go install golang.org/x/vuln/cmd/govulncheck@v1.9.0` |
+| brew vulns | `brew vulns --help` | a Homebrew command; if it is missing, run `brew update` |
+| Docker Scout | `docker scout version` | comes with Docker Desktop; it may need `docker login` **(owner)** |
+
+A missing tool is skipped, and the report lists it. The QA can go on without it.
+
+### 2.2 Decisions the owner makes first **(owner)**
+
+1. **Code folders for layer 3.** Pick 2 or 3 folders you know well (personal and work repos are both allowed). Their results stay on this Mac and never go into Git.
+2. **Docker.** To check the Docker scan, start Docker Desktop yourself before step 4. The engine and the agent never start it. Without Docker, the image part is skipped and the report says so.
+3. **Agent check.** Decide if you want to check agent access (step 8) in this session.
+
+### 2.3 Fresh feed
+
+The engine reads the local feed of the pipeline. Bring it up to date first:
+
+```sh
+go build -o bin/flare-pipeline ./cmd/flare-pipeline
+bin/flare-pipeline run --config pipeline.local.yaml
+```
+
+This publishes the owner's real local feed. It takes a few minutes. If it fails with "this run would be seq N", read `deploy/README.md`.
+
+## 3. Steps
+
+### Step 1: Build
+
+```sh
+go vet ./... && go test -race ./...
+node scripts/check-agent-docs.mjs
+go build -o bin/flare-engine ./cmd/flare-engine
+go build -o bin/flare-harness ./cmd/flare-harness
+```
+
+All tests must pass before the live steps.
+
+### Step 2: Store the code folders **(owner)**
+
+```sh
+bin/flare-engine folders set ~/dev/repo-a,~/dev/repo-b
+```
+
+It asks for a typed `yes` in the terminal, because it acts for the owner.
+
+### Step 3: First and second scan
+
+```sh
+/usr/bin/time -l bin/flare-engine scan --format text
+/usr/bin/time -l bin/flare-engine scan --format text
+du -sh ~/Library/Application\ Support/Flare/engine
+```
+
+Record for the report: the time of each scan, peak memory (`maximum resident set size`), the data folder size, the number of findings in each tier (`notify`, `top`, `list`), the not-checked list, and the stale shards.
+
+What to look at:
+
+- Every `notify` finding: is it real, and is it urgent? A wrong `notify` is the worst error.
+- The not-checked list: every app, extension, lock file or image that Flare could not check must be there, with a reason.
+- The second scan must reuse almost everything (the text output shows the counts). The first scan after this build reads every input again, because the cache version changed.
+- The `missing` list names feed shards that do not exist (for example Cargo, Ruby or Ubuntu data). That is a known gap of the feed, not a broken scan. The `stale` list names shards that exist but could not be updated; that is a problem to look at.
+
+The scan does not record notifications as sent unless `--notify` is given. Leave it out during QA.
+
+### Step 4: Layer 2 (public projects and old images)
+
+```sh
+bin/flare-harness run --layer 2
+bin/flare-harness report --layer 2
+```
+
+It clones the pinned public projects from `harness/layer2/targets.yaml` into `~/Library/Caches/flare-harness/layer2/` and, when Docker runs, pulls the two pinned old images. It then runs the engine and every reference tool, and compares. At the end it removes the images it pulled (only those that were not on the Mac before) and prints what it removed. Check that list: the removal has never run against a real Docker.
+
+For each difference, the agent (the builder) writes a verdict with the reason and links to the source records:
+
+```sh
+bin/flare-harness review --layer 2 --scope key --value '<finding key>' --verdict tool_wrong --reason '<why, with links>'
+```
+
+Verdicts: `flare_wrong` (then fix the rule, the mapping or the matcher, add a layer 1 golden case for it, and run again), `tool_wrong`, or `accepted`. Scopes: `key`, `vuln`, `component`, `image`. A broad scope covers many differences; the command prints how many.
+
+Layer 2 reviews go to `harness/layer2/reviews.json`, which is in Git. They must hold public names only; the command refuses a path from the home folder.
+
+Run again until only "Flare only, certain" differences wait for the owner.
+
+### Step 5: Layer 3 (the owner's Mac and repos)
+
+```sh
+bin/flare-harness run --layer 3 --folders ~/dev/repo-a,~/dev/repo-b
+bin/flare-harness report --layer 3
+```
+
+Layer 3 uses the real engine data folder, so the owner's marks and the layer 3 reviews are one store. Its reports go to `~/Library/Application Support/flare-harness/layer3/runs/`, never into the repo. Do not paste layer 3 names into Git, commit messages or the QA report.
+
+Same review loop as step 4, with `--layer 3`.
+
+### Step 6: Owner checkpoint **(owner)**
+
+Print both reports. For each "Flare only, certain" difference, look at the finding, the reason Flare gives, and the proof links, then record your verdict:
+
+```sh
+bin/flare-harness review --layer 3 --scope key --value '<finding key>' --verdict accepted --reason '<why>' --who owner
+```
+
+`--who owner` asks for a typed `yes`. Then run both layers again. Both reports must show `Pass: true`.
+
+### Step 7: Docker check (only if Docker runs)
+
+These parts have never run against a real Docker daemon:
+
+- The image export by image ID, and multi-platform images in the newer containerd image store.
+- That the image ID from `/containers/json` equals the one from `/images/json` (if not, exposure is never set).
+- Peak memory while a large image is scanned.
+- The image scan has a time budget (5 minutes for a manual scan, 2 minutes in the background). Images it did not reach are listed as not checked with reason `scan_budget` and are read in the next scan.
+
+Run `bin/flare-engine scan --areas docker --format text` with Docker running and at least one local image. Record what happens.
+
+### Step 8: Agent check **(owner)**
+
+```sh
+bin/flare-engine agent setup
+```
+
+Add the printed Claude Code line (`claude mcp add flare -- <path> mcp`), then:
+
+```sh
+bin/flare-engine agent enable
+```
+
+It shows the privacy warning and asks for a typed `yes`. Then ask the agent: "What does Flare say I should fix first?" Check that the answer carries `privacy_note`, `complete` and `errors`, and that it matches the scan. Turn access off again with `bin/flare-engine agent disable` if you want.
+
+### Step 9: Report and decisions
+
+- Write a new report, 2026-11-engine-first-run.md, in `docs/superpowers/reports/`, with the numbers of steps 3 to 7, the error counts per level, the missed findings per tool with the reason for each, and the `not_sure` rate. Use counts, not private names.
+- Update `docs/DECISIONS.md` section 1.
+- Commit and push.
+
+## 4. Owner "please verify" list
+
+These came up in the reviews. Tests cannot settle them; look at them during the QA:
+
+1. The Apple Command Line Tools Python 3.9 gets a `certain` end-of-life finding, with an action the owner cannot do.
+2. A Homebrew runtime (node, python) gets an "update" title, not a `brew upgrade` step.
+3. The end-of-life advice can name a Node.js line that never gets long-term support, and an Ubuntu interim release.
+4. Real Chrome `KSChannelID` values (Extended Stable may carry a prefix); a Chrome on a non-stable channel is `not_sure`.
+5. The Go call check sees only the Mac's GOOS and GOARCH and non-test files. A vulnerable call only in `_linux.go` code reads as "not called".
+6. A macOS release that becomes "exploited" by Apple without a KEV entry does not send a new notification.
+7. A Homebrew formula that runs under the Homebrew Python gives its listening port to Python, not to the formula.
+8. `/Applications/Safari.app` is a system link; the Mac app scan skips it on purpose, and the macOS scan reads Safari.
+9. A lock file package from a private registry (not registry.npmjs.org, registry.yarnpkg.com, pypi.org or files.pythonhosted.org) is not checked, with reason `not_from_registry`. Check that your internal packages land there and that no public package does.
+10. A scheduled scan (launchd, the app) may have a short PATH. The engine looks for `go` in the usual install folders too. Check that the Go call check still runs in such a scan.
+11. Once after this build, a macOS release with no fix that was notified before can be notified one more time, because the notification group ID changed.
+
+## 5. Decisions that wait for the owner
+
+1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
+2. **Check the build rulings.** `docs/superpowers/rulings.md`, section "Engine build", lists every decision the builder made (R1 to R42). These change or refine rules the owner had approved, so check them first:
+   - Plan rulings 1 and 2 (feed seq refused, loopback not exposed), approved before the build.
+   - R28, R29 and R31: notify once per vulnerability, and once per macOS update group, instead of once per finding.
+   - R39: `flare-engine scan` records notifications only with `--notify`.
+   - R42: every whole-Mac scan is saved for the agent, marked incomplete when part of it failed.
+   - R43 to R48, from the final review: private registries not checked, an agent cannot hide a notification that was never sent, the go command search, `missing` apart from `stale`, the Docker time budget, and counts instead of app names for the agent.
+   - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4).
+3. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).
+
+## 6. How to resume with an agent
+
+Tell the agent: "Resume the Flare engine QA from `docs/QA.md`." The agent:
+
+1. Reads `AGENTS.md`, `docs/DECISIONS.md` and this file.
+2. Asks the owner for the decisions in section 2.2.
+3. Runs steps 1, 3, 4 and 5, and writes the builder reviews.
+4. Fixes each `flare_wrong` with a layer 1 golden case, through the normal review loop.
+5. Hands the owner the step 6 list and waits.
+
+The progress ledger of the build is `.superpowers/sdd/2026-11-04-flare-engine/progress.md` (git-ignored, on the build Mac only). It is not needed to resume; this file and `docs/superpowers/rulings.md` hold what matters.
