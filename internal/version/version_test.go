@@ -16,8 +16,12 @@ func TestCompare(t *testing.T) {
 		{"Alpine revision compares as a number", "Alpine:v3.20", "1.2.3-r1", "1.2.3-r10", -1, false},
 		{"Ubuntu uses Debian rules", "Ubuntu:22.04:LTS", "3.0.2-0ubuntu1.10", "3.0.2-0ubuntu1.9", 1, false},
 		{"PyPI release candidate is older than the release", "PyPI", "1.0rc1", "1.0", -1, false},
+		{"PyPI epoch beats a higher release", "PyPI", "1!1.0", "2.0", 1, false},
+		{"PyPI post release is newer", "PyPI", "2.31.0.post1", "2.31.0", 1, false},
+		{"PyPI dev release is older", "PyPI", "1.0.dev3", "1.0", -1, false},
 		{"npm prerelease is older than the release", "npm", "1.2.3-beta.1", "1.2.3", -1, false},
 		{"VSCode compares as semver", "VSCode", "2026.1.0", "2025.12.9", 1, false},
+		{"Go stdlib compares like Go", "Go:stdlib", "go1.22.3", "1.22.2", 1, false},
 		{"Go newer minor wins", "Go", "1.22.0", "1.21.9", 1, false},
 		{"Go toolchain prefix is ignored", "Go", "go1.22.1", "1.22.1", 0, false},
 		{"Go v prefix is ignored", "Go", "v1.22.1", "1.22.1", 0, false},
@@ -33,6 +37,18 @@ func TestCompare(t *testing.T) {
 		{"dotted text in the other version is not comparable", "Flare:macapp", "1.0", "1.0 (beta)", 0, true},
 		{"dotted empty version is not comparable", "Flare:macapp", "", "1.0", 0, true},
 		{"Homebrew text in a part is not comparable", "Homebrew", "1.1.1w", "1.1.1", 0, true},
+		{"npm file path is not comparable", "npm", "file:../x", "1.0.0", 0, true},
+		{"npm git URL is not comparable", "npm", "github:user/repo#abc123", "1.0.0", 0, true},
+		{"npm dist tag is not comparable", "npm", "latest", "0.0.1", 0, true},
+		{"npm four numbers are not comparable", "npm", "1.2.3.4", "1.2.3", 0, true},
+		{"VSCode four numbers are not comparable", "VSCode", "1.2.3.4", "1.2.3", 0, true},
+		{"VSCode text is not comparable", "VSCode", "latest", "1.2.3", 0, true},
+		{"Go branch name is not comparable", "Go", "master", "1.0.0", 0, true},
+		{"Go pseudo text after the go prefix is not comparable", "Go:toolchain", "gonext", "1.22.0", 0, true},
+		{"PyPI text is not comparable", "PyPI", "not a version", "1.0", 0, true},
+		{"Debian text is not comparable", "Debian:12", "latest", "1.0-1", 0, true},
+		{"Ubuntu text with a space is not comparable", "Ubuntu:22.04:LTS", "1.0 beta", "1.0-1", 0, true},
+		{"Alpine text is not comparable", "Alpine:v3.20", "latest", "1.0-r0", 0, true},
 		{"unknown ecosystem is not comparable", "Nowhere", "1.0", "1.0", 0, true},
 	}
 	for _, tt := range tests {
@@ -41,6 +57,10 @@ func TestCompare(t *testing.T) {
 			if tt.notComp {
 				if !errors.Is(err, ErrNotComparable) {
 					t.Fatalf("Compare(%q, %q, %q) error = %v, want ErrNotComparable", tt.eco, tt.a, tt.b, err)
+				}
+				// The bad text must be refused in either argument position.
+				if _, err := Compare(tt.eco, tt.b, tt.a); !errors.Is(err, ErrNotComparable) {
+					t.Fatalf("Compare(%q, %q, %q) error = %v, want ErrNotComparable", tt.eco, tt.b, tt.a, err)
 				}
 				return
 			}
@@ -78,6 +98,7 @@ func TestMajor(t *testing.T) {
 		{"Homebrew major ignores the revision", "Homebrew", "2.9.3_1", "2", false},
 		{"Mac app major is the first number", "Flare:macapp", "131.0.6778.86", "131", false},
 		{"browser extension major is the first number", "Flare:browser-extension", "1.2.3", "1", false},
+		{"npm four numbers are not comparable", "npm", "1.2.3.4", "", true},
 		{"Debian has no major rule", "Debian:12", "1.2-3", "", false},
 		{"Alpine has no major rule", "Alpine:v3.20", "1.2.3-r1", "", false},
 		{"Ubuntu has no major rule", "Ubuntu:22.04:LTS", "3.0.2-0ubuntu1", "", false},

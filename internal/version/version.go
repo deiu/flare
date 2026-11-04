@@ -6,6 +6,7 @@ package version
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,13 +21,30 @@ var ErrNotComparable = errors.New("version not comparable")
 // under the rules of ecosystem. Any failure wraps ErrNotComparable.
 //
 // Debian, Alpine and Ubuntu ecosystems carry a release suffix ("Debian:12");
-// the suffix does not change the rule.
+// the suffix does not change the rule. "Go:stdlib" and "Go:toolchain" are this
+// package's names for the Go standard library and toolchain lines; callers pass
+// them for the packages "stdlib" and "toolchain". Both compare like "Go".
+//
+// The osv-scalibr parsers accept any text and still return an ordering, so
+// every version is checked against the shape of its ecosystem first. Without
+// that, a npm "file:../x" or "latest" would compare as older than every
+// release, and the matcher would report a certain finding for a non-version.
 func Compare(ecosystem, a, b string) (int, error) {
-	switch baseEcosystem(ecosystem) {
+	base := baseEcosystem(ecosystem)
+	if base == "Go" {
+		a, b = trimGoPrefix(a), trimGoPrefix(b)
+	}
+	if err := validate(base, a); err != nil {
+		return 0, err
+	}
+	if err := validate(base, b); err != nil {
+		return 0, err
+	}
+	switch base {
 	case "npm", "PyPI", "Debian", "Alpine", "Ubuntu":
 		return compareSemantic(ecosystem, a, b)
 	case "Go":
-		return compareSemantic("Go", trimGoPrefix(a), trimGoPrefix(b))
+		return compareSemantic("Go", a, b)
 	case "VSCode":
 		// osv-scalibr has no VSCode ecosystem; extensions use semver.
 		return compareSemver(a, b)
@@ -43,12 +61,20 @@ func Compare(ecosystem, a, b string) (int, error) {
 // the same release, so they have none.
 //
 // Go standard library and toolchain versions are lines of two numbers ("1.22"),
-// while Go modules use the first number. The caller says which one it has with
-// the ecosystem "Go:stdlib" or "Go:toolchain"; plain "Go" is a module.
+// while Go modules use the first number. "Go:stdlib" and "Go:toolchain" are this
+// package's names for those two lines; callers pass them for the packages
+// "stdlib" and "toolchain". Plain "Go" is a module.
 func Major(ecosystem, v string) (string, error) {
+	base := baseEcosystem(ecosystem)
+	if base == "Go" {
+		v = trimGoPrefix(v)
+	}
+	if err := validate(base, v); err != nil {
+		return "", err
+	}
 	switch ecosystem {
 	case "Go:stdlib", "Go:toolchain":
-		return firstNumbers(trimGoPrefix(v), 2)
+		return firstNumbers(v, 2)
 	case "Flare:runtime":
 		return firstNumbers(v, 2)
 	case "Flare:apple-os", "Flare:macapp", "Flare:browser-extension":
@@ -57,7 +83,7 @@ func Major(ecosystem, v string) (string, error) {
 		rest, _ := splitRevision(v)
 		return firstNumbers(rest, 1)
 	case "Go":
-		return semverMajor(trimGoPrefix(v))
+		return semverMajor(v)
 	case "npm", "PyPI", "VSCode":
 		return semverMajor(v)
 	}
@@ -86,6 +112,43 @@ func trimGoPrefix(v string) string {
 		return rest
 	}
 	return strings.TrimPrefix(v, "v")
+}
+
+var (
+	// semverShape allows at most three numbers: the osv-scalibr semver parser
+	// folds a fourth number into build metadata and so orders 1.2.3.4 before
+	// 1.2.3.
+	semverShape = regexp.MustCompile(`^v?\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	// pep440Shape is the canonical public version regex of PEP 440, Appendix B,
+	// without the legacy fallback of older tools.
+	pep440Shape = regexp.MustCompile(`(?i)^v?(?:(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*` +
+		`(?:[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?[0-9]*)?` +
+		`(?:(?:-[0-9]+)|(?:[-_.]?(?:post|rev|r)[-_.]?[0-9]*))?` +
+		`(?:[-_.]?dev[-_.]?[0-9]*)?)(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?$`)
+	debianShape = regexp.MustCompile(`^([0-9]+:)?[0-9]\S*$`)
+	alpineShape = regexp.MustCompile(`^[0-9]\S*$`)
+)
+
+// validate rejects text that is not a version of the ecosystem. Homebrew and
+// the Flare ecosystems are checked by their own number parsing.
+func validate(base, v string) error {
+	var shape *regexp.Regexp
+	switch base {
+	case "npm", "Go", "VSCode":
+		shape = semverShape
+	case "PyPI":
+		shape = pep440Shape
+	case "Debian", "Ubuntu":
+		shape = debianShape
+	case "Alpine":
+		shape = alpineShape
+	default:
+		return nil
+	}
+	if !shape.MatchString(v) {
+		return fmt.Errorf("%q is not a %s version: %w", v, base, ErrNotComparable)
+	}
+	return nil
 }
 
 func compareSemantic(ecosystem, a, b string) (int, error) {
