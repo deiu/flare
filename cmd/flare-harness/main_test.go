@@ -33,7 +33,7 @@ func TestGocallSubcommandRunsTheAnalysis(t *testing.T) {
 	}
 	module := filepath.Join("..", "..", "internal", "gocall", "testdata", "mod")
 	var stdout, stderr bytes.Buffer
-	if code := dispatch([]string{"gocall", module, db}, &stdout, &stderr); code != exitOK {
+	if code := dispatch([]string{"gocall", module, db, "symbol"}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
 	}
 	if !bytes.Contains(stdout.Bytes(), []byte(`"finding"`)) {

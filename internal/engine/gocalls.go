@@ -76,7 +76,7 @@ type goModule struct {
 // no call data and no error, because a Mac without Go is normal. A module is
 // checked again only when its fingerprint changed or its stored result is
 // old (goCallFresh). The modules with the most lowerable matches go first,
-// one after another, because each child may use 256 MiB, until the time
+// one after another, because each child may use up to 1.5 GiB, until the time
 // budget is spent.
 //
 // A failed check adds no line to Output.Errors: the check only lowers
@@ -145,10 +145,11 @@ func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, 
 			}
 		}
 		if r.Failed {
-			nc = append(nc, inventory.NotChecked{
-				Kind: inventory.KindPackage, Name: goModulePath(mod.path),
-				Location: mod.path, Reason: inventory.ReasonGoCallCheckFailed,
-			})
+			e := goCallFailedEntry(mod)
+			if r.MemoryLimit {
+				e.Reason = inventory.ReasonGoCallMemoryLimit
+			}
+			nc = append(nc, e)
 		}
 		results[mod.path] = r.Called
 	}
@@ -201,12 +202,13 @@ func goCallStored(db *edb.DB, mod *goModule, goID string, now time.Time) (edb.Go
 }
 
 // goCallFresh says whether a stored result with an unchanged fingerprint can
-// still be used: a timeout waits for a change, another failure waits a day,
+// still be used: a timeout or a memory limit waits for a change, another
+// failure waits a day,
 // and a result with a "not called" answer is good for a week.
 func goCallFresh(r edb.GoCalls, now time.Time) bool {
 	age := now.Sub(r.CheckedAt)
 	switch {
-	case r.Failed && r.Timeout:
+	case r.Failed && (r.Timeout || r.MemoryLimit):
 		return true
 	case r.Failed:
 		return age < goCallRetryFailed
@@ -250,6 +252,8 @@ func goCallRun(ctx context.Context, o Options, db *edb.DB, mod *goModule, fp, go
 		return edb.GoCalls{}, used, nil
 	case errors.Is(cerr, gocall.ErrTimeout):
 		r.Failed, r.Timeout = true, true
+	case errors.Is(cerr, gocall.ErrMemoryLimit):
+		r.Failed, r.MemoryLimit = true, true
 	case bctx.Err() != nil:
 		return edb.GoCalls{}, used, nil
 	default:

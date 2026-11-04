@@ -229,6 +229,36 @@ func TestGoCallWithoutAResultKeepsTheNormalTier(t *testing.T) {
 	}
 }
 
+// TestChildStoppedByTheMemoryLimitGivesNoCallData: a check that passed its
+// memory limit gives no call data (the findings keep their normal tier), is
+// listed as not checked with its own reason, and is not run again while the
+// fingerprint stays the same, even a day later: the same module would use the
+// same memory.
+func TestChildStoppedByTheMemoryLimitGivesNoCallData(t *testing.T) {
+	f := &fakeGoCalls{haveGo: true, err: gocall.ErrMemoryLimit, called: map[string]bool{"GO-2099-0002": false}}
+	useFakeGoCalls(t, f)
+	dir := writeGoModule(t, "example.com/vulnlib")
+	o := codeOptions(t, builtFeed(t, "seq1"), dir)
+	noData := map[string]string{"GO-2099-0001": "notify go_called=nil", "CVE-2099-0002": "notify go_called=nil"}
+	for i, at := range []time.Duration{0, 0, 25 * time.Hour} {
+		o.Now = func() time.Time { return testNow.Add(at) }
+		out := mustRun(t, o)
+		checkTiers(t, fmt.Sprintf("scan %d", i+1), goTiers(out, dir), noData)
+		var reasons []string
+		for _, nc := range out.NotChecked {
+			if nc.Location == filepath.Join(dir, "go.mod") {
+				reasons = append(reasons, nc.Reason)
+			}
+		}
+		if len(reasons) != 1 || reasons[0] != inventory.ReasonGoCallMemoryLimit {
+			t.Errorf("scan %d: not checked reasons = %q, want [%s]", i+1, reasons, inventory.ReasonGoCallMemoryLimit)
+		}
+		if f.runs != 1 {
+			t.Errorf("scan %d: checks run = %d, want 1", i+1, f.runs)
+		}
+	}
+}
+
 // otherCritical is a critical record with import paths for
 // example.com/other, so that a module that also requires it has the most
 // lowerable findings.

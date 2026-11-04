@@ -140,6 +140,10 @@ const (
 	// finish: its findings keep their normal tier, and this entry says why
 	// none was lowered (engine design 5.3).
 	ReasonGoCallCheckFailed = "go_call_check_failed"
+	// ReasonGoCallMemoryLimit marks a go.mod whose Go call check passed its
+	// memory limit (ruling R57). No call data was made, and the check is not
+	// run again until go.mod, go.sum, the records or the go command change.
+	ReasonGoCallMemoryLimit = "go_call_memory_limit"
 	// ReasonNoCodeFolders says that the code area ran with no folder chosen,
 	// so no lock file was read. It is a normal state for a person who has
 	// not chosen folders yet, not an error, but the code was not checked.

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,12 +57,13 @@ func goRecord(id, pkg, symbol string) feed.Record {
 func TestCheckCalledAndNotCalled(t *testing.T) {
 	useTestChild(t)
 
-	// Three records are missing data and must get no entry, so that they
-	// keep their normal tier: one for a version outside the range, which
-	// govulncheck does not report; one with no import paths; and one with
-	// two entries of which only one names import paths. Written alone, that
-	// one entry would give "not called" while the other entry is the one
-	// the code calls.
+	// Two records are missing data and must get no entry, so that they
+	// keep their normal tier: one with no import paths; and one with two
+	// entries of which only one names import paths. Written alone, that one
+	// entry would give "not called" while the other entry is the one the
+	// code calls. A third record, for a version outside the range, gets
+	// "not called": the package scan reports nothing for it, and the engine
+	// only asks for versions that its own match put in the range.
 	outOfRange := goRecord("GO-2099-0003", "example.com/vulnlib/render", "Unsafe")
 	outOfRange.Affected[0].Ranges[0].Events = []feed.Event{{Introduced: "2.0.0"}}
 	noImports := goRecord("GO-2099-0004", "example.com/vulnlib/parse", "Unsafe")
@@ -85,6 +87,7 @@ func TestCheckCalledAndNotCalled(t *testing.T) {
 	want := map[Key]bool{
 		{ID: "GO-2099-0001", Module: "example.com/vulnlib"}: true,
 		{ID: "GO-2099-0002", Module: "example.com/vulnlib"}: false,
+		{ID: "GO-2099-0003", Module: "example.com/vulnlib"}: false,
 	}
 	if len(got) != len(want) {
 		t.Errorf("Check = %v, want %v", got, want)
@@ -150,12 +153,19 @@ func TestCheckFailsWithNoDataAndChangesNoFile(t *testing.T) {
 		setup func(t *testing.T)
 	}{
 		{
-			name: "a module with a type error",
+			// The package scan reads imports only, so the type error shows
+			// in the symbol scan; the module imports the vulnerable package.
+			name: "a module with a type error in the symbol scan",
 			module: func(t *testing.T) string {
-				return writeModule(t, map[string]string{
-					"go.mod":  "module example.com/broken\n\ngo 1.22\n",
-					"main.go": "package main\n\nfunc main() { var n int = \"text\"; _ = n }\n",
-				})
+				files := map[string]string{"broken.go": "package main\n\nfunc broken() { var n int = \"text\"; _ = n }\n"}
+				for p, b := range readTree(t, fixture) {
+					rel, err := filepath.Rel(fixture, p)
+					if err != nil {
+						t.Fatal(err)
+					}
+					files[rel] = string(b)
+				}
+				return writeModule(t, files)
 			},
 		},
 		{
@@ -293,6 +303,87 @@ func TestChildFindsTheGoCommandTheEngineFound(t *testing.T) {
 			}
 			if len(paths) != 1 || paths[0] != tt.want {
 				t.Errorf("PATH = %q, want one PATH %q", paths, tt.want)
+			}
+		})
+	}
+}
+
+// TestWatchMemoryStopsOnceAboveTheLimit reads 100, 200 and 300 with a limit
+// of 250: the third read is the first above it.
+func TestWatchMemoryStopsOnceAboveTheLimit(t *testing.T) {
+	reads := []uint64{100, 200, 300}
+	var n, stops atomic.Int32
+	read := func() uint64 { return reads[min(int(n.Add(1))-1, len(reads)-1)] }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	watchMemory(ctx, 250, time.Millisecond, read, func() { stops.Add(1) })
+	if stops.Load() != 1 || n.Load() != 3 {
+		t.Errorf("stop called %d times after %d reads, want once after 3", stops.Load(), n.Load())
+	}
+}
+
+// useFakeChild makes the test binary child write the stream of fakeChild,
+// and returns the file that lists the scans it was asked for.
+func useFakeChild(t *testing.T, imported, memoryMode string) string {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "scans.log")
+	t.Setenv(fakeLogEnv, log)
+	t.Setenv(fakeImportedEnv, imported)
+	t.Setenv(fakeMemoryEnv, memoryMode)
+	return log
+}
+
+// TestNotImportedPackageIsNotCalledWithoutTheSymbolScan: the package scan
+// reports a finding for one of two records. The other one is not imported, so
+// it is not called, and the symbol scan gets only the imported one.
+func TestNotImportedPackageIsNotCalledWithoutTheSymbolScan(t *testing.T) {
+	log := useFakeChild(t, "GO-2099-0001", "")
+	recs := []feed.Record{
+		goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe"),
+		goRecord("GO-2099-0002", "example.com/vulnlib/render", "Unsafe"),
+	}
+	got, err := Check(context.Background(), t.TempDir(), recs, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[Key]bool{
+		{ID: "GO-2099-0001", Module: "example.com/vulnlib"}: true,
+		{ID: "GO-2099-0002", Module: "example.com/vulnlib"}: false,
+	}
+	if len(got) != len(want) || got[Key{"GO-2099-0001", "example.com/vulnlib"}] != true ||
+		got[Key{"GO-2099-0002", "example.com/vulnlib"}] != false {
+		t.Errorf("Check = %v, want %v", got, want)
+	}
+	b, _ := os.ReadFile(log)
+	if wantLog := "package GO-2099-0001,GO-2099-0002\nsymbol GO-2099-0001\n"; string(b) != wantLog {
+		t.Errorf("scans = %q, want %q", b, wantLog)
+	}
+}
+
+// TestNoImportedPackageSkipsTheSymbolScan: with no package finding at all,
+// the call analysis, the costly one, does not start.
+func TestNoImportedPackageSkipsTheSymbolScan(t *testing.T) {
+	log := useFakeChild(t, "", "")
+	recs := []feed.Record{goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe")}
+	got, err := Check(context.Background(), t.TempDir(), recs, t.TempDir(), "")
+	if err != nil || len(got) != 1 || got[Key{"GO-2099-0001", "example.com/vulnlib"}] {
+		t.Fatalf("Check = %v, %v, want one record, not called", got, err)
+	}
+	if b, _ := os.ReadFile(log); string(b) != "package GO-2099-0001\n" {
+		t.Errorf("scans = %q, want the package scan only", b)
+	}
+}
+
+// TestChildStoppedByTheMemoryLimitGivesNoCallData: a child that exits with
+// exitMemory, in either scan, makes Check return ErrMemoryLimit and no data.
+func TestChildStoppedByTheMemoryLimitGivesNoCallData(t *testing.T) {
+	for _, mode := range []string{scanPackage, scanSymbol} {
+		t.Run(mode, func(t *testing.T) {
+			useFakeChild(t, "GO-2099-0001", mode)
+			recs := []feed.Record{goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe")}
+			got, err := Check(context.Background(), t.TempDir(), recs, t.TempDir(), "")
+			if !errors.Is(err, ErrMemoryLimit) || got != nil {
+				t.Errorf("Check = %v, %v, want ErrMemoryLimit and no data", got, err)
 			}
 		})
 	}

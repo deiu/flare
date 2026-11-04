@@ -12,10 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,8 +32,23 @@ import (
 // Child process limits (engine design 5.3, main design 11.1). The analysis
 // loads and type checks the whole module, so it gets a memory limit and a
 // time limit of its own.
+//
+// The soft limit is the GOMEMLIMIT of the child: the Go runtime works harder
+// to stay under it. The hard limit is a watchdog in the child (watchMemory):
+// a live run used 724 to 1,134 MB for the call analysis, and above the hard
+// limit the child stops and gives no data, so that one module cannot take
+// the memory of the Mac. The limits are for the child only; the 300 MB
+// target stays for the engine process (ruling R57).
 const (
-	childMemLimit = "256MiB"
+	childMemSoft = "1GiB"
+	childMemHard = 1536 << 20
+	// memHardEnv carries the hard limit, in bytes, from Check to the child.
+	memHardEnv = "FLARE_GOCALL_MEM_HARD"
+	// exitMemory is the exit code of a child that stopped itself above the
+	// hard limit.
+	exitMemory = 3
+	// memWatchEvery is how often the child reads its memory.
+	memWatchEvery = 100 * time.Millisecond
 	// childWaitDelay is how long Check waits for the child's output to close
 	// after the timeout kills it, because a `go list` started by the child
 	// can keep the output open.
@@ -88,10 +105,24 @@ var (
 	ErrChildUnavailable = errors.New("gocall: the child process is not available")
 	// ErrTimeout means the analysis ran for the whole child time limit.
 	ErrTimeout = errors.New("gocall: the analysis took too long")
+	// ErrMemoryLimit means the child passed its hard memory limit and
+	// stopped itself.
+	ErrMemoryLimit = errors.New("gocall: the analysis passed its memory limit")
+)
+
+// The two scan modes of the child: `package` reads the imports of the module
+// and is cheap (33 MB in a live run); `symbol` builds the call graph and
+// needs far more memory.
+const (
+	scanPackage = "package"
+	scanSymbol  = "symbol"
 )
 
 // Check reports, for each Go record in recs, whether the module in moduleDir
-// calls one of the record's vulnerable symbols. The result maps a record and
+// calls one of the record's vulnerable symbols. It runs the import check
+// (the package scan) first: a record with no finding there is "not called",
+// and only the others go to the call analysis. A child above its hard memory
+// limit gives ErrMemoryLimit. The result maps a record and
 // the vulnerable module to true when govulncheck finds a call path to a
 // vulnerable symbol, and to false when govulncheck saw the module at a
 // vulnerable version but found no call. A record that govulncheck did not
@@ -125,24 +156,74 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir, go
 		return map[Key]bool{}, nil
 	}
 
-	out, err := runChild(ctx, absModule, dbDir, goDir)
+	// The import check first: a record whose vulnerable package the module
+	// does not import is not called, and that costs a fraction of the
+	// memory of the call analysis. Only the records with a package finding
+	// go to the symbol scan.
+	out, err := runChild(ctx, absModule, dbDir, goDir, scanPackage)
 	if err != nil {
 		return nil, err
 	}
-	return parseFindings(out, ids)
+	imported, err := parseFindings(out, ids)
+	if err != nil {
+		return nil, err
+	}
+	importedIDs := map[string]bool{}
+	for k := range imported {
+		importedIDs[k.ID] = true
+	}
+	result := map[Key]bool{}
+	var symRecs []feed.Record
+	for _, r := range recs {
+		switch {
+		case !ids[r.ID]:
+		case importedIDs[r.ID]:
+			symRecs = append(symRecs, r)
+		default:
+			for _, a := range r.Affected {
+				if a.Ecosystem == "Go" {
+					result[Key{ID: r.ID, Module: a.Package}] = false
+				}
+			}
+		}
+	}
+	if len(symRecs) == 0 {
+		return result, nil
+	}
+
+	symDir, err := os.MkdirTemp(tmpDir, "gocall-db-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(symDir)
+	symIDs, err := writeDB(symDir, symRecs)
+	if err != nil {
+		return nil, err
+	}
+	out, err = runChild(ctx, absModule, symDir, goDir, scanSymbol)
+	if err != nil {
+		return nil, err
+	}
+	calls, err := parseFindings(out, symIDs)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(result, calls)
+	return result, nil
 }
 
 // Main is the body of the hidden `gocall` subcommand of every binary that
 // runs engine.Run (flare-engine and flare-harness): Check starts the running
-// binary as its child. args are the module folder and the database folder.
-// It returns the exit code: 0, 1 when the analysis failed, or 64 for wrong
-// arguments, which runChild reads as "not a gocall child".
+// binary as its child. args are the module folder, the database folder and
+// the scan mode (package or symbol). It returns the exit code: 0, 1 when the
+// analysis failed, exitMemory when it passed the hard memory limit, or 64 for
+// wrong arguments, which runChild reads as "not a gocall child".
 func Main(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 {
-		fmt.Fprintln(stderr, "usage: gocall <module folder> <database folder>")
+	if len(args) != 3 || (args[2] != scanPackage && args[2] != scanSymbol) {
+		fmt.Fprintln(stderr, "usage: gocall <module folder> <database folder> package|symbol")
 		return exitUsage
 	}
-	if err := Child(context.Background(), args[0], args[1], stdout, stderr); err != nil {
+	if err := Child(context.Background(), args[0], args[1], args[2], stdout, stderr); err != nil {
 		fmt.Fprintf(stderr, "gocall: %v\n", err)
 		return 1
 	}
@@ -157,10 +238,21 @@ const exitUsage = 64
 // against the OSV files in dbDir and writes its JSON stream to stdout. It is
 // the body of the hidden `flare-engine gocall` subcommand. It runs in the
 // child process only, because the analysis can use far more memory than the
-// rest of the engine.
-func Child(ctx context.Context, moduleDir, dbDir string, stdout, stderr io.Writer) error {
+// rest of the engine. scanMode is package or symbol. A watchdog stops the
+// process with exitMemory when its memory passes the hard limit that Check
+// put in the environment: the scan runs in this process, so the runtime
+// metrics see its memory.
+func Child(ctx context.Context, moduleDir, dbDir, scanMode string, stdout, stderr io.Writer) error {
+	if hard, err := strconv.ParseUint(os.Getenv(memHardEnv), 10, 64); err == nil && hard > 0 {
+		wctx, stopWatch := context.WithCancel(ctx)
+		defer stopWatch()
+		go watchMemory(wctx, hard, memWatchEvery, readMemory, func() {
+			fmt.Fprintln(stderr, "gocall: memory limit")
+			os.Exit(exitMemory)
+		})
+	}
 	cmd := scan.Command(ctx, "-C", moduleDir, "-db", "file://"+filepath.ToSlash(dbDir),
-		"-format", "json", "-mode", "source", "-scan", "symbol", "./...")
+		"-format", "json", "-mode", "source", "-scan", scanMode, "./...")
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	// The scan never reads stdin in source mode; an empty reader keeps it
@@ -172,8 +264,37 @@ func Child(ctx context.Context, moduleDir, dbDir string, stdout, stderr io.Write
 	return cmd.Wait()
 }
 
-// runChild starts the child process and returns its standard output.
-func runChild(ctx context.Context, moduleDir, dbDir, goDir string) ([]byte, error) {
+// readMemory returns the memory that the Go runtime of this process holds.
+func readMemory() uint64 {
+	sample := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
+	metrics.Read(sample)
+	if sample[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return sample[0].Value.Uint64()
+}
+
+// watchMemory reads the memory every interval and calls stop once, then
+// returns, when read gives more than limit. It also returns when ctx ends.
+func watchMemory(ctx context.Context, limit uint64, every time.Duration, read func() uint64, stop func()) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if read() > limit {
+				stop()
+				return
+			}
+		}
+	}
+}
+
+// runChild starts the child process in scanMode and returns its standard
+// output.
+func runChild(ctx context.Context, moduleDir, dbDir, goDir, scanMode string) ([]byte, error) {
 	argv, err := childCommand()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
@@ -182,7 +303,7 @@ func runChild(ctx context.Context, moduleDir, dbDir, goDir string) ([]byte, erro
 	ctx, cancel := context.WithTimeout(ctx, childTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], moduleDir, dbDir)...)
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], moduleDir, dbDir, scanMode)...)
 	cmd.Env = childEnviron(moduleDir, goDir)
 	// The child runs `go list`, which starts more processes. A new process
 	// group lets the timeout kill all of them; a kill of the child alone
@@ -210,6 +331,8 @@ func runChild(ctx context.Context, moduleDir, dbDir, goDir string) ([]byte, erro
 		return nil, fmt.Errorf("gocall: %w", parent.Err())
 	case ctx.Err() != nil:
 		return nil, ErrTimeout
+	case errors.As(err, &exit) && exit.ExitCode() == exitMemory:
+		return nil, ErrMemoryLimit
 	case errors.As(err, &exit) && exit.ExitCode() == exitUsage:
 		return nil, fmt.Errorf("%w: %s", ErrChildUnavailable, lastLine(stderr.String()))
 	default:
@@ -265,7 +388,8 @@ func childEnviron(moduleDir, goDir string) []string {
 		"GOSUMDB=off",
 		"GOWORK=off",
 		"GOTOOLCHAIN=local",
-		"GOMEMLIMIT="+childMemLimit,
+		"GOMEMLIMIT="+childMemSoft,
+		memHardEnv+"="+strconv.Itoa(childMemHard),
 		"GOMAXPROCS="+strconv.Itoa(min(runtime.GOMAXPROCS(0), max(1, runtime.NumCPU()/2))),
 	)
 }
