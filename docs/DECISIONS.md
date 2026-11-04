@@ -7,7 +7,7 @@ Last update: 2026-11-04. Use this file to continue the work on a different compu
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Next: the engine plan. |
+| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Plan written (22 tasks), waiting for the owner's review. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -16,13 +16,14 @@ Documents:
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
+- Engine plan (22 tasks, not started): `docs/superpowers/plans/2026-11-04-flare-engine.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
 
 ## 2. Continue on a different computer
 
-1. Install Go 1.25 or later and Git.
+1. Install Go 1.26.3 or later and Git (the engine plan raises the module to Go 1.26.3).
 2. Clone: `git clone git@github.com:deiu/flare.git && cd flare`
 3. Test: `go test ./...` (the live tests run only with `FLARE_LIVE=1`).
 4. Build: `go build -o bin/flare-pipeline ./cmd/flare-pipeline`
