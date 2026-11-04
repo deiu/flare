@@ -333,7 +333,7 @@ func TestOtherMajorTitle(t *testing.T) {
 }
 
 // Node.js release lines are majors of one number ("26"), while Python lines
-// are two ("3.12"). The live QA saw Homebrew node 26.8.2 told to "upgrade to
+// are two ("3.12"). The live QA saw a Homebrew node 26 told to "upgrade to
 // a supported major (26.12.1)".
 func TestRuntimeFixKeepsTheReleaseLineOfEachRuntime(t *testing.T) {
 	cases := []struct {

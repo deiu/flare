@@ -94,6 +94,16 @@ The full design, with the calls the author made, is in the spec. Each item there
 4. **Percentile at 2 decimals.** I rounded the EPSS percentile to 2 decimals, because at 3 decimals one EPSS day changed 40% of the signals file. Simulated churn at 2 decimals: 4.4%. Measure it again after a real EPSS day. Accept or reject.
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
 6. **UI design talk.** Choose when to start it. It must end before the app work.
+7. **Engine QA (2026-11-04).** The details are in `docs/superpowers/reports/2026-11-engine-first-run.md`, section "Decisions for the owner":
+   - The memory of the Go call child: 724 MB against the target of 300 MB. A hard limit loses call data; a higher target for the child keeps it.
+   - The data folder: distro shards stay after their image is gone (496 MB with one Debian image, limit 500 MB).
+   - Notification groups: one notification per vulnerability gave 61 notifications for one app update. A group per app update, like the macOS group (R31), would give one.
+   - The cost of R50: high stdlib findings of a go.mod go to `top` as "not sure", and medium ones are hidden.
+   - A Chromium browser that is not in the mapping ships its Chromium version in its framework, so it can be mapped to the Chrome records as "not sure".
+   - Homebrew coverage: `brew vulns` found 23 issues that the Homebrew advisory repository does not have.
+   - bun.lock support, with the private registry rule (R43) for that format.
+   - The Go call check takes the first `go` on PATH, not the newest Go found.
+   - The rulings R50 to R55 change or refine approved rules (`docs/QA.md` section 5).
 
 ## 5. Decisions for the engine plan
 

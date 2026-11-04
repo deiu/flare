@@ -72,7 +72,7 @@ The first scan, before the fixes, had 148 `notify` findings. 67 of them were Go 
 - Missed findings: govulncheck 60. All are stdlib at the local Go 1.25.0, while Flare matches the go line (ruling R50).
 - Not sure rate: 17.5%.
 - Docker Scout was skipped on both images: it needs `docker login`.
-- The harness pulled the two pinned images and removed them after the run, three times. The removal worked against a real Docker.
+- The harness pulled the two pinned images and removed them after the run, four times. The removal worked against a real Docker.
 - Run time: 54 s.
 
 The closest case to a false alarm: 8 critical findings of one Go dependency, where the CISA ADP score (no privileges needed) is critical and the GHSA score (low privileges) is medium. They notify by the rule "severity from signals first". The Go records have no import paths, so the call check cannot lower them.
@@ -108,7 +108,7 @@ What waits for the owner (Flare only, certain, 959 in 16 components):
 | Kind | Components | Findings | Builder's view |
 |---|---|---|---|
 | Mac apps | 3 | 590 | Real. One browser is at a version below the fixed version of 61 critical flaws, and it does not run, so it did not update itself. |
-| Installed Go toolchains | 1 (4 versions) | 328 | Real. No reference tool checks installed toolchains. |
+| Installed Go toolchains | 1 (10 versions) | 328 | Real. No reference tool checks installed toolchains. |
 | Homebrew formula | 1 | 22 | Homebrew advisory records for packages that the formula bundles, with no fix. |
 | npm packages of one project | 11 | 19 | Real. That lock file has no `resolved` URLs, and osv-scanner skips such entries (checked against the osv.dev API). Flare checks them (ruling R43). |
 
@@ -124,7 +124,7 @@ What waits for the owner (Flare only, certain, 959 in 16 components):
 |---|---|---|
 | Go records without import paths in the feed | the Go call check checked no module, so critical Go findings stayed at `notify` | `run --full` once; QA plan step |
 | The stdlib of a go.mod was `certain` at the go line | the largest source of `notify` findings; no reference tool agreed | ruling R50 |
-| Chrome `KSChannelID` `universal` read as an unknown channel | every Chrome match was `not_sure`, and 61 real critical findings were hidden | ruling R51 |
+| Chrome `KSChannelID` `universal` read as an unknown channel | every Chrome match was `not_sure`, so real critical findings were hidden | ruling R51 |
 | Node.js fixes used a line of two numbers | "upgrade to a supported major" for a fix in the same major | ruling R52 |
 | bun.lock files skipped without a word | 298 findings with no trace | ruling R54 |
 | Harness joins: image digest, go.sum, PyPI normal form, npm audit ranges, .gitignore | about 1,900 false differences | rulings R53 and R55 |
@@ -141,6 +141,10 @@ What waits for the owner (Flare only, certain, 959 in 16 components):
 
 Items 5, 6, 7, 10 and 11 were not seen in this run.
 
+## Correction
+
+The first version of this report (commit 69d38b6) said "three times" for the image removal and "4 versions" for the Go toolchains. The right numbers are four and ten.
+
 ## Decisions for the owner
 
 1. The memory of the Go call child (724 MB against a target of 300 MB).
@@ -151,3 +155,4 @@ Items 5, 6, 7, 10 and 11 were not seen in this run.
 6. Homebrew coverage: `brew vulns` finds 23 issues that the Homebrew advisory repository does not have.
 7. bun.lock support (OSV-Scalibr has an extractor; the private registry rule must be added for it).
 8. `docker login` for Docker Scout, and a container with a published port for the exposure check.
+9. The Go call check uses the first `go` on PATH (Go 1.25.0 here), while Homebrew Go 1.27.1 is also installed. The newest Go found would let a module that needs a newer Go pass the check.
