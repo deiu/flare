@@ -33,24 +33,26 @@ type fakeGoCalls struct {
 	// is not on PATH but at this path.
 	onlyAt string
 	// goDir is the go folder that the last check was given for its child.
-	goDir  string
-	goBin  string
-	runs   int
-	dirs   []string
-	called map[string]bool
-	err    error
-	took   time.Duration
-	clock  time.Time
+	goDir string
+	goBin string
+	// goVersion is the VERSION of the fake go command; "go1.99.0" when empty.
+	goVersion string
+	runs      int
+	dirs      []string
+	called    map[string]bool
+	err       error
+	took      time.Duration
+	clock     time.Time
 }
 
 func useFakeGoCalls(t *testing.T, f *fakeGoCalls) {
 	t.Helper()
 	oldCheck, oldLook, oldClock := goCallCheck, goLookPath, goCallClock
 	t.Cleanup(func() { goCallCheck, goLookPath, goCallClock = oldCheck, oldLook, oldClock })
-	f.goBin = filepath.Join(t.TempDir(), "go")
-	if err := os.WriteFile(f.goBin, []byte("go 1"), 0o755); err != nil {
-		t.Fatal(err)
+	if f.goVersion == "" {
+		f.goVersion = "go1.99.0"
 	}
+	f.goBin = writeFakeGo(t, t.TempDir(), f.goVersion)
 	f.clock = testNow
 	goLookPath = func(name string) (string, error) {
 		if !f.haveGo || f.onlyAt != "" && name != f.onlyAt {

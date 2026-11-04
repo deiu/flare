@@ -30,6 +30,7 @@ import (
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/version"
 )
 
 // goCallCheck, goLookPath and goCallClock are gocall.Check, exec.LookPath and
@@ -55,30 +56,6 @@ const (
 	goCallRetryFailed      = 24 * time.Hour
 	goCallRecheckNotCalled = 7 * 24 * time.Hour
 )
-
-// findGo returns the go command: from PATH, else from the places where the
-// official installer, Homebrew and go install put it (ruling R45). launchd
-// and the app start the engine with a minimal PATH, so without these places
-// the check would never run there. A path with a slash makes goLookPath check
-// that one file only, and that it can be run. The child of the check gets the
-// folder of the go found first in its PATH, because the analysis runs
-// `go list` by name.
-func findGo(home string) (string, error) {
-	path, err := goLookPath("go")
-	if err == nil {
-		return path, nil
-	}
-	places := []string{"/usr/local/go/bin/go", "/opt/homebrew/bin/go", "/usr/local/bin/go"}
-	if home != "" {
-		places = append(places, filepath.Join(home, "go", "bin", "go"))
-	}
-	for _, p := range places {
-		if found, perr := goLookPath(p); perr == nil {
-			return found, nil
-		}
-	}
-	return "", err
-}
 
 // goModule is one Go module to check: the records it has lowerable matches
 // for, and how many such matches.
@@ -107,8 +84,12 @@ type goModule struct {
 // and an error line would make the scan exit as if an area had failed. Only
 // a database error or a cancelled scan returns an error.
 func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, sig map[string]feed.Signal, now time.Time) ([]inventory.NotChecked, error) {
-	goPath, err := findGo(o.Home)
-	if err != nil {
+	modCache := os.Getenv("GOMODCACHE")
+	if modCache == "" && o.Home != "" {
+		modCache = filepath.Join(o.Home, "go", "pkg", "mod")
+	}
+	goPath, goVer, ok := newestGo(goCandidatesFunc(o.Home, modCache))
+	if !ok {
 		return nil, nil
 	}
 	goID, err := goIdentity(goPath)
@@ -141,6 +122,13 @@ func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, 
 	var nc []inventory.NotChecked
 	results := map[string]map[string]bool{}
 	for _, mod := range mods {
+		// GOTOOLCHAIN=local makes the go command refuse a module that needs
+		// a newer Go, so a check could only fail: say so at once, and store
+		// nothing, so that a newer Go on the Mac gets a check.
+		if goModTooNew(mod.path, goVer) {
+			nc = append(nc, goCallFailedEntry(mod))
+			continue
+		}
 		r, run, err := goCallStored(db, mod, goID, now)
 		if err != nil {
 			return nil, err
@@ -166,6 +154,31 @@ func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, 
 	}
 	setGoCalled(ms, results)
 	return nc, nil
+}
+
+// goCallFailedEntry is the not checked entry of a module whose Go call check
+// failed or could not run.
+func goCallFailedEntry(mod *goModule) inventory.NotChecked {
+	return inventory.NotChecked{
+		Kind: inventory.KindPackage, Name: goModulePath(mod.path),
+		Location: mod.path, Reason: inventory.ReasonGoCallCheckFailed,
+	}
+}
+
+// goModTooNew says whether the go.mod at path needs a newer Go than goVer.
+// A go.mod that cannot be read, or a version that cannot be compared, is not
+// too new: the check runs and finds out.
+func goModTooNew(path, goVer string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	need := goModNeeds(b)
+	if need == "" {
+		return false
+	}
+	c, err := version.Compare("Go:toolchain", need, goVer)
+	return err == nil && c > 0
 }
 
 // goCallStored returns the stored result of mod when it can be used, else a
