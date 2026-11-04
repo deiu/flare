@@ -1,0 +1,43 @@
+# Layer 2 targets of the Flare harness (engine design 4.1): public projects
+# and images that are vulnerable on purpose. Each one is pinned, so every Mac
+# checks the same input and the reviews in reviews.json stay true.
+#
+# Checked on 2026-11-04 by the builder:
+# - each commit is the head of the default branch (GitHub API commits
+#   endpoint and `git ls-remote <url> refs/heads/master`);
+# - each digest is the multi-platform manifest list digest of the tag
+#   (Docker Hub registry API: a HEAD request on /v2/<repo>/manifests/<tag>
+#   with a pull token; no image was pulled).
+#
+# `flare-harness run --layer 2` clones the repos into
+# ~/Library/Caches/flare-harness/layer2/ and pulls the images by digest.
+
+repos:
+  # OWASP NodeGoat: a Node.js app with old npm dependencies, with a
+  # package-lock.json. Commit of 2023-06-21.
+  - name: nodegoat
+    url: https://github.com/OWASP/NodeGoat.git
+    commit: c5cb68a7084e4ae7dcc60e6a98768720a81841e8
+    ecosystem: npm
+  # Damn Vulnerable Python Web App: a requirements.txt with pinned old
+  # versions (aiohttp 3.5.3, jinja2 2.10, pyyaml 3.13). Commit of 2022-11-04.
+  - name: dvpwa
+    url: https://github.com/anxolerd/dvpwa.git
+    commit: a1d8f89fac2e57093189853c6527c2b01fc1d9c1
+    ecosystem: PyPI
+  # Sonatype's intentionally vulnerable Go project: a go.mod with old
+  # dependencies (golang.org/x/net, x/crypto, dgrijalva/jwt-go). Its module
+  # graph is large, so govulncheck can take long or fail to build it.
+  # Commit of 2020-04-13.
+  - name: vulnerable-golang
+    url: https://github.com/sonatype-nexus-community/intentionally-vulnerable-golang-project.git
+    commit: d027c0472f6ef91aa9ce50674536c2787ca9863b
+    ecosystem: Go
+
+images:
+  # Debian 11.0, the first bullseye release (August 2021).
+  - ref: debian:11.0
+    digest: sha256:b6a47ddbc1de53e0024d19908f5ef7b3d870686f1234fdb2d19770e097db1575
+  # Alpine 3.12.0 (May 2020); the 3.12 line ended in 2022.
+  - ref: alpine:3.12.0
+    digest: sha256:185518070891758909c9f839cf4ca393ee977ac378609f700f60a771a2dfe321

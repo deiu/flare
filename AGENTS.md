@@ -53,7 +53,9 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/inventory/runtimes/` | The runtime scan: finds node, python and the Go standard library from nvm, pyenv, asdf, Homebrew, the official installers, the Command Line Tools and the Go module cache, without running them |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
 | `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the end-of-life findings of runtimes, the action groups, the marks, the notifications and the output JSON |
-| `internal/harness/` | The test harness: the golden layer 1 runner (`TestGolden`), adapters for the reference tools (`npm audit`, `osv-scanner`, `govulncheck`, `brew vulns`, Docker Scout), the join of vulnerability IDs and the comparison with Flare's findings |
+| `internal/harness/` | The test harness: the golden layer 1 runner (`TestGolden`), adapters for the reference tools (`npm audit`, `osv-scanner`, `govulncheck`, `brew vulns`, Docker Scout), the join of vulnerability IDs, the comparison with Flare's findings, the layer 2 and 3 runs, the reviews and the report with its pass rule |
+| `cmd/flare-harness/` | Harness CLI: `run`, `review`, `report` for layers 2 and 3. Run it from the repo root; reports go to `~/Library/Application Support/flare-harness/layer<N>/runs/`, never into the repo |
+| `harness/` | Layer 2 files in Git: `layer2/targets.yaml` (public repos and images, pinned by commit and digest) and `layer2/reviews.json` (reviews with public names only; the clone folder is written as `$LAYER2`). Layer 3 reviews are marks in the real engine database |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`) |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |
