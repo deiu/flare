@@ -1,0 +1,384 @@
+// Package lockfiles finds lock files in the folders the person chose and turns
+// their pinned dependencies into inventory components. It reads files only; it
+// never runs npm, pip or go (engine design, section 4). The parsing of each
+// lock file is done by an OSV-Scalibr extractor; this package adds what
+// Scalibr does not give: whether a dependency is direct, and the chain of
+// packages that brings in a transitive one.
+package lockfiles
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	cpb "github.com/google/osv-scalibr/binary/proto/config_go_proto"
+	"github.com/google/osv-scalibr/extractor"
+	"github.com/google/osv-scalibr/extractor/filesystem"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/golang/gomod"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/javascript/packagelockjson"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/javascript/pnpmlock"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/javascript/yarnlock"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/python/pipfilelock"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/python/poetrylock"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/python/requirements"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/python/uvlock"
+	"github.com/google/osv-scalibr/extractor/filesystem/osv"
+	scalibrfs "github.com/google/osv-scalibr/fs"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// KindLockfile is the Input kind of a lock file.
+const KindLockfile = "lockfile"
+
+// maxLockFileSize keeps one huge file from using the memory budget of the
+// engine. A lock file above it is reported as not checked.
+const maxLockFileSize = 64 << 20
+
+// Result is what one scan of the lock files found.
+type Result struct {
+	Components []inventory.Component
+	NotChecked []inventory.NotChecked
+	// Errors names each file that could not be read and the problem. One bad
+	// file never stops the scan.
+	Errors []string
+	// Inputs are the lock files that were read, for the cache of the next scan.
+	Inputs []inventory.Input
+}
+
+// Format ids. Each id picks the extractor, the manifest file that is read for
+// direct dependencies, and the ecosystem name in the feed.
+const (
+	fmtNPM          = "npm"
+	fmtYarn         = "yarn"
+	fmtPnpm         = "pnpm"
+	fmtRequirements = "requirements"
+	fmtPoetry       = "poetry"
+	fmtUV           = "uv"
+	fmtPipfile      = "pipfile"
+	fmtGoMod        = "gomod"
+)
+
+type format struct {
+	id    string
+	eco   string
+	match func(base string) bool
+	ex    filesystem.Extractor
+}
+
+type scanner struct {
+	formats []format
+}
+
+func named(names ...string) func(string) bool {
+	return func(base string) bool { return slices.Contains(names, base) }
+}
+
+func newScanner() (*scanner, error) {
+	type ctor func(*cpb.PluginConfig) (filesystem.Extractor, error)
+	defs := []struct {
+		id, eco string
+		match   func(string) bool
+		newEx   ctor
+	}{
+		{fmtNPM, "npm", named("package-lock.json", "npm-shrinkwrap.json"), packagelockjson.New},
+		{fmtYarn, "npm", named("yarn.lock"), yarnlock.New},
+		{fmtPnpm, "npm", named("pnpm-lock.yaml"), pnpmlock.New},
+		{fmtRequirements, "PyPI", func(b string) bool {
+			return filepath.Ext(b) == ".txt" && strings.Contains(b, "requirements")
+		}, requirements.New},
+		{fmtPoetry, "PyPI", named("poetry.lock"), poetrylock.New},
+		{fmtUV, "PyPI", named("uv.lock"), uvlock.New},
+		{fmtPipfile, "PyPI", named("Pipfile.lock"), pipfilelock.New},
+		{fmtGoMod, "Go", named("go.mod"), gomod.New},
+	}
+	s := &scanner{}
+	for _, d := range defs {
+		ex, err := d.newEx(&cpb.PluginConfig{})
+		if err != nil {
+			return nil, fmt.Errorf("lockfiles: build the %s extractor: %w", d.id, err)
+		}
+		s.formats = append(s.formats, format{id: d.id, eco: d.eco, match: d.match, ex: ex})
+	}
+	return s, nil
+}
+
+// unsupportedLockFiles are lock files of ecosystems that the feed does not
+// cover. They are listed as not checked so that silence never reads as safe.
+var unsupportedLockFiles = map[string]bool{
+	"Cargo.lock": true, "Gemfile.lock": true, "composer.lock": true,
+	"pom.xml": true, "gradle.lockfile": true, "buildscript-gradle.lockfile": true,
+}
+
+// Scan finds the lock files under roots and returns their dependencies. A nil
+// cache means no cache.
+func Scan(ctx context.Context, roots []string, cache inventory.Cache) (Result, error) {
+	s, err := newScanner()
+	if err != nil {
+		return Result{}, err
+	}
+	return s.scan(ctx, roots, cache)
+}
+
+type fileAPI struct {
+	path string
+	info fs.FileInfo
+}
+
+func (f fileAPI) Stat() (fs.FileInfo, error) { return f.info, nil }
+func (f fileAPI) Path() string               { return f.path }
+
+func (s *scanner) scan(ctx context.Context, roots []string, cache inventory.Cache) (Result, error) {
+	var res Result
+	resolved := make([]string, 0, len(roots))
+	for _, r := range roots {
+		abs, err := filepath.EvalSymlinks(r)
+		if err != nil {
+			return res, err
+		}
+		if abs, err = filepath.Abs(abs); err != nil {
+			return res, err
+		}
+		resolved = append(resolved, abs)
+	}
+	repos := map[string]string{}
+
+	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		base := d.Name()
+		if unsupportedLockFiles[base] {
+			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindPackage, Name: base, Location: path,
+				Reason: inventory.ReasonEcosystemNotInFeed,
+			})
+			return nil
+		}
+		var f *format
+		for i := range s.formats {
+			if s.formats[i].match(base) {
+				f = &s.formats[i]
+				break
+			}
+		}
+		if f == nil {
+			return nil
+		}
+		s.scanFile(ctx, f, path, d, repoOf(path, resolved, repos), cache, &res)
+		return nil
+	})
+	return res, err
+}
+
+// repoOf returns the nearest folder with a .git entry, looking from the file's
+// folder up to the selected root, and the root itself when there is none. The
+// search stops at the root so that a dotfiles repository in the home folder
+// does not claim every project.
+func repoOf(path string, roots []string, memo map[string]string) string {
+	root := ""
+	for _, r := range roots {
+		if strings.HasPrefix(path, r+string(filepath.Separator)) && len(r) > len(root) {
+			root = r
+		}
+	}
+	dir := filepath.Dir(path)
+	start := dir
+	if got, ok := memo[start]; ok {
+		return got
+	}
+	repo := root
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			repo = dir
+			break
+		}
+		if dir == root || dir == filepath.Dir(dir) {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	memo[start] = repo
+	return repo
+}
+
+func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.DirEntry, repo string, cache inventory.Cache, res *Result) {
+	notChecked := func(reason string) {
+		res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+			Kind: inventory.KindPackage, Name: d.Name(), Location: path, Reason: reason,
+		})
+	}
+	info, err := d.Info()
+	if err != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot read file info: %v", path, err))
+		return
+	}
+	if info.Size() > maxLockFileSize {
+		notChecked(inventory.ReasonUnparsed)
+		return
+	}
+	if !f.ex.FileRequired(fileAPI{path: path, info: info}) {
+		// The extractor has its own limits (file size, node_modules); a file
+		// it declines is still shown, never dropped without a word.
+		notChecked(inventory.ReasonUnparsed)
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot read file: %v", path, err))
+		return
+	}
+	dir := filepath.Dir(path)
+	manifestName := manifestFor(f.id)
+	var manifest []byte
+	manifestErr := error(nil)
+	switch {
+	case f.id == fmtGoMod:
+		manifest = data
+	case manifestName != "":
+		manifest, manifestErr = os.ReadFile(filepath.Join(dir, manifestName))
+		if os.IsNotExist(manifestErr) {
+			manifest, manifestErr = nil, nil
+			manifestName = ""
+		}
+	}
+	fp := fingerprint(d.Name(), data, manifestName, manifest)
+
+	if cache != nil {
+		if comps, ok := cache.Get(path, fp); ok {
+			res.Components = append(res.Components, comps...)
+			res.Inputs = append(res.Inputs, inventory.Input{Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps})
+			return
+		}
+	}
+
+	inv, err := f.ex.Extract(ctx, &filesystem.ScanInput{
+		FS:     scalibrfs.DirFS(dir),
+		Path:   d.Name(),
+		Root:   dir,
+		Info:   info,
+		Reader: bytes.NewReader(data),
+	})
+	if err != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot parse the lock file: %v", path, err))
+		return
+	}
+
+	hasManifest := manifestName != "" || f.id == fmtGoMod || f.id == fmtRequirements
+	var di depInfo
+	if manifestErr != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot read %s: %v", path, manifestName, manifestErr))
+	} else if hasManifest {
+		var perr error
+		di, perr = loadDirect(f.id, d.Name(), data, manifest)
+		if perr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot parse %s: %v", path, manifestName, perr))
+			di = depInfo{}
+		}
+	}
+
+	lockRel, err := filepath.Rel(repo, path)
+	if err != nil {
+		lockRel = path
+	}
+	seen := map[string]bool{}
+	var comps []inventory.Component
+	for _, pkg := range inv.Packages {
+		if pkg.Name == "" {
+			continue
+		}
+		if !pinned(pkg) {
+			// A range such as "requests>=2" is not an installed version, and a
+			// guess would risk a false alarm (docs/conventions/doubt-means-not-sure.md).
+			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindPackage, Name: pkg.Name, Location: path,
+				Reason: inventory.ReasonUnparsed,
+			})
+			continue
+		}
+		key := pkg.Name + "@" + pkg.Version
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		direct, known := di.direct(pkg.Name)
+		dev := hasDevGroup(pkg) || (known && di.devFromManifest(pkg.Name, groupsOf(pkg)))
+		var chain []string
+		if !direct {
+			chain = di.chains[key]
+		}
+		comps = append(comps, inventory.Component{
+			Kind:      inventory.KindPackage,
+			Ecosystem: f.eco,
+			Name:      pkg.Name,
+			Version:   pkg.Version,
+			Location:  inventory.Location{Path: path, Repo: repo},
+			Dep: &inventory.DepInfo{
+				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain,
+			},
+		})
+	}
+	slices.SortFunc(comps, func(a, b inventory.Component) int {
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Version, b.Version)
+	})
+	res.Components = append(res.Components, comps...)
+	res.Inputs = append(res.Inputs, inventory.Input{Path: path, Kind: KindLockfile, Fingerprint: fp, Components: comps})
+}
+
+// pinned says whether a package has an exact version. Only the requirements
+// extractor can give a range, and it says so in the comparator.
+func pinned(pkg *extractor.Package) bool {
+	if pkg.Version == "" {
+		return false
+	}
+	if m, ok := pkg.Metadata.(*requirements.Metadata); ok {
+		return m.VersionComparator == "" || m.VersionComparator == "==" || m.VersionComparator == "==="
+	}
+	return true
+}
+
+func groupsOf(pkg *extractor.Package) []string {
+	if g, ok := pkg.Metadata.(osv.DepGroups); ok {
+		return g.DepGroups()
+	}
+	return nil
+}
+
+func hasDevGroup(pkg *extractor.Package) bool {
+	return slices.Contains(groupsOf(pkg), "dev")
+}
+
+// manifestFor names the file next to a lock file that lists the direct
+// dependencies.
+func manifestFor(id string) string {
+	switch id {
+	case fmtNPM, fmtYarn, fmtPnpm:
+		return "package.json"
+	case fmtPoetry, fmtUV:
+		return "pyproject.toml"
+	case fmtPipfile:
+		return "Pipfile"
+	}
+	return ""
+}
+
+// fingerprint covers the lock file and its manifest, because the direct and
+// dev flags come from the manifest: a change there must read the input again.
+func fingerprint(lockName string, lock []byte, manifestName string, manifest []byte) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%d\x00", lockName, len(lock))
+	h.Write(lock)
+	fmt.Fprintf(h, "\x00%s\x00%d\x00", manifestName, len(manifest))
+	h.Write(manifest)
+	return hex.EncodeToString(h.Sum(nil))
+}

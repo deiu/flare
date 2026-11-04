@@ -44,7 +44,8 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
-| `internal/inventory/` | The inventory types: the components found on the Mac and the inputs that Flare could not check |
+| `internal/inventory/` | The inventory types: the components found on the Mac, the inputs that Flare could not check, the shared scan cache contract (`Input`, `Cache`) and the file walker that never follows a link |
+| `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
 | `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the action groups and the output JSON |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
