@@ -1,0 +1,224 @@
+package edb
+
+import (
+	"errors"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/deiu/flare/internal/feed"
+)
+
+func openTemp(t *testing.T) *DB {
+	t.Helper()
+	d, err := Open(filepath.Join(t.TempDir(), "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+func rec(id, eco, pkg, introduced, fixed string) feed.Record {
+	return feed.Record{
+		ID:   id,
+		Kind: feed.KindVuln,
+		Affected: []feed.Affected{{
+			Ecosystem: eco,
+			Package:   pkg,
+			Ranges:    []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: introduced}, {Fixed: fixed}}}},
+		}},
+	}
+}
+
+func put(r feed.Record) feed.Entry { return feed.Entry{Op: feed.OpPut, ID: r.ID, Vuln: &r} }
+func del(id string) feed.Entry     { return feed.Entry{Op: feed.OpDel, ID: id} }
+
+func entriesOf(es ...feed.Entry) func(func(feed.Entry) error) error {
+	return func(fn func(feed.Entry) error) error {
+		for _, e := range es {
+			if err := fn(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func apply(t *testing.T, d *DB, shard string, snapshot bool, seq int64, es ...feed.Entry) Changes {
+	t.Helper()
+	ch, err := d.ApplyShard(shard, snapshot, seq, entriesOf(es...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch
+}
+
+func ids(rs []feed.Record) []string {
+	var out []string
+	for _, r := range rs {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+func TestApplySnapshotThenDelta(t *testing.T) {
+	d := openTemp(t)
+	a := rec("A", "npm", "lodash", "0", "4.17.21")
+	b := rec("B", "PyPI", "Django", "0", "3.0")
+	snap := apply(t, d, "mixed", true, 5, put(a), put(b))
+	if !snap.All {
+		t.Error("a snapshot must set All")
+	}
+	wantSnap := map[PkgKey]bool{{"npm", "lodash"}: true, {"PyPI", "django"}: true}
+	if !reflect.DeepEqual(snap.Packages, wantSnap) {
+		t.Errorf("snapshot packages = %v, want %v", snap.Packages, wantSnap)
+	}
+
+	b2 := rec("B", "PyPI", "Django", "0", "4.2")
+	delta := apply(t, d, "mixed", false, 6, del("A"), put(b2))
+	if delta.All {
+		t.Error("a delta must not set All")
+	}
+	if !reflect.DeepEqual(delta.Packages, wantSnap) {
+		t.Errorf("delta packages = %v, want %v", delta.Packages, wantSnap)
+	}
+
+	got, err := d.RecordsFor("npm", "lodash")
+	if err != nil || len(got) != 0 {
+		t.Errorf("RecordsFor lodash = %v, %v; want none", got, err)
+	}
+	got, err = d.RecordsFor("PyPI", "django")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], b2) {
+		t.Errorf("RecordsFor django = %+v, want %+v", got, b2)
+	}
+	seq, ok, err := d.ShardSeq("mixed")
+	if err != nil || !ok || seq != 6 {
+		t.Errorf("ShardSeq = %d, %v, %v; want 6, true", seq, ok, err)
+	}
+	if _, ok, _ := d.ShardSeq("other"); ok {
+		t.Error("ShardSeq of an unknown shard must report false")
+	}
+	eco, err := d.Ecosystems()
+	if err != nil || !reflect.DeepEqual(eco, map[string]bool{"PyPI": true}) {
+		t.Errorf("Ecosystems = %v, %v; want only PyPI", eco, err)
+	}
+}
+
+func TestApplyRollsBackOnError(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, "npm", true, 3, put(rec("A", "npm", "lodash", "0", "1")))
+
+	boom := errors.New("boom")
+	_, err := d.ApplyShard("npm", false, 4, func(fn func(feed.Entry) error) error {
+		if err := fn(put(rec("C", "npm", "left-pad", "0", "1"))); err != nil {
+			return err
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want boom", err)
+	}
+	if got, _ := d.RecordsFor("npm", "left-pad"); len(got) != 0 {
+		t.Errorf("the put before the error stayed: %v", ids(got))
+	}
+	if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 1 {
+		t.Errorf("the old record is gone: %v", ids(got))
+	}
+	if seq, _, _ := d.ShardSeq("npm"); seq != 3 {
+		t.Errorf("seq = %d, want 3", seq)
+	}
+}
+
+func TestApplySnapshotReplacesTheShard(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")), put(rec("B", "npm", "left-pad", "0", "1")))
+	apply(t, d, "pypi", true, 1, put(rec("P", "PyPI", "requests", "0", "1")))
+
+	ch := apply(t, d, "npm", true, 2, put(rec("B", "npm", "left-pad", "0", "2")))
+	if !ch.All || !ch.Packages[PkgKey{"npm", "lodash"}] {
+		t.Errorf("a package a snapshot drops must be reported: %+v", ch)
+	}
+	if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 0 {
+		t.Errorf("record dropped by the snapshot is still there: %v", ids(got))
+	}
+	if got, _ := d.RecordsFor("PyPI", "requests"); len(got) != 1 {
+		t.Error("a snapshot of one shard must not touch another shard")
+	}
+}
+
+func TestNormalizeName(t *testing.T) {
+	for _, c := range []struct{ eco, in, want string }{
+		{"PyPI", "Foo_Bar.baz", "foo-bar-baz"},
+		{"PyPI", "a--b__c", "a-b-c"},
+		{"Homebrew", "OpenSSL@3", "openssl@3"},
+		{"npm", "@Scope/Pkg", "@Scope/Pkg"},
+	} {
+		if got := NormalizeName(c.eco, c.in); got != c.want {
+			t.Errorf("NormalizeName(%q, %q) = %q, want %q", c.eco, c.in, got, c.want)
+		}
+	}
+}
+
+func TestSignalsAndProducts(t *testing.T) {
+	d := openTemp(t)
+	sig := feed.Signal{CVE: "CVE-2024-1", Severity: feed.Severity{Level: feed.SeverityHigh}, EPSS: 0.5, KEV: &feed.KEVInfo{DateAdded: "2024-01-01"}}
+	ch := apply(t, d, feed.ShardSignals, false, 2, feed.Entry{Op: feed.OpPut, ID: sig.CVE, Signal: &sig})
+	if !ch.CVEs["CVE-2024-1"] {
+		t.Errorf("a signals entry must add its CVE: %+v", ch)
+	}
+	got, err := d.Signals([]string{"CVE-2024-1", "CVE-none"})
+	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["CVE-2024-1"], sig) {
+		t.Errorf("Signals = %+v, %v", got, err)
+	}
+	ch = apply(t, d, feed.ShardSignals, false, 3, del("CVE-2024-1"))
+	if got, _ := d.Signals([]string{"CVE-2024-1"}); len(got) != 0 || !ch.CVEs["CVE-2024-1"] {
+		t.Errorf("signal not deleted or delete not reported: %v %+v", got, ch)
+	}
+
+	p := feed.Product{ID: "firefox", Kind: "macapp", Name: "Firefox", BundleIDs: []string{"org.mozilla.firefox"}}
+	apply(t, d, feed.ShardMapping, true, 1, feed.Entry{Op: feed.OpPut, ID: p.ID, Product: &p})
+	prods, err := d.Products()
+	if err != nil || len(prods) != 1 || !reflect.DeepEqual(prods[0], p) {
+		t.Errorf("Products = %+v, %v", prods, err)
+	}
+
+	c := feed.EOLCycle{Product: "python", Cycle: "3.8", EOL: true}
+	apply(t, d, feed.ShardEOL, true, 1, feed.Entry{Op: feed.OpPut, ID: "python/3.8", EOL: &c})
+	cycles, err := d.EOL("python")
+	if err != nil || len(cycles) != 1 || !reflect.DeepEqual(cycles[0], c) {
+		t.Errorf("EOL = %+v, %v", cycles, err)
+	}
+	if cycles, _ := d.EOL("node"); len(cycles) != 0 {
+		t.Errorf("EOL of another product = %+v", cycles)
+	}
+}
+
+func TestResetFeedDeletesEverything(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")))
+	if err := d.SetFeed("hash1", 9); err != nil {
+		t.Fatal(err)
+	}
+	if h, s, err := d.FeedState(); err != nil || h != "hash1" || s != 9 {
+		t.Fatalf("FeedState = %q, %d, %v", h, s, err)
+	}
+	if err := d.ResetFeed(); err != nil {
+		t.Fatal(err)
+	}
+	if h, s, _ := d.FeedState(); h != "" || s != 0 {
+		t.Errorf("feed state survived a reset: %q, %d", h, s)
+	}
+	if _, ok, _ := d.ShardSeq("npm"); ok {
+		t.Error("shard seq survived a reset")
+	}
+	if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 0 {
+		t.Errorf("records survived a reset: %v", ids(got))
+	}
+	if eco, _ := d.Ecosystems(); len(eco) != 0 {
+		t.Errorf("ecosystems survived a reset: %v", eco)
+	}
+}
