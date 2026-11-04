@@ -1,19 +1,20 @@
 # Flare: decisions and status
 
-Last update: 2026-11-03. Use this file to continue the work on a different computer.
+Last update: 2026-11-04. Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Not started. Next step. It needs a spec review and a plan. |
+| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Next: the engine plan. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
 Documents:
 
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
+- Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
@@ -63,6 +64,17 @@ From the design talk:
 - Execution: subagent-driven, as far as possible without questions, with live tests.
 - Integration: push straight to `main` (2026-11-03).
 
+From the engine design talk (2026-11-04, details in the engine design):
+
+- The worst error is a false alarm that makes someone act now with no real threat.
+- A vulnerable package that the code does not call, or a test-only tool, is a real finding with a lower urgency. It is not a false positive.
+- Each finding shows its blast radius. The user can mark a finding as irrelevant, with a reason.
+- All three scans in the first version of the engine.
+- The engine command line is for the test harness only. The UI comes soon after.
+- Golden set in three layers. Layer 3 (the owner's Mac and repos, personal and work) stays on each Mac, with no sync.
+- The builder reviews each harness difference. The owner checks only "Flare only, certain" differences.
+- Packages in Docker images notify only for KEV, a malicious package, or a critical CVE in a running container with a published port.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner
@@ -79,7 +91,7 @@ The full design, with the calls the author made, is in the spec. Each item there
 
 ## 5. Decisions for the engine plan
 
-These come from the pipeline build. The engine plan must include them:
+These come from the pipeline build. The engine plan must include them. They are also in the engine design, section 8:
 
 - Severity order: take the severity from `signals` first, then from the record.
 - Treat `kind: malicious` as critical (OSV gives no severity for malware), with the `remove_package` action (spec 7.4).
