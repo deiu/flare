@@ -492,7 +492,9 @@ func scanMac(_ context.Context, o Options, env scanEnv) (areaResult, error) {
 	return out, nil
 }
 
-// add merges what one scanner found into the area result.
+// add merges what one scanner found into the area result. The three scanners
+// of the Mac area share one result, so that one of them failing leaves the
+// findings of the others in place.
 func (r *areaResult) add(comps []inventory.Component, nc []inventory.NotChecked, errs []string, ins []inventory.Input) {
 	r.Components = append(r.Components, comps...)
 	r.NotChecked = append(r.NotChecked, nc...)

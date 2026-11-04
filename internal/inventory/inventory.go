@@ -37,7 +37,9 @@ type Component struct {
 	Exposure  Exposure     `json:"exposure"`
 	// SelfUpdates is set by match.Resolve on a cask whose product updates
 	// itself: the Caskroom folder then holds the version that brew installed,
-	// which can be older than the app that updated itself (ruling R10).
+	// which can be older than the app that updated itself (ruling R10). It
+	// must stay in the JSON: componentID hashes the component as JSON, so a
+	// stored match is found again only when this flag is part of its identity.
 	SelfUpdates bool `json:"self_updates,omitempty"`
 }
 

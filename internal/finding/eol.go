@@ -42,8 +42,10 @@ func cycleOf(product, compareEco, v string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if product == "nodejs" {
-		major, _, _ = strings.Cut(major, ".")
+	// Node cycles are the first number, except the old 0.x lines, whose cycle
+	// is "0.10" or "0.12": cutting them to "0" would name no cycle.
+	if first, _, _ := strings.Cut(major, "."); product == "nodejs" && first != "0" {
+		major = first
 	}
 	return major, nil
 }

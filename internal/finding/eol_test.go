@@ -21,6 +21,7 @@ func eolData(product string) ([]feed.EOLCycle, error) {
 	switch product {
 	case "nodejs":
 		return []feed.EOLCycle{
+			{Product: "nodejs", Cycle: "0.12", EOL: true, Latest: "0.12.18"},
 			{Product: "nodejs", Cycle: "16", EOL: true, EOLDate: "2023-09-11", Latest: "16.20.2"},
 			{Product: "nodejs", Cycle: "18", EOL: false, Latest: "18.20.4"},
 			{Product: "nodejs", Cycle: "22", EOL: false, Latest: "22.9.0"},
@@ -49,6 +50,8 @@ func TestBuildEOLOneFindingPerRuntimeOnAnEndedLine(t *testing.T) {
 	}{
 		{"node 16 is out of support", runtimeComp("Flare:runtime", "node", "16.20.0", "nvm"),
 			"eol|Flare:runtime|node|/x/node/16.20.0|16.20.0|eol:nodejs:16", "22.9.0"},
+		{"node 0.12 keeps its two number cycle", runtimeComp("Flare:runtime", "node", "0.12.7", "nvm"),
+			"eol|Flare:runtime|node|/x/node/0.12.7|0.12.7|eol:nodejs:0.12", "22.9.0"},
 		{"a supported node line gives none", runtimeComp("Flare:runtime", "node", "22.3.0", "nvm"), "", ""},
 		{"a Homebrew node on an ended line gives one too", runtimeComp("Flare:runtime", "node", "16.1.0", "homebrew"),
 			"eol|Flare:runtime|node|/x/node/16.1.0|16.1.0|eol:nodejs:16", "22.9.0"},
@@ -78,8 +81,8 @@ func TestBuildEOLOneFindingPerRuntimeOnAnEndedLine(t *testing.T) {
 			}
 			f := fs[0]
 			if f.Key != tt.wantKey || f.Kind != KindEOL || f.Confidence != match.Certain ||
-				f.Tier != List || f.Action.Type != ActionUpdateApp || f.Fix.Version != tt.wantFix {
-				t.Errorf("finding = key %q kind %q confidence %q tier %q action %q fix %q", f.Key, f.Kind, f.Confidence, f.Tier, f.Action.Type, f.Fix.Version)
+				f.Tier != List || f.Action.Type != ActionUpdateApp || f.Fix.Version != tt.wantFix || !f.Fix.OtherMajor || f.Fix.NoFix {
+				t.Errorf("finding = key %q kind %q confidence %q tier %q action %q fix %+v", f.Key, f.Kind, f.Confidence, f.Tier, f.Action.Type, f.Fix)
 			}
 		})
 	}
@@ -94,25 +97,15 @@ func TestBuildEOLFailsWhenTheDataCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestBuildMergesAHomebrewFormulaAndItsRuntimeIntoOneFinding(t *testing.T) {
-	path := inventory.Location{Path: "/opt/homebrew/Cellar/node/20.12.0"}
-	formula := inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "node", Version: "20.12.0", Location: path}
-	runtime := runtimeComp("Flare:runtime", "node", "20.12.0", "homebrew")
-	runtime.Location = path
-	brew := match.Match{
-		Component: formula, Version: "20.12.0", Confidence: match.Certain,
-		Record:   feed.Record{ID: "BREW-node-CVE-2024-27980", Aliases: []string{"CVE-2024-27980"}, Kind: feed.KindVuln},
-		Affected: feed.Affected{Action: feed.Action{Type: ActionBrewUpgrade, FixedVersions: []string{"20.12.2"}}},
+func TestBuildEOLWithNoSupportedLineHasNoFix(t *testing.T) {
+	onlyEnded := func(string) ([]feed.EOLCycle, error) {
+		return []feed.EOLCycle{{Product: "nodejs", Cycle: "16", EOL: true, Latest: "16.20.2"}}, nil
 	}
-	upstream := match.Match{
-		Component: runtime, Version: "20.12.0", Confidence: match.NotSure, Reasons: []string{match.ReasonHomebrewVsUpstream},
-		Record:   feed.Record{ID: "NODE-CVE-2024-27980", Aliases: []string{"CVE-2024-27980"}, Kind: feed.KindVuln},
-		Affected: feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: []string{"20.12.2"}}},
+	fs, err := BuildEOL([]inventory.Component{runtimeComp("Flare:runtime", "node", "16.20.0", "nvm")}, onlyEnded, now)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("got %v, %v; want one finding", fs, err)
 	}
-	for _, ms := range [][]match.Match{{brew, upstream}, {upstream, brew}} {
-		got := Build(ms, nil, now)
-		if len(got) != 1 || got[0].Confidence != match.Certain || got[0].Component.Kind != inventory.KindFormula {
-			t.Fatalf("got %+v, want one certain finding that keeps the formula", got)
-		}
+	if !fs[0].Fix.NoFix || fs[0].Fix.Version != "" || fs[0].Tier != List {
+		t.Errorf("fix = %+v, tier %q; want no fix and the list tier", fs[0].Fix, fs[0].Tier)
 	}
 }

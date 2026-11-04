@@ -111,10 +111,9 @@ func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Findin
 	byKey := map[string]*entry{}
 	for _, m := range ms {
 		f := fromMatch(m, sig, now)
-		dk := dedupeKey(f)
-		e, ok := byKey[dk]
+		e, ok := byKey[f.Key]
 		if !ok {
-			byKey[dk] = &entry{f: f, version: m.Version}
+			byKey[f.Key] = &entry{f: f, version: m.Version}
 			continue
 		}
 		// Both proof lists stay, whichever finding wins.
@@ -148,20 +147,6 @@ func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Findin
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
-}
-
-// dedupeKey says which findings are one problem. That is the key, except for
-// a Homebrew build: the formula (matched against Homebrew records) and the
-// runtime of the same Cellar folder (matched against upstream records) have
-// different ecosystems, names and versions in their keys, but are the same
-// files with the same flaw, so they are one finding. The winner keeps its own
-// key.
-func dedupeKey(f Finding) string {
-	c := f.Component
-	if c.Kind == inventory.KindFormula || (c.Runtime != nil && c.Runtime.Manager == "homebrew") {
-		return "homebrew|" + c.Location.Path + "|" + f.Kind + "|" + f.VulnID
-	}
-	return f.Key
 }
 
 // fromMatch makes the finding of one match.

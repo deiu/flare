@@ -104,6 +104,55 @@ func TestBuildMergesCertainWins(t *testing.T) {
 	}
 }
 
+func TestHomebrewRuntimeAndFormulaOfOneFolderAreOneFinding(t *testing.T) {
+	path := inventory.Location{Path: "/opt/homebrew/Cellar/node/20.12.0_1"}
+	formula := inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "node", Version: "20.12.0_1", Location: path}
+	// The runtime scan removes the revision from the version, and names the
+	// runtime as the feed does.
+	runtime := inventory.Component{
+		Kind: inventory.KindRuntime, Ecosystem: feed.EcoRuntime, Name: "node", Version: "20.12.0", Location: path,
+		Runtime: &inventory.RuntimeInfo{Manager: "homebrew"},
+	}
+	brew := match.Match{
+		Component: formula, Version: "20.12.0_1", Confidence: match.Certain,
+		Record:   feed.Record{ID: "BREW-node-CVE-2024-27980", Aliases: []string{"CVE-2024-27980"}, Kind: feed.KindVuln},
+		Affected: feed.Affected{Action: feed.Action{Type: ActionBrewUpgrade, FixedVersions: []string{"20.12.2"}}},
+	}
+	upstream := match.Match{
+		Component: runtime, Version: "20.12.0", Confidence: match.NotSure, Reasons: []string{match.ReasonHomebrewVsUpstream},
+		Record:   feed.Record{ID: "NODE-CVE-2024-27980", Aliases: []string{"CVE-2024-27980"}, Kind: feed.KindVuln},
+		Affected: feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: []string{"20.12.2"}}},
+	}
+	want := "vuln|Homebrew|node|/opt/homebrew/Cellar/node/20.12.0_1|20.12.0_1|CVE-2024-27980"
+
+	tests := []struct {
+		name       string
+		ms         []match.Match
+		confidence string
+	}{
+		{"a runtime match alone has the formula key", []match.Match{upstream}, match.NotSure},
+		{"a formula match alone has the formula key", []match.Match{brew}, match.Certain},
+		{"both, formula first, give one certain finding", []match.Match{brew, upstream}, match.Certain},
+		{"both, runtime first, give one certain finding", []match.Match{upstream, brew}, match.Certain},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.ms, nil, now)
+			if len(got) != 1 || got[0].Key != want || got[0].Confidence != tt.confidence {
+				t.Fatalf("got %d findings, first key %q confidence %q; want one with key %q and confidence %q",
+					len(got), got[0].Key, got[0].Confidence, want, tt.confidence)
+			}
+		})
+	}
+
+	// A runtime of another manager keeps its own identity.
+	nvm := runtime
+	nvm.Runtime = &inventory.RuntimeInfo{Manager: "nvm"}
+	if k := Key(nvm, "vuln", "CVE-2024-27980"); k == want {
+		t.Errorf("an nvm runtime got the formula key %q", k)
+	}
+}
+
 func TestRelaunch(t *testing.T) {
 	tests := []struct {
 		name          string

@@ -12,8 +12,34 @@ import (
 // records attach to it, so two scans of the same problem must give the same
 // key and a new version must give a new one. The caller passes the version
 // that decided the match in c.Version.
+//
+// A runtime that Homebrew installed has the key of its formula (ruling R30):
+// the Cellar folder holds one set of files that the formula scan and the
+// runtime scan both report, so one flaw in it must be one key, and the
+// existing merge in Build then joins the two findings.
 func Key(c inventory.Component, kind, primaryID string) string {
+	c = formulaIdentity(c)
 	return strings.Join([]string{kind, c.Ecosystem, c.Name, locationOf(c), c.Version, primaryID}, "|")
+}
+
+// formulaIdentity returns the formula that a Homebrew-managed runtime is: the
+// ecosystem Homebrew, the Cellar folder name as the name and the version
+// folder name, with its revision, as the version. A component that is not a
+// Homebrew runtime, or whose path is not <...>/Cellar/<name>/<version>, is
+// returned as it is.
+func formulaIdentity(c inventory.Component) inventory.Component {
+	if c.Runtime == nil || c.Runtime.Manager != "homebrew" {
+		return c
+	}
+	versionDir := filepath.ToSlash(c.Location.Path)
+	nameDir := filepath.ToSlash(filepath.Dir(versionDir))
+	if filepath.Base(filepath.Dir(nameDir)) != "Cellar" {
+		return c
+	}
+	c.Ecosystem = "Homebrew"
+	c.Name = strings.ToLower(filepath.Base(nameDir))
+	c.Version = filepath.Base(versionDir)
+	return c
 }
 
 // EOLID is the id part of the key of an end-of-life finding, which has no
