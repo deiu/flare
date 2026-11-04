@@ -93,3 +93,31 @@ CREATE TABLE IF NOT EXISTS findings (
     first_seen TEXT NOT NULL,
     json       TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- The owner's marks and the reviews of the harness, in one store (engine
+-- design 6.2). A mark covers one finding key or a pattern: scope 'vuln' (a
+-- primary ID), 'component' (ecosystem|name) or 'image' (a digest). One who
+-- has one verdict for one scope and value, so the owner and the builder can
+-- each have their own on the same finding. tier and facts are those of the
+-- finding at the time of the mark; facts is a JSON finding.Facts.
+CREATE TABLE IF NOT EXISTS marks (
+    scope   TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    who     TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    reason  TEXT NOT NULL,
+    date    TEXT NOT NULL,
+    tier    TEXT NOT NULL,
+    facts   TEXT NOT NULL,
+    PRIMARY KEY (scope, value, who)
+) WITHOUT ROWID;
+
+-- The findings that a notification was sent for, with the tier and facts
+-- (a JSON finding.Facts) at the time it was sent. A finding notifies again
+-- only when it is more urgent than this (main design 7.2).
+CREATE TABLE IF NOT EXISTS notified (
+    key   TEXT PRIMARY KEY,
+    tier  TEXT NOT NULL,
+    facts TEXT NOT NULL,
+    date  TEXT NOT NULL
+) WITHOUT ROWID;

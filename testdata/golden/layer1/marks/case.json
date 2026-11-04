@@ -1,0 +1,24 @@
+{
+  "areas": ["code"],
+  "feed": ["seq1"],
+  "marks": [
+    {
+      "scope": "key",
+      "value": "vuln|npm|lodash|$INPUT/code/tools:package-lock.json|4.17.20|CVE-2021-23337",
+      "who": "owner",
+      "verdict": "irrelevant",
+      "reason": "tools is a build script that never runs on untrusted input",
+      "tier": "list",
+      "facts": { "severity": "critical", "kev": false, "malicious": false, "exposed": false, "confidence": "certain", "class": "code", "dev": true, "go_called": null, "eol": false }
+    },
+    {
+      "scope": "vuln",
+      "value": "CVE-2021-23337",
+      "who": "builder",
+      "verdict": "accepted",
+      "reason": "a review is for the harness and moves no finding",
+      "tier": "notify",
+      "facts": null
+    }
+  ]
+}

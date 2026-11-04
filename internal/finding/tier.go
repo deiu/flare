@@ -27,22 +27,23 @@ const certain = "certain"
 
 // Facts is everything the tier depends on. Fields that the data may lack are
 // written so that the zero value never raises urgency: GoCalled is a pointer
-// because "no call data" must differ from "not called".
+// because "no call data" must differ from "not called". Marks and the
+// notified table store Facts as JSON, so the JSON names are a stored format.
 type Facts struct {
 	// Severity is a feed severity level.
-	Severity  string
-	KEV       bool
-	Malicious bool
-	Exposed   bool
+	Severity  string `json:"severity"`
+	KEV       bool   `json:"kev"`
+	Malicious bool   `json:"malicious"`
+	Exposed   bool   `json:"exposed"`
 	// Confidence is "certain" or "not_sure".
-	Confidence string
-	Class      string
+	Confidence string `json:"confidence"`
+	Class      string `json:"class"`
 	// Dev is true for a dependency that the lock file marks as development.
-	Dev bool
+	Dev bool `json:"dev"`
 	// GoCalled is nil without call data, and false when the check found that
 	// the vulnerable function is not called.
-	GoCalled *bool
-	EOL      bool
+	GoCalled *bool `json:"go_called"`
+	EOL      bool  `json:"eol"`
 }
 
 // ClassOf returns the finding class of a component kind.

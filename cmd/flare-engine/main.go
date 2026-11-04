@@ -26,8 +26,8 @@ func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// dispatch runs one subcommand. Each one but sync and scan reports "not
-// implemented" until the task that builds it lands.
+// dispatch runs one subcommand. Each one but sync, scan and mark reports
+// "not implemented" until the task that builds it lands.
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -42,6 +42,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return syncCmd(args[1:], stdout, stderr)
 	case "scan":
 		return scanCmd(args[1:], stdout, stderr)
+	case "mark":
+		return markCmd(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "flare-engine %s: not implemented\n", args[0])
 	return exitFatal

@@ -180,7 +180,8 @@ func (k kindCache) Get(path, fingerprint string) (inventory.Input, bool) {
 }
 
 // Run does one scan: it takes engine.lock, scans the selected areas, syncs
-// the shards their ecosystems need, matches, builds the findings, stores them
+// the shards their ecosystems need, matches, builds the findings, stores them,
+// moves the marked ones to Output.Marked, adds the notifications that are due
 // and returns the output. Inputs and matches that did not change are taken
 // from the last scans; Stats counts that work.
 //
@@ -317,8 +318,18 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := db.SaveMatches(mr.fresh, mr.current, covered); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	out.Findings = fs
-	out.Actions = finding.Group(fs)
+	// Marked findings are stored above like the others, so their first_seen
+	// survives and the mark command finds their key; they leave only the
+	// list and the notifications.
+	active, marked, err := applyMarks(db, fs)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	if out.Notifications, err = notify(db, active, !o.NoNotifyState, out.Generated); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	out.Findings, out.Marked = active, marked
+	out.Actions = finding.Group(active)
 	return out, stats, nil
 }
 

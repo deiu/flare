@@ -1,6 +1,8 @@
 package edb
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -92,4 +94,18 @@ func (d *DB) SaveFindings(fs []StoredFinding, covered func(area, path string) bo
 		}
 	}
 	return tx.Commit()
+}
+
+// FindingJSON returns the stored JSON of one finding key. The bool is false
+// when no scan stored the key.
+func (d *DB) FindingJSON(key string) ([]byte, bool, error) {
+	var body string
+	err := d.rd.QueryRow(`SELECT json FROM findings WHERE key = ?`, key).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return []byte(body), true, nil
 }

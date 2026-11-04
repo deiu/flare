@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "key": "vuln|npm|lodash|$INPUT/code/app:package-lock.json|4.17.20|CVE-2021-23337",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "bump_dependency",
+      "fix": { "version": "4.17.21" }
+    }
+  ],
+  "marked": [
+    {
+      "key": "vuln|npm|lodash|$INPUT/code/tools:package-lock.json|4.17.20|CVE-2021-23337",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "bump_dependency",
+      "fix": { "version": "4.17.21" }
+    }
+  ]
+}

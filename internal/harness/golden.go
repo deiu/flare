@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
@@ -61,6 +62,21 @@ type goldenCase struct {
 	// same path, before input/ replaces it: the stored result of the first
 	// scan is what the second one compares against (a stored app version).
 	PreviousInput string `json:"previous_input"`
+	// Marks are stored in the engine database before the scan, as the owner
+	// or the harness would have stored them.
+	Marks []goldenMark `json:"marks"`
+}
+
+// goldenMark is one stored mark or review (edb.MarkRecord). Its value may
+// hold $INPUT, and its date is the scan time.
+type goldenMark struct {
+	Scope   string          `json:"scope"`
+	Value   string          `json:"value"`
+	Who     string          `json:"who"`
+	Verdict string          `json:"verdict"`
+	Reason  string          `json:"reason"`
+	Tier    string          `json:"tier"`
+	Facts   json.RawMessage `json:"facts"`
 }
 
 // goldenProcess is one fake running process. Start is an RFC 3339 time; a
@@ -78,7 +94,9 @@ func (g goldenProcs) Running() ([]macapps.Process, error) { return g, nil }
 // goldenExpected is expected.json. A list that is left out must be empty in
 // the output: an entry that no one expected is a change too.
 type goldenExpected struct {
-	Findings   []goldenFinding        `json:"findings"`
+	Findings []goldenFinding `json:"findings"`
+	// Marked are the findings that a mark took out of the list.
+	Marked     []goldenFinding        `json:"marked"`
 	NotChecked []inventory.NotChecked `json:"not_checked"`
 	// Error names the error that engine.Run must return (a key of
 	// goldenErrors). Empty means no error and no lines in Output.Errors.
@@ -98,7 +116,8 @@ type goldenFinding struct {
 // RunGolden runs one golden case folder: it builds the frozen feed, copies
 // the case input to a temp folder, runs engine.Run on it and compares the
 // result with expected.json. A finding that is new, missing, or has another
-// confidence, tier, action type or fix fails the test with a diff.
+// confidence, tier, action type or fix fails the test with a diff, and so
+// does a marked finding.
 func RunGolden(t *testing.T, caseDir string) {
 	t.Helper()
 	var c goldenCase
@@ -143,6 +162,7 @@ func RunGolden(t *testing.T, caseDir string) {
 	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
 		o.Folders = []string{filepath.Join(input, "code")}
 	}
+	goldenStoreMarks(t, o.DataDir, c.Marks, input)
 
 	if c.PreviousInput != "" {
 		if _, _, err := engine.Run(context.Background(), o); err != nil {
@@ -177,6 +197,10 @@ func RunGolden(t *testing.T, caseDir string) {
 	if diff := goldenDiff(want.Findings, got); diff != "" {
 		t.Errorf("findings differ from %s:\n%s", filepath.Join(caseDir, "expected.json"), diff)
 	}
+	gotMarked := goldenFindingsOf(out.Marked, input)
+	if diff := goldenDiff(want.Marked, gotMarked); diff != "" {
+		t.Errorf("marked findings differ from %s:\n%s", filepath.Join(caseDir, "expected.json"), diff)
+	}
 	gotNC := goldenNotCheckedOf(out.NotChecked, input)
 	if diff := goldenNotCheckedDiff(want.NotChecked, gotNC); diff != "" {
 		t.Errorf("not checked list differs:\n%s", diff)
@@ -194,6 +218,29 @@ func goldenReadJSON(t *testing.T, path string, v any) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		t.Fatalf("%s: %v", path, err)
+	}
+}
+
+// goldenStoreMarks stores the marks of a case in the engine database of
+// dataDir, with $INPUT replaced by the input folder.
+func goldenStoreMarks(t *testing.T, dataDir string, marks []goldenMark, input string) {
+	t.Helper()
+	if len(marks) == 0 {
+		return
+	}
+	db, err := edb.Open(filepath.Join(dataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, m := range marks {
+		err := db.AddMark(edb.MarkRecord{
+			Scope: m.Scope, Value: strings.ReplaceAll(m.Value, goldenInputToken, input), Who: m.Who,
+			Verdict: m.Verdict, Reason: m.Reason, Date: goldenNow, Tier: m.Tier, Facts: m.Facts,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

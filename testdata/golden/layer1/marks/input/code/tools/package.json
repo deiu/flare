@@ -1,0 +1,4 @@
+{
+  "name": "tools",
+  "devDependencies": { "lodash": "4.17.20" }
+}

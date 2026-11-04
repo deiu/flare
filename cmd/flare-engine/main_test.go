@@ -129,3 +129,42 @@ func TestScanCommandExitCodeTellsHowTheScanEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkCommandExitCodes(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	repo := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "code-malicious", "input", "code")
+	data := t.TempDir()
+	var stdout bytes.Buffer
+	scan := []string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
+		"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo, "--no-notify-state"}
+	if code := dispatch(scan, &stdout, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("scan: exit code = %d", code)
+	}
+	var out finding.Output
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || len(out.Findings) != 1 {
+		t.Fatalf("scan output = %s (err %v), want one finding", stdout.Bytes(), err)
+	}
+	key := out.Findings[0].Key
+
+	// The rows run in order on one data folder: the second remove finds no
+	// mark, because the first removed it.
+	steps := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"a mark with no reason is a usage error", []string{"--key", key}, exitUsage},
+		{"a mark with no key is a usage error", []string{"--reason", "test only"}, exitUsage},
+		{"a mark on a stored finding is done", []string{"--key", key, "--reason", "test only"}, exitOK},
+		{"a mark on an unknown key fails", []string{"--key", "vuln|npm|x|y|1|CVE-1", "--reason", "typo"}, exitFatal},
+		{"a remove of the mark is done", []string{"--key", key, "--remove"}, exitOK},
+		{"a remove with no mark fails", []string{"--key", key, "--remove"}, exitFatal},
+	}
+	for _, s := range steps {
+		args := append([]string{"mark", "--data", data}, s.args...)
+		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
+			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+	}
+}

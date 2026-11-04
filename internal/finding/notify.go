@@ -1,0 +1,163 @@
+package finding
+
+// This file applies the owner's marks and decides which notifications to
+// send (engine design 6.3, main design 7.2).
+
+import (
+	"encoding/json"
+	"sort"
+
+	"github.com/deiu/flare/internal/edb"
+)
+
+// MarkCovers reports whether a mark or review applies to a finding. A key
+// mark covers one finding; a pattern covers the same vulnerability, the same
+// component or the same image in every place (engine design 4.4), so that one
+// verdict can answer many differences with one cause. A scope that this
+// build does not know covers nothing.
+func MarkCovers(m edb.MarkRecord, f Finding) bool {
+	switch m.Scope {
+	case edb.ScopeKey:
+		return m.Value == f.Key
+	case edb.ScopeVuln:
+		return m.Value == f.VulnID
+	case edb.ScopeComponent:
+		return m.Value == f.Component.Ecosystem+"|"+f.Component.Name
+	case edb.ScopeImage:
+		return f.Component.Location.ImageDigest != "" && m.Value == f.Component.Location.ImageDigest
+	}
+	return false
+}
+
+// scopeOrder ranks the scopes from the most specific. When several marks
+// cover a finding, the most specific is the one the finding shows.
+var scopeOrder = map[string]int{edb.ScopeKey: 0, edb.ScopeComponent: 1, edb.ScopeImage: 2, edb.ScopeVuln: 3}
+
+// hides reports whether a mark can take a finding out of the list. Only the
+// owner's irrelevant mark does (engine design 6.3); a review with another
+// verdict, or by the builder, is an answer for the harness and changes
+// nothing that the person sees.
+func hides(m edb.MarkRecord) bool {
+	return m.Who == edb.WhoOwner && m.Verdict == edb.VerdictIrrelevant
+}
+
+// ApplyMarks splits the findings into the active list and the marked list.
+// An owner's irrelevant mark moves a finding to marked, until the finding is
+// more urgent than at the time of the mark (engine design 6.3); then it is
+// active again and keeps the mark, so the person sees why it came back.
+//
+// MoreUrgent is true for some changes that do not make a finding visible
+// (unknown to low severity), so a finding comes back only when it is also
+// not hidden: a hidden finding in the main list would be nothing to see.
+//
+// Mark facts that cannot be read count as no facts, which makes any visible
+// finding more urgent: a damaged mark shows the finding again rather than
+// hide a problem without proof. The order of the findings is kept.
+func ApplyMarks(fs []Finding, marks []edb.MarkRecord) (active, marked []Finding) {
+	active, marked = []Finding{}, []Finding{}
+	for _, f := range fs {
+		var shown *edb.MarkRecord
+		hidden := false
+		for i := range marks {
+			m := &marks[i]
+			if !hides(*m) || !MarkCovers(*m, f) {
+				continue
+			}
+			var old Facts
+			if json.Unmarshal(m.Facts, &old) != nil {
+				old = Facts{}
+			}
+			holds := !MoreUrgent(old, f.Facts, m.Tier, f.Tier) || f.Tier == Hidden
+			// A mark that holds wins over one that does not, then the more
+			// specific scope, so the finding shows the mark that decided.
+			if shown == nil || holds && !hidden || holds == hidden && scopeOrder[m.Scope] < scopeOrder[shown.Scope] {
+				shown = m
+			}
+			hidden = hidden || holds
+		}
+		if shown != nil {
+			f.Mark = &Mark{Who: shown.Who, Verdict: shown.Verdict, Reason: shown.Reason, Date: shown.Date}
+		}
+		if hidden {
+			marked = append(marked, f)
+		} else {
+			active = append(active, f)
+		}
+	}
+	return active, marked
+}
+
+// Sent is what a notification recorded about a finding: its tier and facts
+// when it was sent. A later scan notifies the finding again only when it is
+// more urgent than this.
+type Sent struct {
+	Tier  string
+	Facts Facts
+}
+
+// Notifications returns the notifications to send now and the findings they
+// cover, by key, with the tier and facts to record as sent.
+//
+// Main design 7.2: a finding notifies one time, and again only when it
+// becomes more urgent; one CVE in many repos or components is one
+// notification. A finding is due when its tier is notify and it was never
+// sent or is more urgent than when it was sent. The tier check comes first
+// because MoreUrgent is also true for changes that stay below notify (a new
+// exposure on a list finding), and those must never alarm the person.
+//
+// The due findings of one primary ID make one notification, which takes its
+// title, severity, KEV flag and action from the most urgent of them. The
+// findings that are not due stay out of it, because they were sent already.
+// The notifications are sorted by vulnerability ID.
+func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[string]Sent) {
+	due := map[string][]Finding{}
+	now := map[string]Sent{}
+	for _, f := range active {
+		if f.Tier != Notify {
+			continue
+		}
+		if s, ok := sent[f.Key]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
+			continue
+		}
+		due[f.VulnID] = append(due[f.VulnID], f)
+		now[f.Key] = Sent{Tier: f.Tier, Facts: f.Facts}
+	}
+
+	out := make([]Notification, 0, len(due))
+	for id, fs := range due {
+		sort.Slice(fs, func(i, j int) bool { return moreUrgentFinding(fs[i], fs[j]) })
+		top := fs[0]
+		title := top.Summary
+		if title == "" {
+			title = id + " in " + top.Component.Name
+		}
+		keys := make([]string, 0, len(fs))
+		for _, f := range fs {
+			keys = append(keys, f.Key)
+		}
+		sort.Strings(keys)
+		out = append(out, Notification{
+			VulnID: id, Title: title, Severity: top.Severity.Level, KEV: top.KEV != nil,
+			Action: top.Action.Title, FindingKeys: keys,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
+	return out, now
+}
+
+// moreUrgentFinding orders findings as the list does (main design 7.3): KEV
+// first, then exposed, then severity, then EPSS, and the key last so that the
+// order never depends on the scan.
+func moreUrgentFinding(a, b Finding) bool {
+	switch {
+	case (a.KEV != nil) != (b.KEV != nil):
+		return a.KEV != nil
+	case a.Exposed != b.Exposed:
+		return a.Exposed
+	case rankOf(a.Severity.Level) != rankOf(b.Severity.Level):
+		return rankOf(a.Severity.Level) > rankOf(b.Severity.Level)
+	case a.EPSS != b.EPSS:
+		return a.EPSS > b.EPSS
+	}
+	return a.Key < b.Key
+}

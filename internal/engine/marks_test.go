@@ -1,0 +1,94 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/finding"
+)
+
+// mustRun runs one scan and fails the test on an error.
+func mustRun(t *testing.T, o Options) finding.Output {
+	t.Helper()
+	out, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return out
+}
+
+func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
+	repoA, repoB := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+	writeLodash(t, repoA)
+	writeLodash(t, repoB)
+	o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
+
+	steps := []struct {
+		name          string
+		noNotifyState bool
+		want          int // notifications
+	}{
+		{"a dry run notifies", true, 1},
+		{"a second dry run notifies again, because nothing was recorded", true, 1},
+		{"a normal run notifies and records it", false, 1},
+		{"the next normal run does not notify again", false, 0},
+		{"a dry run reads what was recorded", true, 0},
+	}
+	for _, s := range steps {
+		o.NoNotifyState = s.noNotifyState
+		out := mustRun(t, o)
+		if len(out.Notifications) != s.want {
+			t.Fatalf("%s: notifications = %+v, want %d", s.name, out.Notifications, s.want)
+		}
+		if s.want == 1 && len(out.Notifications[0].FindingKeys) != 2 {
+			t.Errorf("%s: notification = %+v, want one for the CVE in both repos", s.name, out.Notifications[0])
+		}
+	}
+}
+
+func TestMarkHidesAStoredFindingUntilRemoved(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	// A dry run stores the finding without recording a notification, so the
+	// run after the mark shows whether the mark stops it.
+	o.NoNotifyState = true
+	first := mustRun(t, o)
+	if len(first.Findings) != 1 || first.Findings[0].Tier != finding.Notify {
+		t.Fatalf("findings = %v, want the one notify lodash finding", keysOf(first.Findings))
+	}
+	key := first.Findings[0].Key
+
+	if err := Mark(o, key, "not used in production"); err != nil {
+		t.Fatalf("Mark: %v", err)
+	}
+	marked := mustRun(t, o)
+	if len(marked.Findings) != 0 || len(marked.Actions) != 0 || len(marked.Notifications) != 0 {
+		t.Errorf("after the mark: findings %v, actions %d, notifications %d, want none",
+			keysOf(marked.Findings), len(marked.Actions), len(marked.Notifications))
+	}
+	if got := keysOf(marked.Marked); !slices.Equal(got, []string{key}) {
+		t.Fatalf("marked = %v, want %s", got, key)
+	}
+	if m := marked.Marked[0].Mark; m == nil || m.Who != edb.WhoOwner || m.Verdict != edb.VerdictIrrelevant {
+		t.Errorf("mark = %+v, want the owner's irrelevant mark", m)
+	}
+
+	if err := Unmark(o, key); err != nil {
+		t.Fatalf("Unmark: %v", err)
+	}
+	back := mustRun(t, o)
+	if got := keysOf(back.Findings); !slices.Equal(got, []string{key}) || len(back.Marked) != 0 {
+		t.Errorf("after the removal: findings %v, marked %v, want the finding active again", got, keysOf(back.Marked))
+	}
+
+	if err := Mark(o, "vuln|npm|nothing|x|1|CVE-1", "typo"); !errors.Is(err, ErrNoFinding) {
+		t.Errorf("Mark of an unknown key error = %v, want ErrNoFinding", err)
+	}
+	if err := Unmark(o, key); !errors.Is(err, edb.ErrNoMark) {
+		t.Errorf("second Unmark error = %v, want edb.ErrNoMark", err)
+	}
+}
