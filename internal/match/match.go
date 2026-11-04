@@ -34,13 +34,21 @@ const (
 	hintNoVersionRange  = "no_version_range"
 )
 
+// ErrNoEcosystem means a component that must be checked against records
+// reached the matcher with no ecosystem. Skipping it would drop it without a
+// word, so the match stops instead.
+var ErrNoEcosystem = errors.New("component has no ecosystem")
+
 // Match is one component affected by one record. Affected is the entry of the
-// record that names the component. Confidence is Certain only when Reasons is
-// empty.
+// record that names the component. Version is the version that decided the
+// match: the running version of an app or the version on disk (ruling R12);
+// the fix choice, the finding key and the relaunch action use it. Confidence
+// is Certain only when Reasons is empty.
 type Match struct {
 	Component  inventory.Component
 	Record     feed.Record
 	Affected   feed.Affected
+	Version    string
 	Confidence string
 	Reasons    []string
 }
@@ -56,11 +64,12 @@ type Match struct {
 func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 	var out []Match
 	for _, c := range comps {
-		// A base image has no ecosystem: it is checked against end-of-life
-		// data, not records. Resolve sends every other component without a
-		// covered ecosystem to the not checked list.
-		if c.Ecosystem == "" {
+		// A base image is checked against end-of-life data, not records.
+		if c.Kind == inventory.KindBaseImage {
 			continue
+		}
+		if c.Ecosystem == "" {
+			return nil, fmt.Errorf("%s %q at %q: %w", c.Kind, c.Name, c.Location.Path, ErrNoEcosystem)
 		}
 		recs, err := db.RecordsFor(c.Ecosystem, c.Name)
 		if err != nil {
@@ -80,37 +89,54 @@ func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 	return out, nil
 }
 
-// matchRecord checks the entries of rec that name c. A record can name one
-// package in several entries; one match per record is enough, and a proven
-// match wins over an entry that cannot be compared, the same rule Affects
-// follows inside one entry.
+// matchRecord checks the entries of rec that name c, with each version that
+// c may run. A record can name one package in several entries; one match per
+// record is enough. A proven match wins over an entry or a version that cannot
+// be compared, the same rule Affects follows inside one entry, and the running
+// version wins over the version on disk because it is the copy that is
+// exposed now.
 func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 	name := edb.NormalizeName(c.Ecosystem, c.Name)
-	var doubtful *feed.Affected
-	for i := range rec.Affected {
-		a := rec.Affected[i]
-		// RecordsFor finds the record by any of its entries, so the entries of
-		// other packages and ecosystems are skipped here.
-		if a.Ecosystem != c.Ecosystem || edb.NormalizeName(a.Ecosystem, a.Package) != name {
-			continue
-		}
-		eco := compareEcosystem(a)
-		hit, err := Affects(eco, a, installedVersion(c, eco))
-		switch {
-		case errors.Is(err, version.ErrNotComparable):
-			if doubtful == nil {
-				doubtful = &rec.Affected[i]
+	var doubtEntry *feed.Affected
+	var doubtVersion string
+	for _, v := range checkedVersions(c) {
+		for i := range rec.Affected {
+			a := rec.Affected[i]
+			// RecordsFor finds the record by any of its entries, so the entries
+			// of other packages and ecosystems are skipped here.
+			if a.Ecosystem != c.Ecosystem || edb.NormalizeName(a.Ecosystem, a.Package) != name {
+				continue
 			}
-		case err != nil:
-			return Match{}, false, err
-		case hit:
-			return newMatch(c, rec, a, false), true, nil
+			hit, err := Affects(compareEcosystem(a), a, v)
+			switch {
+			case errors.Is(err, version.ErrNotComparable):
+				if doubtEntry == nil {
+					doubtEntry, doubtVersion = &rec.Affected[i], v
+				}
+			case err != nil:
+				return Match{}, false, err
+			case hit:
+				return newMatch(c, rec, a, v, false), true, nil
+			}
 		}
 	}
-	if doubtful != nil {
-		return newMatch(c, rec, *doubtful, true), true, nil
+	if doubtEntry != nil {
+		return newMatch(c, rec, *doubtEntry, doubtVersion, true), true, nil
 	}
 	return Match{}, false, nil
+}
+
+// checkedVersions lists the versions to check, the preferred one first. An app
+// that still runs another copy than the one on disk is exposed through the
+// running copy until a relaunch, and through the copy on disk after it, so
+// both are checked (ruling R12). A running version that cannot be compared is
+// checked too: it then counts as affected and not sure, unless a proven match
+// is found.
+func checkedVersions(c inventory.Component) []string {
+	if c.App != nil && c.App.RunningVersion != "" && c.App.RunningVersion != c.Version {
+		return []string{c.App.RunningVersion, c.Version}
+	}
+	return []string{c.Version}
 }
 
 // compareEcosystem is the ecosystem to compare versions in (ruling R9). The Go
@@ -123,27 +149,13 @@ func compareEcosystem(a feed.Affected) string {
 	return a.Ecosystem
 }
 
-// installedVersion is the version to check. An app that still runs an older
-// copy than the one on disk is exposed through the running copy until it is
-// relaunched, so that version is checked. A running version that cannot be
-// compared proves nothing, and the version on disk is used.
-func installedVersion(c inventory.Component, eco string) string {
-	if c.App == nil || c.App.RunningVersion == "" {
-		return c.Version
-	}
-	if cmp, err := version.Compare(eco, c.App.RunningVersion, c.Version); err == nil && cmp < 0 {
-		return c.App.RunningVersion
-	}
-	return c.Version
-}
-
-func newMatch(c inventory.Component, rec feed.Record, a feed.Affected, notComparable bool) Match {
+func newMatch(c inventory.Component, rec feed.Record, a feed.Affected, v string, notComparable bool) Match {
 	reasons := reasonsFor(c, rec, a, notComparable)
 	conf := Certain
 	if len(reasons) > 0 {
 		conf = NotSure
 	}
-	return Match{Component: c, Record: rec, Affected: a, Confidence: conf, Reasons: reasons}
+	return Match{Component: c, Record: rec, Affected: a, Version: v, Confidence: conf, Reasons: reasons}
 }
 
 // reasonsFor lists every doubt about a match, the record hints first in record

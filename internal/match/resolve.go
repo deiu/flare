@@ -78,23 +78,28 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 		return p, ok && mapping.Ecosystem(p.Kind) != ""
 	}
 
-	// The apps are resolved first, so a cask seen before its app is still
-	// dropped.
+	// Every product is looked up before any is used, so a cask seen before
+	// its app is still dropped.
+	type found struct {
+		product feed.Product
+		ok      bool
+	}
+	lookups := make([]found, len(comps))
 	appProducts := map[string]bool{}
-	for _, c := range comps {
-		if c.Kind == inventory.KindApp {
-			if p, ok := lookup(c); ok {
-				appProducts[p.ID] = true
-			}
+	for i, c := range comps {
+		p, ok := lookup(c)
+		lookups[i] = found{p, ok}
+		if ok && c.Kind == inventory.KindApp {
+			appProducts[p.ID] = true
 		}
 	}
 
 	var out []inventory.Component
 	var notChecked []inventory.NotChecked
-	for _, c := range comps {
+	for i, c := range comps {
 		switch c.Kind {
 		case inventory.KindApp, inventory.KindCask, inventory.KindExtension:
-			p, ok := lookup(c)
+			p, ok := lookups[i].product, lookups[i].ok
 			if !ok {
 				notChecked = append(notChecked, notCheckedOf(c, inventory.ReasonNotInMapping))
 				continue

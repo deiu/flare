@@ -2,6 +2,7 @@ package match
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -123,11 +124,7 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 			{"chrome", "CVE-2023-4863", Certain, nil},
 			{"chrome", "CVE-2024-4671", Certain, nil},
 		}},
-		{"a lower running version is the one checked", []inventory.Component{macApp("chrome", "stable", "125.0", "120.0")},
-			[]got{{"chrome", "CVE-2024-4671", Certain, nil}}},
-		{"a higher running version is ignored", []inventory.Component{macApp("chrome", "stable", "120.0", "125.0")},
-			[]got{{"chrome", "CVE-2024-4671", Certain, nil}}},
-		{"a running version that cannot be compared is ignored", []inventory.Component{macApp("chrome", "stable", "125.0", "abc")}, nil},
+		{"an entry of another product in the same record does not match", []inventory.Component{macApp("chrome", "stable", "130.0", "")}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,6 +132,61 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 				t.Errorf("MatchAll =\n %+v\nwant\n %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMatchRunningVersion(t *testing.T) {
+	db := syncedDB(t)
+	// decided is a match with the version that decided it.
+	type decided struct {
+		Record  string
+		Version string
+		Conf    string
+		Reasons []string
+	}
+	tests := []struct {
+		name string
+		comp inventory.Component
+		want []decided
+	}{
+		{"a lower running version inside the range matches with that version", macApp("chrome", "stable", "125.0", "120.0"),
+			[]decided{{"CVE-2024-4671", "120.0", Certain, nil}}},
+		{"a higher running version outside the range keeps the match of the version on disk", macApp("chrome", "stable", "120.0", "125.0"),
+			[]decided{{"CVE-2024-4671", "120.0", Certain, nil}}},
+		{"a running version before the range keeps the match of the version on disk", macApp("docker-desktop", "", "125.0", "119.0"),
+			[]decided{{"CVE-2024-99002", "125.0", Certain, nil}}},
+		{"when both versions match, the running version decides", macApp("docker-desktop", "", "125.0", "121.0"),
+			[]decided{{"CVE-2024-99002", "121.0", Certain, nil}}},
+		{"a running version that cannot be compared is affected and not sure", macApp("docker-desktop", "", "127.0", "abc"),
+			[]decided{{"CVE-2024-99002", "abc", NotSure, []string{ReasonVersionNotComparable}}}},
+		{"a proven match on disk wins over a running version that cannot be compared", macApp("docker-desktop", "", "125.0", "abc"),
+			[]decided{{"CVE-2024-99002", "125.0", Certain, nil}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ms, err := MatchAll(db, []inventory.Component{tt.comp})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []decided
+			for _, m := range ms {
+				got = append(got, decided{m.Record.ID, m.Version, m.Confidence, m.Reasons})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MatchAll = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchAllRefusesAComponentWithNoEcosystem(t *testing.T) {
+	db := syncedDB(t)
+	base := inventory.Component{Kind: inventory.KindBaseImage, Name: "debian", Version: "12", SourceID: "debian:12"}
+	if ms, err := MatchAll(db, []inventory.Component{base}); err != nil || len(ms) != 0 {
+		t.Errorf("MatchAll(base image) = %+v, %v; want no match and no error", ms, err)
+	}
+	if _, err := MatchAll(db, []inventory.Component{base, pkg("", "lodash", "4.17.20")}); !errors.Is(err, ErrNoEcosystem) {
+		t.Errorf("MatchAll(package with no ecosystem) error = %v, want ErrNoEcosystem", err)
 	}
 }
 
