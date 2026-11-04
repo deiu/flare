@@ -124,6 +124,8 @@ bin/flare-harness report --layer 3
 
 Layer 3 uses the real engine data folder, so the owner's marks and the layer 3 reviews are one store. Its reports go to `~/Library/Application Support/flare-harness/layer3/runs/`, never into the repo. Do not paste layer 3 names into Git, commit messages or the QA report.
 
+The `--folders` must be the folders stored with `flare-engine folders set`: the next whole scan deletes the code findings of any other folder, and an irrelevant mark on such a finding is deleted 90 days later.
+
 Same review loop as step 4, with `--layer 3`.
 
 ### Step 6: Owner checkpoint **(owner)**

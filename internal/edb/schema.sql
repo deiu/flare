@@ -144,7 +144,11 @@ CREATE TABLE IF NOT EXISTS notified (
     vuln  TEXT NOT NULL,
     tier  TEXT NOT NULL,
     facts TEXT NOT NULL,
-    date  TEXT NOT NULL
+    date  TEXT NOT NULL,
+    -- When a cleanup first saw that the row is not live: its key is no stored
+    -- finding and no finding of this scan has its vuln (the notification
+    -- ID). Empty while live. Cleanup deletes the row 30 days after it.
+    gone_since TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID;
 
 -- The settings that the engine keeps before the app exists (engine design

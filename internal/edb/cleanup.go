@@ -7,10 +7,11 @@ import (
 	"time"
 )
 
-// How long a row that has no live finding stays before Cleanup deletes it.
-// A notified row stays for a month so that a finding which comes back soon
-// does not notify twice; a mark stays for 90 days after the fix so that a
-// regression keeps the owner's decision.
+// How long a row that nothing needs stays before Cleanup deletes it, counted
+// from the first cleanup that saw it not needed (gone_since). A notified row
+// stays for a month so that a finding which comes back soon does not notify
+// twice; a mark stays for 90 days after the fix so that a regression keeps
+// the owner's decision.
 const (
 	notifiedGoneFor = 30 * 24 * time.Hour
 	markGoneFor     = 90 * 24 * time.Hour
@@ -25,8 +26,13 @@ type CleanupStats struct {
 
 // Cleanup deletes, in one transaction, the rows that nothing needs any more:
 //
-//   - notified rows whose key is no stored finding and whose date is older
-//     than 30 days;
+//   - notified rows that are not live for 30 days. A row is live when its
+//     key is a stored finding or its vuln (the notification ID) is in
+//     liveNotifyIDs, because a component that updates and stays vulnerable
+//     gets a new key, and the old row is then the only thing that keeps its
+//     vuln or group quiet (rulings R28, R59, R61). notified.gone_since is set
+//     when a cleanup first sees the row not live and cleared when it is live
+//     again; the date of the notification is not used;
 //   - gocalls rows of a module that is no stored input;
 //   - irrelevant marks of scope key whose finding has been gone for 90 days
 //     (marks.gone_since: set when a cleanup first sees the key without a
@@ -38,12 +44,12 @@ type CleanupStats struct {
 // difference whose key is a tool key and never a finding key, and the marks
 // of scope vuln, component and image are patterns that stay for good.
 //
-// The caller must pass a complete findings list: a scan that did not see the
-// whole Mac must not call this, because a finding it did not cover would look
-// fixed. codeFolders should list each folder as it was given and with links
+// The caller must pass a complete findings list and the notification IDs of
+// all its findings: a scan that did not see the whole Mac must not call this,
+// because a finding it did not cover would look fixed. codeFolders should list each folder as it was given and with links
 // resolved, because the scanner stores resolved paths. When the free pages
 // are then more than 10% of the file, it runs an incremental vacuum.
-func (d *DB) Cleanup(now time.Time, codeFolders []string) (CleanupStats, error) {
+func (d *DB) Cleanup(now time.Time, codeFolders []string, liveNotifyIDs map[string]bool) (CleanupStats, error) {
 	var st CleanupStats
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -54,7 +60,7 @@ func (d *DB) Cleanup(now time.Time, codeFolders []string) (CleanupStats, error) 
 	if st.Findings, err = deleteFindingsOutside(tx, codeFolders); err != nil {
 		return st, err
 	}
-	if st.Notified, err = deleteOldNotified(tx, now); err != nil {
+	if st.Notified, err = expireNotified(tx, now, liveNotifyIDs); err != nil {
 		return st, err
 	}
 	res, err := tx.Exec(`DELETE FROM gocalls WHERE module NOT IN (SELECT path FROM inputs)`)
@@ -118,44 +124,51 @@ func underAny(path string, folders []string) bool {
 	return false
 }
 
-// deleteOldNotified deletes the notified rows of keys that have no stored
-// finding and are older than 30 days. A row whose date cannot be read is
-// kept: it is history that cannot be made again, and a bad date is no
-// reason to lose it.
-func deleteOldNotified(tx *sql.Tx, now time.Time) (int, error) {
-	rows, err := tx.Query(`SELECT key, date FROM notified WHERE key NOT IN (SELECT key FROM findings)`)
+// expireNotified starts the clock of a notified row that is not live, stops
+// it when the row is live again and deletes the rows whose clock is older
+// than 30 days.
+func expireNotified(tx *sql.Tx, now time.Time, liveIDs map[string]bool) (int, error) {
+	rows, err := tx.Query(`SELECT key, vuln, gone_since, key IN (SELECT key FROM findings) FROM notified`)
 	if err != nil {
 		return 0, err
 	}
-	var drop []string
+	type update struct{ key, since string }
+	var set, drop []update
 	for rows.Next() {
-		var key, date string
-		if err := rows.Scan(&key, &date); err != nil {
+		var key, vuln, since string
+		var inFindings bool
+		if err := rows.Scan(&key, &vuln, &since, &inFindings); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		if t, err := parseStoredTime(date); err == nil && now.Sub(t) > notifiedGoneFor {
-			drop = append(drop, key)
+		live := inFindings || liveIDs[vuln]
+		switch {
+		case live && since != "":
+			set = append(set, update{key, ""})
+		case !live && since == "":
+			set = append(set, update{key, now.UTC().Format(time.RFC3339)})
+		case !live:
+			// A clock that cannot be read is left alone: the row is history
+			// that cannot be made again.
+			if t, err := time.Parse(time.RFC3339, since); err == nil && now.Sub(t) > notifiedGoneFor {
+				drop = append(drop, update{key, since})
+			}
 		}
 	}
 	if err := closeRows(rows); err != nil {
 		return 0, err
 	}
-	for _, key := range drop {
-		if _, err := tx.Exec(`DELETE FROM notified WHERE key = ?`, key); err != nil {
+	for _, u := range set {
+		if _, err := tx.Exec(`UPDATE notified SET gone_since = ? WHERE key = ?`, u.since, u.key); err != nil {
+			return 0, err
+		}
+	}
+	for _, u := range drop {
+		if _, err := tx.Exec(`DELETE FROM notified WHERE key = ?`, u.key); err != nil {
 			return 0, err
 		}
 	}
 	return len(drop), nil
-}
-
-// parseStoredTime reads a date that this package stored: RFC 3339, or the
-// plain day of an older row.
-func parseStoredTime(s string) (time.Time, error) {
-	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t, nil
-	}
-	return time.Parse("2006-01-02", s)
 }
 
 // expireMarks starts the clock of an irrelevant key mark whose finding is

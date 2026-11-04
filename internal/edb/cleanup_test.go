@@ -27,7 +27,12 @@ func finding(key, area, path string) StoredFinding {
 
 func mustCleanup(t *testing.T, d *DB, now time.Time, folders ...string) CleanupStats {
 	t.Helper()
-	st, err := d.Cleanup(now, folders)
+	return mustCleanupLive(t, d, now, nil, folders...)
+}
+
+func mustCleanupLive(t *testing.T, d *DB, now time.Time, live map[string]bool, folders ...string) CleanupStats {
+	t.Helper()
+	st, err := d.Cleanup(now, folders, live)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,25 +53,55 @@ func notifiedKeys(t *testing.T, d *DB) []string {
 	return keys
 }
 
-func TestCleanupDeletesOldNotifiedRowsOfFixedFindings(t *testing.T) {
+func notifiedRow(key, vuln string, age int) NotifiedRow {
+	return NotifiedRow{Key: key, VulnID: vuln, Tier: "notify", Facts: []byte(`{}`), Date: cleanupNow.Add(-days(age))}
+}
+
+func TestCleanupDeletesNotifiedRowsThatWereNotLiveFor31Days(t *testing.T) {
 	d := openTemp(t)
 	saveFindings(t, d, finding("live", "mac", "/p"))
-	row := func(key string, age int) NotifiedRow {
-		return NotifiedRow{Key: key, VulnID: "G", Tier: "notify", Facts: []byte(`{}`), Date: cleanupNow.Add(-days(age))}
-	}
 	if err := d.SaveNotified([]NotifiedRow{
-		row("live", 400),        // old, but its finding exists: the history of a live finding stays
-		row("fixed-old", 31),    // fixed and old enough
-		row("fixed-recent", 29), // fixed, but a finding that comes back soon must not notify again
+		notifiedRow("live", "G-live", 400), // its finding exists: the history stays
+		notifiedRow("fixed", "G-fixed", 60),
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The row is 60 days old, but the clock starts at the first cleanup that
+	// sees it not live.
 	st := mustCleanup(t, d, cleanupNow)
-	if got, want := notifiedKeys(t, d), []string{"fixed-recent", "live"}; !slices.Equal(got, want) {
-		t.Errorf("notified keys = %v, want %v", got, want)
+	if got, want := notifiedKeys(t, d), []string{"fixed", "live"}; !slices.Equal(got, want) || st.Notified != 0 {
+		t.Fatalf("a row that became not live today: keys %v, stats %d, want %v kept", got, st.Notified, want)
 	}
-	if st.Notified != 1 {
-		t.Errorf("stats.Notified = %d, want 1", st.Notified)
+	mustCleanup(t, d, cleanupNow.Add(days(29)))
+	if got := notifiedKeys(t, d); len(got) != 2 {
+		t.Fatalf("keys after 29 days = %v, want the fixed row kept", got)
+	}
+	st = mustCleanup(t, d, cleanupNow.Add(days(31)))
+	if got, want := notifiedKeys(t, d), []string{"live"}; !slices.Equal(got, want) || st.Notified != 1 {
+		t.Errorf("keys after 31 days = %v, stats %d, want %v", got, st.Notified, want)
+	}
+}
+
+func TestCleanupKeepsANotifiedRowWhoseVulnHasALiveFindingUnderAnotherKey(t *testing.T) {
+	d := openTemp(t)
+	// The component updated and is still vulnerable: its finding has a new
+	// key and wrote no row, so the old row keeps the vuln quiet (R28, R59).
+	if err := d.SaveNotified([]NotifiedRow{notifiedRow("old-key", "CVE-1", 60)}); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]bool{"CVE-1": true}
+	mustCleanupLive(t, d, cleanupNow, live)
+	mustCleanupLive(t, d, cleanupNow.Add(days(200)), live)
+	if got := notifiedKeys(t, d); !slices.Equal(got, []string{"old-key"}) {
+		t.Fatalf("keys = %v, want the row of a live vuln kept", got)
+	}
+	// The clock runs only while the vuln is not live, and it restarts after.
+	mustCleanup(t, d, cleanupNow.Add(days(210)))
+	mustCleanupLive(t, d, cleanupNow.Add(days(230)), live)
+	mustCleanup(t, d, cleanupNow.Add(days(250)))
+	mustCleanup(t, d, cleanupNow.Add(days(270)))
+	if got := notifiedKeys(t, d); len(got) != 1 {
+		t.Errorf("keys = %v, want the row kept: only 20 days passed since it was last not live", got)
 	}
 }
 
@@ -237,7 +272,8 @@ func TestCleanupGivesFreedPagesBackToTheDisk(t *testing.T) {
 	if err := d.SaveNotified(rows); err != nil {
 		t.Fatal(err)
 	}
-	st := mustCleanup(t, d, cleanupNow)
+	mustCleanup(t, d, cleanupNow)
+	st := mustCleanup(t, d, cleanupNow.Add(days(31)))
 	if st.Notified != 400 {
 		t.Fatalf("stats.Notified = %d, want 400", st.Notified)
 	}

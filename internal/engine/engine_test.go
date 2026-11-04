@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
+	_ "modernc.org/sqlite" // the driver that edb registers, for a raw read in a test
 )
 
 var testNow = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
@@ -636,22 +638,31 @@ func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			// The first scan starts the 30 days of the notified row; a second
+			// scan 31 days later deletes it.
 			mustRun(t, o)
-			var findings int
-			var notified int
+			o.Now = func() time.Time { return testNow.Add(31 * 24 * time.Hour) }
+			out := mustRun(t, o)
+			var removed, live, notified bool
 			if err := withDB(o, func(db *edb.DB) error {
 				n, err := db.Notified()
-				notified = len(n)
-				_, found, ferr := db.FindingJSON("removed")
-				if found {
-					findings = 1
+				notified = len(n) == 1
+				_, removed, _ = db.FindingJSON("removed")
+				for _, k := range keysOf(out.Findings) {
+					_, live, _ = db.FindingJSON(k)
 				}
-				return errors.Join(err, ferr)
+				return err
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if kept := findings == 1 && notified == 1; kept == tc.clean {
-				t.Errorf("finding of a removed folder kept = %d, notified row kept = %d, want both %s", findings, notified, map[bool]string{true: "deleted", false: "kept"}[tc.clean])
+			if removed == tc.clean {
+				t.Errorf("finding of a removed folder kept = %v, want %v", removed, !tc.clean)
+			}
+			if notified == tc.clean {
+				t.Errorf("notified row of a fixed finding kept = %v, want %v", notified, !tc.clean)
+			}
+			if len(out.Findings) == 0 || !live {
+				t.Errorf("the live finding of the stored folder is gone (findings %d, stored %v)", len(out.Findings), live)
 			}
 		})
 	}
@@ -732,5 +743,73 @@ func TestRunRemovesATmpThatIsALinkWithoutTouchingItsTarget(t *testing.T) {
 	mustRun(t, o)
 	if _, err := os.Stat(keep); err != nil {
 		t.Errorf("a file behind a tmp link was deleted: %v", err)
+	}
+}
+
+// TestRunKeepsTheFindingsOfAStoredFolderThatIsALink covers ruling R63: the
+// scanners store paths with links resolved, and on macOS /var is a link, so
+// a stored folder as the owner typed it must still cover them.
+func TestRunKeepsTheFindingsOfAStoredFolderThatIsALink(t *testing.T) {
+	repo := t.TempDir() // not resolved: /var/folders/... is /private/var/folders/...
+	if resolved(t, repo) == repo {
+		t.Skip("the temp folder of this system holds no link")
+	}
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = nil
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{repo}}) }); err != nil {
+		t.Fatal(err)
+	}
+	first := mustRun(t, o)
+	if len(first.Findings) != 1 {
+		t.Fatalf("findings = %v, want the lodash finding", keysOf(first.Findings))
+	}
+	key := first.Findings[0].Key
+	if err := withDB(o, func(db *edb.DB) error {
+		return db.AddMark(edb.MarkRecord{Scope: edb.ScopeKey, Value: key, Who: edb.WhoOwner, Verdict: edb.VerdictIrrelevant, Reason: "r", Date: testNow, Tier: "list"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, o)
+	var stored bool
+	if err := withDB(o, func(db *edb.DB) (err error) { _, stored, err = db.FindingJSON(key); return }); err != nil {
+		t.Fatal(err)
+	}
+	if !stored {
+		t.Error("the finding under a stored folder that is a link was deleted")
+	}
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db")+"?_pragma=query_only(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var since string
+	if err := raw.QueryRow(`SELECT gone_since FROM marks WHERE value = ?`, key).Scan(&since); err != nil || since != "" {
+		t.Errorf("gone_since of the mark = %q, %v, want empty", since, err)
+	}
+}
+
+func TestRunGoesOnWhenTmpCannotBeEmptied(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	stuck := filepath.Join(o.DataDir, "tmp", "stuck")
+	if err := os.MkdirAll(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A folder that cannot be written cannot lose its files.
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(stuck, 0o700) })
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove the file anyway")
+	}
+	out := mustRun(t, o)
+	if len(out.Errors) == 0 || len(out.Findings) != 1 {
+		t.Errorf("errors %v, findings %d, want an error line and the scan's findings", out.Errors, len(out.Findings))
 	}
 }

@@ -246,9 +246,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	defer release()
 	// Whatever a crashed or cancelled scan left in tmp is useless now, and
 	// the lock proves that no other engine process uses the folder.
-	if err := emptyTmp(filepath.Join(o.DataDir, "tmp")); err != nil {
-		return finding.Output{}, Stats{}, err
-	}
+	// A failure only leaves files in tmp, so it is an error line (below) and
+	// does not stop the scan.
+	tmpErr := emptyTmp(filepath.Join(o.DataDir, "tmp"))
 	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
 	if err != nil {
 		return finding.Output{}, Stats{}, err
@@ -272,6 +272,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 
 	out := finding.NewOutput()
 	out.Generated = now()
+	if tmpErr != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the tmp folder was not emptied: %v", tmpErr))
+	}
 	// A failed VACUUM leaves a valid database with a large file; say so, once
 	// per scan, until a later Open succeeds.
 	if err := db.VacuumErr(); err != nil {
@@ -466,7 +469,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Mac has a complete findings list, so only then does a missing key mean
 	// "fixed" (ruling R63).
 	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
-		if err := cleanupStale(db, o.Folders, now()); err != nil {
+		if err := cleanupStale(db, o.Folders, fs, now()); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("stale rows were not removed: %v", err))
 		}
 	}
@@ -857,7 +860,13 @@ const StorageLimitBytes = 500 << 20
 // cleanupStale deletes the rows that nothing needs any more (ruling R63). The
 // code folders are given as the owner wrote them and with links resolved,
 // because the scanners store resolved paths.
-func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
+func cleanupStale(db *edb.DB, folders []string, fs []finding.Finding, now time.Time) error {
+	// The notification IDs of every finding of this scan, marked ones too: a
+	// notified row of a live ID keeps that vuln or group quiet (R28, R59).
+	live := make(map[string]bool, len(fs))
+	for _, f := range fs {
+		live[finding.NotifyID(f)] = true
+	}
 	var all []string
 	for _, f := range folders {
 		if abs, err := filepath.Abs(f); err == nil {
@@ -869,7 +878,7 @@ func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
 			}
 		}
 	}
-	_, err := db.Cleanup(now, all)
+	_, err := db.Cleanup(now, all, live)
 	return err
 }
 

@@ -118,7 +118,7 @@ func OpenReadOnly(path string) (*DB, error) {
 // schemaVersion is the version of schema.sql that migrate brings a database
 // to. It is stored in PRAGMA user_version. Version 2 stores records as
 // compressed blobs and keeps when a shard was last needed. Version 3 adds
-// marks.gone_since.
+// marks.gone_since and notified.gone_since.
 const schemaVersion = 3
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
@@ -130,7 +130,7 @@ const schemaVersion = 3
 // schema makes them again. The next sync downloads the shards again. The
 // marks, notified rows, settings, findings and the rest of the feed state are
 // not touched: they cannot be made again. Version 3 adds one column to marks
-// and drops nothing. A database of version 1 or 0 goes through both steps in
+// and one to notified, and drops nothing. A database of version 1 or 0 goes through both steps in
 // one transaction, in order. A failure before the commit leaves the database
 // as it was.
 func migrate(db *sql.DB) error {
@@ -153,18 +153,20 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	// A new database has no marks table yet; the schema makes it with the
+	// A new database has no such table yet; the schema makes it with the
 	// column, and an ALTER would fail on it.
-	var hasMarks, hasGone int
-	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('marks')`).Scan(&hasMarks); err != nil {
-		return err
-	}
-	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('marks') WHERE name = 'gone_since'`).Scan(&hasGone); err != nil {
-		return err
-	}
-	if hasMarks > 0 && hasGone == 0 {
-		if _, err := tx.Exec(`ALTER TABLE marks ADD COLUMN gone_since TEXT NOT NULL DEFAULT ''`); err != nil {
+	for _, table := range []string{"marks", "notified"} {
+		var has, hasGone int
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info(?)`, table).Scan(&has); err != nil {
 			return err
+		}
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = 'gone_since'`, table).Scan(&hasGone); err != nil {
+			return err
+		}
+		if has > 0 && hasGone == 0 {
+			if _, err := tx.Exec(`ALTER TABLE ` + table + ` ADD COLUMN gone_since TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {

@@ -72,11 +72,14 @@ func TestANewDatabaseKeepsFreedPagesForIncrementalVacuum(t *testing.T) {
 // dumpTable returns every row of a table as text, in key order.
 func dumpTable(t *testing.T, db *sql.DB, table string) []string {
 	t.Helper()
-	// marks gained a column in schema 3; the upgrade tests compare the
-	// columns that older schemas had.
+	// marks and notified gained a column in schema 3; the upgrade tests
+	// compare the columns that older schemas had.
 	cols := "*"
-	if table == "marks" {
+	switch table {
+	case "marks":
 		cols = "scope, value, who, verdict, reason, date, tier, facts"
+	case "notified":
+		cols = "key, vuln, tier, facts, date"
 	}
 	rows, err := db.Query(`SELECT ` + cols + ` FROM ` + table + ` ORDER BY 1, 2`)
 	if err != nil {
@@ -310,7 +313,7 @@ func TestPruneShardsKeepsADistroShardWhenTheCallerDidNotSeeEveryImage(t *testing
 	}
 }
 
-func TestUpgradeToGoneSinceKeepsEveryMarkAndRecord(t *testing.T) {
+func TestUpgradeToGoneSinceKeepsEveryMarkNotifiedRowAndRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "engine.db")
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -321,13 +324,14 @@ func TestUpgradeToGoneSinceKeepsEveryMarkAndRecord(t *testing.T) {
 		`INSERT INTO records VALUES ('D-1','debian-12', x'0102')`,
 		`INSERT INTO marks VALUES ('key','k1','owner','irrelevant','mine','2026-10-02','list','{"f":1}'),
 			('key','tool-key','builder','accepted','r2','2026-10-03','top','{}')`,
+		`INSERT INTO notified VALUES ('k1','CVE-1','notify','{}','2026-10-04')`,
 		`PRAGMA user_version = 2`,
 	} {
 		if _, err := raw.Exec(s); err != nil {
 			t.Fatalf("%.60s: %v", s, err)
 		}
 	}
-	marksBefore, recordsBefore := dumpTable(t, raw, "marks"), dumpTable(t, raw, "records")
+	marksBefore, recordsBefore, notifiedBefore := dumpTable(t, raw, "marks"), dumpTable(t, raw, "records"), dumpTable(t, raw, "notified")
 	raw.Close()
 
 	d, err := Open(path)
@@ -341,9 +345,14 @@ func TestUpgradeToGoneSinceKeepsEveryMarkAndRecord(t *testing.T) {
 	if got := dumpTable(t, d.rd, "records"); !reflect.DeepEqual(got, recordsBefore) {
 		t.Errorf("records after the upgrade = %v, want %v (schema 2 to 3 must not drop them)", got, recordsBefore)
 	}
-	var since string
-	if err := d.rd.QueryRow(`SELECT gone_since FROM marks WHERE value = 'k1'`).Scan(&since); err != nil || since != "" {
-		t.Errorf("gone_since of an old mark = %q, %v, want empty", since, err)
+	if got := dumpTable(t, d.rd, "notified"); !reflect.DeepEqual(got, notifiedBefore) || len(got) != 1 {
+		t.Errorf("notified after the upgrade = %v, want %v", got, notifiedBefore)
+	}
+	for _, q := range []string{`SELECT gone_since FROM marks WHERE value = 'k1'`, `SELECT gone_since FROM notified WHERE key = 'k1'`} {
+		var since string
+		if err := d.rd.QueryRow(q).Scan(&since); err != nil || since != "" {
+			t.Errorf("%s = %q, %v, want empty", q, since, err)
+		}
 	}
 	if got := pragmaInt(t, d, "user_version"); got != schemaVersion {
 		t.Errorf("user_version = %d, want %d", got, schemaVersion)
