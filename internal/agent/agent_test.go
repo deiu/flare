@@ -282,9 +282,6 @@ func TestEveryResultCarriesPrivacyNote(t *testing.T) {
 		if r.isError {
 			t.Errorf("%s: error %s", name, r.body["error"])
 		}
-		if name == "flare_scan" {
-			continue
-		}
 		var complete bool
 		var errs []string
 		if json.Unmarshal(r.body["complete"], &complete) != nil || !complete || json.Unmarshal(r.body["errors"], &errs) != nil || len(errs) != 0 {

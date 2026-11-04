@@ -432,11 +432,6 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	}{
 		{"one area", func(o *Options) { o.Areas = []string{AreaCode} }},
 		{"folders given on the command line", func(o *Options) { o.Folders = []string{repo} }},
-		// A whole scan in which an area failed misses that area's findings,
-		// so the last good output stays.
-		{"a whole scan with a failed area", func(o *Options) {
-			o.Docker = func(context.Context, string) (docker.API, error) { return nil, errors.New("the socket broke") }
-		}},
 	}
 	for i, p := range partial {
 		po := o
@@ -446,6 +441,17 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 		if s := saved(); !s.Generated.Equal(testNow) {
 			t.Errorf("%s: the saved output is from %v, want the whole scan of %v kept", p.name, s.Generated, testNow)
 		}
+	}
+
+	// Ruling R42: a whole scan in which an area failed replaces the output
+	// with its error lines, so the agent reads it as incomplete and never
+	// keeps an old scan while one bad input fails every scan.
+	failed := o
+	failed.Now = at(4)
+	failed.Docker = func(context.Context, string) (docker.API, error) { return nil, errors.New("the socket broke") }
+	mustRun(t, failed)
+	if s := saved(); !s.Generated.Equal(testNow.Add(4*time.Hour)) || len(s.Errors) == 0 {
+		t.Errorf("after a whole scan with a failed area: saved output from %v with errors %v, want that scan with its error line", s.Generated, s.Errors)
 	}
 
 	recorded := o
