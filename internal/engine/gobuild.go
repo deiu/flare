@@ -154,6 +154,11 @@ func buildGo(l LocalGo, need string) (string, bool) {
 		return "", false
 	}
 	if c > 0 {
+		// A need without a patch number ("1.28") makes the go command download
+		// a toolchain whose patch release Flare cannot know: not certain.
+		if strings.Count(need, ".") < 2 {
+			return "", false
+		}
 		return need, true
 	}
 	return own, true

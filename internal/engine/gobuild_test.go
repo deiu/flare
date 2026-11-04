@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/inventory"
@@ -40,6 +41,26 @@ func TestResolveStdlibTakesTheBuildGoWhenEveryLocalGoAgrees(t *testing.T) {
 				t.Errorf("version = %q, StdlibBuild = %v; want %q, true", got[0].Version, got[0].Dep.StdlibBuild, tt.want)
 			}
 		})
+	}
+}
+
+func TestResolveStdlibTakesAFullVersionFromGoMod(t *testing.T) {
+	locals := []LocalGo{{"go1.27.3", "auto"}}
+	for goMod, want := range map[string]string{
+		"module m\n\ngo 1.24\n\ntoolchain go1.28.2\n": "1.28.2",
+		"module m\n\ngo 1.28.2\n":                     "1.28.2",
+	} {
+		got := resolveStdlib([]inventory.Component{stdlibOf("1.24")}, locals, readerOf(goMod))
+		if got[0].Version != want || !got[0].Dep.StdlibBuild {
+			t.Errorf("%q: version = %q, StdlibBuild = %v; want %q, true", goMod, got[0].Version, got[0].Dep.StdlibBuild, want)
+		}
+	}
+}
+
+func TestResolveStdlibKeepsTheGoLineWhenGoModNeedsAGoWithNoPatchNumber(t *testing.T) {
+	got := resolveStdlib([]inventory.Component{stdlibOf("1.24")}, []LocalGo{{"go1.27.3", "auto"}}, readerOf("module m\n\ngo 1.28\n"))
+	if got[0].Version != "1.24" || got[0].Dep.StdlibBuild {
+		t.Errorf("version = %q, StdlibBuild = %v; want 1.24, false", got[0].Version, got[0].Dep.StdlibBuild)
 	}
 }
 
@@ -124,5 +145,29 @@ func TestToolchainSettingFollowsTheGoOrderOfPlaces(t *testing.T) {
 				t.Errorf("toolchainSetting = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestStdlibFollowsTheGoOfTheMacAcrossScans: the stdlib of a go.mod is certain
+// at the local Go, and a Go update on the Mac reaches the next scan, because
+// the stored match belongs to the component with its new version. The frozen
+// feed has GO-2024-2887 for stdlib 1.22.0 up to 1.22.3.
+func TestStdlibFollowsTheGoOfTheMacAcrossScans(t *testing.T) {
+	dir := resolved(t, t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/app\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := codeOptions(t, builtFeed(t, "seq1"), dir)
+	for _, local := range []string{"go1.22.1", "go1.22.2"} {
+		o.LocalGos = func() []LocalGo { return []LocalGo{{Version: local, Toolchain: "auto"}} }
+		var got []string
+		for _, f := range mustRun(t, o).Findings {
+			if f.Component.Name == "stdlib" {
+				got = append(got, f.Component.Version+" "+f.Confidence)
+			}
+		}
+		if want := strings.TrimPrefix(local, "go") + " certain"; len(got) != 1 || got[0] != want {
+			t.Errorf("local %s: stdlib findings = %q, want [%s]", local, got, want)
+		}
 	}
 }
