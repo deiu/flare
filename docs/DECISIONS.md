@@ -7,7 +7,7 @@ Last update: 2026-11-04. Use this file to continue the work on a different compu
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Plan written (23 tasks, agent access added), waiting for the owner's review. |
+| 2. Engine (Go): sync, scan, match | In progress. Plan approved on 2026-11-04. On `main`: Tasks 1 to 14, 18, 19 and the pipeline half of 22. In progress on short-lived branches: Task 15 phase 2, Task 20. First phase done on branches (not on `main`): Tasks 16, 17, 22b. Left: second phases of 16, 17 and 22b, Task 21, Task 23 (live run with the owner). Progress ledger: `.superpowers/sdd/2026-11-04-flare-engine/progress.md` (git-ignored, on the build Mac only). |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -17,7 +17,7 @@ Documents:
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
-- Engine plan (23 tasks, not started): `docs/superpowers/plans/2026-11-04-flare-engine.md`
+- Engine plan (23 tasks, in progress): `docs/superpowers/plans/2026-11-04-flare-engine.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
