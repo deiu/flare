@@ -45,6 +45,8 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
 | `internal/inventory/` | The inventory types: the components found on the Mac, the inputs that Flare could not check, the shared scan cache contract (`Input`, `Cache`) and the file walker that never follows a link |
+| `internal/inventory/extensions/` | The extension scan: VS Code and Cursor `extensions.json`, Chrome profile manifests and Firefox `extensions.json`, read from the home folder |
+| `internal/inventory/appleos/` | The macOS and Safari versions, read from `SystemVersion.plist` and Safari's `Info.plist` under a root folder |
 | `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
 | `internal/inventory/macapps/` | The Mac app scan: reads each app's Info.plist in the Applications folders, the Firefox and Chrome update channel and whether an update waits for a relaunch |
 | `internal/inventory/homebrew/` | The Homebrew scan: reads the Cellar and Caskroom folders (never runs brew) and gives one formula or cask component per installed version folder |
