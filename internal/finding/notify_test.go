@@ -2,6 +2,7 @@ package finding
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 )
 
 // repoFinding makes a lodash finding of vuln in one repo, with the tier that
@@ -324,5 +326,149 @@ func TestNotifyOncePerVulnID(t *testing.T) {
 				t.Errorf("notifications = %+v, want one with keys %v", notes, tc.wantKeys)
 			}
 		})
+	}
+}
+
+// appVuln is a vulnerability of an exposed app, with the fix version and
+// severity given. It is at tier notify when it is critical or KEV. Chrome and Firefox updates fix many records
+// at once, so the tests make many of them.
+func appVuln(app, vuln, fix, level string, kev bool) Finding {
+	facts := Facts{Severity: level, KEV: kev, Exposed: true, Confidence: "certain", Class: ClassTool}
+	f := Finding{
+		Key: "vuln|Flare:macapp|" + app + "|/Applications/" + app + ".app|120.0|" + vuln,
+		Component: inventory.Component{
+			Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: app, Version: "120.0",
+			Location: inventory.Location{Path: "/Applications/" + app + ".app"},
+		},
+		Kind:     KindVuln,
+		VulnID:   vuln,
+		Summary:  "A flaw in " + app,
+		Severity: feed.Severity{Level: level},
+		Fix:      match.Fix{Version: fix},
+		Action:   Action{Type: ActionUpdateApp, Title: "Update " + app + " to " + fix},
+		Facts:    facts,
+		Tier:     Tier(facts),
+	}
+	if fix == "" {
+		f.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove " + app}
+	}
+	if kev {
+		f.KEV = &feed.KEVInfo{DateAdded: "2026-11-01"}
+	}
+	return f
+}
+
+func TestFindingsOfOneAppUpdateGiveOneNotification(t *testing.T) {
+	var fs []Finding
+	for i := range 61 {
+		fix := "121.0.6167.85"
+		if i == 7 {
+			// The highest fix is neither first nor last, and 121.0.6167.140
+			// is above 121.0.6167.85 only by number.
+			fix = "121.0.6167.140"
+		}
+		level, kev := feed.SeverityHigh, true
+		if i < 3 {
+			level, kev = feed.SeverityCritical, false
+		}
+		fs = append(fs, appVuln("Chrome", fmt.Sprintf("CVE-2026-%04d", i), fix, level, kev))
+	}
+	got, now := Notifications(fs, nil)
+	if len(got) != 1 {
+		t.Fatalf("want one notification, got %d", len(got))
+	}
+	n := got[0]
+	if n.VulnID != "app|Flare:macapp|Chrome|/Applications/Chrome.app" {
+		t.Errorf("the notification must carry the group ID, got %q", n.VulnID)
+	}
+	if n.Title != "Chrome: 61 vulnerabilities, 3 critical, KEV" {
+		t.Errorf("title wrong: %q", n.Title)
+	}
+	if n.Severity != feed.SeverityCritical || !n.KEV || len(n.FindingKeys) != 61 {
+		t.Errorf("group facts wrong: %+v", n)
+	}
+	if n.Action != "Update Chrome to 121.0.6167.140" {
+		t.Errorf("the action must be the one of the highest fix, got %q", n.Action)
+	}
+	for _, s := range now {
+		if s.VulnID != n.VulnID {
+			t.Errorf("sent state must be kept under the group ID, got %q", s.VulnID)
+		}
+	}
+	if len(now) != 61 {
+		t.Errorf("every member must be recorded as sent, got %d", len(now))
+	}
+}
+
+func TestAMemberWithNoFixNeverGivesTheActionOfAnAppGroup(t *testing.T) {
+	fs := []Finding{
+		appVuln("Chrome", "CVE-2026-0001", "", feed.SeverityCritical, true),
+		appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false),
+	}
+	got, _ := Notifications(fs, nil)
+	if len(got) != 1 || got[0].Action != "Update Chrome to 121.0" {
+		t.Errorf("a member with a fix must give the action: %+v", got)
+	}
+}
+
+func TestTwoAppsGiveTwoNotifications(t *testing.T) {
+	fs := []Finding{
+		appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityHigh, true),
+		appVuln("Firefox", "CVE-2026-0001", "122.0", feed.SeverityHigh, true),
+	}
+	got, _ := Notifications(fs, nil)
+	if len(got) != 2 || got[0].VulnID == got[1].VulnID {
+		t.Fatalf("one CVE in two apps is two updates: %+v", got)
+	}
+}
+
+func TestAppGroupNotifiesAgainOnlyWhenItBecomesMoreUrgent(t *testing.T) {
+	first := []Finding{
+		appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false),
+		appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false),
+	}
+	_, sent := Notifications(first, nil)
+
+	critical := append(slices.Clone(first), appVuln("Chrome", "CVE-2026-0003", "121.0", feed.SeverityCritical, false))
+	if got, _ := Notifications(critical, sent); len(got) != 0 {
+		t.Errorf("a new critical member that is not KEV is not more urgent: %+v", got)
+	}
+
+	exploited := append(slices.Clone(critical), appVuln("Chrome", "CVE-2026-0004", "121.0", feed.SeverityHigh, true))
+	got, _ := Notifications(exploited, sent)
+	if len(got) != 1 || !got[0].KEV || len(got[0].FindingKeys) != 4 {
+		t.Errorf("a new KEV member must notify the group again, with every member: %+v", got)
+	}
+}
+
+func TestCodeFindingsStayOneNotificationPerVulnerability(t *testing.T) {
+	facts := Facts{Severity: feed.SeverityHigh, KEV: true, Confidence: "certain", Class: ClassCode}
+	fs := []Finding{
+		repoFinding("/code/a", "CVE-2026-0001", facts),
+		repoFinding("/code/a", "CVE-2026-0002", facts),
+	}
+	got, _ := Notifications(fs, nil)
+	if len(got) != 2 || got[0].VulnID != "CVE-2026-0001" || got[1].VulnID != "CVE-2026-0002" {
+		t.Errorf("code findings keep one notification per vulnerability: %+v", got)
+	}
+}
+
+func TestAMaliciousExtensionIsNeverHiddenInAnAppGroup(t *testing.T) {
+	f := appVuln("Chrome", "MAL-2026-1", "", feed.SeverityHigh, false)
+	f.Kind = KindMalicious
+	f.Facts.Malicious = true
+	f.Tier = Tier(f.Facts)
+	got, _ := Notifications([]Finding{f}, nil)
+	if len(got) != 1 || got[0].VulnID != "MAL-2026-1" {
+		t.Errorf("a malicious package keeps its own notification: %+v", got)
+	}
+}
+
+func TestAnEndOfLifeFindingOfAToolKeepsItsOwnNotificationID(t *testing.T) {
+	f := appVuln("node", "unused", "", feed.SeverityHigh, false)
+	f.Kind = KindEOL
+	f.VulnID = EOLID("node", "18")
+	if got := NotifyID(f); got != f.VulnID {
+		t.Errorf("an end-of-life finding has no update to group under, got %q", got)
 	}
 }

@@ -188,7 +188,7 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
 2. **Check the build rulings.** `docs/superpowers/rulings.md`, section "Engine build", lists every decision the builder made (R1 to R42). These change or refine rules the owner had approved, so check them first:
    - Plan rulings 1 and 2 (feed seq refused, loopback not exposed), approved before the build.
-   - R28, R29 and R31: notify once per vulnerability, and once per macOS update group, instead of once per finding.
+   - R28, R29, R31 and R59: notify once per vulnerability for code and images, once per macOS update group and once per app update, instead of once per finding.
    - R39: `flare-engine scan` records notifications only with `--notify`.
    - R42: every whole-Mac scan is saved for the agent, marked incomplete when part of it failed.
    - R43 to R48, from the final review: private registries not checked, an agent cannot hide a notification that was never sent, the go command search, `missing` apart from `stale`, the Docker time budget, and counts instead of app names for the agent.

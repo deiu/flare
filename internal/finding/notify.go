@@ -5,10 +5,12 @@ package finding
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
 )
 
@@ -148,12 +150,13 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	told := sentByVuln(sent)
 	due := map[string][]Finding{}
 	now := map[string]Sent{}
-	// The findings of each OS group, for the keys of its notification.
-	osGroup := map[string][]Finding{}
+	// The findings of each group, for the keys, the counts and the fix of
+	// its notification.
+	group := map[string][]Finding{}
 	for _, f := range active {
-		if f.Component.Kind == inventory.KindOS && f.Tier != Hidden {
+		if f.Tier != Hidden && isGrouped(f) {
 			id := NotifyID(f)
-			osGroup[id] = append(osGroup[id], f)
+			group[id] = append(group[id], f)
 		}
 	}
 	for _, f := range active {
@@ -181,30 +184,50 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			keys = append(keys, f.Key)
 		}
 		action := top.Action.Title
-		if top.Component.Kind == inventory.KindOS {
-			// One update covers every release, so the title names the highest
-			// fix and the keys are all the releases of the group.
-			// The fix is the highest of the whole group, as Group shows it, and
-			// not only of the due findings: a release at a lower tier can have
-			// the higher fix. Only an update_os release has a fix to name; when
-			// no release of the group has one, the top finding's own action
+		if isGrouped(top) {
+			// One update covers every member, so the notification names the
+			// highest fix and the keys are all the members of the group.
+			// The fix is the highest of the whole group, as Group shows it,
+			// and not only of the due findings: a member at a lower tier can
+			// have the higher fix. A member with no fix never gives the
+			// action; when no member has one, the top finding's own action
 			// stays.
+			members := group[id]
+			sort.Slice(members, func(i, j int) bool { return members[i].Key < members[j].Key })
 			var high *Finding
 			keys = keys[:0]
-			for _, f := range osGroup[id] {
+			critical, kev := 0, false
+			for _, f := range members {
 				keys = append(keys, f.Key)
-				if f.Action.Type == ActionUpdateOS && f.Fix.Version != "" && (high == nil || higherFix(f, *high)) {
+				if f.Severity.Level == feed.SeverityCritical {
+					critical++
+				}
+				kev = kev || f.KEV != nil
+				if fixesBy(f, top) && (high == nil || higherFix(f, *high)) {
 					high = &f
 				}
 			}
-			if high != nil {
-				title = osTitle(osProduct(top.Component.Name), high.Fix.Version)
-				action = title
+			if top.Component.Kind == inventory.KindOS {
+				if high != nil {
+					title = osTitle(osProduct(top.Component.Name), high.Fix.Version)
+					action = title
+				}
+			} else {
+				title = appTitle(top.Component.Name, len(members), critical, kev)
+				if high != nil {
+					action = high.Action.Title
+				}
 			}
 		}
 		sort.Strings(keys)
+		severity := top.Severity.Level
+		for _, f := range fs {
+			if isGrouped(f) && rankOf(f.Severity.Level) > rankOf(severity) {
+				severity = f.Severity.Level
+			}
+		}
 		out = append(out, Notification{
-			VulnID: id, Title: title, Severity: top.Severity.Level, KEV: top.KEV != nil,
+			VulnID: id, Title: title, Severity: severity, KEV: top.KEV != nil,
 			Action: action, FindingKeys: keys,
 		})
 	}
@@ -212,15 +235,57 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	return out, now
 }
 
-// NotifyID is the ID that the notify-once state is kept under: the primary ID
-// of a finding, or the OS group of a finding of an OS component. A notified
-// row stores it as its VulnID, so a reader can tell whether a finding's
-// notification was sent. The group is by component kind and not by action:
-// a release with no fixed version (remove_or_mitigate) is still a problem of
-// the same OS, and with its own ID it would alarm the person again.
-func NotifyID(f Finding) string {
+// isGrouped reports whether the notification of a finding is one for a whole
+// update. The releases of an OS component are one (ruling R31), and so are
+// the vulnerabilities of one Mac tool (ruling R59): the person does one
+// update for all of them. An end-of-life finding has no update to wait for,
+// and a malicious package is its own alarm, because a group that was sent
+// stays quiet unless it grows more urgent. Code and image findings stay one
+// notification per vulnerability.
+func isGrouped(f Finding) bool {
 	if f.Component.Kind == inventory.KindOS {
+		return true
+	}
+	return ClassOf(f.Component.Kind) == ClassTool && f.Kind != KindEOL && f.Kind != KindMalicious
+}
+
+// fixesBy reports whether f can give the action of its group: an OS group
+// takes only an update_os release with a fix, a tool group any member with
+// a fix. A member with no fix never gives the action.
+func fixesBy(f, top Finding) bool {
+	if f.Fix.Version == "" {
+		return false
+	}
+	return top.Component.Kind != inventory.KindOS || f.Action.Type == ActionUpdateOS
+}
+
+// appTitle is the title of the notification of one app update.
+func appTitle(name string, total, critical int, kev bool) string {
+	noun := "vulnerabilities"
+	if total == 1 {
+		noun = "vulnerability"
+	}
+	title := fmt.Sprintf("%s: %d %s, %d critical", name, total, noun, critical)
+	if kev {
+		title += ", KEV"
+	}
+	return title
+}
+
+// NotifyID is the ID that the notify-once state is kept under: the primary ID
+// of a finding, or the group of a finding of a Mac tool. A notified row
+// stores it as its VulnID, so a reader can tell whether a finding's
+// notification was sent. The group is by component and not by action: a
+// release with no fixed version (remove_or_mitigate) is still a problem of
+// the same OS or app, and with its own ID it would alarm the person again.
+// The app group has no installed version in its ID, so that an update that
+// is still behind keeps the state.
+func NotifyID(f Finding) string {
+	switch {
+	case f.Component.Kind == inventory.KindOS:
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
+	case isGrouped(f):
+		return "app|" + f.Component.Ecosystem + "|" + f.Component.Name + "|" + f.Component.Location.Path
 	}
 	return f.VulnID
 }
