@@ -116,6 +116,12 @@ type Sent struct {
 // stay below notify (a new exposure on a list finding), and those must never
 // alarm the person.
 //
+// Ruling R31: the releases of one OS component are one problem for the person,
+// who does one update, so they share one ID: `update_os:<ecosystem>:<name>`,
+// without the installed version, so that an update that is still behind keeps
+// the state. A later release record, or a new installed version, then
+// notifies only when it makes the group more urgent.
+//
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
 // findings that are not due stay out of it, because they were sent already.
@@ -124,15 +130,24 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	told := sentByVuln(sent)
 	due := map[string][]Finding{}
 	now := map[string]Sent{}
+	// The findings of each OS group, for the keys of its notification.
+	osGroup := map[string][]string{}
+	for _, f := range active {
+		if f.Action.Type == ActionUpdateOS && f.Tier != Hidden {
+			id := notifyID(f)
+			osGroup[id] = append(osGroup[id], f.Key)
+		}
+	}
 	for _, f := range active {
 		if f.Tier != Notify {
 			continue
 		}
-		if s, ok := told[f.VulnID]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
+		id := notifyID(f)
+		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
 			continue
 		}
-		due[f.VulnID] = append(due[f.VulnID], f)
-		now[f.Key] = Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: f.Facts}
+		due[id] = append(due[id], f)
+		now[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts}
 	}
 
 	out := make([]Notification, 0, len(due))
@@ -147,14 +162,38 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		for _, f := range fs {
 			keys = append(keys, f.Key)
 		}
+		action := top.Action.Title
+		if top.Action.Type == ActionUpdateOS {
+			// One update covers every release, so the title names the highest
+			// fix and the keys are all the releases of the group.
+			high := top
+			for _, f := range fs {
+				if higherFix(f, high) {
+					high = f
+				}
+			}
+			product := osProduct(top.Component.Name)
+			title = osTitle(product, high.Fix.Version)
+			action = title
+			keys = slices.Clone(osGroup[id])
+		}
 		sort.Strings(keys)
 		out = append(out, Notification{
 			VulnID: id, Title: title, Severity: top.Severity.Level, KEV: top.KEV != nil,
-			Action: top.Action.Title, FindingKeys: keys,
+			Action: action, FindingKeys: keys,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
 	return out, now
+}
+
+// notifyID is the ID that the notify-once state is kept under: the primary ID
+// of a finding, or the OS group of an update_os finding.
+func notifyID(f Finding) string {
+	if f.Action.Type == ActionUpdateOS {
+		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name
+	}
+	return f.VulnID
 }
 
 // sentByVuln merges the sent rows of each primary ID into the most urgent

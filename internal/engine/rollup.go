@@ -3,7 +3,6 @@ package engine
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -19,7 +18,9 @@ import (
 func rollupExtensions(nc []inventory.NotChecked) []inventory.NotChecked {
 	type group struct {
 		label, location, reason string
-		n                       int
+		// ids holds the distinct extensions: one extension installed in two
+		// Chrome profiles is one extension, and the name is its ID.
+		ids map[string]bool
 	}
 	groups := map[string]*group{}
 	var out []inventory.NotChecked
@@ -32,10 +33,10 @@ func rollupExtensions(nc []inventory.NotChecked) []inventory.NotChecked {
 		key := label + "|" + e.Reason
 		g := groups[key]
 		if g == nil {
-			g = &group{label: label, location: loc, reason: e.Reason}
+			g = &group{label: label, location: loc, reason: e.Reason, ids: map[string]bool{}}
 			groups[key] = g
 		}
-		g.n++
+		g.ids[e.Name] = true
 	}
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -44,12 +45,13 @@ func rollupExtensions(nc []inventory.NotChecked) []inventory.NotChecked {
 	sort.Strings(keys)
 	for _, k := range keys {
 		g := groups[k]
+		n := len(g.ids)
 		noun := "extensions"
-		if g.n == 1 {
+		if n == 1 {
 			noun = "extension"
 		}
 		out = append(out, inventory.NotChecked{
-			Kind: inventory.KindExtension, Name: fmt.Sprintf("%d %s %s", g.n, g.label, noun),
+			Kind: inventory.KindExtension, Name: fmt.Sprintf("%d %s %s", n, g.label, noun),
 			Location: g.location, Reason: g.reason,
 		})
 	}
@@ -75,13 +77,15 @@ func extensionOwner(e inventory.NotChecked) (label, location string, ok bool) {
 		if i := indexPair(parts, "Google", "Chrome"); i >= 0 {
 			return "Chrome", strings.Join(parts[:i+2], "/"), true
 		}
-		if i := slices.Index(parts, "Firefox"); i >= 0 {
-			return "Firefox", strings.Join(parts[:i+1], "/"), true
+		if i := indexPair(parts, "Application Support", "Firefox"); i >= 0 {
+			return "Firefox", strings.Join(parts[:i+2], "/"), true
 		}
 	case inventory.ReasonEcosystemNotInFeed:
-		for i, p := range parts {
-			if name, found := editorFolders[p]; found {
-				return name, strings.Join(parts[:min(i+2, len(parts))], "/"), true
+		// The editor folder holds `extensions`, which holds the extension
+		// folders or extensions.json: <home>/<editor folder>/extensions/...
+		for i := 0; i+1 < len(parts); i++ {
+			if name, found := editorFolders[parts[i]]; found && parts[i+1] == "extensions" {
+				return name, strings.Join(parts[:i+2], "/"), true
 			}
 		}
 	}

@@ -97,10 +97,10 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 	var out []inventory.Component
 	var notChecked []inventory.NotChecked
 	for i, c := range comps {
-		// An extension that already has an ecosystem (VS Code and its family)
-		// is named by the feed and needs no product; only the coverage check
-		// below applies to it.
-		hasEcosystem := c.Kind == inventory.KindExtension && c.Ecosystem != ""
+		// A VS Code extension (and its family) is named by the feed and needs no
+		// product; only the coverage check below applies to it. A browser
+		// extension has no ecosystem until the mapping gives it one.
+		hasEcosystem := c.Kind == inventory.KindExtension && c.Ecosystem == "VSCode"
 		switch {
 		case !hasEcosystem && (c.Kind == inventory.KindApp || c.Kind == inventory.KindCask || c.Kind == inventory.KindExtension):
 			p, ok := lookups[i].product, lookups[i].ok
