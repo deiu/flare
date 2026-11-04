@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 
 	scalibrfs "github.com/google/osv-scalibr/fs"
 
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
@@ -29,6 +32,22 @@ type fakeDocker struct {
 	containers []docker.Container
 	// onRead, when set, runs before each image read; an error fails the read.
 	onRead func(ctx context.Context, id string) error
+	// onOpen, when set, runs when the scan opens the dpkg database of an
+	// image: inside package extraction, after the image read.
+	onOpen func()
+}
+
+// openHookFS runs onOpen when the dpkg database is opened.
+type openHookFS struct {
+	scalibrfs.FS
+	onOpen func()
+}
+
+func (h openHookFS) Open(name string) (fs.File, error) {
+	if name == "var/lib/dpkg/status" {
+		h.onOpen()
+	}
+	return h.FS.Open(name)
 }
 
 func (f *fakeDocker) Images(context.Context) ([]docker.Image, error) { return f.images, nil }
@@ -40,6 +59,9 @@ func (f *fakeDocker) ImageFS(ctx context.Context, id string) (scalibrfs.FS, func
 		if err := f.onRead(ctx, id); err != nil {
 			return nil, nil, err
 		}
+	}
+	if f.onOpen != nil {
+		return openHookFS{FS: scalibrfs.DirFS(f.fs[id]), onOpen: f.onOpen}, func() {}, nil
 	}
 	return scalibrfs.DirFS(f.fs[id]), func() {}, nil
 }
@@ -334,5 +356,70 @@ func TestCancelledScanKeepsTheImagesItRead(t *testing.T) {
 	mustRun(t, o)
 	if want := []string{"sha256:b", "sha256:c"}; !slices.Equal(read, want) {
 		t.Errorf("the next scan read %v, want %v: sha256:a was read before the cancel", read, want)
+	}
+}
+
+// TestImageScanStoppedInsideExtractionKeepsTheStoredImage checks ruling R49
+// in the engine: when the budget ends or the scan is cancelled while a new
+// digest of an image is read, no input is stored for the cut read, and the
+// budget case keeps the image's stored findings.
+func TestImageScanStoppedInsideExtractionKeepsTheStoredImage(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled %v", cancelled), func(t *testing.T) {
+			dir := filepath.Join(resolved(t, t.TempDir()), "image")
+			writeDebianImage(t, dir)
+			f := &fakeDocker{
+				images: []docker.Image{{ID: "sha256:deb", Digest: "sha256:d1", Tags: []string{"app:1"}}},
+				fs:     map[string]string{"sha256:deb": dir},
+			}
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas = []string{AreaDocker}
+			o.Docker = f.connect
+			first := mustRun(t, o)
+			if len(first.Findings) == 0 {
+				t.Fatal("no findings, want the openssl findings")
+			}
+
+			// The image is pulled again with a new digest; its read stops
+			// inside package extraction.
+			f.images[0].Digest = "sha256:d2"
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if cancelled {
+				f.onOpen = cancel
+			} else {
+				old := dockerBudgetUser
+				t.Cleanup(func() { dockerBudgetUser = old })
+				dockerBudgetUser = 5 * time.Millisecond
+				f.onOpen = func() { time.Sleep(20 * time.Millisecond) }
+			}
+			out, _, err := Run(ctx, o)
+			if cancelled != errors.Is(err, context.Canceled) || !cancelled && err != nil {
+				t.Fatalf("Run error = %v, want cancelled %v", err, cancelled)
+			}
+			if !cancelled && len(out.Errors) != 0 {
+				t.Errorf("Errors = %q, want none", out.Errors)
+			}
+			var in inventory.Input
+			var seen map[string]time.Time
+			if err := withDB(o, func(db *edb.DB) error {
+				var err error
+				if in, _, err = db.Input(docker.KindImage, "sha256:deb"); err != nil {
+					return err
+				}
+				seen, err = db.FindingsFirstSeen()
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if in.Fingerprint != "sha256:d1" {
+				t.Errorf("stored input fingerprint = %q, want the first digest: the cut read must not be stored", in.Fingerprint)
+			}
+			for _, f := range first.Findings {
+				if _, ok := seen[f.Key]; !ok {
+					t.Errorf("stored finding %s was deleted by a scan that did not finish reading the image", f.Key)
+				}
+			}
+		})
 	}
 }

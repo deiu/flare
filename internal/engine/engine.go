@@ -59,14 +59,14 @@ var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 // image export can take minutes, so without a limit a Mac with many new
 // images would hold engine.lock, and the agent's scan, for a long time; the
 // images not reached are read by the next scans. A background scan gets
-// less, like the Go call check (ruling R38). dockerClock is time.Now; tests
-// replace it to spend the budget without waiting.
-const (
+// less, like the Go call check (ruling R38). They are variables, and
+// dockerClock is time.Now, so that tests can spend the budget without
+// waiting.
+var (
 	dockerBudgetUser       = 5 * time.Minute
 	dockerBudgetBackground = 2 * time.Minute
+	dockerClock            = time.Now
 )
-
-var dockerClock = time.Now
 
 // areaResult is what one scan area found. Errors names each input the area
 // could not read; the rest of the area still counts. Inputs holds every input

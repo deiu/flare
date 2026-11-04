@@ -229,7 +229,10 @@ func TestComponentsFromImageFS(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			comps, nc := componentsFromFS(context.Background(), scalibrfs.DirFS(dir), "app:1", digest)
+			comps, nc, err := componentsFromFS(context.Background(), scalibrfs.DirFS(dir), "app:1", digest)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var got []string
 			for _, c := range comps {
 				got = append(got, c.Ecosystem+" "+c.Name+" "+c.Version)
@@ -740,4 +743,65 @@ func TestScanImagesListsAnImageThatTheBudgetCutsOff(t *testing.T) {
 	if len(res.Errors) != 0 || len(res.NotChecked) != 1 || res.NotChecked[0].Reason != inventory.ReasonScanBudget || !res.Partial {
 		t.Errorf("errors %v, not checked %+v, partial %v; want one scan_budget entry and a partial result", res.Errors, res.NotChecked, res.Partial)
 	}
+}
+
+// slowFS is an image file system whose package database open runs onOpen
+// first, so a test can end the scan inside package extraction, after the
+// image read itself is done.
+type slowFS struct {
+	scalibrfs.FS
+	onOpen func()
+}
+
+func (s slowFS) Open(name string) (fs.File, error) {
+	if name == "var/lib/dpkg/status" {
+		s.onOpen()
+	}
+	return s.FS.Open(name)
+}
+
+// extractAPI is an API whose image file systems are slowFS.
+type extractAPI struct {
+	clockAPI
+	onOpen func()
+}
+
+func (a *extractAPI) ImageFS(context.Context, string) (scalibrfs.FS, func(), error) {
+	return slowFS{FS: scalibrfs.DirFS("testdata/debian12"), onOpen: a.onOpen}, func() {}, nil
+}
+
+// TestScanImagesStoppedInsideExtractionGivesNoInput checks ruling R49: when
+// the budget ends or the scan is cancelled while the extractors read the
+// package database, the packages are cut short, so the image gives no input
+// (a cached cut list would hide packages under the digest) and the result is
+// partial, so its stored findings stay.
+func TestScanImagesStoppedInsideExtractionGivesNoInput(t *testing.T) {
+	images := []Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"a:1"}}}
+	t.Run("the budget ends", func(t *testing.T) {
+		// The open waits 20 ms, past the 5 ms budget, so the dpkg extractor
+		// sees the ended context on its first line.
+		api := &extractAPI{clockAPI: clockAPI{images: images}, onOpen: func() { time.Sleep(20 * time.Millisecond) }}
+		res, err := ScanImages(context.Background(), api, nil, Budget{Limit: 5 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Inputs) != 0 || len(res.Components) != 0 || len(res.Errors) != 0 || !res.Partial {
+			t.Errorf("inputs %d, components %d, errors %v, partial %v; want nothing read and a partial result",
+				len(res.Inputs), len(res.Components), res.Errors, res.Partial)
+		}
+		if len(res.NotChecked) != 1 || res.NotChecked[0].Reason != inventory.ReasonScanBudget {
+			t.Errorf("not checked = %+v, want one scan_budget entry", res.NotChecked)
+		}
+	})
+	t.Run("the scan is cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		api := &extractAPI{clockAPI: clockAPI{images: images}, onOpen: cancel}
+		res, err := ScanImages(ctx, api, nil, Budget{})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled", err)
+		}
+		if len(res.Inputs) != 0 || len(res.Components) != 0 || len(res.NotChecked) != 0 {
+			t.Errorf("inputs %d, components %d, not checked %+v; want nothing", len(res.Inputs), len(res.Components), res.NotChecked)
+		}
+	})
 }

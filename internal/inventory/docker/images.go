@@ -164,9 +164,18 @@ func ScanImages(ctx context.Context, api API, cache inventory.Cache, budget Budg
 				rctx, cancel = context.WithTimeout(ctx, left)
 			}
 			comps, nc, err := scanImage(rctx, api, img.ID, ref, fp)
-			budgetEnded := rctx.Err() != nil && ctx.Err() == nil
+			stopped := rctx.Err() != nil
 			cancel()
-			if err != nil && budgetEnded {
+			// Ruling R49: a read that the budget or a cancel stopped may be
+			// cut short anywhere, inside the export or inside the package
+			// database, whatever err says, so it gives no input: a cut list
+			// cached under the digest would hide packages until the image
+			// changes. At the end of the budget the image is listed and the
+			// result is partial; a cancel returns what was read before it.
+			if stopped {
+				if err := ctx.Err(); err != nil {
+					return res, err
+				}
 				res.NotChecked = append(res.NotChecked, budgetEntry(ref, fp))
 				res.Partial = true
 				continue
@@ -200,8 +209,7 @@ func scanImage(ctx context.Context, api API, id, ref, digest string) ([]inventor
 		return nil, nil, err
 	}
 	defer cleanup()
-	comps, nc := componentsFromFS(ctx, fsys, ref, digest)
-	return comps, nc, nil
+	return componentsFromFS(ctx, fsys, ref, digest)
 }
 
 // tarballPattern names the temporary export of one image.
@@ -270,7 +278,11 @@ var (
 // Alpine advisories name the source package (openssl), not each binary
 // package built from it (libssl3, openssl), so the binaries collapse into
 // their source.
-func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest string) ([]inventory.Component, []inventory.NotChecked) {
+//
+// When ctx ends during the read, it returns the context error and nothing
+// else: an extractor stopped by the context gives an error, and that is not
+// an unparsed database but a list cut short (ruling R49).
+func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest string) ([]inventory.Component, []inventory.NotChecked, error) {
 	var nc []inventory.NotChecked
 	notChecked := func(reason string) {
 		nc = append(nc, inventory.NotChecked{
@@ -280,12 +292,12 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	dpkgEx, err := dpkg.New(&cpb.PluginConfig{})
 	if err != nil {
 		notChecked(inventory.ReasonUnparsed)
-		return nil, nc
+		return nil, nc, nil
 	}
 	apkEx, err := apk.New(&cpb.PluginConfig{})
 	if err != nil {
 		notChecked(inventory.ReasonUnparsed)
-		return nil, nc
+		return nil, nc, nil
 	}
 
 	type job struct {
@@ -317,7 +329,7 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 		// one, scratch, or an RPM distro. It is listed, so that no findings
 		// never read as "safe" for it.
 		notChecked(inventory.ReasonDistroNotInFeed)
-		return nil, nc
+		return nil, nc, nil
 	}
 
 	seen := map[string]bool{}
@@ -325,6 +337,9 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	unparsed, noRelease := false, false
 	for _, j := range jobs {
 		pkgs, err := extract(ctx, fsys, j.path, j.ex)
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, nil, cerr
+		}
 		if err != nil {
 			unparsed = true
 			continue
@@ -371,7 +386,7 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 		}
 		return strings.Compare(a.Version, b.Version)
 	})
-	return comps, nc
+	return comps, nc, nil
 }
 
 func exists(fsys scalibrfs.FS, p string) bool {
