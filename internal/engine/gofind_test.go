@@ -56,8 +56,8 @@ func TestGoModNeedsTakesTheHigherOfGoAndToolchainLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := goModNeeds([]byte(tt.goMod)); got != tt.want {
-				t.Errorf("goModNeeds = %q, want %q", got, tt.want)
+			if got, ok := goModNeeds([]byte(tt.goMod)); got != tt.want || !ok {
+				t.Errorf("goModNeeds = %q, %v; want %q, true", got, ok, tt.want)
 			}
 		})
 	}

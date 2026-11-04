@@ -177,7 +177,7 @@ func goModTooNew(path, goVer string) bool {
 	if err != nil {
 		return false
 	}
-	need := goModNeeds(b)
+	need, _ := goModNeeds(b)
 	if need == "" {
 		return false
 	}

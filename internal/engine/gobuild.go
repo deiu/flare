@@ -112,7 +112,10 @@ func resolveStdlib(comps []inventory.Component, locals []LocalGo, readFile func(
 		if err != nil {
 			continue
 		}
-		need := goModNeeds(b)
+		need, parsed := goModNeeds(b)
+		if !parsed {
+			continue
+		}
 		build, ok := "", true
 		for _, l := range locals {
 			v, vok := buildGo(l, need)

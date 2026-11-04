@@ -103,11 +103,23 @@ func TestResolveStdlibLeavesOtherComponentsAndTheInputAlone(t *testing.T) {
 	}
 }
 
-func TestResolveStdlibKeepsTheGoLineWhenGoModCannotBeRead(t *testing.T) {
-	read := func(string) ([]byte, error) { return nil, errors.New("gone") }
-	got := resolveStdlib([]inventory.Component{stdlibOf("1.24")}, []LocalGo{{"go1.25.0", "auto"}}, read)
-	if got[0].Version != "1.24" || got[0].Dep.StdlibBuild {
-		t.Errorf("version = %q, StdlibBuild = %v; want 1.24, false", got[0].Version, got[0].Dep.StdlibBuild)
+func TestResolveStdlibKeepsTheGoLineWhenGoModCannotBeReadOrParsed(t *testing.T) {
+	tests := []struct {
+		name string
+		read func(string) ([]byte, error)
+	}{
+		{"a go.mod that cannot be read", func(string) ([]byte, error) { return nil, errors.New("gone") }},
+		// A go.mod that the strict parser refuses tells nothing about the Go
+		// it needs, so it must not read as "needs nothing" (ruling R50).
+		{"a go.mod with an unknown directive", readerOf("module m\n\ngo 1.28.0\n\nunknown 1\n")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := resolveStdlib([]inventory.Component{stdlibOf("1.28.0")}, []LocalGo{{"go1.27.1", "auto"}}, tt.read)
+			if got[0].Version != "1.28.0" || got[0].Dep.StdlibBuild {
+				t.Errorf("version = %q, StdlibBuild = %v; want 1.28.0, false", got[0].Version, got[0].Dep.StdlibBuild)
+			}
+		})
 	}
 }
 

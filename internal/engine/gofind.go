@@ -98,15 +98,15 @@ func newestGo(cands []string) (path, ver string, ok bool) {
 
 // goModNeeds returns the lowest Go that can build the module of goMod: the
 // higher of its go line and its toolchain line, as "1.25.5", or "" when it
-// has neither or cannot be read. The go command of GOTOOLCHAIN=local refuses
-// a module that needs a newer Go.
-func goModNeeds(goMod []byte) string {
+// has neither. ok is false when goMod cannot be parsed: then the need is not
+// known, which is not the same as "needs nothing" (ruling R50). The go
+// command of GOTOOLCHAIN=local refuses a module that needs a newer Go.
+func goModNeeds(goMod []byte) (need string, ok bool) {
 	// Parse, not ParseLax: the lax parser drops the toolchain line.
 	f, err := modfile.Parse("go.mod", goMod, nil)
 	if err != nil {
-		return ""
+		return "", false
 	}
-	var need string
 	if f.Go != nil {
 		need = strings.TrimPrefix(f.Go.Version, "go")
 	}
@@ -118,5 +118,5 @@ func goModNeeds(goMod []byte) string {
 			need = tc
 		}
 	}
-	return need
+	return need, true
 }
