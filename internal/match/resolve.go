@@ -109,6 +109,7 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 			}
 			c.Ecosystem = mapping.Ecosystem(p.Kind)
 			c.Name = p.ID
+			c.SelfUpdates = c.Kind == inventory.KindCask && p.SelfUpdates
 		case inventory.KindBaseImage:
 			out = append(out, c)
 			continue

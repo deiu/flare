@@ -101,6 +101,18 @@ func TestMatchCertainAndNotSure(t *testing.T) {
 		}, []got{{"node", "NODE-CVE-2024-27980", NotSure, []string{ReasonHomebrewVsUpstream}}}},
 		{"nvm node against the upstream record is certain", []inventory.Component{rt("node", "20.12.0", "nvm")},
 			[]got{{"node", "NODE-CVE-2024-27980", Certain, nil}}},
+		{"a cask of a self-updating app is not sure, its version may lag", []inventory.Component{
+			{Kind: inventory.KindCask, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "100.0", SelfUpdates: true},
+		}, []got{
+			{"chrome", "CVE-2023-4863", NotSure, []string{ReasonCaskVersionMayLag}},
+			{"chrome", "CVE-2024-4671", NotSure, []string{ReasonCaskVersionMayLag}},
+		}},
+		{"a cask of an app that does not update itself stays certain", []inventory.Component{
+			{Kind: inventory.KindCask, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "100.0"},
+		}, []got{
+			{"chrome", "CVE-2023-4863", Certain, nil},
+			{"chrome", "CVE-2024-4671", Certain, nil},
+		}},
 		{"Apple's Python is a vendor build", []inventory.Component{rt("python", "3.9.6", "apple")},
 			[]got{{"python", "CVE-2024-6232", NotSure, []string{ReasonVendorBuild}}}},
 		{"a malicious record matches like any other", []inventory.Component{pkg("npm", "evil-pkg", "1.0.1")},
@@ -208,8 +220,8 @@ func TestMatchFirefoxExactWithChannel(t *testing.T) {
 		// channel does not pick the product the record names.
 		{"beta channel is not sure", app("org.mozilla.firefox", "beta", "125.0", "/Applications/Firefox.app"),
 			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact"}}}},
-		{"a cask has no channel and is not sure", cask("firefox", "125.0"),
-			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact"}}}},
+		{"a cask has no channel and is not sure, and its version may lag", cask("firefox", "125.0"),
+			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact", ReasonCaskVersionMayLag}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

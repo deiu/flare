@@ -39,7 +39,7 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
 | `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
 | `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (`sync`, `scan` and `mark` work; the others report not implemented until their task lands) |
-| `internal/engine/` | The engine: options, resource limits and `Run` (one scan: areas, sync, match, findings, marks, notifications, output); it reads again only changed inputs and matches again only changed components; only the `code` area has a scanner so far |
+| `internal/engine/` | The engine: options, resource limits and `Run` (one scan: areas, sync, match, findings, marks, notifications, output); it reads again only changed inputs and matches again only changed components; the `mac` (apps, Homebrew, runtimes) and `code` areas have scanners, the `docker` area has none yet |
 | `internal/edb/` | The engine database in SQLite: feed data, the stored findings, the marks and reviews, the notified findings, and the inputs and matches that the next scan reuses |
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
@@ -50,7 +50,7 @@ feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar a
 | `internal/inventory/homebrew/` | The Homebrew scan: reads the Cellar and Caskroom folders (never runs brew) and gives one formula or cask component per installed version folder |
 | `internal/inventory/runtimes/` | The runtime scan: finds node, python and the Go standard library from nvm, pyenv, asdf, Homebrew, the official installers, the Command Line Tools and the Go module cache, without running them |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
-| `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the action groups, the marks, the notifications and the output JSON |
+| `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the end-of-life findings of runtimes, the action groups, the marks, the notifications and the output JSON |
 | `internal/harness/` | The test harness: the golden layer 1 runner (`TestGolden`), adapters for the reference tools (`npm audit`, `osv-scanner`, `govulncheck`, `brew vulns`, Docker Scout), the join of vulnerability IDs and the comparison with Flare's findings |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`) |
 | `deploy/launchd/` | The launchd job for the pipeline |

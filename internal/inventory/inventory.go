@@ -35,6 +35,10 @@ type Component struct {
 	App       *AppInfo     `json:"app,omitempty"`
 	Runtime   *RuntimeInfo `json:"runtime,omitempty"`
 	Exposure  Exposure     `json:"exposure"`
+	// SelfUpdates is set by match.Resolve on a cask whose product updates
+	// itself: the Caskroom folder then holds the version that brew installed,
+	// which can be older than the app that updated itself (ruling R10).
+	SelfUpdates bool `json:"self_updates,omitempty"`
 }
 
 // Location says where a component was found: a path on disk, the repository

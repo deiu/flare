@@ -23,6 +23,9 @@ const (
 	ReasonVersionNotComparable = "version_not_comparable"
 	ReasonHomebrewVsUpstream   = "homebrew_vs_upstream"
 	ReasonVendorBuild          = "vendor_build"
+	// ReasonCaskVersionMayLag marks a cask of a self-updating app: the
+	// Caskroom version can be older than the app on disk (ruling R10).
+	ReasonCaskVersionMayLag = "cask_version_may_lag"
 	// ReasonChromeChannelPrefix is followed by the Chrome channel, for example
 	// chrome_channel_extended.
 	ReasonChromeChannelPrefix = "chrome_channel_"
@@ -190,6 +193,11 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	homebrew := c.Kind == inventory.KindFormula || (c.Runtime != nil && c.Runtime.Manager == "homebrew")
 	if homebrew && a.Ecosystem == feed.EcoRuntime {
 		add(ReasonHomebrewVsUpstream)
+	}
+	// Ruling R10: a self-updating app updates itself, so the cask folder can
+	// show an older version than the one that runs.
+	if c.Kind == inventory.KindCask && c.SelfUpdates {
+		add(ReasonCaskVersionMayLag)
 	}
 	// Apple builds its own Python and other tools, with fixes and version
 	// numbers of its own.

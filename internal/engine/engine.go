@@ -23,8 +23,10 @@ import (
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/homebrew"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/runtimes"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
 )
@@ -45,7 +47,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 1
+const cacheVersion = 2
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -89,7 +91,7 @@ var areaScanners = []struct {
 	kinds []string // the inventory.Input kinds the scanner returns
 	scan  areaScanner
 }{
-	{AreaMac, []string{macapps.InputKind}, scanMac},
+	{AreaMac, []string{macapps.InputKind, homebrew.KindHomebrew, runtimes.KindRuntime}, scanMac},
 	{AreaCode, []string{lockfiles.KindLockfile}, scanCode},
 }
 
@@ -297,6 +299,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	fs := finding.Build(mr.matches, sig, out.Generated)
+	// End-of-life findings come from the runtimes and the eol data, not from
+	// matches, so they are added after Build and the list is sorted again.
+	eolFs, err := finding.BuildEOL(comps, db.EOL, out.Generated)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	fs = append(fs, eolFs...)
+	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
 	covered := coverage(o, clean, out.Stale)
 	if err := storeFindings(db, fs, covered); err != nil {
@@ -441,8 +451,9 @@ func checkOptions(o Options) ([]string, error) {
 	return areas, nil
 }
 
-// scanMac is the Mac area. Later scanners of this area (Homebrew, runtimes)
-// run from this function too and add their inputs to the result.
+// scanMac is the Mac area: the apps, the Homebrew formulae and casks, and the
+// language runtimes. A scanner that fails adds one error line and the others
+// still count, because their findings are true without it.
 func scanMac(_ context.Context, o Options, env scanEnv) (areaResult, error) {
 	var procs macapps.ProcessLister = macapps.SystemProcs{}
 	if o.Procs != nil {
@@ -456,14 +467,37 @@ func scanMac(_ context.Context, o Options, env scanEnv) (areaResult, error) {
 		}
 		return in, ok
 	}
-	res, err := macapps.Scan(o.Root, o.Home, env.Cache(macapps.InputKind), procs, previous)
+	var out areaResult
+	apps, err := macapps.Scan(o.Root, o.Home, env.Cache(macapps.InputKind), procs, previous)
 	if err == nil {
 		err = prevErr
 	}
 	if err != nil {
-		return areaResult{}, err
+		out.Errors = append(out.Errors, fmt.Sprintf("apps: %v", err))
+	} else {
+		out.add(apps.Components, apps.NotChecked, apps.Errors, apps.Inputs)
 	}
-	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs}, nil
+	brew, err := homebrew.Scan(o.Root, env.Cache(homebrew.KindHomebrew))
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("homebrew: %v", err))
+	} else {
+		out.add(brew.Components, brew.NotChecked, brew.Errors, brew.Inputs)
+	}
+	rts, err := runtimes.Scan(o.Root, o.Home, env.Cache(runtimes.KindRuntime))
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("runtimes: %v", err))
+	} else {
+		out.add(rts.Components, rts.NotChecked, rts.Errors, rts.Inputs)
+	}
+	return out, nil
+}
+
+// add merges what one scanner found into the area result.
+func (r *areaResult) add(comps []inventory.Component, nc []inventory.NotChecked, errs []string, ins []inventory.Input) {
+	r.Components = append(r.Components, comps...)
+	r.NotChecked = append(r.NotChecked, nc...)
+	r.Errors = append(r.Errors, errs...)
+	r.Inputs = append(r.Inputs, ins...)
 }
 
 // errNoCodeFolders fails the code area when it is selected with no folder:

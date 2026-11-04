@@ -1,0 +1,42 @@
+{
+  "findings": [
+    {
+      "key": "eol|Flare:runtime|node|$INPUT/home/.nvm/versions/node/v16.20.0|16.20.0|eol:nodejs:16",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "22.9.0",
+        "other_major": true
+      }
+    },
+    {
+      "key": "vuln|Flare:runtime|node|$INPUT/home/.nvm/versions/node/v16.20.0|16.20.0|CVE-2023-99201",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": {
+        "version": "16.20.2"
+      }
+    },
+    {
+      "key": "vuln|Flare:runtime|python|$INPUT/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232",
+      "confidence": "not_sure",
+      "tier": "top",
+      "action_type": "update_app",
+      "fix": {
+        "version": "3.12.6",
+        "other_major": true
+      }
+    },
+    {
+      "key": "vuln|Homebrew|node|$INPUT/root/opt/homebrew/Cellar/node/20.12.0|20.12.0|CVE-2024-27980",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "brew_upgrade",
+      "fix": {
+        "version": "20.12.2"
+      }
+    }
+  ]
+}

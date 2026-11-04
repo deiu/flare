@@ -129,6 +129,26 @@ func TestResolveCaskOnlyWhenNoAppOfTheSameProduct(t *testing.T) {
 	}
 }
 
+func TestResolveMarksACaskOfASelfUpdatingProduct(t *testing.T) {
+	products, ecos := mappingOf(t, syncedDB(t))
+	tests := []struct {
+		cask string
+		want bool
+	}{
+		{"google-chrome", true},
+		// iTerm2 has no self_updates in the mapping.
+		{"iterm2", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cask, func(t *testing.T) {
+			comps, _ := Resolve(products, ecos, []inventory.Component{cask(tt.cask, "1.0")})
+			if len(comps) != 1 || comps[0].SelfUpdates != tt.want {
+				t.Errorf("Resolve = %+v, want one cask with SelfUpdates %v", comps, tt.want)
+			}
+		})
+	}
+}
+
 func TestResolveNotChecked(t *testing.T) {
 	products, ecos := mappingOf(t, syncedDB(t))
 	// The test feed has an npm shard; this scan runs against a feed without one.

@@ -1,0 +1,40 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|chrome|$INPUT/root/opt/homebrew/Caskroom/google-chrome/120.0.6099.109|120.0.6099.109|CVE-2024-4671",
+      "confidence": "not_sure",
+      "tier": "top",
+      "action_type": "update_app",
+      "fix": {
+        "version": "124.0.6367.201"
+      }
+    },
+    {
+      "key": "vuln|Homebrew|openssl@3|$INPUT/root/opt/homebrew/Cellar/openssl@3/3.3.0|3.3.0|CVE-2024-5535",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "brew_upgrade",
+      "fix": {
+        "version": "3.3.1"
+      }
+    },
+    {
+      "key": "vuln|Homebrew|wget|$INPUT/root/opt/homebrew/Cellar/wget/1.24.4|1.24.4|CVE-2024-38428",
+      "confidence": "not_sure",
+      "tier": "top",
+      "action_type": "brew_upgrade",
+      "fix": {
+        "version": "1.24.5"
+      }
+    }
+  ],
+  "not_checked": [
+    {
+      "kind": "formula",
+      "name": "neovim",
+      "version": "HEAD-abc1234",
+      "location": "$INPUT/root/opt/homebrew/Cellar/neovim/HEAD-abc1234",
+      "reason": "unparsed"
+    }
+  ]
+}
