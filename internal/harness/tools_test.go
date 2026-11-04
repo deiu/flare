@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,6 +74,29 @@ func TestNPMAuditNestedNodeUsesTheVersionOfThatNode(t *testing.T) {
 	}
 	if got[0].Fixed != "" {
 		t.Errorf("a <= range names no fixed version, got %q", got[0].Fixed)
+	}
+}
+
+func TestNPMAuditRangeWithOrNamesNoFix(t *testing.T) {
+	report := `{"vulnerabilities":{"x":{"name":"x","via":[
+	  {"name":"x","url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"low","range":"<1.2.3 || >=2.0.0 <2.1.0"}],
+	  "nodes":["node_modules/x"]}}}`
+	got, err := parseNPMAudit([]byte(report), []byte(`{"packages":{"node_modules/x":{"version":"2.0.5"}}}`))
+	if err != nil || len(got) != 1 || got[0].Fixed != "" {
+		t.Fatalf("a || range must leave Fixed empty: %+v %v", got, err)
+	}
+}
+
+func TestNPMAuditNodeMissingFromLockIsSkippedWithAnError(t *testing.T) {
+	report := `{"vulnerabilities":{"x":{"name":"x","via":[
+	  {"name":"x","url":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc","severity":"low","range":"<1.0.0"}],
+	  "nodes":["node_modules/x","node_modules/gone/node_modules/x"]}}}`
+	got, err := parseNPMAudit([]byte(report), []byte(`{"packages":{"node_modules/x":{"version":"0.5.0"}}}`))
+	if !errors.Is(err, ErrUnresolvedVersion) {
+		t.Fatalf("want ErrUnresolvedVersion, got %v", err)
+	}
+	if len(got) != 1 || got[0].Version != "0.5.0" {
+		t.Fatalf("the resolvable node must stay, the other must go: %+v", got)
 	}
 }
 

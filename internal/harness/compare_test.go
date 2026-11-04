@@ -146,6 +146,33 @@ func TestCompareSameComponentWithAnotherVulnerabilityDoesNotAgree(t *testing.T) 
 	}
 }
 
+func TestCompareJoinsIDsItselfWhenTheCallerPassesNone(t *testing.T) {
+	// The Flare finding knows only the CVE. npm audit reports only the GHSA.
+	// Another tool's finding lists both names, and that is the only link.
+	f := mkFinding("npm", "lodash", "4.17.20", "CVE-2021-23337", nil, finding.Notify, "certain")
+	npm := ToolFinding{Ecosystem: "npm", Package: "lodash", Version: "4.17.20", IDs: []string{"GHSA-35jh-r3h4-6jhm"}, Severity: "high", Fixed: "4.17.21"}
+	osv := ToolFinding{Ecosystem: "npm", Package: "lodash", Version: "4.17.20", IDs: []string{"CVE-2021-23337", "GHSA-35jh-r3h4-6jhm"}, Severity: "high"}
+	for name, ids := range map[string]*IDSets{"empty": JoinIDs(), "nil": nil} {
+		if got := Compare([]finding.Finding{f}, []ToolFinding{npm, osv}, ids); len(got) != 0 {
+			t.Errorf("%s set: a GHSA report of a CVE finding must agree, got %+v", name, got)
+		}
+	}
+}
+
+func TestCompareLeavesOutEOLAndOSReleaseFindings(t *testing.T) {
+	eol := mkFinding("Homebrew", "python@3.9", "3.9.1", "eol:python:3.9", nil, finding.Top, "certain")
+	eol.Kind = finding.KindEOL
+	osr := mkFinding("macOS", "macos", "13.0", "", nil, finding.Top, "certain")
+	osr.Kind = finding.KindOSRelease
+	// A tool finding on the same component is still missed: an eol finding
+	// does not clear it.
+	tf := ToolFinding{Ecosystem: "Homebrew", Package: "python@3.9", Version: "3.9.1", IDs: []string{"eol:python:3.9"}}
+	got := Compare([]finding.Finding{eol, osr}, []ToolFinding{tf}, JoinIDs())
+	if len(got) != 1 || got[0].Type != Missed {
+		t.Fatalf("want only missed, got %+v", got)
+	}
+}
+
 func TestCompareNormalizesNamesAndGoVersionPrefix(t *testing.T) {
 	py := mkFinding("PyPI", "My_Package", "1.0", "CVE-1", nil, finding.Top, "certain")
 	goF := mkFinding("Go", "golang.org/x/text", "0.3.5", "CVE-2", nil, finding.Top, "certain")

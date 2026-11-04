@@ -168,6 +168,7 @@ func (NPMAudit) Run(ctx context.Context, t Target) ([]ToolFinding, error) {
 		return nil, err
 	}
 	var all []ToolFinding
+	var warnings []error
 	for _, dir := range folders {
 		out, err := runTool(ctx, dir, "npm", "audit", "--json")
 		if err != nil {
@@ -179,15 +180,20 @@ func (NPMAudit) Run(ctx context.Context, t Target) ([]ToolFinding, error) {
 			return nil, err
 		}
 		fnd, err := parseNPMAudit(out, lock)
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrUnresolvedVersion) {
 			return nil, fmt.Errorf("%s: %w", dir, err)
+		}
+		if err != nil {
+			warnings = append(warnings, fmt.Errorf("%s: %w", dir, err))
 		}
 		for i := range fnd {
 			fnd[i].Location = lockPath
 		}
 		all = append(all, fnd...)
 	}
-	return all, nil
+	// The findings are valid even with a warning; the caller checks
+	// errors.Is(err, ErrUnresolvedVersion) and keeps them.
+	return all, errors.Join(warnings...)
 }
 
 type npmAuditReport struct {
@@ -237,6 +243,7 @@ func parseNPMAudit(data, lockData []byte) ([]ToolFinding, error) {
 		return nil, fmt.Errorf("package-lock.json: %w", err)
 	}
 	var out []ToolFinding
+	skipped := 0
 	for key, v := range rep.Vulnerabilities {
 		nodes := v.Nodes
 		if len(nodes) == 0 {
@@ -253,21 +260,37 @@ func parseNPMAudit(data, lockData []byte) ([]ToolFinding, error) {
 				name = v.Name
 			}
 			fixed := ""
-			if m := npmUpperBound.FindStringSubmatch(adv.Range); m != nil {
+			// A range with "||" has several upper bounds, and the first one
+			// is not the fix for every installed version, so no fix is named.
+			if m := npmUpperBound.FindStringSubmatch(adv.Range); m != nil && !strings.Contains(adv.Range, "||") {
 				fixed = m[1]
 			}
 			for _, node := range nodes {
+				entry, ok := lock.Packages[node]
+				if !ok || entry.Version == "" {
+					skipped++
+					continue
+				}
 				out = append(out, ToolFinding{
 					Tool: "npm-audit", Ecosystem: "npm", Package: name,
-					Version: lock.Packages[node].Version,
+					Version: entry.Version,
 					IDs:     []string{id}, Severity: severityLabel(adv.Severity), Fixed: fixed,
 				})
 			}
 		}
 	}
 	sortFindings(out)
+	if skipped > 0 {
+		return out, fmt.Errorf("%w: %d finding(s) skipped", ErrUnresolvedVersion, skipped)
+	}
 	return out, nil
 }
+
+// ErrUnresolvedVersion is returned together with the findings that could be
+// resolved, when the report names a node that package-lock.json does not have.
+// Such a finding has no installed version to compare, so it is left out and
+// the caller can see that the tool output was not fully used.
+var ErrUnresolvedVersion = errors.New("npm audit node not found in package-lock.json")
 
 // ---- osv-scanner ----
 

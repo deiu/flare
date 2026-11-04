@@ -79,6 +79,29 @@ func agree(f finding.Finding, t ToolFinding, ids *IDSets) bool {
 // that matches one is not missed, and Flare does not need a tool to agree
 // with a finding that it hides.
 func Compare(flare []finding.Finding, tools []ToolFinding, ids *IDSets) []Difference {
+	// The caller's sets hold the alias groups of the records. Every group of
+	// the findings and of the tools is added here, so that a caller who forgot
+	// them cannot turn a GHSA-only report of a CVE finding into two false
+	// differences.
+	groups := make([][]string, 0, len(flare)+len(tools))
+	for _, f := range flare {
+		groups = append(groups, FindingIDs(f))
+	}
+	for _, t := range tools {
+		groups = append(groups, t.IDs)
+	}
+	ids = ids.with(groups...)
+
+	// Only vulnerability and malicious findings have a reference-tool
+	// counterpart; end-of-life and OS release findings are left out.
+	var comparable []finding.Finding
+	for _, f := range flare {
+		if f.Kind == finding.KindVuln || f.Kind == finding.KindMalicious {
+			comparable = append(comparable, f)
+		}
+	}
+	flare = comparable
+
 	// Indexing by component keeps the work near linear on a big scan.
 	toolsByComponent := map[string][]int{}
 	for i, t := range tools {

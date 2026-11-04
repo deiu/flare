@@ -11,12 +11,22 @@ type IDSets struct {
 
 func idKey(id string) string { return strings.ToUpper(strings.TrimSpace(id)) }
 
+// Joining is transitive on purpose: a broad GHSA that lists two CVEs as
+// aliases joins both CVEs into one set, so two findings for those CVEs agree
+// with each other. That can hide a real difference; it is accepted because
+// the databases disagree on how they split one problem.
+
 // JoinIDs makes one set of every group: the groups are the IDs that appear
 // together in one record (its ID, record ID and aliases) or in one tool
 // finding. Groups that share an ID become one set, so a chain of aliases
 // joins up.
 func JoinIDs(groups ...[]string) *IDSets {
 	s := &IDSets{parent: map[string]string{}}
+	s.add(groups)
+	return s
+}
+
+func (s *IDSets) add(groups [][]string) {
 	for _, g := range groups {
 		first := ""
 		for _, id := range g {
@@ -32,7 +42,18 @@ func JoinIDs(groups ...[]string) *IDSets {
 			s.union(first, k)
 		}
 	}
-	return s
+}
+
+// with returns a copy of s that also joins the groups. A nil s is an empty set.
+func (s *IDSets) with(groups ...[]string) *IDSets {
+	n := &IDSets{parent: map[string]string{}}
+	if s != nil {
+		for k, p := range s.parent {
+			n.parent[k] = p
+		}
+	}
+	n.add(groups)
+	return n
 }
 
 func (s *IDSets) find(k string) string {
