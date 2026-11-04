@@ -126,9 +126,10 @@ const (
 // others go to the call analysis. A child above its hard memory
 // limit gives ErrMemoryLimit. The result maps a record and
 // the vulnerable module to true when govulncheck finds a call path to a
-// vulnerable symbol, and to false when govulncheck saw the module at a
-// vulnerable version but found no call. A record that govulncheck did not
-// report at all, or that has a Go entry with no import paths, has no entry:
+// vulnerable symbol, and to false when none of the record's vulnerable
+// import paths is in the package graph, or when govulncheck saw the module
+// at a vulnerable version but found no call. A record that govulncheck did
+// not report at all, or that has a Go entry with no import paths, has no entry:
 // that is missing data, and missing data never lowers urgency (engine design
 // 5.3). Check writes its database in a new folder under tmpDir and removes it
 // at the end. Any failure returns an error and no result:
