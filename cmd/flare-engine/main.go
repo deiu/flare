@@ -2,10 +2,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"slices"
+
+	"github.com/deiu/flare/internal/gocall"
 )
 
 // Exit codes.
@@ -26,7 +29,7 @@ func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// dispatch runs one subcommand. Each one but sync, scan and mark reports
+// dispatch runs one subcommand. Each one but sync, scan, mark and gocall reports
 // "not implemented" until the task that builds it lands.
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -44,7 +47,25 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return scanCmd(args[1:], stdout, stderr)
 	case "mark":
 		return markCmd(args[1:], stdout, stderr)
+	case "gocall":
+		return gocallCmd(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "flare-engine %s: not implemented\n", args[0])
 	return exitFatal
+}
+
+// gocallCmd runs `flare-engine gocall <module folder> <database folder>`, the
+// hidden child process of the Go call check (gocall.Check). It is not for
+// people: the engine starts it with its own memory and time limits, so the
+// govulncheck analysis cannot take the engine down with it.
+func gocallCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 {
+		fmt.Fprintln(stderr, "usage: flare-engine gocall <module folder> <database folder>")
+		return exitUsage
+	}
+	if err := gocall.Child(context.Background(), args[0], args[1], stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "flare-engine gocall: %v\n", err)
+		return exitFatal
+	}
+	return exitOK
 }

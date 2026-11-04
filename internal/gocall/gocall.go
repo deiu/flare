@@ -1,0 +1,309 @@
+// Package gocall checks whether a Go module calls the vulnerable functions
+// that Go records name (engine design 5.3). It runs the govulncheck source
+// analysis against Flare's own records, in a child process, so that the
+// memory the analysis needs is freed when it ends and a crash or a hang in it
+// cannot stop the engine.
+package gocall
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/vuln/scan"
+
+	"github.com/deiu/flare/internal/feed"
+)
+
+// Child process limits (engine design 5.3, main design 11.1). The analysis
+// loads and type checks the whole module, so it gets a memory limit and a
+// time limit of its own.
+const (
+	childMemLimit = "256MiB"
+	childTimeout  = 2 * time.Minute
+	// childWaitDelay is how long Check waits for the child's output to close
+	// after the timeout kills it, because a `go list` started by the child
+	// can keep the output open.
+	childWaitDelay = 5 * time.Second
+)
+
+// childCommand returns the command line that starts the child process,
+// without the module and database arguments. In the engine the child is the
+// engine binary itself with the hidden `gocall` subcommand. A test binary is
+// not flare-engine, so tests replace this function with one that starts the
+// test binary, whose TestMain runs Child.
+var childCommand = func() ([]string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return []string{exe, "gocall"}, nil
+}
+
+// Check reports, for each Go record in recs, whether the module in moduleDir
+// calls one of the record's vulnerable symbols. The result maps a record ID
+// to true when govulncheck finds a call path to a vulnerable symbol, and to
+// false when govulncheck saw the module at a vulnerable version but found no
+// call. A record that govulncheck did not report at all, or that names no
+// import paths, has no entry: that is missing data, and missing data never
+// lowers urgency (engine design 5.3). Check writes its database in a new
+// folder under tmpDir and removes it at the end. Any failure returns an error
+// and no result.
+func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir string) (map[string]bool, error) {
+	absModule, err := filepath.Abs(moduleDir)
+	if err != nil {
+		return nil, err
+	}
+	dbDir, err := os.MkdirTemp(tmpDir, "gocall-db-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dbDir)
+
+	ids, err := writeDB(dbDir, recs)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return map[string]bool{}, nil
+	}
+
+	out, err := runChild(ctx, absModule, dbDir)
+	if err != nil {
+		return nil, err
+	}
+	return parseFindings(out, ids)
+}
+
+// Child runs the govulncheck source analysis of the module in moduleDir
+// against the OSV files in dbDir and writes its JSON stream to stdout. It is
+// the body of the hidden `flare-engine gocall` subcommand. It runs in the
+// child process only, because the analysis can use far more memory than the
+// rest of the engine.
+func Child(ctx context.Context, moduleDir, dbDir string, stdout, stderr io.Writer) error {
+	cmd := scan.Command(ctx, "-C", moduleDir, "-db", "file://"+filepath.ToSlash(dbDir),
+		"-format", "json", "-mode", "source", "-scan", "symbol", "./...")
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	// The scan never reads stdin in source mode; an empty reader keeps it
+	// from holding the engine's stdin.
+	cmd.Stdin = strings.NewReader("")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Wait()
+}
+
+// runChild starts the child process and returns its standard output.
+func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
+	argv, err := childCommand()
+	if err != nil {
+		return nil, fmt.Errorf("gocall: find the engine binary: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, childTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], moduleDir, dbDir)...)
+	// GOPROXY=off and GOTOOLCHAIN=local stop the go command that the
+	// analysis runs from downloading a module or a toolchain: a download
+	// would send the module's dependency names to a proxy, and the engine
+	// sends requests only to the feed URL (convention
+	// inventory-stays-on-the-mac). A module whose dependencies are not on
+	// the Mac then fails to load, and Check returns an error and no data.
+	// Later values win over the same keys in os.Environ.
+	cmd.Env = append(os.Environ(),
+		"GOMEMLIMIT="+childMemLimit,
+		"GOPROXY=off",
+		"GOTOOLCHAIN=local",
+	)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = childWaitDelay
+	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("gocall: %w", ctxErr)
+		}
+		return nil, fmt.Errorf("gocall: %w: %s", err, lastLine(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// lastLine returns the last non-empty line of the child's error output,
+// which is where govulncheck and the go command put the reason they stopped.
+func lastLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+// osvEntry is the part of an OSV record that govulncheck reads.
+type osvEntry struct {
+	ID       string        `json:"id"`
+	Modified time.Time     `json:"modified"`
+	Aliases  []string      `json:"aliases,omitempty"`
+	Details  string        `json:"details"`
+	Affected []osvAffected `json:"affected"`
+}
+
+type osvAffected struct {
+	Package           osvPackage     `json:"package"`
+	Ranges            []osvRange     `json:"ranges,omitempty"`
+	EcosystemSpecific osvEcoSpecific `json:"ecosystem_specific"`
+}
+
+type osvPackage struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+}
+
+type osvRange struct {
+	Type   string     `json:"type"`
+	Events []osvEvent `json:"events"`
+}
+
+type osvEvent struct {
+	Introduced string `json:"introduced,omitempty"`
+	Fixed      string `json:"fixed,omitempty"`
+}
+
+type osvEcoSpecific struct {
+	Imports []osvImport `json:"imports,omitempty"`
+}
+
+type osvImport struct {
+	Path    string   `json:"path"`
+	Symbols []string `json:"symbols,omitempty"`
+}
+
+// writeDB writes each Go record of recs as <ID>.json in dir, the flat folder
+// layout that govulncheck accepts for a file:// database. It returns the IDs
+// it wrote.
+//
+// A record is written only with its Go entries that name import paths. For
+// an entry without them, govulncheck counts every function of the module as
+// vulnerable, so its answer says whether the code calls the module at all,
+// not the vulnerable function; such a record gets no entry. Only SEMVER
+// ranges are written, with
+// introduced and fixed events, because those are all that govulncheck reads.
+// A last_affected event is dropped, which makes the range open-ended; that
+// can only turn a "not called" into "called" or into no entry, never lower
+// urgency. Versions lose a leading "v", as OSV writes Go versions.
+func writeDB(dir string, recs []feed.Record) (map[string]bool, error) {
+	ids := map[string]bool{}
+	for _, r := range recs {
+		// The ID becomes a file name, so a record whose ID is not a plain
+		// name is skipped rather than written outside dir.
+		if r.ID == "" || r.ID != filepath.Base(r.ID) || strings.HasPrefix(r.ID, ".") {
+			continue
+		}
+		e := osvEntry{ID: r.ID, Modified: r.Modified, Aliases: r.Aliases}
+		for _, a := range r.Affected {
+			if a.Ecosystem != "Go" || len(a.Imports) == 0 {
+				continue
+			}
+			oa := osvAffected{Package: osvPackage{Ecosystem: "Go", Name: a.Package}}
+			for _, rg := range a.Ranges {
+				if rg.Type != "SEMVER" {
+					continue
+				}
+				or := osvRange{Type: "SEMVER"}
+				for _, ev := range rg.Events {
+					switch {
+					case ev.Introduced != "":
+						or.Events = append(or.Events, osvEvent{Introduced: strings.TrimPrefix(ev.Introduced, "v")})
+					case ev.Fixed != "":
+						or.Events = append(or.Events, osvEvent{Fixed: strings.TrimPrefix(ev.Fixed, "v")})
+					}
+				}
+				oa.Ranges = append(oa.Ranges, or)
+			}
+			for _, im := range a.Imports {
+				oa.EcosystemSpecific.Imports = append(oa.EcosystemSpecific.Imports,
+					osvImport{Path: im.Path, Symbols: im.Symbols})
+			}
+			e.Affected = append(e.Affected, oa)
+		}
+		if len(e.Affected) == 0 {
+			continue
+		}
+		b, err := json.Marshal(e)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, r.ID+".json"), b, 0o600); err != nil {
+			return nil, err
+		}
+		ids[r.ID] = true
+	}
+	return ids, nil
+}
+
+// message is the part of a govulncheck JSON stream message that Check reads.
+// govulncheck emits a finding per level: a module-level finding has a frame
+// with only a module, a package-level one adds the package, and only a
+// symbol-level finding has frames with a function.
+type message struct {
+	Config *struct {
+		ProtocolVersion string `json:"protocol_version"`
+	} `json:"config"`
+	Finding *struct {
+		OSV   string `json:"osv"`
+		Trace []struct {
+			Function string `json:"function"`
+		} `json:"trace"`
+	} `json:"finding"`
+}
+
+// errNoConfig means the child's output was not a govulncheck stream.
+var errNoConfig = errors.New("gocall: the output has no govulncheck config message")
+
+// parseFindings reads the JSON stream and gives the result of Check for the
+// IDs in ids. An ID with a function frame is called. An ID with only module
+// or package findings is not called: govulncheck matched the module version,
+// loaded the code and found no call path. Other IDs get no entry.
+func parseFindings(out []byte, ids map[string]bool) (map[string]bool, error) {
+	dec := json.NewDecoder(bytes.NewReader(out))
+	sawConfig := false
+	result := map[string]bool{}
+	for {
+		var m message
+		err := dec.Decode(&m)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gocall: read the govulncheck output: %w", err)
+		}
+		if m.Config != nil {
+			sawConfig = true
+		}
+		f := m.Finding
+		if f == nil || !ids[f.OSV] {
+			continue
+		}
+		if _, seen := result[f.OSV]; !seen {
+			result[f.OSV] = false
+		}
+		for _, fr := range f.Trace {
+			if fr.Function != "" {
+				result[f.OSV] = true
+				break
+			}
+		}
+	}
+	if !sawConfig {
+		return nil, errNoConfig
+	}
+	return result, nil
+}
