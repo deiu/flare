@@ -558,6 +558,48 @@ func TestARuntimeFolderWithAVPrefixKeepsItsGroupQuiet(t *testing.T) {
 	}
 }
 
+func TestARuntimeGroupKeepsTheReleaseLine(t *testing.T) {
+	tool := func(kind inventory.Kind, eco, name, version, path string) Finding {
+		f := folderTool(kind, name, version, path)
+		f.Component.Ecosystem = eco
+		return f
+	}
+	node := func(v string) Finding {
+		return tool(inventory.KindRuntime, feed.EcoRuntime, "node", v, "/Users/a/.nvm/versions/node/v"+v)
+	}
+	python := func(v string) Finding {
+		return tool(inventory.KindRuntime, feed.EcoRuntime, "python", v, "/Users/a/.pyenv/versions/"+v)
+	}
+	golang := func(v string) Finding {
+		return tool(inventory.KindRuntime, "Go", "stdlib", v, "/Users/a/.asdf/installs/golang/"+v)
+	}
+	formula := func(v string) Finding {
+		return tool(inventory.KindFormula, "Homebrew", "foo", v, "/opt/homebrew/Cellar/foo/"+v)
+	}
+	tests := []struct {
+		name      string
+		a, b      Finding
+		sameGroup bool
+	}{
+		{"node 18 and node 22 under nvm are two lines", node("18.20.0"), node("22.11.0"), false},
+		{"an update inside node 22 stays in its group", node("22.11.0"), node("22.12.0"), true},
+		{"python 3.12 and 3.13 under pyenv are two lines", python("3.12.1"), python("3.13.0"), false},
+		{"an update inside python 3.12 stays in its group", python("3.12.1"), python("3.12.4"), true},
+		{"go 1.24 and 1.25 under asdf are two lines", golang("1.24.3"), golang("1.25.0"), false},
+		{"a formula keeps one group across majors", formula("1.0"), formula("2.0"), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.b
+			b.Key += "|b"
+			got, _ := Notifications([]Finding{tc.a, b}, nil)
+			if want := map[bool]int{true: 1, false: 2}[tc.sameGroup]; len(got) != want {
+				t.Errorf("got %d notifications, want %d: %q, %q", len(got), want, NotifyID(tc.a), NotifyID(b))
+			}
+		})
+	}
+}
+
 func TestTheTitleAndTheFieldsOfAnAppGroupAgree(t *testing.T) {
 	a := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false)
 	b := appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityHigh, true)

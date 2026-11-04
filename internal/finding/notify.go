@@ -294,15 +294,32 @@ func appTitle(name string, total, critical int, kev bool) string {
 // The group has no installed version in its ID, so that an update that is
 // still behind keeps the state: a folder that holds the version (a Homebrew
 // Cellar or Caskroom version folder, a runtime folder such as v20.1.0) is
-// replaced by its parent.
+// replaced by its parent. A runtime keeps its release line in the ID.
 func NotifyID(f Finding) string {
 	switch {
 	case f.Component.Kind == inventory.KindOS:
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	case isGrouped(f):
-		return "app|" + f.Component.Ecosystem + "|" + groupName(f.Component) + "|" + groupPath(f.Component)
+		return "app|" + f.Component.Ecosystem + "|" + groupName(f.Component) + "|" + groupPath(f.Component) + groupLine(f.Component)
 	}
 	return f.VulnID
+}
+
+// groupLine is "#" and the release line of a runtime (node 22, python 3.12,
+// go 1.25), else "". nvm, pyenv and asdf keep every installed line in one
+// parent folder, so without the line node 18 and node 22 would share one
+// group, and a new critical finding of the second line would stay quiet
+// behind a notification about the first. The line is the one that ChooseFix
+// uses (ruling R52). A version whose line cannot be read adds nothing.
+func groupLine(c inventory.Component) string {
+	if c.Kind != inventory.KindRuntime {
+		return ""
+	}
+	line, err := version.Major(fixEcosystem(c), c.Version)
+	if err != nil || line == "" {
+		return ""
+	}
+	return "#" + line
 }
 
 // groupName is the name of the tool that a group is for. The engine of an app
