@@ -7,7 +7,7 @@ Last update: 2026-11-04. Use this file to continue the work on a different compu
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Plan written (22 tasks), waiting for the owner's review. |
+| 2. Engine (Go): sync, scan, match | Design approved on 2026-11-04 (with the test harness). Plan written (23 tasks, agent access added), waiting for the owner's review. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -17,7 +17,7 @@ Documents:
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
-- Engine plan (22 tasks, not started): `docs/superpowers/plans/2026-11-04-flare-engine.md`
+- Engine plan (23 tasks, not started): `docs/superpowers/plans/2026-11-04-flare-engine.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
@@ -77,6 +77,7 @@ From the engine design talk (2026-11-04, details in the engine design):
 - Golden set in three layers. Layer 3 (the owner's Mac and repos, personal and work) stays on each Mac, with no sync.
 - The builder reviews each harness difference. The owner checks only "Flare only, certain" differences.
 - Packages in Docker images notify only for KEV, a malicious package, or a critical CVE in a running container with a published port.
+- The user's local agent can read the findings and notifications and help act on them (engine design section 12). The findings may then go to the agent's model provider: an accepted exception to "the inventory stays on the Mac", after a warning.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 

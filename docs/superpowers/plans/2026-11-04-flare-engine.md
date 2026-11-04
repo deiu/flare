@@ -2,23 +2,23 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build `flare-engine`, a Go program that syncs the signed feed, scans the Mac, code folders and Docker, matches the inventory against the feed and writes findings as JSON; and `flare-harness`, which measures the engine against a golden set and reference tools.
+**Goal:** Build `flare-engine`, a Go program that syncs the signed feed, scans the Mac, code folders and Docker, matches the inventory against the feed, writes findings as JSON and serves them to the user's local agent over MCP; and `flare-harness`, which measures the engine against a golden set and reference tools.
 
 **Architecture:** The engine verifies and applies the feed into its own SQLite database, with an index on (ecosystem, normalized package). Scanners produce `inventory.Component` values; a resolver maps Mac apps to products; the matcher evaluates OSV ranges per ecosystem and gives a confidence; the finding builder adds severity, signals, blast radius, an urgency tier, an action and a stable key. Marks, reviews and notification state live in the same database. The harness runs the engine in process, runs reference tools, joins IDs and compares.
 
 **Tech Stack:** Go 1.26.3 or later, `github.com/google/osv-scalibr` v0.5.3 (lock file extractors, dpkg and apk extractors, image layer scanning, `semantic` version compare), `golang.org/x/vuln` v1.9.0 (`scan` package, Go call check), `howett.net/plist` (Info.plist), `modernc.org/sqlite`, `github.com/klauspost/compress/zstd`, `log/slog`. The existing `internal/feed`, `internal/store`, `internal/publish` and `internal/lock` packages.
 
-**Spec:** `docs/superpowers/specs/2026-11-04-flare-engine-design.md` (the engine design) and `docs/superpowers/specs/2026-11-03-flare-design.md` sections 6.2, 7, 8, 9, 11.1 (the main design). Read both before you start. `docs/DECISIONS.md` sections 3 to 5 give the owner decisions and the pipeline rulings.
+**Spec:** `docs/superpowers/specs/2026-11-04-flare-engine-design.md` (the engine design, including section 12, agent access) and `docs/superpowers/specs/2026-11-03-flare-design.md` sections 6.2, 7, 8, 9, 11.1 (the main design). Read both before you start. `docs/DECISIONS.md` sections 3 to 5 give the owner decisions and the pipeline rulings.
 
 ## Global Constraints
 
 - Module `github.com/deiu/flare`. Task 1 raises the `go` line to `1.26.3` (osv-scalibr v0.5.3 requires it). Pin `google.golang.org/grpc` to v1.85.0 or later if it is in the build graph (v1.81 does not build on Go 1.27).
 - Do not import the root package `github.com/google/osv-scalibr` or `.../plugin/list`: they link every plugin (58 MB binary). Construct each extractor with its own `New(&cpb.PluginConfig{})` and call `FileRequired` and `Extract` directly. If one area cannot work without the root package, stop and record a ruling with the binary size.
 - Engine resource limits (main design 11.1): `GOMEMLIMIT` 256 MiB unless the environment sets one (`debug.SetMemoryLimit`); background mode (`--background`) sets `GOMAXPROCS=2` and 2 workers; a user scan uses at most `max(1, NumCPU/2)` workers; at most 4 downloads at the same time; one engine process at a time (file lock `engine.lock` in the data folder).
-- The engine never runs `brew`, `npm`, `pip`, `docker` or `go` for the inventory. It reads files. Exceptions: one `lsof` call per scan for ports (Task 16), and the Go call check (Task 21), which needs the `go` command and runs only when `go.mod` or `go.sum` changed.
+- The engine never runs `brew`, `npm`, `pip`, `docker` or `go` for the inventory. It reads files. Exceptions: one `lsof` call per scan for ports (Task 16), and the Go call check (Task 22), which needs the `go` command and runs only when `go.mod` or `go.sum` changed.
 - Docker: use the Docker API only if the socket answers within 2 s. Never start Docker Desktop. The engine never pulls images. Scan one image at a time, only when its digest changed.
 - File walk: only selected folders; never follow a symbolic link; skip `node_modules`, `.git`, `vendor`, `dist`, `build`, `target`, `.venv`, `venv`, `__pycache__`, `.next`, `.cache`, `Pods`, `DerivedData`, `.terraform`, `.gradle`.
-- The inventory never leaves the Mac. The engine makes network requests only to the configured feed URL. The harness runs reference tools only when someone starts it.
+- The inventory never leaves the Mac. The engine makes network requests only to the configured feed URL. The harness runs reference tools only when someone starts it. The one exception is agent access (Task 21, engine design section 12): off by default, and on only after a person confirms in a terminal.
 - Confidence values, exact strings: `certain`, `not_sure`. Tier values, exact strings: `notify`, `top`, `list`, `hidden` (engine design 3.3). Verdicts: `irrelevant`, `flare_wrong`, `tool_wrong`, `accepted`. Who: `owner`, `builder`.
 - Confidence reasons, exact strings: the feed hints as they are (`no_version_range`, `partial_version_range`, `mapping_not_exact`, `homebrew_confidence_low`, `homebrew_confidence_medium`, `homebrew_range_<state>`), plus `version_not_comparable`, `homebrew_vs_upstream`, `vendor_build`, `chrome_channel_<channel>`.
 - Severity order (pipeline ruling 1): the highest `signals` severity of the record's CVE IDs (ID and aliases), else `Record.Severity`. `kind: malicious` is `critical` (ruling 2).
@@ -55,6 +55,7 @@ internal/inventory/docker/           Docker API, images, containers, Dockerfiles
 internal/match/                      resolve products, range evaluation, fix choice, confidence
 internal/finding/                    Finding, key, severity, tier, actions, grouping, notifications, JSON
 internal/gocall/                     Go call check with golang.org/x/vuln
+internal/agent/                      agent access: settings commands, MCP server over stdio, privacy note
 internal/harness/                    golden layer 1 runner, tools, ID join, compare, reviews, report
 testdata/golden/feed/                frozen feed source entries and the test key pair
 testdata/golden/layer1/<case>/       one input tree and expected.json per case
@@ -492,7 +493,44 @@ harness/layer2/reviews.json          layer 2 reviews (public names only)
 - [ ] **Step 2: Run**; FAIL. **Step 3: Implement.** **Step 4: Run** `go test ./... && go vet ./...`; PASS.
 - [ ] **Step 5: Commit** "Add harness runs, reviews and the report"
 
-### Task 21: Go symbols in the feed and the Go call check
+### Task 21: Agent access
+
+**Files:**
+- Create: `internal/agent/settings.go`, `internal/agent/mcp.go`, `internal/agent/tools.go`, `internal/agent/setup.go`
+- Modify: `internal/edb/` (table `settings`, table `last_output`), `internal/engine/engine.go` (store the last output; stored folders when `Folders` is empty), `internal/finding/notify.go` (agent marks), `internal/harness/review.go` (ignore agent marks), `cmd/flare-engine/main.go` (`agent`, `folders`, `mcp`; confirmation on `mark`)
+- Test: `internal/agent/agent_test.go`, `internal/harness/review_test.go`
+
+**Interfaces:**
+- Consumes: `engine.Run`, `edb.DB.AddMark`, `edb.DB.Marks`, `finding.Output`, `finding.Facts`
+- Produces:
+  - `edb` settings: `(*DB).Settings() (Settings, error)`, `(*DB).SaveSettings(Settings) error`; `edb.Settings{AgentAccess bool; AgentAccessSince time.Time; Folders []string}`. `(*DB).SaveOutput(finding.Output) error` and `(*DB).LastOutput() (finding.Output, bool, error)` (as JSON; `engine.Run` saves every output).
+  - `agent.Confirm(in io.Reader, out io.Writer, isTerminal bool, prompt string) error`: returns `agent.ErrNoTerminal` when `isTerminal` is false; else prints the prompt and accepts only the typed word `yes`. Used by `flare-engine agent enable` and `flare-engine mark` (engine design 12.6).
+  - `flare-engine agent enable` (shows the warning of engine design 12.2, then `Confirm`), `flare-engine agent disable`, `flare-engine agent setup` (prints, for the absolute path of the running binary: the `claude mcp add flare -- <path> mcp` command for Claude Code, the `mcpServers` JSON entry for Cursor's `~/.cursor/mcp.json`, and the `[mcp_servers.flare]` TOML entry for Codex's `~/.codex/config.toml`; it writes no file). `flare-engine folders set <a,b>` and `flare-engine folders show`.
+  - `flare-engine mcp`: an MCP server over stdio. Use the official Go SDK `github.com/modelcontextprotocol/go-sdk` if it builds with the module's Go line; read its source for the current API before writing code. If it does not build, write a minimal JSON-RPC 2.0 stdio server for `initialize`, `tools/list` and `tools/call` only, and record a ruling.
+  - Tools (names exact): `flare_status` (last scan time, feed seq and age, stale shards, errors, agent access state); `flare_actions` (the action groups in order, with each finding's key, title, tier, severity, confidence); `flare_finding` (parameter `key`: the full finding); `flare_marked`; `flare_not_checked`; `flare_notifications` (rows of the `notified` table with dates); `flare_scan` (runs `engine.Run` with the stored folders, `Background: true`, `NoNotifyState: true`; waits up to 10 minutes; if `engine.lock` is held, answers "a scan is running" at once); `flare_mark_irrelevant` (parameters `key`, `reason`; stores who `agent`); `flare_unmark` (parameter `key`; removes only a mark with who `agent`).
+  - Every tool result is a JSON object with a `privacy_note` field (one fixed sentence: the data describes this Mac, is private, and must not be sent to other services or written into shared files) beside the data.
+  - While `AgentAccess` is false, every tool returns an error result that says agent access is off and to run `flare-engine agent enable` in a terminal; the server still answers `initialize` and `tools/list`.
+  - Refusals: `flare_mark_irrelevant` on a finding whose tier is `notify` and that is KEV or malicious returns an error result with the reason; `flare_unmark` on an owner mark returns an error result. The agent can reach nothing else (engine design 12.5).
+  - `finding.ApplyMarks`: an `irrelevant` mark with who `agent` hides a finding like an owner mark, and `Finding.Mark.Who` is `agent` so the app can label it. `harness.Reviewed` and the error counts ignore marks with who `agent` (engine design 12.5).
+  - The MCP server reads from `LastOutput` and the `notified` table. It never computes findings itself.
+
+- [ ] **Step 1: Write failing tests**
+  - `TestToolsRefuseWhenAccessOff`: with access off, `tools/list` lists the nine tools and `flare_actions` returns the "agent access is off" error.
+  - `TestEveryResultCarriesPrivacyNote`: with access on, each read tool's result has a non-empty `privacy_note`.
+  - `TestAgentCannotMarkKEVOrMalicious`: a KEV `notify` finding and a malicious finding are refused; a `list` finding is marked, and the next output has it under `marked` with `mark.who == "agent"`.
+  - `TestAgentCannotRemoveOwnerMark`: `flare_unmark` on an owner mark is refused; on its own mark it works.
+  - `TestAgentScanRecordsNoNotifications`: after `flare_scan`, the `notified` table is unchanged, and a later owner scan still sends the notification.
+  - `TestAgentScanWhileLocked`: with `engine.lock` held, `flare_scan` answers "a scan is running" within 1 s.
+  - `TestConfirmNeedsTerminal`: `Confirm` with `isTerminal=false` gives `ErrNoTerminal`; with `yes` typed it passes; with `y` it fails.
+  - `TestHarnessIgnoresAgentMarks` (in `internal/harness/review_test.go`): an agent `irrelevant` mark does not clear a `missed` difference and does not take a `flare_wrong` finding out of the error counts.
+  - Drive the MCP tests through the server's stdio with `io.Pipe`, sending JSON-RPC requests, so the wire format is tested.
+- [ ] **Step 2: Run** `go test ./internal/agent/ ./internal/harness/`; FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `go test ./... && go vet ./...`; PASS.
+- [ ] **Step 5: Live check.** `bin/flare-engine agent setup` prints the three snippets. Ask the owner to add the Claude Code line, run `flare-engine agent enable` in their terminal, and ask their agent "what does Flare say I should fix first?". Record the result in the task report.
+- [ ] **Step 6: Commit** "Add agent access over MCP with a privacy note and mark limits"
+
+### Task 22: Go symbols in the feed and the Go call check
 
 **Files:**
 - Modify: `internal/feed/types.go`, `internal/osvjson/osvjson.go`, `internal/osvjson/osvjson_test.go`, `internal/inventory/lockfiles/lockfiles.go`, `internal/engine/engine.go`, `cmd/flare-engine/main.go` (`gocall`), `testdata/golden/feed/seq1/go.jsonl`, `deploy/README.md` (one line: a full run after this change)
@@ -510,7 +548,7 @@ harness/layer2/reviews.json          layer 2 reviews (public names only)
 - [ ] **Step 5: Live step.** `go build -o bin/flare-pipeline ./cmd/flare-pipeline && bin/flare-pipeline run --config pipeline.local.yaml --full`; then check that the `go` shard has records with `imports` (`zstd -dc` the snapshot and count lines with `"imports"`). Record the count in the commit message.
 - [ ] **Step 6: Commit** "Keep Go symbols in the feed and add the Go call check"
 
-### Task 22: Live verification and the owner checkpoint
+### Task 23: Live verification and the owner checkpoint
 
 **Files:**
 - Create: `docs/superpowers/reports/2026-11-engine-first-run.md`
@@ -536,5 +574,5 @@ These are decisions the plan makes where the specs leave a gap:
 3. **Pending relaunch version:** the running version of an app with a downloaded update is the version that the engine stored at the last scan. On the first scan, the engine cannot know it and uses the version on disk.
 4. **Firefox channel:** when the engine reads the channel, it ignores the `mapping_not_exact` hint on Firefox and Firefox ESR records.
 5. **Browser extensions and VS Code extensions with no data** show as one "not checked" line per browser or editor, with a count, not one line each.
-6. **Notifications are computed by the engine** (one per CVE, sent once, again only when more urgent), so the harness can test error level E1 before the app exists.
+6. **Notifications are computed by the engine** (one per CVE, sent once, again only when more urgent), so the harness can test error level E1 before the app exists. A scan that the agent starts never records a notification as sent.
 7. **Go is raised to 1.26.3** and SCALIBR is used per extractor, not through its root package, to keep the binary small.

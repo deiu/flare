@@ -26,6 +26,7 @@ The owner's words: the worst outcome is a false positive that makes someone "tak
 2. A test harness with a golden set in three layers (section 4). It runs before the engine is called done, and it guards against regressions after that. **(owner for the golden set, my call for the layers)**
 3. Each finding shows its blast radius (how far the problem reaches), so that the developer can judge it. **(owner)**
 4. The user can mark a finding as irrelevant, with a reason. **(owner)**
+5. The user's local agent can read Flare's findings and notifications, help the user understand them, and help the user act on them (section 12). **(owner, added 2026-11-04)**
 
 ### Non-goals
 
@@ -40,6 +41,7 @@ The engine fails, even if it works technically, if:
 - It makes the developer act now when there is no real threat. **(owner)**
 - It hides a real finding because of the blast radius. Blast radius changes the urgency. It never removes a finding. **(my call)**
 - Private inventory (the names of the owner's repos, apps or packages) goes into the Flare Git repo. **(owner, from the main design anti-goal)**
+- The user's agent can hide a KEV or malicious-package finding. **(my call)**
 
 ## 3. What counts as an error
 
@@ -254,8 +256,8 @@ The finding changes, and an old mark or review stops to apply, when the installe
 The owner's "irrelevant" marks (from the app later) and the builder's layer 3 reviews (from the harness) are the same kind of record. They go in one local store that the engine owns, with these fields **(my call)**:
 
 - The finding key.
-- Who: `owner` or `builder`.
-- The verdict: `irrelevant` (owner mark), `flare_wrong`, `tool_wrong`, `accepted`.
+- Who: `owner`, `agent` (the user's local agent, section 12) or `builder`.
+- The verdict: `irrelevant` (owner or agent mark), `flare_wrong`, `tool_wrong`, `accepted`.
 - The reason (free text).
 - The date.
 - The urgency of the finding at the time of the mark.
@@ -311,6 +313,7 @@ All three scans are in the first version. **(owner)** The order inside the engin
 7. The marks and reviews store.
 8. The layer 2 and layer 3 runner, the ID join and the report.
 9. The pipeline change for Go symbols (section 5.3) and the Go call check. It can move earlier if the builder prefers.
+10. Agent access (section 12), after the marks store.
 
 The engine is done when all three scans work, layer 1 passes, and a layer 2 and a layer 3 run pass (section 4.5).
 
@@ -318,6 +321,7 @@ The engine is done when all three scans work, layer 1 passes, and a layer 2 and 
 
 - All constraints in main design sections 10 and 11.1 apply: no heavy commands for the inventory, `GOMEMLIMIT` 256 MB, at most 2 workers in background runs, Docker only if it is already running, no image pulls by the engine.
 - The harness is different: it runs reference tools and it pulls the layer 2 images. It runs only when someone starts it, never on a schedule. **(my call)**
+- The engine sends inventory out of the Mac only through agent access, after the user turns it on (section 12).
 - The harness never sends inventory out of the Mac. The reference tools that query an online database (`osv-scanner`, `npm audit`, Docker Scout) are run only by the harness on the owner's command. **(my call)**
 
 ## 11. Left to the builder
@@ -331,3 +335,64 @@ The engine is done when all three scans work, layer 1 passes, and a layer 2 and 
 - How to use OSV-SCALIBR for each extractor, and what to write where it has none.
 - How to connect a listening process to a scanned component (main design 13).
 - Folders to skip in the code scan (main design 13).
+
+## 12. Agent access
+
+Added on 2026-11-04, after the design was approved.
+
+### 12.1 Intent
+
+Most developers already have a local agent (Claude Code, Cursor, Codex and others). The user gets a Flare notification or sees an action in the list, asks their agent what it means and whether it matters, and then asks the agent to apply the fix. **(owner)**
+
+Flare stays read-only for the system (main design section 4). Flare never runs a fix. The agent runs the fix command in its own tool, where the user approves each command as they do today. **(my call)**
+
+### 12.2 Privacy
+
+- When the user connects an agent, the findings, and the names of the apps, packages and repos in them, go to the agent's model provider. This is an accepted exception to the main design anti-goal "the inventory goes out of the Mac". **(owner)**
+- It occurs only after the user turns on agent access. Agent access is off by default. **(my call)**
+- When the user turns it on, Flare shows a warning: the agent's model provider will receive the findings and the names in them. **(owner for the warning, my call for the text)**
+- Each answer that Flare gives the agent also carries a short note: the data describes this Mac, it is private, and the agent must not send it to other services or write it into shared files. **(owner for the warning, my call for the note)**
+- The agent gets the findings, the "not checked" list and the notifications. It does not get the full inventory (the list of every app and package that has no finding). **(my call)**
+
+### 12.3 How the agent connects
+
+- An MCP server (Model Context Protocol, the standard way for agents to call tools) built into the engine, over stdio: the agent starts `flare-engine` with an MCP subcommand. **(my call)** Reason: Claude Code, Cursor and Codex support it, and the engine already holds all the data in its database.
+- The engine prints the configuration lines for the common agents, for the user to paste. Flare does not edit the agent's configuration files. **(my call)**
+- The MCP server refuses to answer while agent access is off, and says how to turn it on. **(my call)**
+- An agent without MCP can read the same data from the `scan` JSON output (section 7), when the user runs it or lets the agent run it. **(my call)**
+- Before the app exists, the engine keeps a small settings store: agent access on or off, and the selected folders, so that a scan that the agent starts scans the same folders. The engine command line turns agent access on and off. The app takes over these settings later. **(my call)**
+- Turning agent access on needs a person: the command shows the warning and asks for a typed confirmation in a terminal. It refuses when no terminal is attached. **(my call)**
+
+### 12.4 What the agent can read
+
+**(my call)**
+
+- The action list, in the order of main design 7.3, with the findings below each action.
+- Each finding: all fields of the finding record (main design section 8), the blast radius, the confidence and its reasons, the proof links, and the exact fix command or steps.
+- The marked list, with who marked each finding and why.
+- The "not checked" list, with the reasons.
+- The notifications that Flare sent, with their date.
+- The scan state: the time of the last scan, the feed seq and its age, stale shards, and errors.
+
+### 12.5 What the agent can change
+
+**(my call; the owner did not object)**
+
+- Start a new scan, for example to check that a fix worked. If a scan already runs, the agent gets that answer and can wait for it.
+- Mark a finding as irrelevant, with a reason. The mark is stored with who `agent` (section 6.2), and the app labels it "marked by your agent". The user can remove it. An agent mark follows the rules of section 6.3.
+- The agent cannot mark a finding whose tier is `notify` because of KEV or a malicious package. The engine refuses the mark and says why.
+- The agent cannot remove a mark that the owner made.
+- Nothing else. The agent cannot change settings, selected folders or agent access.
+- A scan that the agent starts does not record notifications as sent. Only scans that the app schedules (or that the owner starts) record them, so the agent cannot consume a notification before the user sees it. **(my call)**
+- An agent mark is not a harness review. The harness ignores marks with who `agent`: they do not clear a difference and do not take a finding out of the error counts (section 4.4). **(my call)**
+
+### 12.6 Trust model
+
+The agent is a trusted client, not a security boundary. **(my call)** Every local agent has a shell and runs as the user, so it can read the engine files or run the command line. The limits in section 12.5 stop honest mistakes; they cannot stop an agent that works around them. For the same reason, the command line commands that act for the owner (turn on agent access, add an owner mark) ask for a typed confirmation in a terminal, so that an honest agent does not run them by accident.
+
+### 12.7 Left to the builder
+
+- The MCP library or a small own implementation of the protocol.
+- The tool names, their parameters and their result shapes.
+- The exact text of the warning and of the privacy note.
+
