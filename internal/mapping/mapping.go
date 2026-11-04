@@ -183,6 +183,9 @@ func validate(p feed.Product) error {
 	default:
 		return fmt.Errorf("%s: unknown kind %q", p.ID, p.Kind)
 	}
+	if p.Kind != kindFormula && len(p.Formulas) > 0 {
+		return fmt.Errorf("%s: formulas are only for kind formula", p.ID)
+	}
 	switch p.Engine {
 	case "", feed.EngineChromium, feed.EngineGecko:
 	default:

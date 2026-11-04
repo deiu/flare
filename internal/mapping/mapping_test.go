@@ -440,3 +440,10 @@ func TestRepoMappingMapsFormulasToTheirUpstreamProducts(t *testing.T) {
 		}
 	}
 }
+
+func TestMappingRejectsFormulasOnAnEntryThatIsNotAFormula(t *testing.T) {
+	_, err := loadString(t, strings.Replace(chromeYAML, "    casks:", "    formulas: [chrome]\n    casks:", 1))
+	if err == nil || !strings.Contains(err.Error(), "formulas") {
+		t.Fatalf("got %v", err)
+	}
+}
