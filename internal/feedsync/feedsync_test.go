@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -185,7 +186,7 @@ func TestSyncFirstRun(t *testing.T) {
 	if got := recordIDs(t, db, "npm", "lodash"); len(got) == 0 {
 		t.Error("npm lodash has no record after the sync")
 	}
-	if got := recordIDs(t, db, "PyPI", "django"); len(got) != 0 {
+	if got := recordIDs(t, db, "PyPI", "requests"); len(got) != 0 {
 		t.Errorf("pypi rows exist although pypi was not needed: %v", got)
 	}
 	for _, p := range src.shardFiles() {
@@ -470,6 +471,7 @@ func TestSyncHTTP(t *testing.T) {
 	// would end by its safety timeout and the peak assertion would fail.
 	var inflight, peak atomic.Int32
 	fourIn := make(chan struct{})
+	var once sync.Once
 	files := http.FileServer(http.Dir(out))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/shards/") {
@@ -478,7 +480,7 @@ func TestSyncHTTP(t *testing.T) {
 			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
 			}
 			if n == 4 {
-				close(fourIn)
+				once.Do(func() { close(fourIn) })
 			}
 			select {
 			case <-fourIn:
@@ -591,12 +593,107 @@ func TestOpenFeedLocations(t *testing.T) {
 }
 
 func TestSourceRefusesPathOutsideTheFeed(t *testing.T) {
-	out := t.TempDir()
-	src := folder(t, out)
-	for _, p := range []string{"../manifest.json", "/etc/passwd", "shards/../../x", ""} {
-		if rc, err := src.Get(context.Background(), p); err == nil {
-			rc.Close()
-			t.Errorf("Get(%q) succeeded", p)
+	var hit atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit.Add(1)
+	}))
+	defer srv.Close()
+	httpSrc, err := Open(srv.URL + "/feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]Source{"folder": folder(t, t.TempDir()), "http": httpSrc}
+	paths := []string{"../manifest.json", "/etc/passwd", "shards/../../x", "",
+		"shards/%2e%2e/x", "shards/100%/x", `shards\..\x`, "shards/x?y", "shards/x#y", "shards/x\ny"}
+	for name, src := range sources {
+		for _, p := range paths {
+			t.Run(name+" "+p, func(t *testing.T) {
+				if rc, err := src.Get(context.Background(), p); err == nil {
+					rc.Close()
+					t.Errorf("Get(%q) succeeded", p)
+				}
+			})
 		}
+	}
+	if n := hit.Load(); n != 0 {
+		t.Errorf("%d requests reached the host for a refused path", n)
+	}
+}
+
+func TestOpenRefusesFileURLWithAnotherHost(t *testing.T) {
+	if _, err := Open("file://example.com/feed"); err == nil {
+		t.Error("a file URL with a remote host was accepted")
+	}
+	if _, err := Open("file://localhost/feed"); err != nil {
+		t.Errorf("file://localhost was refused: %v", err)
+	}
+}
+
+func TestHTTPSourceRefusesRedirectToAnotherHost(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere.Add(1)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+	src, err := Open(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := src.Get(context.Background(), "shards/npm/snapshot-1.jsonl.zst"); err == nil {
+		rc.Close()
+		t.Error("a redirect to another host was followed")
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("%d requests reached the other host", n)
+	}
+}
+
+func TestHTTPSourceFollowsRedirectOnTheSameHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/manifest.json" {
+			http.Redirect(w, r, "/moved.json", http.StatusFound)
+			return
+		}
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	src, err := Open(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := src.Get(context.Background(), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.Close()
+}
+
+func TestHTTPSourceStopsAStalledBody(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush() // headers, then nothing
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	base, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &httpSource{base: base, client: newHTTPClient(), idle: 10 * time.Millisecond}
+	rc, err := src.Get(context.Background(), "manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if _, err := io.ReadAll(rc); !errors.Is(err, errIdle) {
+		t.Errorf("err = %v, want errIdle", err)
 	}
 }

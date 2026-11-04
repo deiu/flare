@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
@@ -19,6 +20,10 @@ import (
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/lock"
 )
+
+// syncTimeout is the longest a sync may run. A full first sync of the feed
+// is far smaller than this on any link that works at all.
+const syncTimeout = 30 * time.Minute
 
 // syncCmd runs `flare-engine sync`. It is the whole of the command: the scan
 // calls feedsync itself once it knows which ecosystems it needs.
@@ -56,6 +61,9 @@ func syncCmd(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The deadline keeps a stuck sync from holding engine.lock for ever.
+	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
 	if err := runSync(ctx, *feedURL, *pubKey, *dataDir, *reset, stdout); err != nil {
 		fmt.Fprintf(stderr, "flare-engine sync: %v\n", err)
 		if errors.Is(err, feedsync.ErrSeqBackward) {
