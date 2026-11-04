@@ -83,6 +83,17 @@ type AppInfo struct {
 	Executable     string `json:"executable"`
 	UpdatePending  bool   `json:"update_pending"`
 	RunningVersion string `json:"running_version"`
+	// Engine and EngineVersion are the browser engine that the app ships
+	// ("chromium" or "gecko", feed.EngineChromium and feed.EngineGecko) and
+	// its version, read from the bundle. They are set for any app that has
+	// one; Resolve uses them only for a mapped product with an engine.
+	Engine        string `json:"engine,omitempty"`
+	EngineVersion string `json:"engine_version,omitempty"`
+	// HostProduct is set only on the component that Resolve makes from the
+	// engine of an app (a Chrome or Firefox component at the path of Arc or
+	// Zen). It is the product ID of that app, so the findings of the engine
+	// join the app's update and name it in the action.
+	HostProduct string `json:"host_product,omitempty"`
 }
 
 // RuntimeInfo says which manager installed a language runtime: nvm, pyenv,

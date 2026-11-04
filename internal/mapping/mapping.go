@@ -43,6 +43,7 @@ type fileProduct struct {
 	Exact         bool                `yaml:"exact"`
 	Exposed       string              `yaml:"exposed"`
 	SelfUpdates   bool                `yaml:"self_updates"`
+	Engine        string              `yaml:"engine"`
 }
 
 type fileVendorProduct struct {
@@ -154,6 +155,7 @@ func convert(fp fileProduct) feed.Product {
 		Exact:         fp.Exact,
 		Exposed:       fp.Exposed,
 		SelfUpdates:   fp.SelfUpdates,
+		Engine:        fp.Engine,
 	}
 	for _, vp := range fp.CVEProducts {
 		p.CVEProducts = append(p.CVEProducts, feed.VendorProduct{Vendor: vp.Vendor, Product: vp.Product})
@@ -170,8 +172,15 @@ func validate(p feed.Product) error {
 	default:
 		return fmt.Errorf("%s: unknown kind %q", p.ID, p.Kind)
 	}
-	if len(p.CVEProducts) == 0 && len(p.CPEs) == 0 {
-		return fmt.Errorf("%s: needs cve_products or cpes", p.ID)
+	switch p.Engine {
+	case "", feed.EngineChromium, feed.EngineGecko:
+	default:
+		return fmt.Errorf("%s: unknown engine %q", p.ID, p.Engine)
+	}
+	// A browser that ships a known engine is checked through the records of
+	// that engine, so it needs no strings of its own.
+	if len(p.CVEProducts) == 0 && len(p.CPEs) == 0 && p.Engine == "" {
+		return fmt.Errorf("%s: needs cve_products, cpes or engine", p.ID)
 	}
 	for _, vp := range p.CVEProducts {
 		if strings.TrimSpace(vp.Vendor) == "" || strings.TrimSpace(vp.Product) == "" {

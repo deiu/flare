@@ -18,10 +18,14 @@
 #                  Products that share a bundle ID must all be exact: false.
 #   exposed        internet_content if the app handles untrusted internet content; else omit.
 #   self_updates   true if the app updates itself.
+#   engine         chromium or gecko: the browser engine the app ships. The Flare engine
+#                  scan then also checks the browser engine version against the records of
+#                  Chrome (chromium) or Firefox (gecko, release channel), always
+#                  "not sure". An entry with an engine needs no cve_products or cpes.
 #
 # To add a product: run `flare-pipeline mapping-candidates --query <name>`,
 # then copy the vendor and product strings it prints into a new entry.
-# Each entry needs at least one cve_products pair or one cpes prefix.
+# Each entry needs at least one cve_products pair, one cpes prefix or an engine.
 
 products:
   - id: chrome
@@ -178,3 +182,33 @@ products:
     cpes: ["cpe:2.3:a:python:cpython:", "cpe:2.3:a:python_software_foundation:cpython:"]
     version_scheme: dotted
     exact: true
+
+  # Arc and Zen ship a browser engine whose version the engine scan reads from
+  # the bundle (Arc: Chromium in ArcCore.framework; Zen: Gecko in
+  # platform.ini). Their own CVE strings are the pairs that
+  # `mapping-candidates` found in the CVE List; there are only a few records.
+  # exact is false: the engine version is the browser's own build, so every
+  # finding is not sure.
+  - id: arc
+    kind: macapp
+    name: Arc
+    bundle_ids: [company.thebrowser.Browser]
+    cve_products:
+      - {vendor: "The Browser Company of New York", product: "Arc"}
+    version_scheme: dotted
+    engine: chromium
+    exact: false
+    exposed: internet_content
+    self_updates: true
+
+  - id: zen
+    kind: macapp
+    name: Zen Browser
+    bundle_ids: [app.zen-browser.zen]
+    cve_products:
+      - {vendor: "zen-browser", product: "desktop"}
+    version_scheme: dotted
+    engine: gecko
+    exact: false
+    exposed: internet_content
+    self_updates: true

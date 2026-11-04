@@ -14,6 +14,7 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
 )
 
@@ -25,7 +26,16 @@ const (
 	chromeBundleID  = "com.google.Chrome"
 	safariApp       = "Safari.app"
 	firefoxPrefFile = "Contents/Resources/defaults/pref/channel-prefs.js"
+	// geckoIniFile holds the Gecko version of a Firefox build in its
+	// Milestone line. Firefox and its forks (Zen) ship it.
+	geckoIniFile = "Contents/Resources/platform.ini"
 )
+
+// geckoMilestoneRe reads the Gecko version from platform.ini.
+var geckoMilestoneRe = regexp.MustCompile(`(?m)^Milestone=(\d+(?:\.\d+)*)\s*$`)
+
+// chromiumVersionRe is the version of a Chromium build: four numbers.
+var chromiumVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+$`)
 
 // firefoxChannelRe reads the update channel from the pref line that Firefox
 // ships in channel-prefs.js.
@@ -180,6 +190,11 @@ func scanApp(app string, cache inventory.Cache, running []Process, previous func
 		fingerprint += fmt.Sprintf("|%d:%d", pref.ModTime().UnixNano(), pref.Size())
 	}
 
+	// The same for the Gecko version: it sits in a file beside the plist.
+	if ini, err := os.Stat(filepath.Join(app, geckoIniFile)); err == nil {
+		fingerprint += fmt.Sprintf("|%d:%d", ini.ModTime().UnixNano(), ini.Size())
+	}
+
 	var input inventory.Input
 	hit := false
 	if cache != nil {
@@ -267,15 +282,60 @@ func readApp(app, plistPath, fingerprint string) inventory.Input {
 	if version == "" {
 		version = str(keys["CFBundleVersion"])
 	}
+	engine, engineVersion := engineOf(app)
 	in.Components = []inventory.Component{{
 		Kind:     inventory.KindApp,
 		Version:  version,
 		SourceID: bundleID,
 		Location: inventory.Location{Path: app},
 		App: &inventory.AppInfo{BundleID: bundleID, Channel: channelOf(app, bundleID, keys),
-			Executable: executableOf(app, keys)},
+			Executable: executableOf(app, keys), Engine: engine, EngineVersion: engineVersion},
 	}}
 	return in
+}
+
+// engineOf reads the browser engine that an app ships, or "" for none. A
+// Gecko app has its Milestone in platform.ini. A Chromium app keeps its
+// Chromium version as the version of one of its frameworks, but so does any
+// app with a framework, so the framework must have the four numbers of a
+// Chromium version and the Helpers folder that only a browser engine has
+// (Electron's version has three numbers, and Sparkle has no Helpers). The
+// app's own version says nothing about its engine.
+func engineOf(app string) (engine, version string) {
+	if data, err := os.ReadFile(filepath.Join(app, geckoIniFile)); err == nil {
+		if m := geckoMilestoneRe.FindSubmatch(data); m != nil {
+			return feed.EngineGecko, string(m[1])
+		}
+	}
+	frameworks, err := os.ReadDir(filepath.Join(app, "Contents", "Frameworks"))
+	if err != nil {
+		return "", ""
+	}
+	for _, e := range frameworks {
+		if !strings.HasSuffix(e.Name(), ".framework") {
+			continue
+		}
+		fw := filepath.Join(app, "Contents", "Frameworks", e.Name())
+		// Arc keeps the files under Versions/A; Chrome's own layout has the
+		// same folder, so both are tried, the versioned one first.
+		for _, base := range []string{filepath.Join(fw, "Versions", "A"), fw} {
+			if _, err := os.Stat(filepath.Join(base, "Helpers")); err != nil {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(base, "Resources", "Info.plist"))
+			if err != nil {
+				continue
+			}
+			var keys map[string]any
+			if _, err := plist.Unmarshal(data, &keys); err != nil {
+				continue
+			}
+			if v := str(keys["CFBundleShortVersionString"]); chromiumVersionRe.MatchString(v) {
+				return feed.EngineChromium, v
+			}
+		}
+	}
+	return "", ""
 }
 
 // executableOf names the main executable of a bundle. A bundle with no

@@ -51,7 +51,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `internal/inventory/extensions/` | The extension scan: VS Code and Cursor `extensions.json`, Chrome profile manifests and Firefox `extensions.json`, read from the home folder |
 | `internal/inventory/appleos/` | The macOS and Safari versions, read from `SystemVersion.plist` and Safari's `Info.plist` under a root folder |
 | `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
-| `internal/inventory/macapps/` | The Mac app scan: reads each app's Info.plist in the Applications folders, the Firefox and Chrome update channel and whether an update waits for a relaunch |
+| `internal/inventory/macapps/` | The Mac app scan: reads each app's Info.plist in the Applications folders, the Firefox and Chrome update channel, the Chromium or Gecko engine version of a browser and whether an update waits for a relaunch |
 | `internal/inventory/homebrew/` | The Homebrew scan: reads the Cellar and Caskroom folders (never runs brew) and gives one formula or cask component per installed version folder |
 | `internal/inventory/runtimes/` | The runtime scan: finds node, python and the Go standard library from nvm, pyenv, asdf, Homebrew, the official installers, the Command Line Tools and the Go module cache, without running them |
 | `internal/inventory/ports/` | Exposure: one `lsof` call lists the listening TCP ports, and a component whose process listens on a non-loopback address, or whose product opens internet content, is marked exposed |

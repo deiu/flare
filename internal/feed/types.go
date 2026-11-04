@@ -146,7 +146,17 @@ type Product struct {
 	Exact         bool            `json:"exact,omitempty"`
 	Exposed       string          `json:"exposed,omitempty"`
 	SelfUpdates   bool            `json:"self_updates,omitempty"`
+	// Engine names the browser engine that the product ships (EngineChromium
+	// or EngineGecko): its findings are matched, not sure, from the records of
+	// the Chrome or Firefox product.
+	Engine string `json:"engine,omitempty"`
 }
+
+// Browser engines that a product can ship.
+const (
+	EngineChromium = "chromium"
+	EngineGecko    = "gecko"
+)
 
 // VendorProduct is a CVE vendor and product pair.
 type VendorProduct struct {

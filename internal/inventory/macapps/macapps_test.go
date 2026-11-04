@@ -369,3 +369,112 @@ func TestMacAppsProcessListFailureIsReported(t *testing.T) {
 		t.Fatalf("apps must still be listed and the failure reported, got %+v", res)
 	}
 }
+
+// writeFramework writes a framework of an app. layout "versioned" puts the
+// Info.plist under Versions/A/Resources, as Arc does; "flat" puts it under
+// Resources. A true helpers makes the Helpers folder that a browser engine
+// has and a utility framework has not.
+func writeFramework(t *testing.T, app, name, layout, version string, helpers bool) {
+	t.Helper()
+	fw := filepath.Join(app, "Contents", "Frameworks", name+".framework")
+	base := fw
+	if layout == "versioned" {
+		base = filepath.Join(fw, "Versions", "A")
+	}
+	if err := os.MkdirAll(filepath.Join(base, "Resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if helpers {
+		if err := os.MkdirAll(filepath.Join(base, "Helpers"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := plist.Marshal(map[string]any{"CFBundleShortVersionString": version}, plist.BinaryFormat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "Resources", "Info.plist"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMacAppsReadsTheChromiumVersionOfAFramework(t *testing.T) {
+	tests := []struct {
+		name   string
+		layout string
+		prep   func(t *testing.T, app string)
+		want   string
+	}{
+		{"the framework with four numbers and a Helpers folder, past others that lack one", "versioned", func(t *testing.T, app string) {
+			// These sort before the engine framework and must be skipped: four
+			// numbers but no Helpers, and a Helpers folder but three numbers
+			// (Electron and Sparkle look like this).
+			writeFramework(t, app, "AAA", "versioned", "9.9.9.9", false)
+			writeFramework(t, app, "Ab Electron Framework", "versioned", "37.2.0", true)
+		}, "154.0.8037.98"},
+		{"a framework with the flat layout of Chrome", "flat", nil, "154.0.8037.98"},
+		{"an app with only utility frameworks has no engine", "versioned", func(t *testing.T, app string) {
+			if err := os.RemoveAll(filepath.Join(app, "Contents", "Frameworks", "ArcCore.framework")); err != nil {
+				t.Fatal(err)
+			}
+			writeFramework(t, app, "Sparkle", "versioned", "2.6.4", false)
+		}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root, home := newRoot(t)
+			app := writeApp(t, filepath.Join(root, "Applications"), "Arc.app", map[string]any{
+				"CFBundleIdentifier": "company.thebrowser.Browser", "CFBundleShortVersionString": "1.167.1",
+			})
+			writeFramework(t, app, "ArcCore", tc.layout, "154.0.8037.98", true)
+			if tc.prep != nil {
+				tc.prep(t, app)
+			}
+			res := scan(t, root, home, nil, nil)
+			c, ok := byBundle(res, "company.thebrowser.Browser")
+			if !ok {
+				t.Fatal("Arc not found")
+			}
+			if c.Version != "1.167.1" {
+				t.Errorf("the app version must stay the app's own, got %q", c.Version)
+			}
+			wantEngine := ""
+			if tc.want != "" {
+				wantEngine = "chromium"
+			}
+			if c.App.Engine != wantEngine || c.App.EngineVersion != tc.want {
+				t.Errorf("engine = %q %q, want %q %q", c.App.Engine, c.App.EngineVersion, wantEngine, tc.want)
+			}
+		})
+	}
+}
+
+func TestMacAppsReadsTheGeckoMilestone(t *testing.T) {
+	root, home := newRoot(t)
+	app := writeApp(t, filepath.Join(root, "Applications"), "Zen.app", map[string]any{
+		"CFBundleIdentifier": "app.zen-browser.zen", "CFBundleShortVersionString": "1.14.11b",
+	})
+	res := filepath.Join(app, "Contents", "Resources")
+	if err := os.MkdirAll(res, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ini := "[Build]\nBuildID=20250809085139\nMilestone=141.0.3\nSourceStamp=0585c3\n"
+	if err := os.WriteFile(filepath.Join(res, "platform.ini"), []byte(ini), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := scan(t, root, home, nil, nil)
+	c, ok := byBundle(first, "app.zen-browser.zen")
+	if !ok || c.App.Engine != "gecko" || c.App.EngineVersion != "141.0.3" {
+		t.Fatalf("engine = %+v, want gecko 141.0.3", c.App)
+	}
+
+	// A new engine inside the same app must not be served from the cache.
+	ini = "[Build]\nMilestone=142.0\n"
+	if err := os.WriteFile(filepath.Join(res, "platform.ini"), []byte(ini), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := scan(t, root, home, nil, nil)
+	if first.Inputs[0].Fingerprint == second.Inputs[0].Fingerprint {
+		t.Fatal("a changed platform.ini must change the fingerprint")
+	}
+}

@@ -337,3 +337,38 @@ func TestSharedBundleID(t *testing.T) {
 		})
 	}
 }
+
+const engineYAML = `products:
+  - id: arc
+    kind: macapp
+    name: Arc
+    bundle_ids: [company.thebrowser.Browser]
+    engine: chromium
+    version_scheme: dotted
+    exposed: internet_content
+    self_updates: true
+`
+
+func TestMappingAcceptsAnEngineEntryWithoutCVEProducts(t *testing.T) {
+	m, err := loadString(t, engineYAML)
+	if err != nil {
+		t.Fatalf("an entry with an engine needs no cve_products: %v", err)
+	}
+	if got := m.Products(); len(got) != 1 || got[0].Engine != feed.EngineChromium {
+		t.Fatalf("engine not kept in the product: %+v", got)
+	}
+}
+
+func TestMappingRejectsAnEntryWithNeitherEngineNorMatchKeys(t *testing.T) {
+	_, err := loadString(t, strings.Replace(engineYAML, "    engine: chromium\n", "", 1))
+	if err == nil {
+		t.Fatal("an entry with no engine, no cve_products and no cpes must be refused")
+	}
+}
+
+func TestMappingRejectsAnUnknownEngine(t *testing.T) {
+	_, err := loadString(t, strings.Replace(engineYAML, "chromium", "webkit", 1))
+	if err == nil {
+		t.Fatal("an unknown engine must be refused")
+	}
+}

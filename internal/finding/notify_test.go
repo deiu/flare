@@ -515,3 +515,29 @@ func TestTheTitleAndTheFieldsOfAnAppGroupAgree(t *testing.T) {
 		t.Errorf("title and fields disagree: %+v", n)
 	}
 }
+
+func TestEngineFindingJoinsTheUpdateOfTheHostApp(t *testing.T) {
+	engine := inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "chrome", Version: "154.0.8037.98",
+		Location: inventory.Location{Path: "/Applications/Arc.app"},
+		App:      &inventory.AppInfo{HostProduct: "arc"},
+	}
+	for _, fixed := range [][]string{{"155.0.1"}, nil} {
+		m := match.Match{
+			Component: engine, Record: feed.Record{ID: "CVE-2026-9", Kind: feed.KindVuln},
+			Affected: feed.Affected{Action: feed.Action{Type: ActionUpdateApp, FixedVersions: fixed}},
+			Version:  engine.Version, Confidence: match.NotSure, Reasons: []string{match.ReasonBrowserEngine},
+		}
+		f := Build([]match.Match{m}, nil, now)[0]
+		if f.Action.Type != ActionUpdateApp || f.Action.Title != "Update arc" {
+			t.Errorf("fixed %v: action = %+v, want update_app titled \"Update arc\" (no engine version, no \"chrome\")", fixed, f.Action)
+		}
+		// The same group as the findings of Arc itself, not a second group
+		// for "chrome" at the Arc path.
+		own := appVuln("arc", "CVE-2026-1", "1.168", feed.SeverityHigh, false)
+		own.Component.Location.Path = "/Applications/Arc.app"
+		if got, want := NotifyID(f), NotifyID(own); got != want {
+			t.Errorf("group = %q, want the group of Arc itself %q", got, want)
+		}
+	}
+}

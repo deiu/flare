@@ -280,3 +280,52 @@ func TestMatchPyPINormalized(t *testing.T) {
 		t.Errorf("MatchAll = %+v, want %+v", got, want)
 	}
 }
+
+func TestEngineComponentIsNotSureAndKeyedByTheHostApp(t *testing.T) {
+	db := syncedDB(t)
+	products, ecos := mappingOf(t, db)
+	products = withEngines(products)
+	arc := appWithEngine("company.thebrowser.Browser", "1.167.1", "/Applications/Arc.app", feed.EngineChromium, "120.0")
+	chrome := appWithEngine("com.google.Chrome", "120.0", "/Applications/Google Chrome.app", feed.EngineChromium, "120.0")
+	chrome.App.Channel = "stable"
+
+	alone, _ := Resolve(products, ecos, []inventory.Component{chrome})
+	both, _ := Resolve(products, ecos, []inventory.Component{arc, chrome})
+	ms, err := MatchAll(db, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var viaArc, viaChrome []Match
+	for _, m := range ms {
+		switch m.Component.Location.Path {
+		case "/Applications/Arc.app":
+			viaArc = append(viaArc, m)
+		case "/Applications/Google Chrome.app":
+			viaChrome = append(viaChrome, m)
+		}
+	}
+	if len(viaArc) == 0 {
+		t.Fatal("the Chromium of Arc matched no Chrome record")
+	}
+	for _, m := range viaArc {
+		if m.Confidence != NotSure || !reflect.DeepEqual(m.Reasons, []string{ReasonBrowserEngine}) {
+			t.Errorf("%s through Arc: %s %v, want not_sure with only %s", m.Record.ID, m.Confidence, m.Reasons, ReasonBrowserEngine)
+		}
+		if m.Component.App.HostProduct != "arc" {
+			t.Errorf("the finding must name its host app, got %q", m.Component.App.HostProduct)
+		}
+	}
+	// The real Chrome of the same scan matches as before, with no doubt added.
+	want, err := MatchAll(db, alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(outcomes(viaChrome), outcomes(want)) || len(want) == 0 {
+		t.Errorf("Chrome findings changed: %+v, want %+v", outcomes(viaChrome), outcomes(want))
+	}
+	for _, g := range outcomes(viaChrome) {
+		if g.Conf != Certain {
+			t.Errorf("a real Chrome 120.0 must stay certain, got %+v", g)
+		}
+	}
+}

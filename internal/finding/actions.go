@@ -52,6 +52,13 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		typ = ActionRelaunch
 	}
 
+	// The engine of an app is fixed by updating the app. The fixed version is
+	// a Chrome or Firefox version, which the person never sees on the app, and
+	// "remove chrome" would name a program that is not installed.
+	if host := hostProduct(c); host != "" && m.Record.Kind != feed.KindMalicious {
+		return Action{Type: ActionUpdateApp, Title: "Update " + host, Steps: []string{}}
+	}
+
 	a := Action{Type: typ, Steps: []string{}}
 	switch typ {
 	case ActionRemovePackage:
@@ -99,6 +106,15 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
 	}
 	return a
+}
+
+// hostProduct is the product ID of the app that ships the engine a component
+// stands for, or "" for any other component.
+func hostProduct(c inventory.Component) string {
+	if c.App == nil {
+		return ""
+	}
+	return c.App.HostProduct
 }
 
 // relaunchFixes reports whether a relaunch is enough (ruling R14): the

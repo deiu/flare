@@ -33,6 +33,10 @@ const (
 	// ReasonGoLineIsAFloor marks the standard library of a go.mod: the go
 	// line is the lowest Go that may build the module, not the Go that does.
 	ReasonGoLineIsAFloor = "go_line_is_a_floor"
+	// ReasonBrowserEngine marks a finding of the engine that an app ships
+	// (Chromium in Arc, Gecko in Zen): the records are those of Chrome or
+	// Firefox, and the app may build, patch or lag its engine in its own way.
+	ReasonBrowserEngine = "browser_engine"
 )
 
 // Feed hints that the engine reads or adds.
@@ -219,6 +223,11 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	if c.Kind == inventory.KindPackage && c.Ecosystem == "Go" && c.Name == "stdlib" && filepath.Base(c.Location.Path) == "go.mod" &&
 		(c.Dep == nil || !c.Dep.StdlibBuild) {
 		add(ReasonGoLineIsAFloor)
+	}
+	// The engine component of an app is matched with the records of Chrome or
+	// Firefox, which do not know the app's own build of the engine.
+	if c.App != nil && c.App.HostProduct != "" {
+		add(ReasonBrowserEngine)
 	}
 	// Engine design section 8, rule 6: the feed has no data of its own for
 	// the Chrome channels other than stable.

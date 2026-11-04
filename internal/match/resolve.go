@@ -20,6 +20,9 @@ const firefoxBundleID = "org.mozilla.firefox"
 // give two findings for one product. Two apps of one product at two paths are
 // both kept, because each can have its own version.
 //
+// An app whose product has an engine (Arc, Zen) also gives the component of
+// its browser engine (engineComponent).
+//
 // Other components already carry their feed ecosystem and name, so only the
 // feed coverage check applies to them. A base image is passed on unchanged:
 // it is checked against end-of-life data, not records, and has no ecosystem.
@@ -97,6 +100,8 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 	var out []inventory.Component
 	var notChecked []inventory.NotChecked
 	for i, c := range comps {
+		// The product of an app that ships a browser engine, set below.
+		var host *feed.Product
 		// A VS Code extension (and its family) is named by the feed and needs no
 		// product; only the coverage check below applies to it. A browser
 		// extension has no ecosystem until the mapping gives it one.
@@ -114,6 +119,7 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 			c.Ecosystem = mapping.Ecosystem(p.Kind)
 			c.Name = p.ID
 			c.SelfUpdates = c.Kind == inventory.KindCask && p.SelfUpdates
+			host = &p
 		case c.Kind == inventory.KindBaseImage:
 			out = append(out, c)
 			continue
@@ -127,8 +133,47 @@ func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventor
 			continue
 		}
 		out = append(out, c)
+		if e, ok := engineComponent(c, host, byID); ok {
+			out = append(out, e)
+		}
 	}
 	return out, notChecked
+}
+
+// engineComponent makes the second component of an app that ships a browser
+// engine (Arc and Chromium, Zen and Gecko): the engine as a Chrome or Firefox
+// component at the path of the app, so the records of that product apply to
+// it. Gecko is Firefox on the release channel; the ESR records have their own
+// version line, and an engine version cannot be placed on it. The component
+// carries the host's exposure, and HostProduct, which makes every match of it
+// not sure (match.ReasonBrowserEngine) and puts its findings in the update of
+// the host. An app with no engine version, or whose product has no engine,
+// gives none.
+func engineComponent(c inventory.Component, host *feed.Product, byID map[string]feed.Product) (inventory.Component, bool) {
+	if host == nil || host.Engine == "" || c.Kind != inventory.KindApp || c.App == nil || c.App.EngineVersion == "" {
+		return inventory.Component{}, false
+	}
+	var name, channel string
+	switch host.Engine {
+	case feed.EngineChromium:
+		name = "chrome"
+	case feed.EngineGecko:
+		name, channel = "firefox", "release"
+	}
+	p, ok := byID[name]
+	if !ok {
+		return inventory.Component{}, false
+	}
+	return inventory.Component{
+		Kind:      inventory.KindApp,
+		Ecosystem: mapping.Ecosystem(p.Kind),
+		Name:      p.ID,
+		Version:   c.App.EngineVersion,
+		SourceID:  c.SourceID,
+		Location:  c.Location,
+		App:       &inventory.AppInfo{Channel: channel, HostProduct: host.ID},
+		Exposure:  c.Exposure,
+	}, true
 }
 
 // notCheckedOf names the component the way the person knows it: the scanner's

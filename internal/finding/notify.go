@@ -223,7 +223,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 					action = title
 				}
 			} else {
-				title = appTitle(top.Component.Name, len(seen), len(seenCritical), kev)
+				title = appTitle(groupName(top.Component), len(seen), len(seenCritical), kev)
 				if high != nil {
 					action = high.Action.Title
 				}
@@ -291,9 +291,19 @@ func NotifyID(f Finding) string {
 	case f.Component.Kind == inventory.KindOS:
 		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	case isGrouped(f):
-		return "app|" + f.Component.Ecosystem + "|" + f.Component.Name + "|" + groupPath(f.Component)
+		return "app|" + f.Component.Ecosystem + "|" + groupName(f.Component) + "|" + groupPath(f.Component)
 	}
 	return f.VulnID
+}
+
+// groupName is the name of the tool that a group is for. The engine of an app
+// is the app's own update, so it takes the name of its host and joins the
+// group of the findings of the app.
+func groupName(c inventory.Component) string {
+	if host := hostProduct(c); host != "" {
+		return host
+	}
+	return c.Name
 }
 
 // groupPath is the location of a tool without its version: when the last

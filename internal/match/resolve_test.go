@@ -210,3 +210,67 @@ func TestResolveKeepsCoveredComponentsAsTheyAre(t *testing.T) {
 		t.Errorf("Resolve = %+v, not checked %+v; want the input unchanged and none", got, nc)
 	}
 }
+
+// withEngines adds the Arc and Zen entries to the products of the test feed.
+// The frozen feed predates them, and the entries are the ones of the real
+// mapping that matter here: no CVE strings, only an engine.
+func withEngines(products []feed.Product) []feed.Product {
+	return append(append([]feed.Product(nil), products...),
+		feed.Product{ID: "arc", Kind: "macapp", Name: "Arc", BundleIDs: []string{"company.thebrowser.Browser"},
+			VersionScheme: "dotted", Exposed: "internet_content", SelfUpdates: true, Engine: feed.EngineChromium},
+		feed.Product{ID: "zen", Kind: "macapp", Name: "Zen", BundleIDs: []string{"app.zen-browser.zen"},
+			VersionScheme: "dotted", Exposed: "internet_content", SelfUpdates: true, Engine: feed.EngineGecko},
+	)
+}
+
+func appWithEngine(bundleID, version, path, engine, engineVersion string) inventory.Component {
+	c := app(bundleID, "", version, path)
+	c.App.Engine, c.App.EngineVersion = engine, engineVersion
+	return c
+}
+
+func TestResolveGivesAnEngineComponentOnlyForAProductWithAnEngine(t *testing.T) {
+	products, ecos := mappingOf(t, syncedDB(t))
+	products = withEngines(products)
+	arc := appWithEngine("company.thebrowser.Browser", "1.167.1", "/Applications/Arc.app", feed.EngineChromium, "120.0.1")
+	arc.Exposure = inventory.Exposure{Exposed: true, Reason: "listens on port 8080", Port: 8080}
+	zen := appWithEngine("app.zen-browser.zen", "1.14.11b", "/Applications/Zen.app", feed.EngineGecko, "141.0.3")
+	// Chrome ships a Chromium framework too, but its product has no engine:
+	// its own records already name it, and a second component would double
+	// every finding.
+	chrome := appWithEngine("com.google.Chrome", "120.0", "/Applications/Google Chrome.app", feed.EngineChromium, "120.0.6099.71")
+	noVersion := appWithEngine("company.thebrowser.Browser", "1.0", "/Users/me/Applications/Arc.app", feed.EngineChromium, "")
+
+	comps, nc := Resolve(products, ecos, []inventory.Component{arc, zen, chrome, noVersion})
+	if len(nc) != 0 {
+		t.Fatalf("not checked = %+v, want none", nc)
+	}
+	type row struct {
+		Name, Version, Path, Host string
+		Exposed                   bool
+	}
+	var got []row
+	for _, c := range comps {
+		host := ""
+		if c.App != nil {
+			host = c.App.HostProduct
+		}
+		got = append(got, row{c.Name, c.Version, c.Location.Path, host, c.Exposure.Exposed})
+	}
+	want := []row{
+		{"arc", "1.167.1", "/Applications/Arc.app", "", true},
+		{"chrome", "120.0.1", "/Applications/Arc.app", "arc", true},
+		{"zen", "1.14.11b", "/Applications/Zen.app", "", false},
+		{"firefox", "141.0.3", "/Applications/Zen.app", "zen", false},
+		{"chrome", "120.0", "/Applications/Google Chrome.app", "", false},
+		{"arc", "1.0", "/Users/me/Applications/Arc.app", "", false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Resolve gave\n%+v\nwant\n%+v", got, want)
+	}
+	for _, c := range comps {
+		if c.App != nil && c.App.HostProduct != "" && (c.Kind != inventory.KindApp || c.Ecosystem != feed.EcoMacApp) {
+			t.Errorf("engine component must be an app of Flare:macapp, got %s %s", c.Kind, c.Ecosystem)
+		}
+	}
+}
