@@ -59,6 +59,8 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline
 
 The first run downloads full data sets and can take a long time. Later runs download only changes.
 
+After you update to a version that keeps Go symbols in the feed, run `flare-pipeline run --full` once, so that the `go` shard is filled again with them.
+
 Each run stops after 3 hours, so that a stalled download cannot hold the lock and block the next runs. A stopped run exits with code 1 and does not publish; the next run continues. To change the limit, add `--timeout` with a duration (for example `--timeout=6h`) to `ProgramArguments`. `--timeout=0` removes the limit.
 
 ## Stop the job

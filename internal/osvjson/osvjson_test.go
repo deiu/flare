@@ -2,6 +2,7 @@ package osvjson
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -249,5 +250,41 @@ func TestConvertNoRangesInSourceNoHint(t *testing.T) {
 	r := mustOne(t, Vuln{ID: "X-3", Affected: []Affected{{Package: Package{Ecosystem: "npm", Name: "x"}}}})
 	if len(r.ConfidenceHints) != 0 {
 		t.Fatalf("hints %v", r.ConfidenceHints)
+	}
+}
+
+// The Go call check needs the vulnerable import paths and symbols, and only
+// Go records carry them.
+func TestConvertGoImports(t *testing.T) {
+	goSpec := []byte(`{"imports":[{"path":"net/url","goos":["linux"],"symbols":["Parse","URL.String"]},{"path":"example.com/x/y"}]}`)
+	recs, warns := Convert(Vuln{ID: "GO-1", Affected: []Affected{{
+		Package: Package{Ecosystem: "Go", Name: "stdlib"}, EcosystemSpecific: goSpec,
+	}}}, "Go")
+	if len(warns) != 0 {
+		t.Fatalf("warns %v", warns)
+	}
+	got := recs["go"].Affected[0].Imports
+	want := []feed.GoImport{{Path: "net/url", Symbols: []string{"Parse", "URL.String"}}, {Path: "example.com/x/y"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("imports %+v", got)
+	}
+
+	npm := mustOne(t, Vuln{ID: "N-1", Affected: []Affected{{
+		Package: Package{Ecosystem: "npm", Name: "x"}, EcosystemSpecific: goSpec,
+	}}})
+	if len(npm.Affected[0].Imports) != 0 {
+		t.Fatalf("npm imports %+v", npm.Affected[0].Imports)
+	}
+
+	none, _ := Convert(Vuln{ID: "GO-2", Affected: []Affected{{Package: Package{Ecosystem: "Go", Name: "m"}}}}, "Go")
+	if len(none["go"].Affected[0].Imports) != 0 {
+		t.Fatalf("imports %+v", none["go"].Affected[0].Imports)
+	}
+
+	bad, warns := Convert(Vuln{ID: "GO-3", Affected: []Affected{{
+		Package: Package{Ecosystem: "Go", Name: "m"}, EcosystemSpecific: []byte(`{"imports":"nope"}`),
+	}}}, "Go")
+	if len(bad["go"].Affected) != 1 || len(bad["go"].Affected[0].Imports) != 0 || len(warns) != 1 {
+		t.Fatalf("bad ecosystem_specific: %+v warns=%v", bad, warns)
 	}
 }

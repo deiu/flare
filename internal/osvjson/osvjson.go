@@ -121,6 +121,13 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 			rec = *template
 		}
 		aff, dropped := convertAffected(v.ID, a)
+		if eco == "Go" {
+			imports, err := goImports(a.EcosystemSpecific)
+			if err != nil {
+				warns = append(warns, fmt.Sprintf("%s: skipping Go imports of %s: %v", v.ID, a.Package.Name, err))
+			}
+			aff.Imports = imports
+		}
 		rec.Affected = append(rec.Affected, aff)
 		if dropped && !slices.Contains(rec.ConfidenceHints, HintNoVersionRange) {
 			rec.ConfidenceHints = append(rec.ConfidenceHints, HintNoVersionRange)
@@ -208,6 +215,32 @@ func pickSeverity(v Vuln) (feed.Severity, []string) {
 		best.Source = severitySource
 	}
 	return best, warns
+}
+
+// goImports reads the vulnerable import paths and symbols from the Go
+// ecosystem_specific block. A block that cannot be read gives an error and no
+// imports, so the record stays in the feed without them.
+func goImports(raw json.RawMessage) ([]feed.GoImport, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var es struct {
+		Imports []struct {
+			Path    string   `json:"path"`
+			Symbols []string `json:"symbols"`
+		} `json:"imports"`
+	}
+	if err := json.Unmarshal(raw, &es); err != nil {
+		return nil, err
+	}
+	var out []feed.GoImport
+	for _, im := range es.Imports {
+		if im.Path == "" {
+			continue
+		}
+		out = append(out, feed.GoImport{Path: im.Path, Symbols: slices.Clone(im.Symbols)})
+	}
+	return out, nil
 }
 
 // convertAffected converts one affected entry. Only SEMVER and ECOSYSTEM

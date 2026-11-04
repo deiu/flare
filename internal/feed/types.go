@@ -64,7 +64,17 @@ type Affected struct {
 	Package   string   `json:"package"`
 	Ranges    []Range  `json:"ranges,omitempty"`
 	Versions  []string `json:"versions,omitempty"`
-	Action    Action   `json:"action"`
+	// Imports holds the vulnerable import paths and symbols of a Go record,
+	// so the engine can check whether code calls the vulnerable function.
+	Imports []GoImport `json:"imports,omitempty"`
+	Action  Action     `json:"action"`
+}
+
+// GoImport is one vulnerable Go package. When Symbols is empty, any importer
+// of the package is affected.
+type GoImport struct {
+	Path    string   `json:"path"`
+	Symbols []string `json:"symbols,omitempty"`
 }
 
 // Range is a version range; Type is SEMVER or ECOSYSTEM. The pipeline does not
