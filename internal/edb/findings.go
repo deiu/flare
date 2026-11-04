@@ -47,11 +47,12 @@ func (d *DB) FindingsFirstSeen() (map[string]time.Time, error) {
 // JSON, so the first time a problem was seen survives every later scan.
 //
 // A stored finding that fs does not hold is deleted only when covered says
-// the scan covered its area and path: then a finding that is gone was fixed.
+// the scan covered its key, area and path: then a finding that is gone was
+// fixed. The key tells the caller the finding's ecosystem.
 // One that the scan did not cover (an area that did not run or failed, a
 // folder that was not selected, data that was stale) is kept with its
 // first_seen. A nil covered deletes nothing.
-func (d *DB) SaveFindings(fs []StoredFinding, covered func(area, path string) bool) error {
+func (d *DB) SaveFindings(fs []StoredFinding, covered func(key, area, path string) bool) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -73,7 +74,7 @@ func (d *DB) SaveFindings(fs []StoredFinding, covered func(area, path string) bo
 				rows.Close()
 				return err
 			}
-			if !keep[key] && covered(area, path) {
+			if !keep[key] && covered(key, area, path) {
 				gone = append(gone, key)
 			}
 		}

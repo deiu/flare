@@ -49,10 +49,13 @@
   "not_checked": [
     {
       "kind": "image_package",
-      "name": "openssl",
-      "version": "3.0.13-0ubuntu3.4",
+      "name": "2 packages (Ubuntu:24.04)",
+      "version": "",
       "location": "tools:1",
       "reason": "distro_not_in_feed"
     }
-  ]
+  ],
+  "stale": {
+    "ubuntu-24.04": "not in the feed"
+  }
 }

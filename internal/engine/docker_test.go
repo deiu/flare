@@ -22,12 +22,15 @@ func dockerStopped(context.Context, string) (docker.API, error) {
 
 // fakeDocker serves images whose file systems are folders on disk.
 type fakeDocker struct {
-	images []docker.Image
-	fs     map[string]string // image ID to folder
+	images     []docker.Image
+	fs         map[string]string // image ID to folder
+	containers []docker.Container
 }
 
-func (f *fakeDocker) Images(context.Context) ([]docker.Image, error)         { return f.images, nil }
-func (f *fakeDocker) Containers(context.Context) ([]docker.Container, error) { return nil, nil }
+func (f *fakeDocker) Images(context.Context) ([]docker.Image, error) { return f.images, nil }
+func (f *fakeDocker) Containers(context.Context) ([]docker.Container, error) {
+	return f.containers, nil
+}
 func (f *fakeDocker) ImageFS(_ context.Context, id string) (scalibrfs.FS, func(), error) {
 	return scalibrfs.DirFS(f.fs[id]), func() {}, nil
 }
@@ -38,9 +41,15 @@ func (f *fakeDocker) connect(context.Context, string) (docker.API, error) { retu
 // 3.0.11-1~deb12u2, which the frozen feed has a record for.
 func writeDebianImage(t *testing.T, dir string) {
 	t.Helper()
+	writeImage(t, dir, "ID=debian\nVERSION_ID=\"12\"\n", "openssl", "3.0.11-1~deb12u2")
+}
+
+// writeImage writes the file system of a dpkg image with one package.
+func writeImage(t *testing.T, dir, osRelease, pkg, version string) {
+	t.Helper()
 	files := map[string]string{
-		"etc/os-release":      "ID=debian\nVERSION_ID=\"12\"\n",
-		"var/lib/dpkg/status": "Package: openssl\nStatus: install ok installed\nVersion: 3.0.11-1~deb12u2\n",
+		"etc/os-release":      osRelease,
+		"var/lib/dpkg/status": "Package: " + pkg + "\nStatus: install ok installed\nVersion: " + version + "\n",
 	}
 	for name, body := range files {
 		p := filepath.Join(dir, name)
@@ -67,14 +76,22 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 	tests := []struct {
 		name         string
 		middleImages bool // the middle scan has Docker running with no images
+		middleUbuntu bool // the middle scan has Docker running with only an Ubuntu image
+		middleOrphan bool // the middle scan sees the Debian image running with no tag
 		fixFile      bool // the middle scan sees the Dockerfile on a supported tag
 		pick         func(finding.Finding) bool
 		want         time.Time
 	}{
-		{"a scan with Docker stopped keeps an image finding", false, false, isImage, t1},
-		{"a scan that lists no image clears an image finding", true, false, isImage, t3},
-		{"a scan with Docker stopped still clears a fixed Dockerfile", false, true, isBase, t3},
-		{"a scan with Docker stopped keeps a Dockerfile finding it saw again", false, false, isBase, t1},
+		{"a scan with Docker stopped keeps an image finding", false, false, false, false, isImage, t1},
+		{"a scan that lists no image clears an image finding", true, false, false, false, isImage, t3},
+		// Ubuntu has no shard in the feed. A missing shard of one distro
+		// must not stop the findings of another image from clearing (R36).
+		{"an image of a distro not in the feed does not keep a removed image's finding", false, true, false, false, isImage, t3},
+		// A running container keeps using an image whose tag a newer pull
+		// took; its findings may still be true.
+		{"a running image that lost its tag keeps its finding", false, false, true, false, isImage, t1},
+		{"a scan with Docker stopped still clears a fixed Dockerfile", false, false, false, true, isBase, t3},
+		{"a scan with Docker stopped keeps a Dockerfile finding it saw again", false, false, false, false, isBase, t1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,6 +113,17 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 				fs:     map[string]string{"sha256:deb": imgDir},
 			}
 			empty := &fakeDocker{}
+			ubuDir := filepath.Join(root, "ubuntu")
+			writeImage(t, ubuDir, "ID=ubuntu\nVERSION_ID=\"24.04\"\n", "zlib1g", "1:1.3.dfsg-3.1ubuntu2")
+			ubuntu := &fakeDocker{
+				images: []docker.Image{{ID: "sha256:ubu", Digest: "sha256:u1", Tags: []string{"tools:1"}}},
+				fs:     map[string]string{"sha256:ubu": ubuDir},
+			}
+			orphan := &fakeDocker{
+				images:     []docker.Image{{ID: "sha256:deb", Digest: "sha256:d1"}},
+				fs:         map[string]string{"sha256:deb": imgDir},
+				containers: []docker.Container{{ImageID: "sha256:deb"}},
+			}
 
 			o := codeOptions(t, feedDir, code)
 			o.Areas = []string{AreaDocker}
@@ -116,8 +144,13 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 			writeFrom("debian:buster")
 			scan(t1, running.connect)
 			middle := dockerStopped
-			if tc.middleImages {
+			switch {
+			case tc.middleImages:
 				middle = empty.connect
+			case tc.middleUbuntu:
+				middle = ubuntu.connect
+			case tc.middleOrphan:
+				middle = orphan.connect
 			}
 			if tc.fixFile {
 				writeFrom("debian:12")
@@ -137,6 +170,53 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 			}
 			if !got.FirstSeen.Equal(tc.want) {
 				t.Errorf("%s FirstSeen = %v, want %v", got.Key, got.FirstSeen, tc.want)
+			}
+		})
+	}
+}
+
+// TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem checks ruling R36: a stale
+// or missing package shard keeps the stored findings of its ecosystem and no
+// other; only a stale shard that every finding uses turns coverage off.
+func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
+	const (
+		npmKey    = "vuln|npm|lodash|/r:package-lock.json|4.17.20|CVE-2021-23337"
+		debianKey = "vuln|Debian:12|openssl|sha256:d1|3.0.11-1~deb12u2|CVE-2024-5535"
+	)
+	clean := map[string]bool{AreaCode: true, AreaDocker: true}
+	dock := dockerCoverage{images: true}
+	repo := resolved(t, t.TempDir())
+	o := Options{Folders: []string{repo}}
+	tests := []struct {
+		name            string
+		stale           map[string]string
+		missing         []string
+		wantNil         bool
+		wantNPM, wantDb bool // whether each stored finding may be deleted
+	}{
+		{"a stale npm shard keeps only npm findings", map[string]string{"npm": "hash"}, nil, false, false, true},
+		{"a missing Ubuntu shard keeps nothing else", map[string]string{"ubuntu-24.04": "not in the feed"}, []string{"ubuntu-24.04"}, false, true, true},
+		{"a stale signals shard covers nothing", map[string]string{"signals": "hash"}, nil, true, false, false},
+		{"a stale flare shard covers nothing", map[string]string{"flare-macapp": "hash"}, nil, true, false, false},
+		{"a missing eol shard does not turn coverage off", map[string]string{"eol": "not in the feed"}, []string{"eol"}, false, true, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findingCoverage(coverage(o, clean, dock, tc.stale, tc.missing), tc.stale)
+			if tc.wantNil {
+				if got != nil {
+					t.Fatal("coverage is on, want off")
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("coverage is off, want on")
+			}
+			if g := got(npmKey, AreaCode, filepath.Join(repo, "package-lock.json")); g != tc.wantNPM {
+				t.Errorf("npm finding covered = %v, want %v", g, tc.wantNPM)
+			}
+			if g := got(debianKey, AreaDocker, ""); g != tc.wantDb {
+				t.Errorf("Debian image finding covered = %v, want %v", g, tc.wantDb)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -198,6 +199,11 @@ type goldenExpected struct {
 	// Error names the error that engine.Run must return (a key of
 	// goldenErrors). Empty means no error and no lines in Output.Errors.
 	Error string `json:"error"`
+	// Stale is Output.Stale: each shard that could not be brought up to
+	// date, or that the feed does not list, with the reason. Left out, the
+	// output must have none, so that a shard that turns stale in a case
+	// (and with it the coverage of stored findings) shows.
+	Stale map[string]string `json:"stale"`
 }
 
 // goldenFinding is the part of a finding that a case pins: what decides
@@ -317,6 +323,9 @@ func RunGolden(t *testing.T, caseDir string) {
 	gotNC := goldenNotCheckedOf(out.NotChecked, input)
 	if diff := goldenNotCheckedDiff(want.NotChecked, gotNC); diff != "" {
 		t.Errorf("not checked list differs:\n%s", diff)
+	}
+	if want.Error == "" && !maps.Equal(want.Stale, out.Stale) {
+		t.Errorf("stale shards = %v, want %v", out.Stale, want.Stale)
 	}
 }
 

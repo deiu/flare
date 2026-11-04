@@ -53,9 +53,10 @@ func cycleOf(product, compareEco, v string) (string, error) {
 // BuildEOL makes the end-of-life findings of the runtimes and of the
 // Dockerfile base images (engine design 3.3 and 6.1, last paragraph; main
 // design 6.1, Dockerfiles): a runtime or base image whose release line is
-// marked eol in the feed data. The finding is certain, because the feed states the end of life
-// and no version range is involved; a not_sure one would be hidden by Tier.
-// The tier is list: an end-of-life runtime is advice, never an alarm. The fix
+// marked eol in the feed data. The finding is certain, because the feed
+// states the end of life and no version range is involved; a not_sure one
+// would be hidden by Tier. The tier is list: an end-of-life runtime is
+// advice, never an alarm. The fix
 // of a runtime is the latest release of the highest supported line; the fix
 // of a base image is the tag of the highest supported cycle with the same
 // flavour (node:16-alpine gives node:22-alpine). The result is sorted by key.
@@ -190,16 +191,22 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 // rebuildAction is the fix of an end-of-life base image: rebuild on the tag
 // of the highest supported cycle, with the flavour of the old tag, so that an
 // alpine image stays alpine. The fix version is that tag. The Dockerfile is
-// named, because the person edits its FROM line; Flare never edits it.
+// named, because the person edits its FROM line; Flare never edits it. The
+// image is named as the Dockerfile writes it (SourceID, such as
+// docker.io/library/node:16-alpine), so the step matches the line to change.
 func rebuildAction(c inventory.Component, latest *feed.EOLCycle) (match.Fix, Action) {
-	from := c.Name + ":" + c.Version
+	from := c.SourceID
+	repo, ok := strings.CutSuffix(from, ":"+c.Version)
+	if from == "" || !ok {
+		from, repo = c.Name+":"+c.Version, c.Name
+	}
 	if latest == nil {
 		return match.Fix{NoFix: true}, Action{
 			Type: ActionRebuildImage, Title: "Move " + from + " to a supported base image", Steps: []string{},
 		}
 	}
 	tag := latest.Cycle + c.BaseImage.Variant
-	to := c.Name + ":" + tag
+	to := repo + ":" + tag
 	return match.Fix{Version: tag, OtherMajor: true}, Action{
 		Type:  ActionRebuildImage,
 		Title: fmt.Sprintf("Rebuild on %s", to),

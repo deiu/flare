@@ -2,6 +2,7 @@ package finding
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
@@ -115,6 +116,21 @@ func baseImage(name, tag, product, cycle, variant string) inventory.Component {
 		Kind: inventory.KindBaseImage, Name: name, Version: tag, SourceID: name + ":" + tag,
 		Location:  inventory.Location{Path: "/r/Dockerfile"},
 		BaseImage: &inventory.BaseImageInfo{Product: product, Cycle: cycle, Variant: variant},
+	}
+}
+
+func TestBuildEOLNamesTheBaseImageAsTheDockerfileWritesIt(t *testing.T) {
+	c := baseImage("node", "16-alpine", "nodejs", "16", "-alpine")
+	c.SourceID = "docker.io/library/node:16-alpine"
+	fs, err := BuildEOL([]inventory.Component{c}, eolData, now)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("got %v, %v; want one finding", fs, err)
+	}
+	// The person edits the FROM line, so the new reference keeps the
+	// registry and namespace that the line has.
+	want := "docker.io/library/node:22-alpine"
+	if !strings.Contains(fs[0].Action.Title, want) || !strings.Contains(strings.Join(fs[0].Action.Steps, " "), "FROM "+c.SourceID) {
+		t.Errorf("action = %+v, want it to name %s and the line FROM %s", fs[0].Action, want, c.SourceID)
 	}
 }
 

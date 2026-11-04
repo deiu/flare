@@ -285,7 +285,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.cached(inputs)
 
-	seq, stale, err := syncFeed(ctx, o, db, comps)
+	seq, stale, missing, err := syncFeed(ctx, o, db, comps)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -314,7 +314,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	resolved, notChecked := match.Resolve(products, feedEcos, comps)
 	resolved = ports.Apply(resolved, nil, nil, products)
-	out.NotChecked = append(out.NotChecked, rollupExtensions(notChecked)...)
+	out.NotChecked = append(out.NotChecked, rollupImages(rollupExtensions(notChecked), comps)...)
 
 	mr, err := matchChanged(db, resolved)
 	if err != nil {
@@ -338,8 +338,8 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
-	covered := coverage(o, clean, dockerCov, out.Stale)
-	if err := storeFindings(db, fs, covered); err != nil {
+	covered := coverage(o, clean, dockerCov, out.Stale, missing)
+	if err := storeFindings(db, fs, findingCoverage(covered, out.Stale)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	// Inputs and matches are caches whose rows stay true on their own, so
@@ -613,7 +613,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 			out.Errors = append(out.Errors, fmt.Sprintf("images: %v", err))
 		} else {
 			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
-			out.docker.images = len(res.Errors) == 0
+			out.docker.images = len(res.Errors) == 0 && !res.Partial
 		}
 	}
 	// With no folder there are no Dockerfiles to read. Unlike the code area
@@ -631,20 +631,21 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 }
 
 // syncFeed brings the shards that the components need up to date and
-// returns the feed seq and the stale shards. With NoSync it only reads the
-// stored seq.
-func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component) (int64, map[string]string, error) {
+// returns the feed seq, the stale shards (the missing ones included, for the
+// output) and the needed shards that the feed does not list. With NoSync it
+// only reads the stored seq.
+func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component) (int64, map[string]string, []string, error) {
 	if o.NoSync {
 		_, seq, err := db.FeedState()
-		return seq, nil, err
+		return seq, nil, nil, err
 	}
 	pub, err := feed.LoadPublicKey(o.PubKeyPath)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	src, err := feedsync.Open(o.FeedURL)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	ecos := map[string]bool{}
 	for _, c := range comps {
@@ -655,10 +656,10 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	need := feedsync.NeededShards(slices.Sorted(maps.Keys(ecos)))
 	res, err := feedsync.Sync(ctx, db, src, pub, need, filepath.Join(o.DataDir, "tmp"))
 	if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
-		return 0, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
+		return 0, nil, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
 	}
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	// A needed shard that the feed does not list is stale too: its
 	// components are not checked, and the output must say why.
@@ -669,7 +670,7 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	for _, shard := range res.Missing {
 		stale[shard] = "not in the feed"
 	}
-	return res.Seq, stale, nil
+	return res.Seq, stale, res.Missing, nil
 }
 
 // signalIDs returns every ID and alias of the matched records, sorted and
@@ -686,21 +687,33 @@ func signalIDs(ms []match.Match) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
-// coverage returns what the scan covered, for SaveFindings (ruling R21): an
-// area that gave no error and, for code, a path under a scanned folder. The
-// docker area is judged by part: a Dockerfile (an absolute path) like code,
-// by folder, when the Dockerfile part gave no error; an image (no path in its
-// findings, the image ID as its input path) only when Docker answered and
-// every image was read, so that a scan while Docker is stopped keeps the
-// image findings. Only
-// there is a stored finding that the scan did not see known to be fixed. A
-// stale or missing shard covers nothing, because its old or absent data may
-// be why a finding is gone. A scan with NoSync covers nothing either: the
-// engine cannot know whether its stored shards are current, or whether a
-// needed shard was ever synced. It returns nil when nothing is covered.
-func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[string]string) func(area, path string) bool {
-	if o.NoSync || len(stale) > 0 {
+// coverage returns the places the scan covered, for the stored findings,
+// inputs and matches (ruling R21, amended by R36): an area that gave no
+// error and, for code, a path under a scanned folder. Only there is a stored
+// finding that the scan did not see known to be fixed.
+//
+// The docker area is judged by part. A Dockerfile (an absolute path) is
+// judged like code, by folder, when the Dockerfile part gave no error. An
+// image (no path in its findings, the image ID as its input path) is covered
+// only when Docker answered and every image was read, so that a scan while
+// Docker is stopped keeps the image findings.
+//
+// A stale shard whose data every finding uses (signals, mapping, eol, and
+// the flare-* shards) covers nothing, because its old data may be why a
+// finding is gone; findingCoverage handles a stale package shard. A shard
+// that the feed does not list (missing) never turns coverage off here: its
+// components are on the not checked list, and one Ubuntu image must not stop
+// every other finding from clearing. A scan with NoSync covers nothing: the
+// engine cannot know whether its stored shards are current. It returns nil
+// when nothing is covered.
+func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
+	if o.NoSync {
 		return nil
+	}
+	for shard := range stale {
+		if globalShard(shard) && !slices.Contains(missing, shard) {
+			return nil
+		}
 	}
 	// The scanner stores paths with links resolved, so the folders are
 	// resolved the same way. A folder that cannot be resolved failed the
@@ -750,9 +763,40 @@ func areaOf(k inventory.Kind) string {
 	return AreaMac
 }
 
+// globalShard says whether every finding may depend on a shard: the
+// signals give severity and KEV, the mapping resolves the products, the eol
+// data gives the end-of-life findings, and the flare-* shards hold the
+// records of the Mac apps, runtimes and macOS.
+func globalShard(shard string) bool {
+	switch shard {
+	case feed.ShardSignals, feed.ShardMapping, feed.ShardEOL:
+		return true
+	}
+	return strings.HasPrefix(shard, "flare-")
+}
+
+// findingCoverage narrows the places covered for the stored findings: a
+// stored finding whose ecosystem has a stale or missing package shard is
+// kept, because the old or absent records may be why the scan did not find
+// it (ruling R36). The stored inputs and matches do not need this: they are
+// caches whose rows stay true on their own.
+func findingCoverage(place func(area, path string) bool, stale map[string]string) func(key, area, path string) bool {
+	if place == nil {
+		return nil
+	}
+	return func(key, area, path string) bool {
+		if eco := finding.KeyEcosystem(key); eco != "" {
+			if _, ok := stale[feed.ShardID(eco)]; ok {
+				return false
+			}
+		}
+		return place(area, path)
+	}
+}
+
 // storeFindings gives each finding the first time its key was seen, then
 // stores the findings with the area and path that found them.
-func storeFindings(db *edb.DB, fs []finding.Finding, covered func(area, path string) bool) error {
+func storeFindings(db *edb.DB, fs []finding.Finding, covered func(key, area, path string) bool) error {
 	seen, err := db.FindingsFirstSeen()
 	if err != nil {
 		return err

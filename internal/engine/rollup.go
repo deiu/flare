@@ -58,6 +58,53 @@ func rollupExtensions(nc []inventory.NotChecked) []inventory.NotChecked {
 	return out
 }
 
+// rollupImages turns the not checked entries of the packages of one image
+// whose distro is not in the feed into one entry for the image, with the
+// count and the distro in the name ("87 packages (Ubuntu:24.04)"), as
+// ruling R37 asks: an Ubuntu image has hundreds of packages, and one line
+// each would bury the rest of the list. match.Resolve gives such an entry
+// the image ref as its location; the ecosystem comes from the components of
+// that image, because a not checked entry has none. An entry for a whole
+// image (its location is the digest) is not one of these and stays.
+func rollupImages(nc []inventory.NotChecked, comps []inventory.Component) []inventory.NotChecked {
+	ecoOf := map[string]string{}
+	for _, c := range comps {
+		if c.Kind == inventory.KindImagePackage && c.Location.ImageRef != "" {
+			ecoOf[c.Location.ImageRef] = c.Ecosystem
+		}
+	}
+	pkgs := map[string]map[string]bool{}
+	var out []inventory.NotChecked
+	for _, e := range nc {
+		_, known := ecoOf[e.Location]
+		if e.Kind != inventory.KindImagePackage || e.Reason != inventory.ReasonDistroNotInFeed || !known {
+			out = append(out, e)
+			continue
+		}
+		if pkgs[e.Location] == nil {
+			pkgs[e.Location] = map[string]bool{}
+		}
+		pkgs[e.Location][e.Name+"@"+e.Version] = true
+	}
+	refs := make([]string, 0, len(pkgs))
+	for ref := range pkgs {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	for _, ref := range refs {
+		n := len(pkgs[ref])
+		noun := "packages"
+		if n == 1 {
+			noun = "package"
+		}
+		out = append(out, inventory.NotChecked{
+			Kind: inventory.KindImagePackage, Name: fmt.Sprintf("%d %s (%s)", n, noun, ecoOf[ref]),
+			Location: ref, Reason: inventory.ReasonDistroNotInFeed,
+		})
+	}
+	return out
+}
+
 // editorFolders maps the home folder of an editor to its name.
 var editorFolders = map[string]string{
 	".vscode": "VS Code", ".cursor": "Cursor",

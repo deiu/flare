@@ -157,8 +157,8 @@ var eolProduct = map[string]struct {
 // codenames maps the Debian and Ubuntu release names used as tags to their
 // endoflife.date cycles.
 var codenames = map[string]map[string]string{
-	"debian": {"buster": "10", "bullseye": "11", "bookworm": "12", "trixie": "13", "forky": "14"},
-	"ubuntu": {"focal": "20.04", "jammy": "22.04", "noble": "24.04"},
+	"debian": {"jessie": "8", "stretch": "9", "buster": "10", "bullseye": "11", "bookworm": "12", "trixie": "13", "forky": "14"},
+	"ubuntu": {"trusty": "14.04", "xenial": "16.04", "bionic": "18.04", "focal": "20.04", "jammy": "22.04", "noble": "24.04"},
 }
 
 var leadingVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(.*)$`)
@@ -205,13 +205,14 @@ func ParseBaseImage(name, tag string) (BaseImage, string) {
 var alpinePin = regexp.MustCompile(`^alpine[0-9][0-9.]*$`)
 
 // flavour keeps the parts of a tag suffix that name a flavour and drops the
-// pins: a build date (all digits), a Debian or Ubuntu release name, and the
-// Alpine release of an alpine flavour ("alpine3.18" becomes "alpine").
+// pins: a build date (all digits), a Debian or Ubuntu release name, the
+// backports suite of an old release, and the Alpine release of an alpine
+// flavour ("alpine3.18" becomes "alpine").
 func flavour(suffix string) string {
 	var keep []string
 	for _, part := range strings.Split(suffix, "-") {
 		switch {
-		case part == "", strings.Trim(part, "0123456789") == "", isCodename(part):
+		case part == "", part == "backports", strings.Trim(part, "0123456789") == "", isCodename(part):
 			continue
 		case alpinePin.MatchString(part):
 			part = "alpine"

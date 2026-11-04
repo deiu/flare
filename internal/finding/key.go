@@ -22,6 +22,16 @@ func Key(c inventory.Component, kind, primaryID string) string {
 	return strings.Join([]string{kind, c.Ecosystem, c.Name, locationOf(c), c.Version, primaryID}, "|")
 }
 
+// KeyEcosystem returns the ecosystem part of a finding key, or "" for a key
+// that does not have the form of Key.
+func KeyEcosystem(key string) string {
+	parts := strings.SplitN(key, "|", 3)
+	if len(parts) < 3 {
+		return ""
+	}
+	return parts[1]
+}
+
 // formulaIdentity returns the formula that a Homebrew-managed runtime is: the
 // ecosystem Homebrew, the Cellar folder name as the name and the version
 // folder name, with its revision, as the version. A component that is not a

@@ -15,12 +15,12 @@ func TestSaveFindingsKeepsFirstSeenAndDropsOnlyCoveredFindings(t *testing.T) {
 	}
 	tests := []struct {
 		name     string
-		covered  func(area, path string) bool
+		covered  func(key, area, path string) bool
 		wantKeys []string
 	}{
 		{"a scan that covers nothing keeps the findings it did not see", nil, []string{"a", "b"}},
-		{"a scan drops the findings it did not see where it covered", func(area, path string) bool { return true }, []string{"a"}},
-		{"a scan keeps the findings outside what it covered", func(area, path string) bool { return path == "/repo-a/x" }, []string{"a", "b"}},
+		{"a scan drops the findings it did not see where it covered", func(key, area, path string) bool { return true }, []string{"a"}},
+		{"a scan keeps the findings outside what it covered", func(key, area, path string) bool { return path == "/repo-a/x" }, []string{"a", "b"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -406,6 +406,11 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 	if want := []string{"big:1 image_too_large", "sha256:orphan no_tag"}; !reflect.DeepEqual(nc, want) {
 		t.Errorf("not checked = %q, want %q", nc, want)
 	}
+	// The running untagged image was not read, so the scan is partial and
+	// its stored findings must stay.
+	if !res.Partial {
+		t.Error("Partial = false with a running untagged image, want true")
+	}
 	if len(res.Errors) != 0 || len(res.Inputs) != 1 {
 		t.Fatalf("errors %v, inputs %d; want no errors and one input", res.Errors, len(res.Inputs))
 	}
@@ -519,6 +524,12 @@ func TestParseBaseImage(t *testing.T) {
 			want: BaseImage{Image: "debian", Product: "debian", Cycle: "10"}},
 		{name: "debian codename with variant", image: "debian", tag: "bookworm-slim",
 			want: BaseImage{Image: "debian", Product: "debian", Cycle: "12", Variant: "-slim"}},
+		{name: "an old debian name is no flavour", image: "node", tag: "14-stretch",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "14"}},
+		{name: "old ubuntu codename", image: "ubuntu", tag: "bionic",
+			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "18.04"}},
+		{name: "backports is no flavour", image: "debian", tag: "stretch-backports",
+			want: BaseImage{Image: "debian", Product: "debian", Cycle: "9"}},
 		{name: "debian point release", image: "debian", tag: "11.9",
 			want: BaseImage{Image: "debian", Product: "debian", Cycle: "11"}},
 		{name: "ubuntu codename drops the build date", image: "ubuntu", tag: "jammy-20240101",

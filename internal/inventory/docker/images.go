@@ -39,6 +39,11 @@ type Result struct {
 	// Inputs are the images or Dockerfiles that were read, for the cache of
 	// the next scan.
 	Inputs []inventory.Input
+	// Partial says that an image in use was not read: a running container
+	// uses an image that has lost its tag (a newer pull took the tag). Its
+	// stored findings may still be true, so the scan must not count the
+	// images as covered.
+	Partial bool
 }
 
 // API is what the image scan needs from Docker. *Client is the real one,
@@ -99,6 +104,7 @@ func ScanImages(ctx context.Context, api API, cache inventory.Cache) (Result, er
 				res.NotChecked = append(res.NotChecked, inventory.NotChecked{
 					Kind: inventory.KindImagePackage, Name: img.ID, Location: img.ID, Reason: inventory.ReasonNoTag,
 				})
+				res.Partial = true
 			}
 			continue
 		}
