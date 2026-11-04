@@ -76,9 +76,10 @@ CREATE INDEX IF NOT EXISTS matches_package ON matches (ecosystem, name_norm);
 
 -- The result of the last Go call check of each Go module (engine design
 -- 5.3), by the path of its go.mod. fingerprint covers what the check read
--- (go.mod, go.sum, vendor/modules.txt and the records it checked), so a
--- scan runs the check again only when one of them changed. json is the
--- result by record ID, or a failed check, which also waits for a change.
+-- (the go command, go.mod, go.sum, vendor/modules.txt and the records it
+-- checked), so a scan runs the check again only when one of them changed,
+-- or when the result is old enough to check again. json is the result by
+-- record and module, or a failed check, with the time of the check.
 CREATE TABLE IF NOT EXISTS gocalls (
     module      TEXT PRIMARY KEY,
     fingerprint TEXT NOT NULL,

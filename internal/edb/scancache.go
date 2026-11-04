@@ -208,8 +208,8 @@ func dropMatches(tx *sql.Tx, ch Changes) error {
 // UseCacheVersion makes the caches belong to cache version v. When the
 // stored version is another one, or none, it deletes the stored inputs,
 // matches and Go call results, because a build with other rules would make
-// other rows from the same input. Feed data and findings stay: they do not depend on the rules
-// of the build.
+// other rows from the same input. Feed data and findings stay: they do not
+// depend on the rules of the build.
 func (d *DB) UseCacheVersion(v int) error {
 	tx, err := d.db.Begin()
 	if err != nil {

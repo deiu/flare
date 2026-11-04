@@ -8,23 +8,30 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // GoCalls is the result of one Go call check of a module. Fingerprint covers
-// what the check read. Called maps a record ID to whether the module calls
-// the record's vulnerable function; a record with no entry has no call data.
-// Failed is true when the check could not finish: then Called is empty, and
-// the module keeps no call data until the fingerprint changes.
+// what the check read. Called maps a key that the engine makes (a record and
+// a module) to whether the module calls the record's vulnerable function; a
+// key with no entry has no call data. Failed is true when the check could
+// not finish, and Timeout when it ran out of time; then Called is empty.
+// CheckedAt is when the check ran: the engine runs a failed check, or one
+// that found a function not called, again after some time.
 type GoCalls struct {
 	Fingerprint string
 	Called      map[string]bool
 	Failed      bool
+	Timeout     bool
+	CheckedAt   time.Time
 }
 
 // storedGoCalls is the JSON of one gocalls row.
 type storedGoCalls struct {
-	Called map[string]bool `json:"called"`
-	Failed bool            `json:"failed"`
+	Called    map[string]bool `json:"called"`
+	Failed    bool            `json:"failed"`
+	Timeout   bool            `json:"timeout"`
+	CheckedAt time.Time       `json:"checked_at"`
 }
 
 // GoCalls returns the stored result for the module whose go.mod is at
@@ -44,13 +51,13 @@ func (d *DB) GoCalls(module string) (GoCalls, bool, error) {
 	if err := json.Unmarshal([]byte(body), &s); err != nil {
 		return GoCalls{}, false, nil
 	}
-	return GoCalls{Fingerprint: fp, Called: s.Called, Failed: s.Failed}, true, nil
+	return GoCalls{Fingerprint: fp, Called: s.Called, Failed: s.Failed, Timeout: s.Timeout, CheckedAt: s.CheckedAt}, true, nil
 }
 
 // SaveGoCalls stores the result for the module whose go.mod is at module,
 // replacing the stored one.
 func (d *DB) SaveGoCalls(module string, r GoCalls) error {
-	body, err := json.Marshal(storedGoCalls{Called: r.Called, Failed: r.Failed})
+	body, err := json.Marshal(storedGoCalls{Called: r.Called, Failed: r.Failed, Timeout: r.Timeout, CheckedAt: r.CheckedAt})
 	if err != nil {
 		return err
 	}

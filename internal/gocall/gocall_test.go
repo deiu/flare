@@ -3,6 +3,7 @@ package gocall
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -80,13 +81,16 @@ func TestCheckCalledAndNotCalled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"GO-2099-0001": true, "GO-2099-0002": false}
+	want := map[Key]bool{
+		{ID: "GO-2099-0001", Module: "example.com/vulnlib"}: true,
+		{ID: "GO-2099-0002", Module: "example.com/vulnlib"}: false,
+	}
 	if len(got) != len(want) {
 		t.Errorf("Check = %v, want %v", got, want)
 	}
-	for id, called := range want {
-		if v, ok := got[id]; !ok || v != called {
-			t.Errorf("%s: called = %v (present %v), want %v", id, v, ok, called)
+	for k, called := range want {
+		if v, ok := got[k]; !ok || v != called {
+			t.Errorf("%v: called = %v (present %v), want %v", k, v, ok, called)
 		}
 	}
 	if left, _ := os.ReadDir(tmp); len(left) != 0 {
@@ -201,6 +205,63 @@ func TestCheckFailsWithNoDataAndChangesNoFile(t *testing.T) {
 			for p, b := range before {
 				if !bytes.Equal(after[p], b) {
 					t.Errorf("Check changed %s", p)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckTellsAMissingChildAndATimeoutFromAFailedAnalysis covers the
+// errors that the engine treats apart: a child that is not there or is not a
+// gocall child says nothing about the module, and a timeout is not a quick
+// failure. The child is a shell, so the rows need no go command.
+func TestCheckTellsAMissingChildAndATimeoutFromAFailedAnalysis(t *testing.T) {
+	recs := []feed.Record{goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe")}
+	tests := []struct {
+		name string
+		// script is the shell script of the child; empty means a child
+		// binary that does not exist.
+		script string
+		// parentTimeout ends ctx itself, as the engine's time budget does.
+		parentTimeout time.Duration
+		want          error
+		notWant       []error
+	}{
+		{name: "a child binary that does not exist", want: ErrChildUnavailable},
+		{name: "a child that does not know the gocall subcommand", script: "exit 64", want: ErrChildUnavailable},
+		{name: "a child whose analysis fails", script: "echo cannot load >&2; exit 1", notWant: []error{ErrChildUnavailable, ErrTimeout}},
+		{name: "a child that runs past the time limit", script: "sleep 5", want: ErrTimeout},
+		{name: "a caller that ends the check", script: "sleep 5", parentTimeout: 20 * time.Millisecond,
+			want: context.DeadlineExceeded, notWant: []error{ErrTimeout}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			oldCmd, oldTimeout := childCommand, childTimeout
+			t.Cleanup(func() { childCommand, childTimeout = oldCmd, oldTimeout })
+			childCommand = func() ([]string, error) {
+				if tc.script == "" {
+					return []string{filepath.Join(t.TempDir(), "missing")}, nil
+				}
+				return []string{"/bin/sh", "-c", tc.script, "gocall"}, nil
+			}
+			childTimeout = 30 * time.Millisecond
+			ctx := context.Background()
+			if tc.parentTimeout > 0 {
+				childTimeout = time.Minute
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.parentTimeout)
+				defer cancel()
+			}
+			got, err := Check(ctx, filepath.Join("testdata", "mod"), recs, t.TempDir())
+			if err == nil || got != nil {
+				t.Fatalf("Check = %v, %v, want an error and no data", got, err)
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
+			}
+			for _, nw := range tc.notWant {
+				if errors.Is(err, nw) {
+					t.Errorf("error = %v, must not be %v", err, nw)
 				}
 			}
 		})

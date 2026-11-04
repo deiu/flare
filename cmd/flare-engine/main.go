@@ -2,7 +2,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -50,24 +49,11 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	case "mark":
 		return markCmd(args[1:], stdout, stderr)
 	case "gocall":
-		return gocallCmd(args[1:], stdout, stderr)
+		// The hidden child process of the Go call check (gocall.Check). It
+		// is not for people: the engine starts it with its own memory and
+		// time limits, so the analysis cannot take the engine down with it.
+		return gocall.Main(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "flare-engine %s: not implemented\n", args[0])
 	return exitFatal
-}
-
-// gocallCmd runs `flare-engine gocall <module folder> <database folder>`, the
-// hidden child process of the Go call check (gocall.Check). It is not for
-// people: the engine starts it with its own memory and time limits, so the
-// govulncheck analysis cannot take the engine down with it.
-func gocallCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 {
-		fmt.Fprintln(stderr, "usage: flare-engine gocall <module folder> <database folder>")
-		return exitUsage
-	}
-	if err := gocall.Child(context.Background(), args[0], args[1], stdout, stderr); err != nil {
-		fmt.Fprintf(stderr, "flare-engine gocall: %v\n", err)
-		return exitFatal
-	}
-	return exitOK
 }

@@ -129,4 +129,8 @@ const (
 	// ReasonLinkNotFollowed marks an app or folder that is a symbolic link:
 	// Flare never follows a link out of the folder it scans.
 	ReasonLinkNotFollowed = "link_not_followed"
+	// ReasonGoCallCheckFailed marks a go.mod whose Go call check could not
+	// finish: its findings keep their normal tier, and this entry says why
+	// none was lowered (engine design 5.3).
+	ReasonGoCallCheckFailed = "go_call_check_failed"
 )

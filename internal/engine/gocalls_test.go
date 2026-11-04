@@ -3,14 +3,18 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 )
 
 // TestMain lets this test binary stand in for `flare-engine gocall`, in case
@@ -19,56 +23,84 @@ func TestMain(m *testing.M) {
 	os.Exit(gocall.MainForTests(m))
 }
 
-// fakeGoCalls replaces the go command lookup and the Go call check for one
-// test. The check counts its runs and gives result, or err.
+// fakeGoCalls replaces the go command, the Go call check and its clock for
+// one test. Each check counts as a run, takes took of the fake clock, and
+// gives called (by record ID, for the module of the record) or err. dirs
+// lists the module folders checked, in order.
 type fakeGoCalls struct {
+	haveGo bool
+	goBin  string
 	runs   int
-	result map[string]bool
+	dirs   []string
+	called map[string]bool
 	err    error
+	took   time.Duration
+	clock  time.Time
 }
 
-func useFakeGoCalls(t *testing.T, haveGo bool, f *fakeGoCalls) {
+func useFakeGoCalls(t *testing.T, f *fakeGoCalls) {
 	t.Helper()
-	oldCheck, oldLook := goCallCheck, goLookPath
-	t.Cleanup(func() { goCallCheck, goLookPath = oldCheck, oldLook })
+	oldCheck, oldLook, oldClock := goCallCheck, goLookPath, goCallClock
+	t.Cleanup(func() { goCallCheck, goLookPath, goCallClock = oldCheck, oldLook, oldClock })
+	f.goBin = filepath.Join(t.TempDir(), "go")
+	if err := os.WriteFile(f.goBin, []byte("go 1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = testNow
 	goLookPath = func(string) (string, error) {
-		if !haveGo {
+		if !f.haveGo {
 			return "", errors.New("no go command")
 		}
-		return "/usr/local/go/bin/go", nil
+		return f.goBin, nil
 	}
-	goCallCheck = func(_ context.Context, _ string, _ []feed.Record, _ string) (map[string]bool, error) {
+	goCallClock = func() time.Time { return f.clock }
+	goCallCheck = func(_ context.Context, dir string, recs []feed.Record, _ string) (map[gocall.Key]bool, error) {
 		f.runs++
-		return f.result, f.err
+		f.dirs = append(f.dirs, dir)
+		f.clock = f.clock.Add(f.took)
+		if f.err != nil {
+			return nil, f.err
+		}
+		out := map[gocall.Key]bool{}
+		for _, r := range recs {
+			if v, ok := f.called[r.ID]; ok {
+				out[gocall.Key{ID: r.ID, Module: r.Affected[0].Package}] = v
+			}
+		}
+		return out, nil
 	}
 }
 
-// writeGoModule writes a go.mod that requires example.com/vulnlib v1.0.0,
-// which the frozen feed's two critical GO-2099 records affect, and returns
-// the folder.
-func writeGoModule(t *testing.T) string {
+// writeGoModule writes a go.mod that requires the modules (example.com/vulnlib
+// has two critical GO-2099 records in the frozen feed) at v1.0.0, and
+// returns its folder.
+func writeGoModule(t *testing.T, requires ...string) string {
 	t.Helper()
 	dir := resolved(t, t.TempDir())
-	body := "module example.com/app\n\ngo 1.23\n\nrequire example.com/vulnlib v1.0.0\n"
+	body := "module example.com/app\n\ngo 1.23\n\nrequire (\n"
+	for _, r := range requires {
+		body += "\t" + r + " v1.0.0\n"
+	}
+	body += ")\n"
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-// goTiers returns the tier and the blast go_called of each GO-2099 finding,
-// by record ID.
-func goTiers(t *testing.T, out finding.Output) map[string]string {
-	t.Helper()
+// goTiers returns the tier and the blast go_called of each test finding of
+// the go.mod in dir, by the ID in its key: GO-2099-0001, or CVE-2099-0002,
+// the CVE alias that GO-2099-0002 shares with its GHSA twin.
+func goTiers(out finding.Output, dir string) map[string]string {
 	got := map[string]string{}
 	for _, f := range out.Findings {
 		id := f.Key[strings.LastIndex(f.Key, "|")+1:]
-		if !strings.HasPrefix(id, "GO-2099-") {
+		if !strings.Contains(id, "-2099-") || f.Component.Location.Path != filepath.Join(dir, "go.mod") {
 			continue
 		}
 		called := "nil"
 		if f.Blast.GoCalled != nil {
-			called = map[bool]string{true: "true", false: "false"}[*f.Blast.GoCalled]
+			called = fmt.Sprint(*f.Blast.GoCalled)
 		}
 		got[id] = f.Tier + " go_called=" + called
 	}
@@ -87,66 +119,201 @@ func checkTiers(t *testing.T, step string, got, want map[string]string) {
 	}
 }
 
-func TestGoCallResultIsReusedUntilTheModuleChanges(t *testing.T) {
-	f := &fakeGoCalls{result: map[string]bool{"GO-2099-0001": true, "GO-2099-0002": false}}
-	useFakeGoCalls(t, true, f)
-	dir := writeGoModule(t)
+// vulnlibMoreSymbols changes GO-2099-0001: a later modified time and a
+// second vulnerable symbol.
+const vulnlibMoreSymbols = `{"op":"put","id":"GO-2099-0001","vuln":{"id":"GO-2099-0001","modified":"2026-02-01T00:00:00Z","kind":"vuln","summary":"Test record: a vulnerable function that the code-go-calls fixture calls","severity":{"level":"critical","source":"osv"},"affected":[{"ecosystem":"Go","package":"example.com/vulnlib","ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.1.0"}]}],"imports":[{"path":"example.com/vulnlib/parse","symbols":["Unsafe","Other"]}],"action":{"type":"bump_dependency","fixed_versions":["1.1.0"]}}]}}`
+
+func TestGoCallResultIsReusedUntilSomethingItDependsOnChanges(t *testing.T) {
+	f := &fakeGoCalls{haveGo: true, called: map[string]bool{"GO-2099-0001": true, "GO-2099-0002": false}}
+	useFakeGoCalls(t, f)
+	dir := writeGoModule(t, "example.com/vulnlib")
 	o := codeOptions(t, builtFeed(t, "seq1"), dir)
 	want := map[string]string{
-		"GO-2099-0001": "notify go_called=true",
-		"GO-2099-0002": "list go_called=false",
+		"GO-2099-0001":  "notify go_called=true",
+		"CVE-2099-0002": "list go_called=false",
 	}
 
-	out := mustRun(t, o)
-	checkTiers(t, "first scan", goTiers(t, out), want)
-	if f.runs != 1 {
-		t.Fatalf("first scan ran the check %d times, want 1", f.runs)
+	steps := []struct {
+		name     string
+		change   func(t *testing.T)
+		wantRuns int
+	}{
+		{"the first scan runs the check", func(*testing.T) {}, 1},
+		{"a scan with no change uses the stored result", func(*testing.T) {}, 1},
+		{"a new go.sum runs it again", func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(dir, "go.sum"), []byte("example.com/vulnlib v1.0.0/go.mod h1:x=\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, 2},
+		{"a changed record runs it again", func(t *testing.T) {
+			o.FeedURL = builtFeed(t, "seq1", seqFolder(t, "go", vulnlibMoreSymbols))
+		}, 3},
+		{"another go command runs it again", func(t *testing.T) {
+			later := time.Now().Add(time.Hour)
+			if err := os.Chtimes(f.goBin, later, later); err != nil {
+				t.Fatal(err)
+			}
+		}, 4},
+		{"a not called answer six days old is used", func(*testing.T) {
+			o.Now = func() time.Time { return testNow.Add(6 * 24 * time.Hour) }
+		}, 4},
+		{"a not called answer eight days old is checked again", func(*testing.T) {
+			o.Now = func() time.Time { return testNow.Add(8 * 24 * time.Hour) }
+		}, 5},
 	}
-
-	out = mustRun(t, o)
-	checkTiers(t, "second scan", goTiers(t, out), want)
-	if f.runs != 1 {
-		t.Errorf("a scan with no change ran the check again (%d runs)", f.runs)
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, "go.sum"), []byte("example.com/vulnlib v1.0.0/go.mod h1:x=\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mustRun(t, o)
-	if f.runs != 2 {
-		t.Errorf("a new go.sum ran the check %d times in all, want 2", f.runs)
+	for _, s := range steps {
+		s.change(t)
+		out := mustRun(t, o)
+		checkTiers(t, s.name, goTiers(out, dir), want)
+		if f.runs != s.wantRuns {
+			t.Fatalf("%s: checks run = %d, want %d", s.name, f.runs, s.wantRuns)
+		}
 	}
 }
 
 func TestGoCallWithoutAResultKeepsTheNormalTier(t *testing.T) {
 	noData := map[string]string{
-		"GO-2099-0001": "notify go_called=nil",
-		"GO-2099-0002": "notify go_called=nil",
+		"GO-2099-0001":  "notify go_called=nil",
+		"CVE-2099-0002": "notify go_called=nil",
 	}
 	tests := []struct {
-		name     string
-		haveGo   bool
-		fake     fakeGoCalls
-		wantRuns int // after two scans
+		name   string
+		haveGo bool
+		err    error
+		// wantRuns is the total after a scan, a second scan at the same
+		// time, and a scan a day and an hour later.
+		wantRuns [3]int
+		// wantNotChecked says whether the go.mod is in the not checked list.
+		wantNotChecked bool
 	}{
-		// A failed check is stored, so the second scan does not run it again.
-		{"a check that fails", true, fakeGoCalls{err: errors.New("build failed")}, 1},
-		{"no go command", false, fakeGoCalls{result: map[string]bool{"GO-2099-0002": false}}, 0},
+		{"a failed analysis is tried again after a day", true, errors.New("build failed"), [3]int{1, 1, 2}, true},
+		{"a timeout waits for a change", true, gocall.ErrTimeout, [3]int{1, 1, 1}, true},
+		{"a child that is not there stores nothing", true, gocall.ErrChildUnavailable, [3]int{1, 2, 3}, false},
+		{"no go command", false, nil, [3]int{0, 0, 0}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			f := tc.fake
-			useFakeGoCalls(t, tc.haveGo, &f)
-			o := codeOptions(t, builtFeed(t, "seq1"), writeGoModule(t))
-			for i := range 2 {
+			f := &fakeGoCalls{haveGo: tc.haveGo, err: tc.err, called: map[string]bool{"GO-2099-0002": false}}
+			useFakeGoCalls(t, f)
+			dir := writeGoModule(t, "example.com/vulnlib")
+			o := codeOptions(t, builtFeed(t, "seq1"), dir)
+			for i, at := range []time.Duration{0, 0, 25 * time.Hour} {
+				o.Now = func() time.Time { return testNow.Add(at) }
 				out := mustRun(t, o)
-				checkTiers(t, "scan", goTiers(t, out), noData)
-				if i == 0 && len(out.Errors) > 0 {
-					t.Errorf("output errors = %q, want none: the check only lowers urgency", out.Errors)
+				checkTiers(t, fmt.Sprintf("scan %d", i+1), goTiers(out, dir), noData)
+				if len(out.Errors) > 0 {
+					t.Errorf("scan %d: output errors = %q, want none: the check only lowers urgency", i+1, out.Errors)
+				}
+				gotNC := false
+				for _, nc := range out.NotChecked {
+					if nc.Reason == inventory.ReasonGoCallCheckFailed && nc.Location == filepath.Join(dir, "go.mod") {
+						gotNC = true
+					}
+				}
+				if gotNC != tc.wantNotChecked {
+					t.Errorf("scan %d: go.mod in the not checked list = %v, want %v", i+1, gotNC, tc.wantNotChecked)
+				}
+				if f.runs != tc.wantRuns[i] {
+					t.Errorf("scan %d: checks run = %d, want %d", i+1, f.runs, tc.wantRuns[i])
 				}
 			}
-			if f.runs != tc.wantRuns {
-				t.Errorf("checks run = %d, want %d", f.runs, tc.wantRuns)
+		})
+	}
+}
+
+// otherCritical is a critical record with import paths for
+// example.com/other, so that a module that also requires it has the most
+// lowerable findings.
+const otherCritical = `{"op":"put","id":"GO-2099-0009","vuln":{"id":"GO-2099-0009","modified":"2026-01-02T00:00:00Z","kind":"vuln","summary":"Test record for example.com/other","severity":{"level":"critical","source":"osv"},"affected":[{"ecosystem":"Go","package":"example.com/other","ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.1.0"}]}],"imports":[{"path":"example.com/other","symbols":["F"]}],"action":{"type":"bump_dependency","fixed_versions":["1.1.0"]}}]}}`
+
+func TestGoCallBudgetChecksTheModulesWithMostFindingsFirst(t *testing.T) {
+	tests := []struct {
+		name       string
+		background bool
+		// wantChecked are the modules that the first scan checks, in order.
+		wantChecked []string
+	}{
+		{"a user scan spends four minutes", false, []string{"most", "first"}},
+		{"a background scan spends two minutes", true, []string{"most"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Each check takes three minutes. The folders are made in path
+			// order, so "most", made last, would be checked last by path.
+			f := &fakeGoCalls{haveGo: true, took: 3 * time.Minute, called: map[string]bool{"GO-2099-0002": false}}
+			useFakeGoCalls(t, f)
+			dirs := map[string]string{
+				"first":  writeGoModule(t, "example.com/vulnlib"),
+				"second": writeGoModule(t, "example.com/vulnlib"),
+				"most":   writeGoModule(t, "example.com/vulnlib", "example.com/other"),
+			}
+			name := map[string]string{}
+			for n, d := range dirs {
+				name[d] = n
+			}
+			o := codeOptions(t, builtFeed(t, "seq1", seqFolder(t, "go", otherCritical)), dirs["first"], dirs["second"], dirs["most"])
+			o.Background = tc.background
+			out := mustRun(t, o)
+			var got []string
+			for _, d := range f.dirs {
+				got = append(got, name[d])
+			}
+			if strings.Join(got, ",") != strings.Join(tc.wantChecked, ",") {
+				t.Errorf("checked %v, want %v", got, tc.wantChecked)
+			}
+			// A module that the budget did not reach keeps no call data, and
+			// nothing is stored for it, so the next scan checks it.
+			if tiers := goTiers(out, dirs["second"]); tiers["CVE-2099-0002"] != "notify go_called=nil" {
+				t.Errorf("module not reached: CVE-2099-0002 = %q, want notify with no call data", tiers["CVE-2099-0002"])
+			}
+			before := f.runs
+			mustRun(t, o)
+			if f.runs == before {
+				t.Error("the next scan did not check the modules the budget did not reach")
+			}
+		})
+	}
+}
+
+func TestGoCallChecksOnlyMatchesItCouldLower(t *testing.T) {
+	lowerable := match.Match{
+		Component: inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "example.com/vulnlib", Version: "1.0.0",
+			Location: inventory.Location{Path: "/code/app/go.mod"}, Dep: &inventory.DepInfo{LockFile: "go.mod"},
+		},
+		Record: feed.Record{ID: "GO-2099-0001", Aliases: []string{"CVE-2099-0001"}, Kind: feed.KindVuln,
+			Severity: feed.Severity{Level: feed.SeverityCritical}},
+		Affected:   feed.Affected{Ecosystem: "Go", Package: "example.com/vulnlib", Imports: []feed.GoImport{{Path: "example.com/vulnlib/parse"}}},
+		Confidence: match.Certain,
+	}
+	tests := []struct {
+		name   string
+		change func(m *match.Match, sig map[string]feed.Signal)
+		want   bool
+	}{
+		{"a certain critical runtime dependency in a go.mod", func(*match.Match, map[string]feed.Signal) {}, true},
+		{"a Go component outside a go.mod", func(m *match.Match, _ map[string]feed.Signal) {
+			m.Component.Location.Path = "/code/app/bin/tool"
+		}, false},
+		{"the standard library", func(m *match.Match, _ map[string]feed.Signal) { m.Component.Name = "stdlib" }, false},
+		{"an affected entry with no import paths", func(m *match.Match, _ map[string]feed.Signal) { m.Affected.Imports = nil }, false},
+		{"a development dependency", func(m *match.Match, _ map[string]feed.Signal) {
+			m.Component.Dep = &inventory.DepInfo{Dev: true}
+		}, false},
+		{"a KEV alias", func(_ *match.Match, sig map[string]feed.Signal) {
+			sig["CVE-2099-0001"] = feed.Signal{KEV: &feed.KEVInfo{DateAdded: "2026-11-01"}}
+		}, false},
+		{"high severity", func(m *match.Match, _ map[string]feed.Signal) { m.Record.Severity.Level = feed.SeverityHigh }, false},
+		{"a match that is not sure", func(m *match.Match, _ map[string]feed.Signal) { m.Confidence = "not_sure" }, false},
+		{"a malicious package", func(m *match.Match, _ map[string]feed.Signal) { m.Record.Kind = feed.KindMalicious }, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := lowerable
+			sig := map[string]feed.Signal{}
+			tc.change(&m, sig)
+			if got := goCallCheckable(m) && goCallLowerable(m, sig); got != tc.want {
+				t.Errorf("checked = %v, want %v", got, tc.want)
 			}
 		})
 	}

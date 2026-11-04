@@ -32,12 +32,14 @@ import (
 // time limit of its own.
 const (
 	childMemLimit = "256MiB"
-	childTimeout  = 2 * time.Minute
 	// childWaitDelay is how long Check waits for the child's output to close
 	// after the timeout kills it, because a `go list` started by the child
 	// can keep the output open.
 	childWaitDelay = 5 * time.Second
 )
+
+// childTimeout is the longest one child may run. Tests shorten it.
+var childTimeout = 2 * time.Minute
 
 // maxOutput is the most child output that Check keeps in memory. The stream
 // holds the records Check wrote and the call traces, which for one module is
@@ -69,18 +71,39 @@ var childCommand = func() ([]string, error) {
 	return []string{exe, "gocall"}, nil
 }
 
+// Key names one result of Check: a record, and the module that holds the
+// vulnerable code. One record can name several modules, and the module in
+// moduleDir can depend on more than one of them, so the record ID alone
+// does not say which dependency the answer is about.
+type Key struct {
+	ID     string
+	Module string
+}
+
+// Errors of Check that the engine treats apart from a failed analysis.
+var (
+	// ErrChildUnavailable means the child process could not start, or it
+	// was not a binary with the gocall subcommand (it exited with the usage
+	// code 64). It says nothing about the module.
+	ErrChildUnavailable = errors.New("gocall: the child process is not available")
+	// ErrTimeout means the analysis ran for the whole child time limit.
+	ErrTimeout = errors.New("gocall: the analysis took too long")
+)
+
 // Check reports, for each Go record in recs, whether the module in moduleDir
-// calls one of the record's vulnerable symbols. The result maps a record ID
-// to true when govulncheck finds a call path to a vulnerable symbol, and to
-// false when govulncheck saw the module at a vulnerable version but found no
-// call. A record that govulncheck did not report at all, or that has a Go
-// entry with no import paths, has no entry: that is missing data, and
-// missing data never lowers urgency (engine design 5.3). Check writes its
-// database in a new folder under tmpDir and removes it at the end. Any
-// failure returns an error and no result. Check never changes the files of
-// the module and never lets the go command reach the network
-// (childEnviron).
-func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir string) (map[string]bool, error) {
+// calls one of the record's vulnerable symbols. The result maps a record and
+// the vulnerable module to true when govulncheck finds a call path to a
+// vulnerable symbol, and to false when govulncheck saw the module at a
+// vulnerable version but found no call. A record that govulncheck did not
+// report at all, or that has a Go entry with no import paths, has no entry:
+// that is missing data, and missing data never lowers urgency (engine design
+// 5.3). Check writes its database in a new folder under tmpDir and removes it
+// at the end. Any failure returns an error and no result:
+// ErrChildUnavailable, ErrTimeout, the context's error when ctx ends, or
+// another error when the module cannot be loaded or analysed. Check never
+// changes the files of the module and never lets the go command reach the
+// network (childEnviron).
+func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir string) (map[Key]bool, error) {
 	absModule, err := filepath.Abs(moduleDir)
 	if err != nil {
 		return nil, err
@@ -96,7 +119,7 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir str
 		return nil, err
 	}
 	if len(ids) == 0 {
-		return map[string]bool{}, nil
+		return map[Key]bool{}, nil
 	}
 
 	out, err := runChild(ctx, absModule, dbDir)
@@ -105,6 +128,27 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir str
 	}
 	return parseFindings(out, ids)
 }
+
+// Main is the body of the hidden `gocall` subcommand of every binary that
+// runs engine.Run (flare-engine and flare-harness): Check starts the running
+// binary as its child. args are the module folder and the database folder.
+// It returns the exit code: 0, 1 when the analysis failed, or 64 for wrong
+// arguments, which runChild reads as "not a gocall child".
+func Main(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 {
+		fmt.Fprintln(stderr, "usage: gocall <module folder> <database folder>")
+		return exitUsage
+	}
+	if err := Child(context.Background(), args[0], args[1], stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "gocall: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// exitUsage is the exit code of a binary that was given a subcommand or
+// arguments it does not know, in flare-engine, flare-harness and Main.
+const exitUsage = 64
 
 // Child runs the govulncheck source analysis of the module in moduleDir
 // against the OSV files in dbDir and writes its JSON stream to stdout. It is
@@ -129,8 +173,9 @@ func Child(ctx context.Context, moduleDir, dbDir string, stdout, stderr io.Write
 func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 	argv, err := childCommand()
 	if err != nil {
-		return nil, fmt.Errorf("gocall: find the engine binary: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, childTimeout)
 	defer cancel()
 
@@ -146,14 +191,24 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
-	err = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
+	}
+	err = cmd.Wait()
+	var exit *exec.ExitError
 	switch {
 	case stdout.over:
 		return nil, errOutputTooLarge
 	case err == nil:
 		return stdout.buf.Bytes(), nil
+	case parent.Err() != nil:
+		// The caller ended the check (a cancelled scan, or the end of its
+		// time budget): that says nothing about the module.
+		return nil, fmt.Errorf("gocall: %w", parent.Err())
 	case ctx.Err() != nil:
-		return nil, fmt.Errorf("gocall: %w", ctx.Err())
+		return nil, ErrTimeout
+	case errors.As(err, &exit) && exit.ExitCode() == exitUsage:
+		return nil, fmt.Errorf("%w: %s", ErrChildUnavailable, lastLine(stderr.String()))
 	default:
 		return nil, fmt.Errorf("gocall: %w: %s", err, lastLine(stderr.String()))
 	}
@@ -173,8 +228,9 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 // dependencies are not on the Mac, or whose go.mod is not tidy, then fails
 // to load, and Check returns an error and no data.
 //
-// GOMAXPROCS is the engine's own, so a background scan, which runs on two
-// threads (main design 11.1), does not let its child use every CPU.
+// GOMAXPROCS is at most the engine's own and at most half the CPUs, the
+// limits of a background scan and of a user scan (main design 11.1), so
+// the child never takes more of the Mac than the scan that started it.
 func childEnviron(moduleDir string) []string {
 	mod := "-mod=readonly"
 	if _, err := os.Stat(filepath.Join(moduleDir, "vendor", "modules.txt")); err == nil {
@@ -194,7 +250,7 @@ func childEnviron(moduleDir string) []string {
 		"GOWORK=off",
 		"GOTOOLCHAIN=local",
 		"GOMEMLIMIT="+childMemLimit,
-		"GOMAXPROCS="+strconv.Itoa(runtime.GOMAXPROCS(0)),
+		"GOMAXPROCS="+strconv.Itoa(min(runtime.GOMAXPROCS(0), max(1, runtime.NumCPU()/2))),
 	)
 }
 
@@ -349,6 +405,7 @@ type message struct {
 	Finding *struct {
 		OSV   string `json:"osv"`
 		Trace []struct {
+			Module   string `json:"module"`
 			Function string `json:"function"`
 		} `json:"trace"`
 	} `json:"finding"`
@@ -358,13 +415,15 @@ type message struct {
 var errNoConfig = errors.New("gocall: the output has no govulncheck config message")
 
 // parseFindings reads the JSON stream and gives the result of Check for the
-// IDs in ids. An ID with a function frame is called. An ID with only module
-// or package findings is not called: govulncheck matched the module version,
-// loaded the code and found no call path. Other IDs get no entry.
-func parseFindings(out []byte, ids map[string]bool) (map[string]bool, error) {
+// IDs in ids. The module of a result is that of the first frame of the
+// trace: the vulnerable symbol, package or module. A record and module with
+// a function frame is called. One with only module or package findings is
+// not called: govulncheck matched the module version, loaded the code and
+// found no call path. Others get no entry.
+func parseFindings(out []byte, ids map[string]bool) (map[Key]bool, error) {
 	dec := json.NewDecoder(bytes.NewReader(out))
 	sawConfig := false
-	result := map[string]bool{}
+	result := map[Key]bool{}
 	for {
 		var m message
 		err := dec.Decode(&m)
@@ -378,15 +437,16 @@ func parseFindings(out []byte, ids map[string]bool) (map[string]bool, error) {
 			sawConfig = true
 		}
 		f := m.Finding
-		if f == nil || !ids[f.OSV] {
+		if f == nil || !ids[f.OSV] || len(f.Trace) == 0 || f.Trace[0].Module == "" {
 			continue
 		}
-		if _, seen := result[f.OSV]; !seen {
-			result[f.OSV] = false
+		k := Key{ID: f.OSV, Module: f.Trace[0].Module}
+		if _, seen := result[k]; !seen {
+			result[k] = false
 		}
 		for _, fr := range f.Trace {
 			if fr.Function != "" {
-				result[f.OSV] = true
+				result[k] = true
 				break
 			}
 		}

@@ -321,11 +321,6 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	stats.Matched, stats.Reused = len(mr.fresh), mr.reused
-	// The Go call check sets GoCalled on the matches before Build reads it.
-	// The stored matches hold no component, so they never keep a result.
-	if err := applyGoCalls(ctx, o, db, mr.matches); err != nil {
-		return finding.Output{}, Stats{}, err
-	}
 	// The findings are built again from every match with the signals of
 	// now, so a KEV or EPSS change reaches a reused match, and the places of
 	// each finding are counted over the whole scan, as a full match would.
@@ -333,6 +328,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// The Go call check sets GoCalled on the matches before Build reads it,
+	// and needs the signals to know which findings it could lower. The
+	// stored matches hold no component, so they never keep a result.
+	goNC, err := applyGoCalls(ctx, o, db, mr.matches, sig, now())
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	out.NotChecked = append(out.NotChecked, goNC...)
 	fs := finding.Build(mr.matches, sig, out.Generated)
 	// End-of-life findings come from the runtimes and the eol data, not from
 	// matches, so they are added after Build and the list is sorted again.

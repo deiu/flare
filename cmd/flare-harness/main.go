@@ -18,6 +18,7 @@ import (
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/harness"
 	"github.com/deiu/flare/internal/lock"
 )
@@ -57,6 +58,12 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return reviewCmd(args[1:], stdout, stderr)
 	case "report":
 		return reportCmd(args[1:], stdout, stderr)
+	case "gocall":
+		// The hidden child process of the Go call check. A harness run
+		// calls engine.Run in this process, so gocall.Check starts this
+		// binary as its child; without this case the child would exit with
+		// the usage code and no Go finding would get call data.
+		return gocall.Main(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "flare-harness: unknown subcommand %q\n%s\n", args[0], usage)
 	return exitUsage
