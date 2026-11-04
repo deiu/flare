@@ -118,6 +118,30 @@ func TestUnsupportedLockFile(t *testing.T) {
 	}
 }
 
+// The live QA found 298 findings in bun.lock files that the scan passed by
+// without a word. A lock file of a known ecosystem whose format Flare does
+// not read must still reach the not checked list.
+func TestBunLockFilesAreListedAsNotChecked(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"bun.lock", "bun.lockb"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Scan(context.Background(), []string{dir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NotChecked) != 2 {
+		t.Fatalf("NotChecked = %+v, want both bun files", res.NotChecked)
+	}
+	for _, nc := range res.NotChecked {
+		if nc.Reason != inventory.ReasonFormatNotSupported {
+			t.Errorf("%s: reason %q, want %q", nc.Name, nc.Reason, inventory.ReasonFormatNotSupported)
+		}
+	}
+}
+
 func TestScanMalformedLockFile(t *testing.T) {
 	res := scanFixture(t, "malformed", "npm")
 	if len(res.Errors) != 1 {

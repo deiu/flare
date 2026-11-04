@@ -119,6 +119,10 @@ var unsupportedLockFiles = map[string]bool{
 	"pom.xml": true, "gradle.lockfile": true, "buildscript-gradle.lockfile": true,
 }
 
+// unreadLockFiles are lock files of an ecosystem in the feed, in a format
+// that Flare does not read yet. They are listed as not checked too.
+var unreadLockFiles = map[string]bool{"bun.lock": true, "bun.lockb": true}
+
 // Scan finds the lock files under roots and returns their dependencies. A nil
 // cache means no cache.
 func Scan(ctx context.Context, roots []string, cache inventory.Cache) (Result, error) {
@@ -161,6 +165,13 @@ func (s *scanner) scan(ctx context.Context, roots []string, cache inventory.Cach
 			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
 				Kind: inventory.KindPackage, Name: base, Location: path,
 				Reason: inventory.ReasonEcosystemNotInFeed,
+			})
+			return nil
+		}
+		if unreadLockFiles[base] {
+			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindPackage, Name: base, Location: path,
+				Reason: inventory.ReasonFormatNotSupported,
 			})
 			return nil
 		}

@@ -368,7 +368,7 @@ func (OSVScanner) Available() bool { return available("osv-scanner") }
 func (OSVScanner) Run(ctx context.Context, t Target) ([]ToolFinding, error) {
 	switch t.Kind {
 	case TargetRepo:
-		out, err := runTool(ctx, "", "osv-scanner", "scan", "source", "-r", "--format", "json", t.Path)
+		out, err := runTool(ctx, "", "osv-scanner", "scan", "source", "-r", "--no-ignore", "--format", "json", t.Path)
 		if err != nil {
 			return nil, err
 		}
