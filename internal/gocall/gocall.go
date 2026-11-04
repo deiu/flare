@@ -102,8 +102,10 @@ var (
 // ErrChildUnavailable, ErrTimeout, the context's error when ctx ends, or
 // another error when the module cannot be loaded or analysed. Check never
 // changes the files of the module and never lets the go command reach the
-// network (childEnviron).
-func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir string) (map[Key]bool, error) {
+// network (childEnviron). goDir is the folder of the go command that the
+// caller found, or "" when go is on PATH; the child puts it first in its PATH
+// so that the analysis runs that go command (ruling R45).
+func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir, goDir string) (map[Key]bool, error) {
 	absModule, err := filepath.Abs(moduleDir)
 	if err != nil {
 		return nil, err
@@ -122,7 +124,7 @@ func Check(ctx context.Context, moduleDir string, recs []feed.Record, tmpDir str
 		return map[Key]bool{}, nil
 	}
 
-	out, err := runChild(ctx, absModule, dbDir)
+	out, err := runChild(ctx, absModule, dbDir, goDir)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +172,7 @@ func Child(ctx context.Context, moduleDir, dbDir string, stdout, stderr io.Write
 }
 
 // runChild starts the child process and returns its standard output.
-func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
+func runChild(ctx context.Context, moduleDir, dbDir, goDir string) ([]byte, error) {
 	argv, err := childCommand()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
@@ -180,7 +182,7 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], moduleDir, dbDir)...)
-	cmd.Env = childEnviron(moduleDir)
+	cmd.Env = childEnviron(moduleDir, goDir)
 	// The child runs `go list`, which starts more processes. A new process
 	// group lets the timeout kill all of them; a kill of the child alone
 	// would leave `go list` running.
@@ -231,18 +233,31 @@ func runChild(ctx context.Context, moduleDir, dbDir string) ([]byte, error) {
 // GOMAXPROCS is at most the engine's own and at most half the CPUs, the
 // limits of a background scan and of a user scan (main design 11.1), so
 // the child never takes more of the Mac than the scan that started it.
-func childEnviron(moduleDir string) []string {
+//
+// A goDir that is not empty goes first in PATH: the analysis runs `go list`
+// by name, and the engine may have found go outside a minimal PATH (ruling
+// R45).
+func childEnviron(moduleDir, goDir string) []string {
 	mod := "-mod=readonly"
 	if _, err := os.Stat(filepath.Join(moduleDir, "vendor", "modules.txt")); err == nil {
 		mod = "-mod=vendor"
 	}
 	var env []string
+	path := ""
 	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(userGoEnv, name) {
+		name, value, _ := strings.Cut(kv, "=")
+		switch {
+		case name == "PATH":
+			path = value
+		case !slices.Contains(userGoEnv, name):
 			env = append(env, kv)
 		}
 	}
+	if goDir != "" {
+		path = goDir + string(os.PathListSeparator) + path
+		path = strings.TrimSuffix(path, string(os.PathListSeparator))
+	}
+	env = append(env, "PATH="+path)
 	return append(env,
 		"GOFLAGS="+mod,
 		"GOPROXY=off",

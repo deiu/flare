@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,7 +78,7 @@ func TestCheckCalledAndNotCalled(t *testing.T) {
 		partImports,
 	}
 	tmp := t.TempDir()
-	got, err := Check(context.Background(), filepath.Join("testdata", "mod"), recs, tmp)
+	got, err := Check(context.Background(), filepath.Join("testdata", "mod"), recs, tmp, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +192,7 @@ func TestCheckFailsWithNoDataAndChangesNoFile(t *testing.T) {
 			}
 			dir := tt.module(t)
 			before := readTree(t, dir)
-			got, err := Check(context.Background(), dir, recs, t.TempDir())
+			got, err := Check(context.Background(), dir, recs, t.TempDir(), "")
 			if err == nil {
 				t.Errorf("Check = %v, want an error", got)
 			}
@@ -252,7 +253,7 @@ func TestCheckTellsAMissingChildAndATimeoutFromAFailedAnalysis(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, tc.parentTimeout)
 				defer cancel()
 			}
-			got, err := Check(ctx, filepath.Join("testdata", "mod"), recs, t.TempDir())
+			got, err := Check(ctx, filepath.Join("testdata", "mod"), recs, t.TempDir(), "")
 			if err == nil || got != nil {
 				t.Fatalf("Check = %v, %v, want an error and no data", got, err)
 			}
@@ -263,6 +264,35 @@ func TestCheckTellsAMissingChildAndATimeoutFromAFailedAnalysis(t *testing.T) {
 				if errors.Is(err, nw) {
 					t.Errorf("error = %v, must not be %v", err, nw)
 				}
+			}
+		})
+	}
+}
+
+// TestChildFindsTheGoCommandTheEngineFound checks ruling R45 in the child:
+// the engine may find go outside a minimal PATH (launchd, the app), and the
+// analysis runs `go list` by name, so the folder of that go command comes
+// first in the child's PATH.
+func TestChildFindsTheGoCommandTheEngineFound(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	tests := []struct {
+		name  string
+		goDir string
+		want  string
+	}{
+		{"a go found outside PATH", "/opt/homebrew/bin", "/opt/homebrew/bin:/usr/bin:/bin"},
+		{"a go found on PATH", "", "/usr/bin:/bin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var paths []string
+			for _, kv := range childEnviron(t.TempDir(), tt.goDir) {
+				if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+					paths = append(paths, v)
+				}
+			}
+			if len(paths) != 1 || paths[0] != tt.want {
+				t.Errorf("PATH = %q, want one PATH %q", paths, tt.want)
 			}
 		})
 	}

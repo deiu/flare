@@ -56,6 +56,30 @@ const (
 	goCallRecheckNotCalled = 7 * 24 * time.Hour
 )
 
+// findGo returns the go command: from PATH, else from the places where the
+// official installer, Homebrew and go install put it (ruling R45). launchd
+// and the app start the engine with a minimal PATH, so without these places
+// the check would never run there. A path with a slash makes goLookPath check
+// that one file only, and that it can be run. The child of the check gets the
+// folder of the go found first in its PATH, because the analysis runs
+// `go list` by name.
+func findGo(home string) (string, error) {
+	path, err := goLookPath("go")
+	if err == nil {
+		return path, nil
+	}
+	places := []string{"/usr/local/go/bin/go", "/opt/homebrew/bin/go", "/usr/local/bin/go"}
+	if home != "" {
+		places = append(places, filepath.Join(home, "go", "bin", "go"))
+	}
+	for _, p := range places {
+		if found, perr := goLookPath(p); perr == nil {
+			return found, nil
+		}
+	}
+	return "", err
+}
+
 // goModule is one Go module to check: the records it has lowerable matches
 // for, and how many such matches.
 type goModule struct {
@@ -83,7 +107,7 @@ type goModule struct {
 // and an error line would make the scan exit as if an area had failed. Only
 // a database error or a cancelled scan returns an error.
 func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, sig map[string]feed.Signal, now time.Time) ([]inventory.NotChecked, error) {
-	goPath, err := goLookPath("go")
+	goPath, err := findGo(o.Home)
 	if err != nil {
 		return nil, nil
 	}
@@ -126,7 +150,7 @@ func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, 
 				continue
 			}
 			var used time.Duration
-			r, used, err = goCallRun(ctx, o, db, mod, r.Fingerprint, budget-spent, now)
+			r, used, err = goCallRun(ctx, o, db, mod, r.Fingerprint, filepath.Dir(goPath), budget-spent, now)
 			spent += used
 			if err != nil {
 				return nil, err
@@ -183,7 +207,7 @@ func goCallFresh(r edb.GoCalls, now time.Time) bool {
 // its result and returns it with the time it used. A check that tells
 // nothing about the module stores nothing and gives no data: a child that
 // is not there, or the end of the scan's time budget.
-func goCallRun(ctx context.Context, o Options, db *edb.DB, mod *goModule, fp string, left time.Duration, now time.Time) (edb.GoCalls, time.Duration, error) {
+func goCallRun(ctx context.Context, o Options, db *edb.DB, mod *goModule, fp, goDir string, left time.Duration, now time.Time) (edb.GoCalls, time.Duration, error) {
 	tmp := filepath.Join(o.DataDir, "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return edb.GoCalls{}, 0, err
@@ -195,7 +219,7 @@ func goCallRun(ctx context.Context, o Options, db *edb.DB, mod *goModule, fp str
 	bctx, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
 	start := goCallClock()
-	res, cerr := goCallCheck(bctx, filepath.Dir(mod.path), recs, tmp)
+	res, cerr := goCallCheck(bctx, filepath.Dir(mod.path), recs, tmp, goDir)
 	used := goCallClock().Sub(start)
 	// A cancelled scan stores nothing: its failure says nothing about the
 	// module.

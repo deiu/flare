@@ -29,6 +29,11 @@ func TestMain(m *testing.M) {
 // lists the module folders checked, in order.
 type fakeGoCalls struct {
 	haveGo bool
+	// onlyAt, when set, is the one name the fake lookup finds: the go command
+	// is not on PATH but at this path.
+	onlyAt string
+	// goDir is the go folder that the last check was given for its child.
+	goDir  string
 	goBin  string
 	runs   int
 	dirs   []string
@@ -47,14 +52,15 @@ func useFakeGoCalls(t *testing.T, f *fakeGoCalls) {
 		t.Fatal(err)
 	}
 	f.clock = testNow
-	goLookPath = func(string) (string, error) {
-		if !f.haveGo {
+	goLookPath = func(name string) (string, error) {
+		if !f.haveGo || f.onlyAt != "" && name != f.onlyAt {
 			return "", errors.New("no go command")
 		}
 		return f.goBin, nil
 	}
 	goCallClock = func() time.Time { return f.clock }
-	goCallCheck = func(_ context.Context, dir string, recs []feed.Record, _ string) (map[gocall.Key]bool, error) {
+	goCallCheck = func(_ context.Context, dir string, recs []feed.Record, _, goDir string) (map[gocall.Key]bool, error) {
+		f.goDir = goDir
 		f.runs++
 		f.dirs = append(f.dirs, dir)
 		f.clock = f.clock.Add(f.took)
@@ -354,6 +360,39 @@ func TestGoCallTwinsShareOneValue(t *testing.T) {
 			dir := writeGoModule(t, "example.com/twin")
 			o := codeOptions(t, builtFeed(t, "seq1", seqFolder(t, "go", strings.Join(tc.records, "\n"))), dir)
 			checkTiers(t, "scan", goTiers(mustRun(t, o), dir), map[string]string{"CVE-2099-0020": tc.want})
+		})
+	}
+}
+
+// TestGoCallFindsGoOutsideThePath checks ruling R45: launchd and the app
+// start the engine with a minimal PATH, so the go command is also looked up
+// in the usual install places before the check gives up.
+func TestGoCallFindsGoOutsideThePath(t *testing.T) {
+	home := t.TempDir()
+	tests := []struct {
+		name     string
+		at       string
+		wantRuns int
+	}{
+		{"the official installer", "/usr/local/go/bin/go", 1},
+		{"Homebrew on Apple silicon", "/opt/homebrew/bin/go", 1},
+		{"Homebrew on Intel", "/usr/local/bin/go", 1},
+		{"go install in the home folder", filepath.Join(home, "go", "bin", "go"), 1},
+		{"a place Flare does not know", "/somewhere/else/go", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGoCalls{haveGo: true, onlyAt: tt.at, called: map[string]bool{"GO-2099-0001": true}}
+			useFakeGoCalls(t, f)
+			o := codeOptions(t, builtFeed(t, "seq1"), writeGoModule(t, "example.com/vulnlib"))
+			o.Home = home
+			mustRun(t, o)
+			if f.runs != tt.wantRuns {
+				t.Errorf("checks run = %d, want %d", f.runs, tt.wantRuns)
+			}
+			if f.runs > 0 && f.goDir != filepath.Dir(f.goBin) {
+				t.Errorf("the child got go folder %q, want the folder of the go found, %q", f.goDir, filepath.Dir(f.goBin))
+			}
 		})
 	}
 }
