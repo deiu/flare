@@ -28,6 +28,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/homebrew"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/inventory/runtimes"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
@@ -285,7 +286,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// Exposure is applied outside the scanners' cache, because open ports
+	// change with no file change. The port part runs on the raw components,
+	// so the end-of-life findings below see it too; the internet content
+	// part needs the product IDs that Resolve sets, so it runs on the result.
+	// Both come before matching, and finding.Build reads the live component
+	// on every scan, so a change of exposure alone changes the tier next scan.
+	if slices.Contains(areas, AreaMac) {
+		comps = applyPorts(ctx, o, comps, &out)
+	}
 	resolved, notChecked := match.Resolve(products, feedEcos, comps)
+	resolved = ports.Apply(resolved, nil, nil, products)
 	out.NotChecked = append(out.NotChecked, rollupExtensions(notChecked)...)
 
 	mr, err := matchChanged(db, resolved)
@@ -422,9 +433,36 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 	return r, nil
 }
 
+// applyPorts marks the components that listen on a reachable port. One failed
+// lsof call adds an error line and leaves every component not exposed by port:
+// no exposure is proven, so nothing is raised (it fails closed). It does not
+// make the mac area unclean, because the inventory of the area is complete
+// without it, and an unclean area would stop the deletion of stored findings
+// that are still true.
+func applyPorts(ctx context.Context, o Options, comps []inventory.Component, out *finding.Output) []inventory.Component {
+	var lister ports.Lister = ports.LsofLister{}
+	if o.Ports != nil {
+		lister = o.Ports
+	}
+	execPath := ports.ExecPath
+	if o.ExecPath != nil {
+		execPath = o.ExecPath
+	}
+	ls, err := lister.Listening(ctx)
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("ports: %v", err))
+		return comps
+	}
+	return ports.Apply(comps, ls, execPath, nil)
+}
+
 // componentID is the SHA-256 of the component as JSON: every field that a
 // match can read is in it, so equal IDs match the same records the same way.
+// Exposure is left out because no match reads it, and the live component is
+// put back on a stored match; with it, a new open port would match the
+// component again for nothing.
 func componentID(c inventory.Component) (string, error) {
+	c.Exposure = inventory.Exposure{}
 	body, err := json.Marshal(c)
 	if err != nil {
 		return "", err

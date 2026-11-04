@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -58,6 +60,12 @@ type goldenCase struct {
 	// FakeProcesses is the process list that the Mac app scan sees. The case
 	// never reads the processes of the real Mac. ExecPath may hold $INPUT.
 	FakeProcesses []goldenProcess `json:"fake_processes"`
+	// FakeListeners are the listening sockets that the exposure step sees, and
+	// FakeExecPaths gives the executable path of each process id (as a
+	// string key), with $INPUT allowed. The case never runs lsof on the real
+	// Mac.
+	FakeListeners []goldenListener  `json:"fake_listeners"`
+	FakeExecPaths map[string]string `json:"fake_exec_paths"`
 	// PreviousInput names a folder beside input/ that is scanned first, at the
 	// same path, before input/ replaces it: the stored result of the first
 	// scan is what the second one compares against (a stored app version).
@@ -78,6 +86,18 @@ type goldenMark struct {
 	Tier    string          `json:"tier"`
 	Facts   json.RawMessage `json:"facts"`
 }
+
+// goldenListener is one fake listening socket.
+type goldenListener struct {
+	PID  int    `json:"pid"`
+	Addr string `json:"addr"`
+	Port int    `json:"port"`
+}
+
+// goldenPorts is the fixed listener list of a case.
+type goldenPorts []ports.Listener
+
+func (g goldenPorts) Listening(context.Context) ([]ports.Listener, error) { return g, nil }
 
 // goldenProcess is one fake running process. Start is an RFC 3339 time; a
 // time long ago is before every file in the copied input, which are new.
@@ -111,6 +131,9 @@ type goldenFinding struct {
 	Tier       string    `json:"tier"`
 	ActionType string    `json:"action_type"`
 	Fix        match.Fix `json:"fix"`
+	// ExposedReason is checked only when expected.json gives it, because most
+	// cases do not care why a finding is exposed.
+	ExposedReason string `json:"exposed_reason,omitempty"`
 }
 
 // RunGolden runs one golden case folder: it builds the frozen feed, copies
@@ -145,6 +168,10 @@ func RunGolden(t *testing.T, caseDir string) {
 		}
 		procs = append(procs, macapps.Process{PID: len(procs) + 1, ExecPath: strings.ReplaceAll(p.ExecPath, goldenInputToken, input), Start: start})
 	}
+	listeners := goldenPorts{}
+	for _, l := range c.FakeListeners {
+		listeners = append(listeners, ports.Listener{PID: l.PID, Addr: l.Addr, Port: l.Port})
+	}
 	o := engine.Options{
 		DataDir:       t.TempDir(),
 		FeedURL:       feedDir,
@@ -158,6 +185,14 @@ func RunGolden(t *testing.T, caseDir string) {
 		// The scan never reads the processes of the real Mac. The first scan
 		// of a two step case sees no process, so nothing is pending yet.
 		Procs: goldenProcs{},
+		Ports: listeners,
+		ExecPath: func(pid int) (string, error) {
+			p, ok := c.FakeExecPaths[strconv.Itoa(pid)]
+			if !ok {
+				return "", fmt.Errorf("no fake exec path for process %d", pid)
+			}
+			return strings.ReplaceAll(p, goldenInputToken, input), nil
+		},
 	}
 	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
 		o.Folders = []string{filepath.Join(input, "code")}
@@ -324,6 +359,8 @@ func goldenFindingsOf(findings []finding.Finding, input string) []goldenFinding 
 			Tier:       f.Tier,
 			ActionType: f.Action.Type,
 			Fix:        f.Fix,
+
+			ExposedReason: f.ExposedReason,
 		})
 	}
 	return out
@@ -368,7 +405,11 @@ func goldenDiff(want, got []goldenFinding) string {
 			{"tier", w.Tier, g.Tier},
 			{"action_type", w.ActionType, g.ActionType},
 			{"fix", goldenFixString(w.Fix), goldenFixString(g.Fix)},
+			{"exposed_reason", w.ExposedReason, g.ExposedReason},
 		} {
+			if d.field == "exposed_reason" && d.want == "" {
+				continue
+			}
 			if d.want != d.got {
 				lines = append(lines, fmt.Sprintf("%s: %s: expected %s, got %s", key, d.field, d.want, d.got))
 			}

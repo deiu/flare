@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/ports"
 )
 
 // Scan areas. An empty Areas list means all three.
@@ -48,6 +49,12 @@ type Options struct {
 	// Procs lists the running processes for the pending relaunch check of
 	// Mac apps. Nil means the processes of this Mac; tests give a fixed list.
 	Procs macapps.ProcessLister
+	// Ports lists the listening TCP sockets for the exposure of components,
+	// and ExecPath gives the executable path of a process id. Nil means the
+	// lsof call and the kernel of this Mac; tests give fixed values. They are
+	// used only when the mac area runs.
+	Ports    ports.Lister
+	ExecPath func(pid int) (string, error)
 }
 
 // DefaultOptions returns the options of a normal run on the owner's Mac.

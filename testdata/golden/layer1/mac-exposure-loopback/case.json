@@ -1,0 +1,18 @@
+{
+  "areas": [
+    "mac"
+  ],
+  "feed": [
+    "seq1"
+  ],
+  "fake_listeners": [
+    {
+      "pid": 1,
+      "addr": "127.0.0.1",
+      "port": 6379
+    }
+  ],
+  "fake_exec_paths": {
+    "1": "$INPUT/root/opt/homebrew/Cellar/redis/7.2.0/bin/redis-server"
+  }
+}

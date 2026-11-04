@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ import (
 // lsofTimeout bounds the one lsof call per scan, so a stuck lsof cannot hold
 // up the whole scan.
 const lsofTimeout = 5 * time.Second
+
+const lsofPath = "/usr/sbin/lsof"
 
 // Listener is one listening TCP socket. Addr is the bind address without
 // brackets: "*" for a wildcard bind, otherwise an IPv4 or IPv6 address.
@@ -43,28 +46,32 @@ type Lister interface {
 // LsofLister is the production Lister. It runs lsof once.
 type LsofLister struct{}
 
-// Listening runs `lsof -nP -iTCP -sTCP:LISTEN -FpcnT` and parses its field
-// output. lsof exits with status 1 when it finds nothing, which is not an
-// error here.
+// Listening runs `/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -FpcnT` and parses its
+// field output. The path is absolute so that a program earlier in PATH cannot
+// stand in for lsof. lsof exits with status 1 when it cannot open some file
+// or finds nothing, and it still prints what it found, so that status is not
+// an error: the output is parsed.
 func (LsofLister) Listening(ctx context.Context) ([]Listener, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsofTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-FpcnT").Output()
+	out, err := exec.CommandContext(ctx, lsofPath, "-nP", "-iTCP", "-sTCP:LISTEN", "-FpcnT").Output()
 	if err != nil {
 		var ee *exec.ExitError
-		if !errors.As(err, &ee) || len(out) > 0 || ctx.Err() != nil {
+		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
 			return nil, fmt.Errorf("lsof: %w", err)
 		}
 	}
-	return parseLsofF(out)
+	return parseLsofF(out), nil
 }
 
 // parseLsofF reads lsof -F output. A "p" line starts a process, "c" names its
 // command, and each "n" line is the name of one socket, as host:port. Other
-// field lines (f, T) are not needed.
-func parseLsofF(out []byte) ([]Listener, error) {
+// field lines (f, T) are not needed. A line that cannot be read is skipped,
+// not fatal: one odd socket must not hide every other listener, and a
+// skipped listener only means one component fewer is marked exposed.
+func parseLsofF(out []byte) []Listener {
 	var ls []Listener
-	var pid int
+	pid := -1 // -1 until a readable "p" line; n lines of a bad process are skipped
 	var cmd string
 	for _, line := range strings.Split(string(out), "\n") {
 		if line == "" {
@@ -75,20 +82,20 @@ func parseLsofF(out []byte) ([]Listener, error) {
 		case 'p':
 			n, err := strconv.Atoi(val)
 			if err != nil {
-				return nil, fmt.Errorf("lsof pid %q: %w", val, err)
+				n = -1
 			}
 			pid, cmd = n, ""
 		case 'c':
 			cmd = val
 		case 'n':
-			addr, port, err := splitHostPort(val)
-			if err != nil {
-				return nil, err
+			host, port, err := splitHostPort(val)
+			if err != nil || pid < 0 {
+				continue
 			}
-			ls = append(ls, Listener{PID: pid, Command: cmd, Addr: addr, Port: port})
+			ls = append(ls, Listener{PID: pid, Command: cmd, Addr: host, Port: port})
 		}
 	}
-	return ls, nil
+	return ls
 }
 
 // splitHostPort splits an lsof socket name. net.SplitHostPort handles the
@@ -96,11 +103,11 @@ func parseLsofF(out []byte) ([]Listener, error) {
 func splitHostPort(name string) (string, int, error) {
 	host, p, err := net.SplitHostPort(name)
 	if err != nil {
-		return "", 0, fmt.Errorf("lsof socket name %q: %w", name, err)
+		return "", 0, err
 	}
 	port, err := strconv.Atoi(p)
 	if err != nil {
-		return "", 0, fmt.Errorf("lsof port in %q: %w", name, err)
+		return "", 0, err
 	}
 	return host, port, nil
 }
@@ -148,7 +155,7 @@ func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (s
 
 	paths := map[int]string{} // one procargs2 read per pid, "" when unreadable
 	for _, l := range ls {
-		if isLoopback(l.Addr) {
+		if !reachable(l.Addr) {
 			continue
 		}
 		p, seen := paths[l.PID]
@@ -156,6 +163,10 @@ func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (s
 			var err error
 			if p, err = execPath(l.PID); err != nil {
 				p = ""
+			} else if real, err := filepath.EvalSymlinks(p); err == nil {
+				// A Homebrew service runs from /opt/homebrew/opt/<name>, a
+				// link into the Cellar folder that the component names.
+				p = real
 			}
 			paths[l.PID] = p
 		}
@@ -187,14 +198,22 @@ func Apply(comps []inventory.Component, ls []Listener, execPath func(pid int) (s
 	return out
 }
 
-// isLoopback reports whether a bind address is reachable only from this Mac.
-// A wildcard ("*", "0.0.0.0", "::") and any other address are reachable.
-func isLoopback(addr string) bool {
-	if addr == "localhost" {
+// reachable reports whether a bind address can be reached from another
+// machine. A wildcard ("*", "0.0.0.0", "::") is reachable, a loopback address
+// (127.0.0.0/8, ::1, an IPv4-mapped loopback, "localhost") is not, and a
+// "%zone" suffix is dropped before parsing. An address that does not parse is
+// treated as not reachable: no exposure can be proven from it, and doubt must
+// not raise an alarm (the tier would notify on it).
+func reachable(addr string) bool {
+	if addr == "*" {
 		return true
 	}
-	ip := net.ParseIP(addr)
-	return ip != nil && ip.IsLoopback()
+	host, _, _ := strings.Cut(addr, "%")
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsUnspecified() || !ip.IsLoopback()
 }
 
 // owner returns the index of the component whose Location.Path is the longest

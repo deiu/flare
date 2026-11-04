@@ -1,0 +1,24 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Flare:macapp|brave|$INPUT/root/Applications/Brave Browser.app|120.0.1|CVE-2024-99201",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "update_app",
+      "fix": {
+        "version": "131.0"
+      },
+      "exposed_reason": "opens internet content"
+    },
+    {
+      "key": "vuln|Homebrew|redis|$INPUT/root/opt/homebrew/Cellar/redis/7.2.0|7.2.0|CVE-2024-99202",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "brew_upgrade",
+      "fix": {
+        "version": "7.2.5"
+      },
+      "exposed_reason": "listens on port 6379"
+    }
+  ]
+}

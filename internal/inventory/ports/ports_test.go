@@ -2,6 +2,8 @@ package ports
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
@@ -40,10 +42,7 @@ TST=LISTEN
 `
 
 func TestParseLsofF(t *testing.T) {
-	got, err := parseLsofF([]byte(lsofSample))
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := parseLsofF([]byte(lsofSample))
 	want := []Listener{
 		{PID: 404, Command: "appone", Addr: "*", Port: 53305},
 		{PID: 404, Command: "appone", Addr: "*", Port: 53305},
@@ -87,6 +86,12 @@ func TestLoopbackIgnored(t *testing.T) {
 		{"0.0.0.0", true},
 		{"::", true},
 		{"192.168.1.20", true},
+		{"[::ffff:127.0.0.1]", false},
+		{"::ffff:127.0.0.1", false},
+		{"::1%lo0", false},
+		{"fe80::1%en0", true},
+		{"not-an-address", false},
+		{"", false},
 	} {
 		t.Run(tc.addr, func(t *testing.T) {
 			comps := []inventory.Component{comp("redis", "/opt/homebrew/Cellar/redis/7.2.0")}
@@ -167,5 +172,54 @@ func TestApplyInternetContentExposesWithoutPort(t *testing.T) {
 	}
 	if e := got[2].Exposure; e.Reason != "listens on port 4000" || e.Port != 4000 {
 		t.Errorf("a port reason must win over internet content: %+v", e)
+	}
+}
+
+func TestParseLsofFSkipsABadLineAndKeepsTheRest(t *testing.T) {
+	out := "pxyz\ncbad\nn*:1111\np5\ncgood\nnno-port-here\nn*:2222\n"
+	got := parseLsofF([]byte(out))
+	want := []Listener{{PID: 5, Command: "good", Addr: "*", Port: 2222}}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestApplyOneProcessOnLoopbackAndWildcardIsExposed(t *testing.T) {
+	comps := []inventory.Component{comp("redis", "/opt/homebrew/Cellar/redis/7.2.0")}
+	ls := []Listener{
+		{PID: 1, Addr: "127.0.0.1", Port: 6379},
+		{PID: 1, Addr: "*", Port: 7000},
+	}
+	exec := execFrom(map[int]string{1: "/opt/homebrew/Cellar/redis/7.2.0/bin/redis-server"})
+	got := Apply(comps, ls, exec, nil)
+	if e := got[0].Exposure; !e.Exposed || e.Port != 7000 {
+		t.Errorf("exposure = %+v, want exposed on port 7000", e)
+	}
+}
+
+func TestApplyFollowsALinkToTheCellar(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cellar := filepath.Join(dir, "Cellar", "redis", "7.2.0")
+	if err := os.MkdirAll(filepath.Join(cellar, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cellar, "bin", "redis-server"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "opt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cellar, filepath.Join(dir, "opt", "redis")); err != nil {
+		t.Fatal(err)
+	}
+	comps := []inventory.Component{comp("redis", cellar)}
+	ls := []Listener{{PID: 1, Addr: "*", Port: 6379}}
+	exec := execFrom(map[int]string{1: filepath.Join(dir, "opt", "redis", "bin", "redis-server")})
+	got := Apply(comps, ls, exec, nil)
+	if got[0].Exposure.Port != 6379 {
+		t.Errorf("exposure = %+v, want port 6379", got[0].Exposure)
 	}
 }

@@ -1,0 +1,13 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Homebrew|redis|$INPUT/root/opt/homebrew/Cellar/redis/7.2.0|7.2.0|CVE-2024-99202",
+      "confidence": "certain",
+      "tier": "top",
+      "action_type": "brew_upgrade",
+      "fix": {
+        "version": "7.2.5"
+      }
+    }
+  ]
+}
