@@ -6,8 +6,10 @@ import (
 	"syscall"
 )
 
-// vacuumMargin is the free disk space that a full VACUUM needs beyond the
-// size of the database, for the WAL and for other writers on the disk.
+// vacuumMargin is the free disk space that a full VACUUM needs beyond twice
+// the size of the database, for other writers on the disk. The check assumes
+// that the temp folder of SQLite is on the same volume as the database, which
+// is true on a default macOS install.
 const vacuumMargin = 64 << 20
 
 // freeDiskBytes returns the free disk space that a normal user can use in dir.
@@ -22,10 +24,11 @@ func freeDiskBytes(dir string) (uint64, error) {
 // Compact gives free pages back to the disk. With full (a run --full) and a
 // database that is not in incremental auto_vacuum mode, it turns the mode on
 // and runs one VACUUM, which is the only way to convert a database that
-// already has tables. A VACUUM needs about the size of the database in free
-// disk space, so when the folder has less than that plus a margin it skips
-// the VACUUM and returns a note instead of an error: the database stays as
-// it was, and the next full run tries again. Otherwise, when free pages are
+// already has tables. In WAL mode a VACUUM can need twice the size of the
+// database in free disk space (a temp copy, then a WAL of the same size
+// before the checkpoint), so when the folder has less than that plus a
+// margin it skips the VACUUM and returns a note instead of an error: the
+// database stays as it was, and the next full run tries again. Otherwise, when free pages are
 // more than 10% of all pages, it runs an incremental vacuum. A checkpoint at
 // the end lets the file shrink, because in WAL mode the freed pages leave the
 // file only at a checkpoint.
@@ -87,7 +90,7 @@ func (s *Store) lowOnDisk() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	need := size + size/10 + vacuumMargin
+	need := 2*size + vacuumMargin
 	if free >= need {
 		return "", nil
 	}

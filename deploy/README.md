@@ -59,7 +59,7 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline
 
 The first run downloads full data sets and can take a long time. Later runs download only changes.
 
-The first `run --full` after the build that bounds the store compacts `pipeline.db` once, with a VACUUM. It needs free disk space of about the size of the database. It starts after the feed is published, so a failure never loses a run. When the disk is too full, the run prints a note, skips the VACUUM and tries again at the next `run --full`. Later runs give free pages back by themselves.
+The first `run --full` after the build that bounds the store compacts `pipeline.db` once, with a VACUUM. It needs free disk space of twice the size of the database. It starts after the feed is published, so a failure never loses a run. When the disk is too full, the run prints a note, skips the VACUUM and tries again at the next `run --full`. Later runs give free pages back by themselves.
 
 After you update to a version that keeps Go symbols in the feed, run `flare-pipeline run --full` once, so that the `go` shard is filled again with them.
 
