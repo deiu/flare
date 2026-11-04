@@ -1,0 +1,5 @@
+Package: libssl3t64
+Status: install ok installed
+Architecture: arm64
+Source: openssl
+Version: 3.0.13-0ubuntu3.4

@@ -1,0 +1,40 @@
+{
+  "findings": [
+    {
+      "key": "eol||debian|$INPUT/code/api/Dockerfile|buster|eol:debian:10",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "rebuild_image",
+      "fix": {
+        "version": "12",
+        "other_major": true
+      }
+    },
+    {
+      "key": "eol||node|$INPUT/code/api/Dockerfile|16-alpine|eol:nodejs:16",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "rebuild_image",
+      "fix": {
+        "version": "22-alpine",
+        "other_major": true
+      }
+    }
+  ],
+  "not_checked": [
+    {
+      "kind": "base_image",
+      "name": "${BASE}",
+      "version": "",
+      "location": "$INPUT/code/web/Dockerfile.prod",
+      "reason": "no_tag"
+    },
+    {
+      "kind": "image_package",
+      "name": "Docker",
+      "version": "",
+      "location": "",
+      "reason": "docker_not_running"
+    }
+  ]
+}

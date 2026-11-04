@@ -25,16 +25,17 @@ const (
 // match.Resolve from the product mapping, and SourceID keeps the raw identity
 // that the scanner saw (bundle ID, cask, extension ID, formula, image ref).
 type Component struct {
-	Kind      Kind         `json:"kind"`
-	Ecosystem string       `json:"ecosystem"`
-	Name      string       `json:"name"`
-	Version   string       `json:"version"`
-	SourceID  string       `json:"source_id"`
-	Location  Location     `json:"location"`
-	Dep       *DepInfo     `json:"dep,omitempty"`
-	App       *AppInfo     `json:"app,omitempty"`
-	Runtime   *RuntimeInfo `json:"runtime,omitempty"`
-	Exposure  Exposure     `json:"exposure"`
+	Kind      Kind           `json:"kind"`
+	Ecosystem string         `json:"ecosystem"`
+	Name      string         `json:"name"`
+	Version   string         `json:"version"`
+	SourceID  string         `json:"source_id"`
+	Location  Location       `json:"location"`
+	Dep       *DepInfo       `json:"dep,omitempty"`
+	App       *AppInfo       `json:"app,omitempty"`
+	Runtime   *RuntimeInfo   `json:"runtime,omitempty"`
+	BaseImage *BaseImageInfo `json:"base_image,omitempty"`
+	Exposure  Exposure       `json:"exposure"`
 	// SelfUpdates is set by match.Resolve on a cask whose product updates
 	// itself: the Caskroom folder then holds the version that brew installed,
 	// which can be older than the app that updated itself (ruling R10). It
@@ -83,6 +84,15 @@ type RuntimeInfo struct {
 	Manager string `json:"manager"`
 }
 
+// BaseImageInfo is the end-of-life identity of a Dockerfile base image: the
+// endoflife.date product and cycle its tag names, and the flavour of the tag
+// ("-alpine", "-slim") that a rebuild on a supported cycle keeps.
+type BaseImageInfo struct {
+	Product string `json:"product"`
+	Cycle   string `json:"cycle"`
+	Variant string `json:"variant"`
+}
+
 // Exposure says whether a component is reachable from outside, and why.
 type Exposure struct {
 	Exposed bool   `json:"exposed"`
@@ -110,6 +120,12 @@ const (
 	ReasonUnparsed           = "unparsed"
 	ReasonNotFromRegistry    = "not_from_registry"
 	ReasonEOLProductUnknown  = "eol_product_unknown"
+	// ReasonDockerNotRunning says that no Docker socket answered, so the
+	// images were not read. Flare never starts Docker to read them.
+	ReasonDockerNotRunning = "docker_not_running"
+	// ReasonImageTooLarge says that an image is above the size that the scan
+	// exports to temporary disk.
+	ReasonImageTooLarge = "image_too_large"
 	// ReasonLinkNotFollowed marks an app or folder that is a symbolic link:
 	// Flare never follows a link out of the folder it scans.
 	ReasonLinkNotFollowed = "link_not_followed"

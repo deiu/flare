@@ -195,6 +195,23 @@ func TestComponentsFromImageFS(t *testing.T) {
 			},
 		},
 		{
+			// Distroless images keep one file per package in status.d, each
+			// with a .md5sums file beside it that is not a package.
+			name: "distroless status.d",
+			dir:  "testdata/distroless12",
+			want: []string{
+				"Debian:12 base-files 12.4+deb12u5",
+				"Debian:12 tzdata 2024a-0+deb12u1",
+			},
+		},
+		{
+			// Debian sid has no VERSION_ID. "Debian" with no release names
+			// no feed shard, so the packages must not pass as components.
+			name:       "debian with no release",
+			dir:        "testdata/debiansid",
+			notChecked: inventory.ReasonDistroNotInFeed,
+		},
+		{
 			// An image with no dpkg or apk database (distroless static,
 			// scratch, an RPM distro) must be listed, never read as safe.
 			name:       "no package database",
@@ -345,13 +362,17 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 				{"Id": "sha256:deb", "RepoTags": []string{"app:1"}, "RepoDigests": []string{"app@sha256:d1"}},
 				// A dangling image has no tag; the engine never scans it.
 				{"Id": "sha256:old", "RepoTags": []string{"<none>:<none>"}, "RepoDigests": []string{}},
+				// An untagged image that a container still runs is listed.
+				{"Id": "sha256:orphan", "RepoTags": []string{}, "RepoDigests": []string{}},
+				// An image above the size limit is listed and never exported.
+				{"Id": "sha256:big", "RepoTags": []string{"big:1"}, "RepoDigests": []string{}, "Size": 3 << 30},
 			})
 		case "/containers/json":
 			var ports []map[string]any
 			if published.Load() {
 				ports = []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}}
 			}
-			json.NewEncoder(w).Encode([]map[string]any{{"ImageID": "sha256:deb", "Ports": ports}})
+			json.NewEncoder(w).Encode([]map[string]any{{"ImageID": "sha256:deb", "Ports": ports}, {"ImageID": "sha256:orphan"}})
 		case "/images/sha256:deb/get":
 			saves.Add(1)
 			w.Write(saved)
@@ -363,10 +384,27 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A tarball that a killed scan left behind is removed by the next one.
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	stale := filepath.Join(tmp, "flare-image-123.tar")
+	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	res, err := ScanImages(context.Background(), c, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale tarball still there: %v", err)
+	}
+	var nc []string
+	for _, n := range res.NotChecked {
+		nc = append(nc, n.Name+" "+n.Reason)
+	}
+	if want := []string{"big:1 image_too_large", "sha256:orphan no_tag"}; !reflect.DeepEqual(nc, want) {
+		t.Errorf("not checked = %q, want %q", nc, want)
 	}
 	if len(res.Errors) != 0 || len(res.Inputs) != 1 {
 		t.Fatalf("errors %v, inputs %d; want no errors and one input", res.Errors, len(res.Inputs))
@@ -428,6 +466,13 @@ FROM \
 FROM ${BASE}
 FROM web
 COPY --from=Build /out /out
+FROM localhost:5000/debian:12
+RUN apt-get update && \
+
+    apt-get install -y curl
+FROM \
+
+  alpine:3.20
 `
 	got, err := ParseFrom(strings.NewReader(src))
 	if err != nil {
@@ -438,6 +483,10 @@ COPY --from=Build /out /out
 		{Name: "node", Tag: "16-alpine", Line: 6},
 		{Name: "docker.io/library/python", Tag: "3.9-slim", Line: 11},
 		{Name: "${BASE}", Tag: "", Line: 14},
+		// A registry port is not a tag.
+		{Name: "localhost:5000/debian", Tag: "12", Line: 17},
+		// An empty line inside a continuation does not end the instruction.
+		{Name: "alpine", Tag: "3.20", Line: 21},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ParseFrom =\n%+v\nwant\n%+v", got, want)
@@ -449,29 +498,31 @@ func TestParseBaseImage(t *testing.T) {
 		name, image, tag string
 		want             BaseImage
 		reason           string
-		rebuild          string // WithCycle of the highest cycle
-		highest          string
 	}{
 		{name: "node major with variant", image: "node", tag: "16-alpine",
-			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "16", Variant: "-alpine"}, highest: "22", rebuild: "node:22-alpine"},
-		{name: "node full version keeps the major", image: "node", tag: "18.20.4-bookworm-slim",
-			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "18", Variant: "-bookworm-slim"}},
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "16", Variant: "-alpine"}},
+		{name: "node full version keeps the major and drops the release pin", image: "node", tag: "18.20.4-bookworm-slim",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "18", Variant: "-slim"}},
+		{name: "alpine release pin becomes the plain alpine flavour", image: "node", tag: "16.20-alpine3.18",
+			want: BaseImage{Image: "node", Product: "nodejs", Cycle: "16", Variant: "-alpine"}},
 		{name: "python minor with variant", image: "python", tag: "3.9-slim",
+			want: BaseImage{Image: "python", Product: "python", Cycle: "3.9", Variant: "-slim"}},
+		{name: "python release pin after the flavour", image: "python", tag: "3.9-slim-bookworm",
 			want: BaseImage{Image: "python", Product: "python", Cycle: "3.9", Variant: "-slim"}},
 		{name: "python patch drops to the minor", image: "python", tag: "3.12.1",
 			want: BaseImage{Image: "python", Product: "python", Cycle: "3.12"}},
 		{name: "python two-digit minor", image: "python", tag: "3.14",
 			want: BaseImage{Image: "python", Product: "python", Cycle: "3.14"}},
 		{name: "golang maps to go", image: "golang", tag: "1.22-alpine3.19",
-			want: BaseImage{Image: "golang", Product: "go", Cycle: "1.22", Variant: "-alpine3.19"}},
+			want: BaseImage{Image: "golang", Product: "go", Cycle: "1.22", Variant: "-alpine"}},
 		{name: "debian codename", image: "debian", tag: "buster",
-			want: BaseImage{Image: "debian", Product: "debian", Cycle: "10"}, highest: "12", rebuild: "debian:12"},
+			want: BaseImage{Image: "debian", Product: "debian", Cycle: "10"}},
 		{name: "debian codename with variant", image: "debian", tag: "bookworm-slim",
 			want: BaseImage{Image: "debian", Product: "debian", Cycle: "12", Variant: "-slim"}},
 		{name: "debian point release", image: "debian", tag: "11.9",
 			want: BaseImage{Image: "debian", Product: "debian", Cycle: "11"}},
-		{name: "ubuntu codename", image: "ubuntu", tag: "jammy-20240101",
-			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "22.04", Variant: "-20240101"}},
+		{name: "ubuntu codename drops the build date", image: "ubuntu", tag: "jammy-20240101",
+			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "22.04"}},
 		{name: "ubuntu number", image: "ubuntu", tag: "24.04",
 			want: BaseImage{Image: "ubuntu", Product: "ubuntu", Cycle: "24.04"}},
 		{name: "alpine patch drops to the minor", image: "alpine", tag: "3.20.3",
@@ -498,16 +549,8 @@ func TestParseBaseImage(t *testing.T) {
 			if reason != tt.reason {
 				t.Fatalf("reason = %q, want %q", reason, tt.reason)
 			}
-			if tt.reason != "" {
-				return
-			}
-			if got != tt.want {
+			if tt.reason == "" && got != tt.want {
 				t.Fatalf("ParseBaseImage = %+v, want %+v", got, tt.want)
-			}
-			if tt.rebuild != "" {
-				if r := got.WithCycle(tt.highest); r != tt.rebuild {
-					t.Fatalf("WithCycle(%s) = %q, want %q", tt.highest, r, tt.rebuild)
-				}
 			}
 		})
 	}
@@ -542,10 +585,13 @@ func TestScanDockerfiles(t *testing.T) {
 		if c.Kind != inventory.KindBaseImage {
 			t.Errorf("%s kind = %s, want base_image", c.Name, c.Kind)
 		}
-		comps = append(comps, rel+" "+c.Name+":"+c.Version+" "+c.SourceID)
+		if c.BaseImage == nil {
+			t.Fatalf("%s has no end-of-life identity", c.Name)
+		}
+		comps = append(comps, rel+" "+c.Name+":"+c.Version+" "+c.BaseImage.Product+":"+c.BaseImage.Cycle+c.BaseImage.Variant)
 	}
 	wantComps := []string{
-		"api/Dockerfile node:16-alpine nodejs:16",
+		"api/Dockerfile node:16-alpine nodejs:16-alpine",
 		"tools/Dockerfile.dev debian:buster debian:10",
 	}
 	if !reflect.DeepEqual(comps, wantComps) {

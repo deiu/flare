@@ -50,30 +50,46 @@ func cycleOf(product, compareEco, v string) (string, error) {
 	return major, nil
 }
 
-// BuildEOL makes the end-of-life findings of the runtimes (engine design 3.3
-// and 6.1, last paragraph): a runtime whose release line is marked eol in the
-// feed data. The finding is certain, because the feed states the end of life
+// BuildEOL makes the end-of-life findings of the runtimes and of the
+// Dockerfile base images (engine design 3.3 and 6.1, last paragraph; main
+// design 6.1, Dockerfiles): a runtime or base image whose release line is
+// marked eol in the feed data. The finding is certain, because the feed states the end of life
 // and no version range is involved; a not_sure one would be hidden by Tier.
 // The tier is list: an end-of-life runtime is advice, never an alarm. The fix
-// is the latest release of the highest supported line. The result is sorted
-// by key.
+// of a runtime is the latest release of the highest supported line; the fix
+// of a base image is the tag of the highest supported cycle with the same
+// flavour (node:16-alpine gives node:22-alpine). The result is sorted by key.
 func BuildEOL(comps []inventory.Component, lookup EOLLookup, now time.Time) ([]Finding, error) {
 	cache := map[string][]feed.EOLCycle{}
 	var out []Finding
 	for _, c := range comps {
-		product, eco := runtimeProduct(c)
-		if product == "" {
-			continue
-		}
-		cycle, err := cycleOf(product, eco, c.Version)
-		if err != nil {
-			// A version with no release line cannot be shown to be out of
-			// support; the runtime scan already lists folders whose name is
-			// not a version as not checked.
-			continue
+		var product, eco, cycle string
+		if c.Kind == inventory.KindBaseImage {
+			// The Dockerfile scan names the product and cycle of a base
+			// image from its tag; a tag it could not read is already on
+			// the not checked list and has no BaseImage. Cycles of every
+			// base image product are dotted numbers ("12", "22.04").
+			if c.BaseImage == nil {
+				continue
+			}
+			product, eco, cycle = c.BaseImage.Product, feed.EcoRuntime, c.BaseImage.Cycle
+		} else {
+			product, eco = runtimeProduct(c)
+			if product == "" {
+				continue
+			}
+			var err error
+			cycle, err = cycleOf(product, eco, c.Version)
+			if err != nil {
+				// A version with no release line cannot be shown to be out
+				// of support; the runtime scan already lists folders whose
+				// name is not a version as not checked.
+				continue
+			}
 		}
 		cycles, ok := cache[product]
 		if !ok {
+			var err error
 			if cycles, err = lookup(product); err != nil {
 				return nil, fmt.Errorf("end of life data for %s: %w", product, err)
 			}
@@ -134,7 +150,10 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 	}
 	fix := match.Fix{NoFix: true}
 	action := Action{Type: ActionUpdateApp, Title: "Move to a supported " + product, Steps: []string{}}
-	if latest != nil {
+	switch {
+	case c.Kind == inventory.KindBaseImage:
+		fix, action = rebuildAction(c, latest)
+	case latest != nil:
 		fix = match.Fix{Version: latest.Latest, OtherMajor: true}
 		action.Title = fmt.Sprintf("Update %s to %s", c.Name, latest.Latest)
 	}
@@ -165,5 +184,28 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 		Tier:          Tier(facts),
 		Blast:         Blast{Chain: []string{}},
 		Facts:         facts,
+	}
+}
+
+// rebuildAction is the fix of an end-of-life base image: rebuild on the tag
+// of the highest supported cycle, with the flavour of the old tag, so that an
+// alpine image stays alpine. The fix version is that tag. The Dockerfile is
+// named, because the person edits its FROM line; Flare never edits it.
+func rebuildAction(c inventory.Component, latest *feed.EOLCycle) (match.Fix, Action) {
+	from := c.Name + ":" + c.Version
+	if latest == nil {
+		return match.Fix{NoFix: true}, Action{
+			Type: ActionRebuildImage, Title: "Move " + from + " to a supported base image", Steps: []string{},
+		}
+	}
+	tag := latest.Cycle + c.BaseImage.Variant
+	to := c.Name + ":" + tag
+	return match.Fix{Version: tag, OtherMajor: true}, Action{
+		Type:  ActionRebuildImage,
+		Title: fmt.Sprintf("Rebuild on %s", to),
+		Steps: []string{
+			fmt.Sprintf("Change FROM %s to FROM %s in %s.", from, to, c.Location.Path),
+			"Rebuild the image and test it: a new base image can change system libraries.",
+		},
 	}
 }

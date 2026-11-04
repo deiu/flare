@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -40,19 +41,38 @@ type Result struct {
 	Inputs []inventory.Input
 }
 
+// API is what the image scan needs from Docker. *Client is the real one,
+// over the socket; the engine tests and the golden cases give a fake, so that
+// no test ever talks to the Docker of the Mac that runs it.
+type API interface {
+	Images(ctx context.Context) ([]Image, error)
+	Containers(ctx context.Context) ([]Container, error)
+	// ImageFS returns the final file system of one image and a function that
+	// removes what reading it left on disk. The caller calls it when done.
+	ImageFS(ctx context.Context, id string) (scalibrfs.FS, func(), error)
+}
+
+// maxImageSize is the largest image that the scan exports. A larger image
+// would need several gigabytes of temporary disk twice over (the export and
+// the copy that layerscanning makes), so it is listed as not checked instead.
+const maxImageSize = 2 << 30
+
 // ScanImages reads the OS packages of each tagged local image. An image whose
 // fingerprint is in the cache is not exported again; the others are exported
-// one at a time (main design 11.1), so at most one image tarball is on disk.
+// one at a time (main design 11.1), so at most one image is on disk.
 // Exposure comes from the running containers and is set on every scan, also
 // for a cached image, because a container can start or stop without any
 // change to the image. A nil cache means no cache.
-func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, error) {
+func ScanImages(ctx context.Context, api API, cache inventory.Cache) (Result, error) {
 	var res Result
-	images, err := c.Images(ctx)
+	// One engine runs at a time (engine.lock), so a tarball of this name
+	// that is still there was left by a scan that was killed.
+	removeStaleTarballs()
+	images, err := api.Images(ctx)
 	if err != nil {
 		return res, err
 	}
-	containers, err := c.Containers(ctx)
+	containers, err := api.Containers(ctx)
 	if err != nil {
 		// Without the containers Flare cannot tell which images are exposed,
 		// and a guess either way would be wrong
@@ -60,6 +80,10 @@ func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, 
 		return res, err
 	}
 	exposed := exposureByImage(containers)
+	running := map[string]bool{}
+	for _, c := range containers {
+		running[c.ImageID] = true
+	}
 	slices.SortFunc(images, func(a, b Image) int { return strings.Compare(a.ID, b.ID) })
 
 	for _, img := range images {
@@ -67,9 +91,15 @@ func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, 
 			return res, err
 		}
 		if len(img.Tags) == 0 {
-			// An untagged image is a replaced build or pull. The plan (Task
-			// 17) scans tagged images only, and a finding needs a name the
-			// person knows the image by.
+			// An untagged image is a replaced build or pull, and a finding
+			// needs a name the person knows the image by. One that a
+			// running container still uses is listed, because silence
+			// about a running image would read as safe.
+			if running[img.ID] {
+				res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+					Kind: inventory.KindImagePackage, Name: img.ID, Location: img.ID, Reason: inventory.ReasonNoTag,
+				})
+			}
 			continue
 		}
 		tags := slices.Clone(img.Tags)
@@ -82,6 +112,12 @@ func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, 
 			// so it is a fingerprint too.
 			fp = img.ID
 		}
+		if img.Size > maxImageSize {
+			res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+				Kind: inventory.KindImagePackage, Name: ref, Location: fp, Reason: inventory.ReasonImageTooLarge,
+			})
+			continue
+		}
 
 		var in inventory.Input
 		hit := false
@@ -89,7 +125,7 @@ func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, 
 			in, hit = cache.Get(img.ID, fp)
 		}
 		if !hit {
-			comps, nc, err := scanImage(ctx, c, img.ID, ref, fp)
+			comps, nc, err := scanImage(ctx, api, img.ID, ref, fp)
 			if err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s (%s): %v", ref, img.ID, err))
 				continue
@@ -107,18 +143,41 @@ func ScanImages(ctx context.Context, c *Client, cache inventory.Cache) (Result, 
 	return res, nil
 }
 
-// scanImage exports one image to a temporary tarball and reads its final
-// file system. The export goes over the socket that Connect found.
-// layerscanning's FromLocalDockerImage is not used: it finds the daemon with
-// the Docker SDK's FromEnv, which reads only DOCKER_HOST and otherwise uses
+func scanImage(ctx context.Context, api API, id, ref, digest string) ([]inventory.Component, []inventory.NotChecked, error) {
+	fsys, cleanup, err := api.ImageFS(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cleanup()
+	comps, nc := componentsFromFS(ctx, fsys, ref, digest)
+	return comps, nc, nil
+}
+
+// tarballPattern names the temporary export of one image.
+const tarballPattern = "flare-image-*.tar"
+
+func removeStaleTarballs() {
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), tarballPattern))
+	for _, p := range old {
+		os.Remove(p)
+	}
+}
+
+// ImageFS exports one image to a temporary tarball over the socket that
+// Connect found and reads its final file system. layerscanning's
+// FromLocalDockerImage is not used: it finds the daemon with the Docker SDK's
+// FromEnv, which reads only DOCKER_HOST and otherwise uses
 // /var/run/docker.sock, so it fails on a Docker Desktop that keeps its socket
 // only in the home folder; it also has no timeout.
-func scanImage(ctx context.Context, c *Client, id, ref, digest string) ([]inventory.Component, []inventory.NotChecked, error) {
-	f, err := os.CreateTemp("", "flare-image-*.tar")
+func (c *Client) ImageFS(ctx context.Context, id string) (scalibrfs.FS, func(), error) {
+	f, err := os.CreateTemp("", tarballPattern)
 	if err != nil {
 		return nil, nil, err
 	}
 	tarPath := f.Name()
+	// FromTarball copies the files it needs, so the tarball goes as soon as
+	// it is loaded: two full copies of a large image are never on disk
+	// while the extractors run.
 	defer os.Remove(tarPath)
 	saveErr := c.saveImage(ctx, id, f)
 	if err := f.Close(); err != nil && saveErr == nil {
@@ -131,13 +190,7 @@ func scanImage(ctx context.Context, c *Client, id, ref, digest string) ([]invent
 	if err != nil {
 		return nil, nil, err
 	}
-	// FromTarball copies the files it needs; the tarball can go now, so
-	// that two full copies of a large image are not on disk while the
-	// extractors run.
-	os.Remove(tarPath)
-	defer img.CleanUp()
-	comps, nc := componentsFromFS(ctx, img.FS(), ref, digest)
-	return comps, nc, nil
+	return img.FS(), func() { img.CleanUp() }, nil
 }
 
 // fileAPI gives an extractor's FileRequired the path and size of a file.
@@ -194,7 +247,10 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	}
 	if entries, err := fsys.ReadDir(dpkgStatusDir); err == nil {
 		for _, e := range entries {
-			if !e.IsDir() {
+			// status.d holds a .md5sums file beside each package file. The
+			// dpkg extractor declines it by name; giving it to the extractor
+			// would turn every one into a false "unparsed" entry.
+			if !e.IsDir() && !strings.HasSuffix(e.Name(), ".md5sums") {
 				jobs = append(jobs, job{path.Join(dpkgStatusDir, e.Name()), dpkgEx})
 			}
 		}
@@ -215,7 +271,7 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 
 	seen := map[string]bool{}
 	var comps []inventory.Component
-	unparsed := false
+	unparsed, noRelease := false, false
 	for _, j := range jobs {
 		pkgs, err := extract(ctx, fsys, j.path, j.ex)
 		if err != nil {
@@ -225,10 +281,16 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 		for _, p := range pkgs {
 			name, version := p.name, p.version
 			if p.ecosystem == "" {
-				// The extractor could not tell the distro release (no
-				// os-release), and an advisory without its release would
-				// be a guess.
+				// The extractor could not tell the distro (no os-release).
 				unparsed = true
+				continue
+			}
+			if !strings.Contains(p.ecosystem, ":") {
+				// "Debian" or "Alpine" with no release: os-release has no
+				// VERSION_ID (Debian testing or sid, a cut-down image). The
+				// feed splits these distros by release, so no advisory can
+				// be picked without a guess.
+				noRelease = true
 				continue
 			}
 			key := p.ecosystem + "\x00" + name + "\x00" + version
@@ -245,6 +307,9 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 				Location:  inventory.Location{ImageRef: imageRef, ImageDigest: digest},
 			})
 		}
+	}
+	if noRelease {
+		notChecked(inventory.ReasonDistroNotInFeed)
 	}
 	if unparsed {
 		notChecked(inventory.ReasonUnparsed)

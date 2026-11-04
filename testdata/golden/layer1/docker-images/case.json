@@ -1,0 +1,64 @@
+{
+  "areas": [
+    "docker"
+  ],
+  "feed": [
+    "seq1"
+  ],
+  "fake_docker": {
+    "images": [
+      {
+        "id": "sha256:aaa1",
+        "digest": "sha256:d0d1",
+        "tags": [
+          "api:1"
+        ],
+        "fs": "images/debian"
+      },
+      {
+        "id": "sha256:aaa2",
+        "digest": "sha256:d0d2",
+        "tags": [
+          "web:1"
+        ],
+        "fs": "images/debian"
+      },
+      {
+        "id": "sha256:aaa3",
+        "digest": "sha256:d0d3",
+        "tags": [
+          "worker:1"
+        ],
+        "fs": "images/alpine"
+      },
+      {
+        "id": "sha256:aaa4",
+        "digest": "sha256:d0d4",
+        "tags": [
+          "tools:1"
+        ],
+        "fs": "images/ubuntu"
+      }
+    ],
+    "containers": [
+      {
+        "image_id": "sha256:aaa2",
+        "ports": [
+          {
+            "ip": "0.0.0.0",
+            "public_port": 8080
+          }
+        ]
+      },
+      {
+        "image_id": "sha256:aaa1",
+        "ports": [
+          {
+            "ip": "127.0.0.1",
+            "public_port": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

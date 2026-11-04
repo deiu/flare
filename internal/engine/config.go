@@ -3,12 +3,14 @@
 package engine
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"time"
 
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/inventory/ports"
 )
@@ -55,6 +57,12 @@ type Options struct {
 	// used only when the mac area runs.
 	Ports    ports.Lister
 	ExecPath func(pid int) (string, error)
+	// Docker connects to Docker for the image scan. Nil means the Docker
+	// socket of this Mac (docker.Connect); tests and the golden cases give a
+	// fake, so that no test ever reads the images of the Mac it runs on. It
+	// returns an error that wraps docker.ErrNotRunning when Docker is not
+	// running.
+	Docker func(ctx context.Context, home string) (docker.API, error)
 }
 
 // DefaultOptions returns the options of a normal run on the owner's Mac.

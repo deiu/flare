@@ -50,11 +50,12 @@ type Client struct {
 
 // Image is one local image. Digest is the registry digest of the image
 // ("sha256:..."), or "" for an image that was built on the Mac and never
-// pushed or pulled.
+// pushed or pulled. Size is in bytes, as the daemon reports it.
 type Image struct {
 	ID     string
 	Digest string
 	Tags   []string
+	Size   int64
 }
 
 // Container is one running container and the ports it maps.
@@ -177,13 +178,14 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		ID          string   `json:"Id"`
 		RepoTags    []string `json:"RepoTags"`
 		RepoDigests []string `json:"RepoDigests"`
+		Size        int64    `json:"Size"`
 	}
 	if err := c.getJSON(ctx, "/images/json", &raw); err != nil {
 		return nil, fmt.Errorf("docker: list images: %w", err)
 	}
 	out := make([]Image, 0, len(raw))
 	for _, r := range raw {
-		img := Image{ID: r.ID}
+		img := Image{ID: r.ID, Size: r.Size}
 		for _, t := range r.RepoTags {
 			// Docker lists an image without a tag as "<none>:<none>".
 			if t != "" && t != "<none>:<none>" {

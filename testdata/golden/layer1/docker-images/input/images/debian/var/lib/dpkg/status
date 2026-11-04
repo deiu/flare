@@ -1,0 +1,10 @@
+Package: libssl3
+Status: install ok installed
+Architecture: arm64
+Source: openssl
+Version: 3.0.11-1~deb12u2
+
+Package: openssl
+Status: install ok installed
+Architecture: arm64
+Version: 3.0.11-1~deb12u2

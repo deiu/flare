@@ -3,3 +3,4 @@
 {"op":"put","id":"CVE-2024-35195","signal":{"cve":"CVE-2024-35195","severity":{"level":"medium","source":"nvd"},"epss":0.5,"percentile":0.9}}
 {"op":"put","id":"CVE-2025-99101","signal":{"cve":"CVE-2025-99101","severity":{"level":"high","source":"nvd"},"kev":{"date_added":"2025-08-01","required_action":"Apply updates per vendor instructions."},"epss":0.6,"percentile":0.95,"apple_exploited":true}}
 {"op":"put","id":"CVE-2025-99102","signal":{"cve":"CVE-2025-99102","severity":{"level":"medium","source":"nvd"},"epss":0.01,"percentile":0.4}}
+{"op":"put","id":"CVE-2024-99302","signal":{"cve":"CVE-2024-99302","severity":{"level":"high","source":"nvd"},"kev":{"date_added":"2024-09-02","required_action":"Apply updates per vendor instructions."},"epss":0.5,"percentile":0.9}}

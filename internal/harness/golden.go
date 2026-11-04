@@ -19,10 +19,13 @@ import (
 	"testing"
 	"time"
 
+	scalibrfs "github.com/google/osv-scalibr/fs"
+
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/match"
@@ -73,6 +76,80 @@ type goldenCase struct {
 	// Marks are stored in the engine database before the scan, as the owner
 	// or the harness would have stored them.
 	Marks []goldenMark `json:"marks"`
+	// FakeDocker is the Docker that the docker area sees. Left out, Docker
+	// is not running. The case never reads the Docker of the real Mac.
+	FakeDocker *goldenDocker `json:"fake_docker"`
+}
+
+// goldenDocker is a fake Docker: its images, each with its file system in a
+// folder of the case input, and its running containers.
+type goldenDocker struct {
+	Images     []goldenImage     `json:"images"`
+	Containers []goldenContainer `json:"containers"`
+}
+
+// goldenImage is one image. FS is the folder, relative to the case input,
+// that holds the final file system of the image.
+type goldenImage struct {
+	ID     string   `json:"id"`
+	Digest string   `json:"digest"`
+	Tags   []string `json:"tags"`
+	Size   int64    `json:"size"`
+	FS     string   `json:"fs"`
+}
+
+// goldenContainer is one running container and the ports it publishes.
+type goldenContainer struct {
+	ImageID string `json:"image_id"`
+	Ports   []struct {
+		IP         string `json:"ip"`
+		PublicPort int    `json:"public_port"`
+	} `json:"ports"`
+}
+
+// goldenDockerAPI serves a goldenDocker to the image scan.
+type goldenDockerAPI struct {
+	d     goldenDocker
+	input string
+}
+
+func (g goldenDockerAPI) Images(context.Context) ([]docker.Image, error) {
+	out := make([]docker.Image, 0, len(g.d.Images))
+	for _, im := range g.d.Images {
+		out = append(out, docker.Image{ID: im.ID, Digest: im.Digest, Tags: im.Tags, Size: im.Size})
+	}
+	return out, nil
+}
+
+func (g goldenDockerAPI) Containers(context.Context) ([]docker.Container, error) {
+	out := make([]docker.Container, 0, len(g.d.Containers))
+	for _, c := range g.d.Containers {
+		ct := docker.Container{ImageID: c.ImageID}
+		for _, p := range c.Ports {
+			ct.Ports = append(ct.Ports, docker.Port{IP: p.IP, PublicPort: p.PublicPort})
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+func (g goldenDockerAPI) ImageFS(_ context.Context, id string) (scalibrfs.FS, func(), error) {
+	for _, im := range g.d.Images {
+		if im.ID == id {
+			return scalibrfs.DirFS(filepath.Join(g.input, im.FS)), func() {}, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("fake docker has no image %s", id)
+}
+
+// goldenDockerConnect is engine.Options.Docker for a case.
+func goldenDockerConnect(d *goldenDocker, input string) func(context.Context, string) (docker.API, error) {
+	return func(context.Context, string) (docker.API, error) {
+		if d == nil {
+			return nil, docker.ErrNotRunning
+		}
+		return goldenDockerAPI{d: *d, input: input}, nil
+	}
 }
 
 // goldenMark is one stored mark or review (edb.MarkRecord). Its value may
@@ -193,6 +270,7 @@ func RunGolden(t *testing.T, caseDir string) {
 			}
 			return strings.ReplaceAll(p, goldenInputToken, input), nil
 		},
+		Docker: goldenDockerConnect(c.FakeDocker, input),
 	}
 	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
 		o.Folders = []string{filepath.Join(input, "code")}

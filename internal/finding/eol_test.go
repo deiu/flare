@@ -109,3 +109,69 @@ func TestBuildEOLWithNoSupportedLineHasNoFix(t *testing.T) {
 		t.Errorf("fix = %+v, tier %q; want no fix and the list tier", fs[0].Fix, fs[0].Tier)
 	}
 }
+
+func baseImage(name, tag, product, cycle, variant string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindBaseImage, Name: name, Version: tag, SourceID: name + ":" + tag,
+		Location:  inventory.Location{Path: "/r/Dockerfile"},
+		BaseImage: &inventory.BaseImageInfo{Product: product, Cycle: cycle, Variant: variant},
+	}
+}
+
+func TestBuildEOLRebuildsAnEndedBaseImageOnTheHighestSupportedCycle(t *testing.T) {
+	data := func(product string) ([]feed.EOLCycle, error) {
+		switch product {
+		case "debian":
+			return []feed.EOLCycle{
+				{Product: "debian", Cycle: "10", EOL: true, Latest: "10.13"},
+				{Product: "debian", Cycle: "12", EOL: false, Latest: "12.7"},
+				{Product: "debian", Cycle: "11", EOL: false, Latest: "11.11"},
+			}, nil
+		case "ubuntu":
+			return []feed.EOLCycle{
+				{Product: "ubuntu", Cycle: "20.04", EOL: true, Latest: "20.04.6"},
+				{Product: "ubuntu", Cycle: "24.04", EOL: false, Latest: "24.04.1"},
+				{Product: "ubuntu", Cycle: "22.04", EOL: false, Latest: "22.04.5"},
+			}, nil
+		}
+		return eolData(product)
+	}
+	tests := []struct {
+		name    string
+		comp    inventory.Component
+		wantKey string // empty: no finding
+		wantFix string
+	}{
+		{"node 16 alpine keeps the alpine flavour", baseImage("node", "16-alpine", "nodejs", "16", "-alpine"),
+			"eol||node|/r/Dockerfile|16-alpine|eol:nodejs:16", "22-alpine"},
+		{"debian buster moves to the highest cycle, not the next", baseImage("debian", "buster", "debian", "10", ""),
+			"eol||debian|/r/Dockerfile|buster|eol:debian:10", "12"},
+		{"ubuntu cycles compare as numbers", baseImage("ubuntu", "focal", "ubuntu", "20.04", ""),
+			"eol||ubuntu|/r/Dockerfile|focal|eol:ubuntu:20.04", "24.04"},
+		{"a supported cycle gives none", baseImage("node", "22", "nodejs", "22", ""), "", ""},
+		{"a base image with no end-of-life identity gives none",
+			inventory.Component{Kind: inventory.KindBaseImage, Name: "nginx", Version: "1.25"}, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, err := BuildEOL([]inventory.Component{tt.comp}, data, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantKey == "" {
+				if len(fs) != 0 {
+					t.Fatalf("got %d findings, want none", len(fs))
+				}
+				return
+			}
+			if len(fs) != 1 {
+				t.Fatalf("got %d findings, want 1", len(fs))
+			}
+			f := fs[0]
+			if f.Key != tt.wantKey || f.Confidence != match.Certain || f.Tier != List ||
+				f.Action.Type != ActionRebuildImage || f.Fix.Version != tt.wantFix || f.Fix.NoFix {
+				t.Errorf("finding = key %q confidence %q tier %q action %q fix %+v", f.Key, f.Confidence, f.Tier, f.Action.Type, f.Fix)
+			}
+		})
+	}
+}

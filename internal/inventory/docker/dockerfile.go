@@ -52,10 +52,12 @@ func ParseFrom(r io.Reader) ([]From, error) {
 		if strings.HasPrefix(trimmed, "#") {
 			continue
 		}
+		// An empty line never ends an instruction: Docker skips it, also
+		// inside a continued one.
+		if trimmed == "" {
+			continue
+		}
 		if inst.Len() == 0 {
-			if trimmed == "" {
-				continue
-			}
 			start = lineNo
 		}
 		if body, ok := strings.CutSuffix(trimmed, `\`); ok {
@@ -125,19 +127,16 @@ func splitRef(ref string) (name, tag string) {
 }
 
 // BaseImage is a base image that maps to an endoflife.date product and cycle.
-// Variant is the rest of the tag after the version ("-alpine", "-slim"),
-// kept so that the fix names the same flavour of a supported cycle.
+// Variant is the flavour of the tag after the version ("-alpine", "-slim"),
+// kept so that the fix names the same flavour of a supported cycle. Pins to
+// one OS release or build date ("alpine3.18", "bookworm", "20240101") are
+// dropped from it, because a newer cycle is built on newer releases and a
+// tag that keeps the old pin may not exist.
 type BaseImage struct {
 	Image   string // the official image name: "node", "debian"
 	Product string // the endoflife.date product: "nodejs", "debian"
 	Cycle   string // the endoflife.date cycle: "16", "3.9", "22.04"
 	Variant string
-}
-
-// WithCycle names the same image and variant in another cycle, for the
-// rebuild_image action: node:16-alpine with cycle 22 gives "node:22-alpine".
-func (b BaseImage) WithCycle(cycle string) string {
-	return b.Image + ":" + cycle + b.Variant
 }
 
 // eolProduct gives, for each official image Flare checks, its endoflife.date
@@ -187,9 +186,7 @@ func ParseBaseImage(name, tag string) (BaseImage, string) {
 	head, rest, _ := strings.Cut(tag, "-")
 	if cycle, ok := codenames[short][head]; ok {
 		b.Cycle = cycle
-		if rest != "" {
-			b.Variant = "-" + rest
-		}
+		b.Variant = flavour(rest)
 		return b, ""
 	}
 	m := leadingVersion.FindStringSubmatch(tag)
@@ -201,8 +198,39 @@ func ParseBaseImage(name, tag string) (BaseImage, string) {
 		return BaseImage{}, inventory.ReasonNoTag
 	}
 	b.Cycle = strings.Join(parts[:ep.parts], ".")
-	b.Variant = m[2]
+	b.Variant = flavour(m[2])
 	return b, ""
+}
+
+var alpinePin = regexp.MustCompile(`^alpine[0-9][0-9.]*$`)
+
+// flavour keeps the parts of a tag suffix that name a flavour and drops the
+// pins: a build date (all digits), a Debian or Ubuntu release name, and the
+// Alpine release of an alpine flavour ("alpine3.18" becomes "alpine").
+func flavour(suffix string) string {
+	var keep []string
+	for _, part := range strings.Split(suffix, "-") {
+		switch {
+		case part == "", strings.Trim(part, "0123456789") == "", isCodename(part):
+			continue
+		case alpinePin.MatchString(part):
+			part = "alpine"
+		}
+		keep = append(keep, part)
+	}
+	if len(keep) == 0 {
+		return ""
+	}
+	return "-" + strings.Join(keep, "-")
+}
+
+func isCodename(part string) bool {
+	for _, names := range codenames {
+		if _, ok := names[part]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // officialName returns the Docker Hub official image name ("node") for a
@@ -227,17 +255,21 @@ func isDockerfile(base string) bool {
 // ScanDockerfiles finds the Dockerfiles under roots and returns one
 // base_image component for each FROM that maps to an endoflife.date cycle,
 // and a not-checked entry for each other FROM. A component carries the image
-// name in Name, the tag as written in Version, the Dockerfile in
-// Location.Path and the feed's EOL key ("nodejs:16", product and cycle) in
-// SourceID. The match step finds the cycle with SourceID and builds the
-// rebuild_image target with ParseBaseImage(Name, Version) and
-// BaseImage.WithCycle.
+// name in Name ("node"), the tag as written in Version, the reference as
+// written in SourceID, the Dockerfile in Location.Path and the endoflife.date
+// product, cycle and flavour in BaseImage, from which finding.BuildEOL builds
+// the end-of-life finding and its rebuild_image target.
 func ScanDockerfiles(roots []string) (Result, error) {
 	var res Result
 	resolved := make([]string, 0, len(roots))
 	for _, r := range roots {
 		abs, err := filepath.EvalSymlinks(r)
 		if err != nil {
+			return res, err
+		}
+		// The stored paths must be absolute: the engine decides by folder
+		// which stored Dockerfile findings a scan covered.
+		if abs, err = filepath.Abs(abs); err != nil {
 			return res, err
 		}
 		resolved = append(resolved, abs)
@@ -294,11 +326,12 @@ func scanDockerfile(path string, d fs.DirEntry) (inventory.Input, error) {
 			continue
 		}
 		in.Components = append(in.Components, inventory.Component{
-			Kind:     inventory.KindBaseImage,
-			Name:     b.Image,
-			Version:  f.Tag,
-			SourceID: b.Product + ":" + b.Cycle,
-			Location: inventory.Location{Path: path},
+			Kind:      inventory.KindBaseImage,
+			Name:      b.Image,
+			Version:   f.Tag,
+			SourceID:  f.Name + ":" + f.Tag,
+			Location:  inventory.Location{Path: path},
+			BaseImage: &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant},
 		})
 	}
 	return in, nil

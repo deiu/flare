@@ -24,6 +24,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/appleos"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/inventory/extensions"
 	"github.com/deiu/flare/internal/inventory/homebrew"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
@@ -50,7 +51,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 3
+const cacheVersion = 4
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -62,6 +63,17 @@ type areaResult struct {
 	NotChecked []inventory.NotChecked
 	Errors     []string
 	Inputs     []inventory.Input
+	// docker is what the docker area covered. Its two parts fail apart: the
+	// images need a running Docker and the Dockerfiles do not, so an error
+	// in one must not keep the stored findings of the other.
+	docker dockerCoverage
+}
+
+// dockerCoverage says which part of the docker area ran with no error:
+// images only when Docker answered and every image was read, Dockerfiles
+// when every Dockerfile under the folders was read.
+type dockerCoverage struct {
+	images, dockerfiles bool
 }
 
 // areaScanner scans one area. An error means the whole area failed.
@@ -96,6 +108,7 @@ var areaScanners = []struct {
 }{
 	{AreaMac, []string{macapps.InputKind, homebrew.KindHomebrew, runtimes.KindRuntime, extensions.KindExtension, appleos.KindOSInput}, scanMac},
 	{AreaCode, []string{lockfiles.KindLockfile}, scanCode},
+	{AreaDocker, []string{docker.KindImage, docker.KindDockerfile}, scanDocker},
 }
 
 // Stats counts the work a scan did and the work it took from the last scans
@@ -232,6 +245,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	for _, name := range areas {
 		clean[name] = true
 	}
+	var dockerCov dockerCoverage
 	var stats Stats
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
 	kindArea := map[string]string{}
@@ -249,6 +263,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
 			clean[a.area] = false
 			continue
+		}
+		if a.area == AreaDocker {
+			dockerCov = res.docker
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
@@ -321,7 +338,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
-	covered := coverage(o, clean, out.Stale)
+	covered := coverage(o, clean, dockerCov, out.Stale)
 	if err := storeFindings(db, fs, covered); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -571,6 +588,48 @@ func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs}, nil
 }
 
+// scanDocker is the docker area: the OS packages of the local images, read
+// only when Docker already runs (main design 11.1), and the base images of
+// the Dockerfiles under the selected folders. Docker not running is a normal
+// state, not an error: it gives one not checked entry, and the image part
+// does not count as covered, so the stored image findings stay.
+func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
+	var out areaResult
+	connect := o.Docker
+	if connect == nil {
+		connect = func(ctx context.Context, home string) (docker.API, error) { return docker.Connect(ctx, home) }
+	}
+	api, err := connect(ctx, o.Home)
+	switch {
+	case errors.Is(err, docker.ErrNotRunning):
+		out.NotChecked = append(out.NotChecked, inventory.NotChecked{
+			Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning,
+		})
+	case err != nil:
+		out.Errors = append(out.Errors, fmt.Sprintf("images: %v", err))
+	default:
+		res, err := docker.ScanImages(ctx, api, env.Cache(docker.KindImage))
+		if err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("images: %v", err))
+		} else {
+			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
+			out.docker.images = len(res.Errors) == 0
+		}
+	}
+	// With no folder there are no Dockerfiles to read. Unlike the code area
+	// this is no error, because the images are the main part of the area.
+	if len(o.Folders) > 0 {
+		res, err := docker.ScanDockerfiles(o.Folders)
+		if err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("dockerfiles: %v", err))
+		} else {
+			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
+			out.docker.dockerfiles = len(res.Errors) == 0
+		}
+	}
+	return out, nil
+}
+
 // syncFeed brings the shards that the components need up to date and
 // returns the feed seq and the stale shards. With NoSync it only reads the
 // stored seq.
@@ -628,13 +687,18 @@ func signalIDs(ms []match.Match) []string {
 }
 
 // coverage returns what the scan covered, for SaveFindings (ruling R21): an
-// area that gave no error and, for code, a path under a scanned folder. Only
+// area that gave no error and, for code, a path under a scanned folder. The
+// docker area is judged by part: a Dockerfile (an absolute path) like code,
+// by folder, when the Dockerfile part gave no error; an image (no path in its
+// findings, the image ID as its input path) only when Docker answered and
+// every image was read, so that a scan while Docker is stopped keeps the
+// image findings. Only
 // there is a stored finding that the scan did not see known to be fixed. A
 // stale or missing shard covers nothing, because its old or absent data may
 // be why a finding is gone. A scan with NoSync covers nothing either: the
 // engine cannot know whether its stored shards are current, or whether a
 // needed shard was ever synced. It returns nil when nothing is covered.
-func coverage(o Options, clean map[string]bool, stale map[string]string) func(area, path string) bool {
+func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[string]string) func(area, path string) bool {
 	if o.NoSync || len(stale) > 0 {
 		return nil
 	}
@@ -652,10 +716,16 @@ func coverage(o Options, clean map[string]bool, stale map[string]string) func(ar
 		}
 	}
 	return func(area, path string) bool {
-		if !clean[area] {
+		if area == AreaDocker {
+			if !filepath.IsAbs(path) {
+				return dock.images
+			}
+			if !dock.dockerfiles {
+				return false
+			}
+		} else if !clean[area] {
 			return false
-		}
-		if area != AreaCode {
+		} else if area != AreaCode {
 			return true
 		}
 		for _, f := range folders {

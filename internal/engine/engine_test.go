@@ -71,8 +71,9 @@ func codeOptions(t *testing.T, feedDir string, folders ...string) Options {
 		Root:          t.TempDir(),
 		Now:           func() time.Time { return testNow },
 		NoNotifyState: true,
-		// No test reads the process table of the real Mac.
-		Procs: noProcs{},
+		// No test reads the process table or the Docker of the real Mac.
+		Procs:  noProcs{},
+		Docker: dockerStopped,
 		// Nor does any test run lsof on it.
 		Ports: fixedPorts{},
 	}
