@@ -6,7 +6,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 )
 
-const macGroupID = "update_os:Flare:apple-os:macOS"
+const macGroupID = "update_os:Flare:apple-os:macOS:/sys"
 
 // notifyRelease is a release finding at tier notify, with or without KEV.
 func notifyRelease(release, fix, installed string, kev bool) Finding {
@@ -68,5 +68,26 @@ func TestAnOSGroupNotifiesAgainWhenItBecomesMoreUrgent(t *testing.T) {
 	got, _ := Notifications(fs, sent)
 	if len(got) != 1 || got[0].VulnID != macGroupID || !got[0].KEV || len(got[0].FindingKeys) != 2 {
 		t.Errorf("a new KEV release must notify once with the whole group: %+v", got)
+	}
+}
+
+func TestOSNotificationTitleNamesTheHighestFixOfTheWholeGroup(t *testing.T) {
+	list := notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", false)
+	list.Tier = List
+	fs := []Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true), list}
+	got, _ := Notifications(fs, nil)
+	if len(got) != 1 || got[0].Title != "Update macOS to 15.7" || got[0].Action != got[0].Title || len(got[0].FindingKeys) != 2 {
+		t.Errorf("the title must match the group's fix: %+v", got)
+	}
+}
+
+func TestTwoOSComponentsAtDifferentPathsNeverShareANotification(t *testing.T) {
+	a := notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)
+	b := notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)
+	b.Component.Location.Path = "/other/SystemVersion.plist"
+	b.Key += "|other"
+	got, _ := Notifications([]Finding{a, b}, nil)
+	if len(got) != 2 {
+		t.Errorf("want two notifications, got %+v", got)
 	}
 }

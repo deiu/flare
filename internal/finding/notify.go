@@ -117,7 +117,7 @@ type Sent struct {
 // alarm the person.
 //
 // Ruling R31: the releases of one OS component are one problem for the person,
-// who does one update, so they share one ID: `update_os:<ecosystem>:<name>`,
+// who does one update, so they share one ID: `update_os:<ecosystem>:<name>:<location>`,
 // without the installed version, so that an update that is still behind keeps
 // the state. A later release record, or a new installed version, then
 // notifies only when it makes the group more urgent.
@@ -131,11 +131,11 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	due := map[string][]Finding{}
 	now := map[string]Sent{}
 	// The findings of each OS group, for the keys of its notification.
-	osGroup := map[string][]string{}
+	osGroup := map[string][]Finding{}
 	for _, f := range active {
 		if f.Action.Type == ActionUpdateOS && f.Tier != Hidden {
 			id := notifyID(f)
-			osGroup[id] = append(osGroup[id], f.Key)
+			osGroup[id] = append(osGroup[id], f)
 		}
 	}
 	for _, f := range active {
@@ -166,8 +166,13 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		if top.Action.Type == ActionUpdateOS {
 			// One update covers every release, so the title names the highest
 			// fix and the keys are all the releases of the group.
+			// The fix is the highest of the whole group, as Group shows it, and
+			// not only of the due findings: a release at a lower tier can have
+			// the higher fix.
 			high := top
-			for _, f := range fs {
+			keys = keys[:0]
+			for _, f := range osGroup[id] {
+				keys = append(keys, f.Key)
 				if higherFix(f, high) {
 					high = f
 				}
@@ -175,7 +180,6 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			product := osProduct(top.Component.Name)
 			title = osTitle(product, high.Fix.Version)
 			action = title
-			keys = slices.Clone(osGroup[id])
 		}
 		sort.Strings(keys)
 		out = append(out, Notification{
@@ -191,7 +195,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 // of a finding, or the OS group of an update_os finding.
 func notifyID(f Finding) string {
 	if f.Action.Type == ActionUpdateOS {
-		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name
+		return "update_os:" + f.Component.Ecosystem + ":" + f.Component.Name + ":" + locationOf(f.Component)
 	}
 	return f.VulnID
 }
