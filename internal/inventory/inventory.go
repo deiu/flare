@@ -1,0 +1,106 @@
+// Package inventory holds what the engine found on the Mac: the components it
+// checks against the feed and the inputs it could not check. The inventory
+// never leaves the Mac (docs/conventions/inventory-stays-on-the-mac.md).
+package inventory
+
+// Kind says where a component came from. The finding class (tool, code or
+// image) and the fix action depend on it.
+type Kind string
+
+// Component kinds.
+const (
+	KindApp          Kind = "app"
+	KindFormula      Kind = "formula"
+	KindCask         Kind = "cask"
+	KindExtension    Kind = "extension"
+	KindPackage      Kind = "package"
+	KindImagePackage Kind = "image_package"
+	KindOS           Kind = "os"
+	KindRuntime      Kind = "runtime"
+	KindBaseImage    Kind = "base_image"
+)
+
+// Component is one installed thing with a version. Ecosystem and Name are the
+// feed's names for it; for an app, cask or extension they are set by
+// match.Resolve from the product mapping, and SourceID keeps the raw identity
+// that the scanner saw (bundle ID, cask, extension ID, formula, image ref).
+type Component struct {
+	Kind      Kind
+	Ecosystem string
+	Name      string
+	Version   string
+	SourceID  string
+	Location  Location
+	Dep       *DepInfo
+	App       *AppInfo
+	Runtime   *RuntimeInfo
+	Exposure  Exposure
+}
+
+// Location says where a component was found: a path on disk, the repository
+// it belongs to, or the Docker image that holds it.
+type Location struct {
+	Path        string
+	Repo        string
+	ImageRef    string
+	ImageDigest string
+}
+
+// DepInfo describes a code dependency. DirectKnown is false when the lock file
+// cannot say whether the dependency is direct; the blast radius then assumes
+// the worst. GoCalled is nil when no Go call data exists.
+type DepInfo struct {
+	LockFile    string
+	Direct      bool
+	DirectKnown bool
+	Dev         bool
+	Chain       []string
+	GoCalled    *bool
+}
+
+// AppInfo describes a Mac app. Channel is the update channel the app reports
+// (Firefox "release" or "esr", Chrome "stable" or "extended"), or "" when it
+// is unknown. RunningVersion is set when a running copy is older than the
+// version on disk, because the running copy is the one exposed until a
+// relaunch.
+type AppInfo struct {
+	BundleID       string
+	Channel        string
+	UpdatePending  bool
+	RunningVersion string
+}
+
+// RuntimeInfo says which manager installed a language runtime: nvm, pyenv,
+// asdf, homebrew, official, apple or goroot. A Homebrew or Apple build can
+// carry fixes that the upstream version number does not show.
+type RuntimeInfo struct {
+	Manager string
+}
+
+// Exposure says whether a component is reachable from outside, and why.
+type Exposure struct {
+	Exposed bool
+	Reason  string
+	Port    int
+}
+
+// NotChecked is an input that Flare could not check, with the reason. It is
+// shown to the person, because no findings must never read as "safe" for an
+// input that was never checked (engine design, section 8, rule 5).
+type NotChecked struct {
+	Kind     Kind
+	Name     string
+	Version  string
+	Location string
+	Reason   string
+}
+
+// Reasons for a NotChecked entry.
+const (
+	ReasonNotInMapping       = "not_in_mapping"
+	ReasonEcosystemNotInFeed = "ecosystem_not_in_feed"
+	ReasonDistroNotInFeed    = "distro_not_in_feed"
+	ReasonNoTag              = "no_tag"
+	ReasonUnparsed           = "unparsed"
+	ReasonEOLProductUnknown  = "eol_product_unknown"
+)

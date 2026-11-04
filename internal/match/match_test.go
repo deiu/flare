@@ -1,0 +1,194 @@
+package match
+
+import (
+	"context"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/feedsync"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/testfeed"
+)
+
+// syncedDB returns an engine database that holds the seq1 test feed.
+func syncedDB(t *testing.T) *edb.DB {
+	t.Helper()
+	dir := t.TempDir()
+	feedDir := filepath.Join(dir, "feed")
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	src, err := feedsync.Open(feedDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := edb.Open(filepath.Join(dir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	need := feedsync.NeededShards([]string{"npm", "PyPI", "Go"})
+	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// got is the part of a match that the matcher decides.
+type got struct {
+	Component string
+	Record    string
+	Conf      string
+	Reasons   []string
+}
+
+func outcomes(ms []Match) []got {
+	var out []got
+	for _, m := range ms {
+		out = append(out, got{m.Component.Name, m.Record.ID, m.Confidence, m.Reasons})
+	}
+	return out
+}
+
+func runMatch(t *testing.T, db *edb.DB, comps []inventory.Component) []got {
+	t.Helper()
+	ms, err := MatchAll(db, comps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outcomes(ms)
+}
+
+func pkg(eco, name, version string) inventory.Component {
+	return inventory.Component{Kind: inventory.KindPackage, Ecosystem: eco, Name: name, Version: version}
+}
+
+func rt(name, version, manager string) inventory.Component {
+	return inventory.Component{Kind: inventory.KindRuntime, Ecosystem: feed.EcoRuntime, Name: name, Version: version, Runtime: &inventory.RuntimeInfo{Manager: manager}}
+}
+
+func macApp(product, channel, version, running string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: product, Version: version,
+		App: &inventory.AppInfo{Channel: channel, RunningVersion: running},
+	}
+}
+
+func TestMatchCertainAndNotSure(t *testing.T) {
+	db := syncedDB(t)
+	wget := inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "wget", Version: "1.24.4"}
+
+	tests := []struct {
+		name  string
+		comps []inventory.Component
+		want  []got
+	}{
+		{"a version inside the range is certain", []inventory.Component{pkg("npm", "lodash", "4.17.20")},
+			[]got{{"lodash", "GHSA-35jh-r3h4-6jhm", Certain, nil}}},
+		{"the fixed version does not match", []inventory.Component{pkg("npm", "lodash", "4.17.21")}, nil},
+		{"a Homebrew hint is not sure, and a Homebrew record is not an upstream record", []inventory.Component{wget},
+			[]got{{"wget", "BREW-wget-CVE-2024-38428", NotSure, []string{"homebrew_confidence_medium"}}}},
+		{"Homebrew node against the upstream record is not sure", []inventory.Component{rt("node", "20.12.0", "homebrew")},
+			[]got{{"node", "NODE-CVE-2024-27980", NotSure, []string{ReasonHomebrewVsUpstream}}}},
+		{"a formula against an upstream record is not sure with no manager set", []inventory.Component{
+			{Kind: inventory.KindFormula, Ecosystem: feed.EcoRuntime, Name: "node", Version: "20.12.0"},
+		}, []got{{"node", "NODE-CVE-2024-27980", NotSure, []string{ReasonHomebrewVsUpstream}}}},
+		{"nvm node against the upstream record is certain", []inventory.Component{rt("node", "20.12.0", "nvm")},
+			[]got{{"node", "NODE-CVE-2024-27980", Certain, nil}}},
+		{"Apple's Python is a vendor build", []inventory.Component{rt("python", "3.9.6", "apple")},
+			[]got{{"python", "CVE-2024-6232", NotSure, []string{ReasonVendorBuild}}}},
+		{"a malicious record matches like any other", []inventory.Component{pkg("npm", "evil-pkg", "1.0.1")},
+			[]got{{"evil-pkg", "MAL-2024-1001", Certain, nil}}},
+		{"a version that cannot be compared counts as affected and not sure", []inventory.Component{pkg("npm", "lodash", "file:../lodash")},
+			[]got{{"lodash", "GHSA-35jh-r3h4-6jhm", NotSure, []string{ReasonVersionNotComparable}}}},
+		{"a match in one entry wins over an entry that cannot be compared", []inventory.Component{pkg("npm", "two-entries", "1.0.0")},
+			[]got{{"two-entries", "GHSA-test-2ent-ries", Certain, nil}}},
+		{"an entry that cannot be compared still matches when no other entry does", []inventory.Component{pkg("npm", "two-entries", "3.0.0")},
+			[]got{{"two-entries", "GHSA-test-2ent-ries", NotSure, []string{ReasonVersionNotComparable}}}},
+		{"a hint with no range is not sure", []inventory.Component{macApp("vscode", "", "1.87.0", "")},
+			[]got{{"vscode", "CVE-2024-26156", NotSure, []string{"no_version_range"}}}},
+		{"matches come in component order, then record ID", []inventory.Component{
+			pkg("npm", "lodash", "4.17.20"), macApp("chrome", "stable", "100.0", ""),
+		}, []got{
+			{"lodash", "GHSA-35jh-r3h4-6jhm", Certain, nil},
+			{"chrome", "CVE-2023-4863", Certain, nil},
+			{"chrome", "CVE-2024-4671", Certain, nil},
+		}},
+		{"a lower running version is the one checked", []inventory.Component{macApp("chrome", "stable", "125.0", "120.0")},
+			[]got{{"chrome", "CVE-2024-4671", Certain, nil}}},
+		{"a higher running version is ignored", []inventory.Component{macApp("chrome", "stable", "120.0", "125.0")},
+			[]got{{"chrome", "CVE-2024-4671", Certain, nil}}},
+		{"a running version that cannot be compared is ignored", []inventory.Component{macApp("chrome", "stable", "125.0", "abc")}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := runMatch(t, db, tt.comps); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MatchAll =\n %+v\nwant\n %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchFirefoxExactWithChannel(t *testing.T) {
+	db := syncedDB(t)
+	products, ecos := mappingOf(t, db)
+	tests := []struct {
+		name string
+		comp inventory.Component
+		want []got
+	}{
+		{"release channel is certain", app("org.mozilla.firefox", "release", "125.0", "/Applications/Firefox.app"),
+			[]got{{"firefox", "CVE-2024-4367", Certain, nil}}},
+		{"esr channel is certain against the ESR record", app("org.mozilla.firefox", "esr", "115.10", "/Applications/Firefox.app"),
+			[]got{{"firefox-esr", "CVE-2024-4777", Certain, nil}}},
+		{"unknown channel is not sure", app("org.mozilla.firefox", "", "125.0", "/Applications/Firefox.app"),
+			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact"}}}},
+		// A beta build is neither the release nor the ESR product, so the
+		// channel does not pick the product the record names.
+		{"beta channel is not sure", app("org.mozilla.firefox", "beta", "125.0", "/Applications/Firefox.app"),
+			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact"}}}},
+		{"a cask has no channel and is not sure", cask("firefox", "125.0"),
+			[]got{{"firefox", "CVE-2024-4367", NotSure, []string{"mapping_not_exact"}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			comps, _ := Resolve(products, ecos, []inventory.Component{tt.comp})
+			if got := runMatch(t, db, comps); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MatchAll = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchChromeExtended(t *testing.T) {
+	db := syncedDB(t)
+	tests := []struct {
+		name    string
+		channel string
+		want    []got
+	}{
+		{"extended stable is not sure", "extended", []got{{"chrome", "CVE-2024-4671", NotSure, []string{"chrome_channel_extended"}}}},
+		{"beta is not sure", "beta", []got{{"chrome", "CVE-2024-4671", NotSure, []string{"chrome_channel_beta"}}}},
+		{"stable is certain", "stable", []got{{"chrome", "CVE-2024-4671", Certain, nil}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := runMatch(t, db, []inventory.Component{macApp("chrome", tt.channel, "120.0", "")}); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("MatchAll = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchPyPINormalized(t *testing.T) {
+	db := syncedDB(t)
+	want := []got{{"Foo_Bar", "PYSEC-2024-9001", Certain, nil}}
+	if got := runMatch(t, db, []inventory.Component{pkg("PyPI", "Foo_Bar", "1.0.0")}); !reflect.DeepEqual(got, want) {
+		t.Errorf("MatchAll = %+v, want %+v", got, want)
+	}
+}

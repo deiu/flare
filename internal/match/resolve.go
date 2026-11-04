@@ -1,0 +1,136 @@
+package match
+
+import (
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/mapping"
+)
+
+// firefoxBundleID is the bundle ID that Firefox and Firefox ESR share. Only
+// the update channel tells them apart (engine design, section 8, rule 6).
+const firefoxBundleID = "org.mozilla.firefox"
+
+// Resolve gives each app, cask and extension the feed ecosystem and name of
+// its product, and moves every component that the feed cannot check to the
+// not checked list with the reason (engine design, section 8, rule 5). The
+// order of the input is kept in both lists, and the input is not changed.
+//
+// A cask whose product is also installed as an app is dropped: the app is the
+// copy that runs, its version is the one to check, and two components would
+// give two findings for one product. Two apps of one product at two paths are
+// both kept, because each can have its own version.
+//
+// Other components already carry their feed ecosystem and name, so only the
+// feed coverage check applies to them. A base image is passed on unchanged:
+// it is checked against end-of-life data, not records, and has no ecosystem.
+func Resolve(products []feed.Product, feedEcos map[string]bool, comps []inventory.Component) ([]inventory.Component, []inventory.NotChecked) {
+	byID := map[string]feed.Product{}
+	byBundle := map[string]feed.Product{}
+	byCask := map[string]feed.Product{}
+	byExtension := map[string]feed.Product{}
+	for _, p := range products {
+		byID[p.ID] = p
+		// The first product wins for a shared key. The mapping allows a shared
+		// bundle ID only for products that are not exact, so the pipeline marks
+		// their records mapping_not_exact and such a match is never certain.
+		for _, b := range p.BundleIDs {
+			if _, ok := byBundle[b]; !ok {
+				byBundle[b] = p
+			}
+		}
+		for _, c := range p.Casks {
+			if _, ok := byCask[c]; !ok {
+				byCask[c] = p
+			}
+		}
+		for _, e := range p.ExtensionIDs {
+			if _, ok := byExtension[e]; !ok {
+				byExtension[e] = p
+			}
+		}
+	}
+
+	lookup := func(c inventory.Component) (feed.Product, bool) {
+		var p feed.Product
+		var ok bool
+		switch c.Kind {
+		case inventory.KindApp:
+			bundle := c.SourceID
+			if c.App != nil && c.App.BundleID != "" {
+				bundle = c.App.BundleID
+			}
+			if bundle == firefoxBundleID {
+				id := "firefox"
+				if c.App != nil && c.App.Channel == "esr" {
+					id = "firefox-esr"
+				}
+				p, ok = byID[id]
+			} else {
+				p, ok = byBundle[bundle]
+			}
+		case inventory.KindCask:
+			p, ok = byCask[c.SourceID]
+		case inventory.KindExtension:
+			p, ok = byExtension[c.SourceID]
+		}
+		// A product kind with no Flare ecosystem cannot be looked up in the
+		// feed, which is the same as not being in the mapping.
+		return p, ok && mapping.Ecosystem(p.Kind) != ""
+	}
+
+	// The apps are resolved first, so a cask seen before its app is still
+	// dropped.
+	appProducts := map[string]bool{}
+	for _, c := range comps {
+		if c.Kind == inventory.KindApp {
+			if p, ok := lookup(c); ok {
+				appProducts[p.ID] = true
+			}
+		}
+	}
+
+	var out []inventory.Component
+	var notChecked []inventory.NotChecked
+	for _, c := range comps {
+		switch c.Kind {
+		case inventory.KindApp, inventory.KindCask, inventory.KindExtension:
+			p, ok := lookup(c)
+			if !ok {
+				notChecked = append(notChecked, notCheckedOf(c, inventory.ReasonNotInMapping))
+				continue
+			}
+			if c.Kind == inventory.KindCask && appProducts[p.ID] {
+				continue
+			}
+			c.Ecosystem = mapping.Ecosystem(p.Kind)
+			c.Name = p.ID
+		case inventory.KindBaseImage:
+			out = append(out, c)
+			continue
+		}
+		if !feedEcos[c.Ecosystem] {
+			reason := inventory.ReasonEcosystemNotInFeed
+			if c.Kind == inventory.KindImagePackage {
+				reason = inventory.ReasonDistroNotInFeed
+			}
+			notChecked = append(notChecked, notCheckedOf(c, reason))
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, notChecked
+}
+
+// notCheckedOf names the component the way the person knows it: the scanner's
+// name, else its raw identity, and the path, else the image it is in.
+func notCheckedOf(c inventory.Component, reason string) inventory.NotChecked {
+	name := c.Name
+	if name == "" {
+		name = c.SourceID
+	}
+	loc := c.Location.Path
+	if loc == "" {
+		loc = c.Location.ImageRef
+	}
+	return inventory.NotChecked{Kind: c.Kind, Name: name, Version: c.Version, Location: loc, Reason: reason}
+}

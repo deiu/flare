@@ -1,8 +1,9 @@
-// Package match decides whether an installed version is affected by an OSV
-// record and which fixed version to recommend. A wrong answer here is a false
-// alarm or a hidden problem, so every version that cannot be ordered returns an
-// error that wraps version.ErrNotComparable and the caller lowers the
-// confidence (docs/conventions/doubt-means-not-sure.md).
+// Package match resolves inventory components to feed products, decides
+// whether an installed version is affected by an OSV record and with what
+// confidence, and which fixed version to recommend. A wrong answer here is a
+// false alarm or a hidden problem, so every version that cannot be ordered
+// returns an error that wraps version.ErrNotComparable and the caller lowers
+// the confidence (docs/conventions/doubt-means-not-sure.md).
 package match
 
 import (
