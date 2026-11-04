@@ -81,6 +81,17 @@ From the engine design talk (2026-11-04, details in the engine design):
 - Packages in Docker images notify only for KEV, a certain malicious package, or a critical CVE in a running container with a published port.
 - The user's local agent can read the findings and notifications and help act on them (engine design section 12). The findings may then go to the agent's model provider: an accepted exception to "the inventory stays on the Mac", after a warning.
 
+From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-engine-first-run.md` and the plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`), all (owner):
+
+- The Go call check first checks imports (33 MB); the call analysis runs only where the vulnerable package is imported, with its own limits (soft 1 GiB, hard 1.5 GiB). The 300 MB target stays for the engine process.
+- The engine database stores records compressed, drops a distro shard that no scan needed for 30 days, and cleans up stale rows. Stored data must have a bound, and data that is no longer useful (for example a fixed finding) is discarded. The owner's marks and the harness reviews must survive the cleanup.
+- One notification per app update, like the macOS group.
+- The cost of R50 is accepted.
+- Browsers: Arc and Zen first, through the browser engine they ship; then Edge, Brave, Vivaldi, Opera and Dia. Electron apps later, as "not sure" list items.
+- Homebrew: map the formulas that matter most to their CVE products, starting with the formulas on the owner's Mac.
+- Go call check: use the newest Go on the Mac, add a "run go mod download" hint for missing modules, and match the stdlib of a go.mod at the Go that builds it.
+- Rulings R50 to R55 are approved.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner
@@ -94,16 +105,7 @@ The full design, with the calls the author made, is in the spec. Each item there
 4. **Percentile at 2 decimals.** I rounded the EPSS percentile to 2 decimals, because at 3 decimals one EPSS day changed 40% of the signals file. Simulated churn at 2 decimals: 4.4%. Measure it again after a real EPSS day. Accept or reject.
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
 6. **UI design talk.** Choose when to start it. It must end before the app work.
-7. **Engine QA (2026-11-04).** The details are in `docs/superpowers/reports/2026-11-engine-first-run.md`, section "Decisions for the owner":
-   - The memory of the Go call child: 724 MB against the target of 300 MB. A hard limit loses call data; a higher target for the child keeps it.
-   - The data folder: distro shards stay after their image is gone (496 MB with one Debian image, limit 500 MB).
-   - Notification groups: one notification per vulnerability gave 61 notifications for one app update. A group per app update, like the macOS group (R31), would give one.
-   - The cost of R50: high stdlib findings of a go.mod go to `top` as "not sure", and medium ones are hidden.
-   - A Chromium browser that is not in the mapping ships its Chromium version in its framework, so it can be mapped to the Chrome records as "not sure".
-   - Homebrew coverage: `brew vulns` found 23 issues that the Homebrew advisory repository does not have.
-   - bun.lock support, with the private registry rule (R43) for that format.
-   - The Go call check takes the first `go` on PATH, not the newest Go found.
-   - The rulings R50 to R55 change or refine approved rules (`docs/QA.md` section 5).
+7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is in `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`.
 
 ## 5. Decisions for the engine plan
 

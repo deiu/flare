@@ -193,8 +193,8 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
    - R42: every whole-Mac scan is saved for the agent, marked incomplete when part of it failed.
    - R43 to R48, from the final review: private registries not checked, an agent cannot hide a notification that was never sent, the go command search, `missing` apart from `stale`, the Docker time budget, and counts instead of app names for the agent.
    - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4).
-   - R50 to R53, from the live QA (section "Engine live QA"): the Go standard library of a go.mod is "not sure", because the go line is only the lowest permitted Go (it was the largest source of `notify` findings); Chrome `universal` and `arm64` are the stable channel; Node.js fixes keep the Node major line; the harness join of go.sum and image digests.
-3. **The memory of the Go call check.** The engine itself stays near 100 to 200 MB, but its Go call child (the govulncheck analysis) used up to 724 MB on the owner's repos. `GOMEMLIMIT=256MiB` is only a soft target and does not stop a larger live heap. Choose: a hard limit (the engine stops a child above it, and that module gets no call data, so its critical findings stay at `notify`), or a higher target for the child only.
+   - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
+3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
 4. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).
 
 ## 6. How to resume with an agent
