@@ -46,9 +46,10 @@ type CleanupStats struct {
 //
 // The caller must pass a complete findings list and the notification IDs of
 // all its findings: a scan that did not see the whole Mac must not call this,
-// because a finding it did not cover would look fixed. codeFolders should list each folder as it was given and with links
-// resolved, because the scanner stores resolved paths. When the free pages
-// are then more than 10% of the file, it runs an incremental vacuum.
+// because a finding it did not cover would look fixed. codeFolders should
+// list each folder as it was given and with links resolved, because the
+// scanner stores resolved paths. When the free pages are then more than 10%
+// of the file, it runs an incremental vacuum.
 func (d *DB) Cleanup(now time.Time, codeFolders []string, liveNotifyIDs map[string]bool) (CleanupStats, error) {
 	var st CleanupStats
 	tx, err := d.db.Begin()

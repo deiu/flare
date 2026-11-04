@@ -130,9 +130,9 @@ const schemaVersion = 3
 // schema makes them again. The next sync downloads the shards again. The
 // marks, notified rows, settings, findings and the rest of the feed state are
 // not touched: they cannot be made again. Version 3 adds one column to marks
-// and one to notified, and drops nothing. A database of version 1 or 0 goes through both steps in
-// one transaction, in order. A failure before the commit leaves the database
-// as it was.
+// and one to notified, and drops nothing. A database of version 1 or 0 goes
+// through both steps in one transaction, in order. A failure before the
+// commit leaves the database as it was.
 func migrate(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {

@@ -469,7 +469,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Mac has a complete findings list, so only then does a missing key mean
 	// "fixed" (ruling R63).
 	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
-		if err := cleanupStale(db, o.Folders, fs, now()); err != nil {
+		if err := cleanupStale(db, o.Folders, now()); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("stale rows were not removed: %v", err))
 		}
 	}
@@ -860,12 +860,22 @@ const StorageLimitBytes = 500 << 20
 // cleanupStale deletes the rows that nothing needs any more (ruling R63). The
 // code folders are given as the owner wrote them and with links resolved,
 // because the scanners store resolved paths.
-func cleanupStale(db *edb.DB, folders []string, fs []finding.Finding, now time.Time) error {
-	// The notification IDs of every finding of this scan, marked ones too: a
-	// notified row of a live ID keeps that vuln or group quiet (R28, R59).
-	live := make(map[string]bool, len(fs))
-	for _, f := range fs {
-		live[finding.NotifyID(f)] = true
+func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
+	// The notification IDs of every stored finding keep their notified rows
+	// quiet (R28, R59). The table holds this scan's findings, marked ones
+	// too, and also those of an area that this scan did not cover (images
+	// while Docker is stopped); a row must not go in that case, or the alert
+	// would come again when Docker answers.
+	live := map[string]bool{}
+	bodies, err := db.StoredFindingJSONs()
+	if err != nil {
+		return err
+	}
+	for _, body := range bodies {
+		var f finding.Finding
+		if json.Unmarshal(body, &f) == nil {
+			live[finding.NotifyID(f)] = true
+		}
 	}
 	var all []string
 	for _, f := range folders {
@@ -878,7 +888,7 @@ func cleanupStale(db *edb.DB, folders []string, fs []finding.Finding, now time.T
 			}
 		}
 	}
-	_, err := db.Cleanup(now, all, live)
+	_, err = db.Cleanup(now, all, live)
 	return err
 }
 

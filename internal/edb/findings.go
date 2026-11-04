@@ -97,6 +97,26 @@ func (d *DB) SaveFindings(fs []StoredFinding, covered func(key, area, path strin
 	return tx.Commit()
 }
 
+// StoredFindingJSONs returns the JSON of every stored finding, including
+// those of areas that the last scan did not cover. The caller decodes them;
+// this package cannot import finding.
+func (d *DB) StoredFindingJSONs() ([][]byte, error) {
+	rows, err := d.rd.Query(`SELECT json FROM findings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		out = append(out, []byte(body))
+	}
+	return out, rows.Err()
+}
+
 // FindingJSON returns the stored JSON of one finding key. The bool is false
 // when no scan stored the key.
 func (d *DB) FindingJSON(key string) ([]byte, bool, error) {

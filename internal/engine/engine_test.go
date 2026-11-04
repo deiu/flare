@@ -634,7 +634,12 @@ func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
 				}, nil); err != nil {
 					return err
 				}
-				return db.SaveNotified([]edb.NotifiedRow{{Key: "fixed", VulnID: "G", Tier: "list", Facts: []byte(`{}`), Date: old}})
+				// "moved" is the row of an old key of the lodash vuln, which a
+				// live finding under a new key keeps quiet (R28, R59).
+				return db.SaveNotified([]edb.NotifiedRow{
+					{Key: "fixed", VulnID: "G", Tier: "list", Facts: []byte(`{}`), Date: old},
+					{Key: "moved", VulnID: "CVE-2021-23337", Tier: "list", Facts: []byte(`{}`), Date: old},
+				})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -643,13 +648,16 @@ func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
 			mustRun(t, o)
 			o.Now = func() time.Time { return testNow.Add(31 * 24 * time.Hour) }
 			out := mustRun(t, o)
-			var removed, live, notified bool
+			var removed, live, fixedKept, movedKept bool
 			if err := withDB(o, func(db *edb.DB) error {
 				n, err := db.Notified()
-				notified = len(n) == 1
+				_, fixedKept = n["fixed"]
+				_, movedKept = n["moved"]
 				_, removed, _ = db.FindingJSON("removed")
+				live = true
 				for _, k := range keysOf(out.Findings) {
-					_, live, _ = db.FindingJSON(k)
+					_, found, _ := db.FindingJSON(k)
+					live = live && found
 				}
 				return err
 			}); err != nil {
@@ -658,8 +666,11 @@ func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
 			if removed == tc.clean {
 				t.Errorf("finding of a removed folder kept = %v, want %v", removed, !tc.clean)
 			}
-			if notified == tc.clean {
-				t.Errorf("notified row of a fixed finding kept = %v, want %v", notified, !tc.clean)
+			if fixedKept == tc.clean {
+				t.Errorf("notified row of a fixed finding kept = %v, want %v", fixedKept, !tc.clean)
+			}
+			if !movedKept {
+				t.Error("the notified row of a vuln that a live finding still has was deleted")
 			}
 			if len(out.Findings) == 0 || !live {
 				t.Errorf("the live finding of the stored folder is gone (findings %d, stored %v)", len(out.Findings), live)
@@ -811,5 +822,46 @@ func TestRunGoesOnWhenTmpCannotBeEmptied(t *testing.T) {
 	out := mustRun(t, o)
 	if len(out.Errors) == 0 || len(out.Findings) != 1 {
 		t.Errorf("errors %v, findings %d, want an error line and the scan's findings", out.Errors, len(out.Findings))
+	}
+}
+
+// TestRunKeepsTheNotifiedRowOfAnImageThatDockerCouldNotShow covers ruling R63:
+// an image that updated and stays vulnerable has a new key and an old row;
+// while Docker is stopped the stored finding is not in the scan, but its
+// notification ID must still keep the old row.
+func TestRunKeepsTheNotifiedRowOfAnImageThatDockerCouldNotShow(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = nil
+	stored := finding.Finding{
+		Key: "new-digest-key", VulnID: "CVE-2024-5535",
+		Component: inventory.Component{Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Location: inventory.Location{Path: "sha256:d2"}},
+	}
+	body, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := testNow.Add(-60 * 24 * time.Hour)
+	if err := withDB(o, func(db *edb.DB) error {
+		if err := db.SaveFindings([]edb.StoredFinding{{Key: stored.Key, Area: AreaDocker, Path: "sha256:d2", FirstSeen: old, JSON: body}}, nil); err != nil {
+			return err
+		}
+		return db.SaveNotified([]edb.NotifiedRow{{Key: "old-digest-key", VulnID: finding.NotifyID(stored), Tier: "notify", Facts: []byte(`{}`), Date: old}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{testNow, testNow.Add(31 * 24 * time.Hour)} {
+		o.Now = func() time.Time { return at }
+		mustRun(t, o) // Docker is stopped in both scans
+	}
+	var kept bool
+	if err := withDB(o, func(db *edb.DB) error {
+		n, err := db.Notified()
+		_, kept = n["old-digest-key"]
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !kept {
+		t.Error("the notified row went while a stored image finding still has its vuln")
 	}
 }
