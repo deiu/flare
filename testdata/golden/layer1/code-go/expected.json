@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "key": "vuln|Go|golang.org/x/net|$INPUT/code:go.mod|0.0.0-20220722155237-a158d28d115b|CVE-2022-27664",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "bump_dependency",
+      "fix": { "version": "0.0.0-20220906165146-f3363e06e74c" }
+    },
+    {
+      "key": "vuln|Go|stdlib|$INPUT/code:go.mod|1.22.3|CVE-2024-24790",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "update_app",
+      "fix": { "version": "1.22.4" }
+    }
+  ]
+}

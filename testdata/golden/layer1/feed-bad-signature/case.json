@@ -1,0 +1,5 @@
+{
+  "areas": ["code"],
+  "feed": ["seq1"],
+  "feed_tamper": "signature"
+}

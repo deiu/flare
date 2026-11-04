@@ -40,6 +40,9 @@ type Options struct {
 	// NoNotifyState stops the run from recording which findings were already
 	// notified, so a dry run does not use up a notification.
 	NoNotifyState bool
+	// NoSync scans with the feed data already in the database. The app sets
+	// it on a network that it must not use (main design 11.1).
+	NoSync bool
 }
 
 // DefaultOptions returns the options of a normal run on the owner's Mac.

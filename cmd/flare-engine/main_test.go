@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -70,5 +72,60 @@ func TestSyncCommandResetAcceptsAnOlderFeed(t *testing.T) {
 	}
 	if code := runSyncCmd(t, older, data, "--reset"); code != exitOK {
 		t.Errorf("older feed with --reset: exit code = %d, want %d", code, exitOK)
+	}
+}
+
+func TestScanCommandExitCodes(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	repo := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "code-malicious", "input", "code")
+	other := filepath.Join(t.TempDir(), "other.key.pub")
+	if err := feed.GenerateKeyFiles(filepath.Join(t.TempDir(), "other.key"), other); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		extra []string
+		lock  bool
+		want  int
+	}{
+		{"a scan with findings is done", nil, false, exitOK},
+		{"the text summary is done too", []string{"--format", "text"}, false, exitOK},
+		{"a folder that is gone fails the code area", []string{"--folders", filepath.Join(t.TempDir(), "gone")}, false, exitAreaFailed},
+		{"a running engine locks the data folder", nil, true, exitLocked},
+		{"a feed signed by another key is refused", []string{"--pubkey", other}, false, exitFeedRefused},
+		{"an empty home folder is a usage error", []string{"--home", ""}, false, exitUsage},
+		{"an unknown area is a usage error", []string{"--areas", "phone"}, false, exitUsage},
+		{"an unknown format is a usage error", []string{"--format", "xml"}, false, exitUsage},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data := t.TempDir()
+			if tc.lock {
+				release, err := lock.Acquire(filepath.Join(data, "engine.lock"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+			}
+			// Later flags win, so a row can replace the folder or the key.
+			args := append([]string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
+				"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo, "--no-notify-state"}, tc.extra...)
+			var stdout bytes.Buffer
+			if code := dispatch(args, &stdout, &bytes.Buffer{}); code != tc.want {
+				t.Fatalf("exit code = %d, want %d", code, tc.want)
+			}
+			if tc.want != exitOK || len(tc.extra) > 0 {
+				return
+			}
+			var out finding.Output
+			if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+				t.Fatalf("stdout is not the output JSON: %v", err)
+			}
+			if len(out.Findings) != 1 || out.Findings[0].Kind != finding.KindMalicious {
+				t.Errorf("findings = %+v, want the evil-pkg finding", out.Findings)
+			}
+		})
 	}
 }

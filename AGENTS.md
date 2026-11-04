@@ -5,7 +5,7 @@ tells a developer on macOS which known vulnerabilities affect the tools on
 their Mac, the dependencies in their code and their Docker images, how urgent
 each one is, and what to do. It has three parts: a Go pipeline that collects
 the sources and publishes a signed feed (built), a Go engine that syncs the
-feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
+feed, scans the Mac and matches on the Mac (being built), and a Swift menu bar app
 (not started). Everything runs on the owner's Mac for now.
 
 ## How instructions are organized
@@ -38,9 +38,9 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |
 | `internal/fetch/`, `internal/lock/`, `internal/config/` | HTTP with limits, the single-run lock, `pipeline.yaml` |
-| `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (`sync` works; the others report not implemented until their task lands) |
-| `internal/engine/` | The engine: options and resource limits now; sync, scan and match are planned |
-| `internal/edb/` | The engine database: feed data in SQLite |
+| `cmd/flare-engine/` | Engine CLI: `sync`, `scan`, `mark`, `gocall` (`sync` and `scan` work; the others report not implemented until their task lands) |
+| `internal/engine/` | The engine: options, resource limits and `Run` (one scan: areas, sync, match, findings, output); only the `code` area has a scanner so far |
+| `internal/edb/` | The engine database in SQLite: feed data, the stored findings and the `inputs` table |
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
 | `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
@@ -48,7 +48,7 @@ feed, scans the Mac and matches on the Mac (planned), and a Swift menu bar app
 | `internal/inventory/lockfiles/` | The code dependency scan: finds lock files in the chosen folders, reads them with OSV-Scalibr extractors and adds direct, dev and chain data |
 | `internal/match/` | Match rules: product resolve, whether an installed version is in an OSV range with its confidence, and which fixed version to recommend |
 | `internal/finding/` | Finding severity from the feed signals, the urgency tier (`notify`, `top`, `list`, `hidden`) that decides whether Flare notifies, and the finding record, its key, its fix action, the action groups and the output JSON |
-| `testdata/golden/` | The golden set: the frozen test feed, its test key and later the golden cases |
+| `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`) |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `scripts/check-agent-docs.mjs` | The docs gate |
 

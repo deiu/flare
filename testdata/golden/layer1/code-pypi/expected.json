@@ -1,0 +1,21 @@
+{
+  "findings": [
+    {
+      "key": "vuln|PyPI|pillow|$INPUT/code:requirements.txt|9.5.0|CVE-2023-4863",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "bump_dependency",
+      "fix": { "version": "10.0.1", "other_major": true }
+    },
+    {
+      "key": "vuln|PyPI|requests|$INPUT/code:requirements.txt|2.31.0|CVE-2024-35195",
+      "confidence": "certain",
+      "tier": "list",
+      "action_type": "bump_dependency",
+      "fix": { "version": "2.32.0" }
+    }
+  ],
+  "not_checked": [
+    { "kind": "package", "name": "flask", "version": "2.0", "location": "$INPUT/code/requirements.txt", "reason": "unparsed" }
+  ]
+}

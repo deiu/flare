@@ -1,0 +1,152 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/feedsync"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/lock"
+)
+
+// scanTimeout is the longest a scan may run, sync included. Like the sync
+// deadline, it keeps a stuck scan from holding engine.lock for ever.
+const scanTimeout = 30 * time.Minute
+
+// scanCmd runs `flare-engine scan` and writes the output as JSON (the format
+// the app reads, engine design 7) or as a short text summary for debugging.
+func scanCmd(args []string, stdout, stderr io.Writer) int {
+	def := engine.DefaultOptions()
+	set := flag.NewFlagSet("scan", flag.ContinueOnError)
+	set.SetOutput(stderr)
+	folders := set.String("folders", "", "comma-separated folders to scan for code")
+	areas := set.String("areas", strings.Join(def.Areas, ","), "comma-separated areas: mac, code, docker")
+	format := set.String("format", "json", "output format: json or text")
+	background := set.Bool("background", false, "a quiet run with 2 workers, for launchd")
+	noSync := set.Bool("no-sync", false, "scan with the feed data already stored")
+	noNotifyState := set.Bool("no-notify-state", false, "do not record which findings were notified")
+	home := set.String("home", def.Home, "home folder to scan")
+	root := set.String("root", def.Root, "filesystem root to scan")
+	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
+	pubKey := set.String("pubkey", def.PubKeyPath, "public key file that verifies the manifest")
+	dataDir := set.String("data", def.DataDir, "engine data folder")
+	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	} else if err != nil {
+		return exitUsage
+	}
+	if set.NArg() > 0 {
+		fmt.Fprintf(stderr, "flare-engine scan: unexpected arguments %v\n", set.Args())
+		return exitUsage
+	}
+	if *format != "json" && *format != "text" {
+		fmt.Fprintf(stderr, "flare-engine scan: unknown format %q\n", *format)
+		return exitUsage
+	}
+
+	o := def
+	o.Folders = splitList(*folders)
+	o.Areas = splitList(*areas)
+	o.Background = *background
+	o.NoSync = *noSync
+	o.NoNotifyState = *noNotifyState
+	o.Home, o.Root = *home, *root
+	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
+	o = engine.ApplyResourceLimits(o)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	out, err := engine.Run(ctx, o)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-engine scan: %v\n", err)
+		switch {
+		case errors.Is(err, engine.ErrBadOptions):
+			return exitUsage
+		case errors.Is(err, lock.ErrLocked):
+			return exitLocked
+		case errors.Is(err, engine.ErrFeedRefused):
+			if errors.Is(err, feedsync.ErrSeqBackward) {
+				fmt.Fprintln(stderr, "Run sync with --reset to start again from this feed.")
+			}
+			return exitFeedRefused
+		}
+		return exitFatal
+	}
+
+	if *format == "text" {
+		writeText(stdout, out)
+	} else {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(out); err != nil {
+			fmt.Fprintf(stderr, "flare-engine scan: %v\n", err)
+			return exitFatal
+		}
+	}
+	if len(out.Errors) > 0 {
+		return exitAreaFailed
+	}
+	return exitOK
+}
+
+// splitList splits a comma-separated flag value and drops empty items, so
+// that "" means no items.
+func splitList(s string) []string {
+	var out []string
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// writeText prints the debugging summary of engine design 7: the feed state,
+// the number of findings by tier and by action, the not checked list and the
+// errors.
+func writeText(w io.Writer, out finding.Output) {
+	fmt.Fprintf(w, "feed seq %d\n", out.FeedSeq)
+	for _, shard := range slices.Sorted(maps.Keys(out.Stale)) {
+		fmt.Fprintf(w, "stale: %s: %s\n", shard, out.Stale[shard])
+	}
+
+	tiers := map[string]int{}
+	actions := map[string]int{}
+	for _, f := range out.Findings {
+		tiers[f.Tier]++
+		actions[f.Action.Type]++
+	}
+	fmt.Fprintf(w, "findings: %d\n", len(out.Findings))
+	for _, tier := range []string{finding.Notify, finding.Top, finding.List, finding.Hidden} {
+		fmt.Fprintf(w, "  %s: %d\n", tier, tiers[tier])
+	}
+	fmt.Fprintf(w, "actions: %d\n", len(out.Actions))
+	for _, typ := range slices.Sorted(maps.Keys(actions)) {
+		fmt.Fprintf(w, "  %s: %d findings\n", typ, actions[typ])
+	}
+
+	fmt.Fprintf(w, "not checked: %d\n", len(out.NotChecked))
+	for _, nc := range out.NotChecked {
+		fmt.Fprintf(w, "  %s %s %s at %s: %s\n", nc.Kind, nc.Name, nc.Version, nc.Location, nc.Reason)
+	}
+	if len(out.Errors) > 0 {
+		fmt.Fprintf(w, "errors: %d\n", len(out.Errors))
+		for _, e := range out.Errors {
+			fmt.Fprintf(w, "  %s\n", e)
+		}
+	}
+}

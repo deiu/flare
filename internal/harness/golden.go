@@ -1,0 +1,317 @@
+// Package harness checks the engine against inputs whose findings are known.
+// This file runs the golden layer 1 cases (engine design 4.1): small inputs in
+// Git, each aimed at one rule, scanned against the frozen test feed.
+package harness
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/testfeed"
+)
+
+// goldenInputToken stands for the folder the case input was copied to. Keys
+// and paths hold it in expected.json, so a case gives the same keys on every
+// Mac and in every temp folder.
+const goldenInputToken = "$INPUT"
+
+// goldenDotGit is the name a case uses for a .git folder: Git cannot commit a
+// folder named .git, and the finding key depends on where a repository starts.
+const goldenDotGit = "dot-git"
+
+// goldenNow is the scan time of every case, so that no result depends on the
+// clock.
+var goldenNow = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+
+// goldenErrors names the errors that expected.json may give in "error".
+var goldenErrors = map[string]error{
+	"feed_refused": engine.ErrFeedRefused,
+}
+
+// goldenCase is case.json. Unknown fields fail the case, so a typo cannot
+// turn off part of it without a word.
+type goldenCase struct {
+	// Areas are the scan areas, as in engine.Options.
+	Areas []string `json:"areas"`
+	// Feed lists the seq folders of the frozen feed to build, in order.
+	Feed []string `json:"feed"`
+	// FeedTamper breaks the built feed. "signature" changes one byte of the
+	// manifest signature.
+	FeedTamper string `json:"feed_tamper"`
+}
+
+// goldenExpected is expected.json. A list that is left out must be empty in
+// the output: an entry that no one expected is a change too.
+type goldenExpected struct {
+	Findings   []goldenFinding        `json:"findings"`
+	NotChecked []inventory.NotChecked `json:"not_checked"`
+	// Error names the error that engine.Run must return (a key of
+	// goldenErrors). Empty means no error and no lines in Output.Errors.
+	Error string `json:"error"`
+}
+
+// goldenFinding is the part of a finding that a case pins: what decides
+// whether Flare notifies, and what it tells the person to do.
+type goldenFinding struct {
+	Key        string    `json:"key"`
+	Confidence string    `json:"confidence"`
+	Tier       string    `json:"tier"`
+	ActionType string    `json:"action_type"`
+	Fix        match.Fix `json:"fix"`
+}
+
+// RunGolden runs one golden case folder: it builds the frozen feed, copies
+// the case input to a temp folder, runs engine.Run on it and compares the
+// result with expected.json. A finding that is new, missing, or has another
+// confidence, tier, action type or fix fails the test with a diff.
+func RunGolden(t *testing.T, caseDir string) {
+	t.Helper()
+	var c goldenCase
+	goldenReadJSON(t, filepath.Join(caseDir, "case.json"), &c)
+	var want goldenExpected
+	goldenReadJSON(t, filepath.Join(caseDir, "expected.json"), &want)
+	if len(c.Areas) == 0 || len(c.Feed) == 0 {
+		t.Fatalf("%s: case.json must name the areas and the feed folders", caseDir)
+	}
+
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, c.Feed...)
+	goldenTamper(t, feedDir, c.FeedTamper)
+
+	input := goldenCopyInput(t, filepath.Join(caseDir, "input"))
+	o := engine.Options{
+		DataDir:       t.TempDir(),
+		FeedURL:       feedDir,
+		PubKeyPath:    testfeed.PubKeyPath(),
+		Areas:         c.Areas,
+		Workers:       1,
+		Home:          filepath.Join(input, "home"),
+		Root:          filepath.Join(input, "root"),
+		Now:           func() time.Time { return goldenNow },
+		NoNotifyState: true,
+	}
+	if _, err := os.Stat(filepath.Join(input, "code")); err == nil {
+		o.Folders = []string{filepath.Join(input, "code")}
+	}
+
+	out, err := engine.Run(context.Background(), o)
+	if want.Error != "" {
+		target, ok := goldenErrors[want.Error]
+		if !ok {
+			t.Fatalf("expected.json names an unknown error %q", want.Error)
+		}
+		if !errors.Is(err, target) {
+			t.Fatalf("engine.Run error = %v, want %s", err, want.Error)
+		}
+	} else if err != nil {
+		t.Fatalf("engine.Run: %v", err)
+	}
+	if want.Error == "" && len(out.Errors) > 0 {
+		t.Errorf("output errors = %q, want none", out.Errors)
+	}
+
+	got := goldenFindingsOf(out.Findings, input)
+	if diff := goldenDiff(want.Findings, got); diff != "" {
+		t.Errorf("findings differ from %s:\n%s", filepath.Join(caseDir, "expected.json"), diff)
+	}
+	gotNC := goldenNotCheckedOf(out.NotChecked, input)
+	if diff := goldenNotCheckedDiff(want.NotChecked, gotNC); diff != "" {
+		t.Errorf("not checked list differs:\n%s", diff)
+	}
+}
+
+// goldenReadJSON decodes a case file and fails on fields it does not know.
+func goldenReadJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+}
+
+// goldenTamper breaks the built feed the way the case asks.
+func goldenTamper(t *testing.T, feedDir, how string) {
+	t.Helper()
+	switch how {
+	case "":
+		return
+	case "signature":
+		path := filepath.Join(feedDir, "manifest.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var env map[string]string
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatal(err)
+		}
+		sig, err := base64.StdEncoding.DecodeString(env["sig"])
+		if err != nil || len(sig) == 0 {
+			t.Fatalf("manifest signature cannot be read: %v", err)
+		}
+		sig[0] ^= 0xff
+		env["sig"] = base64.StdEncoding.EncodeToString(sig)
+		if raw, err = json.Marshal(env); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("case.json names an unknown feed_tamper %q", how)
+	}
+}
+
+// goldenCopyInput copies the case input to a temp folder, renames each
+// dot-git folder to .git and returns the copy. The path has its symbolic
+// links resolved, because the scanners resolve them too (the macOS temp
+// folder is under a link), and the $INPUT replacement must see the same text.
+func goldenCopyInput(t *testing.T, src string) string {
+	t.Helper()
+	dst, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst = filepath.Join(dst, "input")
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		t.Fatalf("copy the case input: %v", err)
+	}
+	var gits []string
+	err = filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == goldenDotGit {
+			gits = append(gits, path)
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range gits {
+		if err := os.Rename(g, filepath.Join(filepath.Dir(g), ".git")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+// goldenFindingsOf keeps the pinned fields of each finding, with the input
+// folder replaced by $INPUT.
+func goldenFindingsOf(findings []finding.Finding, input string) []goldenFinding {
+	out := make([]goldenFinding, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, goldenFinding{
+			Key:        strings.ReplaceAll(f.Key, input, goldenInputToken),
+			Confidence: f.Confidence,
+			Tier:       f.Tier,
+			ActionType: f.Action.Type,
+			Fix:        f.Fix,
+		})
+	}
+	return out
+}
+
+// goldenNotCheckedOf replaces the input folder by $INPUT in each location.
+func goldenNotCheckedOf(ncs []inventory.NotChecked, input string) []inventory.NotChecked {
+	out := make([]inventory.NotChecked, 0, len(ncs))
+	for _, nc := range ncs {
+		nc.Location = strings.ReplaceAll(nc.Location, input, goldenInputToken)
+		out = append(out, nc)
+	}
+	return out
+}
+
+// goldenDiff returns one line for each missing finding, each new finding and
+// each pinned field that differs, sorted by key. It is empty when the lists
+// match.
+func goldenDiff(want, got []goldenFinding) string {
+	wantBy := map[string]goldenFinding{}
+	for _, f := range want {
+		wantBy[f.Key] = f
+	}
+	gotBy := map[string]goldenFinding{}
+	for _, f := range got {
+		gotBy[f.Key] = f
+	}
+	var lines []string
+	for key, w := range wantBy {
+		g, ok := gotBy[key]
+		if !ok {
+			lines = append(lines, fmt.Sprintf("missing %s: expected %s", key, goldenString(w)))
+			continue
+		}
+		for _, d := range []struct{ field, want, got string }{
+			{"confidence", w.Confidence, g.Confidence},
+			{"tier", w.Tier, g.Tier},
+			{"action_type", w.ActionType, g.ActionType},
+			{"fix", goldenFixString(w.Fix), goldenFixString(g.Fix)},
+		} {
+			if d.want != d.got {
+				lines = append(lines, fmt.Sprintf("%s: %s: expected %s, got %s", key, d.field, d.want, d.got))
+			}
+		}
+	}
+	for key, g := range gotBy {
+		if _, ok := wantBy[key]; !ok {
+			lines = append(lines, fmt.Sprintf("new %s: got %s", key, goldenString(g)))
+		}
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
+}
+
+// goldenNotCheckedDiff returns the missing and the new not checked entries,
+// one per line.
+func goldenNotCheckedDiff(want, got []inventory.NotChecked) string {
+	var lines []string
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			lines = append(lines, fmt.Sprintf("missing %+v", w))
+		}
+	}
+	for _, g := range got {
+		if !slices.Contains(want, g) {
+			lines = append(lines, fmt.Sprintf("new %+v", g))
+		}
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
+}
+
+func goldenString(f goldenFinding) string {
+	return fmt.Sprintf("confidence %s, tier %s, action_type %s, fix %s", f.Confidence, f.Tier, f.ActionType, goldenFixString(f.Fix))
+}
+
+func goldenFixString(f match.Fix) string {
+	switch {
+	case f.NoFix:
+		return "no_fix"
+	case f.OtherMajor:
+		return f.Version + " (other major)"
+	}
+	return f.Version
+}

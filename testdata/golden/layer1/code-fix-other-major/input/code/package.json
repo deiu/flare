@@ -1,0 +1,4 @@
+{
+  "name": "app",
+  "dependencies": { "http-parse-lite": "6.1.0" }
+}

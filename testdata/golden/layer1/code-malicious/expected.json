@@ -1,0 +1,11 @@
+{
+  "findings": [
+    {
+      "key": "malicious|npm|evil-pkg|$INPUT/code:package-lock.json|1.0.1|MAL-2024-1001",
+      "confidence": "certain",
+      "tier": "notify",
+      "action_type": "remove_package",
+      "fix": { "no_fix": true }
+    }
+  ]
+}

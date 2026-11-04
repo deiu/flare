@@ -43,3 +43,24 @@ CREATE TABLE IF NOT EXISTS products (
     id   TEXT PRIMARY KEY,
     json TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- The inputs that the scanners read (a lock file, an image, an app), with
+-- the fingerprint of what was read and the components and not checked
+-- entries it gave as JSON. A scan skips an input whose fingerprint did not
+-- change. The path is the key, because inventory.Cache looks inputs up by
+-- path and fingerprint.
+CREATE TABLE IF NOT EXISTS inputs (
+    path        TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    json        TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The findings of the scans, by finding key. first_seen is the first scan
+-- that found the key and is kept when a later scan finds it again; json is
+-- the finding of the last scan that found it.
+CREATE TABLE IF NOT EXISTS findings (
+    key        TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL,
+    json       TEXT NOT NULL
+) WITHOUT ROWID;
