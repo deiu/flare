@@ -318,3 +318,42 @@ func TestGoCallChecksOnlyMatchesItCouldLower(t *testing.T) {
 		})
 	}
 }
+
+// twinRecord is a Go record for example.com/twin with import paths and one
+// CVE alias, so that records with the same alias are twins.
+func twinRecord(id, alias, level string) string {
+	return `{"op":"put","id":"` + id + `","vuln":{"id":"` + id + `","aliases":["` + alias + `"],"modified":"2026-01-02T00:00:00Z","kind":"vuln",` +
+		`"summary":"Test twin record","severity":{"level":"` + level + `","source":"osv"},"affected":[{"ecosystem":"Go","package":"example.com/twin",` +
+		`"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.1.0"}]}],"imports":[{"path":"example.com/twin","symbols":["F"]}],` +
+		`"action":{"type":"bump_dependency","fixed_versions":["1.1.0"]}}]}}`
+}
+
+// TestGoCallTwinsShareOneValue covers records that share a CVE alias for the
+// same component and version: Build merges them into one finding and keeps
+// the lowest record ID, so the value must be that of the whole group.
+func TestGoCallTwinsShareOneValue(t *testing.T) {
+	tests := []struct {
+		name    string
+		records []string
+		called  map[string]bool
+		want    string // the merged finding CVE-2099-0020
+	}{
+		{"one twin called and one not called is called",
+			[]string{twinRecord("GO-2099-0021", "CVE-2099-0020", "critical"), twinRecord("GO-2099-0022", "CVE-2099-0020", "critical")},
+			map[string]bool{"GO-2099-0021": false, "GO-2099-0022": true}, "notify go_called=true"},
+		// GO-2099-0032 names import paths but is not checked (high severity
+		// is never lowered), so its function may be called.
+		{"a not called twin and an unchecked twin with import paths have no call data",
+			[]string{twinRecord("GO-2099-0021", "CVE-2099-0020", "critical"), twinRecord("GO-2099-0032", "CVE-2099-0020", "high")},
+			map[string]bool{"GO-2099-0021": false}, "notify go_called=nil"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeGoCalls{haveGo: true, called: tc.called}
+			useFakeGoCalls(t, f)
+			dir := writeGoModule(t, "example.com/twin")
+			o := codeOptions(t, builtFeed(t, "seq1", seqFolder(t, "go", strings.Join(tc.records, "\n"))), dir)
+			checkTiers(t, "scan", goTiers(mustRun(t, o), dir), map[string]string{"CVE-2099-0020": tc.want})
+		})
+	}
+}

@@ -230,57 +230,89 @@ func goCallKey(id, module string) string {
 	return id + " " + module
 }
 
-// setGoCalled sets GoCalled on each match that has a result in results (by
-// go.mod, then key), and on its twins. A twin is another match of the same
-// component and version whose record shares an ID or alias with a record
-// that has a result, such as the GHSA record of the same CVE, which has no
-// import paths. Build merges the twins into one finding and keeps one of
-// them, often the twin, so without its value the result would be lost. When
-// twins disagree, "called" wins, because a wrong "not called" lowers a real
-// finding.
+// setGoCalled sets GoCalled on the matches from results (by go.mod, then
+// key). Matches of the same component and version whose records share an ID
+// or alias are twins: the GO and GHSA records of one CVE, or two GO records
+// of it. Build merges twins into one finding and keeps the one with the
+// lowest record ID, so each twin gets the value of its whole group:
+//
+//   - true when any twin is called ("called wins": a wrong "not called"
+//     lowers a real finding);
+//   - else nil when any twin that names import paths has no result (it was
+//     not lowerable, not reached or not reported, so its function may be
+//     called);
+//   - else false when a twin is not called. A twin with no import paths,
+//     such as a GHSA record, cannot be checked and does not block the
+//     group.
 func setGoCalled(ms []match.Match, results map[string]map[string]bool) {
-	type place struct{ mod, name, version string }
-	direct := make([]*bool, len(ms))
-	byAlias := map[place]map[string]bool{}
-	for i, m := range ms {
+	type group struct{ called, notCalled, unknown bool }
+	// parent is a union-find over the IDs and aliases of each place (a
+	// go.mod, component name and version): one node per place and ID.
+	parent := map[string]string{}
+	var find func(string) string
+	find = func(x string) string {
+		if parent[x] == "" || parent[x] == x {
+			parent[x] = x
+			return x
+		}
+		parent[x] = find(parent[x])
+		return parent[x]
+	}
+	idsOf := func(m match.Match) []string { return append([]string{m.Record.ID}, m.Record.Aliases...) }
+	nodeOf := func(m match.Match, id string) string {
+		return strings.Join([]string{m.Component.Location.Path, m.Component.Name, m.Version, id}, "\x00")
+	}
+	for _, m := range ms {
 		if !goModDependency(m.Component) {
 			continue
 		}
-		v, ok := results[m.Component.Location.Path][goCallKey(m.Record.ID, m.Component.Name)]
-		if !ok {
+		ids := idsOf(m)
+		root := find(nodeOf(m, ids[0]))
+		for _, id := range ids[1:] {
+			if r := find(nodeOf(m, id)); r != root {
+				parent[r] = root
+			}
+		}
+	}
+	groups := map[string]*group{}
+	for _, m := range ms {
+		if !goModDependency(m.Component) {
 			continue
 		}
-		direct[i] = &v
-		p := place{m.Component.Location.Path, m.Component.Name, m.Version}
-		if byAlias[p] == nil {
-			byAlias[p] = map[string]bool{}
+		root := find(nodeOf(m, m.Record.ID))
+		g := groups[root]
+		if g == nil {
+			g = &group{}
+			groups[root] = g
 		}
-		for _, id := range append([]string{m.Record.ID}, m.Record.Aliases...) {
-			byAlias[p][id] = byAlias[p][id] || v
+		v, ok := results[m.Component.Location.Path][goCallKey(m.Record.ID, m.Component.Name)]
+		switch {
+		case ok && v:
+			g.called = true
+		case ok:
+			g.notCalled = true
+		case goCallCheckable(m):
+			g.unknown = true
 		}
 	}
 	for i := range ms {
 		m := &ms[i]
-		v := direct[i]
-		if v == nil && goModDependency(m.Component) {
-			aliases := byAlias[place{m.Component.Location.Path, m.Component.Name, m.Version}]
-			for _, id := range append([]string{m.Record.ID}, m.Record.Aliases...) {
-				if called, ok := aliases[id]; ok {
-					if v == nil {
-						v = new(bool)
-					}
-					*v = *v || called
-				}
-			}
+		if !goModDependency(m.Component) {
+			continue
 		}
-		if v == nil {
+		g := groups[find(nodeOf(*m, m.Record.ID))]
+		var v bool
+		switch {
+		case g.called:
+			v = true
+		case g.unknown || !g.notCalled:
 			continue
 		}
 		// The DepInfo is shared with the other matches of the component and
 		// with the stored input, so the match gets its own copy: the result
 		// belongs to one record, and a stored component must not change.
 		d := *m.Component.Dep
-		d.GoCalled = v
+		d.GoCalled = &v
 		m.Component.Dep = &d
 	}
 }
