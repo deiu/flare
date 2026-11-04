@@ -106,6 +106,23 @@ func TestMarkHidesUntilMoreUrgent(t *testing.T) {
 	}
 }
 
+// TestOwnerMarkShowsOverAgentMark checks that a finding that the owner and
+// the agent both marked shows the owner's mark. The store gives the marks in
+// who order, so the agent's comes first, and the app would otherwise say
+// "marked by your agent" on the owner's decision.
+func TestOwnerMarkShowsOverAgentMark(t *testing.T) {
+	high := Facts{Severity: feed.SeverityHigh, Confidence: "certain", Class: ClassTool}
+	f := repoFinding("/code/app", "CVE-2021-23337", high)
+	mark := func(who string) edb.MarkRecord {
+		return edb.MarkRecord{Scope: edb.ScopeKey, Value: f.Key, Who: who, Verdict: edb.VerdictIrrelevant,
+			Reason: who + " says no", Date: now, Tier: List, Facts: factsJSON(t, high)}
+	}
+	_, marked := ApplyMarks([]Finding{f}, []edb.MarkRecord{mark(edb.WhoAgent), mark(edb.WhoOwner)})
+	if len(marked) != 1 || marked[0].Mark == nil || marked[0].Mark.Who != edb.WhoOwner {
+		t.Errorf("marked = %+v, want the finding with the owner's mark", marked)
+	}
+}
+
 func TestPatternMark(t *testing.T) {
 	facts := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
 	app := repoFinding("/code/app", "CVE-2021-23337", facts)

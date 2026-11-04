@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strconv"
 	"time"
 
@@ -79,6 +81,28 @@ func Open(path string) (*DB, error) {
 	return &DB{db: db, rd: rd}, nil
 }
 
+// ErrNoDatabase means OpenReadOnly found no database file: no engine
+// command has run with this data folder yet.
+var ErrNoDatabase = errors.New("edb: no engine database")
+
+// OpenReadOnly opens an existing database for reading only. It runs no
+// migration and no schema statement and creates no file, and every write
+// fails. The MCP server opens the database this way (engine design 12.5):
+// the agent may read, and nothing it asks for may change the store except
+// through the engine's locked write paths. A missing file is ErrNoDatabase.
+func OpenReadOnly(path string) (*DB, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoDatabase
+	} else if err != nil {
+		return nil, err
+	}
+	rd, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	return &DB{db: rd, rd: rd}, nil
+}
+
 // schemaVersion is the version of schema.sql that migrate brings a database
 // to. It is stored in PRAGMA user_version.
 const schemaVersion = 1
@@ -106,6 +130,10 @@ func migrate(db *sql.DB) error {
 // Close closes the database.
 func (d *DB) Close() error {
 	err := d.rd.Close()
+	// A read-only database has one handle for both roles.
+	if d.db == d.rd {
+		return err
+	}
 	if err2 := d.db.Close(); err == nil {
 		err = err2
 	}

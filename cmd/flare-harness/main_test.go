@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,5 +64,42 @@ func TestOwnerReviewNeedsAPerson(t *testing.T) {
 				t.Errorf("exit code = %d, want %d", code, exitNotConfirmed)
 			}
 		})
+	}
+}
+
+// TestOwnerReviewWithYesIsStored checks the other side of ruling R32: with a
+// typed yes in a terminal, the owner review is stored. The home folder and
+// the working folder are temp folders, so the test touches no real review
+// file or engine data.
+func TestOwnerReviewWithYesIsStored(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Chdir(dir)
+	reviews := filepath.Join(dir, "harness", "layer2", "reviews.json")
+	if err := os.MkdirAll(filepath.Dir(reviews), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(reviews, []byte("[]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldIn, oldIs := confirmIn, stdinIsTerminal
+	confirmIn, stdinIsTerminal = strings.NewReader("yes\n"), func() bool { return true }
+	defer func() { confirmIn, stdinIsTerminal = oldIn, oldIs }()
+
+	args := []string{"review", "--layer", "2", "--scope", "vuln", "--value", "CVE-2021-23337",
+		"--verdict", "accepted", "--reason", "only a test", "--who", "owner"}
+	if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("exit code = %d, want %d", code, exitOK)
+	}
+	body, err := os.ReadFile(reviews)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []struct {
+		Who     string `json:"who"`
+		Verdict string `json:"verdict"`
+	}
+	if err := json.Unmarshal(body, &stored); err != nil || len(stored) != 1 || stored[0].Who != "owner" || stored[0].Verdict != "accepted" {
+		t.Errorf("review file = %s (err %v), want the owner's accepted review", body, err)
 	}
 }

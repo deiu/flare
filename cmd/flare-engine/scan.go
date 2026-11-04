@@ -36,7 +36,9 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	format := set.String("format", "json", "output format: json or text")
 	background := set.Bool("background", false, "a quiet run with 2 workers, for launchd")
 	noSync := set.Bool("no-sync", false, "scan with the feed data already stored")
-	noNotifyState := set.Bool("no-notify-state", false, "do not record which findings were notified")
+	// Ruling R39: only the scans that the app schedules record notifications
+	// as sent, so an agent that runs this command cannot use one up.
+	notify := set.Bool("notify", false, "record the notifications of this scan as sent (the app passes it)")
 	home := set.String("home", def.Home, "home folder to scan")
 	root := set.String("root", def.Root, "filesystem root to scan")
 	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
@@ -61,7 +63,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	o.Areas = splitList(*areas)
 	o.Background = *background
 	o.NoSync = *noSync
-	o.NoNotifyState = *noNotifyState
+	o.NoNotifyState = !*notify
 	o.Home, o.Root = *home, *root
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
 	o = engine.ApplyResourceLimits(o)

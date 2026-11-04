@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -28,10 +31,11 @@ func layer1Code(name string) string {
 	return filepath.Join(filepath.Dir(testfeed.Root()), "layer1", name, "input", "code")
 }
 
-// testOptions are the options of a code scan of the pypi case (a KEV notify
-// finding for pillow and a list finding for requests) and the malicious case
-// (evil-pkg), with the folders stored as the owner's, so that the agent's
-// scan reads them.
+// testOptions are the options of a whole scan (every area, so its output is
+// saved for the server) of an empty Mac and of two code folders: the pypi
+// case (a KEV notify finding for pillow and a list finding for requests) and
+// the malicious case (evil-pkg). The folders are stored as the owner's, so
+// that the agent's scan reads them.
 func testOptions(t *testing.T) engine.Options {
 	t.Helper()
 	feedDir := t.TempDir()
@@ -40,17 +44,27 @@ func testOptions(t *testing.T) engine.Options {
 		DataDir:    t.TempDir(),
 		FeedURL:    feedDir,
 		PubKeyPath: testfeed.PubKeyPath(),
-		Areas:      []string{engine.AreaCode},
 		Workers:    1,
 		Home:       t.TempDir(),
 		Root:       t.TempDir(),
 		Now:        func() time.Time { return testNow },
+		// No test reads the process table of the real Mac or runs lsof on it.
+		Procs: noProcs{},
+		Ports: noPorts{},
 	}
 	if err := SetFolders(o, []string{layer1Code("code-pypi"), layer1Code("code-malicious")}); err != nil {
 		t.Fatal(err)
 	}
 	return o
 }
+
+type noProcs struct{}
+
+func (noProcs) Running() ([]macapps.Process, error) { return nil, nil }
+
+type noPorts struct{}
+
+func (noPorts) Listening(context.Context) ([]ports.Listener, error) { return nil, nil }
 
 // client talks JSON-RPC to the server over pipes, the way an agent does over
 // stdio, so the wire format is what the tests check.
@@ -229,6 +243,22 @@ func TestToolsRefuseWhenAccessOff(t *testing.T) {
 		if r := c.tool(name, args); !r.isError || r.code() != codeAccessOff {
 			t.Errorf("%s with access off: error %v, code %q, want the access off error", name, r.isError, r.code())
 		}
+	}
+}
+
+// TestServerCreatesNothingInAnEmptyDataFolder checks the read-only mode of
+// the server: with no engine database, access is off, and no folder or file
+// appears, whatever the agent calls.
+func TestServerCreatesNothingInAnEmptyDataFolder(t *testing.T) {
+	o := engine.Options{DataDir: filepath.Join(t.TempDir(), "none")}
+	c := startServer(t, o)
+	for _, name := range []string{"flare_status", "flare_scan", "flare_mark_irrelevant"} {
+		if r := c.tool(name, map[string]any{"key": "k", "reason": "r"}); !r.isError || r.code() != codeAccessOff {
+			t.Errorf("%s with no database: error %v, code %q, want access off", name, r.isError, r.code())
+		}
+	}
+	if _, err := os.Stat(o.DataDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the server created %s (stat error %v)", o.DataDir, err)
 	}
 }
 

@@ -73,6 +73,9 @@ func (s *server) lastOutput() (finding.Output, error) {
 		ok = true
 		return json.Unmarshal(body, &out)
 	})
+	if errors.Is(err, edb.ErrNoDatabase) {
+		err = nil
+	}
 	if err != nil {
 		return finding.Output{}, err
 	}
@@ -119,7 +122,7 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		generated, hasGenerated, err = db.FeedGenerated()
 		return err
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, edb.ErrNoDatabase) {
 		return nil, err
 	}
 	data := map[string]any{
@@ -250,7 +253,7 @@ func (s *server) notifications(context.Context, toolArgs) (map[string]any, error
 		var err error
 		rows, err = db.Notified()
 		return err
-	}); err != nil {
+	}); err != nil && !errors.Is(err, edb.ErrNoDatabase) {
 		return nil, err
 	}
 	list := make([]sentEntry, 0, len(rows))

@@ -381,32 +381,72 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 	}
 }
 
-// TestRunReadsStoredFoldersAndSavesItsOutput checks the two things that agent
-// access needs from a scan (engine design 12.3 and 12.4): a scan given no
-// folders reads the folders that the owner stored, so an agent's scan covers
-// the same code, and every scan leaves its output for the MCP server to read.
+// TestRunReadsStoredFoldersAndSavesItsOutput checks what agent access needs
+// from a scan (engine design 12.3 and 12.4): a scan given no folders reads
+// the folders that the owner stored, and only a scan of the whole Mac (every
+// area, the stored folders) replaces the output that the MCP server reads. A
+// partial run would hide the rest of the Mac from the agent. A run that
+// records no notification saves none, because none was sent.
 func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writeLodash(t, repo)
 	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = nil
 	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{repo}}) }); err != nil {
 		t.Fatal(err)
 	}
-	out := mustRun(t, o)
-	if len(out.Findings) != 1 || len(out.Errors) != 0 {
-		t.Fatalf("findings %v, errors %v, want the lodash finding of the stored folder", keysOf(out.Findings), out.Errors)
-	}
-	var saved finding.Output
-	if err := withDB(o, func(db *edb.DB) error {
-		body, ok, err := db.LastOutput()
-		if err != nil || !ok {
-			return fmt.Errorf("last output: ok %v, err %v", ok, err)
+	saved := func() finding.Output {
+		t.Helper()
+		var out finding.Output
+		if err := withDB(o, func(db *edb.DB) error {
+			body, ok, err := db.LastOutput()
+			if err != nil || !ok {
+				return fmt.Errorf("last output: ok %v, err %v", ok, err)
+			}
+			return json.Unmarshal(body, &out)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return json.Unmarshal(body, &saved)
-	}); err != nil {
-		t.Fatal(err)
+		return out
 	}
-	if !slices.Equal(keysOf(saved.Findings), keysOf(out.Findings)) || !saved.Generated.Equal(out.Generated) {
-		t.Errorf("saved output has findings %v at %v, want %v at %v", keysOf(saved.Findings), saved.Generated, keysOf(out.Findings), out.Generated)
+	at := func(h int) func() time.Time {
+		return func() time.Time { return testNow.Add(time.Duration(h) * time.Hour) }
+	}
+
+	whole := o
+	whole.Now = at(0)
+	out := mustRun(t, whole)
+	if len(out.Findings) != 1 || len(out.Notifications) != 1 {
+		t.Fatalf("findings %v, notifications %d, want the lodash finding of the stored folder and its notification",
+			keysOf(out.Findings), len(out.Notifications))
+	}
+	if s := saved(); !slices.Equal(keysOf(s.Findings), keysOf(out.Findings)) || !s.Generated.Equal(out.Generated) || len(s.Notifications) != 0 {
+		t.Errorf("saved output has findings %v at %v with %d notifications, want %v at %v with none (nothing was recorded)",
+			keysOf(s.Findings), s.Generated, len(s.Notifications), keysOf(out.Findings), out.Generated)
+	}
+
+	partial := []struct {
+		name string
+		edit func(o *Options)
+	}{
+		{"one area", func(o *Options) { o.Areas = []string{AreaCode} }},
+		{"folders given on the command line", func(o *Options) { o.Folders = []string{repo} }},
+	}
+	for i, p := range partial {
+		po := o
+		po.Now = at(i + 1)
+		p.edit(&po)
+		mustRun(t, po)
+		if s := saved(); !s.Generated.Equal(testNow) {
+			t.Errorf("%s: the saved output is from %v, want the whole scan of %v kept", p.name, s.Generated, testNow)
+		}
+	}
+
+	recorded := o
+	recorded.Now = at(5)
+	recorded.NoNotifyState = false
+	mustRun(t, recorded)
+	if s := saved(); !s.Generated.Equal(testNow.Add(5*time.Hour)) || len(s.Notifications) != 1 {
+		t.Errorf("saved output from %v with %d notifications, want the recorded scan with its notification", s.Generated, len(s.Notifications))
 	}
 }

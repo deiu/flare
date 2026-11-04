@@ -238,6 +238,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// stored, so a scan that the agent starts covers the same code as the
 	// owner's. The coverage rules below read o.Folders too, so it is set
 	// before anything scans.
+	wholeMac := len(o.Folders) == 0 && coversAllAreas(areas)
 	if len(o.Folders) == 0 {
 		st, err := db.Settings()
 		if err != nil {
@@ -390,16 +391,36 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	out.Findings, out.Marked = active, marked
 	out.Actions = finding.Group(active)
 	// The MCP server answers the agent from the last output (engine design
-	// 12.4). The notifications are recorded already, so a failure to save it
-	// is an error line and not a failed run: a lost output would lose them.
-	if err := saveOutput(db, out); err != nil {
-		out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
+	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
+	// folders the owner stored. A partial run (one area, other folders, a
+	// harness run) would hide the rest of the Mac from the agent. The
+	// notifications are recorded already, so a failure to save is an error
+	// line and not a failed run: a lost output would lose them.
+	if wholeMac {
+		if err := saveOutput(db, out, o.NoNotifyState); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
+		}
 	}
 	return out, stats, nil
 }
 
-// saveOutput stores the output as the JSON that the scan command writes.
-func saveOutput(db *edb.DB, out finding.Output) error {
+// coversAllAreas reports whether the selected areas are every scan area.
+func coversAllAreas(areas []string) bool {
+	for _, a := range allAreas {
+		if !slices.Contains(areas, a) {
+			return false
+		}
+	}
+	return true
+}
+
+// saveOutput stores the output as the JSON that the scan command writes. The
+// notifications of a run that records none were not sent, so the saved copy
+// has none: the agent must not read them as alerts the person got.
+func saveOutput(db *edb.DB, out finding.Output, noNotifyState bool) error {
+	if noNotifyState {
+		out.Notifications = []finding.Notification{}
+	}
 	body, err := json.Marshal(out)
 	if err != nil {
 		return err

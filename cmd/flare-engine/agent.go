@@ -140,7 +140,14 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 	o.DataDir = dataDir
 	switch {
 	case args[0] == "set" && set.NArg() == 1:
-		if err := agent.SetFolders(o, splitList(set.Arg(0))); err != nil {
+		// Engine design 12.5 and 12.6: the folders decide what the owner's
+		// and the agent's scans read, so changing them acts for the owner and
+		// a person confirms it.
+		folders := splitList(set.Arg(0))
+		if err := confirm(stderr, fmt.Sprintf("Scan these folders for code: %v? Type yes: ", folders)); err != nil {
+			return confirmCode(stderr, "folders set", err)
+		}
+		if err := agent.SetFolders(o, folders); err != nil {
 			return writeCode(stderr, "folders set", err)
 		}
 		fallthrough

@@ -123,7 +123,7 @@ func TestScanCommandExitCodeTellsHowTheScanEnded(t *testing.T) {
 			}
 			// Later flags win, so a row can replace the folder or the key.
 			args := append([]string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
-				"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo, "--no-notify-state"}, tc.extra...)
+				"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo}, tc.extra...)
 			var stdout bytes.Buffer
 			if code := dispatch(args, &stdout, &bytes.Buffer{}); code != tc.want {
 				t.Fatalf("exit code = %d, want %d", code, tc.want)
@@ -149,7 +149,7 @@ func TestMarkCommandExitCodes(t *testing.T) {
 	data := t.TempDir()
 	var stdout bytes.Buffer
 	scan := []string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
-		"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo, "--no-notify-state"}
+		"--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code", "--folders", repo}
 	if code := dispatch(scan, &stdout, &bytes.Buffer{}); code != exitOK {
 		t.Fatalf("scan: exit code = %d", code)
 	}
@@ -227,6 +227,78 @@ func TestAgentEnableNeedsAPerson(t *testing.T) {
 		}
 		if st.AgentAccess != s.wantAccess {
 			t.Errorf("%s: agent access = %v, want %v", s.name, st.AgentAccess, s.wantAccess)
+		}
+	}
+}
+
+// TestScanRecordsNotificationsOnlyWithNotify checks ruling R39: a scan
+// records its notifications as sent only with --notify, which the app
+// passes, so an agent that runs the command cannot use one up before the
+// person sees it.
+func TestScanRecordsNotificationsOnlyWithNotify(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	repo := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "code-malicious", "input", "code")
+	data, home, root := t.TempDir(), t.TempDir(), t.TempDir()
+	steps := []struct {
+		name   string
+		notify bool
+		want   int // notifications in the output
+	}{
+		{"a scan without --notify shows the notification", false, 1},
+		{"a second scan without --notify shows it again, because nothing was recorded", false, 1},
+		{"a scan with --notify sends it and records it", true, 1},
+		{"the next scan with --notify sends nothing new", true, 0},
+	}
+	for _, s := range steps {
+		args := []string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
+			"--home", home, "--root", root, "--areas", "code", "--folders", repo}
+		if s.notify {
+			args = append(args, "--notify")
+		}
+		var stdout bytes.Buffer
+		if code := dispatch(args, &stdout, &bytes.Buffer{}); code != exitOK {
+			t.Fatalf("%s: exit code = %d", s.name, code)
+		}
+		var out finding.Output
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Notifications) != s.want {
+			t.Errorf("%s: notifications = %d, want %d", s.name, len(out.Notifications), s.want)
+		}
+	}
+}
+
+// TestFoldersSetNeedsAPerson checks engine design 12.5 and 12.6: the folders
+// decide what every scan reads, so only a typed yes in a terminal changes
+// them.
+func TestFoldersSetNeedsAPerson(t *testing.T) {
+	data, folder := t.TempDir(), t.TempDir()
+	steps := []struct {
+		name        string
+		terminal    bool
+		typed       string
+		want        int
+		wantFolders int
+	}{
+		{"set with no terminal is refused", false, "yes\n", exitNotConfirmed, 0},
+		{"set answered y is refused", true, "y\n", exitNotConfirmed, 0},
+		{"set with yes in a terminal stores the folder", true, "yes\n", exitOK, 1},
+	}
+	for _, s := range steps {
+		withTerminal(t, s.terminal, s.typed)
+		if code := dispatch([]string{"folders", "set", "--data", data, folder}, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
+			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+		o := engine.DefaultOptions()
+		o.DataDir = data
+		st, err := agent.LoadSettings(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(st.Folders) != s.wantFolders {
+			t.Errorf("%s: folders = %v, want %d", s.name, st.Folders, s.wantFolders)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 package finding
 
-// This file applies the marks of the owner and the agent and decides which notifications to
-// send (engine design 6.3, main design 7.2).
+// This file applies the marks of the owner and the agent and decides which
+// notifications to send (engine design 6.3, main design 7.2).
 
 import (
 	"encoding/json"
@@ -47,9 +47,12 @@ func hides(m edb.MarkRecord) bool {
 }
 
 // ApplyMarks splits the findings into the active list and the marked list.
-// An irrelevant mark of the owner or the agent moves a finding to marked, until the finding is
-// more urgent than at the time of the mark (engine design 6.3); then it is
-// active again and keeps the mark, so the person sees why it came back.
+// An irrelevant mark of the owner or the agent moves a finding to marked,
+// until the finding is more urgent than at the time of the mark (engine
+// design 6.3); then it is active again and keeps the mark, so the person
+// sees why it came back. When the owner and the agent marked it the same
+// way, the finding shows the owner's mark: the owner's decision is the one
+// the app must name.
 //
 // MoreUrgent is true for some changes that do not make a finding visible
 // (unknown to low severity), so a finding comes back only when it is also
@@ -74,8 +77,9 @@ func ApplyMarks(fs []Finding, marks []edb.MarkRecord) (active, marked []Finding)
 			}
 			holds := !MoreUrgent(old, f.Facts, m.Tier, f.Tier) || f.Tier == Hidden
 			// A mark that holds wins over one that does not, then the more
-			// specific scope, so the finding shows the mark that decided.
-			if shown == nil || holds && !hidden || holds == hidden && scopeOrder[m.Scope] < scopeOrder[shown.Scope] {
+			// specific scope, then the owner's, so the finding shows the mark
+			// that decided.
+			if shown == nil || holds && !hidden || holds == hidden && ranksBefore(*m, *shown) {
 				shown = m
 			}
 			hidden = hidden || holds
@@ -90,6 +94,16 @@ func ApplyMarks(fs []Finding, marks []edb.MarkRecord) (active, marked []Finding)
 		}
 	}
 	return active, marked
+}
+
+// ranksBefore reports whether mark a is shown before mark b when both hold
+// or both do not: the more specific scope first, then the owner's mark over
+// the agent's.
+func ranksBefore(a, b edb.MarkRecord) bool {
+	if scopeOrder[a.Scope] != scopeOrder[b.Scope] {
+		return scopeOrder[a.Scope] < scopeOrder[b.Scope]
+	}
+	return a.Who == edb.WhoOwner && b.Who != edb.WhoOwner
 }
 
 // Sent is what a notification recorded about a finding: its primary ID, and
@@ -118,11 +132,12 @@ type Sent struct {
 // stay below notify (a new exposure on a list finding), and those must never
 // alarm the person.
 //
-// Ruling R31: the releases of one OS component are one problem for the person,
-// who does one update, so they share one ID: `update_os:<ecosystem>:<name>:<location>`,
-// without the installed version, so that an update that is still behind keeps
-// the state. A later release record, or a new installed version, then
-// notifies only when it makes the group more urgent.
+// Ruling R31: the releases of one OS component are one problem for the
+// person, who does one update, so they share one ID:
+// `update_os:<ecosystem>:<name>:<location>`, without the installed version,
+// so that an update that is still behind keeps the state. A later release
+// record, or a new installed version, then notifies only when it makes the
+// group more urgent.
 //
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The

@@ -70,7 +70,8 @@ func IsTerminal(f *os.File) bool {
 }
 
 // LoadSettings returns the stored settings. It reads without engine.lock, so
-// a running scan never blocks it.
+// a running scan never blocks it. A data folder with no database has the
+// defaults: agent access off and no folders.
 func LoadSettings(o engine.Options) (edb.Settings, error) {
 	var s edb.Settings
 	err := readDB(o, func(db *edb.DB) error {
@@ -78,6 +79,9 @@ func LoadSettings(o engine.Options) (edb.Settings, error) {
 		s, err = db.Settings()
 		return err
 	})
+	if errors.Is(err, edb.ErrNoDatabase) {
+		return edb.Settings{}, nil
+	}
 	return s, err
 }
 
@@ -143,21 +147,25 @@ func withLock(o engine.Options, fn func(db *edb.DB) error) error {
 		return err
 	}
 	defer release()
-	return readDB(o, fn)
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return fn(db)
 }
 
-// readDB opens the engine database without engine.lock. The MCP server reads
-// this way: it stays open for a whole agent session, and holding the lock
-// would stop the owner's scans and marks. SQLite in WAL mode lets a reader
-// work beside the one writer.
+// readDB opens the engine database read-only and without engine.lock. The
+// MCP server reads this way: it lives for a whole agent session, and holding
+// the lock would stop the owner's scans and marks; SQLite in WAL mode lets a
+// reader work beside the one writer. Read-only, it creates no folder or file
+// and changes nothing, whatever the agent asks. A missing database is
+// edb.ErrNoDatabase.
 func readDB(o engine.Options, fn func(db *edb.DB) error) error {
 	if o.DataDir == "" {
 		return fmt.Errorf("%w: the data folder must be set", engine.ErrBadOptions)
 	}
-	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
-		return err
-	}
-	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	db, err := edb.OpenReadOnly(filepath.Join(o.DataDir, "engine.db"))
 	if err != nil {
 		return err
 	}
