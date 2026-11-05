@@ -146,8 +146,9 @@ CREATE TABLE IF NOT EXISTS notified (
     facts TEXT NOT NULL,
     date  TEXT NOT NULL,
     -- When a cleanup first saw that the row is not live: its key is no stored
-    -- finding and no finding of this scan has its vuln (the notification
-    -- ID). Empty while live. Cleanup deletes the row 30 days after it.
+    -- finding and no stored finding has its vuln as its notification ID
+    -- (every stored finding counts, also those of an area that the scan did
+    -- not cover). Empty while live. Cleanup deletes the row 30 days after it.
     gone_since TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID;
 

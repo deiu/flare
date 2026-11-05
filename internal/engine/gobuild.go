@@ -23,9 +23,9 @@ type LocalGo struct {
 }
 
 // localGos finds the go commands that the person can type: the candidates of
-// the usual install places, without the ~/sdk wrappers and the toolchains of
-// the module cache, because nobody types those as `go`. Two paths with the
-// same real path count once.
+// the usual install places, without the SDKs in ~/sdk/go* (downloaded by the
+// ~/go/bin/go1.x wrappers) and the toolchains of the module cache, because
+// nobody types those as `go`. Two paths with the same real path count once.
 func localGos(home string) []LocalGo {
 	sdk := filepath.Join(home, "sdk") + string(filepath.Separator)
 	configDir, _ := os.UserConfigDir()
