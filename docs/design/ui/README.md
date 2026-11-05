@@ -37,7 +37,7 @@ The model of D:
 6. Progress: "1 of 4 done on this Mac". A thing that the next scan does not find is done.
 7. The soft button next to the main button is "Tomorrow". It moves the thing to tomorrow. "Not relevant…" is only in the detail view.
 8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings. The footer shows a warning only when it changes the results.
-9. Notifications (builder proposal): only a flaw used in real attacks on something reachable gives an immediate notification. The rest come in one daily summary at a time the user chooses. This changes an approved rule. The last section says how.
+9. Notifications (owner, ruling R69): Flare interrupts only for a proven threat: a flaw that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) with a fix, or a malicious package. The rest come in one daily summary at a time the user chooses.
 
 The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#f7867a`) for urgent, soft pastel reason labels, a pastel icon tile for each thing, and a filled square (certain) or a dashed square (not sure) so that severity reads without color.
 
@@ -66,4 +66,5 @@ The engine does not give these yet. Each one needs a plan and the owner's approv
 - A plain reason sentence for each reason code.
 - "Done since the last scan" data.
 - A "Tomorrow" mark with an end date (a snooze).
-- The daily summary. It changes an approved owner rule: "Notify for KEV or critical exposed tools", with one notification per app update (R59). Only a flaw used in real attacks on something reachable would notify at once. The rest would wait for the summary. The owner decides this.
+
+The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is in `docs/superpowers/plans/2026-11-05-alert-rules.md`.

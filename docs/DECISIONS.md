@@ -8,7 +8,7 @@ Last update: 2026-11-05 (UI design talk). Use this file to continue the work on 
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. The test harness plan (`docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`) adds a golden set, a publish check and a round trip test. |
 | 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
-| 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. Open: the engine changes the design needs and the daily summary (section 4). It must end before step 4. |
+| 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. The alert rules and the daily summary are decided (ruling R69). Open: the other engine changes that the design needs (section 4). It must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
 Documents:
@@ -106,6 +106,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - The soft button next to the main button is "Tomorrow". It moves a thing to tomorrow.
 - The app icon is the arc flare (candidate A): a trail that rises to a 4-point spark. The spark is hollow when there is nothing to do and filled when there is.
 - The urgent color is warm red `#f7867a` (candidate D). It replaces peach, which looked orange and was too similar to the apricot of "Critical flaw".
+- The alert rules (ruling R69). This changes the approved rule "Notify for KEV or critical exposed tools", the critical rules for code and images, and R66. Flare interrupts the person only for a proven threat: a certain finding that is malicious, or that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) and that has a fix. Everything else that is due goes into one daily summary at a time that the person chooses. The first scan never interrupts. An open alert gives one reminder after 3 days. Flare alerts once when it has had no new feed or no complete scan for 3 days. The plan is `docs/superpowers/plans/2026-11-05-alert-rules.md`.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
@@ -119,11 +120,11 @@ The full design, with the calls the author made, is in the spec. Each item there
 3. **Size target for Debian and Alpine.** The spec target is 5 to 10 times smaller than the OSV zip. Per downloaded shard the target is met (15 and 11 times). When all release shards are added, it is missed (4.7 and 1.1 times), because one OSV record covers many releases and each release shard has its own copy. Recommendation: measure the target per downloaded shard.
 4. **Percentile at 2 decimals.** I rounded the EPSS percentile to 2 decimals, because at 3 decimals one EPSS day changed 40% of the signals file. Simulated churn at 2 decimals: 4.4%. Measure it again after a real EPSS day. Accept or reject.
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
-6. **UI design talk.** It started on 2026-11-05 (section 3). The details are in `docs/design/ui/README.md`. Two parts are still open:
+6. **UI design talk.** It started on 2026-11-05 (section 3). The details are in `docs/design/ui/README.md`. One part is still open, and one is decided:
    - The engine changes that option D needs (builder proposal). Option D needs one action group per app or repo, an effort value, plain reason sentences, "done since the last scan" data and a "Tomorrow" mark with an end date. Each change needs a plan.
-   - The daily summary (builder proposal). It changes an approved owner rule: "Notify for KEV or critical exposed tools", with R59. Only a flaw used in real attacks on something reachable would notify at once. The rest would wait for one summary a day. The owner decides this.
+   - The daily summary. Decided by the owner on 2026-11-05 (ruling R69, section 3). The engine work is in `docs/superpowers/plans/2026-11-05-alert-rules.md`. The app must show the banner of each scan, run the summary at the time that the person chose, and alert when no scan ran for 3 days, because the engine cannot see that.
 7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
-8. **Check rulings R56 to R68** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records.
+8. **Check rulings R56 to R68** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records. R69 (the alert rules) is an owner decision of 2026-11-05 and needs no check.
 
 ## 5. Decisions for the engine plan
 
