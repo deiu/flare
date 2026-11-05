@@ -214,7 +214,7 @@ func TestSkipsUnusableVersionsAndNonAffected(t *testing.T) {
 	  {"version":"unspecified","status":"affected"},
 	  {"version":"2.0","status":"unaffected","lessThan":"3.0"},
 	  {"version":"4.0","lessThan":"*","status":"affected"},
-	  {"version":">= 1.0, < 1.5","status":"affected"}]}]}`
+	  {"version":"all versions","status":"affected"}]}]}`
 	res, err := Convert(cveDoc(cna, ""), testMapping(t))
 	if err != nil {
 		t.Fatal(err)
@@ -514,28 +514,51 @@ func TestPlatformFilter(t *testing.T) {
 }
 
 func TestComparisonVersionText(t *testing.T) {
+	from0 := func(end feed.Event) []feed.Range {
+		return []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, end}}}
+	}
 	for _, c := range []struct {
-		text string
-		want feed.Event
+		text     string
+		ranges   []feed.Range
+		versions []string
 	}{
-		{"< 83", feed.Event{Fixed: "83"}},
-		{"<83", feed.Event{Fixed: "83"}},
-		{"<= 1.2.3", feed.Event{LastAffected: "1.2.3"}},
+		{"< 83", from0(feed.Event{Fixed: "83"}), nil},
+		{"<83", from0(feed.Event{Fixed: "83"}), nil},
+		{"<= 1.2.3", from0(feed.Event{LastAffected: "1.2.3"}), nil},
+		{"< 1.19.9b", from0(feed.Event{Fixed: "1.19.9b"}), nil},
+		{"<= 2.4", from0(feed.Event{LastAffected: "2.4"}), nil},
+		{">= 8.5.0, <= 10.0.1", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "8.5.0"}, {LastAffected: "10.0.1"}}}}, nil},
+		{">=1.0 and <1.5", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "1.0"}, {Fixed: "1.5"}}}}, nil},
+		{"< 1.5, >= 1.0", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "1.0"}, {Fixed: "1.5"}}}}, nil},
+		{">= 2.0", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "2.0"}}}}, nil},
+		{"= 1.2.3", nil, []string{"1.2.3"}},
 	} {
 		res := chromeWith(t, "d", "", c.text)
 		_, aff := oneAffected(t, res, "flare-macapp")
-		want := []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, c.want}}}
-		if !reflect.DeepEqual(aff.Ranges, want) {
-			t.Errorf("%q: ranges %+v", c.text, aff.Ranges)
+		if !reflect.DeepEqual(aff.Ranges, c.ranges) || !slices.Equal(aff.Versions, c.versions) {
+			t.Errorf("%q: ranges %+v, versions %v; want %+v, %v", c.text, aff.Ranges, aff.Versions, c.ranges, c.versions)
 		}
 		if len(res.Warnings) != 0 {
 			t.Errorf("%q: warnings %v", c.text, res.Warnings)
 		}
 	}
-	// An unusable bound stays unusable.
-	res := chromeWith(t, "d", "", "< 1.x")
-	if len(res.Warnings) != 1 {
-		t.Errorf("warnings %v", res.Warnings)
+	// Text that is not one or two plain comparisons stays unparsed: the
+	// entry gives no range and a warning. ">" has no OSV event, because an
+	// introduced event includes its own version.
+	for _, text := range []string{
+		"< 1.x",
+		"Fixed in OpenSSL 1.1.1j (Affected 1.1.1-1.1.1i)",
+		"all versions",
+		"> 1.0",
+		"< 1.0, < 2.0",
+		"< 1.0,",
+		">= 1.0, = 1.2",
+	} {
+		res := chromeWith(t, "d", "", text)
+		_, aff := oneAffected(t, res, "flare-macapp")
+		if len(aff.Ranges) != 0 || len(aff.Versions) != 0 || len(res.Warnings) != 1 {
+			t.Errorf("%q: ranges %+v, versions %v, warnings %v; want none and one warning", text, aff.Ranges, aff.Versions, res.Warnings)
+		}
 	}
 }
 

@@ -409,7 +409,60 @@ func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
 	}
 }
 
-var cmpVersion = regexp.MustCompile(`^(<=?)\s*(\S+)$`)
+// comparison is one operator and the version after it, and cmpText is one
+// or two of them joined by a comma or "and" (">= 8.5.0, <= 10.0.1").
+const comparison = `(<=|>=|<|>|=)\s*([^\s,<>=]+)`
+
+var cmpText = regexp.MustCompile(`^` + comparison + `(?:(?:\s*,\s*|\s+(?i:and)\s+)` + comparison + `)?$`)
+
+// cmpRange is what a version text of comparisons says: a range from
+// introduced to end (end is empty for an open range), or one exact version.
+type cmpRange struct {
+	introduced string
+	end        feed.Event
+	exact      string
+}
+
+// parseComparisons reads version text such as "< 83", "<= 1.2" or
+// ">= 8.5.0, <= 10.0.1" (ruling R65). It accepts one upper bound (< or <=),
+// one lower bound (>=), one of each, or one exact version (=). Anything else
+// is not read: two bounds of one side, "=" beside another bound, and ">",
+// because OSV has no event that leaves its own version out (introduced
+// includes it), so "> 1.0" would make 1.0 itself affected.
+func parseComparisons(text string) (cmpRange, bool) {
+	m := cmpText.FindStringSubmatch(text)
+	if m == nil {
+		return cmpRange{}, false
+	}
+	r := cmpRange{introduced: "0"}
+	lower, upper := false, false
+	for _, c := range [][2]string{{m[1], m[2]}, {m[3], m[4]}} {
+		op, v := c[0], c[1]
+		if op == "" {
+			continue
+		}
+		if isPlaceholder(v, true) || badVersion(v) {
+			return cmpRange{}, false
+		}
+		switch {
+		case op == "=" && m[3] == "":
+			r.exact = v
+		case (op == "<" || op == "<=") && !upper:
+			upper = true
+			if op == "<" {
+				r.end = feed.Event{Fixed: v}
+			} else {
+				r.end = feed.Event{LastAffected: v}
+			}
+		case op == ">=" && !lower:
+			lower = true
+			r.introduced = v
+		default:
+			return cmpRange{}, false
+		}
+	}
+	return r, true
+}
 
 // noInfo is the skip reason of an entry with no version at all. It counts as
 // skipped but needs no warning.
@@ -421,14 +474,25 @@ func (h *hit) addVersion(v versionEntry) string {
 	version := strings.TrimSpace(v.Version)
 	lt, lte := strings.TrimSpace(v.LessThan), strings.TrimSpace(v.LessThanOrEqual)
 	if lt == "" && lte == "" {
-		// Version text such as "< 83" or "<= 1.2" is a range from 0.
-		if m := cmpVersion.FindStringSubmatch(version); m != nil && !isPlaceholder(m[2], true) && !badVersion(m[2]) {
-			version = ""
-			if m[1] == "<" {
-				lt = m[2]
-			} else {
-				lte = m[2]
+		// Version text such as "< 83" or ">= 8.5.0, <= 10.0.1" is a range
+		// in words.
+		if r, ok := parseComparisons(version); ok {
+			if reason := unusable(v, ""); reason != "" {
+				return reason
 			}
+			if r.exact != "" {
+				h.versions = appendUnique(h.versions, r.exact)
+				return ""
+			}
+			events := []feed.Event{{Introduced: r.introduced}}
+			if r.end != (feed.Event{}) {
+				events = append(events, r.end)
+			}
+			if r.end.Fixed != "" {
+				h.fixed = appendUnique(h.fixed, r.end.Fixed)
+			}
+			h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: events})
+			return ""
 		}
 	}
 	if lt == "" && lte == "" {
@@ -465,12 +529,16 @@ func (h *hit) addVersion(v versionEntry) string {
 		}
 		end = feed.Event{LastAffected: lte}
 	}
-	typ := "ECOSYSTEM"
-	if strings.EqualFold(v.VersionType, "semver") {
-		typ = "SEMVER"
-	}
-	h.ranges = append(h.ranges, feed.Range{Type: typ, Events: []feed.Event{{Introduced: introduced}, end}})
+	h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: []feed.Event{{Introduced: introduced}, end}})
 	return ""
+}
+
+// rangeType is the OSV range type of a version entry.
+func rangeType(v versionEntry) string {
+	if strings.EqualFold(v.VersionType, "semver") {
+		return "SEMVER"
+	}
+	return "ECOSYSTEM"
 }
 
 // unusable returns why a version entry cannot be converted, or "".
