@@ -257,9 +257,12 @@ func isDockerfile(base string) bool {
 // base_image component for each FROM that maps to an endoflife.date cycle,
 // and a not-checked entry for each other FROM. A component carries the image
 // name in Name ("node"), the tag as written in Version, the reference as
-// written in SourceID, the Dockerfile in Location.Path and the endoflife.date
-// product, cycle and flavour in BaseImage, from which finding.BuildEOL builds
-// the end-of-life finding and its rebuild_image target.
+// written in SourceID, the Dockerfile in Location.Path, its repo in
+// Location.Repo and the endoflife.date product, cycle and flavour in
+// BaseImage, from which finding.BuildEOL builds the end-of-life finding and
+// its rebuild_image target. The repo follows the rule of the lock file scan
+// (inventory.RepoOf), so the packages and the base images of one repo name
+// the same folder and make one thing.
 func ScanDockerfiles(roots []string) (Result, error) {
 	var res Result
 	resolved := make([]string, 0, len(roots))
@@ -275,11 +278,12 @@ func ScanDockerfiles(roots []string) (Result, error) {
 		}
 		resolved = append(resolved, abs)
 	}
+	repos := map[string]string{}
 	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
 		if !isDockerfile(d.Name()) {
 			return nil
 		}
-		in, err := scanDockerfile(path, d)
+		in, err := scanDockerfile(path, d, inventory.RepoOf(path, resolved, repos))
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
 			return nil
@@ -292,7 +296,7 @@ func ScanDockerfiles(roots []string) (Result, error) {
 	return res, err
 }
 
-func scanDockerfile(path string, d fs.DirEntry) (inventory.Input, error) {
+func scanDockerfile(path string, d fs.DirEntry, repo string) (inventory.Input, error) {
 	info, err := d.Info()
 	if err != nil {
 		return inventory.Input{}, err
@@ -331,7 +335,7 @@ func scanDockerfile(path string, d fs.DirEntry) (inventory.Input, error) {
 			Name:      b.Image,
 			Version:   f.Tag,
 			SourceID:  f.Name + ":" + f.Tag,
-			Location:  inventory.Location{Path: path},
+			Location:  inventory.Location{Path: path, Repo: repo},
 			BaseImage: &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant},
 		})
 	}

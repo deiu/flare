@@ -1,0 +1,564 @@
+// Package things makes the things of app design D from the active findings:
+// one unit per update that the person does in one sitting (things design,
+// section 3). A thing never changes a finding, its tier or its confidence;
+// it only groups them and names the one step that fixes them.
+package things
+
+import (
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/version"
+)
+
+// Places, as the app shows them: "On this Mac" and "In your code".
+const (
+	PlaceMac  = "mac"
+	PlaceCode = "code"
+)
+
+// Thing kinds.
+const (
+	KindApp       = "app"
+	KindMacOS     = "macos"
+	KindSafari    = "safari"
+	KindHomebrew  = "homebrew"
+	KindRuntime   = "runtime"
+	KindExtension = "extension"
+	KindImage     = "image"
+	KindRepo      = "repo"
+)
+
+// Time words (things design, section 3.2).
+const (
+	Today    = "today"
+	ThisWeek = "this_week"
+	Later    = "later"
+)
+
+// Label is a code that programs read and the words that the app shows.
+type Label struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+// Thing is one unit that the person fixes in one sitting. The JSON names are
+// the contract that the app and the agent read.
+type Thing struct {
+	ID          string           `json:"id"`
+	Place       string           `json:"place"`
+	Kind        string           `json:"kind"`
+	Name        string           `json:"name"`
+	Location    string           `json:"location"`
+	When        string           `json:"when"`
+	Reason      Label            `json:"reason"`
+	NotSure     bool             `json:"not_sure"`
+	Effort      Label            `json:"effort"`
+	Action      finding.Action   `json:"action"`
+	Actions     []finding.Action `json:"actions"`
+	Flaws       int              `json:"flaws"`
+	Critical    int              `json:"critical"`
+	FindingKeys []string         `json:"finding_keys"`
+	// TomorrowUntil and NotChecked are set by the engine, not by Build.
+	TomorrowUntil *time.Time `json:"tomorrow_until,omitempty"`
+	NotChecked    string     `json:"not_checked,omitempty"`
+	// Paths says where the scan looks for the thing: the area of each
+	// component to its paths. A repo can have two areas (code for its lock
+	// files, docker for its Dockerfiles). It is stored, not shown.
+	Paths map[string][]string `json:"-"`
+	// Facts is the most urgent tier and the facts of each finding key, for
+	// the "Tomorrow" mark.
+	Facts map[string]finding.Sent `json:"-"`
+}
+
+// Reason codes, from the strongest to the weakest (things design, section
+// 3.2). The first five come from a finding; the last two are what a thing
+// has when no finding gives one of the first five.
+const (
+	ReasonMalicious    = "malicious"
+	ReasonExploited    = "exploited"
+	ReasonReachable    = "reachable"
+	ReasonCritical     = "critical"
+	ReasonMayBeBehind  = "may_be_behind"
+	ReasonOutOfSupport = "out_of_support"
+	ReasonSecurityFix  = "security_fix"
+)
+
+// reasonLabels are the owner's words of board D, verbatim. The app shows
+// them, so a change here is a change the owner must approve.
+var reasonLabels = map[string]string{
+	ReasonMalicious:    "Malicious package",
+	ReasonExploited:    "Used in real attacks",
+	ReasonReachable:    "Reachable from the internet",
+	ReasonCritical:     "Critical flaw",
+	ReasonMayBeBehind:  "May be behind on security fixes",
+	ReasonOutOfSupport: "Out of support",
+	ReasonSecurityFix:  "Security fix",
+}
+
+// Effort codes (things design, section 3.3).
+const (
+	EffortRelaunch   = "relaunch"
+	EffortUpdate     = "update"
+	EffortRestart    = "restart"
+	EffortOneCommand = "one_command"
+	EffortCodeChange = "code_change"
+	EffortRebuild    = "rebuild"
+	EffortNoFix      = "no_fix"
+)
+
+// effortLabels are the owner's words of board D, verbatim.
+var effortLabels = map[string]string{
+	EffortRelaunch:   "Relaunch, 1 min",
+	EffortUpdate:     "Update, a few min",
+	EffortRestart:    "Restart, about 20 min",
+	EffortOneCommand: "One command",
+	EffortCodeChange: "Code change",
+	EffortRebuild:    "Rebuild",
+	EffortNoFix:      "No fix yet",
+}
+
+// Scan areas, as the engine names them (engine.AreaMac, AreaCode and
+// AreaDocker). The engine imports this package, so this package cannot use
+// engine.areaOf; areaOf below must give the same area for every kind.
+const (
+	areaMac    = "mac"
+	areaCode   = "code"
+	areaDocker = "docker"
+)
+
+// areaOf returns the scan area that reads a component kind. It is a copy of
+// engine.areaOf; the engine checks that the two agree.
+func areaOf(k inventory.Kind) string {
+	switch k {
+	case inventory.KindPackage:
+		return areaCode
+	case inventory.KindImagePackage, inventory.KindBaseImage:
+		return areaDocker
+	}
+	return areaMac
+}
+
+// ID returns the thing ID, place and kind of a component (things design,
+// section 3.1). The ID never holds the installed version, so an update keeps
+// the ID and the next scan can say that the thing is done.
+func ID(c inventory.Component) (id, place, kind string) {
+	switch {
+	case c.Kind == inventory.KindApp || c.App != nil && c.App.HostProduct != "":
+		// The engine component of a host browser has the path of the host
+		// app, so one update of Arc is one thing (ruling R60).
+		return "app|" + c.Location.Path, PlaceMac, KindApp
+	case c.Kind == inventory.KindOS:
+		// Apple ships Safari updates also apart from macOS, so Safari is a
+		// thing of its own. The name test is the one of finding.osProduct.
+		if strings.EqualFold(c.Name, "safari") {
+			return KindSafari, PlaceMac, KindSafari
+		}
+		return KindMacOS, PlaceMac, KindMacOS
+	case c.Kind == inventory.KindFormula, c.Kind == inventory.KindCask, homebrewRuntime(c):
+		// One brew upgrade command fixes all of Homebrew.
+		return KindHomebrew, PlaceMac, KindHomebrew
+	case c.Kind == inventory.KindRuntime:
+		return "runtime|" + manager(c) + "|" + c.Name + "|" + majorLine(c), PlaceMac, KindRuntime
+	case c.Kind == inventory.KindExtension:
+		return "extension|" + extensionHost(c) + "|" + sourceOr(c), PlaceMac, KindExtension
+	case c.Kind == inventory.KindPackage, c.Kind == inventory.KindBaseImage:
+		return "repo|" + repoOf(c), PlaceCode, KindRepo
+	case c.Kind == inventory.KindImagePackage:
+		// A Docker image is on this Mac, not in the code (the things design
+		// left the place open; my call).
+		return "image|" + c.Location.ImageRef, PlaceMac, KindImage
+	}
+	// A component kind that a later scan adds still makes a thing, because a
+	// finding must never drop out of the list without a word.
+	return string(c.Kind) + "|" + c.Location.Path, PlaceMac, string(c.Kind)
+}
+
+// homebrewRuntime reports whether Homebrew installed a runtime. Its folder is
+// a formula, so brew upgrade fixes it, and finding.Key gives it the key of
+// its formula (ruling R30).
+func homebrewRuntime(c inventory.Component) bool {
+	return c.Kind == inventory.KindRuntime && manager(c) == "homebrew"
+}
+
+func manager(c inventory.Component) string {
+	if c.Runtime == nil {
+		return ""
+	}
+	return c.Runtime.Manager
+}
+
+// majorLine returns the release line of a runtime ("20" for node, "3.12" for
+// python, "1.22" for the Go standard library). A version with no line gives
+// the full version, so that two runtimes are never joined on a guess.
+func majorLine(c inventory.Component) string {
+	m, err := version.Major(compareEcosystem(c), c.Version)
+	if err != nil || m == "" {
+		return c.Version
+	}
+	return m
+}
+
+// compareEcosystem is the ecosystem that version.Major needs for a runtime.
+// It is a copy of finding.fixEcosystem, which is not exported.
+func compareEcosystem(c inventory.Component) string {
+	if c.Ecosystem == "Go" && (c.Name == "stdlib" || c.Name == "toolchain") {
+		return "Go:" + c.Name
+	}
+	if c.Ecosystem == feed.EcoRuntime && c.Name == "node" {
+		return feed.EcoRuntime + ":node"
+	}
+	return c.Ecosystem
+}
+
+// extensionHost returns the folder of the extension's host: the extensions
+// folder of VS Code or Cursor, the Extensions folder of a Chrome profile, or
+// the Firefox profile. The extension scan puts a path below it in
+// Location.Path, and for the VS Code folder scan that path names the version
+// (publisher.name-1.2.3), so only the parent folder is stable.
+func extensionHost(c inventory.Component) string {
+	return filepath.Dir(c.Location.Path)
+}
+
+// sourceOr returns the raw identity the scanner saw, else the component name.
+func sourceOr(c inventory.Component) string {
+	if c.SourceID != "" {
+		return c.SourceID
+	}
+	return c.Name
+}
+
+// repoOf returns the repo of a package or base image. The lock file and
+// Dockerfile scans set Location.Repo with inventory.RepoOf. A base image
+// stored by a scan before that has none until the next Dockerfile scan; its
+// folder then stands in.
+func repoOf(c inventory.Component) string {
+	if c.Location.Repo != "" {
+		return c.Location.Repo
+	}
+	return filepath.Dir(c.Location.Path)
+}
+
+// Build makes the things of the active findings, in the order the app shows
+// them. Hidden findings make no thing and do not count. The result depends
+// only on the findings, not on their order.
+func Build(active []finding.Finding) []Thing {
+	byID := map[string][]finding.Finding{}
+	for _, f := range active {
+		if f.Tier == finding.Hidden {
+			continue
+		}
+		id, _, _ := ID(f.Component)
+		byID[id] = append(byID[id], f)
+	}
+	type built struct {
+		t   Thing
+		top finding.Finding
+	}
+	all := make([]built, 0, len(byID))
+	for id, fs := range byID {
+		sort.Slice(fs, func(i, j int) bool { return moreUrgent(fs[i], fs[j]) })
+		all = append(all, built{t: makeThing(id, fs), top: fs[0]})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if a.t.When != b.t.When {
+			return whenRank[a.t.When] > whenRank[b.t.When]
+		}
+		if c := compareUrgency(a.top, b.top); c != 0 {
+			return c > 0
+		}
+		return a.t.ID < b.t.ID
+	})
+	out := make([]Thing, len(all))
+	for i, b := range all {
+		out[i] = b.t
+	}
+	return out
+}
+
+// makeThing makes one thing from its findings, most urgent first.
+func makeThing(id string, fs []finding.Finding) Thing {
+	top := fs[0]
+	_, place, kind := ID(top.Component)
+	t := Thing{
+		ID:          id,
+		Place:       place,
+		Kind:        kind,
+		When:        when(fs),
+		FindingKeys: []string{},
+		Paths:       map[string][]string{},
+		Facts:       map[string]finding.Sent{},
+	}
+	t.Name, t.Location = describe(top.Component, kind)
+	code := reason(fs)
+	t.Reason = Label{Code: code, Label: reasonLabels[code]}
+	t.NotSure = code == ReasonMayBeBehind
+
+	t.Action = top.Action
+	switch kind {
+	case KindHomebrew:
+		if a, ok := brewAction(fs); ok {
+			t.Action = a
+		}
+	case KindRepo:
+		t.Action = finding.Action{
+			Type:  finding.ActionBumpDependency,
+			Title: "Update the dependencies of " + filepath.Base(repoOf(top.Component)),
+			Steps: []string{},
+		}
+	}
+	t.Actions = []finding.Action{t.Action}
+	for _, f := range fs {
+		if !slices.ContainsFunc(t.Actions, func(a finding.Action) bool { return sameAction(a, f.Action) }) {
+			t.Actions = append(t.Actions, f.Action)
+		}
+	}
+	e := effort(t.Action, kind)
+	t.Effort = Label{Code: e, Label: effortLabels[e]}
+
+	flaws, critical := map[string]bool{}, map[string]bool{}
+	paths := map[string]map[string]bool{}
+	for _, f := range fs {
+		flaws[f.VulnID] = true
+		if f.Severity.Level == feed.SeverityCritical {
+			critical[f.VulnID] = true
+		}
+		t.FindingKeys = append(t.FindingKeys, f.Key)
+		t.Facts[f.Key] = finding.Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: finding.FactsOf(f)}
+		area := areaOf(f.Component.Kind)
+		p := f.Component.Location.Path
+		if f.Component.Kind == inventory.KindImagePackage {
+			p = f.Component.Location.ImageRef
+		}
+		if paths[area] == nil {
+			paths[area] = map[string]bool{}
+		}
+		paths[area][p] = true
+	}
+	t.Flaws, t.Critical = len(flaws), len(critical)
+	sort.Strings(t.FindingKeys)
+	for area, set := range paths {
+		list := make([]string, 0, len(set))
+		for p := range set {
+			list = append(list, p)
+		}
+		sort.Strings(list)
+		t.Paths[area] = list
+	}
+	return t
+}
+
+// describe returns the name and the location that the app shows for a thing.
+// The things design leaves them to the builder; they are the words the person
+// knows the unit by, and they never hold the version.
+func describe(c inventory.Component, kind string) (name, location string) {
+	switch kind {
+	case KindApp:
+		return strings.TrimSuffix(filepath.Base(c.Location.Path), ".app"), c.Location.Path
+	case KindMacOS:
+		return "macOS", ""
+	case KindSafari:
+		return "Safari", ""
+	case KindHomebrew:
+		return "Homebrew", ""
+	case KindRuntime:
+		return sourceOr(c) + " " + majorLine(c), manager(c)
+	case KindExtension:
+		return c.Name, extensionHost(c)
+	case KindRepo:
+		repo := repoOf(c)
+		return filepath.Base(repo), repo
+	case KindImage:
+		return c.Location.ImageRef, ""
+	}
+	return c.Name, c.Location.Path
+}
+
+// whenRank orders the time words, Today first.
+var whenRank = map[string]int{Later: 1, ThisWeek: 2, Today: 3}
+
+// when returns the time word of a thing from its most urgent finding (things
+// design, section 3.2): notify is Today, top is This week, list is Later. A
+// due engine finding of a host browser is Today although its tier is top,
+// because board D shows "Update Arc" in Today (ruling R66).
+func when(fs []finding.Finding) string {
+	out := Later
+	for _, f := range fs {
+		switch {
+		case f.Tier == finding.Notify || finding.EngineDue(f):
+			return Today
+		case f.Tier == finding.Top:
+			out = ThisWeek
+		}
+	}
+	return out
+}
+
+// reason returns the strongest reason of a thing (things design, section
+// 3.2). The first four reasons count only from certain findings: a finding
+// that is not sure says only that the thing may be behind, so a guess never
+// shows as "Used in real attacks" (doubt-means-not-sure).
+func reason(fs []finding.Finding) string {
+	var malicious, exploited, reachable, critical, doubt bool
+	onlyEOL := true
+	for _, f := range fs {
+		if f.Kind != finding.KindEOL {
+			onlyEOL = false
+		}
+		if f.Confidence != match.Certain {
+			doubt = true
+			continue
+		}
+		// The malicious test is the one of finding.buildAction: the kind
+		// of the record.
+		malicious = malicious || f.Kind == finding.KindMalicious
+		exploited = exploited || finding.Exploited(finding.FactsOf(f))
+		reachable = reachable || f.Exposed
+		critical = critical || f.Severity.Level == feed.SeverityCritical
+	}
+	switch {
+	case malicious:
+		return ReasonMalicious
+	case exploited:
+		return ReasonExploited
+	case reachable:
+		return ReasonReachable
+	case critical:
+		return ReasonCritical
+	case doubt:
+		return ReasonMayBeBehind
+	case onlyEOL:
+		return ReasonOutOfSupport
+	}
+	return ReasonSecurityFix
+}
+
+// brewAction returns the one command that upgrades every formula and cask of
+// the thing that a brew_upgrade action names. The names are those of
+// finding.buildAction (SourceID, else Name). It is false when no finding has
+// a brew_upgrade action, for example when no formula has a fix yet; the
+// action of the most urgent finding then stays.
+func brewAction(fs []finding.Finding) (finding.Action, bool) {
+	formulas, casks := map[string]bool{}, map[string]bool{}
+	for _, f := range fs {
+		if f.Action.Type != finding.ActionBrewUpgrade {
+			continue
+		}
+		if f.Component.Kind == inventory.KindCask {
+			casks[sourceOr(f.Component)] = true
+		} else {
+			formulas[sourceOr(f.Component)] = true
+		}
+	}
+	var parts []string
+	if len(formulas) > 0 {
+		parts = append(parts, "brew upgrade "+strings.Join(sorted(formulas), " "))
+	}
+	if len(casks) > 0 {
+		parts = append(parts, "brew upgrade --cask "+strings.Join(sorted(casks), " "))
+	}
+	if len(parts) == 0 {
+		return finding.Action{}, false
+	}
+	return finding.Action{
+		Type:    finding.ActionBrewUpgrade,
+		Title:   "Upgrade Homebrew packages",
+		Command: strings.Join(parts, " && "),
+		Steps:   []string{},
+	}, true
+}
+
+func sorted(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sameAction(a, b finding.Action) bool {
+	return a.Type == b.Type && a.Title == b.Title && a.Command == b.Command && slices.Equal(a.Steps, b.Steps)
+}
+
+// effort returns the effort code of a thing (things design, section 3.3).
+// The type of the main action comes first, because the main action fixes the
+// most urgent finding: an image whose most urgent finding has no fix has "No
+// fix yet", not "Rebuild". A Homebrew thing has a brew_upgrade action and a
+// repo always has its bump_dependency action, so the kind decides for them.
+func effort(a finding.Action, kind string) string {
+	switch a.Type {
+	case finding.ActionRelaunch:
+		return EffortRelaunch
+	case finding.ActionUpdateOS:
+		return EffortRestart
+	case finding.ActionRemoveOrMitigate:
+		return EffortNoFix
+	}
+	switch kind {
+	case KindHomebrew:
+		return EffortOneCommand
+	case KindRepo:
+		return EffortCodeChange
+	case KindImage:
+		return EffortRebuild
+	}
+	return EffortUpdate
+}
+
+// tierRank and severityRank copy the orders of package finding, which does
+// not export them.
+var tierRank = map[string]int{finding.Hidden: 1, finding.List: 2, finding.Top: 3, finding.Notify: 4}
+
+var severityRank = map[string]int{
+	feed.SeverityUnknown:  0,
+	feed.SeverityLow:      1,
+	feed.SeverityMedium:   2,
+	feed.SeverityHigh:     3,
+	feed.SeverityCritical: 4,
+}
+
+// compareUrgency orders two findings as finding.Group orders its groups:
+// tier, then exploited (KEV or a vendor note, ruling R69), then exposed, then
+// severity, then EPSS. It returns 1 when a is more urgent, -1 when b is, and
+// 0 on a tie.
+func compareUrgency(a, b finding.Finding) int {
+	ea, eb := finding.Exploited(finding.FactsOf(a)), finding.Exploited(finding.FactsOf(b))
+	switch {
+	case tierRank[a.Tier] != tierRank[b.Tier]:
+		return sign(tierRank[a.Tier] > tierRank[b.Tier])
+	case ea != eb:
+		return sign(ea)
+	case a.Exposed != b.Exposed:
+		return sign(a.Exposed)
+	case severityRank[a.Severity.Level] != severityRank[b.Severity.Level]:
+		return sign(severityRank[a.Severity.Level] > severityRank[b.Severity.Level])
+	case a.EPSS != b.EPSS:
+		return sign(a.EPSS > b.EPSS)
+	}
+	return 0
+}
+
+// moreUrgent orders the findings of one thing; the key makes the order
+// total, so the main action does not depend on the order of the input.
+func moreUrgent(a, b finding.Finding) bool {
+	if c := compareUrgency(a, b); c != 0 {
+		return c > 0
+	}
+	return a.Key < b.Key
+}
+
+func sign(aFirst bool) int {
+	if aFirst {
+		return 1
+	}
+	return -1
+}

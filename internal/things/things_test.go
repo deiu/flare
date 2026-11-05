@@ -1,0 +1,395 @@
+package things
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+)
+
+// fnd makes a certain finding of vuln on c, with the tier that its facts give,
+// as finding.Build does. The changes run before the tier is computed, so a
+// test sets the facts and gets the tier that the engine would give them.
+func fnd(c inventory.Component, vuln, sev string, changes ...func(*finding.Finding)) finding.Finding {
+	loc := c.Location.Path
+	if c.Location.ImageRef != "" {
+		loc = c.Location.ImageRef
+	}
+	f := finding.Finding{
+		Key:        strings.Join([]string{finding.KindVuln, c.Ecosystem, c.Name, loc, c.Version, vuln}, "|"),
+		Component:  c,
+		Kind:       finding.KindVuln,
+		VulnID:     vuln,
+		Severity:   feed.Severity{Level: sev},
+		Confidence: match.Certain,
+		Exposed:    c.Exposure.Exposed,
+		Action:     finding.Action{Type: finding.ActionUpdateApp, Title: "Update " + c.Name, Steps: []string{}},
+	}
+	for _, ch := range changes {
+		ch(&f)
+	}
+	f.Facts = finding.FactsOf(f)
+	f.Tier = finding.Tier(f.Facts)
+	return f
+}
+
+func notSure(f *finding.Finding) { f.Confidence = match.NotSure }
+func kev(f *finding.Finding)     { f.KEV = &feed.KEVInfo{DateAdded: "2026-11-01"} }
+func exposed(f *finding.Finding) { f.Exposed = true }
+func malicious(f *finding.Finding) {
+	f.Kind = finding.KindMalicious
+	f.Action = finding.Action{Type: finding.ActionRemovePackage, Title: "Remove " + f.Component.Name}
+}
+func eol(f *finding.Finding) {
+	f.Kind = finding.KindEOL
+	f.Severity = feed.Severity{Level: feed.SeverityUnknown}
+}
+func action(typ string) func(*finding.Finding) {
+	return func(f *finding.Finding) { f.Action.Type = typ }
+}
+func fix(v string) func(*finding.Finding) {
+	return func(f *finding.Finding) {
+		f.Fix = match.Fix{Version: v}
+		f.Action.Title = "Update " + f.Component.Name + " to " + v
+	}
+}
+
+func app(path, version string) inventory.Component {
+	name := strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".app")
+	return inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: strings.ToLower(name), Version: version,
+		Location: inventory.Location{Path: path}, App: &inventory.AppInfo{BundleID: "com.example." + name},
+	}
+}
+
+func engineOf(path, host string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "chrome", Version: "140.0.1",
+		Location: inventory.Location{Path: path}, App: &inventory.AppInfo{HostProduct: host},
+	}
+}
+
+func brew(kind inventory.Kind, name string) inventory.Component {
+	return inventory.Component{
+		Kind: kind, Ecosystem: "Homebrew", Name: name, Version: "1.0", SourceID: name,
+		Location: inventory.Location{Path: "/opt/homebrew/Cellar/" + name + "/1.0"},
+	}
+}
+
+func runtime(manager, name, version string) inventory.Component {
+	eco := "Flare:runtime"
+	if name == "stdlib" {
+		eco = "Go"
+	}
+	return inventory.Component{
+		Kind: inventory.KindRuntime, Ecosystem: eco, Name: name, Version: version, SourceID: name,
+		Location: inventory.Location{Path: "/Users/me/.nvm/versions/node/v" + version},
+		Runtime:  &inventory.RuntimeInfo{Manager: manager},
+	}
+}
+
+func pkg(repo, name string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "npm", Name: name, Version: "1.0.0",
+		Location: inventory.Location{Path: repo + "/package-lock.json", Repo: repo},
+		Dep:      &inventory.DepInfo{LockFile: "package-lock.json"},
+	}
+}
+
+func baseImage(repo, dockerfile string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindBaseImage, Name: "node", Version: "16", SourceID: "node:16",
+		Location:  inventory.Location{Path: dockerfile, Repo: repo},
+		BaseImage: &inventory.BaseImageInfo{Product: "nodejs", Cycle: "16"},
+	}
+}
+
+func imagePkg(ref, name string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: name, Version: "3.0.11",
+		Location: inventory.Location{ImageRef: ref, ImageDigest: "sha256:abc"},
+	}
+}
+
+func extension(path, id, version string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindExtension, Ecosystem: "VSCode", Name: id, Version: version, SourceID: id,
+		Location: inventory.Location{Path: path},
+	}
+}
+
+func osComp(name string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindOS, Ecosystem: "Flare:apple-os", Name: name, Version: "15.1", SourceID: name,
+		Location: inventory.Location{Path: "/System/Library/CoreServices/SystemVersion.plist"},
+	}
+}
+
+func ids(ts []Thing) []string {
+	out := []string{}
+	for _, t := range ts {
+		out = append(out, t.ID)
+	}
+	return out
+}
+
+func TestOneAppUpdateIsOneThingWhateverTheFixVersions(t *testing.T) {
+	chrome := app("/Applications/Google Chrome.app", "149.0")
+	got := Build([]finding.Finding{
+		fnd(chrome, "CVE-2026-1", feed.SeverityHigh, fix("150.1")),
+		fnd(chrome, "CVE-2026-2", feed.SeverityCritical, fix("150.2")),
+		fnd(chrome, "CVE-2026-3", feed.SeverityHigh, fix("151.0")),
+	})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one thing for the app", ids(got))
+	}
+	th := got[0]
+	if th.ID != "app|/Applications/Google Chrome.app" || th.Place != PlaceMac || th.Kind != KindApp {
+		t.Errorf("thing = %s %s %s, want the app at its path on this Mac", th.ID, th.Place, th.Kind)
+	}
+	if th.Flaws != 3 || th.Critical != 1 || len(th.FindingKeys) != 3 {
+		t.Errorf("flaws %d, critical %d, keys %d; want 3, 1, 3", th.Flaws, th.Critical, len(th.FindingKeys))
+	}
+}
+
+func TestArcAndItsEngineAreOneThing(t *testing.T) {
+	const path = "/Applications/Arc.app"
+	own := fnd(app(path, "1.2"), "CVE-2026-10", feed.SeverityHigh)
+	// The engine finding is not sure (browser_engine) and so at tier top,
+	// but it would notify if it were certain: EngineDue (ruling R66).
+	engine := fnd(engineOf(path, "arc"), "CVE-2026-11", feed.SeverityCritical, notSure, exposed, func(f *finding.Finding) {
+		f.Reasons = []string{match.ReasonBrowserEngine}
+		f.Action = finding.Action{Type: finding.ActionUpdateApp, Title: "Update arc", Steps: []string{}}
+	})
+	if engine.Tier != finding.Top || !finding.EngineDue(engine) {
+		t.Fatalf("setup: engine finding tier %s, due %v; want top and due", engine.Tier, finding.EngineDue(engine))
+	}
+	got := Build([]finding.Finding{own, engine})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want Arc and its engine as one thing", ids(got))
+	}
+	if got[0].ID != "app|"+path {
+		t.Errorf("ID = %q, want app|%s", got[0].ID, path)
+	}
+	if got[0].When != Today {
+		t.Errorf("when = %q, want today: a due engine finding of a host browser counts as today", got[0].When)
+	}
+}
+
+func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
+	up := func(f *finding.Finding) {
+		f.Action = finding.Action{Type: finding.ActionBrewUpgrade, Command: "brew upgrade " + f.Component.Name}
+	}
+	got := Build([]finding.Finding{
+		fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2026-20", feed.SeverityHigh, up),
+		fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-21", feed.SeverityHigh, up),
+		fnd(brew(inventory.KindCask, "firefox"), "CVE-2026-22", feed.SeverityCritical, up),
+	})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one Homebrew thing", ids(got))
+	}
+	th := got[0]
+	if th.ID != "homebrew" || th.Kind != KindHomebrew {
+		t.Errorf("thing = %s %s, want homebrew", th.ID, th.Kind)
+	}
+	if want := "brew upgrade jq openssl@3 && brew upgrade --cask firefox"; th.Action.Command != want || th.Action.Type != finding.ActionBrewUpgrade {
+		t.Errorf("action = %s %q, want brew_upgrade %q", th.Action.Type, th.Action.Command, want)
+	}
+	if th.Effort.Code != EffortOneCommand {
+		t.Errorf("effort = %q, want %q", th.Effort.Code, EffortOneCommand)
+	}
+}
+
+func TestARepoHoldsItsPackagesAndItsDockerfileBaseImage(t *testing.T) {
+	const repo = "/r/app"
+	got := Build([]finding.Finding{
+		fnd(pkg(repo, "lodash"), "CVE-2026-30", feed.SeverityHigh, action(finding.ActionBumpDependency)),
+		fnd(pkg(repo, "minimist"), "CVE-2026-31", feed.SeverityCritical, action(finding.ActionBumpDependency)),
+		fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage)),
+	})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one repo thing", ids(got))
+	}
+	th := got[0]
+	if th.ID != "repo|"+repo || th.Place != PlaceCode || th.Kind != KindRepo {
+		t.Errorf("thing = %s %s %s, want repo|%s in your code", th.ID, th.Place, th.Kind, repo)
+	}
+	if th.Effort.Code != EffortCodeChange || th.Action.Type != finding.ActionBumpDependency {
+		t.Errorf("effort %q, action %q; want %q and bump_dependency", th.Effort.Code, th.Action.Type, EffortCodeChange)
+	}
+	wantPaths := map[string][]string{
+		"code":   {repo + "/package-lock.json"},
+		"docker": {repo + "/Dockerfile"},
+	}
+	if !reflect.DeepEqual(th.Paths, wantPaths) {
+		t.Errorf("paths = %v, want %v", th.Paths, wantPaths)
+	}
+}
+
+func TestTheThingIDDoesNotChangeWhenTheVersionChanges(t *testing.T) {
+	const vscode = "/Users/me/.vscode/extensions"
+	tests := []struct {
+		name string
+		a, b inventory.Component
+		same bool
+	}{
+		{"an app at two versions", app("/Applications/Zed.app", "1"), app("/Applications/Zed.app", "2"), true},
+		{"node 20 from nvm at two patch versions", runtime("nvm", "node", "20.1.0"), runtime("nvm", "node", "20.3.0"), true},
+		{"node 20 and node 22 from nvm", runtime("nvm", "node", "20.1.0"), runtime("nvm", "node", "22.1.0"), false},
+		{"an editor extension whose folder names its version", extension(vscode+"/ms-python.python-1.0.0", "ms-python.python", "1.0.0"),
+			extension(vscode+"/ms-python.python-1.1.0", "ms-python.python", "1.1.0"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, _, _ := ID(tt.a)
+			b, _, _ := ID(tt.b)
+			if a == "" || (a == b) != tt.same {
+				t.Errorf("IDs %q and %q, want same = %v", a, b, tt.same)
+			}
+		})
+	}
+}
+
+func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
+	homebrewNode := runtime("homebrew", "node", "22.1.0")
+	tests := []struct {
+		name                 string
+		c                    inventory.Component
+		id, place, thingKind string
+	}{
+		{"an app", app("/Applications/Zed.app", "1"), "app|/Applications/Zed.app", PlaceMac, KindApp},
+		{"the engine of a host browser", engineOf("/Applications/Arc.app", "arc"), "app|/Applications/Arc.app", PlaceMac, KindApp},
+		{"macOS", osComp("macOS"), "macos", PlaceMac, KindMacOS},
+		{"Safari", osComp("Safari"), "safari", PlaceMac, KindSafari},
+		{"a formula", brew(inventory.KindFormula, "jq"), "homebrew", PlaceMac, KindHomebrew},
+		{"a cask", brew(inventory.KindCask, "firefox"), "homebrew", PlaceMac, KindHomebrew},
+		{"a runtime from Homebrew", homebrewNode, "homebrew", PlaceMac, KindHomebrew},
+		{"a runtime from nvm", runtime("nvm", "node", "20.1.0"), "runtime|nvm|node|20", PlaceMac, KindRuntime},
+		{"the Go standard library from the module cache", runtime("goroot", "stdlib", "1.22.3"), "runtime|goroot|stdlib|1.22", PlaceMac, KindRuntime},
+		{"a Firefox extension", extension("/Users/me/Firefox/Profiles/a.default/extensions", "ublock@example", "1.0"),
+			"extension|/Users/me/Firefox/Profiles/a.default|ublock@example", PlaceMac, KindExtension},
+		{"a code dependency", pkg("/r/app", "lodash"), "repo|/r/app", PlaceCode, KindRepo},
+		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "repo|/r/app", PlaceCode, KindRepo},
+		{"a package in a Docker image", imagePkg("api:latest", "openssl"), "image|api:latest", PlaceMac, KindImage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, place, kind := ID(tt.c)
+			if id != tt.id || place != tt.place || kind != tt.thingKind {
+				t.Errorf("ID = %q %q %q, want %q %q %q", id, place, kind, tt.id, tt.place, tt.thingKind)
+			}
+		})
+	}
+}
+
+func TestTheStrongestReasonWins(t *testing.T) {
+	c := pkg("/r/app", "lodash")
+	tests := []struct {
+		name    string
+		fs      []finding.Finding
+		want    string
+		notSure bool
+	}{
+		{"malicious wins over exploited", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, kev), fnd(c, "MAL-1", feed.SeverityCritical, malicious)}, ReasonMalicious, false},
+		{"exploited wins over reachable", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityCritical, exposed), fnd(c, "CVE-2", feed.SeverityMedium, kev)}, ReasonExploited, false},
+		{"reachable wins over critical", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityHigh, exposed)}, ReasonReachable, false},
+		{"critical wins over a not sure finding", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, notSure), fnd(c, "CVE-2", feed.SeverityCritical)}, ReasonCritical, false},
+		{"a not sure critical gives may be behind when the certain findings are only high", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityCritical, notSure), fnd(c, "CVE-2", feed.SeverityHigh)}, ReasonMayBeBehind, true},
+		{"a not sure exploited finding does not beat a certain critical", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, notSure, kev), fnd(c, "CVE-2", feed.SeverityCritical)}, ReasonCritical, false},
+		{"a not sure malicious package gives may be behind", []finding.Finding{
+			fnd(c, "MAL-1", feed.SeverityCritical, malicious, notSure)}, ReasonMayBeBehind, true},
+		{"only end of life gives out of support", []finding.Finding{
+			fnd(c, "eol:nodejs:16", feed.SeverityUnknown, eol)}, ReasonOutOfSupport, false},
+		{"end of life with a flaw gives security fix", []finding.Finding{
+			fnd(c, "eol:nodejs:16", feed.SeverityUnknown, eol), fnd(c, "CVE-1", feed.SeverityHigh)}, ReasonSecurityFix, false},
+		{"a certain high gives security fix", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh)}, ReasonSecurityFix, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			if got[0].Reason.Code != tt.want || got[0].NotSure != tt.notSure {
+				t.Errorf("reason %q, not sure %v; want %q, %v", got[0].Reason.Code, got[0].NotSure, tt.want, tt.notSure)
+			}
+		})
+	}
+}
+
+func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	tests := []struct {
+		name string
+		f    finding.Finding
+		want string
+	}{
+		{"an update on disk needs a relaunch", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRelaunch)), EffortRelaunch},
+		{"a macOS update needs a restart", fnd(osComp("macOS"), "CVE-1", feed.SeverityHigh, action(finding.ActionUpdateOS)), EffortRestart},
+		{"a Docker image is rebuilt", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRebuildImage)), EffortRebuild},
+		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
+		{"an app update takes a few minutes", fnd(zed, "CVE-1", feed.SeverityHigh), EffortUpdate},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{tt.f})
+			if len(got) != 1 || got[0].Effort.Code != tt.want {
+				t.Fatalf("things %+v, want one with effort %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHiddenFindingsMakeNoThing(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	low := fnd(zed, "CVE-1", feed.SeverityLow)
+	if low.Tier != finding.Hidden {
+		t.Fatalf("setup: tier %s, want hidden", low.Tier)
+	}
+	if got := Build([]finding.Finding{low}); len(got) != 0 {
+		t.Errorf("things = %q, want none from a hidden finding", ids(got))
+	}
+	got := Build([]finding.Finding{low, fnd(zed, "CVE-2", feed.SeverityHigh)})
+	if len(got) != 1 || got[0].Flaws != 1 || slices.Contains(got[0].FindingKeys, low.Key) {
+		t.Errorf("things %+v, want one thing without the hidden finding", got)
+	}
+}
+
+func TestThingsAreOrderedByTimeWordThenUrgency(t *testing.T) {
+	got := Build([]finding.Finding{
+		fnd(app("/Applications/B.app", "1"), "CVE-1", feed.SeverityHigh),                   // later
+		fnd(app("/Applications/A.app", "1"), "CVE-2", feed.SeverityHigh),                   // later, same urgency
+		fnd(app("/Applications/C.app", "1"), "CVE-3", feed.SeverityCritical),               // this week
+		fnd(app("/Applications/D.app", "1"), "CVE-4", feed.SeverityCritical, notSure, kev), // this week, exploited
+		fnd(app("/Applications/E.app", "1"), "CVE-5", feed.SeverityMedium, kev),            // today
+	})
+	want := []string{
+		"app|/Applications/E.app",
+		"app|/Applications/D.app",
+		"app|/Applications/C.app",
+		"app|/Applications/A.app",
+		"app|/Applications/B.app",
+	}
+	if !slices.Equal(ids(got), want) {
+		t.Errorf("order = %q, want %q", ids(got), want)
+	}
+	var whens []string
+	for _, th := range got {
+		whens = append(whens, th.When)
+	}
+	if wantWhen := []string{Today, ThisWeek, ThisWeek, Later, Later}; !slices.Equal(whens, wantWhen) {
+		t.Errorf("time words = %q, want %q", whens, wantWhen)
+	}
+}

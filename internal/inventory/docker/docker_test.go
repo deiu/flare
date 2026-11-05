@@ -629,6 +629,37 @@ func TestScanDockerfiles(t *testing.T) {
 	}
 }
 
+// TestADockerfileBaseImageCarriesTheRepoOfItsFolder checks that a base image
+// names the same repo as the lock files next to it: the nearest folder above
+// the Dockerfile that holds .git, also above the selected folder. The things
+// of app design D join a repo's packages and base images by this field.
+func TestADockerfileBaseImageCarriesTheRepoOfItsFolder(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(top, "app")
+	if err := os.MkdirAll(filepath.Join(root, "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "api", "Dockerfile"), []byte("FROM node:16\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ScanDockerfiles([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Components) != 1 {
+		t.Fatalf("got %d components, want 1", len(res.Components))
+	}
+	if got := res.Components[0].Location.Repo; got != top {
+		t.Errorf("repo = %q, want the folder with .git %q", got, top)
+	}
+}
+
 // clockAPI is an API whose image reads take took of a fake clock, so a test
 // can spend the scan budget without waiting.
 type clockAPI struct {
