@@ -60,8 +60,10 @@ func ChooseFix(ecosystem, installed string, fixed []string) Fix {
 	return Fix{NoFix: true}
 }
 
-// lowest returns the lowest of versions, which are all comparable with each
-// other because ChooseFix compared each against installed in the same ecosystem.
+// lowest returns the lowest of versions. ChooseFix compared each against
+// installed, so they are comparable with each other except two with equal
+// numbers and other suffixes ("1.1.1za" and "1.1.1zg", ruling R65); of such
+// a pair the first stays, which is still a fixed version above installed.
 func lowest(ecosystem string, versions []string) string {
 	best := versions[0]
 	for _, v := range versions[1:] {

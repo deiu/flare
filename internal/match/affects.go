@@ -98,20 +98,22 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 	}
 
 	events := append([]feed.Event(nil), r.Events...)
-	var sortErr error
 	// A stable sort keeps the written order of events at the same version, so a
 	// record that lists "fixed 2.0.0" before "introduced 2.0.0" reopens the range
 	// at 2.0.0, and "introduced 1.0.0" before "fixed 1.0.0" stays empty.
+	//
+	// Two events that cannot be ordered also keep their written order
+	// (ruling R65): "introduced 1.1.1, fixed 1.1.1zg" has bounds that differ
+	// only in a suffix. That never hides doubt, because the walk below still
+	// compares the installed version with every event, and one that cannot be
+	// placed against a bound is an error. It decides only a version that is
+	// clearly on one side of both bounds, such as 3.6.4. In the dotted
+	// versions such a pair has equal numbers, so the order stays the order of
+	// the numbers.
 	sort.SliceStable(events, func(i, j int) bool {
 		c, err := compareEvents(ecosystem, events[i], events[j])
-		if err != nil && sortErr == nil {
-			sortErr = err
-		}
-		return c < 0
+		return err == nil && c < 0
 	})
-	if sortErr != nil {
-		return false, sortErr
-	}
 
 	affected := false
 	for _, e := range events {

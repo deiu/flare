@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -342,5 +343,55 @@ func TestAMappedFormulaIsNotSure(t *testing.T) {
 	want := []got{{"chrome", "CVE-2024-4671", NotSure, []string{ReasonHomebrewVsUpstream}}}
 	if got := runMatch(t, db, comps); !reflect.DeepEqual(got, want) {
 		t.Errorf("MatchAll = %+v, want %+v", got, want)
+	}
+}
+
+// TestMatchRecordReadsTheNumericPartBeforeALetterSuffix holds the three
+// records of the live check (C1): openssl 3.6.4 and CVE-2026-28387, whose
+// 1.1.1 line ends at a letter release, Zen 1.14.11b below a fix of 1.19.9b,
+// and a 1.1.1 letter release that only the suffix can place.
+func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
+	openssl := feed.Record{ID: "CVE-2026-28387", Affected: []feed.Affected{{
+		Ecosystem: feed.EcoMacApp, Package: "openssl", Ranges: []feed.Range{
+			rng("SEMVER", intro("3.6.0"), fixed("3.6.2")),
+			rng("SEMVER", intro("3.5.0"), fixed("3.5.6")),
+			rng("SEMVER", intro("3.4.0"), fixed("3.4.5")),
+			rng("SEMVER", intro("3.3.0"), fixed("3.3.7")),
+			rng("SEMVER", intro("3.0.0"), fixed("3.0.20")),
+			rng("ECOSYSTEM", intro("1.1.1"), fixed("1.1.1zg")),
+		},
+	}}}
+	zen := feed.Record{ID: "CVE-2026-41431", Affected: []feed.Affected{{
+		Ecosystem: feed.EcoMacApp, Package: "zen", Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("1.19.9b"))},
+	}}}
+	formula := func(v string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindFormula, Ecosystem: feed.EcoMacApp, Name: "openssl", Version: v}
+	}
+	app := inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "zen", Version: "1.14.11b"}
+	tests := []struct {
+		name        string
+		comp        inventory.Component
+		rec         feed.Record
+		wantMatch   bool
+		wantReasons []string
+	}{
+		{"openssl 3.6.4 is outside every range", formula("3.6.4"), openssl, false, nil},
+		{"Zen 1.14.11b is below the fix 1.19.9b", app, zen, true, nil},
+		{"openssl 1.1.1za stays not comparable", formula("1.1.1za"), openssl, true,
+			[]string{ReasonVersionNotComparable, ReasonHomebrewVsUpstream}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ok, err := matchRecord(tc.comp, tc.rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tc.wantMatch {
+				t.Fatalf("match = %v (%v), want %v", ok, m.Reasons, tc.wantMatch)
+			}
+			if ok && !slices.Equal(m.Reasons, tc.wantReasons) {
+				t.Errorf("reasons = %v, want %v", m.Reasons, tc.wantReasons)
+			}
+		})
 	}
 }

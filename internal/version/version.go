@@ -235,14 +235,23 @@ func splitRevision(v string) (string, uint64) {
 	return v[:i], n
 }
 
-// compareDotted compares versions made only of numbers and dots. A missing
-// part counts as zero, so "3.12" equals "3.12.0".
+// compareDotted compares versions made of numbers and dots. A missing part
+// counts as zero, so "3.12" equals "3.12.0".
+//
+// The last part may carry a short suffix after its number: letters ("1.1.1zg",
+// "1.19.9b") or a hyphen and a word ("3.0.0-beta1"), as OpenSSL letter
+// releases, Zen builds and prereleases write it (ruling R65). The numbers
+// decide when they differ, whatever the suffixes: 3.6.4 is above 1.1.1zg.
+// When the numbers are equal, only the same suffix is equal; any other pair
+// ("1.1.1za" and "1.1.1zg", "3.0.0-beta1" and "3.0.0") is not comparable,
+// because the schemes order a suffix in different ways (a letter release
+// comes after the release, a prerelease before it).
 func compareDotted(a, b string) (int, error) {
-	pa, err := dottedParts(a)
+	pa, sa, err := dottedParts(a)
 	if err != nil {
 		return 0, err
 	}
-	pb, err := dottedParts(b)
+	pb, sb, err := dottedParts(b)
 	if err != nil {
 		return 0, err
 	}
@@ -261,24 +270,41 @@ func compareDotted(a, b string) (int, error) {
 			return 1, nil
 		}
 	}
+	if sa != sb {
+		return 0, fmt.Errorf("versions %q and %q differ only in a suffix: %w", a, b, ErrNotComparable)
+	}
 	return 0, nil
 }
 
-func dottedParts(v string) ([]uint64, error) {
+// lastPart is the last part of a dotted version: a number and an optional
+// suffix of letters and digits that starts with a letter, or with a hyphen
+// and a letter.
+var lastPart = regexp.MustCompile(`^([0-9]+)((?:-?[A-Za-z])[A-Za-z0-9]*)?$`)
+
+// dottedParts returns the numbers of v and the suffix of its last part, or
+// "" when it has none. Text anywhere else (a space, a wildcard such as "1.x",
+// a suffix on a part that is not the last) is not comparable.
+func dottedParts(v string) ([]uint64, string, error) {
 	s := strings.TrimPrefix(v, "v")
 	if s == "" {
-		return nil, fmt.Errorf("empty version %q: %w", v, ErrNotComparable)
+		return nil, "", fmt.Errorf("empty version %q: %w", v, ErrNotComparable)
 	}
 	fields := strings.Split(s, ".")
 	parts := make([]uint64, len(fields))
+	var suffix string
 	for i, f := range fields {
+		if i == len(fields)-1 {
+			if m := lastPart.FindStringSubmatch(f); m != nil {
+				f, suffix = m[1], m[2]
+			}
+		}
 		n, err := strconv.ParseUint(f, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("version %q has a part %q that is not a number: %w", v, f, ErrNotComparable)
+			return nil, "", fmt.Errorf("version %q has a part %q that is not a number: %w", v, f, ErrNotComparable)
 		}
 		parts[i] = n
 	}
-	return parts, nil
+	return parts, suffix, nil
 }
 
 // firstNumbers returns the first n numeric parts of v joined by dots.
