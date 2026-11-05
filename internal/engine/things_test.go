@@ -604,3 +604,19 @@ func TestADamagedStoredRowDoesNotStopTheScan(t *testing.T) {
 		})
 	}
 }
+
+func TestTheTextsHoldTheReasonOfEveryThing(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaMac}
+	writeChrome(t, o.Root, "1.0 (beta)")
+	out := mustRun(t, o)
+	list, _, _ := outThings(t, out)
+	if len(list) == 0 {
+		t.Fatal("the scan gave no thing")
+	}
+	for _, th := range list {
+		if out.Texts[th.Reason.Code] == "" {
+			t.Errorf("texts has no sentence for the reason %q of %s: %v", th.Reason.Code, th.ID, out.Texts)
+		}
+	}
+}

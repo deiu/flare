@@ -45,6 +45,14 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		"homebrew_range_unaffected",
 		NotCheckedScanIncomplete,
 		NotCheckedFeedStale,
+		// The reasons of a thing.
+		ReasonMalicious,
+		ReasonExploited,
+		ReasonReachable,
+		ReasonCritical,
+		ReasonMayBeBehind,
+		ReasonOutOfSupport,
+		ReasonSecurityFix,
 	}
 	got := Texts(codes)
 	for _, c := range codes {

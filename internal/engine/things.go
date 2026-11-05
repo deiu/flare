@@ -236,8 +236,8 @@ func underAny(path string, folders []string) bool {
 
 // reasonCodes gives every reason code of the output that has a plain
 // sentence: the confidence reasons of the findings, active and marked, the
-// not checked reasons of the things, and the reasons of the not checked list
-// (things design, section 3.4).
+// reason and the not checked reason of each thing, and the reasons of the
+// not checked list (things design, section 3.4).
 func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inventory.NotChecked) []string {
 	set := map[string]bool{}
 	for _, fs := range [][]finding.Finding{active, marked} {
@@ -248,6 +248,7 @@ func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inv
 		}
 	}
 	for _, t := range list {
+		set[t.Reason.Code] = true
 		if t.NotChecked != "" {
 			set[t.NotChecked] = true
 		}

@@ -69,6 +69,9 @@ type Thing struct {
 	// TomorrowUntil and NotChecked are set by the engine, not by Build.
 	TomorrowUntil *time.Time `json:"tomorrow_until,omitempty"`
 	NotChecked    string     `json:"not_checked,omitempty"`
+	// Detail says why a reachable thing is reachable, with the name of the
+	// thing. It is empty for every other reason.
+	Detail string `json:"detail,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
 	// component to its paths. A repo can have two areas (code for its lock
 	// files, docker for its Dockerfiles). It is stored, not shown.
@@ -312,6 +315,9 @@ func makeThing(id string, fs []finding.Finding) Thing {
 	code := reason(fs)
 	t.Reason = Label{Code: code, Label: reasonLabels[code]}
 	t.NotSure = code == ReasonMayBeBehind
+	if code == ReasonReachable {
+		t.Detail = reachableDetail(t.Name, fs)
+	}
 
 	t.Action = top.Action
 	if t.Action.Type == finding.ActionUpdateOS {
@@ -475,6 +481,27 @@ func reason(fs []finding.Finding) string {
 		return ReasonOutOfSupport
 	}
 	return ReasonSecurityFix
+}
+
+// The exposure reasons of internal/inventory/ports. ports does not export
+// them and its reason for an open port ends in the port number.
+const exposureInternetContent = "opens internet content"
+
+// reachableDetail says why a reachable thing is reachable: the exposure reason
+// of its most urgent exposed finding that is certain, the same findings that
+// give the reason. fs is most urgent first. An exposure reason that this code
+// does not know keeps its engine text after the name.
+func reachableDetail(name string, fs []finding.Finding) string {
+	for _, f := range fs {
+		if !f.Exposed || f.Confidence != match.Certain || f.ExposedReason == "" {
+			continue
+		}
+		if f.ExposedReason == exposureInternetContent {
+			return name + " opens web pages"
+		}
+		return name + " " + f.ExposedReason
+	}
+	return ""
 }
 
 // brewAction returns the one command that upgrades every formula, cask and

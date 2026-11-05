@@ -79,6 +79,18 @@ var prefixSentences = map[string]string{
 	hintHomebrewRange:      "Homebrew says that the affected versions are not clear. This version may or may not be affected.",
 }
 
+// reasonSentences holds the sentence of each thing reason (things design,
+// section 3.2). The detail view shows it under the label of the reason.
+var reasonSentences = map[string]string{
+	ReasonMalicious:    "This package was made to do harm. Remove it now.",
+	ReasonExploited:    "Attackers already use this flaw. Update as soon as you can.",
+	ReasonReachable:    "Other computers can reach this software through the network. Update soon.",
+	ReasonCritical:     "This flaw is very serious. Update soon.",
+	ReasonMayBeBehind:  "Flare cannot tell if this has the latest security fixes. It may be behind.",
+	ReasonOutOfSupport: "The maker no longer gives security fixes for this version. Move to a version that is still supported.",
+	ReasonSecurityFix:  "A new version has a security fix. Update when you can.",
+}
+
 // Texts gives the sentence of each code it knows. A code that it does not
 // know is left out, so the caller can tell a missing sentence from an empty
 // one.
@@ -86,6 +98,10 @@ func Texts(codes []string) map[string]string {
 	out := make(map[string]string, len(codes))
 	for _, c := range codes {
 		if s, ok := sentences[c]; ok {
+			out[c] = s
+			continue
+		}
+		if s, ok := reasonSentences[c]; ok {
 			out[c] = s
 			continue
 		}

@@ -503,3 +503,40 @@ func TestThingsAreOrderedByTimeWordThenUrgency(t *testing.T) {
 		t.Errorf("time words = %q, want %q", whens, wantWhen)
 	}
 }
+
+func TestAReachableThingSaysWhyInItsDetail(t *testing.T) {
+	why := func(reason string) func(*finding.Finding) {
+		return func(f *finding.Finding) { f.Exposed, f.ExposedReason = true, reason }
+	}
+	c := pkg("/r/app", "lodash")
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want string
+	}{
+		{"a browser opens web pages", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, why("opens internet content"))}, "app opens web pages"},
+		{"a listener names its port", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 8080"))}, "app listens on port 8080"},
+		{"an unknown reason keeps its engine text", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, why("is a thing"))}, "app is a thing"},
+		{"a not sure finding gives no detail", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 1"), notSure)}, ""},
+		{"the most urgent exposed finding wins", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 1")),
+			fnd(c, "CVE-2", feed.SeverityCritical, why("listens on port 2"))}, "app listens on port 2"},
+		{"a thing that is not reachable has no detail", []finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, kev)}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			if got[0].Detail != tt.want {
+				t.Errorf("detail %q, want %q", got[0].Detail, tt.want)
+			}
+		})
+	}
+}
