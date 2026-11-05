@@ -102,18 +102,26 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 	// record that lists "fixed 2.0.0" before "introduced 2.0.0" reopens the range
 	// at 2.0.0, and "introduced 1.0.0" before "fixed 1.0.0" stays empty.
 	//
-	// Two events that cannot be ordered also keep their written order
-	// (ruling R65): "introduced 1.1.1, fixed 1.1.1zg" has bounds that differ
-	// only in a suffix. That never hides doubt, because the walk below still
-	// compares the installed version with every event, and one that cannot be
-	// placed against a bound is an error. It decides only a version that is
-	// clearly on one side of both bounds, such as 3.6.4. In the dotted
-	// versions such a pair has equal numbers, so the order stays the order of
-	// the numbers.
+	// A range of exactly two events, an introduced and then a closer, keeps
+	// its written order when the two cannot be ordered (ruling R65):
+	// "introduced 1.1.1, fixed 1.1.1zg" has bounds that differ only in a
+	// suffix. Read as an interval, it decides only a version that is clearly
+	// on one side of both bounds, such as 3.6.4; the walk below still
+	// compares the installed version with both, so one that cannot be placed
+	// against a bound is an error. In any other range a pair that cannot be
+	// ordered is an error: with three events the written order can close a
+	// range that the real order leaves open, and hide a real problem.
+	var sortErr error
 	sort.SliceStable(events, func(i, j int) bool {
 		c, err := compareEvents(ecosystem, events[i], events[j])
+		if err != nil && sortErr == nil {
+			sortErr = err
+		}
 		return err == nil && c < 0
 	})
+	if sortErr != nil && !introducedThenCloser(r.Events) {
+		return false, sortErr
+	}
 
 	affected := false
 	for _, e := range events {
@@ -157,6 +165,12 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 		}
 	}
 	return affected, nil
+}
+
+// introducedThenCloser reports whether events are an introduced event and
+// then a fixed, last_affected or limit event, in that written order.
+func introducedThenCloser(events []feed.Event) bool {
+	return len(events) == 2 && events[0].Introduced != "" && events[1].Introduced == ""
 }
 
 // eventVersion returns the one version an event carries. OSV allows exactly one
