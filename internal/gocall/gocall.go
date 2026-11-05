@@ -295,14 +295,29 @@ func Child(ctx context.Context, moduleDir, dbDir, scanMode string, stdout, stder
 	return cmd.Wait()
 }
 
-// readMemory returns the memory that the Go runtime of this process holds.
+// readMemory returns the memory that the Go runtime of this process holds:
+// all that it mapped, less the heap memory it gave back to the OS. The total
+// alone counts released memory, which is no longer in use on the Mac, so a
+// child whose heap shrank after a peak could be stopped for memory it had
+// already returned (ruling R57). A metric that this runtime does not have
+// counts as 0, so the watchdog never stops the child on a number it cannot
+// read.
 func readMemory() uint64 {
-	sample := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
+	sample := []metrics.Sample{
+		{Name: "/memory/classes/total:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
+	}
 	metrics.Read(sample)
-	if sample[0].Value.Kind() != metrics.KindUint64 {
+	var v [2]uint64
+	for i, s := range sample {
+		if s.Value.Kind() == metrics.KindUint64 {
+			v[i] = s.Value.Uint64()
+		}
+	}
+	if v[1] > v[0] {
 		return 0
 	}
-	return sample[0].Value.Uint64()
+	return v[0] - v[1]
 }
 
 // watchMemory reads the memory every interval and calls stop once, then
@@ -350,6 +365,12 @@ func runChild(ctx context.Context, moduleDir, dbDir, goDir, scanMode string) ([]
 		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
 	}
 	err = cmd.Wait()
+	// The child can end while processes it started still run: the watchdog
+	// exits with exitMemory in the middle of `go list`, and cmd.Cancel kills
+	// the group only on a timeout. They are all in the child's group, so a
+	// kill of the group after every exit leaves none behind. When nothing is
+	// left, the kill finds no process and does nothing.
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	var exit *exec.ExitError
 	switch {
 	case stdout.over:

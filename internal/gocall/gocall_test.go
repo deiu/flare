@@ -8,8 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -288,6 +293,41 @@ func TestCheckTellsAMissingChildAndATimeoutFromAFailedAnalysis(t *testing.T) {
 	}
 }
 
+// TestChildStoppedByTheMemoryLimitLeavesNoProcessBehind: the child exits
+// with exitMemory while a process that it started (go list, in the real
+// child) still runs in its process group. Check must kill that process too.
+// The child is a shell that leaves a sleep behind and writes its pid.
+func TestChildStoppedByTheMemoryLimitLeavesNoProcessBehind(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	oldCmd, oldTimeout := childCommand, childTimeout
+	t.Cleanup(func() { childCommand, childTimeout = oldCmd, oldTimeout })
+	childTimeout = time.Minute
+	script := `sleep 30 >/dev/null 2>&1 & echo $! > "$0"; exit 3`
+	childCommand = func() ([]string, error) { return []string{"/bin/sh", "-c", script, pidFile}, nil }
+
+	recs := []feed.Record{goRecord("GO-2099-0001", "example.com/vulnlib/parse", "Unsafe")}
+	if _, err := Check(context.Background(), filepath.Join("testdata", "mod"), recs, t.TempDir(), ""); !errors.Is(err, ErrMemoryLimit) {
+		t.Fatalf("Check error = %v, want ErrMemoryLimit", err)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	// A killed process stays a zombie until launchd reaps it, which takes a
+	// moment; a live one would run for 30 seconds.
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; {
+		if time.Now().After(deadline) {
+			t.Fatalf("process %d of the child still runs after Check returned", pid)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestChildFindsTheGoCommandTheEngineFound checks ruling R45 in the child:
 // the engine may find go outside a minimal PATH (launchd, the app), and the
 // analysis runs `go list` by name, so the folder of that go command comes
@@ -328,6 +368,25 @@ func TestWatchMemoryStopsOnceAboveTheLimit(t *testing.T) {
 	watchMemory(ctx, 250, time.Millisecond, read, func() { stops.Add(1) })
 	if stops.Load() != 1 || n.Load() != 3 {
 		t.Errorf("stop called %d times after %d reads, want once after 3", stops.Load(), n.Load())
+	}
+}
+
+// TestReadMemoryLeavesOutMemoryGivenBackToTheOS: after 64 MB of heap is
+// freed and given back, the watchdog must not count it, while the total of
+// the runtime still does.
+func TestReadMemoryLeavesOutMemoryGivenBackToTheOS(t *testing.T) {
+	buf := make([]byte, 64<<20)
+	for i := range buf {
+		buf[i] = 1
+	}
+	runtime.KeepAlive(buf)
+	buf = nil
+	debug.FreeOSMemory()
+	held := readMemory()
+	total := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
+	metrics.Read(total)
+	if got := total[0].Value.Uint64(); got < held+32<<20 {
+		t.Errorf("readMemory = %d, total = %d: want the released 64 MB left out", held, got)
 	}
 }
 
