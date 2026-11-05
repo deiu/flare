@@ -306,3 +306,41 @@ func withDB(o Options, fn func(db *edb.DB) error) error {
 	defer db.Close()
 	return fn(db)
 }
+
+// checkBlind runs the alert "Flare cannot see" (ruling R69) for a scan that
+// records its notifications. A scan is complete when it has no error line
+// and no stale shard: the rule of completeOf in internal/agent, which this
+// package cannot import. A complete scan sets the last complete scan to now.
+// While none is stored, the age counts from the first scan, and from now
+// when that is not stored either, so a new engine does not alert at once.
+// The state is read and written in one step, so the fields that other code
+// sets (the first scan, the last summary) are kept. The alert is returned
+// only when the state was stored, so that a failed write cannot alert twice.
+func checkBlind(db *edb.DB, out finding.Output, now time.Time) (*finding.Notification, error) {
+	st, err := db.AlertState()
+	if err != nil {
+		return nil, err
+	}
+	if len(out.Errors) == 0 && len(out.Stale) == 0 {
+		st.LastComplete = now
+	}
+	lastComplete := st.LastComplete
+	if lastComplete.IsZero() {
+		lastComplete = st.FirstScan
+	}
+	if lastComplete.IsZero() {
+		lastComplete = now
+	}
+	// No stored feed time means that the feed age is unknown, so only the
+	// scan age decides.
+	feed, _, err := db.FeedGenerated()
+	if err != nil {
+		return nil, err
+	}
+	n, bs := finding.Blind(feed, lastComplete, finding.BlindState{Since: st.BlindSince, Alerted: st.BlindAlerted}, now)
+	st.BlindSince, st.BlindAlerted = bs.Since, bs.Alerted
+	if err := db.SaveAlertState(st); err != nil {
+		return nil, err
+	}
+	return n, nil
+}

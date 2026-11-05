@@ -484,6 +484,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if out.Storage.DataBytes, err = dataBytes(o.DataDir); err != nil {
 		out.Errors = append(out.Errors, fmt.Sprintf("the size of the data folder was not read: %v", err))
 	}
+	// Ruling R69: a scan that records its notifications also tells the person
+	// when Flare cannot see. The alert is not a finding, so it has no row.
+	if !o.NoNotifyState {
+		if n, err := checkBlind(db, out, out.Generated); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("the state of the blind alert was not stored: %v", err))
+		} else if n != nil {
+			out.Notifications = append(out.Notifications, *n)
+		}
+	}
 	// The MCP server answers the agent from the last output (engine design
 	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
 	// folders the owner stored. A partial run (one area, other folders, a

@@ -556,3 +556,120 @@ func storedRows(t *testing.T, db *edb.DB) map[string]edb.NotifiedRow {
 	}
 	return rows
 }
+
+// blindState reads the alert state of the engine database.
+func blindState(t *testing.T, o Options) edb.AlertState {
+	t.Helper()
+	var st edb.AlertState
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		st, err = db.AlertState()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// blindAlerts counts the "Flare cannot see" alerts of an output.
+func blindAlerts(out finding.Output) (n int) {
+	for _, x := range out.Notifications {
+		if x.VulnID == finding.BlindVulnID {
+			n++
+		}
+	}
+	return n
+}
+
+// TestFlareCannotSeeInARun checks ruling R69 in a run. The frozen feed of
+// seq 1 is 83 hours old at testNow, so Flare is blind from the first
+// recording scan; the alert waits for a scan 12 hours later, comes once,
+// writes no notified row and keeps the other alert state. A dry scan reads
+// and writes nothing of it.
+func TestFlareCannotSeeInARun(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"), resolved(t, t.TempDir()))
+	o.NoNotifyState = false
+	at := func(h int) { o.Now = func() time.Time { return testNow.Add(time.Duration(h) * time.Hour) } }
+
+	if out := mustRun(t, o); blindAlerts(out) != 0 {
+		t.Fatalf("first scan: %+v", out.Notifications)
+	}
+	st := blindState(t, o)
+	if !st.BlindSince.Equal(testNow) || st.BlindAlerted || !st.LastComplete.Equal(testNow) || st.FirstScan.IsZero() {
+		t.Fatalf("state after the first scan = %+v", st)
+	}
+	st.LastSummary = testNow.Add(-time.Hour)
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveAlertState(st) }); err != nil {
+		t.Fatal(err)
+	}
+
+	at(11)
+	if out := mustRun(t, o); blindAlerts(out) != 0 {
+		t.Fatalf("after 11 hours: %+v", out.Notifications)
+	}
+	at(13)
+	o.NoNotifyState = true
+	if out := mustRun(t, o); blindAlerts(out) != 0 {
+		t.Fatalf("a dry scan must not alert: %+v", out.Notifications)
+	}
+	if blindState(t, o).BlindAlerted {
+		t.Fatal("a dry scan stored the alert")
+	}
+	o.NoNotifyState = false
+	out := mustRun(t, o)
+	if blindAlerts(out) != 1 {
+		t.Fatalf("after 13 hours: %+v", out.Notifications)
+	}
+	st = blindState(t, o)
+	if !st.BlindAlerted || !st.BlindSince.Equal(testNow) || !st.LastSummary.Equal(testNow.Add(-time.Hour)) || st.FirstScan.IsZero() {
+		t.Fatalf("state after the alert = %+v", st)
+	}
+	if rows := notifiedRows(t, o); len(rows) != 0 {
+		t.Fatalf("the alert is not a finding, rows = %+v", rows)
+	}
+	at(14)
+	if out := mustRun(t, o); blindAlerts(out) != 0 {
+		t.Fatalf("the alert must come once: %+v", out.Notifications)
+	}
+}
+
+// TestOnlyACompleteScanRefreshesTheLastCompleteScan checks the rule of
+// completeOf in a run: a scan with an error line leaves the last complete
+// scan as it was, so its age grows and the title names the scan; a complete
+// scan sets it to now.
+func TestOnlyACompleteScanRefreshesTheLastCompleteScan(t *testing.T) {
+	good, gone := resolved(t, t.TempDir()), filepath.Join(resolved(t, t.TempDir()), "gone")
+	o := codeOptions(t, builtFeed(t, "seq1"), good)
+	runFirstScan(t, o)
+	old := testNow.Add(-96 * time.Hour)
+	seed := edb.AlertState{FirstScan: old, LastComplete: old, BlindSince: testNow.Add(-13 * time.Hour)}
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveAlertState(seed) }); err != nil {
+		t.Fatal(err)
+	}
+
+	o.NoNotifyState, o.Folders = false, []string{gone}
+	out := mustRun(t, o)
+	if len(out.Errors) == 0 {
+		t.Fatal("the scan of a missing folder must have an error line")
+	}
+	if got := blindState(t, o).LastComplete; !got.Equal(old) {
+		t.Fatalf("an incomplete scan moved LastComplete to %v", got)
+	}
+	var title string
+	for _, n := range out.Notifications {
+		if n.VulnID == finding.BlindVulnID {
+			title = n.Title
+		}
+	}
+	if title != "Flare has not finished a scan for 4 days." {
+		t.Fatalf("title = %q", title)
+	}
+
+	o.Folders = []string{good}
+	if out := mustRun(t, o); len(out.Errors) != 0 {
+		t.Fatalf("errors = %q", out.Errors)
+	}
+	if got := blindState(t, o).LastComplete; !got.Equal(testNow) {
+		t.Fatalf("a complete scan left LastComplete at %v", got)
+	}
+}
