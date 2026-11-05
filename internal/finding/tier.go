@@ -44,6 +44,16 @@ type Facts struct {
 	// the vulnerable function is not called.
 	GoCalled *bool `json:"go_called"`
 	EOL      bool  `json:"eol"`
+	// VendorExploited is Apple's or Google's note that the flaw may have been
+	// exploited. It counts like KEV, because KEV can list the flaw days later.
+	VendorExploited bool `json:"vendor_exploited,omitempty"`
+	// NoFix is true when the finding has no fix. Only the alert path reads it.
+	NoFix bool `json:"no_fix,omitempty"`
+}
+
+// Exploited reports whether attackers use the flaw, by KEV or by a vendor note.
+func Exploited(f Facts) bool {
+	return f.KEV || f.VendorExploited
 }
 
 // ClassOf returns the finding class of a component kind.
@@ -90,7 +100,7 @@ func Tier(f Facts) string {
 
 	// Main design 7.2: KEV notifies at any severity. The blast radius never
 	// lowers it (engine design 5.2).
-	if f.KEV {
+	if Exploited(f) {
 		return Notify
 	}
 
@@ -151,11 +161,11 @@ var tierRank = map[string]int{Hidden: 1, List: 2, Top: 3, Notify: 4}
 
 // MoreUrgent reports whether a finding became more urgent, which is the only
 // reason to notify about it a second time (engine design 3.3 and main design
-// 7.2): a higher tier, a new KEV entry, a higher severity, or a change from
+// 7.2): a higher tier, a new KEV entry or vendor note, a higher severity, or a change from
 // not exposed to exposed.
 func MoreUrgent(old, cur Facts, oldTier, newTier string) bool {
 	return tierRank[newTier] > tierRank[oldTier] ||
-		(cur.KEV && !old.KEV) ||
+		(Exploited(cur) && !Exploited(old)) ||
 		rankOf(cur.Severity) > rankOf(old.Severity) ||
 		(cur.Exposed && !old.Exposed)
 }

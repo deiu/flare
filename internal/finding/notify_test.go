@@ -954,3 +954,16 @@ func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
 		}
 	})
 }
+
+func TestTheMergedSentRowsKeepTheVendorNote(t *testing.T) {
+	merged := sentByVuln(map[string]Sent{
+		"a": {VulnID: "CVE-1", Facts: Facts{VendorExploited: true, NoFix: true}},
+		"b": {VulnID: "CVE-1", Facts: Facts{NoFix: false}},
+	})
+	if !merged["CVE-1"].Facts.VendorExploited {
+		t.Error("the vendor note was lost in the merge")
+	}
+	if merged["CVE-1"].Facts.NoFix {
+		t.Error("NoFix stayed true although one row had a fix")
+	}
+}

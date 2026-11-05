@@ -35,16 +35,18 @@ type Finding struct {
 	// KEV is nil when none of the record's CVEs is in the KEV list.
 	KEV            *feed.KEVInfo `json:"kev"`
 	AppleExploited bool          `json:"apple_exploited"`
-	EPSS           float64       `json:"epss"`
-	Percentile     float64       `json:"percentile"`
-	Exposed        bool          `json:"exposed"`
-	ExposedReason  string        `json:"exposed_reason"`
-	Confidence     string        `json:"confidence"`
-	Reasons        []string      `json:"reasons"`
-	Ranges         []feed.Range  `json:"ranges"`
-	Fix            match.Fix     `json:"fix"`
-	Action         Action        `json:"action"`
-	Proof          []string      `json:"proof"`
+	// GoogleExploited is Google's note in the Chrome release notes.
+	GoogleExploited bool         `json:"google_exploited"`
+	EPSS            float64      `json:"epss"`
+	Percentile      float64      `json:"percentile"`
+	Exposed         bool         `json:"exposed"`
+	ExposedReason   string       `json:"exposed_reason"`
+	Confidence      string       `json:"confidence"`
+	Reasons         []string     `json:"reasons"`
+	Ranges          []feed.Range `json:"ranges"`
+	Fix             match.Fix    `json:"fix"`
+	Action          Action       `json:"action"`
+	Proof           []string     `json:"proof"`
 	// FirstSeen is set to the scan time by Build. The store that remembers
 	// earlier scans replaces it with the first time the key was seen.
 	FirstSeen time.Time `json:"first_seen"`
@@ -205,6 +207,7 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 			f.KEV = &k
 		}
 		f.AppleExploited = f.AppleExploited || s.AppleExploited
+		f.GoogleExploited = f.GoogleExploited || s.GoogleExploited
 		f.EPSS = max(f.EPSS, s.EPSS)
 		f.Percentile = max(f.Percentile, s.Percentile)
 	}
@@ -234,6 +237,9 @@ func FactsOf(f Finding) Facts {
 		Confidence: f.Confidence,
 		Class:      ClassOf(f.Component.Kind),
 		EOL:        f.Kind == KindEOL,
+
+		VendorExploited: f.AppleExploited || f.GoogleExploited,
+		NoFix:           f.Fix.NoFix,
 	}
 	if d := f.Component.Dep; d != nil {
 		facts.Dev = d.Dev

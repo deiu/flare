@@ -541,8 +541,8 @@ func groupPath(c inventory.Component) string {
 }
 
 // sentByVuln merges the sent rows of each primary ID into the most urgent
-// state the person was told: the highest tier and severity, and KEV or
-// exposed when any row had it. These are the fields that MoreUrgent reads.
+// state the person was told: the highest tier and severity, and KEV, a vendor
+// note or exposed when any row had it, and no fix only when every row had none. These are the fields that MoreUrgent reads.
 // It also keeps the newest date, which the reminder of ruling R67 counts
 // from.
 // A merge, and not one chosen row, keeps the result free of the row order:
@@ -554,6 +554,7 @@ func sentByVuln(sent map[string]Sent) map[string]Sent {
 		if !ok {
 			out[s.VulnID] = Sent{VulnID: s.VulnID, Tier: s.Tier, Facts: Facts{
 				Severity: s.Facts.Severity, KEV: s.Facts.KEV, Exposed: s.Facts.Exposed,
+				VendorExploited: s.Facts.VendorExploited, NoFix: s.Facts.NoFix,
 			}, Date: s.Date}
 			continue
 		}
@@ -568,6 +569,9 @@ func sentByVuln(sent map[string]Sent) map[string]Sent {
 		}
 		m.Facts.KEV = m.Facts.KEV || s.Facts.KEV
 		m.Facts.Exposed = m.Facts.Exposed || s.Facts.Exposed
+		m.Facts.VendorExploited = m.Facts.VendorExploited || s.Facts.VendorExploited
+		// One row with a fix means that a fix is not new.
+		m.Facts.NoFix = m.Facts.NoFix && s.Facts.NoFix
 		out[s.VulnID] = m
 	}
 	return out

@@ -66,6 +66,7 @@
       },
       "kev": null,
       "apple_exploited": false,
+      "google_exploited": false,
       "epss": 0,
       "percentile": 0,
       "exposed": false,

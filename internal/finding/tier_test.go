@@ -184,3 +184,26 @@ func TestSeverityFromSignals(t *testing.T) {
 		})
 	}
 }
+
+func TestAVendorNoteCountsLikeKEVForTheTier(t *testing.T) {
+	f := Facts{Confidence: "certain", Severity: feed.SeverityHigh, Class: ClassTool, VendorExploited: true}
+	if got := Tier(f); got != Notify {
+		t.Errorf("Tier = %q, want notify", got)
+	}
+}
+
+func TestANewVendorNoteIsMoreUrgent(t *testing.T) {
+	base := Facts{Confidence: "certain", Severity: feed.SeverityHigh, Class: ClassTool}
+	withNote := base
+	withNote.VendorExploited = true
+	if !MoreUrgent(base, withNote, List, List) {
+		t.Error("a new vendor note was not more urgent")
+	}
+	kev := base
+	kev.KEV = true
+	both := kev
+	both.VendorExploited = true
+	if MoreUrgent(kev, both, Notify, Notify) {
+		t.Error("a vendor note on a finding that had KEV was more urgent")
+	}
+}
