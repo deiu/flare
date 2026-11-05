@@ -201,7 +201,14 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // The due findings of one primary ID make one alert, which takes its title,
 // severity, KEV flag and action from the most urgent of them. The alerts are
 // sorted by vulnerability ID.
-func Notifications(active []Finding, sent map[string]Sent, now time.Time, first bool) ([]Notification, map[string]Sent) {
+//
+// returning holds the keys of the findings of a thing whose "Tomorrow" mark
+// ended in this scan (things design, section 5). Such a finding is due when
+// Alerts is true, whatever the sent rows say: the owner chose that an alert
+// put aside comes again, with the same reason and urgency, which goes past
+// the notify-once rule of R28 and R69. Every caller other than the scan
+// passes nil.
+func Notifications(active []Finding, sent map[string]Sent, now time.Time, first bool, returning map[string]bool) ([]Notification, map[string]Sent) {
 	channel := ChannelAlert
 	if first {
 		channel = ChannelFirst
@@ -210,7 +217,7 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 	due := map[string][]Finding{}
 	recorded := map[string]Sent{}
 	for _, f := range active {
-		if !alertDue(f, told, sent) {
+		if !(returning[f.Key] && Alerts(f)) && !alertDue(f, told, sent) {
 			continue
 		}
 		id := NotifyID(f)

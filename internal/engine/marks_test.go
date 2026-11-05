@@ -557,7 +557,7 @@ func TestAnOpenAlertIsRemindedOnceAndTheReminderIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := alertAt.Add(72 * time.Hour)
-	notes, err := notify(db, []finding.Finding{f}, true, false, now)
+	notes, err := notify(db, []finding.Finding{f}, true, false, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func TestAnOpenAlertIsRemindedOnceAndTheReminderIsRecorded(t *testing.T) {
 	if !ok || row.Channel != finding.ChannelReminder || !row.Date.Equal(now) {
 		t.Fatalf("reminder row = %+v, want one on channel reminder at now", row)
 	}
-	if again, err := notify(db, []finding.Finding{f}, true, false, now.Add(time.Hour)); err != nil || len(again) != 0 {
+	if again, err := notify(db, []finding.Finding{f}, true, false, now.Add(time.Hour), nil); err != nil || len(again) != 0 {
 		t.Errorf("second notify = %+v, %v, want no reminder", again, err)
 	}
 }

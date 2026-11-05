@@ -496,6 +496,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// The "Tomorrow" marks come after the things, because a mark belongs to
+	// a thing and a done thing lost its mark in thingStep, and before the
+	// output gets the things, because a mark that holds sets TomorrowUntil.
+	// Only the notifications lose the findings of a thing put aside: the
+	// findings list and the action groups keep them for the detail view.
+	forNotify, returning, endedMarks, err := tomorrowStep(db, list, active, out.Generated)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	if err := fillThings(&out, list, done); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -505,8 +514,21 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if out.Notifications, err = notify(db, active, !o.NoNotifyState, first, out.Generated); err != nil {
+	if out.Notifications, err = notify(db, forNotify, !o.NoNotifyState, first, out.Generated, returning); err != nil {
 		return finding.Output{}, Stats{}, err
+	}
+	// A mark that ended is deleted only by a scan that records, and only
+	// after its alert is recorded: a dry scan must leave it for the next
+	// recording scan, which sends the alert (rulings R39 and R70). The
+	// notifications are recorded already, so a failure is an error line; the
+	// mark then ends again at the next scan, and an alert twice is the
+	// smaller error than an alert lost.
+	if !o.NoNotifyState {
+		for _, id := range endedMarks {
+			if err := db.DeleteTomorrow(id); err != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("the end of the Tomorrow mark of %s was not stored: %v", id, err))
+			}
+		}
 	}
 	out.Findings, out.Marked = active, marked
 	out.Actions = finding.Group(active)

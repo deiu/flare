@@ -59,6 +59,18 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		if err != nil {
 			return err
 		}
+		// A thing put aside with "Tomorrow" stays out of the summary until
+		// its mark ends (things design, section 5), so its findings are not
+		// shown, not counted as open and get no summary row: the first
+		// summary after the mark still has them. The mark is judged by the
+		// rule that the scans use, against the saved findings, so the
+		// summary and the scan that saved them agree.
+		tomorrows, err := db.Tomorrows()
+		if err != nil {
+			return err
+		}
+		held, _ := decideTomorrows(tomorrows, active, now)
+		active = withoutHeld(active, held)
 		sent, err := sentRows(db)
 		if err != nil {
 			return err

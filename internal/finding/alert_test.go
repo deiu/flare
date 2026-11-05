@@ -61,6 +61,59 @@ func TestAFixThatComesIsSeenOnlyWhenTheOldFactsHadNone(t *testing.T) {
 	}
 }
 
+// TestATomorrowMarkEndsOnlyWhenTheFindingGetsWorse checks the end rule of
+// the "Tomorrow" mark (things design, section 5): the mark ends at once when
+// a finding of the thing is more urgent than at the mark, or its fix came.
+func TestATomorrowMarkEndsOnlyWhenTheFindingGetsWorse(t *testing.T) {
+	at := Sent{Tier: Top, Facts: Facts{Confidence: "certain", Class: ClassTool, Severity: feed.SeverityHigh}}
+	with := func(change func(*Sent)) Sent {
+		s := at
+		change(&s)
+		return s
+	}
+	tests := []struct {
+		name     string
+		old, cur Sent
+		want     bool
+	}{
+		{"the same facts hold the mark", at, at, false},
+		{"a higher tier ends it", at, with(func(s *Sent) { s.Tier = Notify }), true},
+		{"a new KEV entry ends it", at, with(func(s *Sent) { s.Facts.KEV = true }), true},
+		{"a higher severity ends it", at, with(func(s *Sent) { s.Facts.Severity = feed.SeverityCritical }), true},
+		{"a newly exposed finding ends it", at, with(func(s *Sent) { s.Facts.Exposed = true }), true},
+		{"a fix that came ends it", with(func(s *Sent) { s.Facts.NoFix = true }), at, true},
+		{"a lower severity holds it", at, with(func(s *Sent) { s.Facts.Severity = feed.SeverityMedium }), false},
+		{"a fix that went holds it", at, with(func(s *Sent) { s.Facts.NoFix = true }), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := EndsTomorrow(tt.old, tt.cur); got != tt.want {
+				t.Errorf("EndsTomorrow = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAReturningFindingAlertsAgainOnlyWhenItAlerts checks the returning
+// keys of Notifications: a finding whose "Tomorrow" mark ended alerts again
+// although its alert was sent, and a returning finding that is no alert
+// stays with the summary.
+func TestAReturningFindingAlertsAgainOnlyWhenItAlerts(t *testing.T) {
+	kev := kevMacOS()
+	sent := alertRow(kev, ChannelAlert, now.Add(-time.Hour))
+	if got, _ := Notifications([]Finding{kev}, sent, now, false, nil); len(got) != 0 {
+		t.Fatalf("alerts = %+v with no returning key, want none", got)
+	}
+	got, rec := Notifications([]Finding{kev}, sent, now, false, map[string]bool{kev.Key: true})
+	if len(got) != 1 || rec[kev.Key].Channel != ChannelAlert || !rec[kev.Key].Date.Equal(now) {
+		t.Fatalf("alerts = %+v, recorded %v; want the alert again, recorded now", got, rec)
+	}
+	critical := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false)
+	if got, _ := Notifications([]Finding{critical}, nil, now, false, map[string]bool{critical.Key: true}); len(got) != 0 {
+		t.Fatalf("alerts = %+v for a returning summary item, want none", got)
+	}
+}
+
 // alertRow is the sent row of an alert about f, made at date.
 func alertRow(f Finding, ch string, date time.Time) map[string]Sent {
 	return map[string]Sent{f.Key: {VulnID: NotifyID(f), Tier: f.Tier, Facts: f.Facts, Date: date, Channel: ch}}
@@ -75,7 +128,7 @@ func TestAnOpenAlertGetsOneReminderAfterThreeDays(t *testing.T) {
 		}
 	})
 	sent := alertRow(f, ChannelAlert, now.Add(-72*time.Hour))
-	alert, _ := Notifications([]Finding{f}, nil, now, false)
+	alert, _ := Notifications([]Finding{f}, nil, now, false, nil)
 	got, rec := Reminders([]Finding{f}, sent, now)
 	if len(got) != 1 || !got[0].Reminder || got[0].Title != "Still to do: "+alert[0].Title || got[0].VulnID != macGroupID {
 		t.Fatalf("reminders = %+v, want one reminder titled after the alert %q", got, alert[0].Title)

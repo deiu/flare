@@ -30,6 +30,17 @@ func fixCame(old, cur Facts) bool {
 	return old.NoFix && !cur.NoFix
 }
 
+// EndsTomorrow reports whether a finding of a thing that the owner put aside
+// with "Tomorrow" got worse since the mark, so that the mark ends at once
+// (things design, section 5). old is what the mark stored for the finding,
+// cur is the finding now. A more urgent finding ends it, by the rule that
+// lets a finding notify again (MoreUrgent), and so does a fix that came,
+// because then the person can act. Both rules stay here, beside Alerts, so
+// the mark and the alerts never disagree about what "worse" is.
+func EndsTomorrow(old, cur Sent) bool {
+	return MoreUrgent(old.Facts, cur.Facts, old.Tier, cur.Tier) || fixCame(old.Facts, cur.Facts)
+}
+
 // alertReminderAfter is how long an alert stays alone before its one reminder
 // comes (ruling R69): the finding is still open after 3 days.
 const alertReminderAfter = 72 * time.Hour
@@ -45,8 +56,9 @@ const alertReminderAfter = 72 * time.Hour
 // The reminder row is keyed "reminder|" plus the key of the first alerting
 // finding: notified.key is the primary key, so the alert row must stay as it
 // is. Its vuln is the notify ID, so cleanup keeps it as long as the alert row.
-// The "Tomorrow" mark does not exist yet; the plan that adds it must make the
-// reminder skip a finding that has it (ruling R69).
+// A finding whose thing has a "Tomorrow" mark that holds is not in active
+// (the engine leaves it out), so it gets no reminder while the mark holds
+// (ruling R69, things design section 5).
 //
 // The title is "Still to do: " plus the title that the alert had, built from
 // the same findings. The caller records the rows only when the scan records,

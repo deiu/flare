@@ -21,6 +21,7 @@ import (
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
+	"github.com/deiu/flare/internal/things"
 )
 
 // TestMain lets this test binary stand in for `flare-engine gocall`: the
@@ -381,8 +382,9 @@ func TestTextOutputSaysWhenTheDataFolderIsAboveItsLimit(t *testing.T) {
 }
 
 // seedSavedScan stores a scan output with one critical, exposed Mac app
-// finding, a summary item that is no alert, in a data folder.
-func seedSavedScan(t *testing.T, data string) {
+// finding, a summary item that is no alert, in a data folder. It returns the
+// ID of the app's thing, which the output holds too.
+func seedSavedScan(t *testing.T, data string) string {
 	t.Helper()
 	now := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
 	f := finding.Finding{
@@ -400,6 +402,11 @@ func seedSavedScan(t *testing.T, data string) {
 	out := finding.NewOutput()
 	out.Generated = now
 	out.Findings = []finding.Finding{f}
+	built := things.Build(out.Findings)
+	var err error
+	if out.Things, err = json.Marshal(built); err != nil {
+		t.Fatal(err)
+	}
 	body, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
@@ -411,6 +418,81 @@ func seedSavedScan(t *testing.T, data string) {
 	defer db.Close()
 	if err := db.SaveOutput(body, now); err != nil {
 		t.Fatal(err)
+	}
+	return built[0].ID
+}
+
+// runTomorrow runs `flare-engine tomorrow` on a data folder and returns its
+// exit code.
+func runTomorrow(data, id string, extra ...string) int {
+	return dispatch(append([]string{"tomorrow", "--data", data, "--thing", id}, extra...), &bytes.Buffer{}, &bytes.Buffer{})
+}
+
+// hasTomorrow reports whether a thing has a "Tomorrow" mark.
+func hasTomorrow(t *testing.T, data, id string) bool {
+	t.Helper()
+	db, err := edb.Open(filepath.Join(data, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	marks, err := db.Tomorrows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := marks[id]
+	return ok
+}
+
+// The end time of the command tests is far ahead, because the command reads
+// the real clock and must find it after now.
+const tomorrowUntil = "2100-01-01T09:00:00Z"
+
+// TestTomorrowAsksForYesWithoutApp checks that a "Tomorrow" mark acts for
+// the owner: with no --app, it needs a typed yes in a terminal, as mark does
+// (engine design 12.6). The rows run in order on one data folder.
+func TestTomorrowAsksForYesWithoutApp(t *testing.T) {
+	data := t.TempDir()
+	id := seedSavedScan(t, data)
+	steps := []struct {
+		name     string
+		thing    string
+		args     []string
+		terminal bool
+		typed    string
+		want     int
+		wantMark bool
+	}{
+		{"no --until is a usage error", id, nil, true, "yes\n", exitUsage, false},
+		{"an --until that is no time is a usage error", id, []string{"--until", "tomorrow"}, true, "yes\n", exitUsage, false},
+		{"--until with --clear is a usage error", id, []string{"--until", tomorrowUntil, "--clear"}, true, "yes\n", exitUsage, false},
+		{"a mark with no terminal is refused", id, []string{"--until", tomorrowUntil}, false, "yes\n", exitNotConfirmed, false},
+		{"a mark answered y is refused", id, []string{"--until", tomorrowUntil}, true, "y\n", exitNotConfirmed, false},
+		{"an unknown thing is a usage error", "app|nothing", []string{"--until", tomorrowUntil}, true, "yes\n", exitUsage, false},
+		{"a mark with yes in a terminal is stored", id, []string{"--until", tomorrowUntil}, true, "yes\n", exitOK, true},
+		{"a clear with no terminal is refused", id, []string{"--clear"}, false, "yes\n", exitNotConfirmed, true},
+		{"a clear with yes in a terminal ends the mark", id, []string{"--clear"}, true, "yes\n", exitOK, false},
+	}
+	for _, s := range steps {
+		withTerminal(t, s.terminal, s.typed)
+		code := runTomorrow(data, s.thing, s.args...)
+		if marked := hasTomorrow(t, data, id); code != s.want || marked != s.wantMark {
+			t.Errorf("%s: exit code = %d and mark %v, want %d and %v", s.name, code, marked, s.want, s.wantMark)
+		}
+	}
+}
+
+// TestTomorrowWithAppNeedsNoPrompt checks that the app, which has no
+// terminal, marks and clears with --app.
+func TestTomorrowWithAppNeedsNoPrompt(t *testing.T) {
+	data := t.TempDir()
+	id := seedSavedScan(t, data)
+	withTerminal(t, false, "")
+	if code := runTomorrow(data, id, "--until", tomorrowUntil, "--app"); code != exitOK || !hasTomorrow(t, data, id) {
+		t.Fatalf("mark: exit code = %d, want %d and a mark", code, exitOK)
+	}
+	if code := runTomorrow(data, id, "--clear", "--app"); code != exitOK || hasTomorrow(t, data, id) {
+		t.Fatalf("clear: exit code = %d, want %d and no mark", code, exitOK)
 	}
 }
 

@@ -38,13 +38,14 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 // It adds the reminders of alerts that stayed open for 3 days, recorded on
 // channel reminder. With first true it is the first scan, which never alerts. With record false
 // (Options.NoNotifyState) it reads the state and writes nothing, so a dry run
-// does not use up an alert.
-func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.Time) ([]finding.Notification, error) {
+// does not use up an alert. returning is the keys of the findings whose
+// "Tomorrow" mark ended in this scan (finding.Notifications).
+func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.Time, returning map[string]bool) ([]finding.Notification, error) {
 	sent, err := sentRows(db)
 	if err != nil {
 		return nil, err
 	}
-	notes, due := finding.Notifications(active, sent, now, first)
+	notes, due := finding.Notifications(active, sent, now, first, returning)
 	if !first {
 		// The reminders read the rows of this scan too, so an alert that
 		// this scan sends is never reminded of in the same scan.

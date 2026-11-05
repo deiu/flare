@@ -13,10 +13,13 @@ import (
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/things"
 )
 
 // seedCriticalApp saves a scan output with one critical, exposed Mac app
 // finding, which has tier notify but is no alert, so it is a summary item.
+// The output has its thing too, as a scan saves it, so that a "Tomorrow"
+// mark can name it.
 func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	t.Helper()
 	f := finding.Finding{
@@ -37,6 +40,10 @@ func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	out := finding.NewOutput()
 	out.Generated = now
 	out.Findings = []finding.Finding{f}
+	var err error
+	if out.Things, err = json.Marshal(things.Build(out.Findings)); err != nil {
+		t.Fatal(err)
+	}
 	body, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)

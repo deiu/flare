@@ -74,7 +74,10 @@ func (d *DB) Things() (map[string]ThingRow, error) {
 
 // SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
 // adds the done rows, in one transaction, so that a thing is never both left
-// stored and counted done by a half write.
+// stored and counted done by a half write. A done thing loses its
+// "Tomorrow" mark in the same transaction (things design, section 5): a
+// thing that comes back later is a new item, and an old mark left behind
+// would hide it.
 func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -101,6 +104,9 @@ func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow) error {
 	for _, r := range done {
 		if _, err := tx.Exec(`INSERT INTO things_done (id, body, "when", done_at) VALUES (?, ?, ?, ?)`,
 			r.ID, string(r.Body), r.When, thingTime(r.DoneAt)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM things_tomorrow WHERE thing_id = ?`, r.ID); err != nil {
 			return err
 		}
 	}
