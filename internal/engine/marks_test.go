@@ -620,6 +620,9 @@ func TestFlareCannotSeeInARun(t *testing.T) {
 	if blindAlerts(out) != 1 {
 		t.Fatalf("after 13 hours: %+v", out.Notifications)
 	}
+	if out.Banner == nil || out.Banner.Count != 1 || out.Banner.Title != out.Notifications[0].Title {
+		t.Fatalf("the blind alert is the only alert, banner = %+v", out.Banner)
+	}
 	st = blindState(t, o)
 	if !st.BlindAlerted || !st.BlindSince.Equal(testNow) || !st.LastSummary.Equal(testNow.Add(-time.Hour)) || st.FirstScan.IsZero() {
 		t.Fatalf("state after the alert = %+v", st)
@@ -671,5 +674,39 @@ func TestOnlyACompleteScanRefreshesTheLastCompleteScan(t *testing.T) {
 	}
 	if got := blindState(t, o).LastComplete; !got.Equal(testNow) {
 		t.Fatalf("a complete scan left LastComplete at %v", got)
+	}
+}
+
+// TestABannerGroupsTheAlertsOfADryScanButIsNotSaved checks that a dry scan
+// shows its banner as it shows its notifications, while the saved output
+// that the agent reads has neither: they were not sent.
+func TestABannerGroupsTheAlertsOfADryScanButIsNotSaved(t *testing.T) {
+	pypi, mal := resolved(t, t.TempDir()), resolved(t, layer1Code(t, "code-malicious"))
+	writePillow(t, pypi)
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas, o.NoNotifyState = nil, false
+	folders := func(f ...string) {
+		if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: f}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folders(pypi)
+	mustRun(t, o)
+	folders(pypi, mal)
+	o.NoNotifyState = true
+	out := mustRun(t, o)
+	if len(out.Notifications) == 0 || out.Banner == nil || out.Banner.Count != len(out.Notifications) {
+		t.Fatalf("notifications = %+v, banner = %+v", out.Notifications, out.Banner)
+	}
+	var saved []byte
+	if err := withDB(o, func(db *edb.DB) (err error) { saved, _, err = db.LastOutput(); return }); err != nil {
+		t.Fatal(err)
+	}
+	var got finding.Output
+	if err := json.Unmarshal(saved, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Banner != nil || len(got.Notifications) != 0 {
+		t.Errorf("the saved output of a dry scan has banner %+v and notifications %+v", got.Banner, got.Notifications)
 	}
 }

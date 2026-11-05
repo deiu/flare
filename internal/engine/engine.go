@@ -493,6 +493,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Notifications = append(out.Notifications, *n)
 		}
 	}
+	// One banner groups the alerts. It is made from the final list, after
+	// the reminders and the blind alert are in it. A dry scan shows its
+	// banner as it shows its notifications.
+	out.Banner = finding.BannerFor(out.Notifications)
 	// The MCP server answers the agent from the last output (engine design
 	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
 	// folders the owner stored. A partial run (one area, other folders, a
@@ -537,6 +541,7 @@ func coversAllAreas(areas []string) bool {
 func saveOutput(db *edb.DB, out finding.Output, noNotifyState bool) error {
 	if noNotifyState {
 		out.Notifications = []finding.Notification{}
+		out.Banner = nil
 	}
 	body, err := json.Marshal(out)
 	if err != nil {

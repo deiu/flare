@@ -7,8 +7,9 @@ import (
 )
 
 // SchemaVersion is the version of the Output JSON. The app reads it, so a
-// change that breaks a reader raises it.
-const SchemaVersion = 1
+// change that breaks a reader raises it. Version 2: notifications hold
+// alerts only (ruling R69) and the output has the banner.
+const SchemaVersion = 2
 
 // Output is the JSON that the harness, the agent and the app read (main
 // design 8).
@@ -27,8 +28,11 @@ type Output struct {
 	Marked        []Finding              `json:"marked"`
 	NotChecked    []inventory.NotChecked `json:"not_checked"`
 	Notifications []Notification         `json:"notifications"`
-	Errors        []string               `json:"errors"`
-	Storage       Storage                `json:"storage"`
+	// Banner groups the alerts of the scan into one message. It is left
+	// out when the scan has no alert.
+	Banner  *Banner  `json:"banner,omitempty"`
+	Errors  []string `json:"errors"`
+	Storage Storage  `json:"storage"`
 }
 
 // Storage is the size of the engine's data folder after the scan, and the

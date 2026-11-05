@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "generated": "2026-11-04T12:00:00Z",
   "feed_seq": 42,
   "stale": {
@@ -116,6 +116,11 @@
       ]
     }
   ],
+  "banner": {
+    "title": "t",
+    "body": "a",
+    "count": 1
+  },
   "errors": [],
   "storage": {
     "data_bytes": 1048576,
