@@ -492,3 +492,30 @@ func TestNewOutputHasNoNull(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupPutsTheEngineOfAHostBrowserInOneAction checks ruling R66: the
+// engine findings of Arc that one Arc update fixes are one action, whatever
+// their Chrome fix, and an engine finding with no fix keeps its own action.
+func TestGroupPutsTheEngineOfAHostBrowserInOneAction(t *testing.T) {
+	be := match.ReasonBrowserEngine
+	a := arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be)
+	b := arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be)
+	noFix := arcEngine("CVE-2026-0003", "", feed.SeverityHigh, false, be)
+	noFix.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove chrome or limit its use"}
+
+	got := Group([]Finding{a, b, noFix})
+	if len(got) != 2 {
+		t.Fatalf("groups = %+v, want one update and one no-fix action", got)
+	}
+	byType := map[string]ActionGroup{}
+	for _, g := range got {
+		byType[g.Action.Type] = g
+	}
+	up := byType[ActionUpdateApp]
+	if up.Action.Title != "Update arc" || !slices.Equal(up.FindingKeys, []string{a.Key, b.Key}) {
+		t.Errorf("update group = %+v, want Update arc with both engine findings that have a fix", up)
+	}
+	if rm := byType[ActionRemoveOrMitigate]; !slices.Equal(rm.FindingKeys, []string{noFix.Key}) {
+		t.Errorf("no-fix group = %+v, want the engine finding with no fix alone", rm)
+	}
+}

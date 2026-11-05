@@ -203,6 +203,14 @@ func Group(fs []Finding) []ActionGroup {
 			// fix and the title stay out of the key.
 			k.title, k.fix = "", ""
 		}
+		if host := hostProduct(f.Component); host != "" && f.Action.Type == ActionUpdateApp {
+			// The engine of a host browser is fixed by one update of the host
+			// (ruling R60), and its title names no version, so each Chrome or
+			// Firefox fix would otherwise make its own "Update <host>" group
+			// (ruling R66). The host's own findings name an app version in
+			// their title, so they stay a group of their own.
+			k.name, k.fix = host, ""
+		}
 		a, ok := byKey[k]
 		if !ok {
 			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name}
