@@ -2,6 +2,7 @@
   "schema": 3,
   "generated": "2026-11-04T12:00:00Z",
   "feed_seq": 42,
+  "feed_generated": "2026-11-04T10:00:00Z",
   "stale": {
     "kev": "older than 3 days"
   },
@@ -122,6 +123,7 @@
     "count": 1
   },
   "errors": [],
+  "failed_areas": [],
   "storage": {
     "data_bytes": 1048576,
     "limit_bytes": 524288000

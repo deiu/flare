@@ -17,10 +17,14 @@ const SchemaVersion = 3
 // Output is the JSON that the harness, the agent and the app read (main
 // design 8).
 type Output struct {
-	Schema    int               `json:"schema"`
-	Generated time.Time         `json:"generated"`
-	FeedSeq   int64             `json:"feed_seq"`
-	Stale     map[string]string `json:"stale"`
+	Schema    int       `json:"schema"`
+	Generated time.Time `json:"generated"`
+	FeedSeq   int64     `json:"feed_seq"`
+	// FeedGenerated is the publish time of the feed that the scan used. It
+	// is null when the database has no feed time, so the app can say that
+	// it does not know instead of showing a made-up date.
+	FeedGenerated *time.Time        `json:"feed_generated"`
+	Stale         map[string]string `json:"stale"`
 	// Missing lists the needed shards that the feed does not list at all
 	// (ruling R46), such as an ecosystem the pipeline does not collect. It
 	// is a known gap of the feed, not a broken scan, so it is apart from
@@ -33,9 +37,13 @@ type Output struct {
 	Notifications []Notification         `json:"notifications"`
 	// Banner groups the alerts of the scan into one message. It is left
 	// out when the scan has no alert.
-	Banner  *Banner  `json:"banner,omitempty"`
-	Errors  []string `json:"errors"`
-	Storage Storage  `json:"storage"`
+	Banner *Banner  `json:"banner,omitempty"`
+	Errors []string `json:"errors"`
+	// FailedAreas lists, sorted, each area whose scanner failed as a whole
+	// (ruling R73). The error line of one input never adds an area, so the
+	// app can tell "an area is blind" from "one lock file is broken".
+	FailedAreas []string `json:"failed_areas"`
+	Storage     Storage  `json:"storage"`
 	// Things, Done and Progress hold the JSON of the things.Thing list, the
 	// things.Done list and the things.Progress counts. They are raw here
 	// because package things imports this package, so this package cannot
@@ -69,6 +77,7 @@ func NewOutput() Output {
 		NotChecked:    []inventory.NotChecked{},
 		Notifications: []Notification{},
 		Errors:        []string{},
+		FailedAreas:   []string{},
 		Things:        json.RawMessage(`[]`),
 		Done:          json.RawMessage(`[]`),
 		Progress:      json.RawMessage(`{}`),

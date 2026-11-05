@@ -1,7 +1,9 @@
 package edb
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -237,5 +239,41 @@ func TestPackageNamesListsTheNormalizedNamesOfOneEcosystem(t *testing.T) {
 	want := map[string]bool{"openssl@3": true, "wget": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("PackageNames(Homebrew) = %v, want %v", got, want)
+	}
+}
+
+func TestANewerDatabaseIsRefusedAndLeftAsItIs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	newer := schemaVersion + 1
+	if _, err := raw.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, newer)); err != nil {
+		t.Fatal(err)
+	}
+	opens := map[string]func(string) (*DB, error){"Open": Open, "OpenReadOnly": OpenReadOnly}
+	for name, open := range opens {
+		t.Run(name, func(t *testing.T) {
+			if d, err := open(path); !errors.Is(err, ErrNewerSchema) {
+				if d != nil {
+					d.Close()
+				}
+				t.Fatalf("err = %v, want ErrNewerSchema", err)
+			}
+			var v int
+			if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			if v != newer {
+				t.Errorf("user_version = %d, want %d: the refusal changed the database", v, newer)
+			}
+		})
 	}
 }

@@ -202,6 +202,60 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 	}
 }
 
+func TestTheOutputHasTheFeedTime(t *testing.T) {
+	repo := t.TempDir()
+	writeLodash(t, repo)
+	o := codeOptions(t, builtFeed(t, "seq1"), repo)
+	out, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if out.FeedGenerated == nil {
+		t.Fatal("FeedGenerated is nil after a sync")
+	}
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	want, ok, err := db.FeedGenerated()
+	if err != nil || !ok {
+		t.Fatalf("stored feed time: %v, %v", ok, err)
+	}
+	if !out.FeedGenerated.Equal(want) {
+		t.Errorf("FeedGenerated = %v, want the stored %v", out.FeedGenerated, want)
+	}
+}
+
+func TestAFailedAreaIsListedAndAnInputErrorIsNot(t *testing.T) {
+	broken := t.TempDir()
+	if err := os.WriteFile(filepath.Join(broken, "package-lock.json"), []byte(`{"lockfileVersion":3,"packages":{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		folder string
+		want   []string
+	}{
+		{"a folder that is gone fails the code area", filepath.Join(t.TempDir(), "gone"), []string{AreaCode}},
+		{"a broken lock file is an input error only", broken, []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, _, err := Run(context.Background(), codeOptions(t, builtFeed(t, "seq1"), tc.folder))
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(out.Errors) != 1 {
+				t.Fatalf("Errors = %q, want one line", out.Errors)
+			}
+			if out.FailedAreas == nil || !slices.Equal(out.FailedAreas, tc.want) {
+				t.Errorf("FailedAreas = %#v, want %#v", out.FailedAreas, tc.want)
+			}
+		})
+	}
+}
+
 // TestCodeAreaWithNoFoldersIsNotCheckedAndNotAnError checks that a scan
 // with no code folder (none given, none stored) gives a no_code_folders
 // entry and no error line, so a whole scan before the person chose folders

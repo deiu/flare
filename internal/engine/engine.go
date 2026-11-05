@@ -326,6 +326,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
 			clean[a.area], errored[a.area] = false, true
 			areaFailed = true
+			out.FailedAreas = append(out.FailedAreas, a.area)
 			ran[a.area] = false
 			scanErrs.wide[a.area] = true
 			continue
@@ -373,6 +374,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 	}
 	out.FeedSeq = seq
+	slices.Sort(out.FailedAreas)
+	if t, ok, err := db.FeedGenerated(); err != nil {
+		return finding.Output{}, Stats{}, err
+	} else if ok {
+		out.FeedGenerated = &t
+	}
 	maps.Copy(out.Stale, stale)
 	// Ruling R46: a missing shard is a known gap of the feed (an ecosystem
 	// the pipeline does not collect), not a broken scan, so it goes to

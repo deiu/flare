@@ -448,6 +448,8 @@ func TestOutputJSON(t *testing.T) {
 
 	out := NewOutput()
 	out.Generated, out.FeedSeq = now, 42
+	fed := now.Add(-2 * time.Hour)
+	out.FeedGenerated = &fed
 	out.Stale["kev"] = "older than 3 days"
 	out.Missing = []string{"ubuntu-24.04"}
 	out.Storage = Storage{DataBytes: 1048576, LimitBytes: 524288000}
@@ -488,6 +490,10 @@ func TestNewOutputHasNoNull(t *testing.T) {
 		t.Fatal(err)
 	}
 	for k, v := range m {
+		// An unknown feed time is null on purpose; the app reads it as "no time".
+		if k == "feed_generated" {
+			continue
+		}
 		if string(v) == "null" {
 			t.Errorf("%s is null", k)
 		}
@@ -567,5 +573,22 @@ func TestAVendorNoteSortsLikeKEV(t *testing.T) {
 	})
 	if len(groups) != 2 || groups[0].FindingKeys[0] != "b" {
 		t.Errorf("groups = %+v, want the vendor note group first", groups)
+	}
+}
+
+func TestAnEmptyOutputHasNoFeedTimeAndAnEmptyFailedAreaList(t *testing.T) {
+	raw, err := json.Marshal(NewOutput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["feed_generated"]) != "null" {
+		t.Errorf("feed_generated = %s, want null", got["feed_generated"])
+	}
+	if string(got["failed_areas"]) != "[]" {
+		t.Errorf("failed_areas = %s, want []", got["failed_areas"])
 	}
 }

@@ -65,8 +65,36 @@ type Changes struct {
 	All      bool
 }
 
+// ErrNewerSchema means the database was made by a newer Flare (its
+// user_version is above schemaVersion). The app and the command line share
+// one database, so an older program must not migrate it or write to it: that
+// could damage what the newer one stored.
+var ErrNewerSchema = errors.New("edb: the database was made by a newer Flare")
+
+// checkNotNewer reads user_version and returns ErrNewerSchema when it is
+// above schemaVersion. It writes nothing.
+func checkNotNewer(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v > schemaVersion {
+		return fmt.Errorf("%w (version %d, this Flare knows %d)", ErrNewerSchema, v, schemaVersion)
+	}
+	return nil
+}
+
 // Open opens or creates the database at path (WAL mode, busy timeout 5000 ms).
+//
+// A database of a newer Flare is refused with ErrNewerSchema before the
+// connection that sets the journal mode is opened, so the file is not
+// changed at all.
 func Open(path string) (*DB, error) {
+	if _, err := os.Stat(path); err == nil {
+		if err := checkFileNotNewer(path); err != nil {
+			return nil, err
+		}
+	}
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -114,7 +142,22 @@ func OpenReadOnly(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkNotNewer(rd); err != nil {
+		rd.Close()
+		return nil, err
+	}
 	return &DB{db: rd, rd: rd}, nil
+}
+
+// checkFileNotNewer opens the file for reading only, checks its version and
+// closes it again.
+func checkFileNotNewer(path string) error {
+	rd, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		return err
+	}
+	defer rd.Close()
+	return checkNotNewer(rd)
 }
 
 // schemaVersion is the version of schema.sql that migrate brings a database
