@@ -28,6 +28,11 @@ type ShardInfo struct {
 	Seq      int64      `json:"seq"`
 	Snapshot FileRef    `json:"snapshot"`
 	Deltas   []DeltaRef `json:"deltas,omitempty"`
+	// Records is the number of records the shard held at this publish. The
+	// next publish compares with it to refuse a large loss (ruling R68). It
+	// has no omitempty, and a manifest from before the field reads as 0,
+	// which means the count is not known.
+	Records int64 `json:"records"`
 }
 
 // FileRef points to a published file.

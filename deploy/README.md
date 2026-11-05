@@ -73,7 +73,7 @@ launchctl bootout gui/$(id -u)/com.flare.pipeline
 
 ## Logs
 
-The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Each run prints one line per source and the manifest sequence number.
+The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Each run prints one line per source and the manifest sequence number. A refused publish prints one `refused:` line per shard instead of the sequence number.
 
 Exit codes:
 
@@ -81,6 +81,7 @@ Exit codes:
 - 1: a fatal error (store, signing key, config, mapping or publish), the run deadline (`--timeout`) passed, or the run got a stop signal (Control-C or `launchctl bootout`). Look at the log for the cause. After a stop signal, a second Control-C ends the process at once.
 - 2: one or more sources failed. The run still published the feed; a failed source keeps its data from earlier runs.
 - 3: another run holds the lock. This run did nothing.
+- 4: the run refused to publish, because one or more shards lost many records since the last publish. See "refused: shard ... has ... records" below.
 - 64: a usage error.
 
 ### "this run would be seq N" (exit 1)
@@ -89,6 +90,23 @@ The run refuses to start when the feed folder holds a newer feed than `pipeline.
 
 1. Put back the newer `pipeline.db` (and its `-wal` file, if there is one).
 2. Start a new feed: stop the job, move the feed folder (`out_dir`) away, and run `flare-pipeline run --full`. The new feed starts again at a lower seq, so every engine that used the old feed must be reset.
+
+### "refused: shard X has N records" (exit 4)
+
+The run refuses to publish when a shard lost more than 100 records and more than 10% of its records since the last publish. A source that changes its format can give far fewer records with no error, and this check stops such a loss before it reaches the engines. The feed stays as it was. The run summary in the log has one line per shard, for example `refused: shard npm has 20 records, the last publish had 150`. The sources kept the new data in `pipeline.db`, so each next run is refused too, until the counts come back or you accept the loss.
+
+To find the cause:
+
+1. Look at the source lines of the same run in the log. A source of that shard with an error, warnings, or many deletes is the first suspect.
+2. Look at the upstream data of that source (for an OSV shard, the ecosystem on osv.dev). Make sure that the records are really gone.
+
+When the loss is real (for example, a large withdrawal upstream), publish it once:
+
+```sh
+bin/flare-pipeline run --config pipeline.local.yaml --accept-drops
+```
+
+Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source, and the next run publishes when the counts are back.
 
 ## Look at the feed
 

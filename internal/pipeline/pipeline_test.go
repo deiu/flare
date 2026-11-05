@@ -143,13 +143,8 @@ func newWorld(t *testing.T) *world {
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(saved) })
 
-	w := &world{npm: map[string][]byte{}}
-	for i := 1; i <= 5; i++ {
-		id := fmt.Sprintf("GHSA-test-%d", i)
-		ts := t0.Add(time.Duration(i) * time.Minute)
-		w.npm[id] = npmRecord(id, ts, "1.0.0")
-		w.csv = append([]csvLine{{ts, id}}, w.csv...)
-	}
+	w := &world{}
+	w.setNPMCount(5)
 	chrome := fixture(t, "cvelist/testdata/CVE-2024-7971.json")
 	inner := zipOf(t, map[string][]byte{"cves/2024/7xxx/CVE-2024-7971.json": chrome, "cves/delta.json": []byte(`{"new":[]}`)})
 	w.baseline = zipOf(t, map[string][]byte{"2026-11-03_all_CVEs_at_midnight.zip": inner})
@@ -272,6 +267,22 @@ func (w *world) setNPM(id string, modified time.Time, fixed string) {
 	defer w.mu.Unlock()
 	w.npm[id] = npmRecord(id, modified, fixed)
 	w.csv = append([]csvLine{{modified, id}}, w.csv...)
+}
+
+// setNPMCount makes the npm upstream hold exactly the records GHSA-test-1 to
+// GHSA-test-n, each modified n minutes after t0 at most, with the CSV to match.
+// A record that goes away is removed from the store only by a full sync.
+func (w *world) setNPMCount(n int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.npm = map[string][]byte{}
+	w.csv = nil
+	for i := 1; i <= n; i++ {
+		id := fmt.Sprintf("GHSA-test-%d", i)
+		ts := t0.Add(time.Duration(i) * time.Minute)
+		w.npm[id] = npmRecord(id, ts, "1.0.0")
+		w.csv = append([]csvLine{{ts, id}}, w.csv...)
+	}
 }
 
 func (w *world) setKEVStatus(code int) {
@@ -664,5 +675,38 @@ func TestRunFeedAheadOfStoreFails(t *testing.T) {
 	defer st.Close()
 	if last, err := st.LastRunSeq(); err != nil || last != 0 {
 		t.Errorf("LastRunSeq = %d, %v; want 0 (refused runs use no seq)", last, err)
+	}
+}
+
+// An upstream that suddenly serves far fewer records stops the publish: the
+// feed keeps its seq until the owner runs again with AcceptDrops (R68).
+func TestRunRefusesAPublishWhenAShardLostManyRecords(t *testing.T) {
+	w := newWorld(t)
+	w.setNPMCount(150)
+	first := w.run(t, Options{})
+	if got := w.manifest(t).Shards["npm"].Records; got != 150 {
+		t.Fatalf("npm records after the first run = %d, want 150", got)
+	}
+
+	w.setNPMCount(20)
+	// Only a full OSV sync deletes the records that are gone upstream.
+	rep, err := run(context.Background(), w.cfg, Options{Full: true}, testHooks())
+	if !errors.Is(err, publish.ErrShardDrop) {
+		t.Fatalf("second run: err = %v, want ErrShardDrop", err)
+	}
+	if want := []publish.Drop{{Shard: "npm", Was: 150, Now: 20}}; !slices.Equal(rep.Drops, want) {
+		t.Fatalf("drops = %+v, want %+v", rep.Drops, want)
+	}
+	if m := w.manifest(t); m.Seq != first.Seq {
+		t.Fatalf("manifest seq %d after the refused run, want %d", m.Seq, first.Seq)
+	}
+
+	third := w.run(t, Options{AcceptDrops: true})
+	m := w.manifest(t)
+	if m.Seq != third.Seq || m.Shards["npm"].Records != 20 {
+		t.Fatalf("third run: manifest seq %d (want %d), npm records %d (want 20)", m.Seq, third.Seq, m.Shards["npm"].Records)
+	}
+	if len(third.Drops) != 0 {
+		t.Errorf("drops of the accepted run = %+v, want none", third.Drops)
 	}
 }

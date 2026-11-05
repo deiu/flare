@@ -13,6 +13,7 @@ import (
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/pipeline"
+	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
 )
 
@@ -168,7 +169,7 @@ func TestRunFlagDefaults(t *testing.T) {
 	if err := set.Parse([]string{"--only", " kev, epss ,,"}); err != nil {
 		t.Fatal(err)
 	}
-	if f.nice != 10 || f.full || f.config != "pipeline.yaml" || f.timeout != 3*time.Hour {
+	if f.nice != 10 || f.full || f.acceptDrops || f.config != "pipeline.yaml" || f.timeout != 3*time.Hour {
 		t.Fatalf("flags = %+v", f)
 	}
 	if got := splitOnly(f.only); len(got) != 2 || got[0] != "kev" || got[1] != "epss" {
@@ -192,6 +193,7 @@ func TestRunPartialFailureExitCode(t *testing.T) {
 		{"source failed", partial, nil, 2},
 		{"fatal", partial, errors.New("open store: disk full"), 1},
 		{"unknown source", pipeline.Report{}, pipeline.ErrUnknownSource, 64},
+		{"shard drop", partial, &publish.DropError{Drops: []publish.Drop{{Shard: "npm", Was: 150, Now: 20}}}, 4},
 	}
 	for _, c := range cases {
 		if got := exitCode(c.rep, c.err); got != c.want {

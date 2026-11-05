@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -84,7 +85,7 @@ func (e *env) del(shard, id string, seq int64) {
 
 func (e *env) publish(seq int64, retention time.Duration, now time.Time) feed.Manifest {
 	e.t.Helper()
-	m, err := Publish(e.st, e.out, seq, e.key, retention, now)
+	m, err := Publish(e.st, e.out, seq, e.key, retention, now, false)
 	if err != nil {
 		e.t.Fatalf("publish seq %d: %v", seq, err)
 	}
@@ -484,7 +485,7 @@ func TestPublishCrashKeepsOldManifest(t *testing.T) {
 	e.del("b", "B-1", s2)
 	boom := errors.New("boom")
 	beforeManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(2*time.Hour)); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(2*time.Hour), false); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want boom", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
@@ -740,7 +741,7 @@ func TestPublishFailAfterManifest(t *testing.T) {
 	e.put("a", "A-0", "changed", s2)
 	boom := errors.New("state fail")
 	afterManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute)); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want state fail", err)
 	}
 	afterManifest = nil
@@ -762,7 +763,7 @@ func TestPublishFailAfterManifest(t *testing.T) {
 	s3 := e.begin()
 	e.put("b", "B-2", "new", s3)
 	beforeManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute)); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute), false); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want boom", err)
 	}
 	beforeManifest = nil
@@ -802,7 +803,7 @@ func TestPublishReusesExistingSnapshot(t *testing.T) {
 	// state is not saved.
 	s3 := e.begin()
 	afterManifest = func() error { return errors.New("state fail") }
-	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(61*time.Minute)); err == nil {
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(61*time.Minute), false); err == nil {
 		t.Fatal("want error")
 	}
 	afterManifest = nil
@@ -901,7 +902,7 @@ func TestPublishRejectsOldSeq(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, seq := range []int64{s1, s2} {
-		if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0.Add(time.Minute)); err == nil {
+		if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0.Add(time.Minute), false); err == nil {
 			t.Fatalf("publish at seq %d after %d: want error", seq, s2)
 		}
 	}
@@ -937,7 +938,7 @@ func TestPublishCleanupError(t *testing.T) {
 
 	s2 := e.begin()
 	e.put("a", "A-1", "changed", s2)
-	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute))
+	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false)
 	if !errors.Is(err, ErrCleanup) {
 		t.Fatalf("err = %v, want ErrCleanup", err)
 	}
@@ -976,7 +977,7 @@ func TestPublishRefusesSeqNotAfterFeed(t *testing.T) {
 		if err != nil || seq != want {
 			t.Fatalf("seq %d err %v", seq, err)
 		}
-		_, err = Publish(fresh, e.out, seq, e.key, time.Hour, t0)
+		_, err = Publish(fresh, e.out, seq, e.key, time.Hour, t0, false)
 		if !errors.Is(err, ErrSeqBehindFeed) || !strings.Contains(err.Error(), "seq 3") {
 			t.Fatalf("seq %d: err = %v, want ErrSeqBehindFeed", seq, err)
 		}
@@ -1002,10 +1003,168 @@ func TestPublishRefusesUnreadableManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.out, "manifest.json"), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Publish(e.st, e.out, s, e.key, time.Hour, t0); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+	if _, err := Publish(e.st, e.out, s, e.key, time.Hour, t0, false); err == nil || !strings.Contains(err.Error(), "manifest.json") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, ok, err := FeedSeq(t.TempDir()); ok || err != nil {
 		t.Fatalf("empty folder: ok %v err %v", ok, err)
+	}
+}
+
+// setCount makes shard hold the records <shard>-0 to <shard>-(n-1), from the
+// count it holds now (have), with every put and delete at seq.
+func (e *env) setCount(shard string, have, n int, seq int64) {
+	e.t.Helper()
+	for i := have; i < n; i++ {
+		e.put(shard, fmt.Sprintf("%s-%d", shard, i), "x", seq)
+	}
+	for i := n; i < have; i++ {
+		e.del(shard, fmt.Sprintf("%s-%d", shard, i), seq)
+	}
+}
+
+// dropRecordCounts rewrites manifest.json as a build before the records count
+// wrote it: the same manifest with no records field, signed with the test key.
+func (e *env) dropRecordCounts() {
+	e.t.Helper()
+	b, err := json.Marshal(e.readManifest())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		e.t.Fatal(err)
+	}
+	for _, si := range raw["shards"].(map[string]any) {
+		delete(si.(map[string]any), "records")
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	env, err := json.Marshal(map[string]string{
+		"body": base64.StdEncoding.EncodeToString(body),
+		"sig":  base64.StdEncoding.EncodeToString(ed25519.Sign(e.key, body)),
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.out, "manifest.json"), env, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	if m := e.readManifest(); m.Shards["npm"].Records != 0 {
+		e.t.Fatalf("rewritten manifest still has a count: %+v", m.Shards["npm"])
+	}
+}
+
+// tree lists every path under dir, folders too, so that a refused publish
+// that made only a folder still shows.
+func tree(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		out = append(out, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A source that changes its format can store far fewer records with no
+// error; the publish is refused until the owner accepts the loss (R68).
+func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
+	cases := []struct {
+		name          string
+		first, second map[string]int
+		oldManifest   bool // the first manifest has no records counts
+		accept        bool
+		want          []Drop // nil: the second publish goes out
+	}{
+		{name: "a loss of 150 of 1000 is refused",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 850},
+			want: []Drop{{Shard: "npm", Was: 1000, Now: 850}}},
+		{name: "a loss of 50 of 1000 publishes",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 950}},
+		{name: "a loss of 150 of 1000 publishes when the owner accepts drops",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 850}, accept: true},
+		{name: "a loss of 90 of 150 publishes, because it is not more than 100 records",
+			first: map[string]int{"npm": 150}, second: map[string]int{"npm": 60}},
+		{name: "a loss of 115 of 1200 publishes, because it is not more than 10 percent",
+			first: map[string]int{"npm": 1200}, second: map[string]int{"npm": 1085}},
+		{name: "a manifest from before the records count is never a drop",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 10}, oldManifest: true},
+		{name: "a new shard publishes",
+			first: map[string]int{"npm": 10}, second: map[string]int{"npm": 10, "pypi": 500}},
+		{name: "a shard of 500 records that is gone from the store is refused",
+			first: map[string]int{"npm": 10, "pypi": 500}, second: map[string]int{"npm": 10, "pypi": 0},
+			want: []Drop{{Shard: "pypi", Was: 500, Now: 0}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			s1 := e.begin()
+			for shard, n := range c.first {
+				e.setCount(shard, 0, n, s1)
+			}
+			e.publish(s1, time.Hour, t0)
+			if c.oldManifest {
+				e.dropRecordCounts()
+			}
+			s2 := e.begin()
+			for shard, n := range c.second {
+				e.setCount(shard, c.first[shard], n, s2)
+			}
+			manifestBefore, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			treeBefore := tree(t, e.out)
+			statesBefore := map[string]store.PublishState{}
+			for shard := range c.second {
+				if statesBefore[shard], err = e.st.PublishState(shard); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), c.accept)
+
+			if c.want != nil {
+				var de *DropError
+				if !errors.Is(err, ErrShardDrop) || !errors.As(err, &de) {
+					t.Fatalf("err = %v, want a DropError", err)
+				}
+				if !reflect.DeepEqual(de.Drops, c.want) {
+					t.Fatalf("drops = %+v, want %+v", de.Drops, c.want)
+				}
+				after, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+				if err != nil || !bytes.Equal(after, manifestBefore) {
+					t.Fatalf("manifest.json changed (err %v)", err)
+				}
+				if got := tree(t, e.out); !reflect.DeepEqual(got, treeBefore) {
+					t.Fatalf("feed folder changed:\n%v\nwant:\n%v", got, treeBefore)
+				}
+				for shard, want := range statesBefore {
+					got, err := e.st.PublishState(shard)
+					if err != nil || !reflect.DeepEqual(got, want) {
+						t.Fatalf("publish state of %s changed: %+v, %v", shard, got, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("publish: %v", err)
+			}
+			e.checkDisk(m)
+			for shard, n := range c.second {
+				if got := m.Shards[shard].Records; got != int64(n) {
+					t.Errorf("shard %s records = %d, want %d", shard, got, n)
+				}
+			}
+		})
 	}
 }

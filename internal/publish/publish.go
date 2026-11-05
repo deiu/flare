@@ -41,6 +41,44 @@ var ErrSeqBehindFeed = errors.New("publish: run seq is not after the published f
 // complete when Publish returns it; the next run deletes the files left.
 var ErrCleanup = errors.New("publish: cleanup failed")
 
+// ErrShardDrop means a shard lost many records since the last publish, so
+// Publish wrote nothing. The error is a *DropError that lists the shards.
+var ErrShardDrop = errors.New("publish: shards lost many records")
+
+// Drop is one shard that lost many records: Was is its count in the last
+// manifest, Now its count in the store (0 when the shard has no records).
+type Drop struct {
+	Shard    string
+	Was, Now int64
+}
+
+// DropError is the refusal of a publish because of shard drops (ruling R68).
+type DropError struct {
+	Drops []Drop
+}
+
+// Error names each shard as "<shard> <was> -> <now>", so the log line says
+// which shard to look at and by how much it fell.
+func (e *DropError) Error() string {
+	parts := make([]string, len(e.Drops))
+	for i, d := range e.Drops {
+		parts[i] = fmt.Sprintf("%s %d -> %d", d.Shard, d.Was, d.Now)
+	}
+	return ErrShardDrop.Error() + ": " + strings.Join(parts, ", ")
+}
+
+// Unwrap lets callers match the refusal with errors.Is(err, ErrShardDrop).
+func (e *DropError) Unwrap() error { return ErrShardDrop }
+
+// A drop is a loss of more than dropMinRecords records and more than
+// 1/dropMinShare of the last count. Both must hold: the count alone would
+// refuse normal churn in a large shard, and the share alone would refuse a
+// small shard that loses a few records.
+const (
+	dropMinRecords = 100
+	dropMinShare   = 10
+)
+
 const (
 	manifestName = "manifest.json"
 	shardsDir    = "shards"
@@ -65,14 +103,19 @@ const (
 //
 // A reader whose seq has no listed delta that starts at it must download the
 // snapshot.
-func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time) (feed.Manifest, error) {
+//
+// Each listed shard carries its record count. When a shard holds far fewer
+// records than the manifest in outDir says it had (see Drop), Publish returns
+// a *DropError and writes nothing, unless acceptDrops is set (ruling R68).
+func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool) (feed.Manifest, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return feed.Manifest{}, errors.New("publish: invalid private key")
 	}
-	if prev, ok, err := FeedSeq(outDir); err != nil {
+	prev, hasPrev, err := readManifest(outDir)
+	if err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
-	} else if ok && seq <= prev {
-		return feed.Manifest{}, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev, outDir)
+	} else if hasPrev && seq <= prev.Seq {
+		return feed.Manifest{}, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev.Seq, outDir)
 	}
 	shards, err := listShards(st)
 	if err != nil {
@@ -92,6 +135,15 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		}
 		states[shard] = p
 	}
+	counts, err := st.ShardCounts()
+	if err != nil {
+		return feed.Manifest{}, fmt.Errorf("publish: count records: %w", err)
+	}
+	// The check comes before the first folder or file, so a refused publish
+	// leaves the feed folder exactly as the last publish left it.
+	if drops := findDrops(prev, counts); len(drops) > 0 && !acceptDrops {
+		return feed.Manifest{}, &DropError{Drops: drops}
+	}
 	root := filepath.Join(outDir, shardsDir)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
@@ -103,7 +155,7 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 			return feed.Manifest{}, fmt.Errorf("publish: shard %s: %w", shard, err)
 		}
 		states[shard] = p
-		m.Shards[shard] = feed.ShardInfo{Seq: p.LastPublishedSeq, Snapshot: p.Snapshot, Deltas: p.Deltas}
+		m.Shards[shard] = feed.ShardInfo{Seq: p.LastPublishedSeq, Snapshot: p.Snapshot, Deltas: p.Deltas, Records: counts[shard]}
 	}
 	if err := syncDir(root); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
@@ -151,29 +203,55 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 // publishing a lower one, and the signing key may have changed. A manifest
 // that cannot be read is an error, so that it is not overwritten unseen.
 func FeedSeq(outDir string) (seq int64, ok bool, err error) {
+	m, ok, err := readManifest(outDir)
+	return m.Seq, ok, err
+}
+
+// readManifest reads the manifest.json in outDir without the signature
+// check, for the reasons FeedSeq gives. The drop check trusts it too: only
+// the pipeline writes the feed folder.
+func readManifest(outDir string) (m feed.Manifest, ok bool, err error) {
 	path := filepath.Join(outDir, manifestName)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, false, nil
+		return m, false, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return m, false, err
 	}
 	var env struct {
 		Body string `json:"body"`
 	}
-	var m feed.Manifest
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return 0, false, fmt.Errorf("read %s: %w", path, err)
+		return m, false, fmt.Errorf("read %s: %w", path, err)
 	}
 	body, err := base64.StdEncoding.DecodeString(env.Body)
 	if err != nil {
-		return 0, false, fmt.Errorf("read %s: %w", path, err)
+		return m, false, fmt.Errorf("read %s: %w", path, err)
 	}
 	if err := json.Unmarshal(body, &m); err != nil {
-		return 0, false, fmt.Errorf("read %s: %w", path, err)
+		return feed.Manifest{}, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	return m.Seq, true, nil
+	return m, true, nil
+}
+
+// findDrops compares the counts of the last manifest with the store counts
+// now and returns the drops sorted by shard. A shard with no count in prev
+// (a new shard, or a manifest from before the count) is never a drop,
+// because there is nothing to compare with.
+func findDrops(prev feed.Manifest, counts map[string]int64) []Drop {
+	var drops []Drop
+	for shard, si := range prev.Shards {
+		if si.Records <= 0 {
+			continue
+		}
+		lost := si.Records - counts[shard]
+		if lost > dropMinRecords && lost*dropMinShare > si.Records {
+			drops = append(drops, Drop{Shard: shard, Was: si.Records, Now: counts[shard]})
+		}
+	}
+	sort.Slice(drops, func(i, j int) bool { return drops[i].Shard < drops[j].Shard })
+	return drops
 }
 
 // listShards returns the shards with records or changes, and the shards

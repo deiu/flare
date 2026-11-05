@@ -341,6 +341,26 @@ func (s *Store) Shards() ([]string, error) {
 	return s.strings(`SELECT shard FROM records UNION SELECT shard FROM changes ORDER BY 1`)
 }
 
+// ShardCounts returns the number of records each shard holds now. A shard
+// with no records is not in the map.
+func (s *Store) ShardCounts() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT shard, count(*) FROM records GROUP BY shard`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var shard string
+		var n int64
+		if err := rows.Scan(&shard, &n); err != nil {
+			return nil, err
+		}
+		out[shard] = n
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) each(query string, args []any, fn func(feed.Entry) error) error {
 	rows, err := s.rd.Query(query, args...)
 	if err != nil {

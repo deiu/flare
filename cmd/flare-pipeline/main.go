@@ -22,6 +22,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/pipeline"
+	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source/cvelist"
 )
 
@@ -31,6 +32,7 @@ const (
 	exitFatal         = 1  // store, signing key, config, mapping or publish error
 	exitSourceFailed  = 2  // the run published, but one or more sources failed
 	exitLocked        = 3  // another run holds the lock
+	exitShardDrop     = 4  // the publish was refused because shards lost many records
 	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
 	defaultServeAddr  = "127.0.0.1:8787"
 	defaultConfigPath = "pipeline.yaml"
@@ -51,7 +53,7 @@ func main() {
 // cmdFlags holds the parsed flags of one subcommand.
 type cmdFlags struct {
 	config, query, addr, only string
-	full                      bool
+	full, acceptDrops         bool
 	nice                      int
 	timeout                   time.Duration
 }
@@ -64,6 +66,7 @@ func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
 	switch name {
 	case "run":
 		set.BoolVar(&f.full, "full", false, "force a full sync of every source")
+		set.BoolVar(&f.acceptDrops, "accept-drops", false, "publish even when shards lost many records since the last publish (this run only)")
 		set.StringVar(&f.only, "only", "", "comma-separated sources to run (signals always runs)")
 		set.IntVar(&f.nice, "nice", 10, "process priority to set (0 keeps the current priority)")
 		set.DurationVar(&f.timeout, "timeout", defaultTimeout, "stop the run after this time (0 means no limit)")
@@ -166,7 +169,7 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		ctx, cancel = context.WithTimeoutCause(sigCtx, f.timeout, fmt.Errorf("run deadline of %v passed", f.timeout))
 		defer cancel()
 	}
-	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only})
+	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only, AcceptDrops: f.acceptDrops})
 	printSummary(stdout, names, rep)
 	if err != nil {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
@@ -174,8 +177,9 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 	return exitCode(rep, err)
 }
 
-// printSummary prints one line per source that ran, in run order, and the
-// manifest sequence number when the run published.
+// printSummary prints one line per source that ran, in run order, the
+// manifest sequence number when the run published, and one line per shard
+// drop that refused the publish, with what the owner can do about it.
 func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	for _, n := range names {
 		st, ok := rep.Stats[n]
@@ -197,6 +201,10 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	if rep.CompactErr != nil {
 		fmt.Fprintf(w, "compact error: %v\n", rep.CompactErr)
 	}
+	for _, d := range rep.Drops {
+		fmt.Fprintf(w, "refused: shard %s has %d records, the last publish had %d; check the source, or run again with --accept-drops\n",
+			d.Shard, d.Now, d.Was)
+	}
 }
 
 // exitCode maps the outcome of pipeline.Run to the process exit code.
@@ -204,6 +212,10 @@ func exitCode(rep pipeline.Report, err error) int {
 	switch {
 	case errors.Is(err, pipeline.ErrUnknownSource):
 		return exitUsage
+	// Before the generic case: a refused publish is not a broken pipeline,
+	// and launchd logs must tell the two apart.
+	case errors.Is(err, publish.ErrShardDrop):
+		return exitShardDrop
 	case err != nil:
 		return exitFatal
 	case len(rep.Errors) > 0:

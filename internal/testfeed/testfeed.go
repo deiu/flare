@@ -90,7 +90,7 @@ func Build(t testing.TB, outDir string, seqDirs ...string) feed.Manifest {
 			t.Fatal(err)
 		}
 		applyDir(t, st, dir, seq)
-		m, err = publish.Publish(st, outDir, seq, key, retention, epoch.Add(time.Duration(seq)*time.Hour))
+		m, err = publish.Publish(st, outDir, seq, key, retention, epoch.Add(time.Duration(seq)*time.Hour), false)
 		if err != nil {
 			t.Fatalf("publish seq %d of %s: %v", seq, dir, err)
 		}

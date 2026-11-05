@@ -43,6 +43,10 @@ var ErrUnknownSource = errors.New("unknown source")
 type Options struct {
 	Full bool     // force a full sync of every source
 	Only []string // run only these sources (and signals); empty runs all
+	// AcceptDrops publishes even when shards lost many records since the
+	// last publish (ruling R68). The owner sets it for one run, after a look
+	// at the source.
+	AcceptDrops bool
 }
 
 // Report is the outcome of one run.
@@ -57,6 +61,9 @@ type Report struct {
 	// code.
 	CompactNote string
 	CompactErr  error
+	// Drops lists the shards that lost many records when the publish was
+	// refused for them; Run then also returns the *publish.DropError.
+	Drops []publish.Drop
 }
 
 // hooks holds what tests replace.
@@ -134,7 +141,8 @@ func loadMapping(path string) (*mapping.Mapping, error) {
 // If the store fails its check after a source error, or ctx ends, the run
 // stops without publishing and Run returns an error. Publish runs after the
 // sources, also when some of them failed. A failure to delete old feed files
-// is only logged.
+// is only logged. A publish refused because shards lost many records sets
+// Report.Drops and returns the error (ruling R68).
 //
 // The caller must hold the run lock.
 func Run(ctx context.Context, cfg config.Config, o Options) (Report, error) {
@@ -226,7 +234,14 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		}
 	}
 
-	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, h.now().UTC())
+	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, h.now().UTC(), o.AcceptDrops)
+	if de := (*publish.DropError)(nil); errors.As(err, &de) {
+		// The sources kept what they stored; the next run publishes it once
+		// the counts are back, or with AcceptDrops. There is no compaction,
+		// as after any failed publish.
+		rep.Drops = de.Drops
+		h.log.Error("publish refused: shards lost many records", "error", err)
+	}
 	if errors.Is(err, publish.ErrCleanup) {
 		h.log.Warn("old feed files not deleted; the next run tries again", "error", err)
 		err = nil

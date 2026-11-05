@@ -138,6 +138,6 @@ These come from the pipeline build. The engine plan must include them. They are 
 - Feed: zstd JSON lines, one snapshot and a chain of deltas per shard, an Ed25519-signed manifest.
 - Shards: `npm`, `pypi`, `go`, `debian-N`, `alpine-vX`, `homebrew`, `flare-macapp`, `flare-apple-os`, `flare-runtime`, `signals`, `eol`, `mapping`.
 - Source order: mapping, cvelist, osv per ecosystem, homebrew, nodejs, sofa, kev, epss, nvd, eol, signals.
-- Exit codes: 0 done, 1 fatal (also a stop signal and `--timeout`), 2 one or more sources failed (the feed is still published), 3 another run has the lock, 64 usage error.
+- Exit codes: 0 done, 1 fatal (also a stop signal and `--timeout`), 2 one or more sources failed (the feed is still published), 3 another run has the lock, 4 the publish was refused because shards lost many records (R68; `run --accept-drops` publishes it), 64 usage error.
 - Defaults: `--nice 10`, `--timeout 3h`, delta retention 168 h, workers `max(1, min(4, NumCPU/2))`.
 - Product mapping: `mapping/products.yaml`, built into the binary. An app that is not in the mapping gets no check.
