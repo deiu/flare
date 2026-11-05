@@ -172,3 +172,36 @@ CREATE TABLE IF NOT EXISTS last_output (
     generated TEXT NOT NULL,
     json      TEXT NOT NULL
 );
+
+-- The things of the last scan that recorded its notifications: one row per
+-- thing, with its place, the paths it covers (a JSON map from area to
+-- paths), its JSON body and when a scan last saw it. The next scan compares
+-- with these rows to tell which things are done.
+CREATE TABLE IF NOT EXISTS things (
+    id      TEXT PRIMARY KEY,
+    place   TEXT NOT NULL,
+    paths   TEXT NOT NULL,
+    body    TEXT NOT NULL,
+    seen_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The things that were done (the update happened), with the time word of the
+-- thing before it was done (today, this_week or later) and when a scan saw
+-- it done. One thing can be done more than once, so the time is in the key.
+CREATE TABLE IF NOT EXISTS things_done (
+    id      TEXT NOT NULL,
+    body    TEXT NOT NULL,
+    "when"  TEXT NOT NULL,
+    done_at TEXT NOT NULL,
+    PRIMARY KEY (id, done_at)
+) WITHOUT ROWID;
+
+-- The "Tomorrow" marks: a thing that the owner put off until a time, with
+-- the facts of the thing then, so that a worse fact can end the mark. One
+-- mark per thing.
+CREATE TABLE IF NOT EXISTS things_tomorrow (
+    thing_id TEXT PRIMARY KEY,
+    until    TEXT NOT NULL,
+    facts    TEXT NOT NULL,
+    created  TEXT NOT NULL
+) WITHOUT ROWID;

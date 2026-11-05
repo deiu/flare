@@ -120,8 +120,9 @@ func OpenReadOnly(path string) (*DB, error) {
 // schemaVersion is the version of schema.sql that migrate brings a database
 // to. It is stored in PRAGMA user_version. Version 2 stores records as
 // compressed blobs and keeps when a shard was last needed. Version 3 adds
-// marks.gone_since and notified.gone_since. Version 4 adds notified.channel.
-const schemaVersion = 4
+// marks.gone_since and notified.gone_since. Version 4 adds notified.channel. Version 5 adds the three tables of the
+// things (things, things_done, things_tomorrow).
+const schemaVersion = 5
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
 // EXISTS cannot change, before the schema runs.
@@ -133,8 +134,9 @@ const schemaVersion = 4
 // marks, notified rows, settings, findings and the rest of the feed state are
 // not touched: they cannot be made again. Version 3 adds one column to marks
 // and one to notified, and version 4 adds one to notified and may store the
-// first scan date; neither drops anything. A database of version 1 or 0 goes
-// through both steps in one transaction, in order. A failure before the
+// first scan date; neither drops anything. Version 5 only adds tables, which the schema makes,
+// so its step has no statement. A database of version 1 or 0 goes
+// through the steps in one transaction, in order. A failure before the
 // commit leaves the database as it was.
 func migrate(db *sql.DB) error {
 	var v int

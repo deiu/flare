@@ -17,10 +17,15 @@ const (
 	markGoneFor     = 90 * 24 * time.Hour
 )
 
+// How long a done thing and an ended "Tomorrow" mark stay before Cleanup
+// deletes them: 7 days, which is the plan's ruling for the things.
+const thingsKeptFor = 7 * 24 * time.Hour
+
 // CleanupStats counts what Cleanup deleted, and how many bytes of the file
 // it gave back to the disk.
 type CleanupStats struct {
 	Notified, GoCalls, Marks, Findings int
+	DoneThings, Tomorrows              int
 	FreedBytes                         int64
 }
 
@@ -38,6 +43,8 @@ type CleanupStats struct {
 //   - irrelevant marks of scope key whose finding has been gone for 90 days
 //     (marks.gone_since: set when a cleanup first sees the key without a
 //     finding, cleared when the finding is back);
+//   - done things done more than 7 days ago, and "Tomorrow" marks whose
+//     until time is more than 7 days ago;
 //   - findings of area code whose path is under none of codeFolders.
 //
 // Nothing else is deleted. In particular a harness review (accepted,
@@ -84,6 +91,12 @@ func (d *DB) Cleanup(now time.Time, codeFolders []string, notifyIDOf func(findin
 	}
 	st.GoCalls = int(n)
 	if st.Marks, err = expireMarks(tx, now); err != nil {
+		return st, err
+	}
+	if st.DoneThings, err = expireTimed(tx, `things_done`, `done_at`, `id, done_at`, now); err != nil {
+		return st, err
+	}
+	if st.Tomorrows, err = expireTimed(tx, `things_tomorrow`, `until`, `thing_id`, now); err != nil {
 		return st, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -240,6 +253,52 @@ func expireMarks(tx *sql.Tx, now time.Time) (int, error) {
 	}
 	for _, m := range drop {
 		if _, err := tx.Exec(`DELETE FROM marks WHERE scope = ? AND value = ? AND who = ?`, m.scope, m.value, m.who); err != nil {
+			return 0, err
+		}
+	}
+	return len(drop), nil
+}
+
+// expireTimed deletes the rows of table whose time column is more than 7 days
+// before now. The stored times are RFC 3339 with a varying fraction, so they
+// are parsed and not compared as text. A time that cannot be read is left
+// alone: the row is history that cannot be made again. key lists the columns
+// that identify a row; all are text.
+func expireTimed(tx *sql.Tx, table, timeCol, key string, now time.Time) (int, error) {
+	rows, err := tx.Query(`SELECT ` + key + `, ` + timeCol + ` FROM ` + table)
+	if err != nil {
+		return 0, err
+	}
+	n := len(strings.Split(key, ","))
+	var drop [][]any
+	for rows.Next() {
+		vals := make([]string, n+1)
+		dest := make([]any, n+1)
+		for i := range vals {
+			dest[i] = &vals[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if t, err := time.Parse(time.RFC3339Nano, vals[n]); err == nil && now.Sub(t) > thingsKeptFor {
+			args := make([]any, n)
+			for i := range args {
+				args[i] = vals[i]
+			}
+			drop = append(drop, args)
+		}
+	}
+	if err := closeRows(rows); err != nil {
+		return 0, err
+	}
+	var where []string
+	for _, col := range strings.Split(key, ",") {
+		where = append(where, strings.TrimSpace(col)+" = ?")
+	}
+	del := `DELETE FROM ` + table + ` WHERE ` + strings.Join(where, " AND ")
+	for _, args := range drop {
+		if _, err := tx.Exec(del, args...); err != nil {
 			return 0, err
 		}
 	}

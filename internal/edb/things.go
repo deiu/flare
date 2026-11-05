@@ -1,0 +1,187 @@
+package edb
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ThingRow is one thing of the last scan that recorded its notifications.
+// Paths maps an area to the paths the thing covers; Body is the JSON of the
+// thing, which stays raw here because the things package depends on edb.
+type ThingRow struct {
+	ID, Place string
+	Paths     map[string][]string
+	Body      []byte
+	SeenAt    time.Time
+}
+
+// DoneRow is a thing that a scan saw done. When is the time word the thing
+// had before it was done (today, this_week or later).
+type DoneRow struct {
+	ID     string
+	Body   []byte
+	When   string
+	DoneAt time.Time
+}
+
+// TomorrowRow is a "Tomorrow" mark. Facts is the JSON of the thing's facts at
+// the time of the mark, so that a later scan can tell whether it got worse.
+type TomorrowRow struct {
+	ThingID string
+	Until   time.Time
+	Facts   []byte
+	Created time.Time
+}
+
+func thingTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func parseThingTime(s string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("edb: bad stored time %q: %w", s, err)
+	}
+	return t.UTC(), nil
+}
+
+// Things returns the stored things by ID.
+func (d *DB) Things() (map[string]ThingRow, error) {
+	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at FROM things`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]ThingRow{}
+	for rows.Next() {
+		var r ThingRow
+		var paths, body, seen string
+		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(paths), &r.Paths); err != nil {
+			return nil, fmt.Errorf("edb: thing %q has bad paths: %w", r.ID, err)
+		}
+		if r.SeenAt, err = parseThingTime(seen); err != nil {
+			return nil, err
+		}
+		r.Body = []byte(body)
+		out[r.ID] = r
+	}
+	return out, rows.Err()
+}
+
+// SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
+// adds the done rows, in one transaction, so that a thing is never both left
+// stored and counted done by a half write.
+func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range drop {
+		if _, err := tx.Exec(`DELETE FROM things WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	for _, r := range put {
+		paths, err := json.Marshal(r.Paths)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO things (id, place, paths, body, seen_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET place = excluded.place, paths = excluded.paths,
+			body = excluded.body, seen_at = excluded.seen_at`,
+			r.ID, r.Place, string(paths), string(r.Body), thingTime(r.SeenAt)); err != nil {
+			return err
+		}
+	}
+	for _, r := range done {
+		if _, err := tx.Exec(`INSERT INTO things_done (id, body, "when", done_at) VALUES (?, ?, ?, ?)`,
+			r.ID, string(r.Body), r.When, thingTime(r.DoneAt)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DoneSince returns the done rows that came after t, oldest first. A row done
+// at exactly t is not later and is left out.
+func (d *DB) DoneSince(t time.Time) ([]DoneRow, error) {
+	rows, err := d.rd.Query(`SELECT id, body, "when", done_at FROM things_done`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DoneRow
+	for rows.Next() {
+		var r DoneRow
+		var body, at string
+		if err := rows.Scan(&r.ID, &body, &r.When, &at); err != nil {
+			return nil, err
+		}
+		if r.DoneAt, err = parseThingTime(at); err != nil {
+			return nil, err
+		}
+		// The compare is on parsed times: the stored text has a variable
+		// number of fraction digits and does not sort as time.
+		if !r.DoneAt.After(t) {
+			continue
+		}
+		r.Body = []byte(body)
+		out = append(out, r)
+	}
+	// The stored text does not sort as time (see above), so the order is made
+	// here.
+	slices.SortFunc(out, func(a, b DoneRow) int {
+		if c := a.DoneAt.Compare(b.DoneAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, rows.Err()
+}
+
+// Tomorrows returns the "Tomorrow" marks by thing ID.
+func (d *DB) Tomorrows() (map[string]TomorrowRow, error) {
+	rows, err := d.rd.Query(`SELECT thing_id, until, facts, created FROM things_tomorrow`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]TomorrowRow{}
+	for rows.Next() {
+		var r TomorrowRow
+		var until, facts, created string
+		if err := rows.Scan(&r.ThingID, &until, &facts, &created); err != nil {
+			return nil, err
+		}
+		if r.Until, err = parseThingTime(until); err != nil {
+			return nil, err
+		}
+		if r.Created, err = parseThingTime(created); err != nil {
+			return nil, err
+		}
+		r.Facts = []byte(facts)
+		out[r.ThingID] = r
+	}
+	return out, rows.Err()
+}
+
+// SetTomorrow stores a "Tomorrow" mark. A thing has one mark, so a second one
+// replaces the first.
+func (d *DB) SetTomorrow(r TomorrowRow) error {
+	_, err := d.db.Exec(`INSERT INTO things_tomorrow (thing_id, until, facts, created) VALUES (?, ?, ?, ?)
+		ON CONFLICT(thing_id) DO UPDATE SET until = excluded.until, facts = excluded.facts, created = excluded.created`,
+		r.ThingID, thingTime(r.Until), string(r.Facts), thingTime(r.Created))
+	return err
+}
+
+// DeleteTomorrow ends the "Tomorrow" mark of a thing. A thing with no mark is
+// not an error: the end of a mark that is already gone is the same state.
+func (d *DB) DeleteTomorrow(thingID string) error {
+	_, err := d.db.Exec(`DELETE FROM things_tomorrow WHERE thing_id = ?`, thingID)
+	return err
+}

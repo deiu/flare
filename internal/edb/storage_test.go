@@ -437,8 +437,8 @@ func TestAVersion3DatabaseKeepsItsNotifiedRowsAsAlerts(t *testing.T) {
 	if len(got) != 1 || got["k1"].Channel != "alert" || got["k1"].VulnID != "CVE-1" {
 		t.Errorf("Notified after the upgrade = %+v, want k1 on channel alert", got)
 	}
-	if v := pragmaInt(t, d, "user_version"); v != 4 {
-		t.Errorf("user_version = %d, want 4", v)
+	if v := pragmaInt(t, d, "user_version"); v != schemaVersion {
+		t.Errorf("user_version = %d, want %d", v, schemaVersion)
 	}
 }
 
