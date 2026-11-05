@@ -67,4 +67,4 @@ The engine does not give these yet. Each one needs a plan and the owner's approv
 - "Done since the last scan" data.
 - A "Tomorrow" mark with an end date (a snooze).
 
-The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is in `docs/superpowers/plans/2026-11-05-alert-rules.md`.
+The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`).

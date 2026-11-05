@@ -178,16 +178,16 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 3. The end-of-life advice can name a Node.js line that never gets long-term support, and an Ubuntu interim release.
 4. Real Chrome `KSChannelID` values (Extended Stable may carry a prefix); a Chrome on a non-stable channel is `not_sure`.
 5. The Go call check sees only the Mac's GOOS and GOARCH and non-test files. A vulnerable call only in `_linux.go` code reads as "not called".
-6. A macOS release that becomes "exploited" by Apple without a KEV entry does not send a new notification.
+6. A macOS release that becomes "exploited" by Apple without a KEV entry counts like KEV (R69): it alerts when it has a fix.
 7. A Homebrew formula that runs under the Homebrew Python gives its listening port to Python, not to the formula.
 8. `/Applications/Safari.app` is a system link; the Mac app scan skips it on purpose, and the macOS scan reads Safari.
 9. A lock file package from a private registry (not registry.npmjs.org, registry.yarnpkg.com, pypi.org or files.pythonhosted.org) is not checked, with reason `not_from_registry`. Check that your internal packages land there and that no public package does.
 10. A scheduled scan (launchd, the app) may have a short PATH. The engine looks for `go` in the usual install folders too. Check that the Go call check still runs in such a scan.
-11. Once after this build, a macOS release with no fix that was notified before can be notified one more time, because the notification group ID changed.
+11. Once after this build, a macOS release with no fix that was notified before can be told one more time (an alert only if R69 says so), because the notification group ID changed.
 12. Once after this build, a runtime (node, python, Go) that was notified before can be notified one more time, because its group ID now has the release line (R59).
 13. Homebrew openssl 3.6.4 no longer gets the 27 `not_sure` findings of ranges it is outside (R65). Check the list after the next scan, and that harfbuzz has no finding of CVE-2024-56732 after the next `run --full` of the pipeline.
-14. After the next scan, Arc gives one notification with `not_sure` (R66). Only `scan --notify` records it (R39). Check that its title names Chromium 154 and the highest Chrome fix of the group (157.0.8103.38 on 2026-11-05). After an Arc update whose Chromium is at or above that fix, the Arc engine findings leave the list and no new notification comes.
-15. A reminder (`reminder: true`, R67) can come 30 days after the Arc notification of 2026-11-05, if Arc's Chromium stays 154.0.8037.98 and new findings come. It can also come after an Arc update whose Chromium is still behind, once that version is 30 days old. Check that its title says how many days the engine has not changed and how many majors it is behind, and that no reminder comes within 30 days of an Arc update or of the last notification.
+14. After the next scan, the Arc engine group is due (R66). Under R69 it alerts only when attackers use a flaw of it and a fix exists; otherwise it is an item of `flare-engine summary`. Only `scan --notify` or `summary --record` records it (R39). Check that its title names Chromium 154 and the highest Chrome fix of the group (157.0.8103.38 on 2026-11-05). After an Arc update whose Chromium is at or above that fix, the Arc engine findings leave the list and no new notification comes.
+15. A reminder (`reminder: true`, R67) is an item of the summary (`flare-engine summary`), not an alert (R69). It can come 30 days after the Arc group was told, if Arc's Chromium stays 154.0.8037.98 and new findings come. It can also come after an Arc update whose Chromium is still behind, once that version is 30 days old. Check that its title says how many days the engine has not changed and how many majors it is behind, and that no reminder comes within 30 days of an Arc update or of the last notification.
 
 ## 5. Decisions that wait for the owner
 

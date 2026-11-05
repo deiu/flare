@@ -1,13 +1,13 @@
 # Flare: decisions and status
 
-Last update: 2026-11-05 (UI design talk). Use this file to continue the work on a different computer.
+Last update: 2026-11-05 (alert rules built). Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. The test harness plan (`docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`) adds a golden set, a publish check and a round trip test. |
-| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
+| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The alert rules (R69 to R72, plan `docs/superpowers/plans/2026-11-05-alert-rules.md`) are built. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
 | 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. The alert rules and the daily summary are decided (ruling R69). Open: the other engine changes that the design needs (section 4). It must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -58,7 +58,7 @@ From the design talk:
 - Users: developers on macOS.
 - Three scans in the first version: tools on the Mac, lock-file dependencies in codebases, and Docker (Docker Desktop, Dockerfiles, local images).
 - Success test: correct findings on the owner's Mac and repos, with no false positives.
-- Notification rule: "Notify for KEV or critical exposed tools; skip low severity."
+- Notification rule: "Notify for KEV or critical exposed tools; skip low severity." Changed by R69 (see the alert rules below).
 - A `not_sure` match of high or critical severity gets a "not sure" label in the list.
 - A notification has the severity and how to fix it.
 - Architecture: a pipeline collects and processes the sources and publishes static signed files. The app downloads them. A CDN can serve the files later; for now everything is local.
@@ -80,7 +80,7 @@ From the engine design talk (2026-11-04, details in the engine design):
 - The engine command line is for the test harness only. The UI comes soon after.
 - Golden set in three layers. Layer 3 (the owner's Mac and repos, personal and work) stays on each Mac, with no sync.
 - The builder reviews each harness difference. The owner checks only "Flare only, certain" differences.
-- Packages in Docker images notify only for KEV, a certain malicious package, or a critical CVE in a running container with a published port.
+- Packages in Docker images notify only for KEV, a certain malicious package, or a critical CVE in a running container with a published port. Changed by R69: only a certain malicious package or a KEV (or vendor-noted) finding with a fix alerts; the rest goes into the daily summary.
 - The user's local agent can read the findings and notifications and help act on them (engine design section 12). The findings may then go to the agent's model provider: an accepted exception to "the inventory stays on the Mac", after a warning.
 
 From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-engine-first-run.md` and the plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`), all (owner):
@@ -122,9 +122,9 @@ The full design, with the calls the author made, is in the spec. Each item there
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
 6. **UI design talk.** It started on 2026-11-05 (section 3). The details are in `docs/design/ui/README.md`. One part is still open, and one is decided:
    - The engine changes that option D needs (builder proposal). Option D needs one action group per app or repo, an effort value, plain reason sentences, "done since the last scan" data and a "Tomorrow" mark with an end date. Each change needs a plan.
-   - The daily summary. Decided by the owner on 2026-11-05 (ruling R69, section 3). The engine work is in `docs/superpowers/plans/2026-11-05-alert-rules.md`. The app must show the banner of each scan, run the summary at the time that the person chose, and alert when no scan ran for 3 days, because the engine cannot see that.
+   - The daily summary. Decided by the owner on 2026-11-05 (ruling R69, section 3). The engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). The app must show the banner of each scan, run the summary at the time that the person chose, and alert when no scan ran for 3 days, because the engine cannot see that.
 7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
-8. **Check rulings R56 to R68** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records. R69 (the alert rules) is an owner decision of 2026-11-05 and needs no check.
+8. **Check rulings R56 to R68 and R70 to R72** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records. R69 (the alert rules) is an owner decision of 2026-11-05 and needs no check. R70 to R72 are builder rulings of the alert rules plan (the first-scan marker, the members of an alerting group, and the agent refusal for Apple and Google notes) and need a check.
 
 ## 5. Decisions for the engine plan
 
