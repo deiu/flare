@@ -118,11 +118,15 @@ type NotifiedRow struct {
 	Tier   string
 	Facts  json.RawMessage
 	Date   time.Time
+	// Channel is which alert rule wrote the row (alert, summary, reminder or
+	// first, ruling R69). The finding package names the values; edb only
+	// stores them.
+	Channel string
 }
 
 // Notified returns the notified rows by finding key.
 func (d *DB) Notified() (map[string]NotifiedRow, error) {
-	rows, err := d.rd.Query(`SELECT key, vuln, tier, facts, date FROM notified`)
+	rows, err := d.rd.Query(`SELECT key, vuln, tier, facts, date, channel FROM notified`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +135,7 @@ func (d *DB) Notified() (map[string]NotifiedRow, error) {
 	for rows.Next() {
 		var n NotifiedRow
 		var facts, date string
-		if err := rows.Scan(&n.Key, &n.VulnID, &n.Tier, &facts, &date); err != nil {
+		if err := rows.Scan(&n.Key, &n.VulnID, &n.Tier, &facts, &date, &n.Channel); err != nil {
 			return nil, err
 		}
 		if n.Date, err = time.Parse(time.RFC3339Nano, date); err != nil {
@@ -154,8 +158,13 @@ func (d *DB) SaveNotified(ns []NotifiedRow) error {
 	}
 	defer tx.Rollback()
 	for _, n := range ns {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO notified (key, vuln, tier, facts, date) VALUES (?, ?, ?, ?, ?)`,
-			n.Key, n.VulnID, n.Tier, string(n.Facts), n.Date.UTC().Format(time.RFC3339Nano)); err != nil {
+		// A caller that names no channel means the old behaviour, an alert.
+		channel := n.Channel
+		if channel == "" {
+			channel = "alert"
+		}
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO notified (key, vuln, tier, facts, date, channel) VALUES (?, ?, ?, ?, ?, ?)`,
+			n.Key, n.VulnID, n.Tier, string(n.Facts), n.Date.UTC().Format(time.RFC3339Nano), channel); err != nil {
 			return err
 		}
 	}

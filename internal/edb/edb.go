@@ -120,8 +120,8 @@ func OpenReadOnly(path string) (*DB, error) {
 // schemaVersion is the version of schema.sql that migrate brings a database
 // to. It is stored in PRAGMA user_version. Version 2 stores records as
 // compressed blobs and keeps when a shard was last needed. Version 3 adds
-// marks.gone_since and notified.gone_since.
-const schemaVersion = 3
+// marks.gone_since and notified.gone_since. Version 4 adds notified.channel.
+const schemaVersion = 4
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
 // EXISTS cannot change, before the schema runs.
@@ -132,7 +132,8 @@ const schemaVersion = 3
 // schema makes them again. The next sync downloads the shards again. The
 // marks, notified rows, settings, findings and the rest of the feed state are
 // not touched: they cannot be made again. Version 3 adds one column to marks
-// and one to notified, and drops nothing. A database of version 1 or 0 goes
+// and one to notified, and version 4 adds one to notified; neither drops
+// anything. A database of version 1 or 0 goes
 // through both steps in one transaction, in order. A failure before the
 // commit leaves the database as it was.
 func migrate(db *sql.DB) error {
@@ -169,6 +170,20 @@ func migrate(db *sql.DB) error {
 			if _, err := tx.Exec(`ALTER TABLE ` + table + ` ADD COLUMN gone_since TEXT NOT NULL DEFAULT ''`); err != nil {
 				return err
 			}
+		}
+	}
+	// Version 4: a row written before the channel existed was an alert, which
+	// the column default says. The same guard as above applies.
+	var hasNotified, hasChannel int
+	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('notified')`).Scan(&hasNotified); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('notified') WHERE name = 'channel'`).Scan(&hasChannel); err != nil {
+		return err
+	}
+	if hasNotified > 0 && hasChannel == 0 {
+		if _, err := tx.Exec(`ALTER TABLE notified ADD COLUMN channel TEXT NOT NULL DEFAULT 'alert'`); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {

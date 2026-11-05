@@ -597,3 +597,31 @@ func TestSetupPrintsConfigThatParses(t *testing.T) {
 		t.Errorf("Codex entry = %+v, want the path and mcp", f)
 	}
 }
+
+func TestTheNotificationsToolShowsTheChannel(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveNotified([]edb.NotifiedRow{{Key: "k1", VulnID: "CVE-1", Tier: "notify", Facts: json.RawMessage(`{}`), Date: testNow, Channel: "summary"}}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	c := startServer(t, o)
+	r := c.tool("flare_notifications", nil)
+	if r.isError {
+		t.Fatalf("flare_notifications: %s", r.body["error"])
+	}
+	var list []struct {
+		Key     string `json:"key"`
+		Channel string `json:"channel"`
+	}
+	if err := json.Unmarshal(r.body["notifications"], &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Key != "k1" || list[0].Channel != "summary" {
+		t.Errorf("notifications = %+v, want k1 on channel summary", list)
+	}
+}

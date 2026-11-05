@@ -95,6 +95,97 @@ func (d *DB) SaveSettings(s Settings) error {
 	return tx.Commit()
 }
 
+// AlertState is what the alert rules remember between scans (ruling R69). It
+// lives in the settings table under its own keys, which Settings ignores and
+// SaveSettings never touches. A zero time means that the event has not
+// happened yet.
+type AlertState struct {
+	// LastSummary is when the last summary was recorded as sent.
+	LastSummary time.Time
+	// LastComplete is the end of the last complete scan.
+	LastComplete time.Time
+	// BlindSince is when Flare first saw that it had no new feed or no
+	// complete scan; a later scan confirms it.
+	BlindSince time.Time
+	// BlindAlerted is true once the "Flare cannot see" alert was sent for
+	// the current blind period.
+	BlindAlerted bool
+}
+
+const (
+	alertLastSummary  = "last_summary"
+	alertLastComplete = "last_complete_scan"
+	alertBlindSince   = "blind_since"
+	alertBlindAlerted = "blind_alerted"
+)
+
+// AlertState returns the stored alert state; a new database gives the zero
+// value.
+func (d *DB) AlertState() (AlertState, error) {
+	rows, err := d.rd.Query(`SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)`,
+		alertLastSummary, alertLastComplete, alertBlindSince, alertBlindAlerted)
+	if err != nil {
+		return AlertState{}, err
+	}
+	defer rows.Close()
+	var s AlertState
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return AlertState{}, err
+		}
+		if k == alertBlindAlerted {
+			s.BlindAlerted = v == "true"
+			continue
+		}
+		if v == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return AlertState{}, fmt.Errorf("edb: setting %s has a bad date %q: %w", k, v, err)
+		}
+		switch k {
+		case alertLastSummary:
+			s.LastSummary = t
+		case alertLastComplete:
+			s.LastComplete = t
+		case alertBlindSince:
+			s.BlindSince = t
+		}
+	}
+	return s, rows.Err()
+}
+
+// SaveAlertState stores the whole alert state in one transaction.
+func (d *DB) SaveAlertState(s AlertState) error {
+	enc := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339Nano)
+	}
+	alerted := "false"
+	if s.BlindAlerted {
+		alerted = "true"
+	}
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for k, v := range map[string]string{
+		alertLastSummary: enc(s.LastSummary), alertLastComplete: enc(s.LastComplete),
+		alertBlindSince: enc(s.BlindSince), alertBlindAlerted: alerted,
+	} {
+		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // SaveOutput stores the output of a scan as JSON in place of the last one.
 // The body stays raw here for the reason that StoredFinding.JSON does: the
 // finding package depends on edb, so edb cannot name finding.Output.

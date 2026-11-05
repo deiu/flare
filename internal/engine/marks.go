@@ -48,7 +48,7 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 	for key, r := range rows {
 		var f finding.Facts
 		if json.Unmarshal(r.Facts, &f) == nil {
-			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f, Date: r.Date}
+			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f, Date: r.Date, Channel: r.Channel}
 		}
 	}
 	notes, due := finding.Notifications(active, sent, now)
@@ -61,7 +61,7 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 		if err != nil {
 			return nil, err
 		}
-		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now})
+		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now, Channel: finding.ChannelAlert})
 	}
 	return notes, db.SaveNotified(save)
 }

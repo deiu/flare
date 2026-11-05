@@ -44,3 +44,41 @@ func TestReadOnlyOpenNeverWrites(t *testing.T) {
 		t.Errorf("SaveSettings on a read-only database succeeded, want an error")
 	}
 }
+
+func TestTheAlertStateIsStored(t *testing.T) {
+	d := openTemp(t)
+	zero, err := d.AlertState()
+	if err != nil || zero != (AlertState{}) {
+		t.Fatalf("AlertState of a new database = %+v, %v, want the zero value", zero, err)
+	}
+	want := AlertState{
+		LastSummary:  time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC),
+		LastComplete: time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC),
+		BlindSince:   time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC),
+		BlindAlerted: true,
+	}
+	if err := d.SaveAlertState(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.AlertState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.LastSummary.Equal(want.LastSummary) || !got.LastComplete.Equal(want.LastComplete) ||
+		!got.BlindSince.Equal(want.BlindSince) || !got.BlindAlerted {
+		t.Errorf("AlertState = %+v, want %+v", got, want)
+	}
+
+	// The settings of the person and the alert state share one table and
+	// must not disturb each other.
+	if err := d.SaveSettings(Settings{AgentAccess: true, Folders: []string{"/code"}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := d.Settings()
+	if err != nil || !s.AgentAccess || len(s.Folders) != 1 {
+		t.Errorf("Settings = %+v, %v, want the saved settings and no error from the alert keys", s, err)
+	}
+	if again, err := d.AlertState(); err != nil || !again.LastSummary.Equal(want.LastSummary) || !again.BlindAlerted {
+		t.Errorf("AlertState after SaveSettings = %+v, %v, want it kept", again, err)
+	}
+}

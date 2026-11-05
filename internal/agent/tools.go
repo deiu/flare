@@ -55,7 +55,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
 			Description: "What Flare found but could not check, with the reason. Apps that are not in the product mapping are given as one count. Not checked never means safe."}, s.notChecked, true},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
-			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier and date."}, s.notifications, true},
+			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told)."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
 			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(map[string]string{"key": keyParam, "reason": "Why the finding does not matter on this Mac."}),
@@ -303,6 +303,9 @@ type sentEntry struct {
 	VulnID string    `json:"vuln_id"`
 	Tier   string    `json:"tier"`
 	Date   time.Time `json:"date"`
+	// Channel says how the finding reached the person: alert, summary,
+	// reminder or first (told to nobody: the first scan only recorded it).
+	Channel string `json:"channel"`
 }
 
 func (s *server) notifications(context.Context, toolArgs) (map[string]any, error) {
@@ -316,7 +319,7 @@ func (s *server) notifications(context.Context, toolArgs) (map[string]any, error
 	}
 	list := make([]sentEntry, 0, len(rows))
 	for _, r := range rows {
-		list = append(list, sentEntry{Key: r.Key, VulnID: r.VulnID, Tier: r.Tier, Date: r.Date})
+		list = append(list, sentEntry{Key: r.Key, VulnID: r.VulnID, Tier: r.Tier, Date: r.Date, Channel: r.Channel})
 	}
 	// The newest first, then by key, so two calls give the same list.
 	slices.SortFunc(list, func(a, b sentEntry) int {

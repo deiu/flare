@@ -1,0 +1,170 @@
+CREATE TABLE IF NOT EXISTS feed_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS shard_state (
+    shard TEXT PRIMARY KEY,
+    seq   INTEGER NOT NULL,
+    -- The last time a sync said that a scan needed this shard (RFC 3339).
+    -- PruneShards drops a shard that nothing needed for a long time. NULL
+    -- means no sync marked it yet, and such a shard is never pruned.
+    last_needed TEXT
+) WITHOUT ROWID;
+
+-- A record ID is unique inside one shard only, as in the pipeline store.
+-- data is the record JSON compressed with feed.CompressBlob.
+CREATE TABLE IF NOT EXISTS records (
+    id    TEXT NOT NULL,
+    shard TEXT NOT NULL,
+    data  BLOB NOT NULL,
+    PRIMARY KEY (shard, id)
+) WITHOUT ROWID;
+
+-- The primary key is the lookup index for RecordsFor: ecosystem and
+-- normalized name come first.
+CREATE TABLE IF NOT EXISTS affected (
+    ecosystem TEXT NOT NULL,
+    name_norm TEXT NOT NULL,
+    shard     TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    PRIMARY KEY (ecosystem, name_norm, shard, record_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS affected_record ON affected (shard, record_id);
+
+CREATE TABLE IF NOT EXISTS signals (
+    cve  TEXT PRIMARY KEY,
+    json TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS eol (
+    id      TEXT PRIMARY KEY,
+    product TEXT NOT NULL,
+    json    TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS eol_product ON eol (product);
+
+CREATE TABLE IF NOT EXISTS products (
+    id   TEXT PRIMARY KEY,
+    json TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The inputs that the scanners read (a lock file, an image, an app), with
+-- the fingerprint of what was read and the components and not checked
+-- entries it gave as JSON. A scan skips an input whose fingerprint did not
+-- change. Kind is part of the key, because two scanners can read one path
+-- (a Cellar folder is a formula and a runtime).
+CREATE TABLE IF NOT EXISTS inputs (
+    kind        TEXT NOT NULL,
+    path        TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    json        TEXT NOT NULL,
+    PRIMARY KEY (kind, path)
+) WITHOUT ROWID;
+
+-- The matches of each component at the last scan that matched it, as JSON.
+-- component is the identity of the component as it was matched, so a
+-- changed component has no row. A change to a record deletes the rows of
+-- its packages through the index on ecosystem and normalized name, so a row
+-- that is left is still true. area and path say which scan area found the
+-- component and where, so that a scan deletes only the rows of what it
+-- covered.
+CREATE TABLE IF NOT EXISTS matches (
+    component TEXT PRIMARY KEY,
+    area      TEXT NOT NULL,
+    path      TEXT NOT NULL,
+    ecosystem TEXT NOT NULL,
+    name_norm TEXT NOT NULL,
+    json      TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS matches_package ON matches (ecosystem, name_norm);
+
+-- The result of the last Go call check of each Go module (engine design
+-- 5.3), by the path of its go.mod. fingerprint covers what the check read
+-- (the go command, go.mod, go.sum, vendor/modules.txt and the records it
+-- checked), so a scan runs the check again only when one of them changed,
+-- or when the result is old enough to check again. json is the result by
+-- record and module, or a failed check, with the time of the check.
+CREATE TABLE IF NOT EXISTS gocalls (
+    module      TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    json        TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The version of the rules that made the inputs, matches and gocalls rows
+-- (key 'version'). UseCacheVersion deletes these caches when it changes.
+CREATE TABLE IF NOT EXISTS cache_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The findings of the scans, by finding key. first_seen is the first scan
+-- that found the key and is kept when a later scan finds it again; json is
+-- the finding of the last scan that found it. area and path say which scan
+-- area found it and where, so that a scan deletes only the stored findings
+-- of what it covered.
+CREATE TABLE IF NOT EXISTS findings (
+    key        TEXT PRIMARY KEY,
+    area       TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    json       TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The owner's marks and the reviews of the harness, in one store (engine
+-- design 6.2). A mark covers one finding key or a pattern: scope 'vuln' (a
+-- primary ID), 'component' (ecosystem|name) or 'image' (a digest). One who
+-- has one verdict for one scope and value, so the owner and the builder can
+-- each have their own on the same finding. tier and facts are those of the
+-- finding at the time of the mark; facts is a JSON finding.Facts.
+CREATE TABLE IF NOT EXISTS marks (
+    scope   TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    who     TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    reason  TEXT NOT NULL,
+    date    TEXT NOT NULL,
+    tier    TEXT NOT NULL,
+    facts   TEXT NOT NULL,
+    -- When a cleanup first saw that no finding has this key any more, as
+    -- RFC 3339 in UTC; empty while the finding exists. Cleanup deletes an
+    -- irrelevant key mark 90 days after it. The date column cannot do this:
+    -- it is the day of the decision, not the day of the fix.
+    gone_since TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (scope, value, who)
+) WITHOUT ROWID;
+
+-- The findings that a notification was sent for, with their primary
+-- vulnerability ID and the tier and facts (a JSON finding.Facts) at the time
+-- it was sent. A CVE notifies again only when a finding of it is more urgent
+-- than its rows (main design 7.2, ruling R28); the rows stay per key so the
+-- history shows each finding that was sent.
+CREATE TABLE IF NOT EXISTS notified (
+    key   TEXT PRIMARY KEY,
+    vuln  TEXT NOT NULL,
+    tier  TEXT NOT NULL,
+    facts TEXT NOT NULL,
+    date  TEXT NOT NULL,
+    -- When a cleanup first saw that the row is not live: its key is no stored
+    -- finding and no stored finding has its vuln as its notification ID
+    -- (every stored finding counts, also those of an area that the scan did
+    -- not cover). Empty while live. Cleanup deletes the row 30 days after it.
+    gone_since TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+
+-- The settings that the engine keeps before the app exists (engine design
+-- 12.3): agent access on or off, since when, and the selected code folders.
+-- One row per setting; a missing row is the default (access off, no folders).
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The output of the last scan, as the JSON that the scan command writes. The
+-- MCP server answers the agent from it and never computes findings itself
+-- (engine design 12.4). It has one row.
+CREATE TABLE IF NOT EXISTS last_output (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    generated TEXT NOT NULL,
+    json      TEXT NOT NULL
+);

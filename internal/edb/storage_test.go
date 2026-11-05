@@ -390,3 +390,68 @@ func TestUpgradeToGoneSinceKeepsEveryMarkNotifiedRowAndRecord(t *testing.T) {
 		t.Errorf("user_version = %d, want %d", got, schemaVersion)
 	}
 }
+
+// schemaV3 is schema.sql as it was at schema version 3, before notified rows
+// had a channel.
+//
+//go:embed testdata/schema_v3.sql
+var schemaV3 string
+
+func TestAVersion3DatabaseKeepsItsNotifiedRowsAsAlerts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.db")
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		schemaV3,
+		`INSERT INTO notified (key, vuln, tier, facts, date) VALUES ('k1','CVE-1','notify','{}','2026-10-04T00:00:00Z')`,
+		`PRAGMA user_version = 3`,
+	} {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatalf("%.60s: %v", s, err)
+		}
+	}
+	raw.Close()
+
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got, err := d.Notified()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["k1"].Channel != "alert" || got["k1"].VulnID != "CVE-1" {
+		t.Errorf("Notified after the upgrade = %+v, want k1 on channel alert", got)
+	}
+	if v := pragmaInt(t, d, "user_version"); v != 4 {
+		t.Errorf("user_version = %d, want 4", v)
+	}
+}
+
+func TestTheChannelOfANotifiedRowIsStored(t *testing.T) {
+	d := openTemp(t)
+	date := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	want := map[string]string{"a": "alert", "s": "summary", "reminder|a": "reminder", "f": "first"}
+	var rows []NotifiedRow
+	for key, ch := range want {
+		rows = append(rows, NotifiedRow{Key: key, VulnID: "CVE-" + key, Tier: "notify", Facts: json.RawMessage(`{}`), Date: date, Channel: ch})
+	}
+	if err := d.SaveNotified(rows); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.Notified()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Notified = %+v, want %d rows", got, len(want))
+	}
+	for key, ch := range want {
+		if got[key].Channel != ch {
+			t.Errorf("row %q channel = %q, want %q", key, got[key].Channel, ch)
+		}
+	}
+}

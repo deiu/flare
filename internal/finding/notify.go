@@ -123,6 +123,18 @@ func ranksBefore(a, b edb.MarkRecord) bool {
 	return a.Who == edb.WhoOwner && b.Who != edb.WhoOwner
 }
 
+// The channels of a notified row (ruling R69). An alert interrupted the
+// person, a summary row went into a daily or weekly summary, a reminder row
+// belongs to the reminder alert of a finding that stayed open, and first marks
+// a finding that the first scan saw and did not show: it keeps later scans
+// from alerting about it, but it does not count as told.
+const (
+	ChannelAlert    = "alert"
+	ChannelSummary  = "summary"
+	ChannelReminder = "reminder"
+	ChannelFirst    = "first"
+)
+
 // Sent is what a notification recorded about a finding: its primary ID, its
 // tier and facts when it was sent, and the date it was sent. A later scan
 // notifies that ID again only when a finding of it is more urgent than this,
@@ -133,6 +145,8 @@ type Sent struct {
 	Tier   string
 	Facts  Facts
 	Date   time.Time
+	// Channel is the channel of the stored row (the Channel constants).
+	Channel string
 }
 
 // engineReminderAfter is how long a host browser's engine group stays quiet

@@ -149,7 +149,11 @@ CREATE TABLE IF NOT EXISTS notified (
     -- finding and no stored finding has its vuln as its notification ID
     -- (every stored finding counts, also those of an area that the scan did
     -- not cover). Empty while live. Cleanup deletes the row 30 days after it.
-    gone_since TEXT NOT NULL DEFAULT ''
+    gone_since TEXT NOT NULL DEFAULT '',
+    -- Which rule wrote the row: alert, summary, reminder or first (ruling
+    -- R69). A row from before the channel existed was an alert, so it
+    -- defaults to that.
+    channel TEXT NOT NULL DEFAULT 'alert'
 ) WITHOUT ROWID;
 
 -- The settings that the engine keeps before the app exists (engine design
