@@ -155,7 +155,7 @@ type Sent struct {
 // group more urgent.
 //
 // Ruling R66 (owner decision 2026-11-05): an engine finding of a host browser
-// (R60) is due like a notify finding when engineDue says so, although its
+// (R60) is due like a notify finding when EngineDue says so, although its
 // tier stays top. The row records that real tier, so the group stays quiet
 // at the next scan with the same state, and the host's own certain notify
 // finding is still more urgent than it.
@@ -178,7 +178,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		}
 	}
 	for _, f := range active {
-		if f.Tier != Notify && !engineDue(f) {
+		if f.Tier != Notify && !EngineDue(f) {
 			continue
 		}
 		id := NotifyID(f)
@@ -262,16 +262,19 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 	return out, now
 }
 
-// engineDue reports whether an engine finding of a host browser is due
+// EngineDue reports whether an engine finding of a host browser is due
 // although it is not sure (ruling R66): Flare knows that the engine is behind
 // an upstream release that fixes the vulnerability, and only whether the
 // host carries its own fix is in doubt. Any second reason (no version range,
 // a version that cannot be compared, a mapping that is not exact) means the
-// engine is not known to be behind, so it never notifies. The tier is the
-// one the finding would have if it were certain, from Tier itself, so the
-// KEV, critical and exposure rules stay in one place.
-func engineDue(f Finding) bool {
-	if hostProduct(f.Component) == "" || !slices.Equal(f.Reasons, []string{match.ReasonBrowserEngine}) {
+// engine is not known to be behind, so it never notifies. A hidden finding
+// is never due, because the group of ruling R59 leaves it out: the
+// notification would show no member of it. The tier is the one the finding
+// would have if it were certain, from Tier itself, so the KEV, critical and
+// exposure rules stay in one place. AgentMark uses it too, so the agent
+// cannot hide such a finding before the person is told (ruling R44).
+func EngineDue(f Finding) bool {
+	if f.Tier == Hidden || hostProduct(f.Component) == "" || !slices.Equal(f.Reasons, []string{match.ReasonBrowserEngine}) {
 		return false
 	}
 	facts := f.Facts

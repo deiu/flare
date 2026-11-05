@@ -98,12 +98,17 @@ func Mark(o Options, key, reason string) error {
 // for macOS). The agent's scans record no notification, so without this rule
 // the agent could hide a finding before the person's next scan ever told
 // them about it.
+//
+// Ruling R66: an engine finding of a host browser that is due (EngineDue)
+// notifies from tier top, so the same two refusals apply to it as to a
+// notify finding. Its notification ID is the group of its host, which
+// NotifyID gives.
 func AgentMark(o Options, key, reason string) error {
 	return markAs(o, edb.WhoAgent, key, reason, func(db *edb.DB, f finding.Finding) error {
 		switch {
 		case f.Kind == finding.KindMalicious && f.Confidence == match.Certain:
 			return fmt.Errorf("%w: %s is a malicious package and notifies; only the owner can mark it", ErrAgentRefused, key)
-		case f.Tier != finding.Notify:
+		case f.Tier != finding.Notify && !finding.EngineDue(f):
 			return nil
 		case f.KEV != nil:
 			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
@@ -155,13 +160,15 @@ func markAs(o Options, who, key, reason string, refuse func(*edb.DB, finding.Fin
 		if err := json.Unmarshal(body, &f); err != nil {
 			return fmt.Errorf("engine: stored finding %q cannot be read: %w", key, err)
 		}
+		// The stored JSON has no facts; FactsOf gives the ones Build gave.
+		// The refusal reads them (EngineDue), and so does the mark.
+		f.Facts = finding.FactsOf(f)
 		if refuse != nil {
 			if err := refuse(db, f); err != nil {
 				return err
 			}
 		}
-		// The stored JSON has no facts; FactsOf gives the ones Build gave.
-		facts, err := json.Marshal(finding.FactsOf(f))
+		facts, err := json.Marshal(f.Facts)
 		if err != nil {
 			return err
 		}

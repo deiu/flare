@@ -179,6 +179,15 @@ func TestAgentMarkRefusals(t *testing.T) {
 	npm := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "pkg", Version: "1.0.0"}
 	macOS := inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple", Name: "macos", Version: "15.1"}
 	osGroup := finding.NotifyID(finding.Finding{Component: macOS, Action: finding.Action{Type: finding.ActionUpdateOS}})
+	// The engine of Arc (ruling R60): an exposed critical finding whose only
+	// doubt is the engine is due from tier top (ruling R66).
+	arcEngine := finding.Finding{
+		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "154.0.8037.98",
+			Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
+		Kind: finding.KindVuln, Confidence: "not_sure", Reasons: []string{"browser_engine"},
+		Severity: feed.Severity{Level: feed.SeverityCritical}, Exposed: true, Tier: finding.Top,
+	}
+	arcGroup := finding.NotifyID(arcEngine)
 	tests := []struct {
 		name    string
 		f       finding.Finding
@@ -195,6 +204,8 @@ func TestAgentMarkRefusals(t *testing.T) {
 		{"notify finding already sent may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, []string{"ID-1"}, false},
 		{"OS notify finding sent for its group may be marked", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{osGroup}, false},
+		{"an engine finding that is due and never sent is refused", arcEngine, nil, true},
+		{"an engine finding that is due may be marked after its group was sent", arcEngine, []string{arcGroup}, false},
 		{"OS notify finding sent only under its release ID is refused", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{"ID-1"}, true},
 	}

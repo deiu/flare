@@ -722,6 +722,8 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 			[]Finding{arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, "no_version_range", be), high}, "", false},
 		{"a not sure finding that is not an engine never notifies", []Finding{formula}, "", false},
 		{"an engine finding that would be top if certain does not notify", []Finding{unexposed, high}, "", false},
+		{"a hidden engine finding never makes a notification, even with KEV",
+			[]Finding{arcEngine("CVE-2026-0003", "155.0.7800.10", feed.SeverityMedium, true, be)}, "", false},
 		{"Arc's own certain finding keeps the app title",
 			[]Finding{own, critical, high}, "arc: 3 vulnerabilities, 2 critical", false},
 	}
