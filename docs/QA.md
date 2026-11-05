@@ -186,6 +186,7 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 11. Once after this build, a macOS release with no fix that was notified before can be notified one more time, because the notification group ID changed.
 12. Once after this build, a runtime (node, python, Go) that was notified before can be notified one more time, because its group ID now has the release line (R59).
 13. Homebrew openssl 3.6.4 no longer gets the 27 `not_sure` findings of ranges it is outside (R65). Check the list after the next scan, and that harfbuzz has no finding of CVE-2024-56732 after the next `run --full` of the pipeline.
+14. After the next scan, Arc gives one notification with `not_sure` (R66). Check that its title names Chromium 154 and the Chrome fix, and that it goes away after an Arc update that ships Chromium 155.
 
 ## 5. Decisions that wait for the owner
 
@@ -196,7 +197,7 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
    - R39: `flare-engine scan` records notifications only with `--notify`.
    - R42: every whole-Mac scan is saved for the agent, marked incomplete when part of it failed.
    - R43 to R48, from the final review: private registries not checked, an agent cannot hide a notification that was never sent, the go command search, `missing` apart from `stale`, the Docker time budget, and counts instead of app names for the agent.
-   - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4).
+   - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4). Ruling R66 later made one exception: the engine group of a host browser.
    - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
 3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
 4. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).

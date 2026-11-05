@@ -77,8 +77,10 @@ func Tier(f Facts) string {
 	}
 
 	// Main design 7.2 and doubt-means-not-sure: a match that is not proven
-	// never notifies. Only high or critical is shown near the top, and KEV
-	// does not change that. Anything other than "certain" counts as doubt.
+	// is never at tier notify. Only high or critical is shown near the top,
+	// and KEV does not change that. Anything other than "certain" counts as
+	// doubt. The engine group of a host browser can still notify, marked not
+	// sure, while its findings keep this tier (ruling R66, in Notifications).
 	if f.Confidence != certain {
 		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
 			return Top

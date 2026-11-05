@@ -651,3 +651,141 @@ func TestEngineFindingJoinsTheUpdateOfTheHostApp(t *testing.T) {
 		}
 	}
 }
+
+// arcEngine is a finding of the Chromium engine that Arc ships (ruling R60):
+// not sure, with the reasons given, exposed like Arc, and with the tier that
+// its facts give.
+func arcEngine(vuln, fix, level string, kev bool, reasons ...string) Finding {
+	facts := Facts{Severity: level, KEV: kev, Exposed: true, Confidence: "not_sure", Class: ClassTool}
+	f := Finding{
+		Key: "vuln|Flare:macapp|chrome|/Applications/Arc.app|154.0.8037.98|" + vuln,
+		Component: inventory.Component{
+			Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "chrome", Version: "154.0.8037.98",
+			Location: inventory.Location{Path: "/Applications/Arc.app"},
+			App:      &inventory.AppInfo{HostProduct: "arc"},
+		},
+		Kind:       KindVuln,
+		VulnID:     vuln,
+		Severity:   feed.Severity{Level: level},
+		Confidence: "not_sure",
+		Reasons:    reasons,
+		Fix:        match.Fix{Version: fix},
+		Action:     Action{Type: ActionUpdateApp, Title: "Update arc"},
+		Facts:      facts,
+		Tier:       Tier(facts),
+	}
+	if kev {
+		f.KEV = &feed.KEVInfo{DateAdded: "2026-11-01"}
+	}
+	return f
+}
+
+// arcOwn is a certain finding of Arc itself, in the same group as its engine.
+func arcOwn(vuln, level string, kev bool) Finding {
+	f := appVuln("arc", vuln, "1.170", level, kev)
+	f.Component.Location.Path = "/Applications/Arc.app"
+	return f
+}
+
+// TestEngineOfAHostBrowserNotifiesWhenItIsBehind checks ruling R66: the
+// engine group of a host browser notifies once, marked not sure, when a
+// finding with the only reason browser_engine would notify if it were
+// certain. Any other doubt, or a tier below notify, stays quiet.
+func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
+	be := match.ReasonBrowserEngine
+	critical := arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be)
+	high := arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be)
+	formula := folderTool(inventory.KindFormula, "openssl", "3.6.4", "/opt/homebrew/Cellar/openssl@3/3.6.4_1")
+	formula.Confidence, formula.Reasons = "not_sure", []string{match.ReasonHomebrewVsUpstream}
+	formula.Facts.Confidence = "not_sure"
+	formula.Tier = Tier(formula.Facts)
+	unexposed := critical
+	unexposed.Facts.Exposed, unexposed.Exposed = false, false
+	unexposed.Tier = Tier(unexposed.Facts)
+	own := arcOwn("CVE-2026-0100", feed.SeverityCritical, false)
+	noFix := critical
+	noFix.Fix = match.Fix{}
+
+	tests := []struct {
+		name        string
+		fs          []Finding
+		wantTitle   string // empty means no notification
+		wantNotSure bool
+	}{
+		{"an exposed critical engine finding notifies the group, not sure",
+			[]Finding{critical, high},
+			"arc: Chromium 154.0.8037.98 is behind Chrome 155.0.7800.10, 2 vulnerabilities, 1 critical, not sure", true},
+		{"an engine group with no fix names the engine without a fix",
+			[]Finding{noFix},
+			"arc: Chromium 154.0.8037.98, 1 vulnerability, 1 critical, not sure", true},
+		{"a second reason means the engine is not known to be behind",
+			[]Finding{arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, "no_version_range", be), high}, "", false},
+		{"a not sure finding that is not an engine never notifies", []Finding{formula}, "", false},
+		{"an engine finding that would be top if certain does not notify", []Finding{unexposed, high}, "", false},
+		{"Arc's own certain finding keeps the app title",
+			[]Finding{own, critical, high}, "arc: 3 vulnerabilities, 2 critical", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, now := Notifications(tc.fs, nil)
+			if tc.wantTitle == "" {
+				if len(got) != 0 || len(now) != 0 {
+					t.Errorf("sent %+v and recorded %v, want nothing", got, now)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("notifications = %+v, want one for the group", got)
+			}
+			n := got[0]
+			if n.VulnID != "app|Flare:macapp|arc|/Applications/Arc.app" || n.Title != tc.wantTitle || n.NotSure != tc.wantNotSure {
+				t.Errorf("notification = %+v, want the Arc group, title %q and not_sure %v", n, tc.wantTitle, tc.wantNotSure)
+			}
+			if n.Action != "Update arc" || n.Severity != feed.SeverityCritical {
+				t.Errorf("notification = %+v, want the action Update arc and severity critical", n)
+			}
+			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {
+				t.Errorf("keys = %v, want every member %v", n.FindingKeys, want)
+			}
+			for key, s := range now {
+				f := tc.fs[slices.Index(keysOf(tc.fs), key)]
+				if s.VulnID != n.VulnID || s.Tier != f.Tier || s.Facts != f.Facts {
+					t.Errorf("recorded %+v for %s, want the group ID and the finding's real tier and facts", s, key)
+				}
+			}
+		})
+	}
+}
+
+// TestEngineNotificationFollowsTheNotifyOnceRule checks the later scans of
+// ruling R66: the sent rows hold the real tier top, so the same state stays
+// quiet, while a KEV entry or Arc's own certain notify finding is more
+// urgent and notifies again.
+func TestEngineNotificationFollowsTheNotifyOnceRule(t *testing.T) {
+	be := match.ReasonBrowserEngine
+	first := []Finding{
+		arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be),
+		arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be),
+	}
+	notes, sent := Notifications(first, nil)
+	if len(notes) != 1 || len(sent) != 1 {
+		t.Fatalf("first scan sent %+v and recorded %v, want one notification for the critical finding", notes, sent)
+	}
+
+	if got, _ := Notifications(first, sent); len(got) != 0 {
+		t.Errorf("the same findings again sent %+v, want nothing", got)
+	}
+
+	kev := slices.Clone(first)
+	kev[0] = arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, true, be)
+	got, _ := Notifications(kev, sent)
+	if len(got) != 1 || !got[0].KEV || !got[0].NotSure {
+		t.Errorf("a new KEV entry sent %+v, want one KEV notification, not sure", got)
+	}
+
+	own := append(slices.Clone(first), arcOwn("CVE-2026-0100", feed.SeverityCritical, false))
+	got, _ = Notifications(own, sent)
+	if len(got) != 1 || got[0].NotSure || got[0].Title != "arc: 3 vulnerabilities, 2 critical" {
+		t.Errorf("Arc's own notify finding sent %+v, want one sure notification with the app title", got)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/version"
 )
 
@@ -153,6 +154,12 @@ type Sent struct {
 // record, or a new installed version, then notifies only when it makes the
 // group more urgent.
 //
+// Ruling R66 (owner decision 2026-11-05): an engine finding of a host browser
+// (R60) is due like a notify finding when engineDue says so, although its
+// tier stays top. The row records that real tier, so the group stays quiet
+// at the next scan with the same state, and the host's own certain notify
+// finding is still more urgent than it.
+//
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
 // findings that are not due stay out of it, because they were sent already.
@@ -171,7 +178,7 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		}
 	}
 	for _, f := range active {
-		if f.Tier != Notify {
+		if f.Tier != Notify && !engineDue(f) {
 			continue
 		}
 		id := NotifyID(f)
@@ -196,6 +203,10 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		}
 		action := top.Action.Title
 		severity, kev := top.Severity.Level, top.KEV != nil
+		// Only a certain finding proves the problem. With none, the
+		// notification is there only for the engine of a host browser
+		// (R66), and the person must see that it is not sure.
+		notSure := !slices.ContainsFunc(fs, func(f Finding) bool { return f.Facts.Confidence == certain })
 		if isGrouped(top) {
 			// One update covers every member, so the notification names the
 			// highest fix and the keys are all the members of the group.
@@ -233,6 +244,9 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 				}
 			} else {
 				title = appTitle(groupName(top.Component), len(seen), len(seenCritical), kev)
+				if notSure && hostProduct(top.Component) != "" {
+					title = engineTitle(top.Component, high, len(seen), len(seenCritical), kev)
+				}
 				if high != nil {
 					action = high.Action.Title
 				}
@@ -241,11 +255,54 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 		sort.Strings(keys)
 		out = append(out, Notification{
 			VulnID: id, Title: title, Severity: severity, KEV: kev,
-			Action: action, FindingKeys: keys,
+			Action: action, FindingKeys: keys, NotSure: notSure,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
 	return out, now
+}
+
+// engineDue reports whether an engine finding of a host browser is due
+// although it is not sure (ruling R66): Flare knows that the engine is behind
+// an upstream release that fixes the vulnerability, and only whether the
+// host carries its own fix is in doubt. Any second reason (no version range,
+// a version that cannot be compared, a mapping that is not exact) means the
+// engine is not known to be behind, so it never notifies. The tier is the
+// one the finding would have if it were certain, from Tier itself, so the
+// KEV, critical and exposure rules stay in one place.
+func engineDue(f Finding) bool {
+	if hostProduct(f.Component) == "" || !slices.Equal(f.Reasons, []string{match.ReasonBrowserEngine}) {
+		return false
+	}
+	facts := f.Facts
+	facts.Confidence = certain
+	return Tier(facts) == Notify
+}
+
+// engines names the engine of an engine component and the upstream browser
+// whose releases carry its fixes, by component name (ruling R60).
+var engines = map[string]struct{ engine, upstream string }{
+	"chrome":  {"Chromium", "Chrome"},
+	"firefox": {"Gecko", "Firefox"},
+}
+
+// engineTitle is the title of a notification that exists only for the engine
+// of a host browser (ruling R66). It names the engine version and the
+// upstream fix, so that the person can check the host's own release notes,
+// and it ends with "not sure". The fix is left out when the group has no
+// engine fix: a fix of the host's own findings is an app version, and the
+// engine is not behind it. A name that has no entry in engines falls back to
+// the app title, with "not sure" still at the end.
+func engineTitle(c inventory.Component, high *Finding, total, critical int, kev bool) string {
+	e, ok := engines[c.Name]
+	if !ok {
+		return appTitle(groupName(c), total, critical, kev) + ", not sure"
+	}
+	head := fmt.Sprintf("%s: %s %s", groupName(c), e.engine, c.Version)
+	if high != nil && hostProduct(high.Component) != "" {
+		head += fmt.Sprintf(" is behind %s %s", e.upstream, high.Fix.Version)
+	}
+	return head + ", " + countText(total, critical, kev) + ", not sure"
 }
 
 // isGrouped reports whether the notification of a finding is one for a whole
@@ -274,15 +331,21 @@ func fixesBy(f, top Finding) bool {
 
 // appTitle is the title of the notification of one app update.
 func appTitle(name string, total, critical int, kev bool) string {
+	return name + ": " + countText(total, critical, kev)
+}
+
+// countText is the count part of an app title, which the engine title shares
+// so that both count the same way.
+func countText(total, critical int, kev bool) string {
 	noun := "vulnerabilities"
 	if total == 1 {
 		noun = "vulnerability"
 	}
-	title := fmt.Sprintf("%s: %d %s, %d critical", name, total, noun, critical)
+	text := fmt.Sprintf("%d %s, %d critical", total, noun, critical)
 	if kev {
-		title += ", KEV"
+		text += ", KEV"
 	}
-	return title
+	return text
 }
 
 // NotifyID is the ID that the notify-once state is kept under: the primary ID

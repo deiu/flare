@@ -69,4 +69,9 @@ type Notification struct {
 	KEV         bool     `json:"kev"`
 	Action      string   `json:"action"`
 	FindingKeys []string `json:"finding_keys"`
+	// NotSure is true when no due finding of the notification is certain:
+	// it exists only for the engine of a host browser (ruling R66). It is
+	// left out of the JSON when false, so every other notification keeps
+	// its form.
+	NotSure bool `json:"not_sure,omitempty"`
 }
