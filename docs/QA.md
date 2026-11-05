@@ -184,6 +184,8 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 9. A lock file package from a private registry (not registry.npmjs.org, registry.yarnpkg.com, pypi.org or files.pythonhosted.org) is not checked, with reason `not_from_registry`. Check that your internal packages land there and that no public package does.
 10. A scheduled scan (launchd, the app) may have a short PATH. The engine looks for `go` in the usual install folders too. Check that the Go call check still runs in such a scan.
 11. Once after this build, a macOS release with no fix that was notified before can be notified one more time, because the notification group ID changed.
+12. Once after this build, a runtime (node, python, Go) that was notified before can be notified one more time, because its group ID now has the release line (R59).
+13. Homebrew openssl 3.6.4 no longer gets the 27 `not_sure` findings of ranges it is outside (R65). Check the list after the next scan, and that harfbuzz has no finding of CVE-2024-56732 after the next `run --full` of the pipeline.
 
 ## 5. Decisions that wait for the owner
 
