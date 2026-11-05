@@ -1,6 +1,6 @@
 # Flare: decisions and status
 
-Last update: 2026-11-05 (pipeline test harness). Use this file to continue the work on a different computer.
+Last update: 2026-11-05 (UI design talk). Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
@@ -8,7 +8,7 @@ Last update: 2026-11-05 (pipeline test harness). Use this file to continue the w
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. The test harness plan (`docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`) adds a golden set, a publish check and a round trip test. |
 | 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
-| 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
+| 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. Open: the engine changes the design needs and the daily summary (section 4). It must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
 Documents:
@@ -24,6 +24,7 @@ Documents:
 - Engine live QA report: `docs/superpowers/reports/2026-11-engine-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
+- UI design (the chosen direction, the boards and their renders): `docs/design/ui/README.md`
 
 ## 2. Continue on a different computer
 
@@ -99,6 +100,12 @@ From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-eng
 - 2026-11-05 (builder, ruling R68): the check refuses a shard that loses more than 100 records and more than 10% since the last manifest. Removing an ecosystem from the config is not a drop today. After a source fix, an OSV or CVE List shard needs one `--full` run to get its records back.
 - 2026-11-05 (owner): no CI for now. The local gate (`go vet ./... && go test -race ./...` and the docs gate) runs before each push.
 
+From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all (owner):
+
+- The direction is option D, "Focus": the style of option A with the approach of option B (one "Next up" card first, the rest waits), with much less information in the main view. The owner accepted it "for now".
+- The soft button next to the main button is "Tomorrow". It moves a thing to tomorrow.
+- The app icon is the arc flare (candidate A): a trail that rises to a 4-point spark. The spark is hollow when there is nothing to do and filled when there is.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner
@@ -111,7 +118,9 @@ The full design, with the calls the author made, is in the spec. Each item there
 3. **Size target for Debian and Alpine.** The spec target is 5 to 10 times smaller than the OSV zip. Per downloaded shard the target is met (15 and 11 times). When all release shards are added, it is missed (4.7 and 1.1 times), because one OSV record covers many releases and each release shard has its own copy. Recommendation: measure the target per downloaded shard.
 4. **Percentile at 2 decimals.** I rounded the EPSS percentile to 2 decimals, because at 3 decimals one EPSS day changed 40% of the signals file. Simulated churn at 2 decimals: 4.4%. Measure it again after a real EPSS day. Accept or reject.
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
-6. **UI design talk.** Choose when to start it. It must end before the app work.
+6. **UI design talk.** It started on 2026-11-05 (section 3). The details are in `docs/design/ui/README.md`. Two parts are still open:
+   - The engine changes that option D needs (builder proposal). Option D needs one action group per app or repo, an effort value, plain reason sentences, "done since the last scan" data and a "Tomorrow" mark with an end date. Each change needs a plan.
+   - The daily summary (builder proposal). It changes an approved owner rule: "Notify for KEV or critical exposed tools", with R59. Only a flaw used in real attacks on something reachable would notify at once. The rest would wait for one summary a day. The owner decides this.
 7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
 8. **Check rulings R56 to R68** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records.
 

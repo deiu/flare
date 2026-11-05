@@ -27,6 +27,8 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 - `docs/diagrams/`: architecture diagrams as HTML pages (`overview.html`,
   `pipeline.html`, `engine.html`, `harness.html`). Open them in a browser.
   Update one when its part of the system changes.
+- `docs/design/ui/README.md`: the UI design talk for the app: the chosen
+  direction, the boards and their renders.
 - `docs/QA.md`: the plan for the live QA of the engine (Task 23), the owner's
   "please verify" list and the decisions that wait for the owner.
 

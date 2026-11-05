@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Option C: Console</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#c4b5fd}a:hover{color:#ddd6fe}
+</style>
+</helmet>
+<div style="width: 1040px; height: 760px; box-sizing: border-box; position: relative; overflow: hidden; background: #0c0e12; color: #e6e8ee; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 13px; line-height: 1.4; padding: 28px 40px; display: flex; gap: 40px; align-items: flex-start;">
+
+  <!-- Column 1: the main state -->
+  <div style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 8px;">
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;">Main state</div>
+
+    <!-- Menu bar icon with its caret -->
+    <div style="display: flex; flex-direction: column; align-items: center; height: 34px; justify-content: flex-end; gap: 4px;">
+      <span style="position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e6e8ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-9z"></path></svg>
+        <span style="position: absolute; top: 0; right: 0; width: 7px; height: 7px; background: #f5b0a0;"></span>
+      </span>
+      <span style="width: 10px; height: 10px; background: #12151b; border-left: 1px solid #272c36; border-top: 1px solid #272c36; transform: rotate(45deg); margin-bottom: -6px;"></span>
+    </div>
+
+    <!-- The popover -->
+    <div style="background: #12151b; border: 1px solid #272c36; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;">
+      <!-- Header: a status line -->
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 14px; gap: 12px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px;">
+        <span style="display: flex; align-items: center; gap: 8px;">
+          <span style="color: {{accent}};">flare</span>
+          <span style="color: #9aa3b2;">scanned just now · feed this hour · 238/500 MB</span>
+        </span>
+        <button type="button" aria-label="Settings" style="width: 44px; height: 44px; margin-right: -12px; border: 0; background: transparent; color: #9aa3b2; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h16"></path></svg>
+        </button>
+      </div>
+
+      <!-- Tier counters -->
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid #1d2129; border-bottom: 1px solid #1d2129;">
+        <span style="display: flex; flex-direction: column; gap: 1px; padding: 8px 14px; border-right: 1px solid #1d2129;"><span style="font-size: 16px; font-weight: 600; color: {{accent}};">115</span><span style="color: #9aa3b2; font-size: 11px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">notify</span></span>
+        <span style="display: flex; flex-direction: column; gap: 1px; padding: 8px 14px; border-right: 1px solid #1d2129;"><span style="font-size: 16px; font-weight: 600;">648</span><span style="color: #9aa3b2; font-size: 11px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">top</span></span>
+        <span style="display: flex; flex-direction: column; gap: 1px; padding: 8px 14px; border-right: 1px solid #1d2129;"><span style="font-size: 16px; font-weight: 600; color: #c3c9d4;">2458</span><span style="color: #9aa3b2; font-size: 11px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">list</span></span>
+        <span style="display: flex; flex-direction: column; gap: 1px; padding: 8px 14px;"><span style="font-size: 16px; font-weight: 600; color: #8b94a3;">706</span><span style="color: #9aa3b2; font-size: 11px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">hidden</span></span>
+      </div>
+
+      <!-- mac -->
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 2px 14px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">
+        <span><span style="color: {{accent}};">#</span> mac</span><span>apps · homebrew · runtimes · extensions · macos</span>
+      </div>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Update macOS to 26.7.2 <span style="color: #9aa3b2;">· 3 releases</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">System Settings › General › Software Update</span>
+        </span>
+        <span style="flex: none; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #f5b0a0; border: 1px solid #f5b0a0; padding: 1px 5px;">KEV</span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Update Chrome to 157.0.8103.38 <span style="color: #9aa3b2;">· 583, 64 critical</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">open -a "Google Chrome"</span>
+        </span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #c3c9d4;">
+        <span style="width: 9px; height: 9px; border: 1.5px dashed #c9a79c; box-sizing: border-box; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Update Arc <span style="color: #9aa3b2;">· not sure · 523, 81 critical</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">open -a Arc</span>
+        </span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Update Cursor to 3.1.2 <span style="color: #9aa3b2;">· 8, 2 critical</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">open -a Cursor</span>
+        </span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #c3c9d4;">
+        <span style="width: 9px; height: 9px; border: 1.5px dashed #c9a79c; box-sizing: border-box; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Homebrew openssl 3.6.4 <span style="color: #9aa3b2;">· not sure</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">brew upgrade openssl@3</span>
+        </span>
+      </a>
+
+      <!-- code -->
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 2px 14px; border-top: 1px solid #1d2129; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">
+        <span><span style="color: {{accent}};">#</span> code</span><span>lock files in your folders</span>
+      </div>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #9aa3b2;">web-app</span> Upgrade next to 15.5.24 <span style="color: #9aa3b2;">· remote code execution</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">npm install next@15.5.24</span>
+        </span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #9aa3b2;">api</span> Update protobufjs to 7.5.5 <span style="color: #9aa3b2;">· critical</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">npm install protobufjs@7.5.5</span>
+        </span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px; text-decoration: none; color: #e6e8ee;">
+        <span style="width: 9px; height: 9px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #9aa3b2;">photo-tool</span> Upgrade Pillow to 13.0.0 <span style="color: #9aa3b2;">· 4 critical</span></span>
+          <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">pip install 'pillow&gt;=13.0.0'</span>
+        </span>
+      </a>
+
+      <!-- docker -->
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 6px 14px; border-top: 1px solid #1d2129; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2;">
+        <span><span style="color: {{accent}};">#</span> docker</span><span>images and Dockerfiles · checked when Docker runs</span>
+      </div>
+
+      <!-- Footer: the severity key and the small lists -->
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 14px; border-top: 1px solid #272c36; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: #9aa3b2; gap: 10px;">
+        <span style="display: flex; align-items: center; gap: 10px;">
+          <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; background: #f5b0a0;"></span>critical</span>
+          <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; background: #d4a292; transform: rotate(45deg) scale(0.85);"></span>high</span>
+          <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 9px; border: 1.5px solid #9aa3b2; border-radius: 50%; box-sizing: border-box;"></span>medium</span>
+          <span style="display: inline-flex; align-items: center; gap: 5px;"><span style="width: 9px; height: 2px; background: #8b94a3;"></span>low</span>
+        </span>
+        <span style="display: flex; gap: 10px;">
+          <a href="#" style="color: #9aa3b2; text-decoration: none;">735 unchecked</a>
+          <a href="#" style="color: #9aa3b2; text-decoration: none;">1 error</a>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Column 2: the detail state and the notification -->
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;">Finding detail: next in web-app</div>
+
+    <div style="width: 420px; background: #12151b; border: 1px solid #272c36; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;">
+      <div style="display: flex; align-items: center; gap: 2px; padding: 4px 10px 4px 2px; border-bottom: 1px solid #1d2129;">
+        <a href="#" aria-label="Back" style="width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: #9aa3b2; text-decoration: none; flex: none;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+        </a>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 600;">Upgrade next to a supported major (15.5.24)</span>
+          <span style="display: block; color: #9aa3b2; font-size: 11.5px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">code · web-app · package-lock.json</span>
+        </span>
+      </div>
+
+      <!-- Key and value lines -->
+      <div style="display: grid; grid-template-columns: 96px 1fr; row-gap: 8px; column-gap: 12px; padding: 14px 14px 12px 14px; font-size: 12.5px;">
+        <span style="color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px;">component</span><span>next</span>
+        <span style="color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px;">severity</span><span style="display: inline-flex; align-items: center; gap: 8px;"><span style="width: 9px; height: 9px; background: #f5b0a0;"></span>critical · remote code execution</span>
+        <span style="color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px;">confidence</span><span>certain</span>
+        <span style="color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px;">fix</span><span>Upgrade to a supported major: 15.5.24</span>
+        <span style="color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px;">marks</span><span style="color: #9aa3b2;">none · your agent can mark it with a reason</span>
+      </div>
+
+      <!-- The command -->
+      <div style="display: flex; align-items: stretch; gap: 8px; padding: 2px 14px 12px 14px;">
+        <code style="flex: 1; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: #0c0e12; border: 1px solid #272c36; border-radius: 6px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12.5px; color: #e6e8ee;"><span style="color: {{accent}};">$</span>npm install next@15.5.24</code>
+        <button type="button" style="min-width: 76px; min-height: 44px; border: 1px solid {{accent}}; border-radius: 6px; background: transparent; color: {{accent}}; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12.5px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+          copy
+        </button>
+      </div>
+      <div style="padding: 0 14px 10px 14px; color: #8b94a3; font-size: 11.5px;">Run it in web-app. Flare never runs a command for you.</div>
+
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border-top: 1px solid #272c36; font-size: 12px;">
+        <a href="#" style="min-height: 44px; display: inline-flex; align-items: center; text-decoration: none;">All findings in web-app</a>
+        <button type="button" style="min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #9aa3b2; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 12px; cursor: pointer;">Mark irrelevant…</button>
+      </div>
+    </div>
+
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 10px;">Notification</div>
+
+    <!-- macOS notification in this option's style -->
+    <div style="width: 380px; display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #181c24; border: 1px solid #2b303a; border-radius: 12px;">
+      <span style="width: 38px; height: 38px; flex: none; border-radius: 8px; background: #0c0e12; border: 1px solid #272c36; display: inline-flex; align-items: center; justify-content: center;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-9z"></path></svg>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;">
+        <span style="display: flex; justify-content: space-between; font-size: 11px; color: #9aa3b2; font-family: 'IBM Plex Mono', ui-monospace, monospace;"><span>flare</span><span>now</span></span>
+        <span style="font-weight: 600; font-size: 13px;">chrome: 583 vulnerabilities, 64 critical</span>
+        <span style="color: #c3c9d4; font-size: 12.5px; font-family: 'IBM Plex Mono', ui-monospace, monospace;">open -a "Google Chrome"</span>
+      </span>
+    </div>
+
+    <div style="color: #8b94a3; font-size: 12px; max-width: 380px; margin-top: 4px;">Idea: the popover reads like a status line. Rows are grouped by area and each row ends in its command; one click copies it. The severity key is shapes, not hue.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#c4b5fd"},"$preview":{"width":1040,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#c4b5fd' };
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Option A: Queue</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#c4b5fd}a:hover{color:#ddd6fe}
+</style>
+</helmet>
+<div style="width: 1040px; height: 760px; box-sizing: border-box; position: relative; overflow: hidden; background: #0f1115; color: #e8eaf0; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.4; padding: 32px 40px; display: flex; gap: 40px; align-items: flex-start;">
+
+  <!-- Column 1: the main state -->
+  <div style="width: 400px; flex: none; display: flex; flex-direction: column; gap: 10px;">
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;">Main state</div>
+
+    <!-- Menu bar icon with its caret -->
+    <div style="display: flex; flex-direction: column; align-items: center; height: 36px; justify-content: flex-end; gap: 4px;">
+      <span style="position: relative; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e8eaf0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-9z"></path></svg>
+        <span style="position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%; background: {{accent}};"></span>
+      </span>
+      <span style="width: 10px; height: 10px; background: #171a20; border-left: 1px solid #262a33; border-top: 1px solid #262a33; transform: rotate(45deg); margin-bottom: -6px;"></span>
+    </div>
+
+    <!-- The popover -->
+    <div style="background: #171a20; border: 1px solid #262a33; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;">
+      <!-- Header -->
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px 16px; gap: 12px;">
+        <div style="display: flex; align-items: baseline; gap: 10px;">
+          <span style="font-weight: 600; font-size: 14px;">Flare</span>
+          <span style="color: #9aa3b2; font-size: 12px;">Scanned just now</span>
+        </div>
+        <button type="button" aria-label="Settings" style="width: 44px; height: 44px; margin: -10px -10px -10px 0; border: 0; background: transparent; color: #9aa3b2; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+        </button>
+      </div>
+
+      <!-- Tier summary -->
+      <div style="display: flex; align-items: center; gap: 14px; padding: 0 16px 12px 16px; font-size: 12px; color: #9aa3b2;">
+        <span style="display: inline-flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: {{accent}};"></span><span style="color: #e8eaf0; font-weight: 500;">115</span> urgent</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #9aa3b2; box-sizing: border-box;"></span><span style="color: #e8eaf0; font-weight: 500;">648</span> near the top</span>
+        <span>2458 listed</span>
+      </div>
+
+      <!-- Section label -->
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-top: 1px solid #1f232b; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8b94a3;">
+        <span>Do next</span>
+        <span style="text-transform: none; letter-spacing: 0;">8 actions</span>
+      </div>
+
+      <!-- Action rows -->
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;">Update macOS to 26.7.2</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">3 releases · Mac</span>
+        </span>
+        <span style="font-size: 11px; font-weight: 500; color: #f5b0a0; border: 1px solid #f5b0a0; border-radius: 4px; padding: 2px 6px; flex: none;">Exploited in the wild</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;">Update Chrome to 157.0.8103.38</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">583 vulnerabilities, 64 critical · Mac</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; border: 1.5px dashed #c9a79c; box-sizing: border-box; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 400;">Update Arc</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">Its Chromium 154 is behind Chrome 157 · 523 vulnerabilities, 81 critical</span>
+        </span>
+        <span style="font-size: 11px; color: #9aa3b2; border: 1px solid #3a3f4a; border-radius: 4px; padding: 2px 6px; flex: none;">not sure</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;">Update Cursor to 3.1.2</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">8 vulnerabilities, 2 critical · Mac</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;"><span style="color: #9aa3b2;">web-app ·</span> Upgrade next to a supported major (15.5.24)</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">Critical, remote code execution · Code</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;"><span style="color: #9aa3b2;">api ·</span> Update protobufjs to 7.5.5</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">Critical · Code</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 500;"><span style="color: #9aa3b2;">photo-tool ·</span> Upgrade Pillow to 13.0.0</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">4 critical · Code</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; text-decoration: none; color: #e8eaf0; border-top: 1px solid #1f232b;">
+        <span style="width: 10px; height: 10px; border-radius: 2px; border: 1.5px dashed #c9a79c; box-sizing: border-box; flex: none;"></span>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 400;">Homebrew openssl 3.6.4</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">Mac</span>
+        </span>
+        <span style="font-size: 11px; color: #9aa3b2; border: 1px solid #3a3f4a; border-radius: 4px; padding: 2px 6px; flex: none;">not sure</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b94a3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+
+      <!-- Footer -->
+      <div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 16px; border-top: 1px solid #262a33; font-size: 12px; color: #9aa3b2; gap: 12px;">
+        <span style="display: flex; gap: 12px;">
+          <a href="#" style="color: #9aa3b2; text-decoration: none;">Marked <span style="color: #8b94a3;">· some by your agent</span></a>
+          <a href="#" style="color: #9aa3b2; text-decoration: none;">Not checked 735</a>
+          <a href="#" style="color: #9aa3b2; text-decoration: none;">1 error</a>
+        </span>
+        <span style="color: #8b94a3;">Feed this hour · 238 of 500 MB</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Column 2: the detail state and the notification -->
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 10px;">
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;">Action detail: Chrome</div>
+
+    <div style="width: 400px; background: #171a20; border: 1px solid #262a33; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;">
+      <!-- Detail header -->
+      <div style="display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 4px; border-bottom: 1px solid #1f232b;">
+        <a href="#" aria-label="Back" style="width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: #9aa3b2; text-decoration: none; flex: none;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+        </a>
+        <span style="flex: 1; min-width: 0;">
+          <span style="display: block; font-weight: 600; font-size: 14px;">Update Chrome to 157.0.8103.38</span>
+          <span style="display: block; color: #9aa3b2; font-size: 12px;">Google Chrome · /Applications/Google Chrome.app</span>
+        </span>
+      </div>
+
+      <!-- Numbers -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 14px 16px 6px 16px;">
+        <span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 18px; font-weight: 600;">583</span><span style="color: #9aa3b2; font-size: 12px;">vulnerabilities</span></span>
+        <span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 18px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;"><span style="width: 10px; height: 10px; border-radius: 2px; background: #f5b0a0;"></span>64</span><span style="color: #9aa3b2; font-size: 12px;">critical</span></span>
+        <span style="display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 18px; font-weight: 600;">Certain</span><span style="color: #9aa3b2; font-size: 12px;">confidence</span></span>
+      </div>
+
+      <!-- Flags -->
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 14px 16px; font-size: 12px;">
+        <span style="display: inline-flex; align-items: center; gap: 6px; color: #e8eaf0; border: 1px solid #3a3f4a; border-radius: 4px; padding: 3px 8px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>
+          Exposed: opens internet content
+        </span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; color: #9aa3b2; border: 1px solid #3a3f4a; border-radius: 4px; padding: 3px 8px;">Mac · app</span>
+      </div>
+
+      <!-- Fix -->
+      <div style="padding: 12px 16px 6px 16px; border-top: 1px solid #1f232b; display: flex; flex-direction: column; gap: 8px;">
+        <span style="font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8b94a3;">Fix</span>
+        <span>Update Chrome from its own menu and relaunch it, or run this in a terminal. Flare never runs a command for you.</span>
+        <div style="display: flex; align-items: stretch; gap: 8px; margin-top: 4px;">
+          <code style="flex: 1; display: flex; align-items: center; min-height: 44px; padding: 0 12px; background: #0f1115; border: 1px solid #262a33; border-radius: 8px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12.5px; color: #e8eaf0;">open -a "Google Chrome"</code>
+          <button type="button" style="min-width: 76px; min-height: 44px; border: 0; border-radius: 8px; background: {{accent}}; color: #0f1115; font-family: Inter, system-ui, sans-serif; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+            Copy
+          </button>
+        </div>
+      </div>
+
+      <!-- Secondary actions -->
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px 16px; gap: 8px;">
+        <a href="#" style="min-height: 44px; display: inline-flex; align-items: center; font-size: 12.5px; text-decoration: none;">Show the 583 findings</a>
+        <button type="button" style="min-height: 44px; padding: 0 12px; border: 1px solid #3a3f4a; border-radius: 8px; background: transparent; color: #9aa3b2; font-family: Inter, system-ui, sans-serif; font-size: 12.5px; cursor: pointer;">Mark irrelevant…</button>
+      </div>
+    </div>
+
+    <div style="color: #8b94a3; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 14px;">Notification</div>
+
+    <!-- macOS notification in this option's style -->
+    <div style="width: 380px; display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #1c2027; border: 1px solid #2b303a; border-radius: 16px;">
+      <span style="width: 38px; height: 38px; flex: none; border-radius: 10px; background: #0f1115; border: 1px solid #262a33; display: inline-flex; align-items: center; justify-content: center;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-9z"></path></svg>
+      </span>
+      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;">
+        <span style="display: flex; justify-content: space-between; font-size: 11px; color: #9aa3b2;"><span style="font-weight: 500; letter-spacing: 0.02em;">FLARE</span><span>now</span></span>
+        <span style="font-weight: 600; font-size: 13px;">chrome: 583 vulnerabilities, 64 critical</span>
+        <span style="color: #c3c9d4; font-size: 12.5px;">Update Chrome to 157.0.8103.38</span>
+      </span>
+    </div>
+
+    <div style="color: #8b94a3; font-size: 12px; max-width: 380px; margin-top: 6px;">Idea: one ranked queue of actions. Severity is a shape (filled square certain, dashed square not sure), so it reads without color.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#c4b5fd"},"$preview":{"width":1040,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#c4b5fd' };
+}
+}
+</script>
+</body>
+</html>
