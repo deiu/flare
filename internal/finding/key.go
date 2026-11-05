@@ -18,7 +18,7 @@ import (
 // runtime scan both report, so one flaw in it must be one key, and the
 // existing merge in Build then joins the two findings.
 func Key(c inventory.Component, kind, primaryID string) string {
-	c = formulaIdentity(c)
+	c = FormulaIdentity(c)
 	return strings.Join([]string{kind, c.Ecosystem, c.Name, locationOf(c), c.Version, primaryID}, "|")
 }
 
@@ -32,12 +32,13 @@ func KeyEcosystem(key string) string {
 	return parts[1]
 }
 
-// formulaIdentity returns the formula that a Homebrew-managed runtime is: the
+// FormulaIdentity returns the formula that a Homebrew-managed runtime is: the
 // ecosystem Homebrew, the Cellar folder name as the name and the version
 // folder name, with its revision, as the version. A component that is not a
 // Homebrew runtime, or whose path is not <...>/Cellar/<name>/<version>, is
-// returned as it is.
-func formulaIdentity(c inventory.Component) inventory.Component {
+// returned as it is. Package things uses it too, to name the formula of a
+// Homebrew runtime in the brew upgrade command.
+func FormulaIdentity(c inventory.Component) inventory.Component {
 	if c.Runtime == nil || c.Runtime.Manager != "homebrew" {
 		return c
 	}
