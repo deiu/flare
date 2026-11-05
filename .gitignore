@@ -3,3 +3,5 @@ pipeline.local.yaml
 .claude/settings.local.json
 .claude/worktrees/
 harness/layer2/reviews.json.tmp
+app/.build/
+build/

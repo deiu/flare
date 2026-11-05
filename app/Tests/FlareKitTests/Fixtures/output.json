@@ -1,0 +1,944 @@
+{
+  "schema": 3,
+  "generated": "2026-11-06T00:37:52.93195+01:00",
+  "feed_seq": 1,
+  "feed_generated": "2026-11-01T01:00:00Z",
+  "stale": {},
+  "missing": [],
+  "actions": [
+    {
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file package-lock.json."
+        ]
+      },
+      "tier": "notify",
+      "finding_keys": [
+        "vuln|npm|lodash|/tmp/flare-fixture/code-npm/app:package-lock.json|4.17.20|CVE-2021-23337"
+      ]
+    },
+    {
+      "action": {
+        "type": "remove_package",
+        "title": "Remove evil-pkg",
+        "command": "",
+        "steps": [
+          "Remove evil-pkg from the project.",
+          "Change to a safe version if one exists.",
+          "Rotate the secrets on this Mac, because install scripts can already have run."
+        ]
+      },
+      "tier": "notify",
+      "finding_keys": [
+        "malicious|npm|evil-pkg|/tmp/flare-fixture/code-malicious:package-lock.json|1.0.1|MAL-2024-1001"
+      ]
+    },
+    {
+      "action": {
+        "type": "update_app",
+        "title": "Upgrade to a supported major (3.12.6)",
+        "command": "",
+        "steps": []
+      },
+      "tier": "top",
+      "finding_keys": [
+        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
+      ]
+    },
+    {
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file package-lock.json."
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|npm|lodash|/tmp/flare-fixture/code-npm/tools:package-lock.json|4.17.20|CVE-2021-23337"
+      ]
+    },
+    {
+      "action": {
+        "type": "update_app",
+        "title": "Update node to 16.20.2",
+        "command": "",
+        "steps": []
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|CVE-2023-99201"
+      ]
+    },
+    {
+      "action": {
+        "type": "brew_upgrade",
+        "title": "Upgrade node to 20.12.2",
+        "command": "brew upgrade node",
+        "steps": []
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|Homebrew|node|/tmp/flare-fixture/mac/root/opt/homebrew/Cellar/node/20.12.0|20.12.0|CVE-2024-27980"
+      ]
+    },
+    {
+      "action": {
+        "type": "update_app",
+        "title": "Update node to 22.9.0",
+        "command": "",
+        "steps": []
+      },
+      "tier": "list",
+      "finding_keys": [
+        "eol|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|eol:nodejs:16"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "key": "eol|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|eol:nodejs:16",
+      "component": {
+        "kind": "runtime",
+        "ecosystem": "Flare:runtime",
+        "name": "node",
+        "version": "16.20.0",
+        "source_id": "node",
+        "location": {
+          "path": "/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0",
+          "repo": "",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "runtime": {
+          "manager": "nvm"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "eol",
+      "vuln_id": "eol:nodejs:16",
+      "record_id": "eol:nodejs:16",
+      "aliases": [],
+      "summary": "nodejs 16 is out of support since 2023-09-11",
+      "severity": {
+        "level": "unknown",
+        "source": "endoflife.date"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [],
+      "fix": {
+        "version": "22.9.0",
+        "other_major": true,
+        "no_fix": false
+      },
+      "action": {
+        "type": "update_app",
+        "title": "Update node to 22.9.0",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "malicious|npm|evil-pkg|/tmp/flare-fixture/code-malicious:package-lock.json|1.0.1|MAL-2024-1001",
+      "component": {
+        "kind": "package",
+        "ecosystem": "npm",
+        "name": "evil-pkg",
+        "version": "1.0.1",
+        "source_id": "",
+        "location": {
+          "path": "/tmp/flare-fixture/code-malicious/package-lock.json",
+          "repo": "/tmp/flare-fixture/code-malicious",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "dep": {
+          "lock_file": "package-lock.json",
+          "direct": true,
+          "direct_known": true,
+          "dev": false,
+          "chain": null,
+          "go_called": null,
+          "stdlib_build": false
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "malicious",
+      "vuln_id": "MAL-2024-1001",
+      "record_id": "MAL-2024-1001",
+      "aliases": [],
+      "summary": "Malicious code in evil-pkg (npm)",
+      "severity": {
+        "level": "critical",
+        "source": "malicious"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [],
+      "fix": {
+        "version": "",
+        "other_major": false,
+        "no_fix": true
+      },
+      "action": {
+        "type": "remove_package",
+        "title": "Remove evil-pkg",
+        "command": "",
+        "steps": [
+          "Remove evil-pkg from the project.",
+          "Change to a safe version if one exists.",
+          "Rotate the secrets on this Mac, because install scripts can already have run."
+        ]
+      },
+      "proof": [],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "notify",
+      "blast": {
+        "direct": true,
+        "direct_known": true,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|CVE-2023-99201",
+      "component": {
+        "kind": "runtime",
+        "ecosystem": "Flare:runtime",
+        "name": "node",
+        "version": "16.20.0",
+        "source_id": "node",
+        "location": {
+          "path": "/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0",
+          "repo": "",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "runtime": {
+          "manager": "nvm"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2023-99201",
+      "record_id": "NODE-CVE-2023-99201",
+      "aliases": [
+        "CVE-2023-99201"
+      ],
+      "summary": "Test record for an old node 16 release",
+      "severity": {
+        "level": "high",
+        "source": "nodejs"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "16.0.0"
+            },
+            {
+              "fixed": "16.20.2"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "16.20.2",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "update_app",
+        "title": "Update node to 16.20.2",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232",
+      "component": {
+        "kind": "runtime",
+        "ecosystem": "Flare:runtime",
+        "name": "python",
+        "version": "3.9.6",
+        "source_id": "python",
+        "location": {
+          "path": "/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist",
+          "repo": "",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "runtime": {
+          "manager": "apple"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-6232",
+      "record_id": "CVE-2024-6232",
+      "aliases": [],
+      "summary": "Regular expression denial of service when parsing tar archives in CPython",
+      "severity": {
+        "level": "high",
+        "source": "cve.org"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "not_sure",
+      "reasons": [
+        "vendor_build"
+      ],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "3.0"
+            },
+            {
+              "fixed": "3.12.6"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.12.6",
+        "other_major": true,
+        "no_fix": false
+      },
+      "action": {
+        "type": "update_app",
+        "title": "Upgrade to a supported major (3.12.6)",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "top",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Homebrew|node|/tmp/flare-fixture/mac/root/opt/homebrew/Cellar/node/20.12.0|20.12.0|CVE-2024-27980",
+      "component": {
+        "kind": "formula",
+        "ecosystem": "Homebrew",
+        "name": "node",
+        "version": "20.12.0",
+        "source_id": "node",
+        "location": {
+          "path": "/tmp/flare-fixture/mac/root/opt/homebrew/Cellar/node/20.12.0",
+          "repo": "",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-27980",
+      "record_id": "BREW-node-CVE-2024-27980",
+      "aliases": [
+        "CVE-2024-27980"
+      ],
+      "summary": "node child_process.spawn command injection",
+      "severity": {
+        "level": "high",
+        "source": "homebrew"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "20.12.2"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "20.12.2",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "brew_upgrade",
+        "title": "Upgrade node to 20.12.2",
+        "command": "brew upgrade node",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|npm|lodash|/tmp/flare-fixture/code-npm/app:package-lock.json|4.17.20|CVE-2021-23337",
+      "component": {
+        "kind": "package",
+        "ecosystem": "npm",
+        "name": "lodash",
+        "version": "4.17.20",
+        "source_id": "",
+        "location": {
+          "path": "/tmp/flare-fixture/code-npm/app/package-lock.json",
+          "repo": "/tmp/flare-fixture/code-npm/app",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "dep": {
+          "lock_file": "package-lock.json",
+          "direct": true,
+          "direct_known": true,
+          "dev": false,
+          "chain": null,
+          "go_called": null,
+          "stdlib_build": false
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2021-23337",
+      "record_id": "GHSA-35jh-r3h4-6jhm",
+      "aliases": [
+        "CVE-2021-23337"
+      ],
+      "summary": "Command injection in lodash",
+      "severity": {
+        "level": "critical",
+        "source": "nvd"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0.012,
+      "percentile": 0.78,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "4.17.21"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "4.17.21",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file package-lock.json."
+        ]
+      },
+      "proof": [
+        "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
+      ],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "notify",
+      "blast": {
+        "direct": true,
+        "direct_known": true,
+        "dev": false,
+        "chain": [],
+        "places": 2,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|npm|lodash|/tmp/flare-fixture/code-npm/tools:package-lock.json|4.17.20|CVE-2021-23337",
+      "component": {
+        "kind": "package",
+        "ecosystem": "npm",
+        "name": "lodash",
+        "version": "4.17.20",
+        "source_id": "",
+        "location": {
+          "path": "/tmp/flare-fixture/code-npm/tools/package-lock.json",
+          "repo": "/tmp/flare-fixture/code-npm/tools",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "dep": {
+          "lock_file": "package-lock.json",
+          "direct": true,
+          "direct_known": true,
+          "dev": true,
+          "chain": null,
+          "go_called": null,
+          "stdlib_build": false
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2021-23337",
+      "record_id": "GHSA-35jh-r3h4-6jhm",
+      "aliases": [
+        "CVE-2021-23337"
+      ],
+      "summary": "Command injection in lodash",
+      "severity": {
+        "level": "critical",
+        "source": "nvd"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0.012,
+      "percentile": 0.78,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "4.17.21"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "4.17.21",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update lodash to 4.17.21",
+        "command": "npm install lodash@4.17.21",
+        "steps": [
+          "Commit the updated lock file package-lock.json."
+        ]
+      },
+      "proof": [
+        "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
+      ],
+      "first_seen": "2026-11-06T00:37:52.93195+01:00",
+      "tier": "list",
+      "blast": {
+        "direct": true,
+        "direct_known": true,
+        "dev": true,
+        "chain": [],
+        "places": 2,
+        "go_called": null
+      }
+    }
+  ],
+  "marked": [],
+  "not_checked": [],
+  "notifications": [],
+  "errors": [],
+  "failed_areas": [],
+  "storage": {
+    "data_bytes": 630176,
+    "limit_bytes": 524288000
+  },
+  "things": [
+    {
+      "id": "repo|/tmp/flare-fixture/code-npm/app",
+      "place": "code",
+      "kind": "repo",
+      "name": "app",
+      "location": "/tmp/flare-fixture/code-npm/app",
+      "when": "today",
+      "reason": {
+        "code": "critical",
+        "label": "Critical flaw"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "code_change",
+        "label": "Code change"
+      },
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update the dependencies of app",
+        "command": "",
+        "steps": []
+      },
+      "actions": [
+        {
+          "type": "bump_dependency",
+          "title": "Update the dependencies of app",
+          "command": "",
+          "steps": []
+        },
+        {
+          "type": "bump_dependency",
+          "title": "Update lodash to 4.17.21",
+          "command": "npm install lodash@4.17.21",
+          "steps": [
+            "Commit the updated lock file package-lock.json."
+          ]
+        }
+      ],
+      "flaws": 1,
+      "critical": 1,
+      "finding_keys": [
+        "vuln|npm|lodash|/tmp/flare-fixture/code-npm/app:package-lock.json|4.17.20|CVE-2021-23337"
+      ]
+    },
+    {
+      "id": "repo|/tmp/flare-fixture/code-malicious",
+      "place": "code",
+      "kind": "repo",
+      "name": "code-malicious",
+      "location": "/tmp/flare-fixture/code-malicious",
+      "when": "today",
+      "reason": {
+        "code": "malicious",
+        "label": "Malicious package"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "code_change",
+        "label": "Code change"
+      },
+      "action": {
+        "type": "remove_package",
+        "title": "Remove evil-pkg",
+        "command": "",
+        "steps": [
+          "Remove evil-pkg from the project.",
+          "Change to a safe version if one exists.",
+          "Rotate the secrets on this Mac, because install scripts can already have run."
+        ]
+      },
+      "actions": [
+        {
+          "type": "remove_package",
+          "title": "Remove evil-pkg",
+          "command": "",
+          "steps": [
+            "Remove evil-pkg from the project.",
+            "Change to a safe version if one exists.",
+            "Rotate the secrets on this Mac, because install scripts can already have run."
+          ]
+        },
+        {
+          "type": "bump_dependency",
+          "title": "Update the dependencies of code-malicious",
+          "command": "",
+          "steps": []
+        }
+      ],
+      "flaws": 1,
+      "critical": 1,
+      "finding_keys": [
+        "malicious|npm|evil-pkg|/tmp/flare-fixture/code-malicious:package-lock.json|1.0.1|MAL-2024-1001"
+      ]
+    },
+    {
+      "id": "runtime|apple|python|3.9",
+      "place": "mac",
+      "kind": "runtime",
+      "name": "python 3.9",
+      "location": "apple",
+      "when": "this_week",
+      "reason": {
+        "code": "may_be_behind",
+        "label": "May be behind on security fixes"
+      },
+      "not_sure": true,
+      "effort": {
+        "code": "update",
+        "label": "Update, a few min"
+      },
+      "action": {
+        "type": "update_app",
+        "title": "Upgrade to a supported major (3.12.6)",
+        "command": "",
+        "steps": []
+      },
+      "actions": [
+        {
+          "type": "update_app",
+          "title": "Upgrade to a supported major (3.12.6)",
+          "command": "",
+          "steps": []
+        }
+      ],
+      "flaws": 1,
+      "critical": 0,
+      "finding_keys": [
+        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
+      ]
+    },
+    {
+      "id": "repo|/tmp/flare-fixture/code-npm/tools",
+      "place": "code",
+      "kind": "repo",
+      "name": "tools",
+      "location": "/tmp/flare-fixture/code-npm/tools",
+      "when": "later",
+      "reason": {
+        "code": "critical",
+        "label": "Critical flaw"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "code_change",
+        "label": "Code change"
+      },
+      "action": {
+        "type": "bump_dependency",
+        "title": "Update the dependencies of tools",
+        "command": "",
+        "steps": []
+      },
+      "actions": [
+        {
+          "type": "bump_dependency",
+          "title": "Update the dependencies of tools",
+          "command": "",
+          "steps": []
+        },
+        {
+          "type": "bump_dependency",
+          "title": "Update lodash to 4.17.21",
+          "command": "npm install lodash@4.17.21",
+          "steps": [
+            "Commit the updated lock file package-lock.json."
+          ]
+        }
+      ],
+      "flaws": 1,
+      "critical": 1,
+      "finding_keys": [
+        "vuln|npm|lodash|/tmp/flare-fixture/code-npm/tools:package-lock.json|4.17.20|CVE-2021-23337"
+      ]
+    },
+    {
+      "id": "homebrew",
+      "place": "mac",
+      "kind": "homebrew",
+      "name": "Homebrew",
+      "location": "",
+      "when": "later",
+      "reason": {
+        "code": "security_fix",
+        "label": "Security fix"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "one_command",
+        "label": "One command"
+      },
+      "action": {
+        "type": "brew_upgrade",
+        "title": "Upgrade Homebrew packages",
+        "command": "brew upgrade node",
+        "steps": []
+      },
+      "actions": [
+        {
+          "type": "brew_upgrade",
+          "title": "Upgrade Homebrew packages",
+          "command": "brew upgrade node",
+          "steps": []
+        },
+        {
+          "type": "brew_upgrade",
+          "title": "Upgrade node to 20.12.2",
+          "command": "brew upgrade node",
+          "steps": []
+        }
+      ],
+      "flaws": 1,
+      "critical": 0,
+      "finding_keys": [
+        "vuln|Homebrew|node|/tmp/flare-fixture/mac/root/opt/homebrew/Cellar/node/20.12.0|20.12.0|CVE-2024-27980"
+      ]
+    },
+    {
+      "id": "runtime|nvm|node|16",
+      "place": "mac",
+      "kind": "runtime",
+      "name": "node 16",
+      "location": "nvm",
+      "when": "later",
+      "reason": {
+        "code": "security_fix",
+        "label": "Security fix"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "update",
+        "label": "Update, a few min"
+      },
+      "action": {
+        "type": "update_app",
+        "title": "Update node to 16.20.2",
+        "command": "",
+        "steps": []
+      },
+      "actions": [
+        {
+          "type": "update_app",
+          "title": "Update node to 16.20.2",
+          "command": "",
+          "steps": []
+        },
+        {
+          "type": "update_app",
+          "title": "Update node to 22.9.0",
+          "command": "",
+          "steps": []
+        }
+      ],
+      "flaws": 2,
+      "critical": 0,
+      "finding_keys": [
+        "eol|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|eol:nodejs:16",
+        "vuln|Flare:runtime|node|/tmp/flare-fixture/mac/home/.nvm/versions/node/v16.20.0|16.20.0|CVE-2023-99201"
+      ]
+    }
+  ],
+  "done": [],
+  "progress": {
+    "code": {
+      "done": 0,
+      "left": 2
+    },
+    "mac": {
+      "done": 0,
+      "left": 0
+    }
+  },
+  "texts": {
+    "critical": "A flaw here is very serious. Update soon.",
+    "malicious": "This software was made to do harm. Remove it now.",
+    "may_be_behind": "Flare cannot tell if this has the latest security fixes. It may be behind.",
+    "security_fix": "This has a known security flaw. Update when you can.",
+    "vendor_build": "Apple builds this tool itself and may have fixed it without changing the version. Flare compares only the version number."
+  }
+}

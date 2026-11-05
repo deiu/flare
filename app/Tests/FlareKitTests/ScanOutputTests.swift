@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+/// The output of a real engine scan, made by scripts/app-fixture.sh, so the
+/// decode is checked against what the engine writes.
+private func engineFixture() throws -> Data {
+    let url = try #require(
+        Bundle.module.url(forResource: "output", withExtension: "json", subdirectory: "Fixtures"))
+    return try Data(contentsOf: url)
+}
+
+/// A thing as the engine writes it, with the fields that every thing has.
+/// The tests change one field at a time, so each test shows what it is about.
+private func thingJSON(kind: String = "app", extra: String = "") -> String {
+    """
+    {
+      "id": "app|/Applications/Example.app", "place": "mac", "kind": "\(kind)",
+      "name": "Example", "location": "/Applications/Example.app", "when": "today",
+      "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+      "effort": {"code": "update", "label": "Update, a few min"},
+      "action": {"type": "update_app", "title": "Update Example", "command": "", "steps": null},
+      "actions": null, "flaws": 1, "critical": 1\(extra)
+    }
+    """
+}
+
+/// An output of schema 3 that has none of the fields that later engines
+/// added, as an older engine build writes it.
+private func outputJSON(things: String) -> Data {
+    Data(
+        """
+        {"schema": 3, "generated": "2026-11-04T12:00:00Z", "things": [\(things)],
+         "not_checked": [{"kind": "app", "name": "com.example.mystery", "version": "2.0",
+                          "location": "/Applications/Mystery.app", "reason": "not_in_mapping"}],
+         "errors": null}
+        """.utf8)
+}
+
+@Test func decodesTheEngineFixture() throws {
+    let output = try decodeScanOutput(engineFixture())
+    #expect(output.schema == 3)
+    #expect(!output.things.isEmpty)
+    for thing in output.things {
+        #expect(!thing.id.isEmpty)
+        #expect(["today", "this_week", "later"].contains(thing.when))
+        #expect(!thing.reason.label.isEmpty)
+        // The app shows the sentence of the reason and never the code
+        // (things design, section 3.4), so each reason code needs its text.
+        #expect(output.texts[thing.reason.code] != nil, "\(thing.reason.code)")
+    }
+    // The engine writes "generated" with fractional seconds and the test
+    // feed time without them, so both date forms are read here.
+    #expect(output.feedGenerated != nil)
+}
+
+@Test func refusesAnUnknownSchema() {
+    // Only the schema field: a newer engine may change every other field,
+    // and the app must still say "Flare needs an update", not "unreadable".
+    #expect(throws: OutputError.unknownSchema(4)) {
+        try decodeScanOutput(Data(#"{"schema": 4}"#.utf8))
+    }
+}
+
+@Test(arguments: [
+    ("not JSON", Data("flare-engine: no such folder".utf8)),
+    ("a thing without an id", outputJSON(things: thingJSON().replacingOccurrences(of: #""id": "app|/Applications/Example.app","#, with: ""))),
+])
+func callsBrokenOutputUnreadable(name: String, data: Data) {
+    #expect(throws: OutputError.unreadable, "\(name)") {
+        try decodeScanOutput(data)
+    }
+}
+
+@Test func decodesAnOutputWithoutTheNewFields() throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON()))
+    #expect(output.feedGenerated == nil)
+    #expect(output.failedAreas.isEmpty)
+    #expect(output.texts.isEmpty)
+    #expect(output.errors.isEmpty)
+    #expect(output.notChecked.map(\.reason) == ["not_in_mapping"])
+    let thing = try #require(output.things.first)
+    #expect(thing.detail == nil)
+    #expect(thing.tomorrowUntil == nil)
+    #expect(thing.notChecked == nil)
+    #expect(thing.actions.isEmpty)
+    #expect(thing.action.steps.isEmpty)
+}
+
+@Test func keepsAThingOfAnUnknownKind() throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(kind: "teapot")))
+    #expect(output.things.map(\.kind) == ["teapot"])
+}
+
+@Test(arguments: [
+    ("empty means checked", #", "not_checked": """#, nil as String?),
+    ("a code means not checked", #", "not_checked": "scan_incomplete""#, "scan_incomplete"),
+])
+func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(extra: extra)))
+    #expect(output.things.first?.notChecked == want, "\(name)")
+}

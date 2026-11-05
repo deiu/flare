@@ -1,0 +1,191 @@
+import Foundation
+
+// The model of the JSON that `flare-engine scan --format json` writes
+// (internal/finding/output.go and internal/things/things.go). It decodes only
+// the fields that the app uses, so a new engine field never breaks the app
+// (app stages design, section 3).
+
+/// The schema version of the engine output that this app knows. Any other
+/// version gives "Flare needs an update" (app stages design, section 3).
+let knownSchema = 3
+
+/// ScanOutput is one scan of the engine, as the app reads it.
+public struct ScanOutput: Decodable, Sendable {
+    public let schema: Int
+    public let generated: Date
+    /// The publish time of the feed that the scan used; nil when the engine
+    /// does not know it, or is older than this field.
+    public let feedGenerated: Date?
+    /// The areas whose scanner failed as a whole (ruling R73).
+    public let failedAreas: [String]
+    public let things: [Thing]
+    /// The plain sentence of each reason and not checked code in this output.
+    public let texts: [String: String]
+    public let notChecked: [NotCheckedEntry]
+    public let errors: [String]
+
+    // The JSON names are written out and no key strategy is used, because
+    // a key strategy of JSONDecoder may also rewrite the keys of the texts
+    // map, which are reason codes such as "may_be_behind".
+    enum CodingKeys: String, CodingKey {
+        case schema, generated, things, texts, errors
+        case feedGenerated = "feed_generated"
+        case failedAreas = "failed_areas"
+        case notChecked = "not_checked"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try c.decode(Int.self, forKey: .schema)
+        generated = try c.decode(Date.self, forKey: .generated)
+        // An older engine leaves these out, and Go writes a nil list or map
+        // as null; both read as "none", so an older output still shows.
+        feedGenerated = try c.decodeIfPresent(Date.self, forKey: .feedGenerated)
+        failedAreas = try c.decodeIfPresent([String].self, forKey: .failedAreas) ?? []
+        texts = try c.decodeIfPresent([String: String].self, forKey: .texts) ?? [:]
+        notChecked = try c.decodeIfPresent([NotCheckedEntry].self, forKey: .notChecked) ?? []
+        errors = try c.decodeIfPresent([String].self, forKey: .errors) ?? []
+        // Things stay required: an output without them would show the
+        // all-clear view for a scan that the app cannot read.
+        things = try c.decode([Thing].self, forKey: .things)
+    }
+}
+
+/// Thing is one unit that the person fixes in one sitting (things design,
+/// section 3). Kind, place and when stay strings: a kind that a later engine
+/// adds must still show, because a finding never drops out of the list
+/// without a word.
+public struct Thing: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let place: String
+    public let kind: String
+    public let name: String
+    public let location: String
+    public let when: String
+    public let reason: Label
+    /// Why a reachable thing is reachable; nil for every other reason.
+    public let detail: String?
+    public let notSure: Bool
+    public let effort: Label
+    public let action: Action
+    public let actions: [Action]
+    public let flaws: Int
+    public let critical: Int
+    public let tomorrowUntil: Date?
+    /// The code of why Flare did not check the place of the thing in this
+    /// scan; nil when it did. The engine leaves it out or writes "" for a
+    /// checked thing, and both mean checked.
+    public let notChecked: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, place, kind, name, location, when, reason, detail, effort
+        case action, actions, flaws, critical
+        case notSure = "not_sure"
+        case tomorrowUntil = "tomorrow_until"
+        case notChecked = "not_checked"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        place = try c.decode(String.self, forKey: .place)
+        kind = try c.decode(String.self, forKey: .kind)
+        name = try c.decode(String.self, forKey: .name)
+        location = try c.decode(String.self, forKey: .location)
+        when = try c.decode(String.self, forKey: .when)
+        reason = try c.decode(Label.self, forKey: .reason)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        notSure = try c.decode(Bool.self, forKey: .notSure)
+        effort = try c.decode(Label.self, forKey: .effort)
+        action = try c.decode(Action.self, forKey: .action)
+        actions = try c.decodeIfPresent([Action].self, forKey: .actions) ?? []
+        flaws = try c.decode(Int.self, forKey: .flaws)
+        critical = try c.decode(Int.self, forKey: .critical)
+        tomorrowUntil = try c.decodeIfPresent(Date.self, forKey: .tomorrowUntil)
+        let code = try c.decodeIfPresent(String.self, forKey: .notChecked) ?? ""
+        notChecked = code.isEmpty ? nil : code
+    }
+}
+
+/// Label is a code that programs read and the words that the app shows.
+public struct Label: Decodable, Sendable {
+    public let code: String
+    public let label: String
+}
+
+/// Action is one fix that the app shows. The app never runs the command.
+public struct Action: Decodable, Sendable {
+    public let type: String
+    public let title: String
+    public let command: String
+    public let steps: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case type, title, command, steps
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.decode(String.self, forKey: .type)
+        title = try c.decode(String.self, forKey: .title)
+        command = try c.decodeIfPresent(String.self, forKey: .command) ?? ""
+        // Go writes a nil list as null; an action without steps has none.
+        steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
+    }
+}
+
+/// NotCheckedEntry is one input that Flare could not check, with the reason
+/// code (for example `docker_not_running`).
+public struct NotCheckedEntry: Decodable, Sendable {
+    public let kind: String
+    public let name: String
+    public let location: String
+    public let reason: String
+}
+
+/// OutputError says why the app cannot show an engine output.
+public enum OutputError: Error, Equatable {
+    /// The output has a schema version that this app does not know: the app
+    /// shows "Flare needs an update".
+    case unknownSchema(Int)
+    /// The output is not the engine JSON that this app reads.
+    case unreadable
+}
+
+/// decodeScanOutput reads the JSON of `flare-engine scan --format json`.
+/// It reads the schema first and alone, so an output of a newer schema gives
+/// unknownSchema even when its other fields changed shape.
+public func decodeScanOutput(_ data: Data) throws -> ScanOutput {
+    struct SchemaOnly: Decodable { let schema: Int }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .custom(decodeEngineDate)
+    let probe: SchemaOnly
+    do {
+        probe = try decoder.decode(SchemaOnly.self, from: data)
+    } catch {
+        throw OutputError.unreadable
+    }
+    guard probe.schema == knownSchema else {
+        throw OutputError.unknownSchema(probe.schema)
+    }
+    do {
+        return try decoder.decode(ScanOutput.self, from: data)
+    } catch {
+        throw OutputError.unreadable
+    }
+}
+
+/// decodeEngineDate reads a Go time.Time, which is RFC 3339 with a zone and
+/// with fractional seconds only when the time has them. ISO8601FormatStyle
+/// reads both forms and keeps the fraction; ISO8601DateFormatter does not,
+/// because one set of its options reads only one of the two forms.
+@Sendable
+private func decodeEngineDate(_ decoder: any Decoder) throws -> Date {
+    let text = try decoder.singleValueContainer().decode(String.self)
+    do {
+        return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    } catch {
+        throw DecodingError.dataCorrupted(
+            .init(codingPath: decoder.codingPath, debugDescription: "not an RFC 3339 time: \(text)"))
+    }
+}

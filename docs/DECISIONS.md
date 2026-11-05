@@ -1,6 +1,6 @@
 # Flare: decisions and status
 
-Last update: 2026-11-05 (alert rules and things built). Use this file to continue the work on a different computer.
+Last update: 2026-11-06 (app stage 1 started). Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
@@ -9,7 +9,7 @@ Last update: 2026-11-05 (alert rules and things built). Use this file to continu
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. The test harness plan (`docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`) adds a golden set, a publish check and a round trip test. |
 | 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The alert rules (R69 to R72, plan `docs/superpowers/plans/2026-11-05-alert-rules.md`) are built. The engine work for design D is built (things, done things, "Tomorrow"; plan `docs/superpowers/plans/2026-11-05-things.md`, rulings R76 to R103). The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
 | 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. The alert rules and the daily summary are decided (ruling R69). The engine changes that the design needs are built (plan `docs/superpowers/plans/2026-11-05-things.md`). It must end before step 4. |
-| 4. App (Swift, SwiftUI) | Not started. |
+| 4. App (Swift, SwiftUI) | Stage 1 in progress (plan `docs/superpowers/plans/2026-11-05-app-stage-1.md`). The Swift package is in `app/`. |
 
 Documents:
 

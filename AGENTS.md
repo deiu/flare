@@ -6,7 +6,7 @@ their Mac, the dependencies in their code and their Docker images, how urgent
 each one is, and what to do. It has three parts: a Go pipeline that collects
 the sources and publishes a signed feed (built), a Go engine that syncs the
 feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift menu bar app
-(not started). Everything runs on the owner's Mac for now.
+(stage 1 in progress, in `app/`). Everything runs on the owner's Mac for now.
 
 ## How instructions are organized
 
@@ -50,7 +50,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `internal/edb/` | The engine database in SQLite: feed data (records stored zstd-compressed; a package or distro shard that no scan needed for 30 days is dropped), the stored findings, the things of the last scan, the done things and the "Tomorrow" marks (schema v5; a done row goes 7 days after it is done, and a Tomorrow row 7 days after its end once its thing has no row), the marks and reviews, the notified findings with their channel (`alert`, `summary`, `reminder` or `first`), the alert state (first scan, last summary, last complete scan, blind state), the inputs, matches and Go call results that the next scan reuses, the settings (agent access, folders) and the last scan output |
 | `internal/agent/` | Agent access (engine design 12): the MCP server on stdio with the ten `flare_*` tools (`flare_things` reads the things; none can use "Tomorrow"), the privacy note on every result, the errors and `complete` flag of the saved scan on every read result, the settings, the typed terminal confirmation for commands that act for the owner, and the config lines for Claude Code, Cursor and Codex |
 | `internal/feedsync/` | Engine sync: downloads the feed from a folder or URL, verifies the signature, sizes and hashes, applies the needed shards to `edb` |
-| `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests |
+| `internal/testfeed/` | Builds the signed test feed from `testdata/golden/feed` for engine tests (`Build`) and for programs (`BuildFeed`) |
 | `internal/version/` | Version compare per OSV ecosystem (Homebrew and the Flare dotted ecosystems too) and the major line of a version |
 | `internal/things/` | The things of app design D: one unit per update (app, macOS, Safari, Homebrew, runtime, extension, image, repo) built from the active findings, with its stable ID, place, time word, reason, effort, action and counts, the plain sentence of each reason code, the done things and the progress counts; it never changes a finding |
 | `internal/inventory/` | The inventory types: the components found on the Mac, the inputs that Flare could not check, the shared scan cache contract (`Input`, `Cache`), `RepoOf` (the repo of a path, used by the lock file and Docker scans) and the file walker that never follows a link |
@@ -70,6 +70,8 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `harness/` | Layer 2 files in Git: `layer2/targets.yaml` (public repos and images, pinned by commit and digest) and `layer2/reviews.json` (reviews with public names only; the clone folder is written as `$LAYER2`). Layer 3 reviews are marks in the real engine database |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`), and the conversion cases in `pipeline/osv/<case>/` and `pipeline/cvelist/<case>/` (an upstream `input.json`, the converter's `want.json` and a `why.txt`; the tests in `internal/osvjson` and `internal/source/cvelist` run them, `-update` rewrites every `want.json`, and a `known-bug.txt` skips a case) |
 | `deploy/launchd/` | The launchd job for the pipeline |
+| `app/` | The Swift package of the menu bar app: the library `FlareKit` (the model of the engine JSON output), the executable `Flare`, and the tests `FlareKitTests` (Swift Testing) with the fixture `Fixtures/output.json` |
+| `scripts/app-fixture.sh` | Writes the app's fixture from a real `flare-engine scan` of golden layer 1 inputs and the test feed, with a temp data folder; `scripts/build-test-feed/` builds that feed |
 | `scripts/check-agent-docs.mjs` | The docs gate |
 
 ## Landmines
@@ -99,7 +101,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 
 ## Verification (your feedback loop)
 
-Go and Docs must pass before anything is called done. There is no CI; you are
+Go, Docs and Swift must pass before anything is called done. There is no CI; you are
 the gate. Live runs only when the change touches a source or the task asks
 for it, and only for that package.
 
@@ -107,6 +109,7 @@ for it, and only for that package.
 |---|---|
 | Go (always) | `go vet ./... && go test -race ./...` |
 | Docs (always) | `node scripts/check-agent-docs.mjs` |
+| Swift (always) | `(cd app && swift test)` |
 | Live (one package) | `FLARE_LIVE=1 go test ./internal/source/<package>/` |
 
 What tests cannot show (a real run on the owner's Mac, findings the owner must
