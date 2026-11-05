@@ -187,8 +187,13 @@ func TestAgentMarkRefusals(t *testing.T) {
 			Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
 		Kind: finding.KindVuln, Confidence: "not_sure", Reasons: []string{"browser_engine"},
 		Severity: feed.Severity{Level: feed.SeverityCritical}, Exposed: true, Tier: finding.Top,
+		FirstSeen: testNow.Add(24 * time.Hour),
 	}
 	arcGroup := finding.NotifyID(arcEngine)
+	// The same finding, first seen before the group notification, so it was
+	// a member of that notification (ruling R59).
+	arcEngineOld := arcEngine
+	arcEngineOld.FirstSeen = testNow.Add(-24 * time.Hour)
 	// ownRow in sent stands for a notified row of the finding's own key,
 	// under its notification ID.
 	const ownRow = "own row"
@@ -209,7 +214,8 @@ func TestAgentMarkRefusals(t *testing.T) {
 		{"OS notify finding sent for its group may be marked", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{osGroup}, false},
 		{"an engine finding that is due and never sent is refused", arcEngine, nil, true},
-		{"an engine finding that is due is refused when only its group was sent", arcEngine, []string{arcGroup}, true},
+		{"an engine finding that is due is refused when its group was sent before it came", arcEngine, []string{arcGroup}, true},
+		{"an engine finding that is due may be marked when its group was sent after it came", arcEngineOld, []string{arcGroup}, false},
 		{"an engine finding that is due may be marked with its own row", arcEngine, []string{ownRow}, false},
 		{"OS notify finding sent only under its release ID is refused", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{"ID-1"}, true},
