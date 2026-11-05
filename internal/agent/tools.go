@@ -49,7 +49,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
 			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: noParams,
-			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason, effort, action and finding keys, then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
+			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action and finding keys, then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,

@@ -82,13 +82,13 @@ var prefixSentences = map[string]string{
 // reasonSentences holds the sentence of each thing reason (things design,
 // section 3.2). The detail view shows it under the label of the reason.
 var reasonSentences = map[string]string{
-	ReasonMalicious:    "This package was made to do harm. Remove it now.",
+	ReasonMalicious:    "This software was made to do harm. Remove it now.",
 	ReasonExploited:    "Attackers already use this flaw. Update as soon as you can.",
-	ReasonReachable:    "Other computers can reach this software through the network. Update soon.",
-	ReasonCritical:     "This flaw is very serious. Update soon.",
+	ReasonReachable:    "This software talks to the network or the internet, so a flaw here can be used from outside. Update soon.",
+	ReasonCritical:     "A flaw here is very serious. Update soon.",
 	ReasonMayBeBehind:  "Flare cannot tell if this has the latest security fixes. It may be behind.",
 	ReasonOutOfSupport: "The maker no longer gives security fixes for this version. Move to a version that is still supported.",
-	ReasonSecurityFix:  "A new version has a security fix. Update when you can.",
+	ReasonSecurityFix:  "This has a known security flaw. Update when you can.",
 }
 
 // Texts gives the sentence of each code it knows. A code that it does not
