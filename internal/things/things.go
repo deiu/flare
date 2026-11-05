@@ -135,8 +135,8 @@ const (
 )
 
 // areaOf returns the scan area that reads a component kind. It is a copy of
-// engine.areaOf; a later task of the things plan adds the engine test that
-// the two agree.
+// engine.areaOf; TestThingsGivesEachComponentKindTheEnginesArea in
+// internal/engine checks that the two agree.
 func areaOf(k inventory.Kind) string {
 	switch k {
 	case inventory.KindPackage:

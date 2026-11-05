@@ -297,6 +297,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// input, because the blind alert asks whether the scan finished, and one
 	// broken lock file must not keep a scan from counting (ruling R73).
 	areaFailed := false
+	// scanErrs keeps the error lines of each area apart, with no prefix, so
+	// that the things step can tell which inputs this scan checked again.
+	scanErrs := newScanErrors()
 	var dockerCov dockerCoverage
 	var stats Stats
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
@@ -315,6 +318,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
 			clean[a.area], errored[a.area] = false, true
 			areaFailed = true
+			scanErrs.wide[a.area] = true
 			continue
 		}
 		if a.area == AreaDocker {
@@ -329,6 +333,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		for _, e := range res.Errors {
 			out.Errors = append(out.Errors, a.area+": "+e)
 			clean[a.area], errored[a.area] = false, true
+			scanErrs.add(a.area, e)
 		}
 	}
 	// A cancelled scan stops here, so that it cannot store a partial result

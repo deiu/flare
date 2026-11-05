@@ -1,0 +1,249 @@
+package engine
+
+import (
+	"maps"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/things"
+)
+
+// thingOf builds the one thing that a finding on c makes, with things.Build,
+// so that the tests judge the Paths and keys that the engine will get.
+func thingOf(t *testing.T, c inventory.Component) things.Thing {
+	t.Helper()
+	f := finding.Finding{
+		Key: finding.Key(c, finding.KindVuln, "CVE-1"), Component: c, Kind: finding.KindVuln,
+		VulnID: "CVE-1", Tier: finding.Top, Action: finding.Action{Steps: []string{}},
+	}
+	got := things.Build([]finding.Finding{f})
+	if len(got) != 1 {
+		t.Fatalf("Build gave %d things, want 1", len(got))
+	}
+	return got[0]
+}
+
+func appComp(path string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: filepath.Base(path), Version: "1.0",
+		Location: inventory.Location{Path: path},
+	}
+}
+
+func lockPkg(lockFile string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "npm", Name: "left-pad", Version: "1.0.0",
+		Location: inventory.Location{Path: lockFile, Repo: filepath.Dir(lockFile)},
+	}
+}
+
+func imagePkg(ref string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Version: "3.0.0",
+		Location: inventory.Location{ImageRef: ref},
+	}
+}
+
+func baseImage(dockerfile string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindBaseImage, Ecosystem: "Flare:eol", Name: "node", Version: "16",
+		Location: inventory.Location{Path: dockerfile, Repo: filepath.Dir(dockerfile)},
+	}
+}
+
+func coversAll(string, string) bool { return true }
+
+// errsOf files error lines the way Run does, area by area.
+func errsOf(lines map[string][]string) scanErrors {
+	e := newScanErrors()
+	for area, ls := range lines {
+		for _, l := range ls {
+			e.add(area, l)
+		}
+	}
+	return e
+}
+
+type checkWant struct {
+	ok     bool
+	reason string
+}
+
+func checkThing(t *testing.T, check func(things.Thing) (bool, string), th things.Thing, want checkWant) {
+	t.Helper()
+	ok, reason := check(th)
+	if ok != want.ok || reason != want.reason {
+		t.Errorf("thing %s: checked %v, reason %q; want %v, %q", th.ID, ok, reason, want.ok, want.reason)
+	}
+}
+
+func TestOneBrokenLockFileDoesNotStopAnotherRepo(t *testing.T) {
+	errs := errsOf(map[string][]string{AreaCode: {"/f/broken/package-lock.json: cannot parse the lock file: x"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, thingOf(t, lockPkg("/f/good/package-lock.json")), checkWant{ok: true})
+	checkThing(t, check, thingOf(t, lockPkg("/f/broken/package-lock.json")), checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+func TestAnErrorLineWithNoPathChecksNothingInItsArea(t *testing.T) {
+	errs := errsOf(map[string][]string{AreaMac: {"process list: x"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, thingOf(t, appComp("/Applications/Arc.app")), checkWant{reason: things.NotCheckedScanIncomplete})
+	// The error is the mac area's, so a repo in the code area stays checked.
+	checkThing(t, check, thingOf(t, lockPkg("/f/good/package-lock.json")), checkWant{ok: true})
+}
+
+func TestAFolderErrorCoversTheThingsUnderIt(t *testing.T) {
+	errs := errsOf(map[string][]string{AreaMac: {"/Applications: permission denied"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, thingOf(t, appComp("/Applications/Arc.app")), checkWant{reason: things.NotCheckedScanIncomplete})
+	// A sibling folder whose name starts with the same letters is not under it.
+	checkThing(t, check, thingOf(t, appComp("/ApplicationsOld/Arc.app")), checkWant{ok: true})
+}
+
+func TestAnErrorInsideTheFolderOfAThingCoversTheThing(t *testing.T) {
+	errs := errsOf(map[string][]string{AreaMac: {"/Applications/Arc.app/Contents/Info.plist: bad plist"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, thingOf(t, appComp("/Applications/Arc.app")), checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+func TestDockerOffIsNotCheckedWithItsReason(t *testing.T) {
+	// coverage with Docker off: the image part is not covered, the
+	// Dockerfile part is.
+	covered := func(area, path string) bool { return area != AreaDocker || filepath.IsAbs(path) }
+	off := []inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}
+	check := checkedPlace(covered, nil, newScanErrors(), off)
+	checkThing(t, check, thingOf(t, imagePkg("nginx:1.25")), checkWant{reason: inventory.ReasonDockerNotRunning})
+	checkThing(t, check, thingOf(t, baseImage("/f/app/Dockerfile")), checkWant{ok: true})
+
+	// An image part that is not covered for another reason (an image that
+	// could not be read) says only that the scan is incomplete.
+	check = checkedPlace(covered, nil, newScanErrors(), nil)
+	checkThing(t, check, thingOf(t, imagePkg("nginx:1.25")), checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+func TestAGoCallEntryDoesNotMakeARepoUnchecked(t *testing.T) {
+	gomod := inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "Go", Name: "golang.org/x/net", Version: "v0.1.0",
+		Location: inventory.Location{Path: "/f/svc/go.mod", Repo: "/f/svc"},
+	}
+	for _, reason := range []string{inventory.ReasonGoCallCheckFailed, inventory.ReasonGoCallMemoryLimit, inventory.ReasonGoModulesNotDownloaded} {
+		t.Run(reason, func(t *testing.T) {
+			nc := []inventory.NotChecked{{Kind: inventory.KindPackage, Name: "example.com/svc", Location: "/f/svc/go.mod", Reason: reason}}
+			check := checkedPlace(coversAll, nil, newScanErrors(), nc)
+			checkThing(t, check, thingOf(t, gomod), checkWant{ok: true})
+		})
+	}
+}
+
+// TestOnlyAnEntryThatCouldHideAFindingBlocksDone is the exclude list of the
+// controller ruling on Task 3: an entry about one component that could never
+// give a finding leaves the thing checked; every other entry blocks.
+func TestOnlyAnEntryThatCouldHideAFindingBlocksDone(t *testing.T) {
+	const lock = "/f/app/package-lock.json"
+	chromeExt := inventory.Component{
+		Kind: inventory.KindExtension, Ecosystem: "Flare:chrome-extension", Name: "ext", Version: "1.0", SourceID: "abc",
+		Location: inventory.Location{Path: "/Users/me/Library/Application Support/Google/Chrome/Default/Extensions/abc"},
+	}
+	tests := []struct {
+		name  string
+		comp  inventory.Component
+		entry inventory.NotChecked
+		want  checkWant
+	}{
+		{"a git dependency in the lock file", lockPkg(lock),
+			inventory.NotChecked{Kind: inventory.KindPackage, Name: "mylib", Location: lock, Reason: inventory.ReasonNotFromRegistry},
+			checkWant{ok: true}},
+		{"one unpinned package in the lock file", lockPkg(lock),
+			inventory.NotChecked{Kind: inventory.KindPackage, Name: "requests", Location: lock, Reason: inventory.ReasonUnparsed},
+			checkWant{ok: true}},
+		{"one package of an ecosystem not in the feed", lockPkg(lock),
+			inventory.NotChecked{Kind: inventory.KindPackage, Name: "serde", Location: lock, Reason: inventory.ReasonEcosystemNotInFeed},
+			checkWant{ok: true}},
+		{"the whole lock file could not be read", lockPkg(lock),
+			inventory.NotChecked{Kind: inventory.KindPackage, Name: "package-lock.json", Location: lock, Reason: inventory.ReasonUnparsed},
+			checkWant{reason: inventory.ReasonUnparsed}},
+		{"the whole lock file is of an ecosystem not in the feed", lockPkg(lock),
+			inventory.NotChecked{Kind: inventory.KindPackage, Name: "package-lock.json", Location: lock, Reason: inventory.ReasonEcosystemNotInFeed},
+			checkWant{reason: inventory.ReasonEcosystemNotInFeed}},
+		{"the engine version of the app is unknown", appComp("/Applications/Arc.app"),
+			inventory.NotChecked{Kind: inventory.KindApp, Name: "Arc", Location: "/Applications/Arc.app", Reason: inventory.ReasonEngineVersionUnknown},
+			checkWant{reason: inventory.ReasonEngineVersionUnknown}},
+		{"the app could not be read", appComp("/Applications/Arc.app"),
+			inventory.NotChecked{Kind: inventory.KindApp, Name: "Arc", Location: "/Applications/Arc.app", Reason: inventory.ReasonUnparsed},
+			checkWant{reason: inventory.ReasonUnparsed}},
+		{"other Chrome extensions are not in the mapping", chromeExt,
+			inventory.NotChecked{Kind: inventory.KindExtension, Name: "12 Chrome extensions", Location: "/Users/me/Library/Application Support/Google/Chrome", Reason: inventory.ReasonNotInMapping},
+			checkWant{ok: true}},
+		{"a reason added later", appComp("/Applications/Arc.app"),
+			inventory.NotChecked{Kind: inventory.KindApp, Name: "Arc", Location: "/Applications/Arc.app", Reason: "some_new_reason"},
+			checkWant{reason: "some_new_reason"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := checkedPlace(coversAll, nil, newScanErrors(), []inventory.NotChecked{tt.entry})
+			checkThing(t, check, thingOf(t, tt.comp), tt.want)
+		})
+	}
+}
+
+func TestAStaleShardOfTheThingsEcosystemMakesItUnchecked(t *testing.T) {
+	stale := map[string]string{"npm": "3 days old"}
+	check := checkedPlace(coversAll, stale, newScanErrors(), nil)
+	checkThing(t, check, thingOf(t, lockPkg("/f/app/package-lock.json")), checkWant{reason: things.NotCheckedFeedStale})
+	py := lockPkg("/f/py/poetry.lock")
+	py.Ecosystem = "PyPI"
+	checkThing(t, check, thingOf(t, py), checkWant{ok: true})
+}
+
+func TestAScanWithNoCoverageChecksNothing(t *testing.T) {
+	check := checkedPlace(nil, nil, newScanErrors(), nil)
+	checkThing(t, check, thingOf(t, appComp("/Applications/Arc.app")), checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+// TestARepoIsCheckedOnlyWhenEveryAreaOfItIs covers a repo with a lock file
+// (code area) and a Dockerfile (docker area): an error in either part keeps
+// the repo from being done.
+func TestARepoIsCheckedOnlyWhenEveryAreaOfItIs(t *testing.T) {
+	f1 := finding.Finding{Key: finding.Key(lockPkg("/f/app/package-lock.json"), finding.KindVuln, "CVE-1"),
+		Component: lockPkg("/f/app/package-lock.json"), Kind: finding.KindVuln, VulnID: "CVE-1", Tier: finding.Top}
+	f2 := finding.Finding{Key: finding.Key(baseImage("/f/app/Dockerfile"), finding.KindEOL, "eol:node:16"),
+		Component: baseImage("/f/app/Dockerfile"), Kind: finding.KindEOL, VulnID: "eol:node:16", Tier: finding.Top}
+	got := things.Build([]finding.Finding{f1, f2})
+	if len(got) != 1 {
+		t.Fatalf("Build gave %d things, want 1", len(got))
+	}
+	errs := errsOf(map[string][]string{AreaDocker: {"/f/app/Dockerfile: cannot read"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, got[0], checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+// TestThingsGivesEachComponentKindTheEnginesArea keeps the copy of areaOf in
+// package things equal to engine.areaOf, which checkedPlace relies on: a
+// thing whose paths sat under the wrong area would be judged by the wrong
+// coverage. A kind added to inventory must be added to this list.
+func TestThingsGivesEachComponentKindTheEnginesArea(t *testing.T) {
+	kinds := []inventory.Kind{
+		inventory.KindApp, inventory.KindFormula, inventory.KindCask, inventory.KindExtension,
+		inventory.KindPackage, inventory.KindImagePackage, inventory.KindOS, inventory.KindRuntime,
+		inventory.KindBaseImage,
+	}
+	for _, k := range kinds {
+		t.Run(string(k), func(t *testing.T) {
+			c := inventory.Component{
+				Kind: k, Ecosystem: "Eco", Name: "x", Version: "1.0",
+				Location: inventory.Location{Path: "/x/" + string(k), Repo: "/x"},
+			}
+			if k == inventory.KindImagePackage {
+				c.Location = inventory.Location{ImageRef: "img:1"}
+			}
+			th := thingOf(t, c)
+			got := slices.Sorted(maps.Keys(th.Paths))
+			if want := []string{areaOf(k)}; !slices.Equal(got, want) {
+				t.Errorf("things puts kind %s in areas %v; engine.areaOf gives %v", k, got, want)
+			}
+		})
+	}
+}
