@@ -23,11 +23,11 @@ const (
 	exitUsage        = 64 // no subcommand or an unknown one
 )
 
-const usage = "usage: flare-engine <sync|scan|mark|agent|folders|mcp> [flags]"
+const usage = "usage: flare-engine <sync|scan|mark|summary|agent|folders|mcp> [flags]"
 
 // subcommands has gocall too, which usage does not show: it is the child
 // process of the Go call check, which only the engine starts.
-var subcommands = []string{"sync", "scan", "mark", "agent", "folders", "mcp", "gocall"}
+var subcommands = []string{"sync", "scan", "mark", "summary", "agent", "folders", "mcp", "gocall"}
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -50,6 +50,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return scanCmd(args[1:], stdout, stderr)
 	case "mark":
 		return markCmd(args[1:], stdout, stderr)
+	case "summary":
+		return summaryCmd(args[1:], stdout, stderr)
 	case "agent":
 		return agentCmd(args[1:], stdout, stderr)
 	case "folders":

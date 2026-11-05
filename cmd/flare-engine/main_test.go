@@ -18,6 +18,7 @@ import (
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 )
@@ -376,5 +377,92 @@ func TestTextOutputSaysWhenTheDataFolderIsAboveItsLimit(t *testing.T) {
 				t.Errorf("the size is not an error, got %v", out.Errors)
 			}
 		})
+	}
+}
+
+// seedSavedScan stores a scan output with one critical, exposed Mac app
+// finding, a summary item that is no alert, in a data folder.
+func seedSavedScan(t *testing.T, data string) {
+	t.Helper()
+	now := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
+	f := finding.Finding{
+		Key:        "app|exposedapp|1.0|CVE-2026-0001",
+		Component:  inventory.Component{Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "exposedapp", Version: "1.0"},
+		VulnID:     "CVE-2026-0001",
+		Kind:       finding.KindVuln,
+		Severity:   feed.Severity{Level: feed.SeverityCritical},
+		Exposed:    true,
+		Confidence: "certain",
+		FirstSeen:  now,
+	}
+	f.Facts = finding.FactsOf(f)
+	f.Tier = finding.Tier(f.Facts)
+	out := finding.NewOutput()
+	out.Generated = now
+	out.Findings = []finding.Finding{f}
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := edb.Open(filepath.Join(data, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveOutput(body, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runSummary(t *testing.T, data string, extra ...string) (finding.Summary, int) {
+	t.Helper()
+	var stdout bytes.Buffer
+	code := dispatch(append([]string{"summary", "--data", data}, extra...), &stdout, &bytes.Buffer{})
+	var s finding.Summary
+	if code == exitOK {
+		if err := json.Unmarshal(stdout.Bytes(), &s); err != nil {
+			t.Fatalf("stdout is not the summary JSON: %v", err)
+		}
+	}
+	return s, code
+}
+
+func TestTheSummaryCommandShowsAndRecords(t *testing.T) {
+	data := t.TempDir()
+	seedSavedScan(t, data)
+	for _, record := range [][]string{nil, nil} {
+		s, code := runSummary(t, data, record...)
+		if code != exitOK || !s.Due || len(s.New) != 1 || s.Open != 1 {
+			t.Fatalf("summary = %+v, code %d; want one new item, due", s, code)
+		}
+	}
+	if s, code := runSummary(t, data, "--record"); code != exitOK || !s.Due {
+		t.Fatalf("record: %+v, code %d", s, code)
+	}
+	if s, code := runSummary(t, data); code != exitOK || s.Due || len(s.New) != 0 || s.Open != 1 {
+		t.Fatalf("after record: %+v, code %d; want not due, 1 open", s, code)
+	}
+	var text bytes.Buffer
+	if code := dispatch([]string{"summary", "--data", data, "--format", "text"}, &text, &bytes.Buffer{}); code != exitOK || !strings.Contains(text.String(), "1 open") {
+		t.Fatalf("text = %q, code %d; want the open line", text.String(), code)
+	}
+}
+
+func TestTheSummaryCommandWithNoScanFails(t *testing.T) {
+	withDB := t.TempDir()
+	db, err := edb.Open(filepath.Join(withDB, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for name, data := range map[string]string{"no database": t.TempDir(), "no saved scan": withDB} {
+		t.Run(name, func(t *testing.T) {
+			if _, code := runSummary(t, data, "--record"); code != exitFatal {
+				t.Fatalf("exit code = %d, want %d", code, exitFatal)
+			}
+		})
+	}
+	if _, code := runSummary(t, t.TempDir(), "--format", "xml"); code != exitUsage {
+		t.Fatalf("unknown format: exit code = %d, want %d", code, exitUsage)
 	}
 }
