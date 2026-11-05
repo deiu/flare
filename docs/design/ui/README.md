@@ -21,6 +21,7 @@ The boards:
 | `boards/OptionC.dc.html` | C: Console | Rejected. |
 | `boards/OptionD.dc.html` | D: Focus (A's style, B's approach) | The chosen direction. |
 | `boards/IconOptions.dc.html` | E: App icon | Candidate A (arc flare) is chosen. |
+| `boards/RedOptions.dc.html` | F: Urgent red | Candidate D (warm red) is chosen. |
 
 ## The chosen direction: D, Focus
 
@@ -38,11 +39,15 @@ The model of D:
 8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings. The footer shows a warning only when it changes the results.
 9. Notifications (builder proposal): only a flaw used in real attacks on something reachable gives an immediate notification. The rest come in one daily summary at a time the user chooses. This changes an approved rule. The last section says how.
 
-The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), peach (`#f5b0a0`) for urgent, soft pastel reason labels, a pastel icon tile for each thing, and a filled square (certain) or a dashed square (not sure) so that severity reads without color.
+The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#f7867a`) for urgent, soft pastel reason labels, a pastel icon tile for each thing, and a filled square (certain) or a dashed square (not sure) so that severity reads without color.
 
 ## Words the owner chose
 
 - The soft button is "Tomorrow" (owner). Not "Not today", "Skip" or "Postpone": "Tomorrow" says when the thing comes back. Never "Later", because "Later" is a section name.
+
+## The urgent color
+
+The urgent color is warm red `#f7867a` (owner, candidate D on board F). It marks "Used in real attacks", the filled severity square, the critical count and the immediate alert. It replaces peach `#f5b0a0`, because peach looked orange and was too similar to the apricot `#f0c6a0` of "Critical flaw". Its text has a contrast of 6.9:1 on the popover surface and 5.4:1 on its own tinted label.
 
 ## The app icon
 

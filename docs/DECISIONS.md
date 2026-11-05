@@ -105,6 +105,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - The direction is option D, "Focus": the style of option A with the approach of option B (one "Next up" card first, the rest waits), with much less information in the main view. The owner accepted it "for now".
 - The soft button next to the main button is "Tomorrow". It moves a thing to tomorrow.
 - The app icon is the arc flare (candidate A): a trail that rises to a 4-point spark. The spark is hollow when there is nothing to do and filled when there is.
+- The urgent color is warm red `#f7867a` (candidate D). It replaces peach, which looked orange and was too similar to the apricot of "Critical flaw".
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
