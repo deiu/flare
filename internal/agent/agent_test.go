@@ -485,6 +485,13 @@ func TestAgentCannotRemoveOwnerMark(t *testing.T) {
 
 func TestAgentScanRecordsNoNotifications(t *testing.T) {
 	o := testOptions(t)
+	// One recording scan of an empty folder ends the first scan, which
+	// never alerts (rulings R69 and R70), so the owner's scan below can.
+	first := o
+	first.Folders = []string{t.TempDir()}
+	if _, _, err := engine.Run(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
 	enable(t, o)
 	c := startServer(t, o)
 	if r := c.tool("flare_scan", nil); r.isError {

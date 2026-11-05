@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,16 @@ func oldDatabase(t *testing.T) string {
 	return path
 }
 
+// withoutFirstScan drops the first_scan row from a dump of settings: the
+// upgrade adds it to a database with a saved output (ruling R70), and it is
+// the only change it may make there.
+func withoutFirstScan(tb string, rows []string) []string {
+	if tb != "settings" {
+		return rows
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(r string) bool { return strings.HasPrefix(r, alertFirstScan) })
+}
+
 func TestUpgradeToCompressedRecordsKeepsMarksNotifiedAndSettings(t *testing.T) {
 	path := oldDatabase(t)
 	raw, err := sql.Open("sqlite", "file:"+path)
@@ -169,7 +180,7 @@ func TestUpgradeToCompressedRecordsKeepsMarksNotifiedAndSettings(t *testing.T) {
 		t.Fatalf("VacuumErr = %v", d.VacuumErr())
 	}
 	for _, tb := range keptTables {
-		if got := dumpTable(t, d.rd, tb); !reflect.DeepEqual(got, before[tb]) {
+		if got := withoutFirstScan(tb, dumpTable(t, d.rd, tb)); !reflect.DeepEqual(got, before[tb]) {
 			t.Errorf("%s changed:\n got %v\nwant %v", tb, got, before[tb])
 		}
 	}
@@ -198,7 +209,7 @@ func TestUpgradeToCompressedRecordsKeepsMarksNotifiedAndSettings(t *testing.T) {
 		t.Fatalf("a second Open lost the records: %v, %v", got, err)
 	}
 	for _, tb := range keptTables {
-		if got := dumpTable(t, d2.rd, tb); !reflect.DeepEqual(got, before[tb]) {
+		if got := withoutFirstScan(tb, dumpTable(t, d2.rd, tb)); !reflect.DeepEqual(got, before[tb]) {
 			t.Errorf("%s changed at the second Open", tb)
 		}
 	}
@@ -453,5 +464,47 @@ func TestTheChannelOfANotifiedRowIsStored(t *testing.T) {
 		if got[key].Channel != ch {
 			t.Errorf("row %q channel = %q, want %q", key, got[key].Channel, ch)
 		}
+	}
+}
+
+// TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan checks ruling
+// R70: the version 4 upgrade stores a first scan date for a database that has
+// a saved output, so the person of an upgraded engine gets alerts at once. A
+// version 3 database with no saved output had no first scan.
+func TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		saved bool
+	}{{"with a saved output", true}, {"with no saved output", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "engine.db")
+			raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stmts := []string{schemaV3, `PRAGMA user_version = 3`}
+			if tc.saved {
+				stmts = append(stmts, `INSERT INTO last_output (id, generated, json) VALUES (1, '2026-10-04T00:00:00Z', '{}')`)
+			}
+			for _, s := range stmts {
+				if _, err := raw.Exec(s); err != nil {
+					t.Fatalf("%.60s: %v", s, err)
+				}
+			}
+			raw.Close()
+
+			d, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			st, err := d.AlertState()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.FirstScan.IsZero() == tc.saved {
+				t.Errorf("FirstScan = %v, want a date: %v", st.FirstScan, tc.saved)
+			}
+		})
 	}
 }

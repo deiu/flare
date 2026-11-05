@@ -171,7 +171,10 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // A finding is due when Alerts is true and its notify ID has no sent row, or
 // it is more urgent than the merge of the rows of that ID (MoreUrgent), or
 // its fix came since then (fixCame): a finding used by attackers with no fix
-// waited in the summary, and its fix is the news. The rows of every channel
+// waited in the summary, and its fix is the news. The merge of a group has a
+// fix when any member had one, so the finding's own row is read for this too
+// (ruling R71); its key holds the installed version, which a new fix in the
+// feed does not change. The rows of every channel
 // count here. A summary row told the person already, and a row on channel
 // first stands for a finding that the first summary lists, so neither may
 // make an alert of the same facts. A row from before ruling R69 reads as an
@@ -211,7 +214,9 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 			continue
 		}
 		id := NotifyID(f)
-		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) && !fixCame(s.Facts, f.Facts) {
+		own, hasOwn := sent[f.Key]
+		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) && !fixCame(s.Facts, f.Facts) &&
+			!(hasOwn && fixCame(own.Facts, f.Facts)) {
 			continue
 		}
 		due[id] = append(due[id], f)

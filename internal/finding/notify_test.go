@@ -983,3 +983,21 @@ func TestAnAlertRecordsEveryTodayMemberOfItsGroup(t *testing.T) {
 		t.Errorf("the next summary shows the group as new: %+v", s.New)
 	}
 }
+
+// TestAFixThatComesForAGroupMemberAlerts checks Review Focus 5 for a group
+// (ruling R71): the merged rows of a group have a fix when any member had
+// one, so the finding's own row must show that its fix came.
+func TestAFixThatComesForAGroupMemberAlerts(t *testing.T) {
+	waiting := appVuln("Chrome", "CVE-2026-0001", "", feed.SeverityHigh, true)
+	other := appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false)
+	sent := rowsOf([]Finding{waiting, other}, ChannelSummary, now.Add(-24*time.Hour))
+
+	fixed := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityHigh, true)
+	got, rec := Notifications([]Finding{fixed, other}, sent, now, false)
+	if len(got) != 1 || !got[0].KEV {
+		t.Fatalf("alerts = %+v, want one KEV alert for the group", got)
+	}
+	if _, ok := rec[fixed.Key]; !ok {
+		t.Errorf("recorded %v, want the finding whose fix came", rec)
+	}
+}

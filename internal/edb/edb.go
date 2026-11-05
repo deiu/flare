@@ -132,8 +132,8 @@ const schemaVersion = 4
 // schema makes them again. The next sync downloads the shards again. The
 // marks, notified rows, settings, findings and the rest of the feed state are
 // not touched: they cannot be made again. Version 3 adds one column to marks
-// and one to notified, and version 4 adds one to notified; neither drops
-// anything. A database of version 1 or 0 goes
+// and one to notified, and version 4 adds one to notified and may store the
+// first scan date; neither drops anything. A database of version 1 or 0 goes
 // through both steps in one transaction, in order. A failure before the
 // commit leaves the database as it was.
 func migrate(db *sql.DB) error {
@@ -184,6 +184,23 @@ func migrate(db *sql.DB) error {
 	if hasNotified > 0 && hasChannel == 0 {
 		if _, err := tx.Exec(`ALTER TABLE notified ADD COLUMN channel TEXT NOT NULL DEFAULT 'alert'`); err != nil {
 			return err
+		}
+	}
+	// Version 4 (ruling R70): a database with a saved output belongs to an
+	// engine that has scanned and told its person under the old rule, so its
+	// first scan is over and the next scan may alert. The upgrade stores the
+	// first scan date for it. A database with no saved output, or none of the
+	// tables yet, keeps its first scan.
+	if v < 4 {
+		var tables int
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('last_output', 'settings')`).Scan(&tables); err != nil {
+			return err
+		}
+		if tables == 2 {
+			if _, err := tx.Exec(`INSERT INTO settings (key, value) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM last_output)
+				ON CONFLICT(key) DO NOTHING`, alertFirstScan, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,10 +105,10 @@ func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
 // TestTheFirstScanOfTheEngineNeverAlerts checks ruling R69 in a run: the
 // first scan that records its notifications gives no alert and records what
 // would alert on channel first, and the next scan stays quiet about it.
-// Only a database with no first scan and no saved output has a first scan:
-// a database from before this build (a saved output, no first_scan) can
-// alert, but a KEV finding that the old rule told stays quiet (Review Focus
-// 2).
+// Ruling R70: only a recording scan ends the first scan; a dry whole scan
+// saves an output but does not. A database from before this build that has
+// a saved output gets its first scan date from the upgrade, so it can alert,
+// but a KEV finding that the old rule told stays quiet (Review Focus 2).
 func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 	feedDir := builtFeed(t, "seq1")
 	pypi, mal := resolved(t, t.TempDir()), resolved(t, layer1Code(t, "code-malicious"))
@@ -159,6 +160,18 @@ func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// The database goes back to version 3, which had no first scan date;
+		// the next Open upgrades it again.
+		raw, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{`DELETE FROM settings WHERE key = 'first_scan'`, `PRAGMA user_version = 3`} {
+			if _, err := raw.Exec(q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		raw.Close()
 		o.NoNotifyState = false
 		o.Folders = []string{pypi, mal}
 		got := mustRun(t, o).Notifications
@@ -166,33 +179,56 @@ func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 			t.Errorf("notifications = %+v, want one alert for the malicious package and none for pillow", got)
 		}
 	})
+
+	t.Run("a dry whole scan does not end the first scan", func(t *testing.T) {
+		o := codeOptions(t, feedDir)
+		o.Areas = nil
+		if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{pypi}}) }); err != nil {
+			t.Fatal(err)
+		}
+		mustRun(t, o)
+		if err := withDB(o, func(db *edb.DB) error {
+			_, ok, err := db.LastOutput()
+			if err == nil && !ok {
+				err = errors.New("the dry whole scan saved no output")
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		o.NoNotifyState = false
+		if out := mustRun(t, o); len(out.Notifications) != 0 {
+			t.Errorf("the first recording scan after a dry scan alerted: %+v", out.Notifications)
+		}
+	})
 }
 
 // TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw checks ruling R44 under
 // ruling R69: a row on channel first was never shown, so it does not count
-// as told, and the agent may not mark the finding. A KEV finding cannot show
-// this, because the agent may never mark it; a certain finding with Apple's
-// note and a fix alerts like KEV and reaches the told check. The engine
-// finding of a host browser with Google's note does the same on the R66 path.
+// as told, and the agent may not mark the finding. A finding used by
+// attackers is refused anyway (ruling R72), so the rows here are the other
+// members that a group alert of the first scan records (ruling R71): a
+// critical exposed Chrome finding, and the critical engine finding of Arc
+// on the R66 path.
 func TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw(t *testing.T) {
-	apple := finding.Finding{
-		Key:       "vuln|Flare:macapp|pages|/Applications/Pages.app|1.0|CVE-1",
-		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "pages", Version: "1.0", Location: inventory.Location{Path: "/Applications/Pages.app"}},
-		Kind:      finding.KindVuln, VulnID: "CVE-1", Confidence: "certain", AppleExploited: true,
-		Severity: feed.Severity{Level: feed.SeverityHigh}, Fix: match.Fix{Version: "1.1"},
+	chrome := finding.Finding{
+		Key:       "vuln|Flare:macapp|chrome|/Applications/Chrome.app|120.0|CVE-1",
+		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "120.0", Location: inventory.Location{Path: "/Applications/Chrome.app"}},
+		Kind:      finding.KindVuln, VulnID: "CVE-1", Confidence: "certain", Exposed: true,
+		Severity: feed.Severity{Level: feed.SeverityCritical}, Fix: match.Fix{Version: "121.0"},
 	}
 	engine := finding.Finding{
 		Key: "vuln|Flare:macapp|chrome|/Applications/Arc.app|154.0.8037.98|CVE-2",
 		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "154.0.8037.98",
 			Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
-		Kind: finding.KindVuln, VulnID: "CVE-2", Confidence: "not_sure", Reasons: []string{"browser_engine"}, GoogleExploited: true,
-		Severity: feed.Severity{Level: feed.SeverityHigh}, Fix: match.Fix{Version: "155.0"}, FirstSeen: testNow.Add(-time.Hour),
+		Kind: finding.KindVuln, VulnID: "CVE-2", Confidence: "not_sure", Reasons: []string{"browser_engine"}, Exposed: true,
+		Severity: feed.Severity{Level: feed.SeverityCritical}, Fix: match.Fix{Version: "155.0"}, FirstSeen: testNow.Add(-time.Hour),
 	}
-	for _, f := range []*finding.Finding{&apple, &engine} {
+	for _, f := range []*finding.Finding{&chrome, &engine} {
 		f.Facts = finding.FactsOf(*f)
 		f.Tier = finding.Tier(f.Facts)
-		if !finding.Alerts(*f) {
-			t.Fatalf("%s does not alert, so the first scan would not record it", f.Key)
+		if f.Tier != finding.Notify && !finding.EngineDue(*f) {
+			t.Fatalf("%s is not due, so a group alert would not record it", f.Key)
 		}
 	}
 	tests := []struct {
@@ -201,10 +237,10 @@ func TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw(t *testing.T) {
 		channels []string
 		refused  bool
 	}{
-		{"a finding with Apple's note and only a first row is refused", apple, []string{finding.ChannelFirst}, true},
-		{"a finding with Apple's note that was alerted may be marked", apple, []string{finding.ChannelAlert}, false},
-		{"an engine finding with Google's note and only a first row is refused", engine, []string{finding.ChannelFirst}, true},
-		{"an engine finding with Google's note that the summary told may be marked", engine, []string{finding.ChannelSummary}, false},
+		{"a critical exposed finding with only a first row is refused", chrome, []string{finding.ChannelFirst}, true},
+		{"a critical exposed finding that the summary told may be marked", chrome, []string{finding.ChannelSummary}, false},
+		{"an engine finding with only a first row is refused", engine, []string{finding.ChannelFirst}, true},
+		{"an engine finding that a group alert told may be marked", engine, []string{finding.ChannelAlert}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,6 +400,7 @@ func TestAgentMarkRefusals(t *testing.T) {
 	// a member of that notification (ruling R59).
 	arcEngineOld := arcEngine
 	arcEngineOld.FirstSeen = testNow.Add(-24 * time.Hour)
+	withGoogle := func(f finding.Finding) finding.Finding { f.GoogleExploited = true; return f }
 	// ownRow in sent stands for a notified row of the finding's own key,
 	// under its notification ID.
 	const ownRow = "own row"
@@ -377,6 +414,9 @@ func TestAgentMarkRefusals(t *testing.T) {
 		{"not sure malicious is a top finding the agent may mark", finding.Finding{Component: npm, Kind: finding.KindMalicious, Confidence: "not_sure", Tier: finding.Top}, nil, false},
 		{"KEV notify is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, KEV: kev}, []string{"ID-1"}, true},
 		{"KEV top may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "not_sure", Tier: finding.Top, KEV: kev}, nil, false},
+		{"a notify finding with Apple's note is refused like KEV", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, AppleExploited: true}, []string{"ID-1"}, true},
+		{"a notify finding with Google's note is refused like KEV", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify, GoogleExploited: true}, []string{"ID-1"}, true},
+		{"an engine finding that is due with Google's note is refused like KEV", withGoogle(arcEngineOld), []string{arcGroup}, true},
 		{"list finding may be marked", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.List}, nil, false},
 		{"notify finding never sent is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, nil, true},
 		{"notify finding sent under another ID is refused", finding.Finding{Component: npm, Kind: finding.KindVuln, Confidence: "certain", Tier: finding.Notify}, []string{"ID-2"}, true},

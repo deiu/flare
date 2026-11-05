@@ -434,13 +434,14 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 // area, the stored folders) replaces the output that the MCP server reads. A
 // partial run would hide the rest of the Mac from the agent. A run that
 // records no notification saves none, because none was sent. The pillow
-// finding is in KEV with a fix, so it alerts once the first scan is over
-// (ruling R69).
+// finding is in KEV with a fix, so it alerts once a recording scan ended the
+// first scan (rulings R69 and R70).
 func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writePillow(t, repo)
 	o := codeOptions(t, builtFeed(t, "seq1"))
 	o.Areas = nil
+	runFirstScan(t, o)
 	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{repo}}) }); err != nil {
 		t.Fatal(err)
 	}
@@ -465,9 +466,8 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 	whole := o
 	whole.Now = at(0)
 	out := mustRun(t, whole)
-	// The first scan never alerts (ruling R69).
-	if len(out.Findings) != 1 || len(out.Notifications) != 0 {
-		t.Fatalf("findings %v, notifications %d, want the pillow finding of the stored folder and no alert",
+	if len(out.Findings) != 1 || len(out.Notifications) != 1 {
+		t.Fatalf("findings %v, notifications %d, want the pillow finding of the stored folder and its alert",
 			keysOf(out.Findings), len(out.Notifications))
 	}
 	if s := saved(); !slices.Equal(keysOf(s.Findings), keysOf(out.Findings)) || !s.Generated.Equal(out.Generated) || len(s.Notifications) != 0 {
@@ -503,7 +503,6 @@ func TestRunReadsStoredFoldersAndSavesItsOutput(t *testing.T) {
 		t.Errorf("after a whole scan with a failed area: saved output from %v with errors %v, want that scan with its error line", s.Generated, s.Errors)
 	}
 
-	// The saved output ends the first scan, so this run alerts.
 	recorded := o
 	recorded.Now = at(5)
 	recorded.NoNotifyState = false

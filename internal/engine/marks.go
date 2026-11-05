@@ -58,17 +58,14 @@ func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.T
 }
 
 // isFirstScan reports whether this scan is the first one, which never alerts
-// (ruling R69). A database that a recording scan used already has a first
-// scan date. A database from before ruling R69 has none, but it has the saved
-// output of an earlier scan, and its person was told by the old rule, so it
-// can alert at once.
+// (rulings R69 and R70): no recording scan has stored its date yet. A dry
+// scan never stores it, so a dry scan (an agent's, or one without --notify)
+// does not use up the person's first scan. A database from before ruling R69
+// that has a saved output gets the date from its upgrade (edb), because its
+// person was told by the old rule.
 func isFirstScan(db *edb.DB) (bool, error) {
 	st, err := db.AlertState()
-	if err != nil || !st.FirstScan.IsZero() {
-		return false, err
-	}
-	_, saved, err := db.LastOutput()
-	return !saved, err
+	return err == nil && st.FirstScan.IsZero(), err
 }
 
 // recordFirstScan stores now as the end of the first scan when no first scan
@@ -112,8 +109,9 @@ func sentRows(db *edb.DB) (map[string]finding.Sent, error) {
 var ErrWouldReplaceReview = errors.New("engine: the owner has a harness review on this key")
 
 // ErrAgentRefused means the agent asked for a change that engine design 12.5
-// does not allow it: a mark on a finding that notifies because of KEV or a
-// malicious package, or the removal of a mark that the owner made.
+// does not allow it: a mark on a finding that notifies because of KEV, a
+// vendor note or a malicious package, or the removal of a mark that the
+// owner made.
 var ErrAgentRefused = errors.New("engine: the agent may not do this")
 
 // Mark stores the owner's irrelevant mark on one stored finding, with the
@@ -127,7 +125,8 @@ func Mark(o Options, key, reason string) error {
 // AgentMark stores the agent's irrelevant mark on one stored finding (engine
 // design 12.5). It hides the finding like an owner mark and follows the same
 // "comes back when more urgent" rule. A certain malicious package, or a
-// finding whose tier is notify because it is in KEV, is refused with
+// finding whose tier is notify because attackers use it (KEV, or Apple's or
+// Google's note, which count like KEV: ruling R72), is refused with
 // ErrAgentRefused: the person must see it, whatever the agent thinks of it.
 // A malicious match that is not certain is a top finding (main design 7.2
 // and 7.4), and the agent may mark it like any other top finding.
@@ -156,8 +155,8 @@ func AgentMark(o Options, key, reason string) error {
 			return fmt.Errorf("%w: %s is a malicious package and notifies; only the owner can mark it", ErrAgentRefused, key)
 		case f.Tier != finding.Notify && !finding.EngineDue(f):
 			return nil
-		case f.KEV != nil:
-			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
+		case finding.Exploited(f.Facts):
+			return fmt.Errorf("%w: %s is used by attackers (KEV or a vendor note) and notifies; only the owner can mark it", ErrAgentRefused, key)
 		}
 		all, err := db.Notified()
 		if err != nil {
