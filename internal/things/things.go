@@ -303,6 +303,18 @@ func makeThing(id string, fs []finding.Finding) Thing {
 	t.NotSure = code == ReasonMayBeBehind
 
 	t.Action = top.Action
+	if t.Action.Type == finding.ActionUpdateOS {
+		// One update of macOS or Safari fixes all its findings, so the action
+		// names the highest fix that they need (things design, section 3).
+		// finding.Group already makes that one action for the update_os
+		// findings of one OS component, so the thing takes it from there.
+		for _, g := range finding.Group(fs) {
+			if g.Action.Type == finding.ActionUpdateOS {
+				t.Action = g.Action
+				break
+			}
+		}
+	}
 	switch kind {
 	case KindHomebrew:
 		if a, ok := brewAction(fs); ok {

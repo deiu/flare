@@ -205,6 +205,29 @@ func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
 	}
 }
 
+func TestTheMacOSThingNamesTheHighestFixItsFindingsNeed(t *testing.T) {
+	update := func(v string) func(*finding.Finding) {
+		return func(f *finding.Finding) {
+			f.Fix = match.Fix{Version: v}
+			f.Action = finding.Action{Type: finding.ActionUpdateOS, Title: "Update macOS to " + v, Steps: []string{}}
+		}
+	}
+	mac := osComp("macOS")
+	urgent := fnd(mac, "CVE-2026-40", feed.SeverityCritical, update("15.1"))
+	later := fnd(mac, "CVE-2026-41", feed.SeverityHigh, update("15.2"))
+	if urgent.Tier != finding.Top || later.Tier != finding.List {
+		t.Fatalf("setup: tiers %s and %s, want the 15.1 finding more urgent", urgent.Tier, later.Tier)
+	}
+	got := Build([]finding.Finding{urgent, later})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one macOS thing", ids(got))
+	}
+	a := got[0].Action
+	if a.Type != finding.ActionUpdateOS || !strings.Contains(a.Title, "15.2") || strings.Contains(a.Title, "15.1") {
+		t.Errorf("action = %s %q, want update_os to 15.2, the highest fix", a.Type, a.Title)
+	}
+}
+
 func TestARepoHoldsItsPackagesAndItsDockerfileBaseImage(t *testing.T) {
 	const repo = "/r/app"
 	got := Build([]finding.Finding{
