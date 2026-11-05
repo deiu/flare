@@ -139,7 +139,7 @@ const (
 // tier and facts when it was sent, and the date it was sent. A later scan
 // notifies that ID again only when a finding of it is more urgent than this,
 // or, for the engine of a host browser, when the engine looks stuck (ruling
-// R67), which the date decides.
+// R67, in the summary), which the date decides.
 type Sent struct {
 	VulnID string
 	Tier   string
@@ -184,16 +184,8 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // at the next scan with the same state, and the host's own certain notify
 // finding is still more urgent than it.
 //
-// Ruling R67 (owner decision 2026-11-05): an engine group of a host browser
-// that was told, and that has no due finding in the normal pass, gets a
-// reminder when the engine looks stuck: the last notification of the group
-// is 30 days old or more, the installed engine version is 30 days old or
-// more (the oldest FirstSeen of its engine findings, whose keys hold the
-// version, R30), and a due engine finding came after the last notification.
-// A new upstream major alone never gives a reminder, because an engine that
-// updates gets new keys and so a new age. The reminder's findings are the
-// new due engine findings, recorded with the date of now, so the next
-// reminder waits 30 days again.
+// The reminder of ruling R67, for an engine that looks stuck, is not here:
+// ruling R69 puts it in the daily summary (BuildSummary).
 //
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
@@ -203,15 +195,6 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Not
 	told := sentByVuln(sent)
 	due := map[string][]Finding{}
 	recorded := map[string]Sent{}
-	// The findings of each group, for the keys, the counts and the fix of
-	// its notification.
-	group := map[string][]Finding{}
-	for _, f := range active {
-		if f.Tier != Hidden && isGrouped(f) {
-			id := NotifyID(f)
-			group[id] = append(group[id], f)
-		}
-	}
 	for _, f := range active {
 		if f.Tier != Notify && !EngineDue(f) {
 			continue
@@ -223,14 +206,26 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Not
 		due[id] = append(due[id], f)
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
 	}
-	reminder, engineSince := engineReminders(active, sent, told, due, now)
-	for id, fs := range reminder {
-		due[id] = fs
-		for _, f := range fs {
-			recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
+	return buildNotifications(due, active, nil, nil, now), recorded
+}
+
+// buildNotifications makes one notification of the due findings of each
+// notify ID. Alerts and the summary both use it, so that an alert and a
+// summary item of the same findings have the same title, counts and action.
+// The groups of ruling R59 come from active, because the keys, the counts and
+// the fix of a group notification cover every member, not only the due ones.
+// A notify ID in reminder is the reminder of ruling R67, whose title counts
+// the days from its engineSince.
+func buildNotifications(due map[string][]Finding, active []Finding, reminder map[string][]Finding, engineSince map[string]time.Time, now time.Time) []Notification {
+	// The findings of each group, for the keys, the counts and the fix of
+	// its notification.
+	group := map[string][]Finding{}
+	for _, f := range active {
+		if f.Tier != Hidden && isGrouped(f) {
+			id := NotifyID(f)
+			group[id] = append(group[id], f)
 		}
 	}
-
 	out := make([]Notification, 0, len(due))
 	for id, fs := range due {
 		sort.Slice(fs, func(i, j int) bool { return moreUrgentFinding(fs[i], fs[j]) })
@@ -304,11 +299,13 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Not
 		out = append(out, Notification{
 			VulnID: id, Title: title, Severity: severity, KEV: kev,
 			Action: action, FindingKeys: keys, NotSure: notSure,
-			Reminder: reminder[id] != nil,
+			Reminder:  reminder[id] != nil,
+			Malicious: slices.ContainsFunc(fs, func(f Finding) bool { return f.Facts.Malicious }),
+			Exploited: slices.ContainsFunc(fs, func(f Finding) bool { return Exploited(f.Facts) }),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
-	return out, recorded
+	return out
 }
 
 // EngineDue reports whether an engine finding of a host browser is due
@@ -332,8 +329,9 @@ func EngineDue(f Finding) bool {
 }
 
 // engineReminders returns, by group ID, the due findings of the reminders of
-// ruling R67. A group with a due finding from the normal pass gets none,
-// because its normal notification already tells the person.
+// ruling R67, which are summary items (ruling R69). A group with a new item
+// from the normal pass of the summary gets none, because that item already
+// tells the person.
 //
 // The engine age of a group is the oldest FirstSeen of its active engine
 // findings: a key holds the engine version (R30), so the engine has had this
@@ -552,6 +550,19 @@ func groupPath(c inventory.Component) string {
 		return filepath.Dir(p)
 	}
 	return p
+}
+
+// toldRows returns the sent rows that told the person something. A row on
+// channel first (ruling R69) is left out: the first scan saw its finding and
+// did not show it, so the first summary must still list it.
+func toldRows(sent map[string]Sent) map[string]Sent {
+	out := make(map[string]Sent, len(sent))
+	for key, s := range sent {
+		if s.Channel != ChannelFirst {
+			out[key] = s
+		}
+	}
+	return out
 }
 
 // sentByVuln merges the sent rows of each primary ID into the most urgent

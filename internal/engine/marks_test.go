@@ -245,10 +245,11 @@ func TestAgentMarkRefusals(t *testing.T) {
 	}
 }
 
-// TestNotifyReadsTheDateOfTheNotifiedRows checks that the engine gives the
-// date of each notified row to Notifications: the reminder of ruling R67
-// counts its 30 days from it, so a lost date would remind at every scan.
-func TestNotifyReadsTheDateOfTheNotifiedRows(t *testing.T) {
+// TestTheSummaryReadsTheDateOfTheNotifiedRows checks that the engine reads
+// the date of each notified row: the reminder of ruling R67, which ruling R69
+// puts in the summary, counts its 30 days from it, so a lost date would
+// remind at every summary.
+func TestTheSummaryReadsTheDateOfTheNotifiedRows(t *testing.T) {
 	engineFinding := func(vuln string) finding.Finding {
 		f := finding.Finding{
 			Key: "vuln|Flare:macapp|chrome|/Applications/Arc.app|154.0.8037.98|" + vuln,
@@ -280,17 +281,21 @@ func TestNotifyReadsTheDateOfTheNotifiedRows(t *testing.T) {
 		days int
 		want int
 	}{{10, 0}, {31, 1}} {
-		var notes []finding.Notification
+		var sent map[string]finding.Sent
 		err := withDB(o, func(db *edb.DB) error {
 			var err error
-			notes, err = notify(db, []finding.Finding{old, fresh}, false, testNow.Add(time.Duration(tc.days)*24*time.Hour))
+			sent, err = sentRows(db)
 			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(notes) != tc.want {
-			t.Errorf("day %d: notifications = %+v, want %d", tc.days, notes, tc.want)
+		// The last summary was a day ago, so only the reminder can make an
+		// item.
+		at := testNow.Add(time.Duration(tc.days) * 24 * time.Hour)
+		s, _ := finding.BuildSummary([]finding.Finding{old, fresh}, sent, at.Add(-24*time.Hour), at)
+		if len(s.New) != tc.want {
+			t.Errorf("day %d: new = %+v, want %d", tc.days, s.New, tc.want)
 		}
 	}
 }

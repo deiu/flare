@@ -78,4 +78,28 @@ type Notification struct {
 	// browser looks stuck since its last notification. The app can show it
 	// apart from a new problem.
 	Reminder bool `json:"reminder,omitempty"`
+	// Malicious is true when a due finding of the notification is a
+	// malicious package, and Exploited when attackers use one (KEV or a
+	// vendor note, ruling R69). The app orders the alerts of one banner by
+	// them, so the proven threats come first. Both are left out of the JSON
+	// when false.
+	Malicious bool `json:"malicious,omitempty"`
+	Exploited bool `json:"exploited,omitempty"`
+}
+
+// Summary is the daily summary of ruling R69: the due findings that do not
+// interrupt the person wait for it. It comes when it has a new item, and once
+// a week while "Today" findings stay open, so that the person does not forget
+// them.
+type Summary struct {
+	// Due is true when the summary must be shown now.
+	Due bool `json:"due"`
+	// Weekly is true for a summary that is due only because a week went by:
+	// it has no new item, only the open count.
+	Weekly bool `json:"weekly"`
+	// New lists the items that the person was not told yet, or that became
+	// more urgent since.
+	New []Notification `json:"new"`
+	// Open is the number of due items, told or not, that are still open.
+	Open int `json:"open"`
 }

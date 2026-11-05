@@ -35,21 +35,10 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 // notify returns the notifications of the active findings and records them
 // as sent at now. With record false (Options.NoNotifyState) it reads the
 // state and writes nothing, so a dry run does not use up a notification.
-//
-// A stored row whose facts cannot be read is left out, as if it was never
-// sent; the other rows of its CVE still count. Notifying a second time is a
-// smaller error than missing a notify finding.
 func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([]finding.Notification, error) {
-	rows, err := db.Notified()
+	sent, err := sentRows(db)
 	if err != nil {
 		return nil, err
-	}
-	sent := make(map[string]finding.Sent, len(rows))
-	for key, r := range rows {
-		var f finding.Facts
-		if json.Unmarshal(r.Facts, &f) == nil {
-			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f, Date: r.Date, Channel: r.Channel}
-		}
 	}
 	notes, due := finding.Notifications(active, sent, now)
 	if !record || len(due) == 0 {
@@ -64,6 +53,28 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now, Channel: finding.ChannelAlert})
 	}
 	return notes, db.SaveNotified(save)
+}
+
+// sentRows reads the notified rows as the finding package uses them, by
+// finding key. The alerts and the summary read the same rows, so that what
+// one of them told counts for the other (ruling R69).
+//
+// A stored row whose facts cannot be read is left out, as if it was never
+// sent; the other rows of its CVE still count. Notifying a second time is a
+// smaller error than missing a notify finding.
+func sentRows(db *edb.DB) (map[string]finding.Sent, error) {
+	rows, err := db.Notified()
+	if err != nil {
+		return nil, err
+	}
+	sent := make(map[string]finding.Sent, len(rows))
+	for key, r := range rows {
+		var f finding.Facts
+		if json.Unmarshal(r.Facts, &f) == nil {
+			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f, Date: r.Date, Channel: r.Channel}
+		}
+	}
+	return sent, nil
 }
 
 // ErrWouldReplaceReview means an owner mark would replace the owner's
