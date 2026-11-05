@@ -104,8 +104,8 @@ func gitRepo(t *testing.T, files map[string][]byte) string {
 	return repo
 }
 
-// npmRecord is an OSV npm record. The details make the snapshot much larger
-// than a one-record delta.
+// npmRecord is an OSV npm record. The details make each record large, so with
+// many records the snapshot is larger than a one-record delta.
 func npmRecord(id string, modified time.Time, fixed string) []byte {
 	return []byte(fmt.Sprintf(`{"id":%q,"modified":%q,"summary":"Issue in pkg-%s",
 "details":%q,

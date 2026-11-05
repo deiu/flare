@@ -91,9 +91,11 @@ From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-eng
 - Homebrew: map the formulas that matter most to their CVE products, starting with the formulas on the owner's Mac.
 - Go call check: use the newest Go on the Mac, add a "run go mod download" hint for missing modules, and match the stdlib of a go.mod at the Go that builds it.
 - Rulings R50 to R55 are approved.
-- Rulings R56 to R65 (the build of these decisions), and R66 and R67 (the two decisions below), wait for the owner's check.
+- Rulings R56 to R65 (the build of these decisions), R66 and R67 (the two decisions below), and R68 (the publish check, last decision below), wait for the owner's check.
 - 2026-11-05: a host browser (Arc, Zen) gives one notification when its engine is behind an upstream release that fixes a vulnerability that would notify if the match were certain. Each finding stays `not_sure` and the notification says "not sure" (ruling R66). This changes the approved rule that a not_sure match never notifies.
 - 2026-11-05: a host browser's engine group notifies again when the engine looks stuck (the same engine version, a new due finding, and 30 days since the last notification of the group), at most once in 30 days, and never only because Chrome shipped a new major (ruling R67).
+- 2026-11-05 (owner): the pipeline test gaps are closed by a golden set for the record conversion, a publish check and a round trip test from the pipeline through the engine (plan `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`, ruling R68). A publish is refused (exit code 4) when a shard loses more than 100 records and more than 10% since the last manifest; `run --accept-drops` accepts it for one run. Removing an ecosystem from the config is not a drop today (R68).
+- 2026-11-05 (owner): no CI for now. The local gate (`go vet ./... && go test -race ./...` and the docs gate) runs before each push.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
@@ -109,7 +111,7 @@ The full design, with the calls the author made, is in the spec. Each item there
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
 6. **UI design talk.** Choose when to start it. It must end before the app work.
 7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
-8. **Check rulings R56 to R67** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, and R67 reminds when that engine looks stuck (owner decisions 2026-11-05).
+8. **Check rulings R56 to R68** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck, and R68 refuses a publish when a shard loses many records (owner decisions 2026-11-05).
 
 ## 5. Decisions for the engine plan
 
