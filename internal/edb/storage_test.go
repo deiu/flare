@@ -204,6 +204,38 @@ func TestUpgradeToCompressedRecordsKeepsMarksNotifiedAndSettings(t *testing.T) {
 	}
 }
 
+func TestUpgradeSkipsTheVacuumWhenTheDiskIsLowAndTriesAgainAtTheNextOpen(t *testing.T) {
+	path := oldDatabase(t)
+	old := freeDiskBytes
+	t.Cleanup(func() { freeDiskBytes = old })
+	freeDiskBytes = func(string) (uint64, error) { return 1 << 20, nil }
+
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.VacuumErr() != nil {
+		t.Errorf("VacuumErr = %v, want none: a low disk is no error", d.VacuumErr())
+	}
+	if got := pragmaInt(t, d, "auto_vacuum"); got == 2 {
+		t.Errorf("auto_vacuum = 2, want the VACUUM skipped on a disk with 1 MB free")
+	}
+	if got := pragmaInt(t, d, "user_version"); got != schemaVersion {
+		t.Errorf("user_version = %d, want %d: the upgrade does not wait for the disk", got, schemaVersion)
+	}
+	d.Close()
+
+	freeDiskBytes = func(string) (uint64, error) { return 1 << 40, nil }
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := pragmaInt(t, d, "auto_vacuum"); got != 2 {
+		t.Errorf("auto_vacuum = %d at the next Open with free disk, want 2", got)
+	}
+}
+
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)

@@ -15,9 +15,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
@@ -79,7 +81,7 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("edb: init schema: %w", err)
 	}
-	vacuumErr := settleAutoVacuum(db)
+	vacuumErr := settleAutoVacuum(db, filepath.Dir(path))
 	rd, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
 	if err != nil {
 		db.Close()
@@ -175,6 +177,23 @@ func migrate(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// vacuumMargin is the free disk space that a full VACUUM needs beyond twice
+// the size of the database, as in internal/store: a VACUUM in WAL mode writes
+// a temp copy and then a WAL of the same size. The check assumes that the
+// temp folder of SQLite is on the volume of the database, which is true on a
+// default macOS install.
+const vacuumMargin = 64 << 20
+
+// freeDiskBytes returns the free disk space that a normal user can use in
+// dir. Tests replace it.
+var freeDiskBytes = func(dir string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return uint64(st.Bavail) * uint64(st.Bsize), nil
+}
+
 // settleAutoVacuum puts a database that is not yet in incremental auto_vacuum
 // mode into it, with one VACUUM. SQLite takes that mode only before the first
 // table or with a VACUUM. Setting it before the first table has no effect
@@ -184,7 +203,11 @@ func migrate(db *sql.DB) error {
 // so this runs after the upgrade commit and its failure is not fatal: the
 // database is valid at schema 2 either way. The check is one pragma read, so
 // every later Open of a database that is still not converted tries again.
-func settleAutoVacuum(db *sql.DB) error {
+// When the folder of the database has less free disk than twice its size
+// plus vacuumMargin, the VACUUM is skipped with no error: on a nearly full
+// disk it would only fail, or take the last free space of the Mac, and a
+// later Open tries again.
+func settleAutoVacuum(db *sql.DB, dir string) error {
 	var mode int
 	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
 		return err
@@ -192,10 +215,24 @@ func settleAutoVacuum(db *sql.DB) error {
 	if mode == 2 {
 		return nil
 	}
+	var pages, pageSize int64
+	if err := db.QueryRow(`PRAGMA page_count`).Scan(&pages); err != nil {
+		return err
+	}
+	if err := db.QueryRow(`PRAGMA page_size`).Scan(&pageSize); err != nil {
+		return err
+	}
+	free, err := freeDiskBytes(dir)
+	if err != nil {
+		return err
+	}
+	if free < 2*uint64(pages*pageSize)+vacuumMargin {
+		return nil
+	}
 	if _, err := db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
 		return err
 	}
-	_, err := db.Exec(`VACUUM`)
+	_, err = db.Exec(`VACUUM`)
 	return err
 }
 

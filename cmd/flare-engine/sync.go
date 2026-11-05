@@ -95,6 +95,11 @@ func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset boo
 		return err
 	}
 	defer db.Close()
+	// Open tries the VACUUM of the storage upgrade (ruling R62) whatever the
+	// command, so the sync says when it failed, as a scan does.
+	if err := db.VacuumErr(); err != nil {
+		fmt.Fprintf(stdout, "the database file was not compacted: %v\n", err)
+	}
 	if reset {
 		if err := db.ResetFeed(); err != nil {
 			return err
