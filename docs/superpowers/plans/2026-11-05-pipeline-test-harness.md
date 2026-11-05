@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Close the four test gaps that the owner approved on 2026-11-05: a golden set for the pipeline's record conversion, a check that stops a publish when a shard loses many records, one test from the pipeline through the feed into the engine, and a CI job on GitHub.
+**Goal:** Close three test gaps that the owner approved on 2026-11-05: a golden set for the pipeline's record conversion, a check that stops a publish when a shard loses many records, and one test from the pipeline through the feed into the engine. The owner chose no CI for now: the local gate runs before each push.
 
-**Architecture:** The golden set is a folder of real upstream records with the feed records they must give, read by one test per converter. The drop check compares the record count of each shard with the count in the previous manifest, which gets a new `records` field, and refuses the publish before any file is written. The round trip reuses the fake upstream of `internal/pipeline` tests, publishes a real signed feed and runs `engine.Run` on it twice (snapshot, then delta). CI runs vet, the race tests and the docs gate on every push to `main`.
+**Architecture:** The golden set is a folder of real upstream records with the feed records they must give, read by one test per converter. The drop check compares the record count of each shard with the count in the previous manifest, which gets a new `records` field, and refuses the publish before any file is written. The round trip reuses the fake upstream of `internal/pipeline` tests, publishes a real signed feed and runs `engine.Run` on it twice (snapshot, then delta).
 
-**Tech Stack:** Go 1.26.3, the standard `testing` package, GitHub Actions, Node for the docs gate.
+**Tech Stack:** Go 1.26.3, the standard `testing` package, Node for the docs gate.
 
-**Spec:** `docs/superpowers/specs/2026-11-03-flare-design.md` (sections 6.1, 9 and 11.2) and `docs/superpowers/specs/2026-11-04-flare-engine-design.md` (section 4). Owner decision 2026-11-05 in chat: "All" for the four gaps listed in the goal.
+**Spec:** `docs/superpowers/specs/2026-11-03-flare-design.md` (sections 6.1, 9 and 11.2) and `docs/superpowers/specs/2026-11-04-flare-engine-design.md` (section 4). Owner decisions 2026-11-05 in chat: "All" for the gaps, then "Skip CI for now, we run it all local before pushing".
 
 ## Global Constraints
 
@@ -26,7 +26,7 @@
 2. A new shard, or an ecosystem the owner removes from `pipeline.local.yaml`: a new shard must publish; a removed shard with many records is a drop and is refused unless `--accept-drops` (Task 2 test rows; the cost goes into the ruling and `deploy/README.md`).
 3. A refused publish must leave the feed folder and the publish state exactly as they were, so the next run (or a run with `--accept-drops`) works (Task 2 test asserts the manifest bytes and the store state).
 4. A golden input that the converter refuses (bad JSON) gives an error, never a panic and never an empty record (Task 1 case).
-5. CI must never need a secret, the network beyond module downloads, or the owner's data; live tests stay off because `FLARE_LIVE` is unset (Task 4 workflow review).
+5. The round trip must not depend on the real Mac: no real process table, Docker, `lsof` or local Go installs (Task 3 uses fakes for each).
 
 ---
 
@@ -112,26 +112,10 @@ Rule: read the previous manifest in `outDir` without the signature check, the sa
 - [ ] **Step 3: Prove it.** Break the round trip once in each half: sign with another key (the engine must refuse the feed and the test must fail on the sync assertion), and skip the second pipeline run (the test must fail on the gone finding). Restore.
 - [ ] **Step 4: Verify and commit**, message "Test the pipeline's feed through the engine".
 
-### Task 4: CI on GitHub
-
-**Files:**
-- Create: `.github/workflows/ci.yml`
-- Modify: `AGENTS.md` (the Verification section), `docs/superpowers/rulings.md`
-
-**Interfaces:** none.
-
-The repository is private, so a macOS runner costs ten times the minutes of a Linux runner. Use `ubuntu-latest`, unless the tests cannot pass on Linux without changing what they test.
-
-- [ ] **Step 1: Check that every package builds for Linux.** Run: `GOOS=linux go vet ./...` and `GOOS=linux go test -c -o /dev/null ./...` for each package (a loop over `go list ./...`). Expected: no error. A compile error that a small build tag or a portable call fixes is fixed in its own commit; anything larger means the job uses `macos-latest` instead (say why in the ruling).
-- [ ] **Step 2: Write `.github/workflows/ci.yml`.** One job `test`: on `push` to `main` and on `pull_request`; `concurrency` per ref with `cancel-in-progress: true`; `permissions: contents: read`; steps: `actions/checkout@v4`, `actions/setup-go@v5` with `go-version-file: go.mod` and the module cache, `go vet ./...`, `go test -race ./...`, `actions/setup-node@v4` (Node 22), `node scripts/check-agent-docs.mjs`. No secrets, no `FLARE_LIVE`, timeout 20 minutes.
-- [ ] **Step 3: Push and watch the first run.** Push `main` (the working agreement allows it), then `gh run watch --exit-status` on the new run. A test that fails only on Linux because it depends on macOS behavior (a path, a tool, a file system detail) gets `t.Skip` with the reason only when the code under test is macOS-only by design; otherwise fix the test or the code in its own commit. If more than three tests need this, switch the job to `macos-latest` and say so in the ruling.
-- [ ] **Step 4: Docs.** `AGENTS.md`, Verification section: CI runs vet, the race tests and the docs gate on each push to `main`; it does not replace the local gate (the agent still runs both before a commit), and live tests, layers 2 and 3 never run in CI. Replace the line "There is no CI; you are the gate." with the true statement. Ruling R69: the runner choice and its reason; cost if wrong (a macOS-only bug can pass CI on Linux; the private-repo minutes).
-- [ ] **Step 5: Verify and commit**, message "Run vet, tests and the docs gate on GitHub", then push and check that the run passes.
-
-### Task 5: Docs and status
+### Task 4: Docs and status
 
 **Files:**
 - Modify: `docs/DECISIONS.md`
 
-- [ ] **Step 1:** Add a dated owner-decision line (2026-11-05: the four test gaps, plan `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`, rulings R68 and R69), and update the rulings range lines (R56 to R67 becomes R56 to R69 where they list what waits for the owner). Search `AGENTS.md`, `docs/DECISIONS.md`, `deploy/README.md` and `docs/QA.md` for "no CI", "There is no CI" and the old `Publish` behavior, and fix each false line.
+- [ ] **Step 1:** Add two dated owner-decision lines (2026-11-05: the pipeline test gaps, plan `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`, ruling R68; and "no CI for now: the local gate runs before each push"), and update the rulings range lines (R56 to R67 becomes R56 to R68 where they list what waits for the owner). Search `AGENTS.md`, `docs/DECISIONS.md`, `deploy/README.md` and `docs/QA.md` for the old `Publish` behavior and fix each false line. The `AGENTS.md` line "There is no CI; you are the gate." stays true.
 - [ ] **Step 2: Verify and commit**, message "Record the pipeline test harness in the decision log".
