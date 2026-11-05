@@ -1,0 +1,1 @@
+A mapped product whose platforms list names only Windows gives no record and counts one entry in PlatformSkipped (the not-Mac rule).

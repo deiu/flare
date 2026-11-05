@@ -1,0 +1,1 @@
+With defaultStatus unaffected, only the versions listed as affected count: the lessThan 3.16.0 entry gives one range and nothing else is affected.

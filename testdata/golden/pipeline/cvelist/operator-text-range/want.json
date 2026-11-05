@@ -1,0 +1,59 @@
+{
+  "CVE": "CVE-2024-56732",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2024-56732",
+    "CNA": {
+      "level": "critical",
+      "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "source": "cisa-adp"
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2024-56732",
+      "modified": "2024-12-28T16:48:04.545Z",
+      "kind": "vuln",
+      "summary": "HarfBuzz is a text shaping engine. Starting with 8.5.0 through 10.0.1, there is a heap-based buffer overflow in the hb_cairo_glyphs_from_buffer function.",
+      "severity": {
+        "level": "critical",
+        "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "harfbuzz",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "8.5.0"
+                },
+                {
+                  "last_affected": "10.0.1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2024-56732",
+        "https://github.com/harfbuzz/harfbuzz/security/advisories/GHSA-qmp9-xqm5-jh6m",
+        "https://github.com/harfbuzz/harfbuzz/commit/1767f99e2e2196c3fcae27db6d8b60098d3f6d26"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

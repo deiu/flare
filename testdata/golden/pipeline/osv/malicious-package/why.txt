@@ -1,0 +1,1 @@
+A MAL- record is kind malicious, its range has an introduced event and no end, its action is remove_package, and its severity is unknown.

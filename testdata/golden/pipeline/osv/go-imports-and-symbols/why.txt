@@ -1,0 +1,1 @@
+A Go record keeps the imports and symbols of its ecosystem_specific block on the affected entry, because the Go call check needs them.

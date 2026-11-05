@@ -1,0 +1,1 @@
+A product that the mapping does not know gives no record, but the severity of the CVE is still returned.

@@ -1,0 +1,47 @@
+{
+  "Records": {
+    "debian-12": {
+      "id": "DEBIAN-CVE-2002-1342",
+      "aliases": [
+        "CVE-2002-1342"
+      ],
+      "modified": "2026-10-22T23:47:20.902957133Z",
+      "kind": "vuln",
+      "summary": "Unknown vulnerability in smb2www 980804-16 and earlier allows remote attackers to execute arbitrary commands.",
+      "severity": {
+        "level": "unknown",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:12",
+          "package": "smb2www",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "980804-17"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "980804-17"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-2002-1342",
+        "https://security-tracker.debian.org/tracker/CVE-2002-1342"
+      ]
+    }
+  },
+  "Warnings": null
+}

@@ -1,0 +1,16 @@
+{
+  "CVE": "CVE-2007-5968",
+  "Rejected": true,
+  "Severity": {
+    "CVE": "CVE-2007-5968",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": null,
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

@@ -1,0 +1,51 @@
+{
+  "Records": {
+    "npm": {
+      "id": "GHSA-2234-fmw7-43wr",
+      "aliases": [
+        "CVE-2024-48913"
+      ],
+      "modified": "2026-09-10T03:50:19.03573342Z",
+      "kind": "vuln",
+      "summary": "Hono allows bypass of CSRF Middleware by a request without Content-Type header.",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:H/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "npm",
+          "package": "hono",
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "4.6.5"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "bump_dependency",
+            "fixed_versions": [
+              "4.6.5"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/GHSA-2234-fmw7-43wr",
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-48913",
+        "https://github.com/honojs/hono/security/advisories/GHSA-2234-fmw7-43wr",
+        "https://github.com/honojs/hono/commit/aa50e0ab77b5af8c53c50fe3b271892f8eeeea82",
+        "https://github.com/honojs/hono"
+      ]
+    }
+  },
+  "Warnings": null
+}

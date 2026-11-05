@@ -1,0 +1,61 @@
+{
+  "Records": {
+    "go": {
+      "id": "GO-2020-0001",
+      "aliases": [
+        "CVE-2020-36567",
+        "GHSA-6vm3-jj99-7229"
+      ],
+      "modified": "2024-05-20T16:03:47Z",
+      "kind": "vuln",
+      "summary": "Arbitrary log line injection in github.com/gin-gonic/gin",
+      "severity": {
+        "level": "unknown",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Go",
+          "package": "github.com/gin-gonic/gin",
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.6.0"
+                }
+              ]
+            }
+          ],
+          "imports": [
+            {
+              "path": "github.com/gin-gonic/gin",
+              "symbols": [
+                "Default",
+                "Logger",
+                "LoggerWithConfig",
+                "LoggerWithFormatter",
+                "LoggerWithWriter"
+              ]
+            }
+          ],
+          "action": {
+            "type": "bump_dependency",
+            "fixed_versions": [
+              "1.6.0"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/GO-2020-0001",
+        "https://github.com/gin-gonic/gin/pull/2237",
+        "https://github.com/gin-gonic/gin/commit/a71af9c144f9579f6dbe945341c1df37aaf09c0d"
+      ]
+    }
+  },
+  "Warnings": null
+}

@@ -1,0 +1,60 @@
+{
+  "CVE": "CVE-2024-7971",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2024-7971",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "source": "cisa-adp"
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2024-7971",
+      "modified": "2025-10-21T22:55:46.906Z",
+      "kind": "vuln",
+      "summary": "Type confusion in V8 in Google Chrome prior to 128.0.6613.84 allowed a remote attacker to exploit heap corruption via a crafted HTML page. (Chromium security severity: High)",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+        "source": "cisa-adp"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "chrome",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "128.0.6613.84"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "128.0.6613.84"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2024-7971",
+        "https://chromereleases.googleblog.com/2024/08/stable-channel-update-for-desktop_21.html",
+        "https://issues.chromium.org/issues/360700873"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

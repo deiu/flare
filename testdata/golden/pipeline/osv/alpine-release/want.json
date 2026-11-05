@@ -1,0 +1,48 @@
+{
+  "Records": {
+    "alpine-v3.10": {
+      "id": "ALPINE-CVE-2012-6708",
+      "aliases": [
+        "CVE-2012-6708"
+      ],
+      "modified": "2026-10-23T17:17:54.867799965Z",
+      "kind": "vuln",
+      "summary": "jQuery before 1.9.0 is vulnerable to Cross-site Scripting (XSS) attacks. The jQuery(strInput) function does not differentiate selectors from HTML in a reliable fashion. In vulnerable versions, jQuery ",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Alpine:v3.10",
+          "package": "ruby",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.5.6-r0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2.5.6-r0"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/ALPINE-CVE-2012-6708",
+        "https://security.alpinelinux.org/vuln/CVE-2012-6708"
+      ]
+    }
+  },
+  "Warnings": null
+}

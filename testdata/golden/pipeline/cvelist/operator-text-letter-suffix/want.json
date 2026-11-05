@@ -1,0 +1,63 @@
+{
+  "CVE": "CVE-2026-41431",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2026-41431",
+    "CNA": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:C/C:H/I:H/A:H",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2026-41431",
+      "modified": "2026-05-11T18:31:38.146Z",
+      "kind": "vuln",
+      "summary": "Zen is a firefox-based browser. Prior to 1.19.9b, Zen Browser ships a Mozilla Application Resource (MAR) updater (org.mozilla.updater) that has had all MAR signature verification stripped from the Fir",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:C/C:H/I:H/A:H",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "zen",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.19.9b"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "1.19.9b"
+            ]
+          }
+        }
+      ],
+      "confidence_hints": [
+        "mapping_not_exact"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2026-41431",
+        "https://github.com/zen-browser/desktop/security/advisories/GHSA-qpj9-m8jc-mw6q",
+        "https://github.com/zen-browser/desktop/commit/270db6d6713d2c6c14d9df0b4bc7662843d3d54e"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

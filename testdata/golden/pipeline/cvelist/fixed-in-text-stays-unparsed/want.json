@@ -1,0 +1,48 @@
+{
+  "CVE": "CVE-2019-1543",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2019-1543",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2019-1543",
+      "modified": "2026-11-02T17:46:01.231Z",
+      "kind": "vuln",
+      "summary": "ChaCha20-Poly1305 is an AEAD cipher, and requires a unique nonce input for every encryption operation. RFC 7539 specifies that the nonce value (IV) should be 96 bits (12 bytes). OpenSSL allows a varia",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "openssl",
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "no_version_range"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2019-1543",
+        "https://git.openssl.org/gitweb/?p=openssl.git%3Ba=commitdiff%3Bh=f426625b6ae9a7831010750490a5f0ad689c5ba3",
+        "https://www.openssl.org/news/secadv/20190306.txt",
+        "https://git.openssl.org/gitweb/?p=openssl.git%3Ba=commitdiff%3Bh=ee22257b1418438ebaf54df98af4e24f494d1809",
+        "https://seclists.org/bugtraq/2019/Jul/3"
+      ]
+    }
+  },
+  "Warnings": [
+    "CVE-2019-1543 OpenSSL/OpenSSL: skipped version entry \"Fixed in OpenSSL 1.1.1c (Affected 1.1.1-1.1.1b)\": unusable version",
+    "CVE-2019-1543 OpenSSL/OpenSSL: skipped version entry \"Fixed in OpenSSL 1.1.0k (Affected 1.1.0-1.1.0j)\": unusable version"
+  ],
+  "PlatformSkipped": 0
+}

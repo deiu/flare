@@ -1,0 +1,1 @@
+The version text '>= 8.5.0, <= 10.0.1' becomes one range from introduced 8.5.0 to last_affected 10.0.1, and the record goes to the macapp shard through the mapped harfbuzz formula (R65, R61).

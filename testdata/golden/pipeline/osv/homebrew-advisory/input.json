@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.7.3",
+  "id": "BREW-abcde-CVE-2026-14803",
+  "published": "2026-08-13T09:10:09Z",
+  "modified": "2026-10-08T00:55:40Z",
+  "upstream": [
+    "CVE-2026-14803"
+  ],
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Homebrew",
+        "name": "abcde",
+        "purl": "pkg:brew/abcde"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "2.9.3_1"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {
+        "fix": null,
+        "range_state": "affected",
+        "upstream_fixed_in": "9.47",
+        "resource": "Mojo::Base",
+        "resource_purl": "pkg:cpan/SRI/Mojolicious@8.64"
+      }
+    }
+  ],
+  "database_specific": {
+    "source": "matched",
+    "strategy": "cpansa",
+    "confidence": "medium",
+    "upstream_evidence": [
+      {
+        "strategy": "cpansa",
+        "ecosystem": "CPAN",
+        "name": "Mojolicious",
+        "subject_version": "8.64",
+        "key": "pkg:cpan/SRI/Mojolicious@8.64",
+        "resource": "Mojo::Base"
+      }
+    ]
+  },
+  "summary": "Mojo::JSON versions before 9.47 for Perl allow memory exhaustion via unbounded recursion in the pure-Perl decoder",
+  "details": "Mojo::JSON versions before 9.47 for Perl allow memory exhaustion via unbounded recursion in the pure-Perl decoder.\n\nThe pure-Perl decode path (`_decode_value` dispatching to `_decode_array` and `_decode_object`) recurses with no depth limit, so a small deeply nested JSON document can consume excessive memory.\n\nThis path is the default when Cpanel::JSON::XS is not installed or `MOJO_NO_JSON_XS=1` is set; the Cpanel::JSON::XS fast path is not affected.\n\nAny caller that decodes an untrusted JSON body, for example `Mojo::Message::json` reached through `$c->req->json`, can exhaust process memory and cause denial of service.",
+  "severity": [
+    {
+      "type": "CVSS_V3",
+      "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H"
+    }
+  ],
+  "references": [
+    {
+      "type": "WEB",
+      "url": "http://www.openwall.com/lists/oss-security/2026/07/06/2"
+    },
+    {
+      "type": "WEB",
+      "url": "https://cpan.org/modules"
+    },
+    {
+      "type": "ADVISORY",
+      "url": "https://github.com/CVEProject/cvelistV5/tree/main/cves/2026/14xxx/CVE-2026-14803.json"
+    },
+    {
+      "type": "ADVISORY",
+      "url": "https://metacpan.org/release/SRI/Mojolicious-9.47/changes"
+    },
+    {
+      "type": "ADVISORY",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-14803"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/mojolicious/mojo/commit/cc38b0554275c4d84f6b8b49bcbbc1bec2068fe1.patch"
+    },
+    {
+      "type": "PACKAGE",
+      "url": "https://github.com/mojolicious/mojo"
+    }
+  ]
+}

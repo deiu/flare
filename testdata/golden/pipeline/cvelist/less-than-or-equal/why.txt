@@ -1,0 +1,1 @@
+A lessThanOrEqual bound becomes a last_affected event and not a fixed event, so the record has no fix version.

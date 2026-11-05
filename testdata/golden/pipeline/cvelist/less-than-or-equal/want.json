@@ -1,0 +1,59 @@
+{
+  "CVE": "CVE-2026-41253",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2026-41253",
+    "CNA": {
+      "level": "medium",
+      "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:L",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2026-41253",
+      "modified": "2026-04-20T15:52:10.357Z",
+      "kind": "vuln",
+      "summary": "In iTerm2 through 3.6.9, displaying a .txt file can cause code execution via DCS 2000p and OSC 135 data, if the working directory contains a malicious file whose name is valid output from the conducto",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:L",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "iterm2",
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "last_affected": "3.6.9"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2026-41253",
+        "https://iterm2.com/downloads.html",
+        "https://blog.calif.io/p/mad-bugs-even-cat-readmetxt-is-not",
+        "https://github.com/gnachman/iTerm2/commit/a9e745993c2e2cbb30b884a16617cd5495899f86",
+        "https://news.ycombinator.com/item?id=47809190"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

@@ -1,0 +1,1 @@
+Input that is not valid JSON gives an error and no result.

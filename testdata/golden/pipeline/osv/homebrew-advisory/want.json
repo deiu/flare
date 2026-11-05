@@ -1,0 +1,45 @@
+{
+  "Records": {
+    "homebrew": {
+      "id": "BREW-abcde-CVE-2026-14803",
+      "aliases": [
+        "CVE-2026-14803"
+      ],
+      "modified": "2026-10-08T00:55:40Z",
+      "kind": "vuln",
+      "summary": "Mojo::JSON versions before 9.47 for Perl allow memory exhaustion via unbounded recursion in the pure-Perl decoder",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Homebrew",
+          "package": "abcde",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "2.9.3_1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/BREW-abcde-CVE-2026-14803",
+        "https://github.com/CVEProject/cvelistV5/tree/main/cves/2026/14xxx/CVE-2026-14803.json",
+        "https://metacpan.org/release/SRI/Mojolicious-9.47/changes",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-14803",
+        "https://github.com/mojolicious/mojo/commit/cc38b0554275c4d84f6b8b49bcbbc1bec2068fe1.patch"
+      ]
+    }
+  },
+  "Warnings": null
+}

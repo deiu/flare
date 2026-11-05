@@ -1,0 +1,1 @@
+An npm record with one SEMVER range (introduced 0, fixed 4.6.5) gives one record in the npm shard with that range kept and a CVSS severity.

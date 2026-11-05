@@ -1,0 +1,1 @@
+A record with affected entries for Debian:12, Debian:13 and Debian:14 gives three records, one per release shard, each with its own affected entry.

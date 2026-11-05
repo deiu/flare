@@ -1,0 +1,134 @@
+{
+  "Records": {
+    "debian-12": {
+      "id": "DEBIAN-CVE-1999-0199",
+      "aliases": [
+        "CVE-1999-0199"
+      ],
+      "modified": "2026-10-23T00:00:05.651069538Z",
+      "kind": "vuln",
+      "summary": "manual/search.texi in the GNU C Library (aka glibc) before 2.2 lacks a statement about the unspecified tdelete return value upon deletion of a tree's root, which might allow attackers to access a dang",
+      "severity": {
+        "level": "critical",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:12",
+          "package": "glibc",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.2-1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2.2-1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-1999-0199",
+        "https://security-tracker.debian.org/tracker/CVE-1999-0199"
+      ]
+    },
+    "debian-13": {
+      "id": "DEBIAN-CVE-1999-0199",
+      "aliases": [
+        "CVE-1999-0199"
+      ],
+      "modified": "2026-10-23T00:00:05.651069538Z",
+      "kind": "vuln",
+      "summary": "manual/search.texi in the GNU C Library (aka glibc) before 2.2 lacks a statement about the unspecified tdelete return value upon deletion of a tree's root, which might allow attackers to access a dang",
+      "severity": {
+        "level": "critical",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:13",
+          "package": "glibc",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.2-1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2.2-1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-1999-0199",
+        "https://security-tracker.debian.org/tracker/CVE-1999-0199"
+      ]
+    },
+    "debian-14": {
+      "id": "DEBIAN-CVE-1999-0199",
+      "aliases": [
+        "CVE-1999-0199"
+      ],
+      "modified": "2026-10-23T00:00:05.651069538Z",
+      "kind": "vuln",
+      "summary": "manual/search.texi in the GNU C Library (aka glibc) before 2.2 lacks a statement about the unspecified tdelete return value upon deletion of a tree's root, which might allow attackers to access a dang",
+      "severity": {
+        "level": "critical",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:14",
+          "package": "glibc",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.2-1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2.2-1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-1999-0199",
+        "https://security-tracker.debian.org/tracker/CVE-1999-0199"
+      ]
+    }
+  },
+  "Warnings": null
+}

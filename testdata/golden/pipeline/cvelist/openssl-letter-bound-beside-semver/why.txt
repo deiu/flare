@@ -1,0 +1,1 @@
+The custom bound 1.1.1zg beside the semver ranges of 3.x keeps every range as written, the 3.x ranges stay semver, the 1.1.1zg bound is kept as a fixed event, and the record goes to the macapp shard through the mapped openssl formula (R65, R61).

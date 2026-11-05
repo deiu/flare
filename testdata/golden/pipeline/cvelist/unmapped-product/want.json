@@ -1,0 +1,18 @@
+{
+  "CVE": "CVE-2026-110181",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2026-110181",
+    "CNA": {
+      "level": "medium",
+      "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": null,
+  "Warnings": null,
+  "PlatformSkipped": 0
+}
