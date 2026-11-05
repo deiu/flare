@@ -886,8 +886,10 @@ func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
 			t.Errorf("day 32 sent %+v, want nothing", got)
 		}
 		got, _ := Notifications([]Finding{critical, high, newCritical, another}, sent, day(62))
-		if len(got) != 1 || !got[0].Reminder || !strings.Contains(got[0].Title, "has not changed in 31 days") {
-			t.Errorf("day 62 sent %+v, want one reminder counted from the last one", got)
+		// The rows of the first scan prove that the engine had this version
+		// at t0, so the title counts from there, not from the reminder.
+		if len(got) != 1 || !got[0].Reminder || !strings.Contains(got[0].Title, "has not changed in 62 days") {
+			t.Errorf("day 62 sent %+v, want one reminder counted from the oldest row of the unchanged engine", got)
 		}
 	})
 

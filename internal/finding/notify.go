@@ -208,7 +208,7 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Not
 		due[id] = append(due[id], f)
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
 	}
-	reminder := engineReminders(active, sent, told, due, now)
+	reminder, engineSince := engineReminders(active, sent, told, due, now)
 	for id, fs := range reminder {
 		due[id] = fs
 		for _, f := range fs {
@@ -278,7 +278,7 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Not
 					action = high.Action.Title
 				}
 				if reminder[id] != nil {
-					days := int(now.Sub(told[id].Date) / (24 * time.Hour))
+					days := int(now.Sub(engineSince[id]) / (24 * time.Hour))
 					title = reminderTitle(top.Component, high, days, len(seen), len(seenCritical), kev)
 					host := groupName(top.Component)
 					action = "Update or relaunch " + host + ". If " + host + " is up to date, the delay comes from " + host + "."
@@ -321,17 +321,26 @@ func EngineDue(f Finding) bool {
 // because its normal notification already tells the person. sent is read by
 // key: an engine finding whose key is in it is unchanged since a
 // notification, and an engine finding whose key is not in it is new.
-func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sent, due map[string][]Finding, now time.Time) map[string][]Finding {
-	unchanged := map[string]bool{}
+//
+// It also returns, by group ID, the oldest date of the sent rows of the
+// unchanged engine findings. Their keys hold the engine version, so each
+// row was written while the engine already had this version: the engine
+// has not changed for at least that long, which the title says. The 30-day
+// guard reads the newest date of the group instead, because it counts from
+// the last notification.
+func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sent, due map[string][]Finding, now time.Time) (map[string][]Finding, map[string]time.Time) {
+	unchanged := map[string]time.Time{}
 	fresh := map[string][]Finding{}
 	for _, f := range active {
 		if hostProduct(f.Component) == "" {
 			continue
 		}
 		id := NotifyID(f)
-		_, wasSent := sent[f.Key]
+		row, wasSent := sent[f.Key]
 		if wasSent {
-			unchanged[id] = true
+			if since, ok := unchanged[id]; !ok || row.Date.Before(since) {
+				unchanged[id] = row.Date
+			}
 		} else if EngineDue(f) {
 			fresh[id] = append(fresh[id], f)
 		}
@@ -339,12 +348,13 @@ func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sen
 	out := map[string][]Finding{}
 	for id, fs := range fresh {
 		s, ok := told[id]
-		if len(due[id]) > 0 || !ok || now.Sub(s.Date) < engineReminderAfter || !unchanged[id] {
+		_, same := unchanged[id]
+		if len(due[id]) > 0 || !ok || now.Sub(s.Date) < engineReminderAfter || !same {
 			continue
 		}
 		out[id] = fs
 	}
-	return out
+	return out, unchanged
 }
 
 // reminderTitle is the title of a reminder of ruling R67. It says how long
