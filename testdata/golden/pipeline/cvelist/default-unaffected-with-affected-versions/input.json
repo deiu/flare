@@ -2,111 +2,91 @@
     "dataType": "CVE_RECORD",
     "dataVersion": "5.2",
     "cveMetadata": {
-        "cveId": "CVE-2026-103995",
-        "assignerOrgId": "28c92f92-d60d-412d-b760-e73465c3df22",
+        "cveId": "CVE-2026-114409",
+        "assignerOrgId": "686469e6-3ff6-451b-ab8b-cf5b9e89401e",
         "state": "PUBLISHED",
-        "assignerShortName": "PSF",
-        "dateReserved": "2026-10-01T16:13:37.297Z",
-        "datePublished": "2026-10-27T19:58:52.521Z",
-        "dateUpdated": "2026-10-28T00:33:14.944Z"
+        "assignerShortName": "Docker",
+        "dateReserved": "2026-10-21T12:08:15.318Z",
+        "datePublished": "2026-10-27T12:25:57.894Z",
+        "dateUpdated": "2026-10-27T12:25:57.894Z"
     },
     "containers": {
         "cna": {
             "affected": [
                 {
                     "defaultStatus": "unaffected",
-                    "modules": [
-                        "http.client",
-                        "http"
+                    "platforms": [
+                        "Linux",
+                        "MacOS",
+                        "Windows"
                     ],
-                    "product": "CPython",
-                    "repo": "https://github.com/python/cpython",
-                    "vendor": "Python Software Foundation",
+                    "product": "Docker Desktop",
+                    "vendor": "Docker",
+                    "cpes": [
+                        "cpe:2.3:a:docker:desktop:*:*:*:*:*:*:*:*"
+                    ],
                     "versions": [
                         {
-                            "lessThan": "3.16.0",
+                            "version": "4.39.0",
                             "status": "affected",
-                            "version": "0",
-                            "versionType": "python"
+                            "lessThan": "4.97.0",
+                            "versionType": "semver"
+                        },
+                        {
+                            "version": "4.97.0",
+                            "status": "unaffected",
+                            "versionType": "semver"
                         }
                     ]
                 }
             ],
-            "credits": [
+            "configurations": [
                 {
                     "lang": "en",
-                    "type": "reporter",
-                    "value": "Ekalabya Ghosh (https://github.com/not-ekalabya)"
-                },
-                {
-                    "lang": "en",
-                    "type": "remediation developer",
-                    "value": "metsw24-max (https://github.com/metsw24-max)"
-                },
-                {
-                    "lang": "en",
-                    "type": "coordinator",
-                    "value": "Seth Larson (https://github.com/sethmlarson)"
-                },
-                {
-                    "lang": "en",
-                    "type": "remediation reviewer",
-                    "value": "Petr Viktorin (https://github.com/encukou)"
+                    "value": "Exposure requires third-party credentials to have been written to local application logs or diagnostics bundles and an attacker with read access to those files."
                 }
             ],
             "descriptions": [
                 {
                     "lang": "en",
-                    "supportingMedia": [
-                        {
-                            "type": "text/html",
-                            "value": "Response body and chunk parsing would handle non-hex or negative integers incorrectly which could result in misinterpreting HTTP response contents."
-                        }
-                    ],
-                    "value": "Response body and chunk parsing would handle non-hex or negative integers incorrectly which could result in misinterpreting HTTP response contents."
+                    "value": "Docker Desktop before version 4.97.0 could write third-party API keys and OAuth access tokens in cleartext to local application logs and diagnostics bundles due to insufficient IPC payload redaction. An attacker with read access to these files could obtain the credentials. These OAuth tokens are not Docker account tokens. Docker Desktop 4.94.0 and 4.95.0 addressed the known logging paths, but logs containing credentials can remain after upgrading. Docker Desktop 4.97.0 fixes the issue and includes cleanup of existing host logs and crash dumps."
                 }
             ],
             "metrics": [
                 {
                     "cvssV4_0": {
+                        "version": "4.0",
+                        "vectorString": "CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+                        "baseScore": 5.7,
+                        "baseSeverity": "MEDIUM",
+                        "attackVector": "LOCAL",
+                        "attackComplexity": "LOW",
+                        "attackRequirements": "PRESENT",
+                        "privilegesRequired": "LOW",
+                        "userInteraction": "NONE",
+                        "vulnConfidentialityImpact": "HIGH",
+                        "vulnIntegrityImpact": "NONE",
+                        "vulnAvailabilityImpact": "NONE",
+                        "subConfidentialityImpact": "NONE",
+                        "subIntegrityImpact": "NONE",
+                        "subAvailabilityImpact": "NONE",
                         "Automatable": "NOT_DEFINED",
                         "Recovery": "NOT_DEFINED",
                         "Safety": "NOT_DEFINED",
-                        "attackComplexity": "LOW",
-                        "attackRequirements": "PRESENT",
-                        "attackVector": "NETWORK",
-                        "baseScore": 2,
-                        "baseSeverity": "LOW",
-                        "exploitMaturity": "NOT_DEFINED",
-                        "privilegesRequired": "HIGH",
-                        "providerUrgency": "NOT_DEFINED",
-                        "subAvailabilityImpact": "NONE",
-                        "subConfidentialityImpact": "NONE",
-                        "subIntegrityImpact": "LOW",
-                        "userInteraction": "PASSIVE",
                         "valueDensity": "NOT_DEFINED",
-                        "vectorString": "CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:P/VC:N/VI:N/VA:N/SC:N/SI:L/SA:N",
-                        "version": "4.0",
-                        "vulnAvailabilityImpact": "NONE",
-                        "vulnConfidentialityImpact": "NONE",
-                        "vulnIntegrityImpact": "NONE",
-                        "vulnerabilityResponseEffort": "NOT_DEFINED"
+                        "vulnerabilityResponseEffort": "NOT_DEFINED",
+                        "providerUrgency": "NOT_DEFINED",
+                        "exploitMaturity": "NOT_DEFINED"
                     },
-                    "format": "CVSS",
-                    "scenarios": [
-                        {
-                            "lang": "en",
-                            "value": "GENERAL"
-                        }
-                    ]
+                    "format": "CVSS"
                 }
             ],
             "problemTypes": [
                 {
                     "descriptions": [
                         {
-                            "cweId": "CWE-444",
-                            "description": "CWE-444",
+                            "cweId": "CWE-532",
+                            "description": "CWE-532: Insertion of Sensitive Information into Log File",
                             "lang": "en",
                             "type": "CWE"
                         }
@@ -114,43 +94,40 @@
                 }
             ],
             "providerMetadata": {
-                "orgId": "28c92f92-d60d-412d-b760-e73465c3df22",
-                "shortName": "PSF",
-                "dateUpdated": "2026-10-28T00:33:14.944Z"
+                "orgId": "686469e6-3ff6-451b-ab8b-cf5b9e89401e",
+                "shortName": "Docker",
+                "dateUpdated": "2026-10-27T12:25:57.894Z"
             },
             "references": [
                 {
                     "tags": [
-                        "patch"
+                        "release-notes"
                     ],
-                    "url": "https://github.com/python/cpython/pull/150752"
+                    "url": "https://docs.docker.com/desktop/release-notes/#4970"
                 },
                 {
                     "tags": [
-                        "issue-tracking"
+                        "product"
                     ],
-                    "url": "https://github.com/python/cpython/issues/150751"
-                },
-                {
-                    "tags": [
-                        "patch"
-                    ],
-                    "url": "https://github.com/python/cpython/commit/2eb2af805c156ca52b316bb4ced5e0ab3971d0ae"
-                },
-                {
-                    "tags": [
-                        "patch"
-                    ],
-                    "url": "https://github.com/python/cpython/commit/9f52b443c002cccfb54bda0706a9276b6b4a109d"
+                    "url": "https://docs.docker.com/desktop/troubleshoot-and-support/troubleshoot/#check-the-logs"
                 }
             ],
             "source": {
                 "discovery": "UNKNOWN"
             },
-            "title": "Lenient parsing of integers for response body and chunk framing",
-            "x_generator": {
-                "engine": "cvelib 1.8.0"
-            }
+            "title": "Docker Desktop logs can expose stored third-party credentials",
+            "workarounds": [
+                {
+                    "lang": "en",
+                    "value": "Restrict access to existing local application logs and diagnostics bundles that may contain credentials, and revoke or rotate exposed credentials."
+                }
+            ],
+            "solutions": [
+                {
+                    "lang": "en",
+                    "value": "Upgrade to Docker Desktop 4.97.0 or later."
+                }
+            ]
         }
     }
 }

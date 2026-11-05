@@ -1,1 +1,2 @@
 A Debian:12 record goes to the debian-12 shard, one shard per release, and keeps its ECOSYSTEM range with the Debian fixed version.
+source: cache osv/Debian all.zip

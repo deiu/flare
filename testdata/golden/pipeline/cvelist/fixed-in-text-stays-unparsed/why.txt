@@ -1,1 +1,2 @@
 Free text such as 'Fixed in OpenSSL 1.1.1c (Affected 1.1.1-1.1.1b)' is not an operator text and stays unparsed: the record has no range and carries the no_version_range hint, so the engine is never certain (R65, doubt-means-not-sure).
+source: cache cvelist baseline.zip

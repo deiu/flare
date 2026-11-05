@@ -1,1 +1,2 @@
 A PyPI record whose fixed bound is the pre-release 5.3.0rc1 and whose version list holds rc, post and dev versions keeps every version as written, and gives one record in the pypi shard.
+source: cache osv/PyPI all.zip

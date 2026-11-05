@@ -1,1 +1,2 @@
 A last_affected bound stays a last_affected event and is not turned into a fixed version, so the record has no fix.
+source: cache osv/npm all.zip

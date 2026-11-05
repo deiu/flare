@@ -1,1 +1,2 @@
 The version text '< 1.19.9b' becomes a range with fixed 1.19.9b, and because the Zen entry is not exact the record carries the mapping_not_exact hint (R65, R60).
+source: cache cvelist baseline.zip

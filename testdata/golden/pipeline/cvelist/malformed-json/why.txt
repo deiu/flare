@@ -1,1 +1,2 @@
 Input that is not valid JSON gives an error and no result.
+source: written by hand, a truncated CVE record

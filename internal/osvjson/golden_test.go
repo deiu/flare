@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,11 +53,17 @@ func TestOSVConversionMatchesTheGoldenSet(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := goldenWant{}
-			// The pipeline converts a record once for each ecosystem base it
-			// syncs; the first affected package names that base.
-			base, _, _ := strings.Cut(firstEcosystem(v), ":")
-			got.Records, got.Warnings = Convert(v, base)
+			// The pipeline converts a record once in the run of each
+			// ecosystem it syncs, so the case does the same for each distinct
+			// base among the affected packages and merges the shards.
+			got := goldenWant{Records: map[string]feed.Record{}}
+			for _, base := range ecosystemBases(v) {
+				recs, warns := Convert(v, base)
+				for shard, rec := range recs {
+					got.Records[shard] = rec
+				}
+				got.Warnings = append(got.Warnings, warns...)
+			}
 			gotJSON, err := json.MarshalIndent(got, "", "  ")
 			if err != nil {
 				t.Fatal(err)
@@ -83,13 +90,17 @@ func TestOSVConversionMatchesTheGoldenSet(t *testing.T) {
 	}
 }
 
-func firstEcosystem(v Vuln) string {
+// ecosystemBases returns the distinct ecosystem bases (the text before ":")
+// of the affected packages, in order of first appearance.
+func ecosystemBases(v Vuln) []string {
+	var bases []string
 	for _, a := range v.Affected {
-		if a.Package.Ecosystem != "" {
-			return a.Package.Ecosystem
+		base, _, _ := strings.Cut(a.Package.Ecosystem, ":")
+		if base != "" && !slices.Contains(bases, base) {
+			bases = append(bases, base)
 		}
 	}
-	return ""
+	return bases
 }
 
 // skipKnownBug skips the subtest when the case folder has a known-bug.txt, so

@@ -1,1 +1,2 @@
 An Alpine:v3.10 record goes to the alpine-v3.10 shard, one shard per release, and keeps its ECOSYSTEM range with the Alpine fixed version.
+source: cache osv/Alpine all.zip

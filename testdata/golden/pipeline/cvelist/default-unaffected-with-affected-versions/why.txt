@@ -1,1 +1,2 @@
-With defaultStatus unaffected, only the versions listed as affected count: the lessThan 3.16.0 entry gives one range and nothing else is affected.
+With defaultStatus unaffected, a version listed as affected from 4.39.0 up to 4.97.0 gives one range with that start, and the entry listed as unaffected at 4.97.0 adds no range, so versions below 4.39.0 are not affected.
+source: cache cvelist baseline.zip

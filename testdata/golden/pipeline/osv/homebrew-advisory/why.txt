@@ -1,1 +1,2 @@
 A Homebrew advisory with an open range (introduced 2.9.3_1, no fix) goes to the homebrew shard with the revision suffix kept in the bound.
+source: cache git/homebrew-advisories, advisories folder

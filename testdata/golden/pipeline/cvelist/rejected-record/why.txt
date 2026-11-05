@@ -1,1 +1,2 @@
 A REJECTED record gives Rejected true and no record, so the sync can remove the CVE.
+source: cache cvelist baseline.zip

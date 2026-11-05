@@ -1,1 +1,2 @@
 Convert does not look at the withdrawn date: a withdrawn record still converts, and the sync code that calls it drops withdrawn records, so each of the three affected entries of the same package stays in the npm shard.
+source: cache osv/npm all.zip

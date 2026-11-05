@@ -1,0 +1,2 @@
+A record with affected packages in npm and in PyPI must appear in both the npm shard and the pypi shard, each with only its own affected entry, because the pipeline converts it once in each ecosystem's run.
+source: cache osv/npm all.zip
