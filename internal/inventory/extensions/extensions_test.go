@@ -233,22 +233,39 @@ func TestChromeEmptyExtensionsFolderHasAFingerprint(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableChromeExtensionsFolderIsAnError(t *testing.T) {
-	home := t.TempDir()
-	extDir := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Extensions")
-	if err := os.MkdirAll(extDir, 0o755); err != nil {
-		t.Fatal(err)
+// TestAnUnreadableFolderIsAnError checks each folder whose silent skip
+// would hide extensions that are there. The engine reads an error line
+// "path: message" as "this place was not checked" (ruling R87); with no line,
+// the things of those extensions would look done.
+func TestAnUnreadableFolderIsAnError(t *testing.T) {
+	chrome := filepath.Join("Library", "Application Support", "Google", "Chrome")
+	tests := []struct {
+		name string
+		dir  string // the folder that cannot be read, under home
+	}{
+		{"the Extensions folder of a Chrome profile", filepath.Join(chrome, "Default", "Extensions")},
+		{"the Chrome folder", chrome},
+		{"a VS Code extensions folder", filepath.Join(".vscode", "extensions")},
 	}
-	if err := os.Chmod(extDir, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(extDir, 0o755) })
-	if _, err := os.ReadDir(extDir); err == nil {
-		t.Skip("this user can read a folder with no permissions (root)")
-	}
-	res, _ := Scan(home, nil)
-	if len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0], extDir+": ") {
-		t.Errorf("want one error line for %s, got %v", extDir, res.Errors)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, tt.dir)
+			if err := os.MkdirAll(filepath.Join(dir, "inside"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			if _, err := os.ReadDir(dir); err == nil {
+				t.Skip("this user can read a folder with no permissions (root)")
+			}
+			res, _ := Scan(home, nil)
+			if len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0], dir+": ") {
+				t.Errorf("want one error line for %s, got %v", dir, res.Errors)
+			}
+		})
 	}
 }
 

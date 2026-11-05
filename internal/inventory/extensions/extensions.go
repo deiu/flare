@@ -55,7 +55,7 @@ func Scan(home string, cache inventory.Cache) (Result, error) {
 		scanEditor(filepath.Join(home, editor, "extensions"), cache, &res)
 	}
 	chrome := filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
-	for _, profile := range chromeProfiles(chrome) {
+	for _, profile := range chromeProfiles(chrome, &res) {
 		scanChrome(filepath.Join(chrome, profile), cache, &res)
 	}
 	for _, p := range firefoxProfiles(filepath.Join(home, "Library", "Application Support", "Firefox")) {
@@ -177,6 +177,14 @@ var folderName = regexp.MustCompile(`^([^.\s]+\.\S+?)-(\d+(?:\.\d+)+(?:-[A-Za-z]
 func scanEditorFolders(dir string, cache inventory.Cache, res *Result) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		// An editor that is not installed has no folder, which is normal. A
+		// folder that is there but cannot be read hides every extension of
+		// the editor, so it is reported: silence would read as no
+		// extensions, and their things as done (doubt-means-not-sure,
+		// ruling R87).
+		if !errors.Is(err, fs.ErrNotExist) {
+			res.Errors = append(res.Errors, dir+": "+err.Error())
+		}
 		return
 	}
 	// The editor lists folders it replaced in .obsolete, and they stay on
@@ -323,9 +331,15 @@ func scanFirefox(profile string, cache inventory.Cache, res *Result) {
 }
 
 // chromeProfiles returns the profile folders of Chrome: Default and Profile N.
-func chromeProfiles(chrome string) []string {
+func chromeProfiles(chrome string, res *Result) []string {
 	entries, err := os.ReadDir(chrome)
 	if err != nil {
+		// No Chrome means no folder, which is normal. A Chrome folder that
+		// cannot be read hides every profile, as an Extensions folder does
+		// for one profile (scanChrome), so it is reported the same way.
+		if !errors.Is(err, fs.ErrNotExist) {
+			res.Errors = append(res.Errors, chrome+": "+err.Error())
+		}
 		return nil
 	}
 	var out []string
