@@ -509,3 +509,50 @@ func TestTheSummaryReadsTheDateOfTheNotifiedRows(t *testing.T) {
 		}
 	}
 }
+
+// TestAnOpenAlertIsRemindedOnceAndTheReminderIsRecorded checks that notify
+// adds the reminder of an alert that is 3 days old, records it on channel
+// reminder under its own key, and does not repeat it.
+func TestAnOpenAlertIsRemindedOnceAndTheReminderIsRecorded(t *testing.T) {
+	db, err := edb.Open(filepath.Join(t.TempDir(), "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	facts := finding.Facts{KEV: true, Confidence: "certain", Class: finding.ClassCode, Severity: feed.SeverityHigh}
+	f := finding.Finding{
+		Key:       "vuln|npm|lodash|/code/app|4.17.20|CVE-2026-1",
+		Component: inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "lodash", Version: "4.17.20", Location: inventory.Location{Path: "/code/app", Repo: "/code/app"}},
+		Kind:      finding.KindVuln, VulnID: "CVE-2026-1", Summary: "Command injection in lodash",
+		Severity: feed.Severity{Level: feed.SeverityHigh}, Fix: match.Fix{Version: "4.17.21"}, Facts: facts, Tier: finding.Tier(facts),
+	}
+	alertAt := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	body, _ := json.Marshal(facts)
+	if err := db.SaveNotified([]edb.NotifiedRow{{Key: f.Key, VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: body, Date: alertAt, Channel: finding.ChannelAlert}}); err != nil {
+		t.Fatal(err)
+	}
+	now := alertAt.Add(72 * time.Hour)
+	notes, err := notify(db, []finding.Finding{f}, true, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || !notes[0].Reminder {
+		t.Fatalf("notifications = %+v, want one reminder", notes)
+	}
+	row, ok := storedRows(t, db)["reminder|"+f.Key]
+	if !ok || row.Channel != finding.ChannelReminder || !row.Date.Equal(now) {
+		t.Fatalf("reminder row = %+v, want one on channel reminder at now", row)
+	}
+	if again, err := notify(db, []finding.Finding{f}, true, false, now.Add(time.Hour)); err != nil || len(again) != 0 {
+		t.Errorf("second notify = %+v, %v, want no reminder", again, err)
+	}
+}
+
+func storedRows(t *testing.T, db *edb.DB) map[string]edb.NotifiedRow {
+	t.Helper()
+	rows, err := db.Notified()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}

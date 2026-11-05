@@ -1,5 +1,11 @@
 package finding
 
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
 // Alerts reports whether a finding interrupts the person at once (ruling
 // R69). Only a proven threat does: a certain malicious package, or a certain
 // finding that attackers use and that has a fix. A finding that attackers use
@@ -22,4 +28,61 @@ func Alerts(f Finding) bool {
 // moment that a finding used by attackers alerts after it waited in the summary.
 func fixCame(old, cur Facts) bool {
 	return old.NoFix && !cur.NoFix
+}
+
+// alertReminderAfter is how long an alert stays alone before its one reminder
+// comes (ruling R69): the finding is still open after 3 days.
+const alertReminderAfter = 72 * time.Hour
+
+// Reminders returns the reminder alerts to send now, and the rows to record
+// for them (ruling R69). An alert gets one reminder, when its newest alert
+// row is 72 hours old or more, no reminder row is newer than that row, and an
+// active finding of the same notify ID still Alerts. A fixed finding stops
+// alerting, so it gets none. Rows of channel first or summary are not alerts
+// and never start the clock. A newer alert row of the same ID moves the
+// reminder, because it is the newer news.
+//
+// The reminder row is keyed "reminder|" plus the key of the first alerting
+// finding: notified.key is the primary key, so the alert row must stay as it
+// is. Its vuln is the notify ID, so cleanup keeps it as long as the alert row.
+// The "Tomorrow" mark does not exist yet; the plan that adds it must make the
+// reminder skip a finding that has it (ruling R69).
+//
+// The title is "Still to do: " plus the title that the alert had, built from
+// the same findings. The caller records the rows only when the scan records,
+// and does not call this at the first scan, which has no alert row.
+func Reminders(active []Finding, sent map[string]Sent, now time.Time) ([]Notification, map[string]Sent) {
+	lastAlert, lastReminder := map[string]time.Time{}, map[string]time.Time{}
+	for _, s := range sent {
+		switch s.Channel {
+		case ChannelAlert:
+			if s.Date.After(lastAlert[s.VulnID]) {
+				lastAlert[s.VulnID] = s.Date
+			}
+		case ChannelReminder:
+			if s.Date.After(lastReminder[s.VulnID]) {
+				lastReminder[s.VulnID] = s.Date
+			}
+		}
+	}
+	due := map[string][]Finding{}
+	for _, f := range active {
+		id := NotifyID(f)
+		at, ok := lastAlert[id]
+		if !ok || now.Sub(at) < alertReminderAfter || !lastReminder[id].Before(at) || !Alerts(f) {
+			continue
+		}
+		due[id] = append(due[id], f)
+	}
+	recorded := map[string]Sent{}
+	for id, fs := range due {
+		first := slices.MinFunc(fs, func(a, b Finding) int { return strings.Compare(a.Key, b.Key) })
+		recorded["reminder|"+first.Key] = Sent{VulnID: id, Tier: first.Tier, Facts: first.Facts, Date: now, Channel: ChannelReminder}
+	}
+	notes := buildNotifications(due, active, nil, nil, now)
+	for i := range notes {
+		notes[i].Title = "Still to do: " + notes[i].Title
+		notes[i].Reminder = true
+	}
+	return notes, recorded
 }

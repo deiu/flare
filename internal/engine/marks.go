@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"time"
@@ -34,7 +35,8 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 
 // notify returns the alerts of the active findings and records them as sent
 // at now, each on the channel that finding.Notifications gives (ruling R69).
-// With first true it is the first scan, which never alerts. With record false
+// It adds the reminders of alerts that stayed open for 3 days, recorded on
+// channel reminder. With first true it is the first scan, which never alerts. With record false
 // (Options.NoNotifyState) it reads the state and writes nothing, so a dry run
 // does not use up an alert.
 func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.Time) ([]finding.Notification, error) {
@@ -43,6 +45,15 @@ func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.T
 		return nil, err
 	}
 	notes, due := finding.Notifications(active, sent, now, first)
+	if !first {
+		// The reminders read the rows of this scan too, so an alert that
+		// this scan sends is never reminded of in the same scan.
+		seen := maps.Clone(sent)
+		maps.Copy(seen, due)
+		reminders, rows := finding.Reminders(active, seen, now)
+		notes = append(notes, reminders...)
+		maps.Copy(due, rows)
+	}
 	if !record || len(due) == 0 {
 		return notes, nil
 	}

@@ -2,6 +2,7 @@ package finding
 
 import (
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
@@ -57,5 +58,64 @@ func TestAFixThatComesIsSeenOnlyWhenTheOldFactsHadNone(t *testing.T) {
 	}
 	if fixCame(Facts{}, Facts{}) || fixCame(Facts{NoFix: true}, Facts{NoFix: true}) || fixCame(Facts{}, Facts{NoFix: true}) {
 		t.Error("fixCame is true without a change from no fix to a fix")
+	}
+}
+
+// alertRow is the sent row of an alert about f, made at date.
+func alertRow(f Finding, ch string, date time.Time) map[string]Sent {
+	return map[string]Sent{f.Key: {VulnID: NotifyID(f), Tier: f.Tier, Facts: f.Facts, Date: date, Channel: ch}}
+}
+
+func TestAnOpenAlertGetsOneReminderAfterThreeDays(t *testing.T) {
+	f := kevMacOS()
+	t.Run("71 hours old", func(t *testing.T) {
+		got, rec := Reminders([]Finding{f}, alertRow(f, ChannelAlert, now.Add(-71*time.Hour)), now)
+		if len(got) != 0 || len(rec) != 0 {
+			t.Errorf("reminders %+v and recorded %v, want none", got, rec)
+		}
+	})
+	sent := alertRow(f, ChannelAlert, now.Add(-72*time.Hour))
+	alert, _ := Notifications([]Finding{f}, nil, now, false)
+	got, rec := Reminders([]Finding{f}, sent, now)
+	if len(got) != 1 || !got[0].Reminder || got[0].Title != "Still to do: "+alert[0].Title || got[0].VulnID != macGroupID {
+		t.Fatalf("reminders = %+v, want one reminder titled after the alert %q", got, alert[0].Title)
+	}
+	row, ok := rec["reminder|"+f.Key]
+	if len(rec) != 1 || !ok || row.Channel != ChannelReminder || row.VulnID != macGroupID || !row.Date.Equal(now) {
+		t.Fatalf("recorded %v, want one reminder row under the alert's ID", rec)
+	}
+	both := map[string]Sent{f.Key: sent[f.Key], "reminder|" + f.Key: row}
+	if again, _ := Reminders([]Finding{f}, both, now.Add(24*time.Hour)); len(again) != 0 {
+		t.Errorf("a second reminder came: %+v", again)
+	}
+}
+
+func TestAFixedAlertGetsNoReminder(t *testing.T) {
+	f := kevMacOS()
+	sent := alertRow(f, ChannelAlert, now.Add(-96*time.Hour))
+	if got, rec := Reminders(nil, sent, now); len(got) != 0 || len(rec) != 0 {
+		t.Errorf("reminders %+v and recorded %v for a finding that is gone, want none", got, rec)
+	}
+	waiting := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityHigh, false)
+	if got, _ := Reminders([]Finding{waiting}, alertRow(waiting, ChannelAlert, now.Add(-96*time.Hour)), now); len(got) != 0 {
+		t.Errorf("a finding that no longer alerts got a reminder: %+v", got)
+	}
+}
+
+func TestANewerAlertMovesTheReminder(t *testing.T) {
+	f := kevMacOS()
+	sent := alertRow(f, ChannelAlert, now.Add(-96*time.Hour))
+	sent["newer"] = Sent{VulnID: macGroupID, Tier: Notify, Facts: f.Facts, Date: now.Add(-24 * time.Hour), Channel: ChannelAlert}
+	if got, _ := Reminders([]Finding{f}, sent, now); len(got) != 0 {
+		t.Errorf("a reminder came 1 day after the newer alert: %+v", got)
+	}
+}
+
+func TestOnlyAnAlertRowStartsTheReminderClock(t *testing.T) {
+	f := kevMacOS()
+	for _, ch := range []string{ChannelFirst, ChannelSummary} {
+		if got, _ := Reminders([]Finding{f}, alertRow(f, ch, now.Add(-96*time.Hour)), now); len(got) != 0 {
+			t.Errorf("a row on channel %q gave a reminder: %+v", ch, got)
+		}
 	}
 }
