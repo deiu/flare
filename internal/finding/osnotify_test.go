@@ -2,6 +2,7 @@ package finding
 
 import (
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/match"
@@ -24,7 +25,7 @@ func TestTwoKEVReleasesOfOneOSAreOneNotification(t *testing.T) {
 		notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true),
 		notifyRelease("SOFA-macOS-15.10", "15.10", "15.5", true),
 	}
-	got, rec := Notifications(fs, nil, now)
+	got, rec := Notifications(fs, nil, now, false)
 	if len(got) != 1 {
 		t.Fatalf("want one notification, got %+v", got)
 	}
@@ -40,33 +41,35 @@ func TestTwoKEVReleasesOfOneOSAreOneNotification(t *testing.T) {
 }
 
 func TestAnotherKEVReleaseOfAnAlreadyNotifiedOSGroupIsQuiet(t *testing.T) {
-	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)}, nil, now)
+	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)}, nil, now, false)
 	fs := []Finding{
 		notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true),
 		notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", true),
 	}
-	if got, _ := Notifications(fs, sent, now); len(got) != 0 {
+	if got, _ := Notifications(fs, sent, now, false); len(got) != 0 {
 		t.Errorf("a third release is not more urgent when the group is notify and KEV: %+v", got)
 	}
 }
 
 func TestAnOSUpdateThatIsStillBehindKeepsTheGroupQuiet(t *testing.T) {
-	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", true)}, nil, now)
+	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", true)}, nil, now, false)
 	// The person updated to 15.6, which is still behind 15.7: the keys change
 	// with the installed version, the group does not.
 	fs := []Finding{notifyRelease("SOFA-macOS-15.7", "15.7", "15.6", true)}
-	if got, _ := Notifications(fs, sent, now); len(got) != 0 {
+	if got, _ := Notifications(fs, sent, now, false); len(got) != 0 {
 		t.Errorf("same group, not more urgent: %+v", got)
 	}
 }
 
 func TestAnOSGroupNotifiesAgainWhenItBecomesMoreUrgent(t *testing.T) {
-	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", false)}, nil, now)
+	// A release that is not in KEV does not alert (ruling R69); the summary
+	// told the person about it.
+	sent := rowsOf([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", false)}, ChannelSummary, now)
 	fs := []Finding{
 		notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", false),
 		notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", true),
 	}
-	got, _ := Notifications(fs, sent, now)
+	got, _ := Notifications(fs, sent, now, false)
 	if len(got) != 1 || got[0].VulnID != macGroupID || !got[0].KEV || len(got[0].FindingKeys) != 2 {
 		t.Errorf("a new KEV release must notify once with the whole group: %+v", got)
 	}
@@ -76,7 +79,7 @@ func TestOSNotificationTitleNamesTheHighestFixOfTheWholeGroup(t *testing.T) {
 	list := notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", false)
 	list.Tier = List
 	fs := []Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true), list}
-	got, _ := Notifications(fs, nil, now)
+	got, _ := Notifications(fs, nil, now, false)
 	if len(got) != 1 || got[0].Title != "Update macOS to 15.7" || got[0].Action != got[0].Title || len(got[0].FindingKeys) != 2 {
 		t.Errorf("the title must match the group's fix: %+v", got)
 	}
@@ -87,7 +90,7 @@ func TestTwoOSComponentsAtDifferentPathsNeverShareANotification(t *testing.T) {
 	b := notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)
 	b.Component.Location.Path = "/other/SystemVersion.plist"
 	b.Key += "|other"
-	got, _ := Notifications([]Finding{a, b}, nil, now)
+	got, _ := Notifications([]Finding{a, b}, nil, now, false)
 	if len(got) != 2 {
 		t.Errorf("want two notifications, got %+v", got)
 	}
@@ -98,6 +101,7 @@ func TestTwoOSComponentsAtDifferentPathsNeverShareANotification(t *testing.T) {
 func noFixRelease(release string, kev bool) Finding {
 	f := notifyRelease(release, "", "15.5", kev)
 	f.Fix = match.Fix{NoFix: true}
+	f.Facts.NoFix = true
 	f.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove macOS or limit its use"}
 	return f
 }
@@ -106,13 +110,13 @@ func noFixRelease(release string, kev bool) Finding {
 // whose action is not update_os: it is still one problem of the same OS, so
 // it shares the group's notify-once state and its notification.
 func TestAnOSReleaseWithNoFixStaysInTheOSGroup(t *testing.T) {
-	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)}, nil, now)
+	_, sent := Notifications([]Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true)}, nil, now, false)
 	fs := []Finding{notifyRelease("SOFA-macOS-15.6", "15.6", "15.5", true), noFixRelease("SOFA-macOS-15.7", true)}
-	if got, _ := Notifications(fs, sent, now); len(got) != 0 {
+	if got, _ := Notifications(fs, sent, now, false); len(got) != 0 {
 		t.Errorf("a release with no fix of an already notified OS group must stay quiet: %+v", got)
 	}
 
-	got, rec := Notifications(fs, nil, now)
+	got, rec := Notifications(fs, nil, now, false)
 	if len(got) != 1 || got[0].VulnID != macGroupID || got[0].Title != "Update macOS to 15.6" || len(got[0].FindingKeys) != 2 {
 		t.Errorf("want one group notification with both releases and the fix of the one that has it: %+v", got)
 	}
@@ -122,7 +126,10 @@ func TestAnOSReleaseWithNoFixStaysInTheOSGroup(t *testing.T) {
 		}
 	}
 
-	only, _ := Notifications([]Finding{noFixRelease("SOFA-macOS-15.7", true)}, nil, now)
+	// A KEV release with no fix waits for the summary (ruling R69), which
+	// builds its item the same way as an alert.
+	s, _ := BuildSummary([]Finding{noFixRelease("SOFA-macOS-15.7", true)}, nil, time.Time{}, now)
+	only := s.New
 	if len(only) != 1 || only[0].VulnID != macGroupID || only[0].Action != "No fix exists: remove macOS or limit its use" {
 		t.Errorf("a group with no fix must keep the finding's own action and no update title: %+v", only)
 	}

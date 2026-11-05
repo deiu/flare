@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/testfeed"
 )
 
 // mustRun runs one scan and fails the test on an error.
@@ -26,11 +29,54 @@ func mustRun(t *testing.T, o Options) finding.Output {
 	return out
 }
 
+// writePillow writes a Python project that pins pillow 9.5.0, which the
+// frozen feed has a KEV record with a fix for: a proven threat that alerts
+// (ruling R69).
+func writePillow(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("pillow==9.5.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// layer1Code returns the code folder of a golden layer 1 case.
+func layer1Code(t *testing.T, name string) string {
+	t.Helper()
+	return filepath.Join(filepath.Dir(testfeed.Root()), "layer1", name, "input", "code")
+}
+
+// runFirstScan runs one recording scan of no folder, so that the scans of
+// a test that come after it are not the first scan, which never alerts
+// (ruling R69).
+func runFirstScan(t *testing.T, o Options) {
+	t.Helper()
+	o.Folders, o.NoNotifyState = []string{resolved(t, t.TempDir())}, false
+	mustRun(t, o)
+}
+
+// notifiedRows reads the notified rows of the engine database.
+func notifiedRows(t *testing.T, o Options) map[string]edb.NotifiedRow {
+	t.Helper()
+	var rows map[string]edb.NotifiedRow
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		rows, err = db.Notified()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
 func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
 	repoA, repoB := resolved(t, t.TempDir()), resolved(t, t.TempDir())
-	writeLodash(t, repoA)
-	writeLodash(t, repoB)
+	writePillow(t, repoA)
+	writePillow(t, repoB)
 	o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
+	runFirstScan(t, o)
 
 	steps := []struct {
 		name          string
@@ -52,6 +98,130 @@ func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
 		if s.want == 1 && len(out.Notifications[0].FindingKeys) != 2 {
 			t.Errorf("%s: notification = %+v, want one for the CVE in both repos", s.name, out.Notifications[0])
 		}
+	}
+}
+
+// TestTheFirstScanOfTheEngineNeverAlerts checks ruling R69 in a run: the
+// first scan that records its notifications gives no alert and records what
+// would alert on channel first, and the next scan stays quiet about it.
+// Only a database with no first scan and no saved output has a first scan:
+// a database from before this build (a saved output, no first_scan) can
+// alert, but a KEV finding that the old rule told stays quiet (Review Focus
+// 2).
+func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
+	feedDir := builtFeed(t, "seq1")
+	pypi, mal := resolved(t, t.TempDir()), resolved(t, layer1Code(t, "code-malicious"))
+	writePillow(t, pypi)
+
+	t.Run("a new database", func(t *testing.T) {
+		o := codeOptions(t, feedDir, pypi)
+		o.NoNotifyState = false
+		if out := mustRun(t, o); len(out.Notifications) != 0 {
+			t.Errorf("the first scan alerted: %+v", out.Notifications)
+		}
+		rows := notifiedRows(t, o)
+		if len(rows) != 1 {
+			t.Fatalf("notified rows = %v, want the pillow finding", rows)
+		}
+		for key, r := range rows {
+			if r.Channel != finding.ChannelFirst {
+				t.Errorf("row %s is on channel %q, want %q", key, r.Channel, finding.ChannelFirst)
+			}
+		}
+		o.Now = func() time.Time { return testNow.Add(time.Hour) }
+		if out := mustRun(t, o); len(out.Notifications) != 0 {
+			t.Errorf("the second scan alerted about what the first scan saw: %+v", out.Notifications)
+		}
+		o.Folders = []string{pypi, mal}
+		if out := mustRun(t, o); len(out.Notifications) != 1 || !out.Notifications[0].Malicious {
+			t.Errorf("notifications = %+v, want one alert for the new malicious package", out.Notifications)
+		}
+	})
+
+	t.Run("a database from before this build", func(t *testing.T) {
+		o := codeOptions(t, feedDir, pypi)
+		// The dry scan stores the pillow finding; the old rule told it, with
+		// no channel, and saved an output.
+		out := mustRun(t, o)
+		if len(out.Findings) != 1 {
+			t.Fatalf("findings = %v, want the pillow finding", keysOf(out.Findings))
+		}
+		f := out.Findings[0]
+		facts, err := json.Marshal(f.Facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := withDB(o, func(db *edb.DB) error {
+			if err := db.SaveNotified([]edb.NotifiedRow{{Key: f.Key, VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: facts, Date: testNow}}); err != nil {
+				return err
+			}
+			return db.SaveOutput([]byte(`{}`), testNow)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		o.NoNotifyState = false
+		o.Folders = []string{pypi, mal}
+		got := mustRun(t, o).Notifications
+		if len(got) != 1 || !got[0].Malicious {
+			t.Errorf("notifications = %+v, want one alert for the malicious package and none for pillow", got)
+		}
+	})
+}
+
+// TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw checks ruling R44 under
+// ruling R69: a row on channel first was never shown, so it does not count
+// as told, and the agent may not mark the finding. A KEV finding cannot show
+// this, because the agent may never mark it; a certain finding with Apple's
+// note and a fix alerts like KEV and reaches the told check. The engine
+// finding of a host browser with Google's note does the same on the R66 path.
+func TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw(t *testing.T) {
+	apple := finding.Finding{
+		Key:       "vuln|Flare:macapp|pages|/Applications/Pages.app|1.0|CVE-1",
+		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "pages", Version: "1.0", Location: inventory.Location{Path: "/Applications/Pages.app"}},
+		Kind:      finding.KindVuln, VulnID: "CVE-1", Confidence: "certain", AppleExploited: true,
+		Severity: feed.Severity{Level: feed.SeverityHigh}, Fix: match.Fix{Version: "1.1"},
+	}
+	engine := finding.Finding{
+		Key: "vuln|Flare:macapp|chrome|/Applications/Arc.app|154.0.8037.98|CVE-2",
+		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "154.0.8037.98",
+			Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
+		Kind: finding.KindVuln, VulnID: "CVE-2", Confidence: "not_sure", Reasons: []string{"browser_engine"}, GoogleExploited: true,
+		Severity: feed.Severity{Level: feed.SeverityHigh}, Fix: match.Fix{Version: "155.0"}, FirstSeen: testNow.Add(-time.Hour),
+	}
+	for _, f := range []*finding.Finding{&apple, &engine} {
+		f.Facts = finding.FactsOf(*f)
+		f.Tier = finding.Tier(f.Facts)
+		if !finding.Alerts(*f) {
+			t.Fatalf("%s does not alert, so the first scan would not record it", f.Key)
+		}
+	}
+	tests := []struct {
+		name     string
+		f        finding.Finding
+		channels []string
+		refused  bool
+	}{
+		{"a finding with Apple's note and only a first row is refused", apple, []string{finding.ChannelFirst}, true},
+		{"a finding with Apple's note that was alerted may be marked", apple, []string{finding.ChannelAlert}, false},
+		{"an engine finding with Google's note and only a first row is refused", engine, []string{finding.ChannelFirst}, true},
+		{"an engine finding with Google's note that the summary told may be marked", engine, []string{finding.ChannelSummary}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := Options{DataDir: t.TempDir(), Now: func() time.Time { return testNow }}
+			storeFinding(t, o, tt.f)
+			var rows []edb.NotifiedRow
+			for _, ch := range tt.channels {
+				rows = append(rows, edb.NotifiedRow{Key: tt.f.Key, VulnID: finding.NotifyID(tt.f), Tier: tt.f.Tier, Facts: []byte("{}"), Date: testNow, Channel: ch})
+			}
+			if err := withDB(o, func(db *edb.DB) error { return db.SaveNotified(rows) }); err != nil {
+				t.Fatal(err)
+			}
+			err := AgentMark(o, tt.f.Key, "only a test")
+			if tt.refused != errors.Is(err, ErrAgentRefused) || !tt.refused && err != nil {
+				t.Errorf("AgentMark error = %v, want refused %v", err, tt.refused)
+			}
+		})
 	}
 }
 

@@ -154,57 +154,80 @@ type Sent struct {
 // chose at most one reminder in 30 days.
 const engineReminderAfter = 30 * 24 * time.Hour
 
-// Notifications returns the notifications to send now and the findings they
-// cover, by key, with the tier and facts to record as sent.
+// Notifications returns the alerts to send now and the findings they cover,
+// by key, with the tier, facts and channel to record as sent.
 //
-// Main design 7.2: one CVE in many repos or components is one notification,
-// and it notifies again only when it becomes more urgent. Ruling R28: the
-// state is per primary ID, not per finding key, because a repeated alarm is
-// the owner's worst error; a version bump that is still affected, a rebuilt
-// image with a new digest or a repo read for the first time gives a new key
-// for a CVE the person was already told about.
+// Ruling R69 (owner decision 2026-11-05): only a proven threat interrupts the
+// person (Alerts). Every other due finding waits for the daily summary
+// (BuildSummary), so here the tier alone never makes an alert.
 //
-// A finding is due when its tier is notify and it is more urgent than what
-// was sent for its primary ID: the highest tier, KEV, severity and exposure
-// of all the sent rows of that ID (none when the ID was never sent). The
-// tier check comes first because MoreUrgent is also true for changes that
-// stay below notify (a new exposure on a list finding), and those must never
-// alarm the person.
+// Main design 7.2: one CVE in many repos or components is one alert, and it
+// alerts again only when it becomes more urgent. Ruling R28: the state is per
+// primary ID, not per finding key, because a repeated alarm is the owner's
+// worst error; a version bump that is still affected, a rebuilt image with a
+// new digest or a repo read for the first time gives a new key for a CVE the
+// person was already told about.
+//
+// A finding is due when Alerts is true and its notify ID has no sent row, or
+// it is more urgent than the merge of the rows of that ID (MoreUrgent), or
+// its fix came since then (fixCame): a finding used by attackers with no fix
+// waited in the summary, and its fix is the news. The rows of every channel
+// count here. A summary row told the person already, and a row on channel
+// first stands for a finding that the first summary lists, so neither may
+// make an alert of the same facts. A row from before ruling R69 reads as an
+// alert row (edb), so a KEV finding that the old rule told stays quiet.
+//
+// The first scan never alerts (first true): the person has just installed
+// Flare, and the first summary lists all it found. Its due findings are
+// recorded on channel first, which keeps the next scans from alerting about
+// them. Later due findings are recorded on channel alert.
 //
 // Ruling R31: the releases of one OS component are one problem for the
 // person, who does one update, so they share one ID:
 // `update_os:<ecosystem>:<name>:<location>`, without the installed version,
-// so that an update that is still behind keeps the state. A later release
-// record, or a new installed version, then notifies only when it makes the
-// group more urgent.
+// so that an update that is still behind keeps the state. Ruling R59 does the
+// same for the vulnerabilities of one Mac tool. A group alert lists every
+// member, so it records every member that the summary would list too (tier
+// notify, or EngineDue), with its own facts: else a critical member that did
+// not alert would be news to the next summary, right after the alert.
 //
-// Ruling R66 (owner decision 2026-11-05): an engine finding of a host browser
-// (R60) is due like a notify finding when EngineDue says so, although its
-// tier stays top. The row records that real tier, so the group stays quiet
-// at the next scan with the same state, and the host's own certain notify
-// finding is still more urgent than it.
+// Ruling R66: an engine finding of a host browser alerts, marked not sure,
+// when Alerts says so, although its tier stays top. The row records that
+// real tier, so the host's own certain finding is still more urgent than it.
 //
-// The reminder of ruling R67, for an engine that looks stuck, is not here:
-// ruling R69 puts it in the daily summary (BuildSummary).
-//
-// The due findings of one primary ID make one notification, which takes its
-// title, severity, KEV flag and action from the most urgent of them. The
-// findings that are not due stay out of it, because they were sent already.
-// The notifications are sorted by vulnerability ID.
-func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Notification, map[string]Sent) {
+// The due findings of one primary ID make one alert, which takes its title,
+// severity, KEV flag and action from the most urgent of them. The alerts are
+// sorted by vulnerability ID.
+func Notifications(active []Finding, sent map[string]Sent, now time.Time, first bool) ([]Notification, map[string]Sent) {
+	channel := ChannelAlert
+	if first {
+		channel = ChannelFirst
+	}
 	told := sentByVuln(sent)
 	due := map[string][]Finding{}
 	recorded := map[string]Sent{}
 	for _, f := range active {
-		if f.Tier != Notify && !EngineDue(f) {
+		if !Alerts(f) {
 			continue
 		}
 		id := NotifyID(f)
-		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
+		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) && !fixCame(s.Facts, f.Facts) {
 			continue
 		}
 		due[id] = append(due[id], f)
-		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
+		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
+	}
+	// The other members of a group that alerts: the alert lists them, so the
+	// summary must not show them as new (rulings R59 and R31).
+	for _, f := range active {
+		id := NotifyID(f)
+		if _, ok := recorded[f.Key]; ok || due[id] == nil || !isGrouped(f) || f.Tier != Notify && !EngineDue(f) {
+			continue
+		}
+		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
+	}
+	if first {
+		return []Notification{}, recorded
 	}
 	return buildNotifications(due, active, nil, nil, now), recorded
 }
@@ -339,9 +362,9 @@ func EngineDue(f Finding) bool {
 // notified or a later one that is still behind. It must be 30 days or more,
 // as must the last notification of the group. A finding is new only when its
 // key was never sent and it was first seen after that last notification: a
-// member that was in an earlier notification without its own row (a KEV
-// notification records only the due findings) is not news. Only the new
-// findings are the reminder's due findings.
+// member that was in an earlier notification without its own row (a
+// notification of the rule before R69 recorded only its due findings) is not
+// news. Only the new findings are the reminder's due findings.
 //
 // It also returns the engine age of each group, which the title counts from.
 func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sent, due map[string][]Finding, now time.Time) (map[string][]Finding, map[string]time.Time) {

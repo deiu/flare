@@ -56,6 +56,7 @@ func TestTheAlertStateIsStored(t *testing.T) {
 		LastComplete: time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC),
 		BlindSince:   time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC),
 		BlindAlerted: true,
+		FirstScan:    time.Date(2026, 10, 30, 7, 0, 0, 0, time.UTC),
 	}
 	if err := d.SaveAlertState(want); err != nil {
 		t.Fatal(err)
@@ -65,7 +66,7 @@ func TestTheAlertStateIsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !got.LastSummary.Equal(want.LastSummary) || !got.LastComplete.Equal(want.LastComplete) ||
-		!got.BlindSince.Equal(want.BlindSince) || !got.BlindAlerted {
+		!got.BlindSince.Equal(want.BlindSince) || !got.BlindAlerted || !got.FirstScan.Equal(want.FirstScan) {
 		t.Errorf("AlertState = %+v, want %+v", got, want)
 	}
 

@@ -282,25 +282,28 @@ func TestAgentEnableNeedsAPerson(t *testing.T) {
 // TestScanRecordsNotificationsOnlyWithNotify checks ruling R39: a scan
 // records its notifications as sent only with --notify, which the app
 // passes, so an agent that runs the command cannot use one up before the
-// person sees it.
+// person sees it. The malicious package alerts (ruling R69), and the first
+// step is the first scan, of an empty folder, which never alerts.
 func TestScanRecordsNotificationsOnlyWithNotify(t *testing.T) {
 	feedDir := t.TempDir()
 	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
 	repo := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "code-malicious", "input", "code")
-	data, home, root := t.TempDir(), t.TempDir(), t.TempDir()
+	data, home, root, empty := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	steps := []struct {
 		name   string
+		folder string
 		notify bool
 		want   int // notifications in the output
 	}{
-		{"a scan without --notify shows the notification", false, 1},
-		{"a second scan without --notify shows it again, because nothing was recorded", false, 1},
-		{"a scan with --notify sends it and records it", true, 1},
-		{"the next scan with --notify sends nothing new", true, 0},
+		{"the first scan with --notify ends the first scan", empty, true, 0},
+		{"a scan without --notify shows the notification", repo, false, 1},
+		{"a second scan without --notify shows it again, because nothing was recorded", repo, false, 1},
+		{"a scan with --notify sends it and records it", repo, true, 1},
+		{"the next scan with --notify sends nothing new", repo, true, 0},
 	}
 	for _, s := range steps {
 		args := []string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
-			"--home", home, "--root", root, "--areas", "code", "--folders", repo}
+			"--home", home, "--root", root, "--areas", "code", "--folders", s.folder}
 		if s.notify {
 			args = append(args, "--notify")
 		}

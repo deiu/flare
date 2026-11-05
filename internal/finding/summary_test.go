@@ -328,3 +328,15 @@ func TestTheStuckEngineReminderIsInTheSummary(t *testing.T) {
 		}
 	})
 }
+
+// TestASummaryItemOfAnEngineWithNoFixNamesNoFix checks the engine title of
+// ruling R66 in the summary, where an engine group with no fix now goes
+// (ruling R69): it names the engine and no upstream fix.
+func TestASummaryItemOfAnEngineWithNoFixNamesNoFix(t *testing.T) {
+	f := arcEngine("CVE-2026-0001", "", feed.SeverityCritical, false, match.ReasonBrowserEngine)
+	f.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove arc or limit its use"}
+	s, _ := BuildSummary([]Finding{f}, nil, time.Time{}, now)
+	if len(s.New) != 1 || s.New[0].Title != "arc: Chromium 154.0.8037.98, 1 vulnerability, 1 critical, not sure" || !s.New[0].NotSure {
+		t.Errorf("summary items = %+v, want the engine title with no fix, not sure", s.New)
+	}
+}

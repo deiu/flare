@@ -110,6 +110,10 @@ type AlertState struct {
 	// BlindAlerted is true once the "Flare cannot see" alert was sent for
 	// the current blind period.
 	BlindAlerted bool
+	// FirstScan is the end of the first scan that recorded its
+	// notifications. The first scan never alerts, so while it is zero the
+	// next scan is the first one.
+	FirstScan time.Time
 }
 
 const (
@@ -117,13 +121,14 @@ const (
 	alertLastComplete = "last_complete_scan"
 	alertBlindSince   = "blind_since"
 	alertBlindAlerted = "blind_alerted"
+	alertFirstScan    = "first_scan"
 )
 
 // AlertState returns the stored alert state; a new database gives the zero
 // value.
 func (d *DB) AlertState() (AlertState, error) {
-	rows, err := d.rd.Query(`SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)`,
-		alertLastSummary, alertLastComplete, alertBlindSince, alertBlindAlerted)
+	rows, err := d.rd.Query(`SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?, ?)`,
+		alertLastSummary, alertLastComplete, alertBlindSince, alertBlindAlerted, alertFirstScan)
 	if err != nil {
 		return AlertState{}, err
 	}
@@ -152,6 +157,8 @@ func (d *DB) AlertState() (AlertState, error) {
 			s.LastComplete = t
 		case alertBlindSince:
 			s.BlindSince = t
+		case alertFirstScan:
+			s.FirstScan = t
 		}
 	}
 	return s, rows.Err()
@@ -177,6 +184,7 @@ func (d *DB) SaveAlertState(s AlertState) error {
 	for k, v := range map[string]string{
 		alertLastSummary: enc(s.LastSummary), alertLastComplete: enc(s.LastComplete),
 		alertBlindSince: enc(s.BlindSince), alertBlindAlerted: alerted,
+		alertFirstScan: enc(s.FirstScan),
 	} {
 		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {

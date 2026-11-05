@@ -32,15 +32,17 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 	return active, marked, nil
 }
 
-// notify returns the notifications of the active findings and records them
-// as sent at now. With record false (Options.NoNotifyState) it reads the
-// state and writes nothing, so a dry run does not use up a notification.
-func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([]finding.Notification, error) {
+// notify returns the alerts of the active findings and records them as sent
+// at now, each on the channel that finding.Notifications gives (ruling R69).
+// With first true it is the first scan, which never alerts. With record false
+// (Options.NoNotifyState) it reads the state and writes nothing, so a dry run
+// does not use up an alert.
+func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.Time) ([]finding.Notification, error) {
 	sent, err := sentRows(db)
 	if err != nil {
 		return nil, err
 	}
-	notes, due := finding.Notifications(active, sent, now)
+	notes, due := finding.Notifications(active, sent, now, first)
 	if !record || len(due) == 0 {
 		return notes, nil
 	}
@@ -50,9 +52,35 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 		if err != nil {
 			return nil, err
 		}
-		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now, Channel: finding.ChannelAlert})
+		save = append(save, edb.NotifiedRow{Key: key, VulnID: s.VulnID, Tier: s.Tier, Facts: body, Date: now, Channel: s.Channel})
 	}
 	return notes, db.SaveNotified(save)
+}
+
+// isFirstScan reports whether this scan is the first one, which never alerts
+// (ruling R69). A database that a recording scan used already has a first
+// scan date. A database from before ruling R69 has none, but it has the saved
+// output of an earlier scan, and its person was told by the old rule, so it
+// can alert at once.
+func isFirstScan(db *edb.DB) (bool, error) {
+	st, err := db.AlertState()
+	if err != nil || !st.FirstScan.IsZero() {
+		return false, err
+	}
+	_, saved, err := db.LastOutput()
+	return !saved, err
+}
+
+// recordFirstScan stores now as the end of the first scan when no first scan
+// is stored yet, so that the next scan of any kind can alert. It keeps the
+// date of the first scan.
+func recordFirstScan(db *edb.DB, now time.Time) error {
+	st, err := db.AlertState()
+	if err != nil || !st.FirstScan.IsZero() {
+		return err
+	}
+	st.FirstScan = now
+	return db.SaveAlertState(st)
 }
 
 // sentRows reads the notified rows as the finding package uses them, by
@@ -117,6 +145,10 @@ func Mark(o Options, key, reason string) error {
 // lists every member that was there (ruling R59). A group row from before
 // the finding does not count, because a reminder (ruling R67) is only about
 // the engine findings that came after the last notification.
+//
+// Ruling R69: a row on channel first does not count as told. The first scan
+// never alerts and shows nothing at once, so the person has not seen the
+// finding until the first summary or a later alert.
 func AgentMark(o Options, key, reason string) error {
 	return markAs(o, edb.WhoAgent, key, reason, func(db *edb.DB, f finding.Finding) error {
 		switch {
@@ -127,9 +159,15 @@ func AgentMark(o Options, key, reason string) error {
 		case f.KEV != nil:
 			return fmt.Errorf("%w: %s is exploited in the wild (KEV) and notifies; only the owner can mark it", ErrAgentRefused, key)
 		}
-		rows, err := db.Notified()
+		all, err := db.Notified()
 		if err != nil {
 			return err
+		}
+		rows := make(map[string]edb.NotifiedRow, len(all))
+		for key, r := range all {
+			if r.Channel != finding.ChannelFirst {
+				rows[key] = r
+			}
 		}
 		if finding.EngineDue(f) {
 			// A reminder (ruling R67) tells the person only about engine

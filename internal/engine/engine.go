@@ -460,7 +460,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if out.Notifications, err = notify(db, active, !o.NoNotifyState, out.Generated); err != nil {
+	// The first scan is read before this scan saves its own output.
+	first, err := isFirstScan(db)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	if out.Notifications, err = notify(db, active, !o.NoNotifyState, first, out.Generated); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	out.Findings, out.Marked = active, marked
@@ -491,6 +496,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if wholeMac {
 		if err := saveOutput(db, out, o.NoNotifyState); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
+		}
+	}
+	// Ruling R69: a scan that records its notifications ends the first scan,
+	// whatever its areas or folders, so the next scan of any kind can alert.
+	// A dry run records nothing, so it does not end it. The notifications
+	// are recorded already, so a failure here is an error line: the next
+	// scan is then a first scan again and stays quiet, which is the smaller
+	// error than a failed scan.
+	if !o.NoNotifyState {
+		if err := recordFirstScan(db, out.Generated); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("the end of the first scan was not stored: %v", err))
 		}
 	}
 	return out, stats, nil
