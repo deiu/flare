@@ -20,38 +20,57 @@ type scanErrors struct {
 	// wide holds each area that failed as a whole, or gave an error line
 	// that names no path. Such an area checks none of its things.
 	wide map[string]bool
-	// paths holds, for each area, the paths that its error lines name.
-	paths map[string][]string
+	// lines holds, for each area, its error lines that name a path, whole.
+	// A path can itself hold ": " (a folder named "a: b"), so the line is not
+	// cut at the first ": "; lineCovers matches it against each thing path.
+	lines map[string][]string
 }
 
 // newScanErrors returns an empty scanErrors that add can fill.
 func newScanErrors() scanErrors {
-	return scanErrors{wide: map[string]bool{}, paths: map[string][]string{}}
+	return scanErrors{wide: map[string]bool{}, lines: map[string][]string{}}
 }
 
 // add files one error line of an area. The scanners write a line about one
 // input as "path: message" (see the Errors of internal/inventory/*/), so a
-// line that starts with "/" and has ": " after the path names that path. Any
-// other line ("process list: ...", "images: ...") cannot be tied to one
-// input, so it makes the whole area wide (doubt-means-not-sure).
+// line that starts with "/" and has ": " after it names a path. Any other
+// line ("process list: ...", "images: ...") cannot be tied to one input, so
+// it makes the whole area wide (doubt-means-not-sure).
+//
+// The mac app scan names a folder as the person gave it (~/Applications can
+// be a link), while its components hold the resolved path. So for each
+// ": " in the line, a prefix that resolves through a link is also kept in its
+// resolved form. A path that no longer exists keeps only its written form.
 func (e scanErrors) add(area, line string) {
-	if strings.HasPrefix(line, "/") {
-		if i := strings.Index(line, ": "); i > 0 {
-			e.paths[area] = append(e.paths[area], line[:i])
-			return
-		}
+	if !strings.HasPrefix(line, "/") || !strings.Contains(line, ": ") {
+		e.wide[area] = true
+		return
 	}
-	e.wide[area] = true
+	e.lines[area] = append(e.lines[area], line)
+	for i := strings.Index(line, ": "); i >= 0; {
+		if r, err := filepath.EvalSymlinks(line[:i]); err == nil && r != line[:i] {
+			e.lines[area] = append(e.lines[area], r+line[i:])
+		}
+		j := strings.Index(line[i+2:], ": ")
+		if j < 0 {
+			break
+		}
+		i += 2 + j
+	}
 }
 
 // checkedPlace returns the test of whether this scan checked the place of a
 // thing again (things design, section 4). Only a checked thing can be done;
 // one that is not checked keeps its last findings and shows the reason.
 //
-// covered is the result of coverage and stale holds the stale and missing
-// shards (the gaps that findingCoverage gets). The test must be at least as
-// strict as the store of findings: a thing that read as done while its stored
-// finding was kept would come back in the next scan as a new item.
+// covered is the result of coverage over the areas that ran (thingChecked),
+// and stale holds the stale and missing shards, the same gaps that
+// findingCoverage gets, so that a thing whose old data may be why its
+// findings are gone is never done. The test is about "done", not about the
+// store: the store keeps every stored finding of an area with any error line,
+// while this test judges each input on its own. A stored finding that the
+// store keeps does not bring a done thing back, because things are made from
+// the active findings and the store is read only for first_seen.
 //
 // The rules run in a fixed order, so that a thing with two problems always
 // shows the same reason: coverage, then the error lines, then the not
@@ -81,13 +100,13 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 				if errs.wide[area] {
 					return false, things.NotCheckedScanIncomplete
 				}
-				for _, p := range errs.paths[area] {
-					if overlaps(p, path) {
+				for _, line := range errs.lines[area] {
+					if lineCovers(line, path) {
 						return false, things.NotCheckedScanIncomplete
 					}
 				}
 				for _, e := range nc {
-					if blocksDone(e) && overlaps(e.Location, path) {
+					if blocksDone(e) && entryCovers(e, path) {
 						return false, e.Reason
 					}
 				}
@@ -132,9 +151,53 @@ func blocksDone(e inventory.NotChecked) bool {
 	return true
 }
 
-// overlaps says whether two places are the same, or one holds the other: an
-// error or not checked entry about a folder covers the things under it, and
-// one about a file inside a thing's folder covers that thing. A place that is
+// entryCovers says whether a not checked entry is about the place of a
+// thing. An entry of a whole image (too large, no package database it can
+// read) has the digest as its Location, while the thing path is the image
+// ref; the docker scan puts the ref in Name, so Name is matched too.
+func entryCovers(e inventory.NotChecked, path string) bool {
+	if overlaps(e.Location, path) {
+		return true
+	}
+	return e.Kind == inventory.KindImagePackage && e.Name == path
+}
+
+// lineCovers says whether an error line "errpath: message" is about the
+// place of a thing at path. The error path can be the thing path or a
+// folder above it (a folder that could not be listed), a file under it (a
+// bad Info.plist of an app), or the file that lists the thing: a Firefox
+// profile lists its extensions in <profile>/extensions.json, while each
+// extension has the path <profile>/extensions. That last case is the
+// narrowest rule that covers it: the same folder and name, with an extension
+// of letters only, so that a version folder 3.12.10 does not cover 3.12.1.
+// A path that is not absolute (an image ref) has no error line of its own.
+func lineCovers(line, path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	for q := path; ; q = filepath.Dir(q) {
+		if strings.HasPrefix(line, q+": ") {
+			return true
+		}
+		if q == filepath.Dir(q) {
+			break
+		}
+	}
+	if strings.HasPrefix(line, strings.TrimSuffix(path, string(filepath.Separator))+string(filepath.Separator)) {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(line, path+"."); ok {
+		ext, _, found := strings.Cut(rest, ": ")
+		return found && ext != "" && strings.IndexFunc(ext, func(r rune) bool {
+			return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+		}) < 0
+	}
+	return false
+}
+
+// overlaps says whether two places are the same, or one holds the other: a
+// not checked entry about a folder covers the things under it, and one about
+// a file inside a thing's folder covers that thing. A place that is
 // not absolute (an image ref) overlaps only itself, because "nginx" does not
 // hold "nginx:1.25". An empty place (Docker not running, no code folders)
 // names no input, so it overlaps nothing; those cases have their own rules.

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -177,6 +178,23 @@ func TestOnlyAnEntryThatCouldHideAFindingBlocksDone(t *testing.T) {
 		{"other Chrome extensions are not in the mapping", chromeExt,
 			inventory.NotChecked{Kind: inventory.KindExtension, Name: "12 Chrome extensions", Location: "/Users/me/Library/Application Support/Google/Chrome", Reason: inventory.ReasonNotInMapping},
 			checkWant{ok: true}},
+		{"the image is too large", imagePkg("nginx:1.25"),
+			inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "nginx:1.25", Location: "sha256:abc", Reason: inventory.ReasonImageTooLarge},
+			checkWant{reason: inventory.ReasonImageTooLarge}},
+		{"the package database of the image could not be read", imagePkg("nginx:1.25"),
+			inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "nginx:1.25", Location: "sha256:abc", Reason: inventory.ReasonUnparsed},
+			checkWant{reason: inventory.ReasonUnparsed}},
+		{"the image has no package database Flare knows", imagePkg("nginx:1.25"),
+			inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "nginx:1.25", Location: "sha256:abc", Reason: inventory.ReasonDistroNotInFeed},
+			checkWant{reason: inventory.ReasonDistroNotInFeed}},
+		{"another image is too large", imagePkg("nginx:1.25"),
+			inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "redis:7", Location: "sha256:def", Reason: inventory.ReasonImageTooLarge},
+			checkWant{ok: true}},
+		// Only an image entry names its image in Name; a Dockerfile entry
+		// names a base image there, which is not the image on this Mac.
+		{"a Dockerfile entry whose name looks like the image", imagePkg("nginx:1.25"),
+			inventory.NotChecked{Kind: inventory.KindBaseImage, Name: "nginx:1.25", Location: "/f/app/Dockerfile", Reason: inventory.ReasonEOLProductUnknown},
+			checkWant{ok: true}},
 		{"a reason added later", appComp("/Applications/Arc.app"),
 			inventory.NotChecked{Kind: inventory.KindApp, Name: "Arc", Location: "/Applications/Arc.app", Reason: "some_new_reason"},
 			checkWant{reason: "some_new_reason"}},
@@ -277,4 +295,69 @@ func TestAMacErrorLineWithNoPathMakesAnAppUncheckedWithTheRealCoverage(t *testin
 	errs := errsOf(map[string][]string{AreaMac: {"apps: x"}})
 	check = thingChecked(Options{}, ran, dockerCoverage{}, nil, nil, errs, nil)
 	checkThing(t, check, arc, checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+// TestAnErrorLineCoversOnlyTheThingsAtItsPlace holds the cases of lineCovers
+// that the named tests above do not: the file that lists a thing, and paths
+// that hold ": ".
+func TestAnErrorLineCoversOnlyTheThingsAtItsPlace(t *testing.T) {
+	const profile = "/Users/me/Library/Application Support/Firefox/Profiles/x.default"
+	firefoxExt := inventory.Component{
+		Kind: inventory.KindExtension, Ecosystem: "Flare:firefox-extension", Name: "ublock", Version: "1.0", SourceID: "ublock",
+		Location: inventory.Location{Path: profile + "/extensions"},
+	}
+	runtime := func(path string) inventory.Component {
+		return inventory.Component{
+			Kind: inventory.KindRuntime, Ecosystem: "PyPI", Name: "python", Version: "3.12.1",
+			Location: inventory.Location{Path: path}, Runtime: &inventory.RuntimeInfo{Manager: "pyenv"},
+		}
+	}
+	tests := []struct {
+		name string
+		area string
+		line string
+		comp inventory.Component
+		want checkWant
+	}{
+		{"the extensions.json of the Firefox profile", AreaMac, profile + "/extensions.json: unexpected end of JSON input",
+			firefoxExt, checkWant{reason: things.NotCheckedScanIncomplete}},
+		{"another version folder of a runtime", AreaMac, "/Users/me/.pyenv/versions/3.12.1: permission denied",
+			runtime("/Users/me/.pyenv/versions/3.12"), checkWant{ok: true}},
+		{"a lock file in a folder named a: b", AreaCode, "/f/a: b/package-lock.json: cannot parse the lock file: x",
+			lockPkg("/f/a: b/package-lock.json"), checkWant{reason: things.NotCheckedScanIncomplete}},
+		// The line can also be read as an error of the folder /f/a with the
+		// message "b/package-lock.json: ...". Flare cannot tell the two
+		// apart, so the doubt blocks (doubt-means-not-sure).
+		{"a lock file in the folder a, which the line may name", AreaCode, "/f/a: b/package-lock.json: cannot parse the lock file: x",
+			lockPkg("/f/a/package-lock.json"), checkWant{reason: things.NotCheckedScanIncomplete}},
+		{"a lock file in another folder", AreaCode, "/f/a: b/package-lock.json: cannot parse the lock file: x",
+			lockPkg("/f/c/package-lock.json"), checkWant{ok: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := checkedPlace(coversAll, nil, errsOf(map[string][]string{tt.area: {tt.line}}), nil)
+			checkThing(t, check, thingOf(t, tt.comp), tt.want)
+		})
+	}
+}
+
+// TestAnErrorOnALinkedFolderCoversTheAppsInIt: the mac app scan names
+// ~/Applications as written, a link here, while its apps hold the resolved
+// path.
+func TestAnErrorOnALinkedFolderCoversTheAppsInIt(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(dir, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "Applications")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	errs := errsOf(map[string][]string{AreaMac: {link + ": permission denied"}})
+	check := checkedPlace(coversAll, nil, errs, nil)
+	checkThing(t, check, thingOf(t, appComp(filepath.Join(real, "Arc.app"))), checkWant{reason: things.NotCheckedScanIncomplete})
 }
