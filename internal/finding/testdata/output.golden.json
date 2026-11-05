@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "generated": "2026-11-04T12:00:00Z",
   "feed_seq": 42,
   "stale": {
@@ -125,5 +125,9 @@
   "storage": {
     "data_bytes": 1048576,
     "limit_bytes": 524288000
-  }
+  },
+  "things": [],
+  "done": [],
+  "progress": {},
+  "texts": {}
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/runtimes"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/things"
 )
 
 // ErrFeedRefused means the feed failed verification: a bad signature, or a
@@ -217,9 +218,10 @@ func (k kindCache) Get(path, fingerprint string) (inventory.Input, bool) {
 
 // Run does one scan: it takes engine.lock, scans the selected areas, syncs
 // the shards their ecosystems need, matches, builds the findings, stores them,
-// moves the marked ones to Output.Marked, adds the notifications that are due
-// and returns the output. Inputs and matches that did not change are taken
-// from the last scans; Stats counts that work.
+// moves the marked ones to Output.Marked, makes the things and the done
+// things, adds the notifications that are due and returns the output. Inputs
+// and matches that did not change are taken from the last scans; Stats counts
+// that work.
 //
 // An area that fails, or an input that an area cannot read, adds a line to
 // Output.Errors and the run goes on, because the other areas still give true
@@ -478,6 +480,26 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// The things come after the marks, because a marked finding makes no
+	// thing and its thing is never done, and before the notifications. The
+	// not checked list is complete here (the Go call entries and the
+	// rollups are in it), and the check reads it. The owner's folders are
+	// read even when the scan was given others, because only a folder that
+	// the owner removed lets a repo leave with no word (things design,
+	// section 4).
+	settings, err := db.Settings()
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	checked := thingChecked(o, ran, dockerCov, gaps, missing, scanErrs, out.NotChecked)
+	list, done, err := thingStep(db, active, marked, checked, settings.Folders, !o.NoNotifyState, out.Generated)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	if err := fillThings(&out, list, done); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))
 	// The first scan is read before this scan saves its own output.
 	first, err := isFirstScan(db)
 	if err != nil {

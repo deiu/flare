@@ -1,6 +1,7 @@
 package finding
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/deiu/flare/internal/inventory"
@@ -8,8 +9,10 @@ import (
 
 // SchemaVersion is the version of the Output JSON. The app reads it, so a
 // change that breaks a reader raises it. Version 2: notifications hold
-// alerts only (ruling R69) and the output has the banner.
-const SchemaVersion = 2
+// alerts only (ruling R69) and the output has the banner. Version 3: the
+// output has the things, the done things, the progress counts and the
+// sentences of the reason codes (things design, section 6).
+const SchemaVersion = 3
 
 // Output is the JSON that the harness, the agent and the app read (main
 // design 8).
@@ -33,6 +36,17 @@ type Output struct {
 	Banner  *Banner  `json:"banner,omitempty"`
 	Errors  []string `json:"errors"`
 	Storage Storage  `json:"storage"`
+	// Things, Done and Progress hold the JSON of the things.Thing list, the
+	// things.Done list and the things.Progress counts. They are raw here
+	// because package things imports this package, so this package cannot
+	// name its types; the engine fills them and a reader unmarshals them
+	// into the things types.
+	Things   json.RawMessage `json:"things"`
+	Done     json.RawMessage `json:"done"`
+	Progress json.RawMessage `json:"progress"`
+	// Texts gives the plain sentence of each reason code in this output
+	// (things design, section 3.4), so the app shows no code to the person.
+	Texts map[string]string `json:"texts"`
 }
 
 // Storage is the size of the engine's data folder after the scan, and the
@@ -55,6 +69,10 @@ func NewOutput() Output {
 		NotChecked:    []inventory.NotChecked{},
 		Notifications: []Notification{},
 		Errors:        []string{},
+		Things:        json.RawMessage(`[]`),
+		Done:          json.RawMessage(`[]`),
+		Progress:      json.RawMessage(`{}`),
+		Texts:         map[string]string{},
 	}
 }
 

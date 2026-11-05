@@ -1,0 +1,458 @@
+package engine
+
+import (
+	"database/sql"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
+	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/things"
+)
+
+// writeChrome writes Google Chrome at version into the Applications folder
+// of root. The frozen feed has two Chrome records: one fixed in
+// 116.0.5845.187 (a notify finding, so a Today thing) and one fixed in
+// 124.0.6367.201 (a list finding).
+func writeChrome(t *testing.T, root, version string) string {
+	t.Helper()
+	app := filepath.Join(root, "Applications", "Google Chrome.app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>` +
+		`<key>CFBundleIdentifier</key><string>com.google.Chrome</string>` +
+		`<key>CFBundleShortVersionString</key><string>` + version + `</string></dict></plist>`
+	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+// thingOptions returns the options of a recording scan of the given areas.
+func thingOptions(t *testing.T, areas ...string) Options {
+	t.Helper()
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = areas
+	o.NoNotifyState = false
+	return o
+}
+
+// at returns o with its clock at testNow plus h hours, so each scan of a
+// test has its own time and the done rows are told apart.
+func at(o Options, h int) Options {
+	o.Now = func() time.Time { return testNow.Add(time.Duration(h) * time.Hour) }
+	return o
+}
+
+// outThings reads the things, the done things and the progress of an output.
+func outThings(t *testing.T, out finding.Output) ([]things.Thing, []things.Done, things.Progress) {
+	t.Helper()
+	var list []things.Thing
+	var done []things.Done
+	var p things.Progress
+	for _, f := range []struct {
+		raw json.RawMessage
+		v   any
+	}{{out.Things, &list}, {out.Done, &done}, {out.Progress, &p}} {
+		if err := json.Unmarshal(f.raw, f.v); err != nil {
+			t.Fatalf("output field %s: %v", f.raw, err)
+		}
+	}
+	return list, done, p
+}
+
+// thingState reads the stored things and every done row.
+func thingState(t *testing.T, o Options) (map[string]edb.ThingRow, []edb.DoneRow) {
+	t.Helper()
+	var rows map[string]edb.ThingRow
+	var done []edb.DoneRow
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		if rows, err = db.Things(); err != nil {
+			return err
+		}
+		done, err = db.DoneSince(time.Time{})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return rows, done
+}
+
+// thingOfKind returns the one thing of a kind in the list.
+func thingOfKind(t *testing.T, list []things.Thing, kind string) things.Thing {
+	t.Helper()
+	var found []things.Thing
+	for _, th := range list {
+		if th.Kind == kind {
+			found = append(found, th)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("things of kind %s = %+v, want one", kind, found)
+	}
+	return found[0]
+}
+
+// saveFolders stores the owner's code folders, as `folders set` does. The
+// scans of these tests are given no folders, so they read these.
+func saveFolders(t *testing.T, o Options, folders ...string) {
+	t.Helper()
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: folders}) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARemovedAppIsDoneAfterACheckedScan(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	chrome := thingOfKind(t, first, things.KindApp)
+
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, at(o, 1))
+	list, done, _ := outThings(t, out)
+	if len(list) != 0 {
+		t.Errorf("things = %+v, want none after the app is gone", list)
+	}
+	want := things.Done{ID: chrome.ID, Name: chrome.Name, Place: things.PlaceMac, Kind: things.KindApp,
+		When: things.Today, DoneAt: testNow.Add(time.Hour)}
+	if len(done) != 1 || done[0] != want {
+		t.Errorf("done = %+v, want %+v", done, want)
+	}
+	rows, doneRows := thingState(t, o)
+	if len(rows) != 0 || len(doneRows) != 1 || doneRows[0].ID != chrome.ID {
+		t.Errorf("stored things %v and done rows %+v, want no thing and the one done row of Chrome", rows, doneRows)
+	}
+
+	// The next scan has nothing new to say: the done row is not added again.
+	mustRun(t, at(o, 2))
+	if _, doneRows := thingState(t, o); len(doneRows) != 1 {
+		t.Errorf("done rows after one more scan = %+v, want still one", doneRows)
+	}
+}
+
+func TestAnAppFoundAgainWithFewerFlawsIsNotDone(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	writeChrome(t, o.Root, "100.0.4896.60")
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	before := thingOfKind(t, first, things.KindApp)
+	if before.Flaws != 2 {
+		t.Fatalf("Chrome 100 has %d flaws, want 2", before.Flaws)
+	}
+
+	// The update fixes the first flaw and leaves the second.
+	writeChrome(t, o.Root, "116.0.5845.187")
+	list, done, _ := outThings(t, mustRun(t, at(o, 1)))
+	after := thingOfKind(t, list, things.KindApp)
+	if after.ID != before.ID || after.Flaws != 1 || after.NotChecked != "" {
+		t.Errorf("thing after the update = %+v, want the same ID %s with 1 flaw, checked", after, before.ID)
+	}
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: the app is still there", done)
+	}
+	if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want Chrome stored and no done row", rows, doneRows)
+	}
+}
+
+// TestAThingTheAgentMarkedIsNeverDone is Review Focus 2: the agent marks the
+// only finding of a thing as not relevant. The thing leaves the list, but it
+// must never show as done, or an agent could make a risk look fixed.
+func TestAThingTheAgentMarkedIsNeverDone(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	// At this version only the list finding is left, which the agent may
+	// mark.
+	writeChrome(t, o.Root, "116.0.5845.187")
+	out := mustRun(t, at(o, 0))
+	if len(out.Findings) != 1 {
+		t.Fatalf("findings = %v, want the one Chrome finding", keysOf(out.Findings))
+	}
+	if err := AgentMark(o, out.Findings[0].Key, "the agent says it is not used"); err != nil {
+		t.Fatalf("AgentMark: %v", err)
+	}
+
+	out = mustRun(t, at(o, 1))
+	list, done, _ := outThings(t, out)
+	if len(out.Marked) != 1 || len(list) != 0 {
+		t.Fatalf("marked %v and things %+v, want the marked finding and no thing", keysOf(out.Marked), list)
+	}
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: a mark is not a fix", done)
+	}
+	if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want the row dropped with no done row", rows, doneRows)
+	}
+}
+
+func TestDockerOffKeepsTheImageThingAsNotChecked(t *testing.T) {
+	dir := filepath.Join(resolved(t, t.TempDir()), "image")
+	writeDebianImage(t, dir)
+	f := &fakeDocker{
+		images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+		fs:     map[string]string{"sha256:a": dir},
+	}
+	o := thingOptions(t, AreaDocker)
+	o.Docker = f.connect
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	image := thingOfKind(t, first, things.KindImage)
+
+	o.Docker = dockerStopped
+	out := mustRun(t, at(o, 1))
+	list, done, _ := outThings(t, out)
+	kept := thingOfKind(t, list, things.KindImage)
+	if kept.ID != image.ID || kept.NotChecked != inventory.ReasonDockerNotRunning || kept.Flaws != image.Flaws {
+		t.Errorf("thing with Docker off = %+v, want %s with its last flaws and not checked %s", kept, image.ID, inventory.ReasonDockerNotRunning)
+	}
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: Flare did not look", done)
+	}
+	if out.Texts[inventory.ReasonDockerNotRunning] == "" {
+		t.Errorf("texts = %v, want the sentence of %s", out.Texts, inventory.ReasonDockerNotRunning)
+	}
+	rows, doneRows := thingState(t, o)
+	if row, ok := rows[image.ID]; !ok || !row.SeenAt.Equal(testNow) || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want the image row kept as the first scan saw it", rows, doneRows)
+	}
+}
+
+func TestARepoOutsideTheOwnersFoldersLeavesWithNoDone(t *testing.T) {
+	kept, removed := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+	writePillow(t, kept)
+	writePillow(t, removed)
+	o := thingOptions(t, AreaCode)
+	saveFolders(t, o, kept, removed)
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	if len(first) != 2 {
+		t.Fatalf("things = %+v, want the two repos", first)
+	}
+
+	saveFolders(t, o, kept)
+	list, done, _ := outThings(t, mustRun(t, at(o, 1)))
+	if len(list) != 1 || list[0].Location != kept || list[0].NotChecked != "" {
+		t.Errorf("things = %+v, want only the repo that is still in the folders, checked", list)
+	}
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: the owner removed the folder, nothing was fixed", done)
+	}
+	if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want the removed repo dropped with no done row", rows, doneRows)
+	}
+}
+
+// TestTheFirstScanAfterTheUpgradeHasNoDoneThing is Review Focus 3: a
+// database from before the things tables has findings but no stored thing.
+// Its first recording scan has nothing to compare with, so it gives no done
+// thing and no error, and stores its things for the next scan.
+func TestTheFirstScanAfterTheUpgradeHasNoDoneThing(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	writeChrome(t, o.Home, "100.0.4896.60")
+	mustRun(t, at(o, 0))
+	// The old build stored the findings and no thing.
+	db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM things`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	// One copy of Chrome went away between the last old scan and the first
+	// new one; the copy in the home folder stays.
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, at(o, 1))
+	if string(out.Done) != "[]" {
+		t.Errorf("done = %s, want an empty list", out.Done)
+	}
+	list, _, _ := outThings(t, out)
+	rows, doneRows := thingState(t, o)
+	if len(list) != 1 || len(rows) != 1 || len(doneRows) != 0 {
+		t.Errorf("things %+v, stored %v, done rows %+v; want this scan's thing stored and no done row", list, rows, doneRows)
+	}
+}
+
+func TestADryScanWritesNoThingState(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	dry := o
+	dry.NoNotifyState = true
+
+	list, _, _ := outThings(t, mustRun(t, at(dry, 0)))
+	if rows, _ := thingState(t, o); len(list) != 1 || len(rows) != 0 {
+		t.Fatalf("a dry scan gave things %+v and stored %v, want the thing in the output and no row", list, rows)
+	}
+
+	mustRun(t, at(o, 1))
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	// Two dry scans show the same done thing, because neither records it.
+	for h := 2; h <= 3; h++ {
+		_, done, _ := outThings(t, mustRun(t, at(dry, h)))
+		if len(done) != 1 {
+			t.Errorf("dry scan %d: done = %+v, want the app it finds done", h, done)
+		}
+		if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
+			t.Errorf("dry scan %d: stored things %v and done rows %+v, want the row of the recording scan and no done row", h, rows, doneRows)
+		}
+	}
+
+	mustRun(t, at(o, 4))
+	if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 1 || !doneRows[0].DoneAt.Equal(testNow.Add(4*time.Hour)) {
+		t.Errorf("after a recording scan: stored things %v and done rows %+v, want one done row from that scan", rows, doneRows)
+	}
+}
+
+func TestProgressCountsTodayThingsPerPlace(t *testing.T) {
+	today, later := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+	// Pillow is in KEV, so its repo is a Today thing; lodash as a dev
+	// dependency only is a list finding, so its repo is a Later thing.
+	writePillow(t, today)
+	writeDevLodash(t, later)
+	o := thingOptions(t, AreaMac, AreaCode)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	saveFolders(t, o, today, later)
+
+	_, _, p := outThings(t, mustRun(t, at(o, 0)))
+	want := things.Progress{things.PlaceMac: {Left: 1}, things.PlaceCode: {Left: 1}}
+	if !maps.Equal(p, want) {
+		t.Errorf("progress before = %+v, want %+v", p, want)
+	}
+
+	// Chrome is removed (a Today thing) and the Later repo is fixed.
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "package-lock.json"} {
+		if err := os.Remove(filepath.Join(later, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, done, p := outThings(t, mustRun(t, at(o, 1)))
+	if len(done) != 2 {
+		t.Fatalf("done = %+v, want Chrome and the Later repo", done)
+	}
+	want = things.Progress{things.PlaceMac: {Done: 1}, things.PlaceCode: {Left: 1}}
+	if !maps.Equal(p, want) {
+		t.Errorf("progress after = %+v, want %+v: only Today things count", p, want)
+	}
+}
+
+// writeDevLodash writes an npm project whose only dependency is lodash
+// 4.17.20 as a dev dependency, which gives a list finding.
+func writeDevLodash(t *testing.T, dir string) {
+	t.Helper()
+	files := map[string]string{
+		"package.json": `{"name":"app","devDependencies":{"lodash":"4.17.20"}}`,
+		"package-lock.json": `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+			"":{"name":"app","devDependencies":{"lodash":"4.17.20"}},
+			"node_modules/lodash":{"version":"4.17.20","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz","integrity":"sha512-a","dev":true}}}`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestABrokenLockFileKeepsItsRepoFromBeingDone checks that a thing keeps
+// every path it had while one of them cannot be read. Otherwise the repo
+// would be stored with only the lock file that was read, and a later scan
+// would find it done while the broken lock file may still hold its flaws.
+func TestABrokenLockFileKeepsItsRepoFromBeingDone(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	writePillow(t, repo)
+	o := thingOptions(t, AreaCode)
+	saveFolders(t, o, repo)
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	if r := thingOfKind(t, first, things.KindRepo); r.Flaws != 2 {
+		t.Fatalf("repo = %+v, want lodash and pillow", r)
+	}
+
+	if err := os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte(`{"lockfileVersion":3,"packages":{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, _, _ := outThings(t, mustRun(t, at(o, 1)))
+	if r := thingOfKind(t, list, things.KindRepo); r.Flaws != 1 || r.NotChecked != things.NotCheckedScanIncomplete {
+		t.Errorf("repo with a broken lock file = %+v, want pillow only and not checked", r)
+	}
+
+	// Pillow is gone too, and the lock file is still broken.
+	if err := os.Remove(filepath.Join(repo, "requirements.txt")); err != nil {
+		t.Fatal(err)
+	}
+	list, done, _ := outThings(t, mustRun(t, at(o, 2)))
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none while a lock file of the repo cannot be read", done)
+	}
+	if r := thingOfKind(t, list, things.KindRepo); r.NotChecked != things.NotCheckedScanIncomplete {
+		t.Errorf("repo = %+v, want it kept as not checked", r)
+	}
+}
+
+func TestTheOutputHasSchema3AndTheTexts(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaMac}
+	apps := filepath.Join(o.Root, "Applications")
+	// A Chrome whose version cannot be compared gives not sure findings,
+	// and an app with no Info.plist gives a not checked entry.
+	writeChrome(t, o.Root, "1.0 (beta)")
+	if err := os.MkdirAll(filepath.Join(apps, "Empty.app", "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, o)
+	// A scan with no sync cannot know that its feed is current, so every
+	// thing in it is not checked.
+	o.NoSync = true
+	out := mustRun(t, o)
+
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["schema"]) != "3" {
+		t.Errorf("schema = %s, want 3", fields["schema"])
+	}
+	for name, open := range map[string]byte{"things": '[', "done": '[', "progress": '{', "texts": '{'} {
+		if v := fields[name]; len(v) == 0 || v[0] != open {
+			t.Errorf("field %s = %s, want a JSON value that starts with %c", name, v, open)
+		}
+	}
+
+	list, _, _ := outThings(t, out)
+	codes := []string{match.ReasonVersionNotComparable}
+	for _, e := range out.NotChecked {
+		codes = append(codes, e.Reason)
+	}
+	for _, th := range list {
+		codes = append(codes, th.NotChecked)
+	}
+	if !slices.Contains(codes, things.NotCheckedScanIncomplete) || len(out.NotChecked) == 0 {
+		t.Fatalf("codes %v: the scan must give a not checked entry and a thing that is not checked", codes)
+	}
+	for _, c := range codes {
+		if out.Texts[c] == "" {
+			t.Errorf("texts has no sentence for %s: %v", c, out.Texts)
+		}
+	}
+}

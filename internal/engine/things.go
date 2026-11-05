@@ -1,0 +1,261 @@
+package engine
+
+// This file holds the things step of Run: the things of the scan, the things
+// that are done since the last recorded scan, and the progress of the day
+// (things design, sections 4 and 6).
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/things"
+)
+
+// thingStep makes the things of this scan from the active findings and
+// compares them with the things that the last recorded scan stored. A stored
+// thing that this scan does not have leaves the list in one of four ways, in
+// this order (things design, section 4):
+//
+//   - a finding of this scan with its ID is marked, or is hidden: the row is
+//     dropped with no done row, because an agent's mark must never make a
+//     thing look done, and a thing whose findings fell to hidden leaves with
+//     no word;
+//   - it is a repo under none of the owner's folders: the owner removed the
+//     folder from Flare's list, so the repo leaves with no word;
+//   - checked says this scan did not check its place: the row is kept as it
+//     is, and the stored thing stays in the list with the reason, so a thing
+//     that Flare did not look at again never shows as done;
+//   - else it is done: the row is dropped and a done row keeps its last time
+//     word.
+//
+// The marked and hidden test takes the ID of every such finding, not only
+// the things that Build would make of them: a marked finding can be hidden
+// too, and either way the thing did not leave because the person fixed it.
+//
+// Only a scan that records its notifications (record) writes the rows. A dry
+// scan computes the same list and the same done list, with the things that it
+// finds done at now, and writes nothing, so the next recording scan still
+// sees them (rulings R39 and R70).
+//
+// done is every thing done since the last daily summary, or since the start
+// of the local day of now when no summary was recorded yet.
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, err error) {
+	stored, err := db.Things()
+	if err != nil {
+		return nil, nil, err
+	}
+	quiet := map[string]bool{}
+	for _, f := range marked {
+		id, _, _ := things.ID(f.Component)
+		quiet[id] = true
+	}
+	for _, f := range active {
+		if f.Tier == finding.Hidden {
+			id, _, _ := things.ID(f.Component)
+			quiet[id] = true
+		}
+	}
+	folders := resolvedFolders(ownerFolders)
+
+	built := things.Build(active)
+	put := make([]edb.ThingRow, 0, len(built))
+	inScan := map[string]bool{}
+	for i := range built {
+		t := &built[i]
+		inScan[t.ID] = true
+		// The place of a thing is every path it had, not only the paths of
+		// this scan's findings: when one lock file of a repo cannot be read,
+		// its findings are gone from this scan, and the repo must not look
+		// checked because only its other lock file was read. While the
+		// place is not checked, the row keeps every path, so that a later
+		// scan cannot find the repo done while that lock file is still
+		// broken.
+		paths := t.Paths
+		if old, ok := stored[t.ID]; ok {
+			paths = unionPaths(t.Paths, old.Paths)
+		}
+		check := *t
+		check.Paths = paths
+		ok, reason := checked(check)
+		if ok {
+			paths = t.Paths
+		}
+		// The body is marshalled before NotChecked is set, because the flag
+		// is about this scan and must not come back from the store.
+		body, err := json.Marshal(t)
+		if err != nil {
+			return nil, nil, err
+		}
+		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now})
+		if !ok {
+			t.NotChecked = reason
+		}
+	}
+
+	var kept []things.Thing
+	var drop []string
+	var doneRows []edb.DoneRow
+	var newDone []things.Done
+	for _, id := range slices.Sorted(maps.Keys(stored)) {
+		if inScan[id] {
+			continue
+		}
+		row := stored[id]
+		var t things.Thing
+		if err := json.Unmarshal(row.Body, &t); err != nil {
+			return nil, nil, fmt.Errorf("engine: stored thing %q cannot be read: %w", id, err)
+		}
+		t.Paths = row.Paths
+		switch {
+		case quiet[id]:
+			drop = append(drop, id)
+		case t.Place == things.PlaceCode && !underAny(t.Location, folders):
+			drop = append(drop, id)
+		default:
+			if ok, reason := checked(t); !ok {
+				t.NotChecked = reason
+				kept = append(kept, t)
+				continue
+			}
+			drop = append(drop, id)
+			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})
+			newDone = append(newDone, doneOf(t, t.When, now))
+		}
+	}
+
+	since, err := dayStart(db, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The done rows of earlier scans are read before this scan writes its
+	// own, and this scan's are added from memory, so that a dry scan and a
+	// recording scan give the same list.
+	rows, err := db.DoneSince(since)
+	if err != nil {
+		return nil, nil, err
+	}
+	if record {
+		if err := db.SaveThings(put, drop, doneRows); err != nil {
+			return nil, nil, err
+		}
+	}
+	done = make([]things.Done, 0, len(rows)+len(newDone))
+	for _, r := range rows {
+		var t things.Thing
+		if err := json.Unmarshal(r.Body, &t); err != nil {
+			return nil, nil, fmt.Errorf("engine: done thing %q cannot be read: %w", r.ID, err)
+		}
+		done = append(done, doneOf(t, r.When, r.DoneAt))
+	}
+	// DoneSince leaves out a row done at exactly since, so this scan's
+	// rows follow the same rule.
+	if now.After(since) {
+		done = append(done, newDone...)
+	}
+	return things.Merge(built, kept), done, nil
+}
+
+// doneOf gives the done item of a thing.
+func doneOf(t things.Thing, when string, at time.Time) things.Done {
+	return things.Done{ID: t.ID, Name: t.Name, Place: t.Place, Kind: t.Kind, When: when, DoneAt: at}
+}
+
+// dayStart returns the start of the day of the done list: the last daily
+// summary, or, before the first summary, the start of the local day of now
+// (things design, section 4).
+func dayStart(db *edb.DB, now time.Time) (time.Time, error) {
+	st, err := db.AlertState()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !st.LastSummary.IsZero() {
+		return st.LastSummary, nil
+	}
+	y, m, d := now.Local().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.Local), nil
+}
+
+// unionPaths joins the paths of two things by area, sorted, with no path
+// twice.
+func unionPaths(a, b map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for _, m := range []map[string][]string{a, b} {
+		for area, ps := range m {
+			out[area] = append(out[area], ps...)
+		}
+	}
+	for area, ps := range out {
+		slices.Sort(ps)
+		out[area] = slices.Compact(ps)
+	}
+	return out
+}
+
+// resolvedFolders resolves the owner's folders as coverage does, because the
+// scanners store paths with links resolved. A folder that cannot be resolved
+// keeps its written form: a repo under it then stays in the list as not
+// checked, which is the safe side, instead of leaving with no word.
+func resolvedFolders(folders []string) []string {
+	out := make([]string, 0, len(folders))
+	for _, f := range folders {
+		if r, err := filepath.EvalSymlinks(f); err == nil {
+			f = r
+		}
+		if a, err := filepath.Abs(f); err == nil {
+			f = a
+		}
+		out = append(out, filepath.Clean(f))
+	}
+	return out
+}
+
+// underAny says whether path is one of the folders or inside one of them.
+func underAny(path string, folders []string) bool {
+	return slices.ContainsFunc(folders, func(f string) bool { return path == f || under(path, f) })
+}
+
+// reasonCodes gives every reason code of the output that has a plain
+// sentence: the confidence reasons of the findings, active and marked, the
+// not checked reasons of the things, and the reasons of the not checked list
+// (things design, section 3.4).
+func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inventory.NotChecked) []string {
+	set := map[string]bool{}
+	for _, fs := range [][]finding.Finding{active, marked} {
+		for _, f := range fs {
+			for _, r := range f.Reasons {
+				set[r] = true
+			}
+		}
+	}
+	for _, t := range list {
+		if t.NotChecked != "" {
+			set[t.NotChecked] = true
+		}
+	}
+	for _, e := range nc {
+		set[e.Reason] = true
+	}
+	return slices.Sorted(maps.Keys(set))
+}
+
+// fillThings puts the things, the done things and the progress into the
+// output as JSON. package finding cannot name the things types (things
+// imports finding), so Output holds them raw.
+func fillThings(out *finding.Output, list []things.Thing, done []things.Done) error {
+	var err error
+	if out.Things, err = json.Marshal(list); err != nil {
+		return err
+	}
+	if out.Done, err = json.Marshal(done); err != nil {
+		return err
+	}
+	out.Progress, err = json.Marshal(things.Count(list, done))
+	return err
+}

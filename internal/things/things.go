@@ -287,6 +287,18 @@ func Build(active []finding.Finding) []Thing {
 	return out
 }
 
+// Merge puts the kept things (stored things that this scan could not check)
+// into a list that Build made. Each goes after the built things of its time
+// word, because a kept thing has no finding of this scan to rank it by; the
+// kept things keep their own order among themselves.
+func Merge(built, kept []Thing) []Thing {
+	out := make([]Thing, 0, len(built)+len(kept))
+	out = append(out, built...)
+	out = append(out, kept...)
+	slices.SortStableFunc(out, func(a, b Thing) int { return whenRank[b.When] - whenRank[a.When] })
+	return out
+}
+
 // makeThing makes one thing from its findings, most urgent first.
 func makeThing(id string, fs []finding.Finding) Thing {
 	top := fs[0]

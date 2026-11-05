@@ -15,6 +15,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/testfeed"
+	"github.com/deiu/flare/internal/things"
 )
 
 // writeProject writes an npm project with lodash 4.17.20 and minimist 1.2.5,
@@ -178,11 +179,46 @@ func TestDeltaRematchesOnlyChanged(t *testing.T) {
 			if lodash != 2 {
 				t.Errorf("findings = %v, want the lodash finding of both repos", keysOf(out.Findings))
 			}
-			if want := fullRun(t, seq2, repoA, repoB); !bytes.Equal(got, want) {
+			want := fullRun(t, seq2, repoA, repoB)
+			if tc.apart {
+				// A scan with NoSync cannot tell whether its feed is
+				// current, so it flags every thing as not checked
+				// (checkedPlace) and gives the sentence of that code. Its
+				// things differ from a full scan by design; the findings
+				// must not.
+				var list []things.Thing
+				if err := json.Unmarshal(out.Things, &list); err != nil {
+					t.Fatal(err)
+				}
+				for _, th := range list {
+					if th.NotChecked != things.NotCheckedScanIncomplete {
+						t.Errorf("thing %s of a scan with no sync is not flagged: %q", th.ID, th.NotChecked)
+					}
+				}
+				got, want = withoutKeys(t, got, "things", "texts"), withoutKeys(t, want, "things", "texts")
+			}
+			if !bytes.Equal(got, want) {
 				t.Errorf("output differs from a full scan:\n got %s\nwant %s", got, want)
 			}
 		})
 	}
+}
+
+// withoutKeys returns the output JSON without the given top level fields.
+func withoutKeys(t *testing.T, body []byte, keys ...string) []byte {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		delete(m, k)
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestSignalChangeUpdatesTier(t *testing.T) {
