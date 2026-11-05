@@ -1,0 +1,100 @@
+package things
+
+import (
+	"strings"
+
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+)
+
+// Codes that only things use, for a place that Flare could not check in this
+// scan. Task 3 sets them on a thing; the sentences are below.
+const (
+	// NotCheckedScanIncomplete means that Flare could not finish the check of
+	// the place in this scan, for example because the feed sync was off or an
+	// area failed.
+	NotCheckedScanIncomplete = "scan_incomplete"
+	// NotCheckedFeedStale means that the vulnerability data for this kind of
+	// software is out of date.
+	NotCheckedFeedStale = "feed_stale"
+)
+
+// Hints that a feed record carries and that the match passes on as reasons.
+// match keeps its own copies private, and the pipeline names them in two
+// other packages, so the sentences here name them as plain codes.
+const (
+	hintMappingNotExact    = "mapping_not_exact"
+	hintNoVersionRange     = "no_version_range"
+	hintPartialRange       = "partial_version_range"
+	hintHomebrewConfidence = "homebrew_confidence_"
+	hintHomebrewRange      = "homebrew_range_"
+)
+
+// sentences holds one plain sentence for each reason code that a scan output
+// can hold: the confidence reasons of a match and the reasons of the "not
+// checked" list. The words are for the person, so they name no internal term.
+// A sentence says what Flare does not know, or why it did not look.
+var sentences = map[string]string{
+	// Confidence reasons of a match.
+	match.ReasonVersionNotComparable: "Flare cannot compare this version with the fixed version. It may or may not be affected.",
+	match.ReasonHomebrewVsUpstream:   "Homebrew may have added the fix to its own build. Flare compares only the version of the original project.",
+	match.ReasonVendorBuild:          "Apple builds this tool itself and may have fixed it without changing the version. Flare compares only the version number.",
+	match.ReasonCaskVersionMayLag:    "This app updates itself, so Homebrew may show an older version than the one that runs. The app may already have the fix.",
+	match.ReasonGoLineIsAFloor:       "The go line of go.mod is the lowest Go version that can build this code. The Go that builds it may be newer and may have the fix.",
+	match.ReasonBrowserEngine:        "This app may already have the fix. Flare compares its browser engine version only.",
+	hintMappingNotExact:              "Flare is not sure that this report is about this exact software. The names are close but not the same.",
+	hintNoVersionRange:               "The report does not say which versions are affected. Flare cannot tell if this version is.",
+	hintPartialRange:                 "The report gives only some of the affected versions. This version may be affected or not.",
+
+	// Reasons of the "not checked" list.
+	inventory.ReasonNotInMapping:           "Flare does not know which vulnerability reports apply to this app, so it did not check it.",
+	inventory.ReasonEcosystemNotInFeed:     "Flare has no vulnerability data for this kind of software, so it did not check it.",
+	inventory.ReasonDistroNotInFeed:        "Flare has no vulnerability data for the system inside this image, so it did not check its packages.",
+	inventory.ReasonNoTag:                  "This image has no version tag, so Flare cannot tell which version it is.",
+	inventory.ReasonUnparsed:               "Flare could not read the version of this item, so it did not check it.",
+	inventory.ReasonEngineVersionUnknown:   "Flare could not read the version of the browser engine in this app, so it did not check it.",
+	inventory.ReasonNotFromRegistry:        "This package does not come from a public package registry, so Flare has no reports for it.",
+	inventory.ReasonEOLProductUnknown:      "Flare does not know when support ends for this base image, so it could not check it.",
+	inventory.ReasonFormatNotSupported:     "Flare does not read this kind of lock file yet, so it did not check it.",
+	inventory.ReasonDockerNotRunning:       "Docker was not running, so Flare did not look at your images. Flare never starts Docker.",
+	inventory.ReasonImageTooLarge:          "This image is too large for Flare to read, so it did not check it.",
+	inventory.ReasonLinkNotFollowed:        "This item is a link to another place. Flare never follows a link, so it did not check it.",
+	inventory.ReasonGoCallCheckFailed:      "Flare could not finish the check of which flawed functions this code calls. The flaws still count.",
+	inventory.ReasonGoCallMemoryLimit:      "The check of which flawed functions this code calls needed too much memory. The flaws still count.",
+	inventory.ReasonGoModulesNotDownloaded: "The check of which flawed functions this code calls needs its modules on this Mac. Run go mod download in that folder.",
+	inventory.ReasonNoCodeFolders:          "You have not chosen any code folders, so Flare did not look at your code.",
+	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
+
+	// Codes that only things use.
+	NotCheckedScanIncomplete: "Flare could not finish the check of this place in this scan. Its list may be missing items.",
+	NotCheckedFeedStale:      "The vulnerability data for this kind of software is out of date. Flare may miss new flaws.",
+}
+
+// prefixSentences holds the sentence of the codes that end in a variable part.
+var prefixSentences = map[string]string{
+	// The part after the prefix is the Chrome channel, for example extended.
+	match.ReasonChromeChannelPrefix: "Flare has no data for this Chrome channel. It compares the version with the stable channel only.",
+	// The part after the prefix is what the source said, for example low.
+	hintHomebrewConfidence: "Homebrew is not sure about this report. This version may or may not be affected.",
+	hintHomebrewRange:      "Homebrew says that the affected versions are not clear. This version may or may not be affected.",
+}
+
+// Texts gives the sentence of each code it knows. A code that it does not
+// know is left out, so the caller can tell a missing sentence from an empty
+// one.
+func Texts(codes []string) map[string]string {
+	out := make(map[string]string, len(codes))
+	for _, c := range codes {
+		if s, ok := sentences[c]; ok {
+			out[c] = s
+			continue
+		}
+		for p, s := range prefixSentences {
+			if strings.HasPrefix(c, p) {
+				out[c] = s
+				break
+			}
+		}
+	}
+	return out
+}
