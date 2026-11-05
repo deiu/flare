@@ -27,8 +27,9 @@ import (
 // replaces the first; Flare does not count the presses.
 //
 // It returns ErrBadOptions when the ID is not a thing of the last saved scan
-// or the time is not after now, and ErrNoScan when no scan was saved. It
-// takes engine.lock, as Mark does, because a scan reads and ends the marks.
+// or the time is not after now or is more than tomorrowMaxAhead after now,
+// and ErrNoScan when no scan was saved. It takes engine.lock, as Mark does,
+// because a scan reads and ends the marks.
 func Tomorrow(o Options, thingID string, until time.Time) error {
 	now := time.Now
 	if o.Now != nil {
@@ -38,12 +39,11 @@ func Tomorrow(o Options, thingID string, until time.Time) error {
 	if !until.After(at) {
 		return fmt.Errorf("%w: the end time %s is not after now", ErrBadOptions, until.Format(time.RFC3339))
 	}
-	// withDB would make an empty database, and a mark on a thing of no scan
-	// means nothing.
-	if o.DataDir != "" {
-		if _, err := os.Stat(filepath.Join(o.DataDir, "engine.db")); errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%w: %w", ErrNoScan, edb.ErrNoDatabase)
-		}
+	if until.After(at.Add(tomorrowMaxAhead)) {
+		return fmt.Errorf("%w: the end time %s is more than %s after now", ErrBadOptions, until.Format(time.RFC3339), tomorrowMaxAhead)
+	}
+	if err := needDatabase(o); err != nil {
+		return err
 	}
 	return withDB(o, func(db *edb.DB) error {
 		body, ok, err := db.LastOutput()
@@ -85,9 +85,33 @@ func Tomorrow(o Options, thingID string, until time.Time) error {
 	})
 }
 
+// tomorrowMaxAhead is the latest end time of a "Tomorrow" mark, counted from
+// the press. The mark lasts until the next daily summary, which is at most a
+// day away, so 48 hours leaves room for a summary time that the person moved
+// and still stops a wrong time (a year typed wrong) from hiding an alert for
+// good (ruling R101).
+const tomorrowMaxAhead = 48 * time.Hour
+
+// needDatabase returns ErrNoScan when the data folder has no engine
+// database. withDB would make an empty one, and a mark on a thing of no scan
+// means nothing; a wrong --data must not leave an empty database behind.
+func needDatabase(o Options) error {
+	if o.DataDir == "" {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(o.DataDir, "engine.db")); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %w", ErrNoScan, edb.ErrNoDatabase)
+	}
+	return nil
+}
+
 // ClearTomorrow ends the owner's "Tomorrow" mark on one thing now. A thing
-// with no mark is not an error, because the state is the same.
+// with no mark is not an error, because the state is the same. A data folder
+// with no engine database gives ErrNoScan, as Tomorrow does.
 func ClearTomorrow(o Options, thingID string) error {
+	if err := needDatabase(o); err != nil {
+		return err
+	}
 	return withDB(o, func(db *edb.DB) error {
 		return db.DeleteTomorrow(thingID)
 	})

@@ -444,9 +444,9 @@ func hasTomorrow(t *testing.T, data, id string) bool {
 	return ok
 }
 
-// The end time of the command tests is far ahead, because the command reads
-// the real clock and must find it after now.
-const tomorrowUntil = "2100-01-01T09:00:00Z"
+// tomorrowUntil is the end time of the command tests. The command reads the
+// real clock, and the end must be after now and at most 48 hours later.
+var tomorrowUntil = time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 
 // TestTomorrowAsksForYesWithoutApp checks that a "Tomorrow" mark acts for
 // the owner: with no --app, it needs a typed yes in a terminal, as mark does

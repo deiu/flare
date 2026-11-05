@@ -25,7 +25,7 @@ func tomorrowCmd(args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("tomorrow", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	thing := set.String("thing", "", "the thing ID to put aside, from the scan output")
-	until := set.String("until", "", "when the mark ends, as an RFC 3339 time (the time of the next daily summary)")
+	until := set.String("until", "", "when the mark ends, as an RFC 3339 time (the time of the next daily summary, at most 48 hours ahead)")
 	clearMark := set.Bool("clear", false, "end the mark on the thing now")
 	app := set.Bool("app", false, "skip the typed yes; for the Flare app only")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
@@ -44,8 +44,9 @@ func tomorrowCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	// The flags and the time syntax are checked before the prompt, so the
 	// person never types yes for a command line that cannot work. The thing
-	// ID and whether the time is after now are checked by the engine, after
-	// the prompt, because they need the database.
+	// ID, and whether the time is after now and at most 48 hours ahead, are
+	// checked by the engine after the prompt, because the ID needs the
+	// database and the engine owns the clock.
 	var end time.Time
 	switch {
 	case *clearMark && *until != "":

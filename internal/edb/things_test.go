@@ -35,7 +35,7 @@ func TestThingsRoundTrip(t *testing.T) {
 	a.SeenAt = thingsNow.In(time.FixedZone("x", 3600)).Add(123 * time.Nanosecond)
 	mustSaveThings(t, d, []ThingRow{a, thing("b")}, nil, nil)
 
-	got, err := d.Things()
+	got, _, err := d.Things()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestThingsRoundTrip(t *testing.T) {
 	a2.Place = "later"
 	a2.Paths = map[string][]string{"mac": {"/other"}}
 	mustSaveThings(t, d, []ThingRow{a2}, []string{"b"}, nil)
-	got, _ = d.Things()
+	got, _, _ = d.Things()
 	if len(got) != 1 || got["a"].Place != "later" || !reflect.DeepEqual(got["a"].Paths, a2.Paths) {
 		t.Errorf("Things after replace and drop = %+v, want only a, replaced", got)
 	}
@@ -72,7 +72,7 @@ func TestSaveThingsIsOneTransaction(t *testing.T) {
 	if err == nil {
 		t.Fatal("SaveThings = nil, want the duplicate done row to fail")
 	}
-	got, _ := d.Things()
+	got, _, _ := d.Things()
 	if len(got) != 2 || got["a"].Place != "today" || got["b"].ID != "b" {
 		t.Errorf("Things after a failed save = %+v, want a and b unchanged", got)
 	}
@@ -179,7 +179,7 @@ func TestAV4DatabaseMigratesToV5WithItsRows(t *testing.T) {
 	if err := d.SetTomorrow(TomorrowRow{ThingID: "a", Until: thingsNow, Facts: []byte(`{}`), Created: thingsNow}); err != nil {
 		t.Fatal(err)
 	}
-	if th, _ := d.Things(); len(th) != 1 {
+	if th, _, _ := d.Things(); len(th) != 1 {
 		t.Errorf("Things = %+v, want the saved row", th)
 	}
 }
@@ -196,7 +196,10 @@ func TestCleanupDropsOldDoneAndTomorrowRows(t *testing.T) {
 		// The same instant in another zone and fraction must age the same.
 		{ID: "old-zone", Body: []byte(`{}`), When: "today", DoneAt: cleanupNow.Add(-days(8)).In(time.FixedZone("x", -7200)).Add(5 * time.Nanosecond)},
 	})
-	for id, ago := range map[string]time.Duration{"t-old": days(7) + time.Second, "t-edge": days(7), "t-future": -days(1)} {
+	// t-kept is old too, but its thing still has a row: a scan kept it as
+	// not checked, so its mark waits for a scan that sees it (R100).
+	mustSaveThings(t, d, []ThingRow{thing("t-kept")}, nil, nil)
+	for id, ago := range map[string]time.Duration{"t-old": days(7) + time.Second, "t-edge": days(7), "t-future": -days(1), "t-kept": days(8)} {
 		if err := d.SetTomorrow(TomorrowRow{ThingID: id, Until: cleanupNow.Add(-ago), Facts: []byte(`{}`), Created: cleanupNow.Add(-days(30))}); err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +218,40 @@ func TestCleanupDropsOldDoneAndTomorrowRows(t *testing.T) {
 		t.Errorf("done rows left = %v, want edge and recent (7 days exactly stays)", ids)
 	}
 	tm, _ := d.Tomorrows()
-	if len(tm) != 2 || tm["t-old"].ThingID != "" {
-		t.Errorf("Tomorrow rows left = %+v, want t-edge and t-future", tm)
+	if len(tm) != 3 || tm["t-old"].ThingID != "" || tm["t-kept"].ThingID == "" {
+		t.Errorf("Tomorrow rows left = %+v, want t-edge, t-future and t-kept", tm)
+	}
+}
+
+// TestDamagedThingRowsDoNotStopTheRead checks ruling R103: a row that cannot
+// be read is reported or skipped, and the other rows still come back.
+func TestDamagedThingRowsDoNotStopTheRead(t *testing.T) {
+	d := openTemp(t)
+	mustSaveThings(t, d, []ThingRow{thing("good")}, nil, []DoneRow{{ID: "done", Body: []byte(`{}`), When: "today", DoneAt: thingsNow}})
+	if err := d.SetTomorrow(TomorrowRow{ThingID: "good", Until: thingsNow, Facts: []byte(`{}`), Created: thingsNow}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO things (id, place, paths, body, seen_at) VALUES ('bad-paths', 'mac', '{', '{}', '2026-11-05T12:00:00Z')`,
+		`INSERT INTO things (id, place, paths, body, seen_at) VALUES ('bad-time', 'mac', '{}', '{}', 'yesterday')`,
+		`INSERT INTO things_done (id, body, "when", done_at) VALUES ('bad-done', '{}', 'today', 'yesterday')`,
+		`INSERT INTO things_tomorrow (thing_id, until, facts, created) VALUES ('bad-until', 'soon', '{}', 'yesterday')`,
+	} {
+		if _, err := d.db.Exec(q); err != nil {
+			t.Fatalf("%.50s: %v", q, err)
+		}
+	}
+
+	rows, bad, err := d.Things()
+	if err != nil || len(rows) != 1 || rows["good"].ID != "good" || !reflect.DeepEqual(bad, []string{"bad-paths", "bad-time"}) {
+		t.Errorf("Things = %v, %v, %v; want the good row and the two bad IDs", rows, bad, err)
+	}
+	done, err := d.DoneSince(time.Time{})
+	if err != nil || len(done) != 1 || done[0].ID != "done" {
+		t.Errorf("DoneSince = %+v, %v; want only the readable row", done, err)
+	}
+	marks, err := d.Tomorrows()
+	if err != nil || len(marks) != 2 || !marks["bad-until"].Until.IsZero() || !marks["good"].Until.Equal(thingsNow) {
+		t.Errorf("Tomorrows = %+v, %v; want both marks, the damaged one with the zero end time", marks, err)
 	}
 }

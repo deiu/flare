@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -635,38 +636,54 @@ func TestTheNotificationsToolShowsTheChannel(t *testing.T) {
 
 // TestFlareThingsReturnsTheThingsOfTheSavedScan checks that the tool gives
 // the things, the done things and the progress of the saved output as they
-// were saved, and not a list it made itself.
+// were saved, and not a list it made itself. An output saved before schema 3
+// has none of them, and the tool gives the empty values of NewOutput.
 func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
-	o := testOptions(t)
-	enable(t, o)
-	out := finding.NewOutput()
-	out.Generated = testNow
-	out.Things = json.RawMessage(`[{"id":"app|com.example|/Applications/Example.app","name":"Example","when":"today"}]`)
-	out.Done = json.RawMessage(`[{"id":"app|com.old|/Applications/Old.app","name":"Old"}]`)
-	out.Progress = json.RawMessage(`{"mac":{"done":1,"left":1},"code":{"done":0,"left":0}}`)
-	saveOutput(t, o, out)
-	r := startServer(t, o).tool("flare_things", nil)
-	if r.isError {
-		t.Fatalf("flare_things: %s", r.body["error"])
+	saved := struct{ things, done, progress string }{
+		`[{"id":"app|/Applications/Example.app","name":"Example","when":"today"}]`,
+		`[{"id":"app|/Applications/Old.app","name":"Old"}]`,
+		`{"mac":{"done":1,"left":1},"code":{"done":0,"left":0}}`,
 	}
-	var things, done []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+	tests := []struct {
+		name                   string
+		things, done, progress json.RawMessage // what the saved output holds
+		want                   struct{ things, done, progress string }
+	}{
+		{"a saved scan with things", json.RawMessage(saved.things), json.RawMessage(saved.done), json.RawMessage(saved.progress), saved},
+		{"a saved scan from before schema 3", nil, nil, nil, struct{ things, done, progress string }{`[]`, `[]`, `{}`}},
 	}
-	if err := json.Unmarshal(r.body["things"], &things); err != nil || len(things) != 1 || things[0].Name != "Example" {
-		t.Errorf("things = %s, want the one saved thing", r.body["things"])
-	}
-	if err := json.Unmarshal(r.body["done"], &done); err != nil || len(done) != 1 || done[0].Name != "Old" {
-		t.Errorf("done = %s, want the one saved done thing", r.body["done"])
-	}
-	var progress map[string]struct{ Done, Left int }
-	if err := json.Unmarshal(r.body["progress"], &progress); err != nil || progress["mac"].Done != 1 || progress["mac"].Left != 1 {
-		t.Errorf("progress = %s, want mac 1 done and 1 left", r.body["progress"])
-	}
-	for _, field := range []string{"privacy_note", "errors", "complete"} {
-		if _, ok := r.body[field]; !ok {
-			t.Errorf("flare_things result has no %s", field)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := testOptions(t)
+			enable(t, o)
+			out := finding.NewOutput()
+			out.Generated = testNow
+			out.Things, out.Done, out.Progress = tt.things, tt.done, tt.progress
+			saveOutput(t, o, out)
+			r := startServer(t, o).tool("flare_things", nil)
+			if r.isError {
+				t.Fatalf("flare_things: %s", r.body["error"])
+			}
+			for _, f := range []struct{ field, want string }{
+				{"things", tt.want.things}, {"done", tt.want.done}, {"progress", tt.want.progress},
+			} {
+				var got, want any
+				if err := json.Unmarshal(r.body[f.field], &got); err != nil {
+					t.Fatalf("%s = %s: %v", f.field, r.body[f.field], err)
+				}
+				if err := json.Unmarshal([]byte(f.want), &want); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("%s = %s, want %s", f.field, r.body[f.field], f.want)
+				}
+			}
+			for _, field := range []string{"privacy_note", "errors", "complete"} {
+				if _, ok := r.body[field]; !ok {
+					t.Errorf("flare_things result has no %s", field)
+				}
+			}
+		})
 	}
 }
 

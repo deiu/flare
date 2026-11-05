@@ -169,7 +169,8 @@ func entryCovers(e inventory.NotChecked, path string) bool {
 // profile lists its extensions in <profile>/extensions.json, while each
 // extension has the path <profile>/extensions. That last case is the
 // narrowest rule that covers it: the same folder and name, with an extension
-// of letters only, so that a version folder 3.12.10 does not cover 3.12.1.
+// of letters only, so that a line about the version folder 3.12.1 does not
+// cover the thing at 3.12 (".1" is not letters).
 // A path that is not absolute (an image ref) has no error line of its own.
 func lineCovers(line, path string) bool {
 	if !filepath.IsAbs(path) {

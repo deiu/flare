@@ -77,7 +77,7 @@ func thingState(t *testing.T, o Options) (map[string]edb.ThingRow, []edb.DoneRow
 	var done []edb.DoneRow
 	if err := withDB(o, func(db *edb.DB) error {
 		var err error
-		if rows, err = db.Things(); err != nil {
+		if rows, _, err = db.Things(); err != nil {
 			return err
 		}
 		done, err = db.DoneSince(time.Time{})
@@ -227,6 +227,46 @@ func TestDockerOffKeepsTheImageThingAsNotChecked(t *testing.T) {
 	}
 }
 
+// TestAnImageWithANewFirstTagIsNotDone checks ruling R102. The ID of an
+// image thing holds its first tag, so a new tag that sorts first gives the
+// same image a new ID. Its findings (keyed by digest) are still there, so the
+// thing under the old ID must not show as done.
+func TestAnImageWithANewFirstTagIsNotDone(t *testing.T) {
+	dir := filepath.Join(resolved(t, t.TempDir()), "image")
+	writeDebianImage(t, dir)
+	f := &fakeDocker{
+		images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+		fs:     map[string]string{"sha256:a": dir},
+	}
+	o := thingOptions(t, AreaDocker)
+	o.Docker = f.connect
+	before := thingOfKind(t, mustThings(t, mustRun(t, at(o, 0))), things.KindImage)
+
+	// The image gets a tag that sorts first. The scan cache keeps the old
+	// ref until the image is read again, which a new engine build does when
+	// it drops the cache (cacheVersion); the test drops it by hand.
+	f.images[0].Tags = []string{"web:1", "app:1"}
+	db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM inputs`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	list, done, _ := outThings(t, mustRun(t, at(o, 1)))
+	after := thingOfKind(t, list, things.KindImage)
+	if after.ID == before.ID || !slices.Equal(after.FindingKeys, before.FindingKeys) {
+		t.Fatalf("image after the new tag = %+v, want a new ID with the same finding keys as %s", after, before.ID)
+	}
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: the image and its flaws are still there", done)
+	}
+	if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want only the new ID and no done row", rows, doneRows)
+	}
+}
+
 func TestARepoOutsideTheOwnersFoldersLeavesWithNoDone(t *testing.T) {
 	kept, removed := resolved(t, t.TempDir()), resolved(t, t.TempDir())
 	writePillow(t, kept)
@@ -248,6 +288,44 @@ func TestARepoOutsideTheOwnersFoldersLeavesWithNoDone(t *testing.T) {
 	}
 	if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
 		t.Errorf("stored things %v and done rows %+v, want the removed repo dropped with no done row", rows, doneRows)
+	}
+}
+
+// TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone checks the hidden exit
+// of things design, section 4: the repo is still there and still has a flaw,
+// but Flare no longer shows it, so the thing leaves the list with no word.
+// It must not show as done, because nothing was fixed.
+func TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := thingOptions(t, AreaCode)
+	saveFolders(t, o, repo)
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	thingOfKind(t, first, things.KindRepo)
+
+	// The repo now has only two-entries 1.0.0, whose record has low
+	// severity: its finding is hidden.
+	files := map[string]string{
+		"package.json": `{"name":"app","dependencies":{"two-entries":"1.0.0"}}`,
+		"package-lock.json": `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+			"":{"name":"app","dependencies":{"two-entries":"1.0.0"}},
+			"node_modules/two-entries":{"version":"1.0.0","resolved":"https://registry.npmjs.org/two-entries/-/two-entries-1.0.0.tgz","integrity":"sha512-a"}}}`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := mustRun(t, at(o, 1))
+	if len(out.Findings) == 0 || slices.ContainsFunc(out.Findings, func(f finding.Finding) bool { return f.Tier != finding.Hidden }) {
+		t.Fatalf("findings = %v, want only hidden ones", keysOf(out.Findings))
+	}
+	list, done, _ := outThings(t, out)
+	if len(list) != 0 || len(done) != 0 {
+		t.Errorf("things %+v and done %+v, want neither: a hidden flaw is not a fix", list, done)
+	}
+	if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
+		t.Errorf("stored things %v and done rows %+v, want the row dropped with no done row", rows, doneRows)
 	}
 }
 
@@ -445,7 +523,9 @@ func TestTheOutputHasSchema3AndTheTexts(t *testing.T) {
 		codes = append(codes, e.Reason)
 	}
 	for _, th := range list {
-		codes = append(codes, th.NotChecked)
+		if th.NotChecked != "" {
+			codes = append(codes, th.NotChecked)
+		}
 	}
 	if !slices.Contains(codes, things.NotCheckedScanIncomplete) || len(out.NotChecked) == 0 {
 		t.Fatalf("codes %v: the scan must give a not checked entry and a thing that is not checked", codes)
@@ -454,5 +534,73 @@ func TestTheOutputHasSchema3AndTheTexts(t *testing.T) {
 		if out.Texts[c] == "" {
 			t.Errorf("texts has no sentence for %s: %v", c, out.Texts)
 		}
+	}
+}
+
+// execDB runs one SQL statement on the engine database of o, as a damaged
+// file or an old build would leave it.
+func execDB(t *testing.T, o Options, q string, args ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(q, args...); err != nil {
+		t.Fatalf("%.60s: %v", q, err)
+	}
+}
+
+// countRows counts the rows of a table of the engine database of o.
+func countRows(t *testing.T, o Options, table string) int {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestADamagedStoredRowDoesNotStopTheScan checks ruling R103. Chrome was
+// stored by the first scan and is then removed, so a readable row would be
+// done. A row that cannot be read is dropped with no done row instead, and a
+// done row that cannot be read is left out of the done list; the scan goes on.
+func TestADamagedStoredRowDoesNotStopTheScan(t *testing.T) {
+	tests := []struct {
+		name   string
+		damage string // SQL run after the first scan; ? is Chrome's thing ID
+	}{
+		{"a thing whose body cannot be read", `UPDATE things SET body = '{' WHERE id = ?`},
+		{"a thing whose paths cannot be read", `UPDATE things SET paths = '{' WHERE id = ?`},
+		{"a thing whose time cannot be read", `UPDATE things SET seen_at = 'soon' WHERE id = ?`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := thingOptions(t, AreaMac)
+			app := writeChrome(t, o.Root, "100.0.4896.60")
+			chrome := thingOfKind(t, mustThings(t, mustRun(t, at(o, 0))), things.KindApp)
+			execDB(t, o, tt.damage, chrome.ID)
+			// A done row of an earlier scan that cannot be read.
+			execDB(t, o, `INSERT INTO things_done (id, body, "when", done_at) VALUES ('app|/old', '{', 'today', ?)`,
+				testNow.Add(30*time.Minute).UTC().Format(time.RFC3339))
+			if err := os.RemoveAll(app); err != nil {
+				t.Fatal(err)
+			}
+
+			list, done, _ := outThings(t, mustRun(t, at(o, 1)))
+			if len(list) != 0 || len(done) != 0 {
+				t.Errorf("things %+v and done %+v, want neither", list, done)
+			}
+			// The rows are counted in SQL, because Things leaves out a row
+			// whose paths or time cannot be read.
+			if n := countRows(t, o, "things"); n != 0 {
+				t.Errorf("%d stored things, want the damaged row dropped", n)
+			}
+		})
 	}
 }

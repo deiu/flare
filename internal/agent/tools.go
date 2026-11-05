@@ -245,7 +245,19 @@ func (s *server) things(context.Context, toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"last_scan": out.Generated, "things": out.Things, "done": out.Done, "progress": out.Progress}, nil
+	return map[string]any{"last_scan": out.Generated, "things": orEmpty(out.Things, `[]`),
+		"done": orEmpty(out.Done, `[]`), "progress": orEmpty(out.Progress, `{}`)}, nil
+}
+
+// orEmpty gives raw, or empty when the saved output has no value for the
+// field. An output saved before schema 3 has no things, done or progress,
+// and the agent must get the empty list or object that finding.NewOutput
+// gives, not null.
+func orEmpty(raw json.RawMessage, empty string) json.RawMessage {
+	if len(raw) == 0 || string(raw) == "null" {
+		return json.RawMessage(empty)
+	}
+	return raw
 }
 
 func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) {

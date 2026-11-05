@@ -6,7 +6,6 @@ package engine
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -23,10 +22,15 @@ import (
 // thing that this scan does not have leaves the list in one of four ways, in
 // this order (things design, section 4):
 //
-//   - a finding of this scan with its ID is marked, or is hidden: the row is
-//     dropped with no done row, because an agent's mark must never make a
-//     thing look done, and a thing whose findings fell to hidden leaves with
-//     no word;
+//   - a finding of this scan with its ID is marked, or is hidden, or one of
+//     its finding keys is still a finding of this scan, active, hidden or
+//     marked: the row is dropped with no done row, because an agent's mark
+//     must never make a thing look done, a thing whose findings fell to
+//     hidden leaves with no word, and a flaw that is still there was not
+//     fixed. The last case is a thing whose ID changed while its findings
+//     stayed: an image that got a tag which sorts first (its ID holds the
+//     first tag, its keys the digest) is one thing under a new ID (ruling
+//     R102);
 //   - it is a repo under none of the owner's folders: the owner removed the
 //     folder from Flare's list, so the repo leaves with no word;
 //   - checked says this scan did not check its place: the row is kept as it
@@ -46,21 +50,29 @@ import (
 //
 // done is every thing done since the last daily summary, or since the start
 // of the local day of now when no summary was recorded yet.
+//
+// A stored thing that cannot be read is dropped with no done row, and a done
+// row that cannot be read is left out of done (ruling R103): one damaged row
+// must not stop every scan, and a thing that Flare cannot read back must not
+// count as fixed.
 func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, err error) {
-	stored, err := db.Things()
+	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, err
 	}
 	quiet := map[string]bool{}
+	present := map[string]bool{}
 	for _, f := range marked {
 		id, _, _ := things.ID(f.Component)
 		quiet[id] = true
+		present[f.Key] = true
 	}
 	for _, f := range active {
 		if f.Tier == finding.Hidden {
 			id, _, _ := things.ID(f.Component)
 			quiet[id] = true
 		}
+		present[f.Key] = true
 	}
 	folders := resolvedFolders(ownerFolders)
 
@@ -100,7 +112,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	}
 
 	var kept []things.Thing
-	var drop []string
+	drop := slices.Clone(unreadable)
 	var doneRows []edb.DoneRow
 	var newDone []things.Done
 	for _, id := range slices.Sorted(maps.Keys(stored)) {
@@ -109,12 +121,13 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		}
 		row := stored[id]
 		var t things.Thing
-		if err := json.Unmarshal(row.Body, &t); err != nil {
-			return nil, nil, fmt.Errorf("engine: stored thing %q cannot be read: %w", id, err)
+		if json.Unmarshal(row.Body, &t) != nil {
+			drop = append(drop, id)
+			continue
 		}
 		t.Paths = row.Paths
 		switch {
-		case quiet[id]:
+		case quiet[id] || slices.ContainsFunc(t.FindingKeys, func(k string) bool { return present[k] }):
 			drop = append(drop, id)
 		case t.Place == things.PlaceCode && !underAny(t.Location, folders):
 			drop = append(drop, id)
@@ -149,8 +162,8 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	done = make([]things.Done, 0, len(rows)+len(newDone))
 	for _, r := range rows {
 		var t things.Thing
-		if err := json.Unmarshal(r.Body, &t); err != nil {
-			return nil, nil, fmt.Errorf("engine: done thing %q cannot be read: %w", r.ID, err)
+		if json.Unmarshal(r.Body, &t) != nil {
+			continue
 		}
 		done = append(done, doneOf(t, r.When, r.DoneAt))
 	}

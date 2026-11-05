@@ -46,30 +46,40 @@ func parseThingTime(s string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// Things returns the stored things by ID.
-func (d *DB) Things() (map[string]ThingRow, error) {
+// Things returns the stored things by ID, and the IDs of the rows whose
+// paths or time cannot be read. Such a row is left out of the map instead of
+// failing the read, because one damaged row must not stop every scan; the
+// caller drops it (ruling R103).
+func (d *DB) Things() (map[string]ThingRow, []string, error) {
 	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at FROM things`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	out := map[string]ThingRow{}
+	var bad []string
 	for rows.Next() {
 		var r ThingRow
 		var paths, body, seen string
 		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if err := json.Unmarshal([]byte(paths), &r.Paths); err != nil {
-			return nil, fmt.Errorf("edb: thing %q has bad paths: %w", r.ID, err)
+		if json.Unmarshal([]byte(paths), &r.Paths) != nil {
+			bad = append(bad, r.ID)
+			continue
 		}
 		if r.SeenAt, err = parseThingTime(seen); err != nil {
-			return nil, err
+			bad = append(bad, r.ID)
+			continue
 		}
 		r.Body = []byte(body)
 		out[r.ID] = r
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	slices.Sort(bad)
+	return out, bad, nil
 }
 
 // SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
@@ -114,7 +124,9 @@ func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow) error {
 }
 
 // DoneSince returns the done rows that came after t, oldest first. A row done
-// at exactly t is not later and is left out.
+// at exactly t is not later and is left out. A row whose time cannot be read
+// is left out too: it cannot say which day it belongs to, and one damaged
+// row must not stop every scan (ruling R103).
 func (d *DB) DoneSince(t time.Time) ([]DoneRow, error) {
 	rows, err := d.rd.Query(`SELECT id, body, "when", done_at FROM things_done`)
 	if err != nil {
@@ -129,7 +141,7 @@ func (d *DB) DoneSince(t time.Time) ([]DoneRow, error) {
 			return nil, err
 		}
 		if r.DoneAt, err = parseThingTime(at); err != nil {
-			return nil, err
+			continue
 		}
 		// The compare is on parsed times: the stored text has a variable
 		// number of fraction digits and does not sort as time.
@@ -150,7 +162,10 @@ func (d *DB) DoneSince(t time.Time) ([]DoneRow, error) {
 	return out, rows.Err()
 }
 
-// Tomorrows returns the "Tomorrow" marks by thing ID.
+// Tomorrows returns the "Tomorrow" marks by thing ID. A mark whose end time
+// cannot be read comes back with the zero Until, so it counts as ended: a
+// mark must not hide a thing without proof (rulings R97 and R103). A created
+// time that cannot be read is the zero time; nothing decides on it.
 func (d *DB) Tomorrows() (map[string]TomorrowRow, error) {
 	rows, err := d.rd.Query(`SELECT thing_id, until, facts, created FROM things_tomorrow`)
 	if err != nil {
@@ -164,12 +179,10 @@ func (d *DB) Tomorrows() (map[string]TomorrowRow, error) {
 		if err := rows.Scan(&r.ThingID, &until, &facts, &created); err != nil {
 			return nil, err
 		}
-		if r.Until, err = parseThingTime(until); err != nil {
-			return nil, err
-		}
-		if r.Created, err = parseThingTime(created); err != nil {
-			return nil, err
-		}
+		// The errors are dropped on purpose: a time that cannot be read
+		// stays the zero time (see above).
+		r.Until, _ = parseThingTime(until)
+		r.Created, _ = parseThingTime(created)
 		r.Facts = []byte(facts)
 		out[r.ThingID] = r
 	}

@@ -50,7 +50,7 @@ var sentences = map[string]string{
 	inventory.ReasonNotInMapping:           "Flare does not know which vulnerability reports apply to this item, so it did not check it.",
 	inventory.ReasonEcosystemNotInFeed:     "Flare has no vulnerability data for this kind of software, so it did not check it.",
 	inventory.ReasonDistroNotInFeed:        "Flare could not read the packages of this image, or has no data for its system.",
-	inventory.ReasonNoTag:                  "This image tag does not name one exact version, so Flare cannot tell which version it is.",
+	inventory.ReasonNoTag:                  "This image has no tag that names one exact version, so Flare cannot tell which version it is.",
 	inventory.ReasonUnparsed:               "Flare could not read this item well enough to check it.",
 	inventory.ReasonEngineVersionUnknown:   "Flare could not read the version of the browser engine in this app, so it did not check it.",
 	inventory.ReasonNotFromRegistry:        "This package does not come from a public package registry, so Flare has no reports for it.",

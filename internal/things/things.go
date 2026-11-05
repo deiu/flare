@@ -73,9 +73,6 @@ type Thing struct {
 	// component to its paths. A repo can have two areas (code for its lock
 	// files, docker for its Dockerfiles). It is stored, not shown.
 	Paths map[string][]string `json:"-"`
-	// Facts is the most urgent tier and the facts of each finding key, for
-	// the "Tomorrow" mark.
-	Facts map[string]finding.Sent `json:"-"`
 }
 
 // Reason codes, from the strongest to the weakest (things design, section
@@ -310,7 +307,6 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		When:        when(fs),
 		FindingKeys: []string{},
 		Paths:       map[string][]string{},
-		Facts:       map[string]finding.Sent{},
 	}
 	t.Name, t.Location = describe(top.Component, kind)
 	code := reason(fs)
@@ -373,7 +369,6 @@ func makeThing(id string, fs []finding.Finding) Thing {
 			critical[f.VulnID] = true
 		}
 		t.FindingKeys = append(t.FindingKeys, f.Key)
-		t.Facts[f.Key] = finding.Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: finding.FactsOf(f)}
 		area := areaOf(f.Component.Kind)
 		p := f.Component.Location.Path
 		if f.Component.Kind == inventory.KindImagePackage {

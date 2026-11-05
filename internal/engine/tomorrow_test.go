@@ -12,6 +12,8 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/things"
 )
 
@@ -174,13 +176,22 @@ func TestATomorrowMarkHidesTheThingFromAlertsUntilItEnds(t *testing.T) {
 }
 
 func TestWhenTheMarkEndsTheAlertComesAgain(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writePillow(t, repo)
+	o := tomorrowOptions(t, repo)
+	out := scanAt(t, o, 1, false)
+	th := repoThing(t, out, repo)
+	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
+		t.Fatalf("alert keys at hour 1 = %v, want %v", got, th.FindingKeys)
+	}
 	// The mark lasts past the 72 hours of the reminder, so the reminder
-	// must wait for it too.
-	o, th := pillowAlertedAndMarked(t, 80)
+	// must wait for it too. A mark lasts at most 48 hours, so it is pressed
+	// a day and a half after the alert.
+	markAt(t, o, 40, th.ID, 80)
 	if got := alertKeys(scanAt(t, o, 75, false), th.FindingKeys...); len(got) != 0 {
 		t.Errorf("hour 75: alerts %v, want no alert and no reminder while the mark holds", got)
 	}
-	out := scanAt(t, o, 80, false)
+	out = scanAt(t, o, 80, false)
 	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
 		t.Fatalf("hour 80: alerts %v, want %v again", got, th.FindingKeys)
 	}
@@ -238,6 +249,21 @@ func TestAFixThatComesEndsTheMark(t *testing.T) {
 	out := scanAt(t, o, 2, false)
 	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
 		t.Errorf("alerts %v, want %v at once", got, th.FindingKeys)
+	}
+	if rows := tomorrows(t, o); len(rows) != 0 {
+		t.Errorf("marks = %v, want the mark ended", rows)
+	}
+}
+
+// TestAMarkWhoseEndCannotBeReadEnds checks ruling R103: a mark whose end
+// time cannot be read must not stop the scan, and must not hide the thing
+// without proof, so it ends and the alert comes again.
+func TestAMarkWhoseEndCannotBeReadEnds(t *testing.T) {
+	o, th := pillowAlertedAndMarked(t, 48)
+	execDB(t, o, `UPDATE things_tomorrow SET until = 'soon' WHERE thing_id = ?`, th.ID)
+	out := scanAt(t, o, 2, false)
+	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
+		t.Errorf("alerts %v, want %v again", got, th.FindingKeys)
 	}
 	if rows := tomorrows(t, o); len(rows) != 0 {
 		t.Errorf("marks = %v, want the mark ended", rows)
@@ -408,7 +434,7 @@ func TestTheSummaryLeavesOutAMarkedThing(t *testing.T) {
 	}
 }
 
-func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
+func TestTomorrowRefusesAnUnknownThingOrABadTime(t *testing.T) {
 	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	f := seedCriticalApp(t, dir, now.Add(-time.Hour))
@@ -422,22 +448,38 @@ func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
 	db.Close()
 	tests := []struct {
 		name  string
+		clear bool // the row calls ClearTomorrow, not Tomorrow
 		o     Options
 		id    string
 		until time.Time
 		want  error
 	}{
-		{"an ID that the saved scan does not have", o, "app|nothing", now.Add(time.Hour), ErrBadOptions},
-		{"an end time that is now", o, id, now, ErrBadOptions},
-		{"an end time in the past", o, id, now.Add(-time.Hour), ErrBadOptions},
-		{"a data folder with no scan", Options{DataDir: t.TempDir(), Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
-		{"a database with no saved output", Options{DataDir: noOutput, Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
-		{"a thing of the saved scan and a later time", o, id, now.Add(time.Hour), nil},
+		{"an ID that the saved scan does not have", false, o, "app|nothing", now.Add(time.Hour), ErrBadOptions},
+		{"an end time that is now", false, o, id, now, ErrBadOptions},
+		{"an end time in the past", false, o, id, now.Add(-time.Hour), ErrBadOptions},
+		{"an end time more than 48 hours after now", false, o, id, now.Add(48*time.Hour + time.Second), ErrBadOptions},
+		{"a data folder with no scan", false, Options{DataDir: t.TempDir(), Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
+		{"a clear on a data folder with no scan", true, Options{DataDir: t.TempDir(), Now: o.Now}, id, time.Time{}, ErrNoScan},
+		{"a database with no saved output", false, Options{DataDir: noOutput, Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
+		{"an end time 48 hours after now", false, o, id, now.Add(48 * time.Hour), nil},
+		{"a thing of the saved scan and a later time", false, o, id, now.Add(time.Hour), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := Tomorrow(tt.o, tt.id, tt.until); !errors.Is(err, tt.want) {
-				t.Fatalf("Tomorrow = %v, want %v", err, tt.want)
+			var err error
+			if tt.clear {
+				err = ClearTomorrow(tt.o, tt.id)
+			} else {
+				err = Tomorrow(tt.o, tt.id, tt.until)
+			}
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			// A wrong data folder must not get an empty database.
+			if errors.Is(tt.want, ErrNoScan) && tt.o.DataDir != noOutput {
+				if _, err := os.Stat(filepath.Join(tt.o.DataDir, "engine.db")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("engine.db in %s: %v, want none", tt.o.DataDir, err)
+				}
 			}
 		})
 	}
@@ -455,4 +497,76 @@ func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
 	if rows := tomorrows(t, o); len(rows) != 0 {
 		t.Errorf("marks = %v after ClearTomorrow, want none", rows)
 	}
+}
+
+// TestAMarkThatEndsWhileDockerIsOffAlertsWhenDockerComesBack checks ruling
+// R100: a mark whose end time passes while Flare cannot see the thing stays
+// until a scan sees it, also after the 7 days of Cleanup. If Cleanup deleted
+// it, the alert put aside would never come again, because its notified row
+// keeps it quiet.
+func TestAMarkThatEndsWhileDockerIsOffAlertsWhenDockerComesBack(t *testing.T) {
+	dir := filepath.Join(resolved(t, t.TempDir()), "image")
+	writeAlpineImage(t, dir)
+	running := &fakeDocker{
+		images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+		fs:     map[string]string{"sha256:a": dir},
+	}
+	o := tomorrowOptions(t)
+	o.Docker = running.connect
+	out := scanAt(t, o, 1, false)
+	th := thingOfKind(t, mustThings(t, out), things.KindImage)
+	if got := alertKeys(out, th.FindingKeys...); len(got) == 0 || !slices.Equal(got, th.FindingKeys) {
+		t.Fatalf("alert keys at hour 1 = %v, want %v", got, th.FindingKeys)
+	}
+	markAt(t, o, 1, th.ID, 10)
+
+	// Docker stops before the end of the mark and stays off for more than a
+	// week after it. The last scan is a whole recording scan, so it runs
+	// Cleanup.
+	o.Docker = dockerStopped
+	for _, h := range []int{2, 10 + 7*24 + 1} {
+		got := thingOfKind(t, mustThings(t, scanAt(t, o, h, false)), things.KindImage)
+		if got.NotChecked != inventory.ReasonDockerNotRunning {
+			t.Fatalf("hour %d: image = %+v, want it kept as not checked", h, got)
+		}
+	}
+	if _, ok := tomorrows(t, o)[th.ID]; !ok {
+		t.Fatal("Cleanup deleted the mark of a thing that no scan saw since its end")
+	}
+
+	o.Docker = running.connect
+	out = scanAt(t, o, 10+7*24+2, false)
+	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
+		t.Errorf("alerts when Docker is back = %v, want %v again", got, th.FindingKeys)
+	}
+	if rows := tomorrows(t, o); len(rows) != 0 {
+		t.Errorf("marks = %v, want the mark ended", rows)
+	}
+}
+
+// writeAlpineImage writes the file system of an Alpine 3.20 image with musl
+// 1.2.5-r0. The frozen feed has a record for it that is in KEV and has a
+// fix, so its finding alerts (ruling R69).
+func writeAlpineImage(t *testing.T, dir string) {
+	t.Helper()
+	files := map[string]string{
+		"etc/os-release":       "ID=alpine\nVERSION_ID=3.20.3\n",
+		"lib/apk/db/installed": "P:musl\nV:1.2.5-r0\nA:aarch64\n",
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mustThings returns the things of an output.
+func mustThings(t *testing.T, out finding.Output) []things.Thing {
+	t.Helper()
+	list, _, _ := outThings(t, out)
+	return list
 }
