@@ -12,8 +12,10 @@ package extensions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -343,6 +345,13 @@ func scanChrome(profile string, cache inventory.Cache, res *Result) {
 	extDir := filepath.Join(profile, "Extensions")
 	ids, err := os.ReadDir(extDir)
 	if err != nil {
+		// A profile with no extensions has no Extensions folder, which is
+		// normal. A folder that is there but cannot be read hides every
+		// extension of the profile, so it is reported: silence would read
+		// as no extensions (doubt-means-not-sure).
+		if !errors.Is(err, fs.ErrNotExist) {
+			res.Errors = append(res.Errors, extDir+": "+err.Error())
+		}
 		return
 	}
 	type found struct {

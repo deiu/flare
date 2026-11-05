@@ -232,3 +232,33 @@ func TestChromeEmptyExtensionsFolderHasAFingerprint(t *testing.T) {
 		t.Errorf("want one input with a fingerprint, got %+v", res.Inputs)
 	}
 }
+
+func TestAnUnreadableChromeExtensionsFolderIsAnError(t *testing.T) {
+	home := t.TempDir()
+	extDir := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Extensions")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(extDir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(extDir, 0o755) })
+	if _, err := os.ReadDir(extDir); err == nil {
+		t.Skip("this user can read a folder with no permissions (root)")
+	}
+	res, _ := Scan(home, nil)
+	if len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0], extDir+": ") {
+		t.Errorf("want one error line for %s, got %v", extDir, res.Errors)
+	}
+}
+
+func TestAChromeProfileWithNoExtensionsFolderIsNoError(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := Scan(home, nil)
+	if len(res.Errors) != 0 {
+		t.Errorf("a missing Extensions folder is normal, got %v", res.Errors)
+	}
+}
