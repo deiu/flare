@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
@@ -121,14 +123,22 @@ func ranksBefore(a, b edb.MarkRecord) bool {
 	return a.Who == edb.WhoOwner && b.Who != edb.WhoOwner
 }
 
-// Sent is what a notification recorded about a finding: its primary ID, and
-// its tier and facts when it was sent. A later scan notifies that ID again
-// only when a finding of it is more urgent than this.
+// Sent is what a notification recorded about a finding: its primary ID, its
+// tier and facts when it was sent, and the date it was sent. A later scan
+// notifies that ID again only when a finding of it is more urgent than this,
+// or, for the engine of a host browser, when the engine looks stuck (ruling
+// R67), which the date decides.
 type Sent struct {
 	VulnID string
 	Tier   string
 	Facts  Facts
+	Date   time.Time
 }
+
+// engineReminderAfter is how long a host browser's engine group stays quiet
+// after a notification before a reminder may come (ruling R67). The owner
+// chose at most one reminder in 30 days.
+const engineReminderAfter = 30 * 24 * time.Hour
 
 // Notifications returns the notifications to send now and the findings they
 // cover, by key, with the tier and facts to record as sent.
@@ -160,14 +170,24 @@ type Sent struct {
 // at the next scan with the same state, and the host's own certain notify
 // finding is still more urgent than it.
 //
+// Ruling R67 (owner decision 2026-11-05): an engine group of a host browser
+// that was told, and that has no due finding in the normal pass, gets a
+// reminder when the engine looks stuck: the last notification of the group
+// is 30 days old or more, a finding key of the engine is still the same (a
+// key holds the installed engine version, R30, so a new engine changes every
+// key), and an engine finding is due that was not sent. A new upstream major
+// alone never gives a reminder, because an engine that updates gets new
+// keys. The reminder's findings are the new due engine findings, recorded
+// with the date of now, so the next reminder waits 30 days again.
+//
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
 // findings that are not due stay out of it, because they were sent already.
 // The notifications are sorted by vulnerability ID.
-func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[string]Sent) {
+func Notifications(active []Finding, sent map[string]Sent, now time.Time) ([]Notification, map[string]Sent) {
 	told := sentByVuln(sent)
 	due := map[string][]Finding{}
-	now := map[string]Sent{}
+	recorded := map[string]Sent{}
 	// The findings of each group, for the keys, the counts and the fix of
 	// its notification.
 	group := map[string][]Finding{}
@@ -186,7 +206,14 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 			continue
 		}
 		due[id] = append(due[id], f)
-		now[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts}
+		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
+	}
+	reminder := engineReminders(active, sent, told, due, now)
+	for id, fs := range reminder {
+		due[id] = fs
+		for _, f := range fs {
+			recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now}
+		}
 	}
 
 	out := make([]Notification, 0, len(due))
@@ -250,16 +277,23 @@ func Notifications(active []Finding, sent map[string]Sent) ([]Notification, map[
 				if high != nil {
 					action = high.Action.Title
 				}
+				if reminder[id] != nil {
+					days := int(now.Sub(told[id].Date) / (24 * time.Hour))
+					title = reminderTitle(top.Component, high, days, len(seen), len(seenCritical), kev)
+					host := groupName(top.Component)
+					action = "Update or relaunch " + host + ". If " + host + " is up to date, the delay comes from " + host + "."
+				}
 			}
 		}
 		sort.Strings(keys)
 		out = append(out, Notification{
 			VulnID: id, Title: title, Severity: severity, KEV: kev,
 			Action: action, FindingKeys: keys, NotSure: notSure,
+			Reminder: reminder[id] != nil,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].VulnID < out[j].VulnID })
-	return out, now
+	return out, recorded
 }
 
 // EngineDue reports whether an engine finding of a host browser is due
@@ -280,6 +314,76 @@ func EngineDue(f Finding) bool {
 	facts := f.Facts
 	facts.Confidence = certain
 	return Tier(facts) == Notify
+}
+
+// engineReminders returns, by group ID, the due findings of the reminders of
+// ruling R67. A group with a due finding from the normal pass gets none,
+// because its normal notification already tells the person. sent is read by
+// key: an engine finding whose key is in it is unchanged since a
+// notification, and an engine finding whose key is not in it is new.
+func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sent, due map[string][]Finding, now time.Time) map[string][]Finding {
+	unchanged := map[string]bool{}
+	fresh := map[string][]Finding{}
+	for _, f := range active {
+		if hostProduct(f.Component) == "" {
+			continue
+		}
+		id := NotifyID(f)
+		_, wasSent := sent[f.Key]
+		if wasSent {
+			unchanged[id] = true
+		} else if EngineDue(f) {
+			fresh[id] = append(fresh[id], f)
+		}
+	}
+	out := map[string][]Finding{}
+	for id, fs := range fresh {
+		s, ok := told[id]
+		if len(due[id]) > 0 || !ok || now.Sub(s.Date) < engineReminderAfter || !unchanged[id] {
+			continue
+		}
+		out[id] = fs
+	}
+	return out
+}
+
+// reminderTitle is the title of a reminder of ruling R67. It says how long
+// the engine has not changed and, when both majors can be read, how many
+// majors it is behind the upstream fix, because that is what shows a stuck
+// engine. As in engineTitle, a fix of the host's own findings is not an
+// engine fix, so the behind part is left out with no engine fix.
+func reminderTitle(c inventory.Component, high *Finding, days, total, critical int, kev bool) string {
+	e, ok := engines[c.Name]
+	if !ok {
+		e.engine, e.upstream = c.Name, c.Name
+	}
+	title := fmt.Sprintf("%s: %s %s has not changed in %d days", groupName(c), e.engine, c.Version, days)
+	if high != nil && hostProduct(high.Component) != "" {
+		behind := "behind"
+		if k, ok := majorsBetween(c.Version, high.Fix.Version); ok {
+			noun := "majors"
+			if k == 1 {
+				noun = "major"
+			}
+			behind = fmt.Sprintf("%d %s behind", k, noun)
+		}
+		title += fmt.Sprintf(", %s %s %s", behind, e.upstream, high.Fix.Version)
+	}
+	return title + ", " + countText(total, critical, kev) + ", not sure"
+}
+
+// majorsBetween returns how many majors fix is above installed, and false
+// when either major cannot be read or fix is not above. Chrome and Firefox
+// versions start with their major. version.Major gives nothing for a Mac app
+// on purpose (ruling R26: a Mac app has no major line for the fix choice), so
+// the first number is read here, only for this title.
+func majorsBetween(installed, fix string) (int, bool) {
+	a, errA := strconv.Atoi(strings.SplitN(installed, ".", 2)[0])
+	b, errB := strconv.Atoi(strings.SplitN(fix, ".", 2)[0])
+	if errA != nil || errB != nil || b <= a {
+		return 0, false
+	}
+	return b - a, true
 }
 
 // engines names the engine of an engine component and the upstream browser
@@ -420,6 +524,8 @@ func groupPath(c inventory.Component) string {
 // sentByVuln merges the sent rows of each primary ID into the most urgent
 // state the person was told: the highest tier and severity, and KEV or
 // exposed when any row had it. These are the fields that MoreUrgent reads.
+// It also keeps the newest date, which the reminder of ruling R67 counts
+// from.
 // A merge, and not one chosen row, keeps the result free of the row order:
 // a CVE told once as KEV and once as exposed is not news when it is both.
 func sentByVuln(sent map[string]Sent) map[string]Sent {
@@ -429,8 +535,11 @@ func sentByVuln(sent map[string]Sent) map[string]Sent {
 		if !ok {
 			out[s.VulnID] = Sent{VulnID: s.VulnID, Tier: s.Tier, Facts: Facts{
 				Severity: s.Facts.Severity, KEV: s.Facts.KEV, Exposed: s.Facts.Exposed,
-			}}
+			}, Date: s.Date}
 			continue
+		}
+		if s.Date.After(m.Date) {
+			m.Date = s.Date
 		}
 		if tierRank[s.Tier] > tierRank[m.Tier] {
 			m.Tier = s.Tier

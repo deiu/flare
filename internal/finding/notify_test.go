@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/feed"
@@ -227,8 +228,8 @@ func TestNotifyOnceAndEscalate(t *testing.T) {
 	}
 	sent := map[string]Sent{}
 	run := func(fs []Finding) []Notification {
-		notes, now := Notifications(fs, sent)
-		maps.Copy(sent, now)
+		notes, rec := Notifications(fs, sent, now)
+		maps.Copy(sent, rec)
 		return notes
 	}
 
@@ -281,15 +282,15 @@ func TestNotificationsSendOnlyNotifyTierFindings(t *testing.T) {
 			if tc.sent != nil {
 				sent[f.Key] = *tc.sent
 			}
-			notes, now := Notifications([]Finding{f}, sent)
+			notes, rec := Notifications([]Finding{f}, sent, now)
 			if got := len(notes) == 1; got != tc.want {
 				t.Fatalf("sent = %v (%+v), want %v", got, notes, tc.want)
 			}
-			if _, ok := now[f.Key]; ok != tc.want {
+			if _, ok := rec[f.Key]; ok != tc.want {
 				t.Errorf("recorded as sent = %v, want %v", ok, tc.want)
 			}
-			if tc.want && (now[f.Key].VulnID != f.VulnID || now[f.Key].Tier != Notify || now[f.Key].Facts != tc.cur) {
-				t.Errorf("recorded %+v, want the vulnerability ID and the current tier and facts", now[f.Key])
+			if tc.want && (rec[f.Key].VulnID != f.VulnID || rec[f.Key].Tier != Notify || rec[f.Key].Facts != tc.cur) {
+				t.Errorf("recorded %+v, want the vulnerability ID and the current tier and facts", rec[f.Key])
 			}
 		})
 	}
@@ -302,7 +303,7 @@ func TestNotificationTakesTheMostUrgentFinding(t *testing.T) {
 	urgent.Summary = ""
 	urgent.Action.Title = "Update lodash in tools"
 
-	notes, _ := Notifications([]Finding{plain, urgent}, map[string]Sent{})
+	notes, _ := Notifications([]Finding{plain, urgent}, map[string]Sent{}, now)
 	if len(notes) != 1 {
 		t.Fatalf("notifications = %+v, want one for the CVE", notes)
 	}
@@ -359,10 +360,10 @@ func TestNotifyOncePerVulnID(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			notes, now := Notifications(tc.cur, tc.sent)
+			notes, rec := Notifications(tc.cur, tc.sent, now)
 			if tc.wantKeys == nil {
-				if len(notes) != 0 || len(now) != 0 {
-					t.Errorf("sent %+v and recorded %v, want nothing", notes, now)
+				if len(notes) != 0 || len(rec) != 0 {
+					t.Errorf("sent %+v and recorded %v, want nothing", notes, rec)
 				}
 				return
 			}
@@ -417,7 +418,7 @@ func TestFindingsOfOneAppUpdateGiveOneNotification(t *testing.T) {
 		}
 		fs = append(fs, appVuln("Chrome", fmt.Sprintf("CVE-2026-%04d", i), fix, level, kev))
 	}
-	got, now := Notifications(fs, nil)
+	got, rec := Notifications(fs, nil, now)
 	if len(got) != 1 {
 		t.Fatalf("want one notification, got %d", len(got))
 	}
@@ -434,13 +435,13 @@ func TestFindingsOfOneAppUpdateGiveOneNotification(t *testing.T) {
 	if n.Action != "Update Chrome to 121.0.6167.140" {
 		t.Errorf("the action must be the one of the highest fix, got %q", n.Action)
 	}
-	for _, s := range now {
+	for _, s := range rec {
 		if s.VulnID != n.VulnID {
 			t.Errorf("sent state must be kept under the group ID, got %q", s.VulnID)
 		}
 	}
-	if len(now) != 61 {
-		t.Errorf("every member must be recorded as sent, got %d", len(now))
+	if len(rec) != 61 {
+		t.Errorf("every member must be recorded as sent, got %d", len(rec))
 	}
 }
 
@@ -449,7 +450,7 @@ func TestAMemberWithNoFixNeverGivesTheActionOfAnAppGroup(t *testing.T) {
 		appVuln("Chrome", "CVE-2026-0001", "", feed.SeverityCritical, true),
 		appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false),
 	}
-	got, _ := Notifications(fs, nil)
+	got, _ := Notifications(fs, nil, now)
 	if len(got) != 1 || got[0].Action != "Update Chrome to 121.0" {
 		t.Errorf("a member with a fix must give the action: %+v", got)
 	}
@@ -460,7 +461,7 @@ func TestTwoAppsGiveTwoNotifications(t *testing.T) {
 		appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityHigh, true),
 		appVuln("Firefox", "CVE-2026-0001", "122.0", feed.SeverityHigh, true),
 	}
-	got, _ := Notifications(fs, nil)
+	got, _ := Notifications(fs, nil, now)
 	if len(got) != 2 || got[0].VulnID == got[1].VulnID {
 		t.Fatalf("one CVE in two apps is two updates: %+v", got)
 	}
@@ -471,15 +472,15 @@ func TestAppGroupNotifiesAgainOnlyWhenItBecomesMoreUrgent(t *testing.T) {
 		appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false),
 		appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false),
 	}
-	_, sent := Notifications(first, nil)
+	_, sent := Notifications(first, nil, now)
 
 	critical := append(slices.Clone(first), appVuln("Chrome", "CVE-2026-0003", "121.0", feed.SeverityCritical, false))
-	if got, _ := Notifications(critical, sent); len(got) != 0 {
+	if got, _ := Notifications(critical, sent, now); len(got) != 0 {
 		t.Errorf("a new critical member that is not KEV is not more urgent: %+v", got)
 	}
 
 	exploited := append(slices.Clone(critical), appVuln("Chrome", "CVE-2026-0004", "121.0", feed.SeverityHigh, true))
-	got, _ := Notifications(exploited, sent)
+	got, _ := Notifications(exploited, sent, now)
 	if len(got) != 1 || !got[0].KEV || len(got[0].FindingKeys) != 4 {
 		t.Errorf("a new KEV member must notify the group again, with every member: %+v", got)
 	}
@@ -491,7 +492,7 @@ func TestCodeFindingsStayOneNotificationPerVulnerability(t *testing.T) {
 		repoFinding("/code/a", "CVE-2026-0001", facts),
 		repoFinding("/code/a", "CVE-2026-0002", facts),
 	}
-	got, _ := Notifications(fs, nil)
+	got, _ := Notifications(fs, nil, now)
 	if len(got) != 2 || got[0].VulnID != "CVE-2026-0001" || got[1].VulnID != "CVE-2026-0002" {
 		t.Errorf("code findings keep one notification per vulnerability: %+v", got)
 	}
@@ -502,7 +503,7 @@ func TestAMaliciousExtensionIsNeverHiddenInAnAppGroup(t *testing.T) {
 	f.Kind = KindMalicious
 	f.Facts.Malicious = true
 	f.Tier = Tier(f.Facts)
-	got, _ := Notifications([]Finding{f}, nil)
+	got, _ := Notifications([]Finding{f}, nil, now)
 	if len(got) != 1 || got[0].VulnID != "MAL-2026-1" {
 		t.Errorf("a malicious package keeps its own notification: %+v", got)
 	}
@@ -527,10 +528,10 @@ func folderTool(kind inventory.Kind, name, version, path string) Finding {
 }
 
 func TestAFormulaThatIsStillBehindKeepsItsGroupQuiet(t *testing.T) {
-	_, sent := Notifications([]Finding{folderTool(inventory.KindFormula, "foo", "1.0", "/opt/homebrew/Cellar/foo/1.0")}, nil)
+	_, sent := Notifications([]Finding{folderTool(inventory.KindFormula, "foo", "1.0", "/opt/homebrew/Cellar/foo/1.0")}, nil, now)
 	later := folderTool(inventory.KindFormula, "foo", "1.1", "/opt/homebrew/Cellar/foo/1.1")
 	later.Key += "|later"
-	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+	if got, _ := Notifications([]Finding{later}, sent, now); len(got) != 0 {
 		t.Errorf("same app, same urgency, new version folder: %+v", got)
 	}
 }
@@ -542,19 +543,19 @@ func TestAMappedFormulaWithARevisionFolderKeepsItsGroupQuiet(t *testing.T) {
 	if got, want := NotifyID(first), "app|Flare:macapp|openssl|/opt/homebrew/Cellar/openssl@3"; got != want {
 		t.Fatalf("group ID = %q, want %q", got, want)
 	}
-	_, sent := Notifications([]Finding{first}, nil)
+	_, sent := Notifications([]Finding{first}, nil, now)
 	later := folderTool(inventory.KindFormula, "openssl", "3.6.5", "/opt/homebrew/Cellar/openssl@3/3.6.5_1")
 	later.Key += "|later"
-	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+	if got, _ := Notifications([]Finding{later}, sent, now); len(got) != 0 {
 		t.Errorf("same formula, same urgency, new version folder: %+v", got)
 	}
 }
 
 func TestARuntimeFolderWithAVPrefixKeepsItsGroupQuiet(t *testing.T) {
-	_, sent := Notifications([]Finding{folderTool(inventory.KindRuntime, "node", "20.1.0", "/Users/a/.nvm/versions/node/v20.1.0")}, nil)
+	_, sent := Notifications([]Finding{folderTool(inventory.KindRuntime, "node", "20.1.0", "/Users/a/.nvm/versions/node/v20.1.0")}, nil, now)
 	later := folderTool(inventory.KindRuntime, "node", "20.2.0", "/Users/a/.nvm/versions/node/v20.2.0")
 	later.Key += "|later"
-	if got, _ := Notifications([]Finding{later}, sent); len(got) != 0 {
+	if got, _ := Notifications([]Finding{later}, sent, now); len(got) != 0 {
 		t.Errorf("same runtime, same urgency, new version folder: %+v", got)
 	}
 }
@@ -593,7 +594,7 @@ func TestARuntimeGroupKeepsTheReleaseLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := tc.b
 			b.Key += "|b"
-			got, _ := Notifications([]Finding{tc.a, b}, nil)
+			got, _ := Notifications([]Finding{tc.a, b}, nil, now)
 			if want := map[bool]int{true: 1, false: 2}[tc.sameGroup]; len(got) != want {
 				t.Errorf("got %d notifications, want %d: %q, %q", len(got), want, NotifyID(tc.a), NotifyID(b))
 			}
@@ -607,7 +608,7 @@ func TestTheTitleAndTheFieldsOfAnAppGroupAgree(t *testing.T) {
 	// A second finding of the same vulnerability is not a second vulnerability.
 	dup := a
 	dup.Key += "|again"
-	got, _ := Notifications([]Finding{a, b, dup}, nil)
+	got, _ := Notifications([]Finding{a, b, dup}, nil, now)
 	if len(got) != 1 {
 		t.Fatalf("want one notification, got %+v", got)
 	}
@@ -734,10 +735,10 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, now := Notifications(tc.fs, nil)
+			got, rec := Notifications(tc.fs, nil, now)
 			if tc.wantTitle == "" {
-				if len(got) != 0 || len(now) != 0 {
-					t.Errorf("sent %+v and recorded %v, want nothing", got, now)
+				if len(got) != 0 || len(rec) != 0 {
+					t.Errorf("sent %+v and recorded %v, want nothing", got, rec)
 				}
 				return
 			}
@@ -756,7 +757,7 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {
 				t.Errorf("keys = %v, want every member %v", n.FindingKeys, want)
 			}
-			for key, s := range now {
+			for key, s := range rec {
 				f := tc.fs[slices.Index(keysOf(tc.fs), key)]
 				if s.VulnID != n.VulnID || s.Tier != f.Tier || s.Facts != f.Facts {
 					t.Errorf("recorded %+v for %s, want the group ID and the finding's real tier and facts", s, key)
@@ -776,25 +777,128 @@ func TestEngineNotificationFollowsTheNotifyOnceRule(t *testing.T) {
 		arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be),
 		arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be),
 	}
-	notes, sent := Notifications(first, nil)
+	notes, sent := Notifications(first, nil, now)
 	if len(notes) != 1 || len(sent) != 1 {
 		t.Fatalf("first scan sent %+v and recorded %v, want one notification for the critical finding", notes, sent)
 	}
 
-	if got, _ := Notifications(first, sent); len(got) != 0 {
+	if got, _ := Notifications(first, sent, now); len(got) != 0 {
 		t.Errorf("the same findings again sent %+v, want nothing", got)
 	}
 
 	kev := slices.Clone(first)
 	kev[0] = arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, true, be)
-	got, _ := Notifications(kev, sent)
+	got, _ := Notifications(kev, sent, now)
 	if len(got) != 1 || !got[0].KEV || !got[0].NotSure {
 		t.Errorf("a new KEV entry sent %+v, want one KEV notification, not sure", got)
 	}
 
 	own := append(slices.Clone(first), arcOwn("CVE-2026-0100", feed.SeverityCritical, false))
-	got, _ = Notifications(own, sent)
+	got, _ = Notifications(own, sent, now)
 	if len(got) != 1 || got[0].NotSure || got[0].Title != "arc: 3 vulnerabilities, 2 critical" {
 		t.Errorf("Arc's own notify finding sent %+v, want one sure notification with the app title", got)
 	}
+}
+
+// TestEngineReminderWhenTheEngineLooksStuck checks ruling R67: a told engine
+// group of a host browser is reminded when its engine has not changed for 30
+// days and a new due engine finding came, and never only because time went
+// by, the engine changed or the group is not an engine.
+func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
+	be := match.ReasonBrowserEngine
+	t0 := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	day := func(d int) time.Time { return t0.Add(time.Duration(d) * 24 * time.Hour) }
+	critical := arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be)
+	high := arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be)
+	newCritical := arcEngine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, be)
+	_, first := Notifications([]Finding{critical, high}, nil, t0)
+	if len(first) != 1 || !first[critical.Key].Date.Equal(t0) {
+		t.Fatalf("first scan recorded %v, want the critical finding at t0", first)
+	}
+	// newEngine is the same findings for an engine that changed and is still
+	// behind: every key holds the new version.
+	newEngine := func(fs ...Finding) []Finding {
+		out := []Finding{}
+		for _, f := range fs {
+			f.Component.Version = "155.0.7000.1"
+			f.Key = strings.Replace(f.Key, "154.0.8037.98", "155.0.7000.1", 1)
+			out = append(out, f)
+		}
+		return out
+	}
+	formula := func(vuln string) Finding {
+		f := folderTool(inventory.KindFormula, "openssl", "3.6.4", "/opt/homebrew/Cellar/openssl@3/3.6.4_1")
+		f.VulnID, f.Key = vuln, f.Key+"|"+vuln
+		return f
+	}
+	_, formulaSent := Notifications([]Finding{formula("CVE-2026-0010")}, nil, t0)
+
+	tests := []struct {
+		name      string
+		sent      map[string]Sent
+		fs        []Finding
+		at        time.Time
+		want      bool // one reminder
+		wantTitle string
+	}{
+		{"31 days with the same engine and a new critical finding give a reminder", first,
+			[]Finding{critical, high, newCritical}, day(31), true,
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 3 majors behind Chrome 157.0.8103.38, 3 vulnerabilities, 2 critical, not sure"},
+		{"29 days give nothing", first, []Finding{critical, high, newCritical}, day(29), false, ""},
+		{"a changed engine that is still behind gives nothing", first, newEngine(critical, high, newCritical), day(31), false, ""},
+		{"no new due engine finding gives nothing", first, []Finding{critical, high}, day(31), false, ""},
+		{"a formula group never gets a reminder", formulaSent, []Finding{formula("CVE-2026-0010"), formula("CVE-2026-0011")}, day(31), false, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, rec := Notifications(tc.fs, tc.sent, tc.at)
+			if !tc.want {
+				if len(got) != 0 || len(rec) != 0 {
+					t.Errorf("sent %+v and recorded %v, want nothing", got, rec)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("notifications = %+v, want one reminder", got)
+			}
+			n := got[0]
+			if !n.Reminder || !n.NotSure || n.Title != tc.wantTitle {
+				t.Errorf("notification = %+v, want a not sure reminder titled %q", n, tc.wantTitle)
+			}
+			if n.Action != "Update or relaunch arc. If arc is up to date, the delay comes from arc." {
+				t.Errorf("action = %q, want the reminder action", n.Action)
+			}
+			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {
+				t.Errorf("keys = %v, want every member %v", n.FindingKeys, want)
+			}
+			if len(rec) != 1 || !rec[newCritical.Key].Date.Equal(tc.at) || rec[newCritical.Key].Tier != Top {
+				t.Errorf("recorded %v, want only the new finding, at tier top, dated now", rec)
+			}
+		})
+	}
+
+	t.Run("a reminder waits 30 days again and needs another new finding", func(t *testing.T) {
+		sent := maps.Clone(first)
+		_, rec := Notifications([]Finding{critical, high, newCritical}, sent, day(31))
+		maps.Copy(sent, rec)
+		another := arcEngine("CVE-2026-0004", "157.0.8103.38", feed.SeverityCritical, false, be)
+		if got, _ := Notifications([]Finding{critical, high, newCritical, another}, sent, day(32)); len(got) != 0 {
+			t.Errorf("day 32 sent %+v, want nothing", got)
+		}
+		got, _ := Notifications([]Finding{critical, high, newCritical, another}, sent, day(62))
+		if len(got) != 1 || !got[0].Reminder || !strings.Contains(got[0].Title, "has not changed in 31 days") {
+			t.Errorf("day 62 sent %+v, want one reminder counted from the last one", got)
+		}
+	})
+
+	t.Run("a new KEV engine finding notifies on the normal path", func(t *testing.T) {
+		kev := arcEngine("CVE-2026-0005", "157.0.8103.38", feed.SeverityHigh, true, be)
+		// At day 31 a reminder would be due too; the normal path wins.
+		for _, d := range []int{10, 31} {
+			got, _ := Notifications([]Finding{critical, high, kev}, first, day(d))
+			if len(got) != 1 || got[0].Reminder || !got[0].KEV {
+				t.Errorf("day %d sent %+v, want one KEV notification that is not a reminder", d, got)
+			}
+		}
+	})
 }

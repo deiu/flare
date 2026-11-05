@@ -13,6 +13,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 )
 
 // mustRun runs one scan and fails the test on an error.
@@ -227,5 +228,51 @@ func TestAgentMarkRefusals(t *testing.T) {
 				t.Errorf("AgentMark error = %v, want refused %v", err, tt.refused)
 			}
 		})
+	}
+}
+
+// TestNotifyReadsTheDateOfTheNotifiedRows checks that the engine gives the
+// date of each notified row to Notifications: the reminder of ruling R67
+// counts its 30 days from it, so a lost date would remind at every scan.
+func TestNotifyReadsTheDateOfTheNotifiedRows(t *testing.T) {
+	engineFinding := func(vuln string) finding.Finding {
+		f := finding.Finding{
+			Key: "vuln|Flare:macapp|chrome|/Applications/Arc.app|154.0.8037.98|" + vuln,
+			Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "154.0.8037.98",
+				Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
+			Kind: finding.KindVuln, VulnID: vuln, Confidence: "not_sure", Reasons: []string{"browser_engine"},
+			Severity: feed.Severity{Level: feed.SeverityCritical}, Exposed: true,
+			Fix: match.Fix{Version: "157.0.8103.38"}, Action: finding.Action{Type: finding.ActionUpdateApp, Title: "Update arc"},
+		}
+		f.Facts = finding.FactsOf(f)
+		f.Tier = finding.Tier(f.Facts)
+		return f
+	}
+	old, fresh := engineFinding("CVE-2026-0001"), engineFinding("CVE-2026-0002")
+	o := Options{DataDir: t.TempDir()}
+	facts, err := json.Marshal(old.Facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := edb.NotifiedRow{Key: old.Key, VulnID: finding.NotifyID(old), Tier: old.Tier, Facts: facts, Date: testNow}
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveNotified([]edb.NotifiedRow{row}) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		days int
+		want int
+	}{{10, 0}, {31, 1}} {
+		var notes []finding.Notification
+		err := withDB(o, func(db *edb.DB) error {
+			var err error
+			notes, err = notify(db, []finding.Finding{old, fresh}, false, testNow.Add(time.Duration(tc.days)*24*time.Hour))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(notes) != tc.want {
+			t.Errorf("day %d: notifications = %+v, want %d", tc.days, notes, tc.want)
+		}
 	}
 }

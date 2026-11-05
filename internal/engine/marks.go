@@ -48,10 +48,10 @@ func notify(db *edb.DB, active []finding.Finding, record bool, now time.Time) ([
 	for key, r := range rows {
 		var f finding.Facts
 		if json.Unmarshal(r.Facts, &f) == nil {
-			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f}
+			sent[key] = finding.Sent{VulnID: r.VulnID, Tier: r.Tier, Facts: f, Date: r.Date}
 		}
 	}
-	notes, due := finding.Notifications(active, sent)
+	notes, due := finding.Notifications(active, sent, now)
 	if !record || len(due) == 0 {
 		return notes, nil
 	}

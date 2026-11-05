@@ -74,4 +74,8 @@ type Notification struct {
 	// left out of the JSON when false, so every other notification keeps
 	// its form.
 	NotSure bool `json:"not_sure,omitempty"`
+	// Reminder is true for the reminder of ruling R67: the engine of a host
+	// browser looks stuck since its last notification. The app can show it
+	// apart from a new problem.
+	Reminder bool `json:"reminder,omitempty"`
 }
