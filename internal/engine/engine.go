@@ -297,6 +297,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// input, because the blind alert asks whether the scan finished, and one
 	// broken lock file must not keep a scan from counting (ruling R73).
 	areaFailed := false
+	// ran holds each selected area that read what it stands for: its scanner
+	// returned no error and it is not notCovered. Unlike clean, an error line
+	// about one input does not remove an area, because the things step judges
+	// those inputs one by one with scanErrs, so that one broken lock file does
+	// not stop another repo from being done (things design, section 4).
+	ran := maps.Clone(clean)
 	// scanErrs keeps the error lines of each area apart, with no prefix, so
 	// that the things step can tell which inputs this scan checked again.
 	scanErrs := newScanErrors()
@@ -318,6 +324,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
 			clean[a.area], errored[a.area] = false, true
 			areaFailed = true
+			ran[a.area] = false
 			scanErrs.wide[a.area] = true
 			continue
 		}
@@ -325,7 +332,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			dockerCov = res.docker
 		}
 		if res.notCovered {
-			clean[a.area] = false
+			clean[a.area], ran[a.area] = false, false
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)

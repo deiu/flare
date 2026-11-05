@@ -247,3 +247,34 @@ func TestThingsGivesEachComponentKindTheEnginesArea(t *testing.T) {
 		})
 	}
 }
+
+// TestOneBrokenLockFileDoesNotStopAnotherRepoWithTheRealCoverage runs the
+// rule through thingChecked, so the coverage is the engine's own: the code
+// area ran, and one lock file under the selected folder gave an error line.
+func TestOneBrokenLockFileDoesNotStopAnotherRepoWithTheRealCoverage(t *testing.T) {
+	// coverage resolves the folders, so the folder must exist and the thing
+	// paths must use its resolved form (/var is a link on macOS).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Folders: []string{dir}}
+	ran := map[string]bool{AreaMac: true, AreaCode: true, AreaDocker: true}
+	broken := filepath.Join(dir, "broken", "package-lock.json")
+	errs := errsOf(map[string][]string{AreaCode: {broken + ": cannot parse the lock file: x"}})
+	check := thingChecked(o, ran, dockerCoverage{images: true, dockerfiles: true}, nil, nil, errs, nil)
+	checkThing(t, check, thingOf(t, lockPkg(filepath.Join(dir, "good", "package-lock.json"))), checkWant{ok: true})
+	checkThing(t, check, thingOf(t, lockPkg(broken)), checkWant{reason: things.NotCheckedScanIncomplete})
+}
+
+func TestAMacErrorLineWithNoPathMakesAnAppUncheckedWithTheRealCoverage(t *testing.T) {
+	ran := map[string]bool{AreaMac: true}
+	arc := thingOf(t, appComp("/Applications/Arc.app"))
+	// The same scan with no error line checks the app, so the line is what
+	// makes it not checked.
+	check := thingChecked(Options{}, ran, dockerCoverage{}, nil, nil, newScanErrors(), nil)
+	checkThing(t, check, arc, checkWant{ok: true})
+	errs := errsOf(map[string][]string{AreaMac: {"apps: x"}})
+	check = thingChecked(Options{}, ran, dockerCoverage{}, nil, nil, errs, nil)
+	checkThing(t, check, arc, checkWant{reason: things.NotCheckedScanIncomplete})
+}

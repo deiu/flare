@@ -157,3 +157,18 @@ func under(child, parent string) bool {
 	sep := string(filepath.Separator)
 	return strings.HasPrefix(child, strings.TrimSuffix(parent, sep)+sep)
 }
+
+// thingChecked is the test that the things step uses: checkedPlace over the
+// coverage of the areas that ran. It is not the coverage of the store, which
+// takes clean: an error line about one input makes its area unclean, so the
+// store keeps every stored finding of that area, but here only the things at
+// the place of that input are not checked (controller ruling on the things
+// plan, Task 3). A thing can then be done while the store still keeps its
+// finding until a clean scan; the list does not show that row again, because
+// things are made from the active findings.
+//
+// The docker parts are judged by dock as in the store, so one Dockerfile that
+// cannot be read still keeps every Dockerfile thing from being done.
+func thingChecked(o Options, ran map[string]bool, dock dockerCoverage, gaps map[string]string, missing []string, errs scanErrors, nc []inventory.NotChecked) func(things.Thing) (bool, string) {
+	return checkedPlace(coverage(o, ran, dock, gaps, missing), gaps, errs, nc)
+}
