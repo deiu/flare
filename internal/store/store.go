@@ -54,13 +54,14 @@ type EPSSRow struct {
 
 // CVEFacts is everything known about one CVE.
 type CVEFacts struct {
-	CVE            string
-	CNA, ADP, NVD  feed.Severity
-	NVDChecked     time.Time
-	KEV            *feed.KEVInfo
-	AppleExploited bool
-	EPSS           float64
-	Percentile     float64
+	CVE             string
+	CNA, ADP, NVD   feed.Severity
+	NVDChecked      time.Time
+	KEV             *feed.KEVInfo
+	AppleExploited  bool
+	GoogleExploited bool
+	EPSS            float64
+	Percentile      float64
 }
 
 // PublishState is the publish progress of one shard.
@@ -89,12 +90,32 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store: init schema: %w", err)
 	}
+	if err := addMissingColumns(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
 	rd, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &Store{db: db, rd: rd, path: path, freeBytes: freeDiskBytes}, nil
+}
+
+// addMissingColumns brings a database made by an older build up to the
+// current schema. The schema only creates missing tables, so a column added
+// later needs this step; the launchd job opens the owner's old file and must
+// not fail on it.
+func addMissingColumns(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('cve_facts') WHERE name='google'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE cve_facts ADD COLUMN google INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 // settleNewDatabase puts a database that has no table yet into incremental
@@ -589,9 +610,32 @@ func (s *Store) ReplaceEPSS(rows []EPSSRow) error {
 	})
 }
 
+// AddGoogleExploited marks CVEs that Google says have an exploit in the wild.
+// It never clears a mark: the blog feed lists only recent posts, so a CVE of
+// an older post must stay marked after its post leaves the feed.
+func (s *Store) AddGoogleExploited(cves []string) error {
+	if len(cves) == 0 {
+		return nil
+	}
+	return s.tx(func(tx *sql.Tx) error {
+		st, err := tx.Prepare(`INSERT INTO cve_facts (cve, google) VALUES (?,1)
+			ON CONFLICT(cve) DO UPDATE SET google=1`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, cve := range cves {
+			if _, err := st.Exec(cve); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // CVEFacts calls fn for each CVE that a record references or that is in KEV.
 func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
-	rows, err := s.rd.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, epss, percentile
+	rows, err := s.rd.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, google, epss, percentile
 		FROM cve_facts f WHERE kev IS NOT NULL OR EXISTS (SELECT 1 FROM aliases a WHERE a.cve=f.cve)
 		ORDER BY cve`)
 	if err != nil {
@@ -601,9 +645,9 @@ func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
 	for rows.Next() {
 		var f CVEFacts
 		var cna, adp, nvd string
-		var checked, apple int64
+		var checked, apple, google int64
 		var kev sql.NullString
-		if err := rows.Scan(&f.CVE, &cna, &adp, &nvd, &checked, &kev, &apple, &f.EPSS, &f.Percentile); err != nil {
+		if err := rows.Scan(&f.CVE, &cna, &adp, &nvd, &checked, &kev, &apple, &google, &f.EPSS, &f.Percentile); err != nil {
 			return err
 		}
 		for _, p := range []struct {
@@ -625,6 +669,7 @@ func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
 			f.KEV = &k
 		}
 		f.AppleExploited = apple != 0
+		f.GoogleExploited = google != 0
 		if err := fn(f); err != nil {
 			return err
 		}

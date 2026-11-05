@@ -36,12 +36,13 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 			return err
 		}
 		sig := feed.Signal{
-			CVE:            f.CVE,
-			Severity:       severity.Best(f.CNA, f.ADP, f.NVD),
-			KEV:            f.KEV,
-			AppleExploited: f.AppleExploited,
-			EPSS:           f.EPSS,
-			Percentile:     f.Percentile,
+			CVE:             f.CVE,
+			Severity:        severity.Best(f.CNA, f.ADP, f.NVD),
+			KEV:             f.KEV,
+			AppleExploited:  f.AppleExploited,
+			GoogleExploited: f.GoogleExploited,
+			EPSS:            f.EPSS,
+			Percentile:      f.Percentile,
 		}
 		seen[f.CVE] = struct{}{}
 		changed, err := env.Store.Put(name, feed.ShardSignals,

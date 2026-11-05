@@ -32,6 +32,7 @@ type SourceURLs struct {
 	NodeDistIndex      string `yaml:"node_dist_index"`
 	EOL                string `yaml:"eol"`
 	NVD                string `yaml:"nvd"`
+	ChromeReleases     string `yaml:"chrome_releases"`
 }
 
 // Config is the full pipeline configuration.
@@ -78,6 +79,7 @@ func defaults() Config {
 			NodeDistIndex:      "https://nodejs.org/dist/index.json",
 			EOL:                "https://endoflife.date/api/v1/products",
 			NVD:                "https://services.nvd.nist.gov/rest/json/cves/2.0",
+			ChromeReleases:     "https://chromereleases.googleblog.com/feeds/posts/default",
 		},
 	}
 }

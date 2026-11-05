@@ -111,8 +111,11 @@ type Signal struct {
 	Severity       Severity `json:"severity"`
 	KEV            *KEVInfo `json:"kev,omitempty"`
 	AppleExploited bool     `json:"apple_exploited,omitempty"`
-	EPSS           float64  `json:"epss,omitempty"`
-	Percentile     float64  `json:"percentile,omitempty"`
+	// GoogleExploited is set when Google's Chrome Releases blog says an
+	// exploit exists in the wild for the CVE.
+	GoogleExploited bool    `json:"google_exploited,omitempty"`
+	EPSS            float64 `json:"epss,omitempty"`
+	Percentile      float64 `json:"percentile,omitempty"`
 }
 
 // KEVInfo is CISA Known Exploited Vulnerabilities data.

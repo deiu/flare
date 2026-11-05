@@ -17,6 +17,7 @@ import (
 	"github.com/deiu/flare/internal/mapping"
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
+	"github.com/deiu/flare/internal/source/chromerel"
 	"github.com/deiu/flare/internal/source/cvelist"
 	"github.com/deiu/flare/internal/source/eol"
 	"github.com/deiu/flare/internal/source/epss"
@@ -86,7 +87,7 @@ func allSources(cfg config.Config) []source.Source {
 	for _, eco := range cfg.OSVEcosystems {
 		out = append(out, osv.New(eco))
 	}
-	return append(out, homebrew.New(), nodejs.New(), sofa.New(), kev.New(), epss.New(), nvd.New(), eol.New(), signals.New())
+	return append(out, homebrew.New(), nodejs.New(), sofa.New(), kev.New(), epss.New(), nvd.New(), eol.New(), chromerel.New(), signals.New())
 }
 
 // Sources returns the names of the sources a run with only would sync, in

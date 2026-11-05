@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS cve_facts (
     nvd_checked INTEGER NOT NULL DEFAULT 0,
     kev         TEXT,
     apple       INTEGER NOT NULL DEFAULT 0,
+    google      INTEGER NOT NULL DEFAULT 0,
     epss        REAL NOT NULL DEFAULT 0,
     percentile  REAL NOT NULL DEFAULT 0
 ) WITHOUT ROWID;

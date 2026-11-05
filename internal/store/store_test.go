@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -452,4 +453,64 @@ func TestPutRejectsIDOfAnotherSource(t *testing.T) {
 	if len(bodies) != 1 || bodies[0] != "z" {
 		t.Fatalf("flare-runtime = %v", bodies)
 	}
+}
+
+func TestTheStoreKeepsEveryGoogleExploitedCVE(t *testing.T) {
+	s := openTemp(t)
+	// The blog feed keeps only recent posts, so a CVE of a post that left the
+	// feed must stay marked.
+	if err := s.ReplaceKEV(map[string]feed.KEVInfo{"CVE-A": {}, "CVE-B": {}, "CVE-C": {}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, batch := range [][]string{{"CVE-A"}, {"CVE-B"}, nil} {
+		if err := s.AddGoogleExploited(batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]bool{}
+	if err := s.CVEFacts(func(f CVEFacts) error { got[f.CVE] = f.GoogleExploited; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !got["CVE-A"] || !got["CVE-B"] || got["CVE-C"] {
+		t.Fatalf("google flags = %v, want A and B only", got)
+	}
+}
+
+func TestAnOlderStoreGetsTheGoogleColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	// The table as the owner's pipeline.db has it: no google column.
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE cve_facts (
+		cve TEXT PRIMARY KEY, cna TEXT NOT NULL DEFAULT '', adp TEXT NOT NULL DEFAULT '',
+		nvd TEXT NOT NULL DEFAULT '', nvd_checked INTEGER NOT NULL DEFAULT 0, kev TEXT,
+		apple INTEGER NOT NULL DEFAULT 0, epss REAL NOT NULL DEFAULT 0,
+		percentile REAL NOT NULL DEFAULT 0) WITHOUT ROWID;
+		INSERT INTO cve_facts (cve, kev, apple) VALUES ('CVE-OLD', '{"date_added":"2026-01-01"}', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open of an older store: %v", err)
+	}
+	defer s.Close()
+	var facts []CVEFacts
+	if err := s.CVEFacts(func(f CVEFacts) error { facts = append(facts, f); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(facts) != 1 || facts[0].CVE != "CVE-OLD" || !facts[0].AppleExploited || facts[0].GoogleExploited {
+		t.Fatalf("facts = %+v, want the old row kept with no google flag", facts)
+	}
+	if err := s.AddGoogleExploited([]string{"CVE-OLD"}); err != nil {
+		t.Fatal(err)
+	}
+	// A second Open must not try to add the column again.
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("second Open: %v", err)
+	}
+	s2.Close()
 }

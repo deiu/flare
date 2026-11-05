@@ -135,3 +135,23 @@ func TestSignalsDeleteUnlistedAndKEVAndApple(t *testing.T) {
 		t.Fatal("signal of delisted CVE kept")
 	}
 }
+
+func TestTheSignalCarriesGoogleExploited(t *testing.T) {
+	env := setup(t)
+	addRecord(t, env, "GHSA-1", "CVE-2026-0001", "CVE-2026-0002")
+	if err := env.Store.AddGoogleExploited([]string{"CVE-2026-0001"}); err != nil {
+		t.Fatal(err)
+	}
+	// A CVE has a facts row, and so a signal, only once some source says
+	// something about it.
+	if err := env.Store.ReplaceAppleExploited([]string{"CVE-2026-0002"}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if s := signalOf(t, env, "CVE-2026-0001"); s == nil || !s.GoogleExploited {
+		t.Fatalf("signal of the marked CVE = %+v, want google_exploited", s)
+	}
+	if s := signalOf(t, env, "CVE-2026-0002"); s == nil || s.GoogleExploited {
+		t.Fatalf("signal of the other CVE = %+v, want no google_exploited", s)
+	}
+}

@@ -46,6 +46,7 @@ func writeConfig(t *testing.T) (cfgPath, dir string) {
 		"  node_dist_index: " + deadURL + "/index.json",
 		"  eol: " + deadURL + "/eol",
 		"  nvd: " + deadURL + "/nvd",
+		"  chrome_releases: " + deadURL + "/chromerel.xml",
 	}, "\n") + "\n"
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

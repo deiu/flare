@@ -154,6 +154,7 @@ func newWorld(t *testing.T) *world {
 		"/epss.csv.gz":       fixture(t, "epss/testdata/epss.csv.gz"),
 		"/sofa/macos.json":   fixture(t, "sofa/testdata/macos.json"),
 		"/sofa/safari.json":  fixture(t, "sofa/testdata/safari.json"),
+		"/chromerel.xml":     fixture(t, "chromerel/testdata/wild-march.xml"),
 		"/node/index.json":   fixture(t, "nodejs/testdata/index.json"),
 		"/eol/nodejs":        fixture(t, "eol/testdata/nodejs.json"),
 		"/nvd":               fixture(t, "nvd/testdata/cve.json"),
@@ -240,6 +241,7 @@ func newWorld(t *testing.T) *world {
 			NodeDistIndex:      w.srv.URL + "/node/index.json",
 			EOL:                w.srv.URL + "/eol",
 			NVD:                w.srv.URL + "/nvd",
+			ChromeReleases:     w.srv.URL + "/chromerel.xml",
 		},
 	}
 	if err := feed.GenerateKeyFiles(w.cfg.SigningKey, w.cfg.SigningKey+".pub"); err != nil {
@@ -541,7 +543,7 @@ func TestSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"mapping", "cvelist", "osv:npm", "osv:PyPI", "homebrew", "nodejs", "sofa", "kev", "epss", "nvd", "eol", "signals"}
+	want := []string{"mapping", "cvelist", "osv:npm", "osv:PyPI", "homebrew", "nodejs", "sofa", "kev", "epss", "nvd", "eol", "chromerel", "signals"}
 	if !slices.Equal(all, want) {
 		t.Fatalf("Sources = %v, want %v", all, want)
 	}

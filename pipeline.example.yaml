@@ -26,3 +26,4 @@ sources:
   node_dist_index: https://nodejs.org/dist/index.json
   eol: https://endoflife.date/api/v1/products
   nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
+  chrome_releases: https://chromereleases.googleblog.com/feeds/posts/default
