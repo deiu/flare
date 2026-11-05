@@ -220,6 +220,10 @@ The upgrade of the engine database kept all 1,132 marks (owner marks and builder
 - brew vulns, 8 left: five OSS-Fuzz IDs that no CVE record has (boost 2, cairo, librsvg, jpeg-turbo), a feed gap; and three that do not apply to these formulas on a Mac: a CPAN module record for brotli, a uv record that says "Non-Windows hosts are not affected", and a GitLab record for ruby. The other 15 were a harness join gap: `brew vulns` names the formula (`openssl@3`) and Flare's mapped finding names the product (`openssl`) at the same Cellar folder. The join now pairs them (R53).
 - The harness removed its two pulled images after each run. It keeps 8 layer 3 runs now (limit 10).
 
+### Engine notification of Arc (ruling R66, 2026-11-05)
+
+A scan without `--notify` gave 24 notifications (23 before). The new one is `arc: Chromium 154.0.8037.98 is behind Chrome 157.0.8103.38, 523 vulnerabilities, 81 critical, not sure`, with `not_sure` true and the action `Update arc`. The 523 Arc engine findings at the top tier are now one "Update arc" action group. Zen gets no notification, because all its findings have a second reason. Tiers did not change: notify 115, top 648, list 2458, hidden 706. The scan took 162 MB. It exited with code 2 because the code area found a malformed test lock file in this repo (`internal/inventory/lockfiles/testdata/malformed/package-lock.json`), which is test data.
+
 ### Still open for the owner
 
 - Step 8 (agent check) and the container part of step 7.

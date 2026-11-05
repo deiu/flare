@@ -501,7 +501,7 @@ func TestGroupPutsTheEngineOfAHostBrowserInOneAction(t *testing.T) {
 	a := arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be)
 	b := arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be)
 	noFix := arcEngine("CVE-2026-0003", "", feed.SeverityHigh, false, be)
-	noFix.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove chrome or limit its use"}
+	noFix.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove arc or limit its use"}
 
 	got := Group([]Finding{a, b, noFix})
 	if len(got) != 2 {

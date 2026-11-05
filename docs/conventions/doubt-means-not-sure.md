@@ -10,7 +10,7 @@ requirement: >
   lowers urgency: no Go call data keeps the normal tier, and a dependency
   whose type is unknown counts as runtime. The tier and notification tables
   of the specs still apply as written, with one exception: the engine
-  notification of a host browser of ruling R66 (owner decision 2026-11-05).
+  notification of a host browser (ruling R66, owner decision 2026-11-05).
   An input that Flare cannot check goes
   to the "not checked" list with a reason; it is never skipped without a
   word.

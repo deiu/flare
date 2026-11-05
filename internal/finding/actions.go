@@ -40,6 +40,11 @@ type Action struct {
 func buildAction(m match.Match, fix match.Fix) Action {
 	c := m.Component
 	name := c.Name
+	// The engine of an app is the app to the person: with no fix, they
+	// remove or limit Arc, not a "chrome" that is not on the Mac.
+	if host := hostProduct(c); host != "" {
+		name = host
+	}
 	hasFixed := len(m.Affected.Action.FixedVersions) > 0
 
 	typ := m.Affected.Action.Type

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/edb"
@@ -642,6 +643,9 @@ func TestEngineFindingJoinsTheUpdateOfTheHostApp(t *testing.T) {
 		if tc.fixed != nil && f.Action.Title != "Update arc" {
 			t.Errorf("fixed %v: title = %q, want \"Update arc\" (no engine version, no \"chrome\")", tc.fixed, f.Action.Title)
 		}
+		if tc.fixed == nil && f.Action.Title != "No fix exists: remove arc or limit its use" {
+			t.Errorf("no fix: title = %q, want it to name arc, not chrome", f.Action.Title)
+		}
 		// The same group as the findings of Arc itself, not a second group
 		// for "chrome" at the Arc path.
 		own := appVuln("arc", "CVE-2026-1", "1.168", feed.SeverityHigh, false)
@@ -705,6 +709,7 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 	own := arcOwn("CVE-2026-0100", feed.SeverityCritical, false)
 	noFix := critical
 	noFix.Fix = match.Fix{}
+	noFix.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove arc or limit its use"}
 
 	tests := []struct {
 		name        string
@@ -743,8 +748,10 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 			if n.VulnID != "app|Flare:macapp|arc|/Applications/Arc.app" || n.Title != tc.wantTitle || n.NotSure != tc.wantNotSure {
 				t.Errorf("notification = %+v, want the Arc group, title %q and not_sure %v", n, tc.wantTitle, tc.wantNotSure)
 			}
-			if n.Action != "Update arc" || n.Severity != feed.SeverityCritical {
-				t.Errorf("notification = %+v, want the action Update arc and severity critical", n)
+			// The action names the host the person updates or removes, never
+			// the "chrome" engine, which is not an app on the Mac.
+			if !strings.Contains(n.Action, "arc") || strings.Contains(n.Action, "chrome") || n.Severity != feed.SeverityCritical {
+				t.Errorf("notification = %+v, want an action on arc and severity critical", n)
 			}
 			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {
 				t.Errorf("keys = %v, want every member %v", n.FindingKeys, want)

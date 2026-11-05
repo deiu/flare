@@ -186,7 +186,7 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 11. Once after this build, a macOS release with no fix that was notified before can be notified one more time, because the notification group ID changed.
 12. Once after this build, a runtime (node, python, Go) that was notified before can be notified one more time, because its group ID now has the release line (R59).
 13. Homebrew openssl 3.6.4 no longer gets the 27 `not_sure` findings of ranges it is outside (R65). Check the list after the next scan, and that harfbuzz has no finding of CVE-2024-56732 after the next `run --full` of the pipeline.
-14. After the next scan, Arc gives one notification with `not_sure` (R66). Check that its title names Chromium 154 and the Chrome fix, and that it goes away after an Arc update that ships Chromium 155.
+14. After the next scan, Arc gives one notification with `not_sure` (R66). Only `scan --notify` records it (R39). Check that its title names Chromium 154 and the highest Chrome fix of the group (157.0.8103.38 on 2026-11-05). After an Arc update whose Chromium is at or above that fix, the Arc engine findings leave the list and no new notification comes.
 
 ## 5. Decisions that wait for the owner
 
