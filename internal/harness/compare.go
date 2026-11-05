@@ -103,8 +103,45 @@ func locationAgrees(toolLoc string, c inventory.Component) bool {
 	return false
 }
 
+// cellarFormula returns the formula folder and the version folder of a
+// mapped Homebrew formula component (ruling R61), read from the path
+// ".../Cellar/<formula>/<version>". Flare names such a component by the
+// upstream product, so the Cellar path is the only trace of the formula name
+// that `brew vulns` uses. It returns empty strings for any other component.
+func cellarFormula(c inventory.Component) (formula, version string) {
+	if c.Kind != inventory.KindFormula || c.Ecosystem != "Flare:macapp" {
+		return "", ""
+	}
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(c.Location.Path)), "/")
+	for i, p := range parts {
+		if p == "Cellar" && i+2 < len(parts) {
+			return parts[i+1], parts[i+2]
+		}
+	}
+	return "", ""
+}
+
+// withoutRevision drops the Homebrew revision ("3.6.4_1" is "3.6.4"), which
+// the mapped component's version already lacks.
+func withoutRevision(v string) string {
+	if i := strings.LastIndex(v, "_"); i > 0 {
+		return v[:i]
+	}
+	return v
+}
+
+// agreeMappedFormula is true when a `brew vulns` item is the same finding as
+// the mapped formula finding f: same formula folder, same installed version
+// and the same vulnerability.
+func agreeMappedFormula(f finding.Finding, t ToolFinding, ids *IDSets) bool {
+	formula, version := cellarFormula(f.Component)
+	return t.Ecosystem == "Homebrew" && formula != "" && formula == t.Package &&
+		versionKey(withoutRevision(version)) == versionKey(withoutRevision(t.Version)) &&
+		ids.Same(FindingIDs(f), t.IDs)
+}
+
 func agree(f finding.Finding, t ToolFinding, ids *IDSets) bool {
-	return componentKey(f.Component.Ecosystem, f.Component.Name, f.Component.Version) ==
+	return agreeMappedFormula(f, t, ids) || componentKey(f.Component.Ecosystem, f.Component.Name, f.Component.Version) ==
 		componentKey(t.Ecosystem, t.Package, t.Version) &&
 		locationAgrees(t.Location, f.Component) &&
 		ids.Same(FindingIDs(f), t.IDs)
@@ -149,6 +186,20 @@ func Compare(flare []finding.Finding, tools []ToolFinding, ids *IDSets) []Differ
 		k := componentKey(f.Component.Ecosystem, f.Component.Name, f.Component.Version)
 		flareByComponent[k] = append(flareByComponent[k], i)
 	}
+	// A mapped formula joins a Homebrew tool item by the formula name, which
+	// the component key does not hold.
+	brewTools := map[string][]int{}
+	for i, t := range tools {
+		if t.Ecosystem == "Homebrew" {
+			brewTools[t.Package] = append(brewTools[t.Package], i)
+		}
+	}
+	mappedFlare := map[string][]int{}
+	for i, f := range flare {
+		if formula, _ := cellarFormula(f.Component); formula != "" {
+			mappedFlare[formula] = append(mappedFlare[formula], i)
+		}
+	}
 
 	var diffs []Difference
 	for i := range flare {
@@ -157,7 +208,11 @@ func Compare(flare []finding.Finding, tools []ToolFinding, ids *IDSets) []Differ
 			continue
 		}
 		var matched []ToolFinding
-		for _, ti := range toolsByComponent[componentKey(f.Component.Ecosystem, f.Component.Name, f.Component.Version)] {
+		candidates := toolsByComponent[componentKey(f.Component.Ecosystem, f.Component.Name, f.Component.Version)]
+		if formula, _ := cellarFormula(f.Component); formula != "" {
+			candidates = append(candidates[:len(candidates):len(candidates)], brewTools[formula]...)
+		}
+		for _, ti := range candidates {
 			if agree(*f, tools[ti], ids) {
 				matched = append(matched, tools[ti])
 			}
@@ -174,7 +229,11 @@ func Compare(flare []finding.Finding, tools []ToolFinding, ids *IDSets) []Differ
 
 	for _, t := range tools {
 		known := false
-		for _, fi := range flareByComponent[componentKey(t.Ecosystem, t.Package, t.Version)] {
+		candidates := flareByComponent[componentKey(t.Ecosystem, t.Package, t.Version)]
+		if t.Ecosystem == "Homebrew" {
+			candidates = append(candidates[:len(candidates):len(candidates)], mappedFlare[t.Package]...)
+		}
+		for _, fi := range candidates {
 			if agree(flare[fi], t, ids) {
 				known = true
 				break

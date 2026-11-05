@@ -271,3 +271,49 @@ func TestCompareSeverityAndNoFixDifferences(t *testing.T) {
 		})
 	}
 }
+
+// Ruling R61 maps a Homebrew formula to its upstream CVE product, so Flare
+// names the component by the product ("openssl") while `brew vulns` names it
+// by the formula ("openssl@3"). Only the Cellar folder still tells them apart
+// from another formula.
+func TestCompareBrewVulnsItemJoinsMappedFormulaByCellarFolder(t *testing.T) {
+	mapped := func(path string) finding.Finding {
+		f := mkFinding("Flare:macapp", "openssl", "3.6.4", "CVE-2026-1", nil, finding.Notify, "certain")
+		f.Component.Kind = inventory.KindFormula
+		f.Component.Location = inventory.Location{Path: path}
+		return f
+	}
+	tool := ToolFinding{Tool: "brew-vulns", Ecosystem: "Homebrew", Package: "openssl@3", Version: "3.6.4", IDs: []string{"CVE-2026-1"}}
+	cases := []struct {
+		name string
+		path string
+		tool ToolFinding
+		want []string
+	}{
+		{"version folder with a revision pairs", "/opt/homebrew/Cellar/openssl@3/3.6.4_1", tool, nil},
+		{"version folder without a revision pairs", "/opt/homebrew/Cellar/openssl@3/3.6.4", tool, nil},
+		{"another formula folder does not pair", "/opt/homebrew/Cellar/openssl@1.1/3.6.4_1", tool, []string{FlareOnlyCertain, Missed}},
+		{"a path outside a Cellar does not pair", "/opt/openssl@3/3.6.4", tool, []string{FlareOnlyCertain, Missed}},
+		{"another vulnerability does not pair", "/opt/homebrew/Cellar/openssl@3/3.6.4_1",
+			ToolFinding{Tool: "brew-vulns", Ecosystem: "Homebrew", Package: "openssl@3", Version: "3.6.4", IDs: []string{"CVE-2026-2"}},
+			[]string{FlareOnlyCertain, Missed}},
+		{"another installed version does not pair", "/opt/homebrew/Cellar/openssl@3/3.6.3",
+			tool, []string{FlareOnlyCertain, Missed}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var types []string
+			for _, d := range Compare([]finding.Finding{mapped(c.path)}, []ToolFinding{c.tool}, JoinIDs()) {
+				types = append(types, d.Type)
+			}
+			if len(types) != len(c.want) {
+				t.Fatalf("got %v, want %v", types, c.want)
+			}
+			for i := range types {
+				if types[i] != c.want[i] {
+					t.Fatalf("got %v, want %v", types, c.want)
+				}
+			}
+		})
+	}
+}
