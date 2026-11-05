@@ -3,9 +3,10 @@ name: tests-sit-beside-the-code
 subject: Where a test lives and what it is called.
 requirement: >
   A Go test is in the `*_test.go` file beside the code it tests, and its
-  fixtures are in `internal/<package>/testdata/`. The golden set of the
-  engine is the exception: it is in `testdata/golden/<...>` at the repo root,
-  because every package uses it. A test name is a sentence in CamelCase that
+  fixtures are in `internal/<package>/testdata/`. The golden sets are the
+  exception: they are in `testdata/golden/<...>` at the repo root (the
+  engine's set, and the pipeline's conversion set in
+  `testdata/golden/pipeline/`), because more than one package uses them. A test name is a sentence in CamelCase that
   states the behaviour it proves (`TestPublishCrashKeepsOldManifest`, not
   `TestPublish2`). A table test names each row.
 purpose: >
