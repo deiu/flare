@@ -530,7 +530,6 @@ func TestComparisonVersionText(t *testing.T) {
 		{">= 8.5.0, <= 10.0.1", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "8.5.0"}, {LastAffected: "10.0.1"}}}}, nil},
 		{">=1.0 and <1.5", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "1.0"}, {Fixed: "1.5"}}}}, nil},
 		{"< 1.5, >= 1.0", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "1.0"}, {Fixed: "1.5"}}}}, nil},
-		{">= 2.0", []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "2.0"}}}}, nil},
 		{"= 1.2.3", nil, []string{"1.2.3"}},
 	} {
 		res := chromeWith(t, "d", "", c.text)
@@ -544,12 +543,14 @@ func TestComparisonVersionText(t *testing.T) {
 	}
 	// Text that is not one or two plain comparisons stays unparsed: the
 	// entry gives no range and a warning. ">" has no OSV event, because an
-	// introduced event includes its own version.
+	// introduced event includes its own version. A lone ">=" often means
+	// "from V, fix not known", so it would make fixed versions certain.
 	for _, text := range []string{
 		"< 1.x",
 		"Fixed in OpenSSL 1.1.1j (Affected 1.1.1-1.1.1i)",
 		"all versions",
 		"> 1.0",
+		">= 2.0",
 		"< 1.0, < 2.0",
 		"< 1.0,",
 		">= 1.0, = 1.2",

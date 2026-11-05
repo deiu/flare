@@ -416,7 +416,7 @@ const comparison = `(<=|>=|<|>|=)\s*([^\s,<>=]+)`
 var cmpText = regexp.MustCompile(`^` + comparison + `(?:(?:\s*,\s*|\s+(?i:and)\s+)` + comparison + `)?$`)
 
 // cmpRange is what a version text of comparisons says: a range from
-// introduced to end (end is empty for an open range), or one exact version.
+// introduced to end, or one exact version.
 type cmpRange struct {
 	introduced string
 	end        feed.Event
@@ -425,10 +425,12 @@ type cmpRange struct {
 
 // parseComparisons reads version text such as "< 83", "<= 1.2" or
 // ">= 8.5.0, <= 10.0.1" (ruling R65). It accepts one upper bound (< or <=),
-// one lower bound (>=), one of each, or one exact version (=). Anything else
-// is not read: two bounds of one side, "=" beside another bound, and ">",
+// a lower bound (>=) with an upper bound, or one exact version (=). Anything
+// else is not read: two bounds of one side, "=" beside another bound, ">",
 // because OSV has no event that leaves its own version out (introduced
-// includes it), so "> 1.0" would make 1.0 itself affected.
+// includes it), so "> 1.0" would make 1.0 itself affected, and a lone ">=",
+// because authors often write ">= V" for "from V, fix not known", and an
+// open range would make every later, fixed version a certain match.
 func parseComparisons(text string) (cmpRange, bool) {
 	m := cmpText.FindStringSubmatch(text)
 	if m == nil {
@@ -461,6 +463,9 @@ func parseComparisons(text string) (cmpRange, bool) {
 			return cmpRange{}, false
 		}
 	}
+	if lower && !upper {
+		return cmpRange{}, false
+	}
 	return r, true
 }
 
@@ -484,10 +489,7 @@ func (h *hit) addVersion(v versionEntry) string {
 				h.versions = appendUnique(h.versions, r.exact)
 				return ""
 			}
-			events := []feed.Event{{Introduced: r.introduced}}
-			if r.end != (feed.Event{}) {
-				events = append(events, r.end)
-			}
+			events := []feed.Event{{Introduced: r.introduced}, r.end}
 			if r.end.Fixed != "" {
 				h.fixed = appendUnique(h.fixed, r.end.Fixed)
 			}
