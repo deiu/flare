@@ -37,9 +37,12 @@ cp -R "$layer1/mac-runtimes/input" "$tmp/mac"
 mkdir -p "$tmp/mac/root" "$tmp/mac/home"
 cp -R "$layer1/code-npm/input/code" "$tmp/code-npm"
 cp -R "$layer1/code-malicious/input/code" "$tmp/code-malicious"
-find "$tmp/code-npm" "$tmp/code-malicious" -type d -name dot-git | while read -r g; do
+# The list is complete before the first rename, so the walk never sees a
+# folder that the loop is moving.
+find "$tmp/code-npm" "$tmp/code-malicious" -type d -name dot-git -prune -print >"$tmp/dot-gits"
+while read -r g; do
 	mv "$g" "$(dirname "$g")/.git"
-done
+done <"$tmp/dot-gits"
 
 # --areas leaves out docker, so the scan never asks the Docker of this Mac.
 # Exit 2 means that the output has error lines; it is still a result.
@@ -62,4 +65,13 @@ fi
 # a new fixture to what the engine changed.
 mkdir -p "$(dirname "$out")"
 sed "s|$tmp|/tmp/flare-fixture|g" "$tmp/output.json" >"$out"
+
+# The fixture goes into Git, so it must not name this Mac
+# (inventory-stays-on-the-mac). A path that the rewrite above missed stops
+# the script and leaves no fixture behind.
+if grep -q -e '/Users/' -e '/private/' -e '/var/folders' -e "$HOME" "$out"; then
+	echo "app-fixture: the output still names this Mac; no fixture written" >&2
+	rm -f "$out"
+	exit 1
+fi
 echo "wrote $out"

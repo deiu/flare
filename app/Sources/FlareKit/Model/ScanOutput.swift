@@ -62,19 +62,20 @@ public struct Thing: Decodable, Sendable, Identifiable {
     public let name: String
     public let location: String
     public let when: String
-    public let reason: Label
+    public let reason: CodedLabel
     /// Why a reachable thing is reachable; nil for every other reason.
     public let detail: String?
     public let notSure: Bool
-    public let effort: Label
+    public let effort: CodedLabel
     public let action: Action
     public let actions: [Action]
     public let flaws: Int
     public let critical: Int
     public let tomorrowUntil: Date?
     /// The code of why Flare did not check the place of the thing in this
-    /// scan; nil when it did. The engine leaves it out or writes "" for a
-    /// checked thing, and both mean checked.
+    /// scan; nil when it did. The engine leaves it out for a checked thing
+    /// (omitempty); "" also reads as nil only as a defense, so an empty code
+    /// never shows as a reason.
     public let notChecked: String?
 
     enum CodingKeys: String, CodingKey {
@@ -93,10 +94,10 @@ public struct Thing: Decodable, Sendable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         location = try c.decode(String.self, forKey: .location)
         when = try c.decode(String.self, forKey: .when)
-        reason = try c.decode(Label.self, forKey: .reason)
+        reason = try c.decode(CodedLabel.self, forKey: .reason)
         detail = try c.decodeIfPresent(String.self, forKey: .detail)
         notSure = try c.decode(Bool.self, forKey: .notSure)
-        effort = try c.decode(Label.self, forKey: .effort)
+        effort = try c.decode(CodedLabel.self, forKey: .effort)
         action = try c.decode(Action.self, forKey: .action)
         actions = try c.decodeIfPresent([Action].self, forKey: .actions) ?? []
         flaws = try c.decode(Int.self, forKey: .flaws)
@@ -107,8 +108,10 @@ public struct Thing: Decodable, Sendable, Identifiable {
     }
 }
 
-/// Label is a code that programs read and the words that the app shows.
-public struct Label: Decodable, Sendable {
+/// CodedLabel is a code that programs read and the words that the app
+/// shows. It is not named Label, because SwiftUI.Label would clash with it in
+/// every view file that imports both modules.
+public struct CodedLabel: Decodable, Sendable {
     public let code: String
     public let label: String
 }

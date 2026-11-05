@@ -101,3 +101,26 @@ func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) 
     let output = try decodeScanOutput(outputJSON(things: thingJSON(extra: extra)))
     #expect(output.things.first?.notChecked == want, "\(name)")
 }
+
+@Test func readsEveryFieldThatHasAValue() throws {
+    // Each of these fields has a JSON name of its own; a typo in one would
+    // read as "none" and pass every other test.
+    let data = Data(
+        """
+        {"schema": 3, "generated": "2026-11-04T12:00:00Z",
+         "feed_generated": "2026-11-04T14:00:00+02:00",
+         "failed_areas": ["docker"], "errors": ["code: a lock file cannot be read"],
+         "texts": {"reachable": "Anyone on the internet can reach it."},
+         "things": [\(thingJSON(extra: #", "detail": "Example opens web pages.", "tomorrow_until": "2026-11-05T09:30:00.5+02:00""#))]}
+        """.utf8)
+    let output = try decodeScanOutput(data)
+    #expect(output.feedGenerated == Date(timeIntervalSince1970: 1_793_793_600))
+    #expect(output.failedAreas == ["docker"])
+    #expect(output.errors == ["code: a lock file cannot be read"])
+    #expect(output.texts["reachable"] != nil)
+    let thing = try #require(output.things.first)
+    #expect(thing.detail != nil)
+    // 09:30:00.5 at +02:00 is 07:30:00.5 UTC: the offset and the fraction
+    // both count.
+    #expect(thing.tomorrowUntil == Date(timeIntervalSince1970: 1_793_863_800.5))
+}
