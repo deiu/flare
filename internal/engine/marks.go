@@ -101,8 +101,9 @@ func Mark(o Options, key, reason string) error {
 //
 // Ruling R66: an engine finding of a host browser that is due (EngineDue)
 // notifies from tier top, so the same two refusals apply to it as to a
-// notify finding. Its notification ID is the group of its host, which
-// NotifyID gives.
+// notify finding. It counts as told only with its own notified row, not a
+// row of its group, because a reminder (ruling R67) is only about the
+// engine findings that came after the last notification.
 func AgentMark(o Options, key, reason string) error {
 	return markAs(o, edb.WhoAgent, key, reason, func(db *edb.DB, f finding.Finding) error {
 		switch {
@@ -116,6 +117,16 @@ func AgentMark(o Options, key, reason string) error {
 		rows, err := db.Notified()
 		if err != nil {
 			return err
+		}
+		if finding.EngineDue(f) {
+			// A reminder (ruling R67) tells the person only about engine
+			// findings that came after the last notification, so a told
+			// group does not mean that this finding was told: only its own
+			// row does.
+			if _, ok := rows[f.Key]; ok {
+				return nil
+			}
+			return fmt.Errorf("%w: %s notifies and the person has not been told yet; only the owner can mark it now", ErrAgentRefused, key)
 		}
 		id := finding.NotifyID(f)
 		for _, r := range rows {

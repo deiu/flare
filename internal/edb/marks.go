@@ -145,9 +145,8 @@ func (d *DB) Notified() (map[string]NotifiedRow, error) {
 
 // SaveNotified stores the findings that were notified now, in one
 // transaction. A key that is stored already gets the new tier, facts and
-// date, which the next "more urgent" check compares with. Rows are never
-// deleted: a finding that goes away and comes back with the same key was
-// notified already.
+// date, which the next "more urgent" check compares with. Only Cleanup
+// deletes rows, after 30 days not live (ruling R63).
 func (d *DB) SaveNotified(ns []NotifiedRow) error {
 	tx, err := d.db.Begin()
 	if err != nil {

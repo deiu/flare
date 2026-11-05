@@ -173,12 +173,13 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // Ruling R67 (owner decision 2026-11-05): an engine group of a host browser
 // that was told, and that has no due finding in the normal pass, gets a
 // reminder when the engine looks stuck: the last notification of the group
-// is 30 days old or more, a finding key of the engine is still the same (a
-// key holds the installed engine version, R30, so a new engine changes every
-// key), and an engine finding is due that was not sent. A new upstream major
-// alone never gives a reminder, because an engine that updates gets new
-// keys. The reminder's findings are the new due engine findings, recorded
-// with the date of now, so the next reminder waits 30 days again.
+// is 30 days old or more, the installed engine version is 30 days old or
+// more (the oldest FirstSeen of its engine findings, whose keys hold the
+// version, R30), and a due engine finding came after the last notification.
+// A new upstream major alone never gives a reminder, because an engine that
+// updates gets new keys and so a new age. The reminder's findings are the
+// new due engine findings, recorded with the date of now, so the next
+// reminder waits 30 days again.
 //
 // The due findings of one primary ID make one notification, which takes its
 // title, severity, KEV flag and action from the most urgent of them. The
@@ -318,43 +319,51 @@ func EngineDue(f Finding) bool {
 
 // engineReminders returns, by group ID, the due findings of the reminders of
 // ruling R67. A group with a due finding from the normal pass gets none,
-// because its normal notification already tells the person. sent is read by
-// key: an engine finding whose key is in it is unchanged since a
-// notification, and an engine finding whose key is not in it is new.
+// because its normal notification already tells the person.
 //
-// It also returns, by group ID, the oldest date of the sent rows of the
-// unchanged engine findings. Their keys hold the engine version, so each
-// row was written while the engine already had this version: the engine
-// has not changed for at least that long, which the title says. The 30-day
-// guard reads the newest date of the group instead, because it counts from
-// the last notification.
+// The engine age of a group is the oldest FirstSeen of its active engine
+// findings: a key holds the engine version (R30), so the engine has had this
+// version for at least that long, whether it is the version that was
+// notified or a later one that is still behind. It must be 30 days or more,
+// as must the last notification of the group. A finding is new only when its
+// key was never sent and it was first seen after that last notification: a
+// member that was in an earlier notification without its own row (a KEV
+// notification records only the due findings) is not news. Only the new
+// findings are the reminder's due findings.
+//
+// It also returns the engine age of each group, which the title counts from.
 func engineReminders(active []Finding, sent map[string]Sent, told map[string]Sent, due map[string][]Finding, now time.Time) (map[string][]Finding, map[string]time.Time) {
-	unchanged := map[string]time.Time{}
-	fresh := map[string][]Finding{}
+	since := map[string]time.Time{}
+	candidates := map[string][]Finding{}
 	for _, f := range active {
 		if hostProduct(f.Component) == "" {
 			continue
 		}
 		id := NotifyID(f)
-		row, wasSent := sent[f.Key]
-		if wasSent {
-			if since, ok := unchanged[id]; !ok || row.Date.Before(since) {
-				unchanged[id] = row.Date
-			}
-		} else if EngineDue(f) {
-			fresh[id] = append(fresh[id], f)
+		if s, ok := since[id]; !ok || f.FirstSeen.Before(s) {
+			since[id] = f.FirstSeen
+		}
+		if _, wasSent := sent[f.Key]; !wasSent && EngineDue(f) {
+			candidates[id] = append(candidates[id], f)
 		}
 	}
 	out := map[string][]Finding{}
-	for id, fs := range fresh {
-		s, ok := told[id]
-		_, same := unchanged[id]
-		if len(due[id]) > 0 || !ok || now.Sub(s.Date) < engineReminderAfter || !same {
+	for id, fs := range candidates {
+		last, ok := told[id]
+		if len(due[id]) > 0 || !ok || now.Sub(last.Date) < engineReminderAfter || now.Sub(since[id]) < engineReminderAfter {
 			continue
 		}
-		out[id] = fs
+		var fresh []Finding
+		for _, f := range fs {
+			if f.FirstSeen.After(last.Date) {
+				fresh = append(fresh, f)
+			}
+		}
+		if len(fresh) > 0 {
+			out[id] = fresh
+		}
 	}
-	return out, unchanged
+	return out, since
 }
 
 // reminderTitle is the title of a reminder of ruling R67. It says how long

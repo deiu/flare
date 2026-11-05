@@ -91,7 +91,7 @@ From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-eng
 - Homebrew: map the formulas that matter most to their CVE products, starting with the formulas on the owner's Mac.
 - Go call check: use the newest Go on the Mac, add a "run go mod download" hint for missing modules, and match the stdlib of a go.mod at the Go that builds it.
 - Rulings R50 to R55 are approved.
-- Rulings R56 to R67 (the build of these decisions) wait for the owner's check.
+- Rulings R56 to R65 (the build of these decisions), and R66 and R67 (the two decisions below), wait for the owner's check.
 - 2026-11-05: a host browser (Arc, Zen) gives one notification when its engine is behind an upstream release that fixes a vulnerability that would notify if the match were certain. Each finding stays `not_sure` and the notification says "not sure" (ruling R66). This changes the approved rule that a not_sure match never notifies.
 - 2026-11-05: a host browser's engine group notifies again when the engine looks stuck (the same engine version, a new due finding, and 30 days since the last notification of the group), at most once in 30 days, and never only because Chrome shipped a new major (ruling R67).
 

@@ -801,31 +801,51 @@ func TestEngineNotificationFollowsTheNotifyOnceRule(t *testing.T) {
 }
 
 // TestEngineReminderWhenTheEngineLooksStuck checks ruling R67: a told engine
-// group of a host browser is reminded when its engine has not changed for 30
-// days and a new due engine finding came, and never only because time went
-// by, the engine changed or the group is not an engine.
+// group of a host browser is reminded when its installed engine version is
+// 30 days old, the last notification is 30 days old and a due engine finding
+// came after it; never only because time went by, a member was already in a
+// notification, or the group is not an engine.
 func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
 	be := match.ReasonBrowserEngine
 	t0 := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	day := func(d int) time.Time { return t0.Add(time.Duration(d) * 24 * time.Hour) }
-	critical := arcEngine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, be)
-	high := arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be)
-	newCritical := arcEngine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, be)
+	// engine is an Arc engine finding first seen on day d.
+	engine := func(vuln, fix, level string, kev bool, d int) Finding {
+		f := arcEngine(vuln, fix, level, kev, be)
+		f.FirstSeen = day(d)
+		return f
+	}
+	// on155 is a finding of the engine after Arc moved it to a Chromium that
+	// is still behind: the key holds the new version, first seen on day d.
+	on155 := func(f Finding, d int) Finding {
+		f.Component.Version = "155.0.7000.1"
+		f.Key = strings.Replace(f.Key, "154.0.8037.98", "155.0.7000.1", 1)
+		f.FirstSeen = day(d)
+		return f
+	}
+	withFix := func(f Finding, fix string) Finding {
+		f.Fix = match.Fix{Version: fix}
+		return f
+	}
+	critical := engine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, 0)
+	high := engine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, 0)
 	_, first := Notifications([]Finding{critical, high}, nil, t0)
 	if len(first) != 1 || !first[critical.Key].Date.Equal(t0) {
 		t.Fatalf("first scan recorded %v, want the critical finding at t0", first)
 	}
-	// newEngine is the same findings for an engine that changed and is still
-	// behind: every key holds the new version.
-	newEngine := func(fs ...Finding) []Finding {
-		out := []Finding{}
-		for _, f := range fs {
-			f.Component.Version = "155.0.7000.1"
-			f.Key = strings.Replace(f.Key, "154.0.8037.98", "155.0.7000.1", 1)
-			out = append(out, f)
-		}
-		return out
+	new31 := engine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, 31)
+
+	// A member first seen on day 10 is in the KEV notification of day 20,
+	// which records only the KEV finding.
+	member := engine("CVE-2026-0004", "155.0.7800.10", feed.SeverityCritical, false, 10)
+	kev20 := engine("CVE-2026-0005", "155.0.7800.10", feed.SeverityHigh, true, 20)
+	afterKEV := maps.Clone(first)
+	notes, rec := Notifications([]Finding{critical, high, member, kev20}, first, day(20))
+	if len(notes) != 1 || !slices.Contains(notes[0].FindingKeys, member.Key) || len(rec) != 1 {
+		t.Fatalf("day 20 sent %+v and recorded %v, want a KEV notification with the member and one row", notes, rec)
 	}
+	maps.Copy(afterKEV, rec)
+
 	formula := func(vuln string) Finding {
 		f := folderTool(inventory.KindFormula, "openssl", "3.6.4", "/opt/homebrew/Cellar/openssl@3/3.6.4_1")
 		f.VulnID, f.Key = vuln, f.Key+"|"+vuln
@@ -838,21 +858,48 @@ func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
 		sent      map[string]Sent
 		fs        []Finding
 		at        time.Time
-		want      bool // one reminder
-		wantTitle string
+		wantTitle string // empty means no notification
+		wantRec   []string
 	}{
-		{"31 days with the same engine and a new critical finding give a reminder", first,
-			[]Finding{critical, high, newCritical}, day(31), true,
-			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 3 majors behind Chrome 157.0.8103.38, 3 vulnerabilities, 2 critical, not sure"},
-		{"29 days give nothing", first, []Finding{critical, high, newCritical}, day(29), false, ""},
-		{"a changed engine that is still behind gives nothing", first, newEngine(critical, high, newCritical), day(31), false, ""},
-		{"no new due engine finding gives nothing", first, []Finding{critical, high}, day(31), false, ""},
-		{"a formula group never gets a reminder", formulaSent, []Finding{formula("CVE-2026-0010"), formula("CVE-2026-0011")}, day(31), false, ""},
+		{"an unchanged engine with a new finding after 31 days gives a reminder", first,
+			[]Finding{critical, high, new31}, day(31),
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 3 majors behind Chrome 157.0.8103.38, 3 vulnerabilities, 2 critical, not sure",
+			[]string{new31.Key}},
+		{"29 days give nothing", first,
+			[]Finding{critical, high, engine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, 29)}, day(29), "", nil},
+		{"an engine moved to 155 on day 5 and still behind is reminded on day 40", first,
+			[]Finding{on155(critical, 5), on155(high, 5), on155(new31, 40)}, day(40),
+			"arc: Chromium 155.0.7000.1 has not changed in 35 days, 2 majors behind Chrome 157.0.8103.38, 3 vulnerabilities, 2 critical, not sure",
+			// The critical finding has a new key on 155, first seen after the
+			// notification, so it is new by the rule too.
+			slices.Sorted(slices.Values([]string{on155(critical, 5).Key, on155(new31, 40).Key}))},
+		{"an engine moved to 155 on day 5 is too young on day 30", first,
+			[]Finding{on155(critical, 5), on155(high, 5), on155(new31, 30)}, day(30), "", nil},
+		{"a member that was in a KEV notification is not new", afterKEV,
+			[]Finding{critical, high, member, kev20}, day(50), "", nil},
+		{"sent findings that left the list do not silence a reminder", first,
+			[]Finding{high, new31}, day(31),
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 3 majors behind Chrome 157.0.8103.38, 2 vulnerabilities, 1 critical, not sure",
+			[]string{new31.Key}},
+		{"one major behind is singular", first,
+			[]Finding{critical, high, withFix(new31, "155.0.7800.20")}, day(31),
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 1 major behind Chrome 155.0.7800.20, 3 vulnerabilities, 2 critical, not sure",
+			[]string{new31.Key}},
+		{"a fix in the same major says only behind", first,
+			[]Finding{withFix(critical, "154.0.8037.100"), withFix(high, "154.0.8037.100"), withFix(new31, "154.0.8037.120")}, day(31),
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, behind Chrome 154.0.8037.120, 3 vulnerabilities, 2 critical, not sure",
+			[]string{new31.Key}},
+		{"no engine fix leaves the behind part out", first,
+			[]Finding{withFix(critical, ""), withFix(high, ""), withFix(new31, "")}, day(31),
+			"arc: Chromium 154.0.8037.98 has not changed in 31 days, 3 vulnerabilities, 2 critical, not sure",
+			[]string{new31.Key}},
+		{"no new due engine finding gives nothing", first, []Finding{critical, high}, day(31), "", nil},
+		{"a formula group never gets a reminder", formulaSent, []Finding{formula("CVE-2026-0010"), formula("CVE-2026-0011")}, day(31), "", nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, rec := Notifications(tc.fs, tc.sent, tc.at)
-			if !tc.want {
+			if tc.wantTitle == "" {
 				if len(got) != 0 || len(rec) != 0 {
 					t.Errorf("sent %+v and recorded %v, want nothing", got, rec)
 				}
@@ -871,32 +918,35 @@ func TestEngineReminderWhenTheEngineLooksStuck(t *testing.T) {
 			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {
 				t.Errorf("keys = %v, want every member %v", n.FindingKeys, want)
 			}
-			if len(rec) != 1 || !rec[newCritical.Key].Date.Equal(tc.at) || rec[newCritical.Key].Tier != Top {
-				t.Errorf("recorded %v, want only the new finding, at tier top, dated now", rec)
+			if got := slices.Sorted(maps.Keys(rec)); !slices.Equal(got, tc.wantRec) {
+				t.Errorf("recorded %v, want %v", got, tc.wantRec)
+			}
+			for key, r := range rec {
+				if !r.Date.Equal(tc.at) || r.Tier != Top {
+					t.Errorf("recorded %+v for %s, want tier top dated now", r, key)
+				}
 			}
 		})
 	}
 
 	t.Run("a reminder waits 30 days again and needs another new finding", func(t *testing.T) {
 		sent := maps.Clone(first)
-		_, rec := Notifications([]Finding{critical, high, newCritical}, sent, day(31))
+		_, rec := Notifications([]Finding{critical, high, new31}, sent, day(31))
 		maps.Copy(sent, rec)
-		another := arcEngine("CVE-2026-0004", "157.0.8103.38", feed.SeverityCritical, false, be)
-		if got, _ := Notifications([]Finding{critical, high, newCritical, another}, sent, day(32)); len(got) != 0 {
+		another := engine("CVE-2026-0006", "157.0.8103.38", feed.SeverityCritical, false, 32)
+		if got, _ := Notifications([]Finding{critical, high, new31, another}, sent, day(32)); len(got) != 0 {
 			t.Errorf("day 32 sent %+v, want nothing", got)
 		}
-		got, _ := Notifications([]Finding{critical, high, newCritical, another}, sent, day(62))
-		// The rows of the first scan prove that the engine had this version
-		// at t0, so the title counts from there, not from the reminder.
+		got, _ := Notifications([]Finding{critical, high, new31, another}, sent, day(62))
 		if len(got) != 1 || !got[0].Reminder || !strings.Contains(got[0].Title, "has not changed in 62 days") {
-			t.Errorf("day 62 sent %+v, want one reminder counted from the oldest row of the unchanged engine", got)
+			t.Errorf("day 62 sent %+v, want one reminder that counts from the first sight of the engine", got)
 		}
 	})
 
 	t.Run("a new KEV engine finding notifies on the normal path", func(t *testing.T) {
-		kev := arcEngine("CVE-2026-0005", "157.0.8103.38", feed.SeverityHigh, true, be)
 		// At day 31 a reminder would be due too; the normal path wins.
 		for _, d := range []int{10, 31} {
+			kev := engine("CVE-2026-0007", "157.0.8103.38", feed.SeverityHigh, true, d)
 			got, _ := Notifications([]Finding{critical, high, kev}, first, day(d))
 			if len(got) != 1 || got[0].Reminder || !got[0].KEV {
 				t.Errorf("day %d sent %+v, want one KEV notification that is not a reminder", d, got)

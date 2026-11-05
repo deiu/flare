@@ -189,6 +189,9 @@ func TestAgentMarkRefusals(t *testing.T) {
 		Severity: feed.Severity{Level: feed.SeverityCritical}, Exposed: true, Tier: finding.Top,
 	}
 	arcGroup := finding.NotifyID(arcEngine)
+	// ownRow in sent stands for a notified row of the finding's own key,
+	// under its notification ID.
+	const ownRow = "own row"
 	tests := []struct {
 		name    string
 		f       finding.Finding
@@ -206,7 +209,8 @@ func TestAgentMarkRefusals(t *testing.T) {
 		{"OS notify finding sent for its group may be marked", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{osGroup}, false},
 		{"an engine finding that is due and never sent is refused", arcEngine, nil, true},
-		{"an engine finding that is due may be marked after its group was sent", arcEngine, []string{arcGroup}, false},
+		{"an engine finding that is due is refused when only its group was sent", arcEngine, []string{arcGroup}, true},
+		{"an engine finding that is due may be marked with its own row", arcEngine, []string{ownRow}, false},
 		{"OS notify finding sent only under its release ID is refused", finding.Finding{Component: macOS, Kind: finding.KindOSRelease, Confidence: "certain", Tier: finding.Notify,
 			Action: finding.Action{Type: finding.ActionUpdateOS}}, []string{"ID-1"}, true},
 	}
@@ -218,7 +222,11 @@ func TestAgentMarkRefusals(t *testing.T) {
 			storeFinding(t, o, tt.f)
 			var rows []edb.NotifiedRow
 			for i, id := range tt.sent {
-				rows = append(rows, edb.NotifiedRow{Key: fmt.Sprintf("other-%d", i), VulnID: id, Tier: finding.Notify, Facts: []byte("{}"), Date: testNow})
+				key := fmt.Sprintf("other-%d", i)
+				if id == ownRow {
+					key, id = tt.f.Key, finding.NotifyID(tt.f)
+				}
+				rows = append(rows, edb.NotifiedRow{Key: key, VulnID: id, Tier: finding.Notify, Facts: []byte("{}"), Date: testNow})
 			}
 			if err := withDB(o, func(db *edb.DB) error { return db.SaveNotified(rows) }); err != nil {
 				t.Fatal(err)
@@ -248,7 +256,11 @@ func TestNotifyReadsTheDateOfTheNotifiedRows(t *testing.T) {
 		f.Tier = finding.Tier(f.Facts)
 		return f
 	}
+	// The engine is 60 days old at the notification, so only the date of
+	// the notified row keeps day 10 quiet; the new finding came after it.
 	old, fresh := engineFinding("CVE-2026-0001"), engineFinding("CVE-2026-0002")
+	old.FirstSeen = testNow.Add(-60 * 24 * time.Hour)
+	fresh.FirstSeen = testNow.Add(5 * 24 * time.Hour)
 	o := Options{DataDir: t.TempDir()}
 	facts, err := json.Marshal(old.Facts)
 	if err != nil {
