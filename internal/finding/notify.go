@@ -578,12 +578,12 @@ func sentByVuln(sent map[string]Sent) map[string]Sent {
 }
 
 // moreUrgentFinding orders findings as the list does (main design 7.3): KEV
-// first, then exposed, then severity, then EPSS, and the key last so that the
+// or a vendor note first (ruling R69), then exposed, then severity, then EPSS, and the key last so that the
 // order never depends on the scan.
 func moreUrgentFinding(a, b Finding) bool {
 	switch {
-	case (a.KEV != nil) != (b.KEV != nil):
-		return a.KEV != nil
+	case Exploited(FactsOf(a)) != Exploited(FactsOf(b)):
+		return Exploited(FactsOf(a))
 	case a.Exposed != b.Exposed:
 		return a.Exposed
 	case rankOf(a.Severity.Level) != rankOf(b.Severity.Level):

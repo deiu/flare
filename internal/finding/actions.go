@@ -185,11 +185,11 @@ type groupKey struct{ typ, title, name, location, fix string }
 // Group collects findings into actions (main design 7.3): 40 CVEs in one
 // image with the same rebuild are one action. A group takes the highest tier
 // of its findings. Hidden findings make no group. The order is tier, then
-// KEV first, then exposed, then severity, then the highest EPSS, then name.
+// KEV or a vendor note first (ruling R69), then exposed, then severity, then the highest EPSS, then name.
 func Group(fs []Finding) []ActionGroup {
 	type agg struct {
 		g       ActionGroup
-		kev     bool
+		kev     bool // KEV or a vendor note
 		exposed bool
 		sev     int
 		epss    float64
@@ -229,7 +229,7 @@ func Group(fs []Finding) []ActionGroup {
 		if tierRank[f.Tier] > tierRank[a.g.Tier] {
 			a.g.Tier = f.Tier
 		}
-		a.kev = a.kev || f.KEV != nil
+		a.kev = a.kev || Exploited(FactsOf(f))
 		a.exposed = a.exposed || f.Exposed
 		a.sev = max(a.sev, rankOf(f.Severity.Level))
 		a.epss = max(a.epss, f.EPSS)

@@ -519,3 +519,52 @@ func TestGroupPutsTheEngineOfAHostBrowserInOneAction(t *testing.T) {
 		t.Errorf("no-fix group = %+v, want the engine finding with no fix alone", rm)
 	}
 }
+
+// A vendor note must reach the tier and the alert facts through the real
+// build path, from the signal of an alias.
+func TestBuildReadsTheVendorNotesFromTheSignals(t *testing.T) {
+	sig := map[string]feed.Signal{
+		"CVE-2026-0010": {CVE: "CVE-2026-0010", GoogleExploited: true},
+		"CVE-2026-0011": {CVE: "CVE-2026-0011", AppleExploited: true},
+	}
+	tests := []struct {
+		name, alias           string
+		wantGoogle, wantApple bool
+	}{
+		{"Google", "CVE-2026-0010", true, false},
+		{"Apple", "CVE-2026-0011", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := npmMatch(npmComp("a", "1.0.0"), "GHSA-y")
+			m.Record.Aliases = []string{tt.alias}
+			f := Build([]match.Match{m}, sig, now)[0]
+			if f.GoogleExploited != tt.wantGoogle || f.AppleExploited != tt.wantApple {
+				t.Errorf("notes = google %v apple %v", f.GoogleExploited, f.AppleExploited)
+			}
+			if !f.Facts.VendorExploited || !f.Facts.NoFix || f.Tier != Notify {
+				t.Errorf("facts = %+v, tier = %q, want a vendor note, no fix, notify", f.Facts, f.Tier)
+			}
+		})
+	}
+}
+
+func TestAVendorNoteSortsLikeKEV(t *testing.T) {
+	note := Finding{Key: "b", AppleExploited: true, Severity: feed.Severity{Level: feed.SeverityMedium}}
+	exposed := Finding{Key: "a", Exposed: true, Severity: feed.Severity{Level: feed.SeverityCritical}}
+	if !moreUrgentFinding(note, exposed) || moreUrgentFinding(exposed, note) {
+		t.Error("a finding with a vendor note must sort before a critical exposed one")
+	}
+	mk := func(key string, f Finding) Finding {
+		f.Key, f.Tier = key, Notify
+		f.Action = Action{Type: ActionUpdateApp, Title: "Update " + key}
+		return f
+	}
+	groups := Group([]Finding{
+		mk("a", Finding{Exposed: true, Severity: feed.Severity{Level: feed.SeverityCritical}}),
+		mk("b", Finding{GoogleExploited: true, Severity: feed.Severity{Level: feed.SeverityMedium}}),
+	})
+	if len(groups) != 2 || groups[0].FindingKeys[0] != "b" {
+		t.Errorf("groups = %+v, want the vendor note group first", groups)
+	}
+}
