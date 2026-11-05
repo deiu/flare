@@ -24,6 +24,9 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   reason and its cost if wrong. `docs/superpowers/reports/`: live run
   numbers. These are dated records; do not rewrite them to match later code.
 - `deploy/README.md`: how the owner installs the pipeline as a launchd job.
+- `docs/diagrams/`: architecture diagrams as HTML pages (`overview.html`,
+  `pipeline.html`, `engine.html`, `harness.html`). Open them in a browser.
+  Update one when its part of the system changes.
 - `docs/QA.md`: the plan for the live QA of the engine (Task 23), the owner's
   "please verify" list and the decisions that wait for the owner.
 
