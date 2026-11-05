@@ -1,6 +1,6 @@
 # The Flare app, built in stages
 
-Date: 2026-11-05. State: draft for the owner.
+Date: 2026-11-05. State: approved by the owner ("ok", 2026-11-06).
 
 Each decision has a mark that tells who made it: **(owner)**, **(my call)** or **(builder)**.
 
