@@ -365,12 +365,14 @@ func runChild(ctx context.Context, moduleDir, dbDir, goDir, scanMode string) ([]
 		return nil, fmt.Errorf("%w: %w", ErrChildUnavailable, err)
 	}
 	err = cmd.Wait()
-	// The child can end while processes it started still run: the watchdog
-	// exits with exitMemory in the middle of `go list`, and cmd.Cancel kills
-	// the group only on a timeout. They are all in the child's group, so a
-	// kill of the group after every exit leaves none behind. When nothing is
-	// left, the kill finds no process and does nothing.
-	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	// A failed child can end while processes it started still run: the
+	// watchdog exits with exitMemory in the middle of `go list`, and
+	// cmd.Cancel kills the group only on a timeout. They are all in the
+	// child's group, so a kill of the group leaves none behind. A child that
+	// succeeded has waited for its own processes, so it needs no kill.
+	if err != nil {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	var exit *exec.ExitError
 	switch {
 	case stdout.over:
