@@ -57,14 +57,14 @@ The owner chose candidate A, the arc flare: a thin trail that rises to a 4-point
 - Attention (something to do today): the spark is filled, and the count shows next to it.
 - App icon: the same shape in the lavender accent on a dark rounded square.
 
-## What the design needs from the engine
+## What the design needed from the engine
 
-The engine gives these now. The owner approved their design (`docs/superpowers/specs/2026-11-05-things-design.md`) "for now"; the engine work is built (plan `docs/superpowers/plans/2026-11-05-things.md`):
+The plan `docs/superpowers/plans/2026-11-05-things.md` built all of these in the engine. The owner approved their design (`docs/superpowers/specs/2026-11-05-things-design.md`) "for now".
 
-- One action group per app or repo. Today Chrome is split into 6 action groups by fix version.
-- An effort value for each thing.
-- A plain reason sentence for each reason code.
-- "Done since the last scan" data.
-- A "Tomorrow" mark with an end date (a snooze).
+- One thing per app or repo. Before, Chrome was split into 6 action groups by fix version.
+- Each thing has an effort value.
+- Each reason code has a plain sentence.
+- The scan output lists the things done since the last daily summary.
+- A "Tomorrow" mark puts one thing aside until a time (a snooze). The time is at most 48 hours ahead.
 
 The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`).

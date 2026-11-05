@@ -193,6 +193,8 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 18. After you update an app, the next recording scan lists it in `done` and the progress counts it. Check that a scan that could not look again (Docker off, scan budget ended, a broken lock file) never lists a thing as done.
 19. With Docker off, the things of images show "not checked" with the reason `docker_not_running`, and keep their last counts. Check that they come back as normal when Docker runs.
 20. Press "Tomorrow" on a thing that alerted. The next scan after its end time alerts again, with the same reason and urgency. Check that a worse finding, or a fix that comes, ends the mark at once, and that the other things of the same notification still get it.
+21. Make a VS Code extensions folder unreadable (`chmod 000 ~/.vscode/extensions`) and run a recording scan. Check that the things of its extensions show "not checked" and are not in `done`. Then give the folder its rights back (`chmod 755 ~/.vscode/extensions`).
+22. Two known paths can still give a false "done". The Chrome scan skips the folder of one extension (`Extensions/<id>`) with no word when it cannot read it. The Firefox scan skips a profile folder or `profiles.ini` with no word when it cannot read it. In both cases the things of those extensions can show as done. If a done extension is still installed, check the rights of these folders.
 
 ## 5. Decisions that wait for the owner
 
