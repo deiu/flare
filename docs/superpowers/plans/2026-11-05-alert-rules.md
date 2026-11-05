@@ -76,7 +76,7 @@
 - Create: `internal/edb/testdata/schema_v3.sql`
 
 **Interfaces:**
-- Produces: `const ChannelAlert = "alert"`, `ChannelSummary = "summary"`, `ChannelReminder = "reminder"` in `internal/finding/notify.go`; `NotifiedRow.Channel string`; `Sent.Channel string`; and:
+- Produces: `const ChannelAlert = "alert"`, `ChannelSummary = "summary"`, `ChannelReminder = "reminder"`, `ChannelFirst = "first"` in `internal/finding/notify.go` (`first` marks a finding that the first scan saw and did not show: it keeps later scans from alerting about it, but it does not count as told); `NotifiedRow.Channel string`; `Sent.Channel string`; and:
   ```go
   // internal/edb
   type AlertState struct {
@@ -129,15 +129,16 @@
   - `TestTheWeeklySummary`: no new item, `Open` 2: last summary 8 days ago gives `Due` and `Weekly` true; 6 days ago gives `Due` false; `Open` 0 and 8 days gives `Due` false.
   - `TestTheStuckEngineReminderIsInTheSummary`: the old R67 test, now on `BuildSummary`; the item has `Reminder` true.
   - `TestTheSummaryRecordsItsFindingsOnTheSummaryChannel`.
+  - `TestTheFirstSummaryListsWhatTheFirstScanSaw`: a KEV macOS finding with only a row on channel `first` is in `New`.
 - [ ] **Step 2: Run them, expect FAIL.**
-- [ ] **Step 3: Implement.** A finding is a candidate when its tier is notify or `EngineDue(f)` is true. It is new when its notify ID has no sent row on any channel, or when it is more urgent than the merged rows of all channels (`sentByVuln`). `Open` counts the distinct notify IDs of the candidates. `Due` is true when `New` is not empty, or when `Open > 0` and the last summary is zero or 7 days old or more; `Weekly` is `Due` with an empty `New`. The R67 reminders (`engineReminders`) are computed here and no longer in `Notifications`.
+- [ ] **Step 3: Implement.** A finding is a candidate when its tier is notify or `EngineDue(f)` is true. It is new when its notify ID has no sent row on any channel other than `first`, or when it is more urgent than the merged rows of those channels (`sentByVuln`). A row on channel `first` never counts as told. `Open` counts the distinct notify IDs of the candidates. `Due` is true when `New` is not empty, or when `Open > 0` and the last summary is zero or 7 days old or more; `Weekly` is `Due` with an empty `New`. The R67 reminders (`engineReminders`) are computed here and no longer in `Notifications`.
 - [ ] **Step 4: Run the tests, expect PASS.**
 - [ ] **Step 5: Commit.** "Build the daily summary"
 
 ### Task 5: Notifications become alerts only
 
 **Files:**
-- Modify: `internal/finding/notify.go` (`Notifications`), `internal/finding/notify_test.go`, `internal/finding/osnotify_test.go`, `internal/engine/marks.go` (`notify`), `internal/engine/engine.go` (pass `first`), `internal/engine/engine_test.go`, `cmd/flare-engine/main_test.go` (`TestScanRecordsNotificationsOnlyWithNotify` uses a KEV finding)
+- Modify: `internal/finding/notify.go` (`Notifications`), `internal/finding/notify_test.go`, `internal/finding/osnotify_test.go`, `internal/engine/marks.go` (`notify`, `AgentMark`), `internal/engine/marks_test.go`, `internal/engine/engine.go` (pass `first`), `internal/engine/engine_test.go`, `cmd/flare-engine/main_test.go` (`TestScanRecordsNotificationsOnlyWithNotify` uses a KEV finding)
 
 **Interfaces:**
 - Consumes: `Alerts` (Task 2), the channels (Task 3), `buildNotifications` (Task 4).
@@ -145,7 +146,9 @@
 
 - [ ] **Step 1: Write the failing tests.**
   - `TestOnlyAProvenThreatAlerts`: certain critical exposed Chrome: no alert; certain KEV macOS with a fix: one alert; certain malicious npm package: one alert.
-  - `TestTheFirstScanNeverAlerts`: KEV macOS with `first` true: no alert and nothing recorded.
+  - `TestTheFirstScanNeverAlerts`: KEV macOS with `first` true: no alert, and its keys are recorded on channel `first`; the next scan with the same facts and `first` false: still no alert.
+  - `TestAlertsDoNotWaitForTheSummary`: after a first scan, a new KEV finding at the second scan alerts, with no summary ever recorded.
+  - `TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw` (in `internal/engine`): a KEV finding with only a `first` row is not told, so `AgentMark` refuses it (ruling R44).
   - `TestASummaryRowSilencesAnAlertWithTheSameFacts`: KEV macOS with a fix was told on channel `summary` (the first summary): no alert at the next scan.
   - `TestAFixThatComesAfterTheSummaryAlerts`: KEV with no fix was told on channel `summary` (its row has `NoFix`); now it has a fix: one alert.
   - `TestAnAlertIsNotRepeated`: an `alert` row for the same ID and facts: no alert.
@@ -153,7 +156,7 @@
   - `TestAHostBrowserEngineAlertsOnlyForAFlawUsedByAttackers`: the R66 engine finding with critical and no KEV: no alert (it is in the summary of Task 4); with KEV and a fix: one alert with `NotSure` true.
   - Keep the grouping tests (R59, R31, R28): change their findings to KEV where the test is about grouping, so that they still alert. Delete no test whose point still holds.
 - [ ] **Step 2: Run them, expect FAIL.**
-- [ ] **Step 3: Implement.** A finding is due for an alert when `Alerts(f)` is true and its notify ID has no row on any channel, or is more urgent than the merged rows of all channels (`MoreUrgent`), or `fixCame(merged, f.Facts)`. With `first` true, return no alert and no record. Rows are recorded on channel `alert`. In `internal/engine`, `first` is true while `AlertState().LastSummary` is zero: no alert comes before the first summary, which tells the person about every due finding of the first scans and records them on channel `summary` (R69: "The first scan never alerts"). A finding that the first summary told stays quiet later unless it becomes more urgent or its fix comes.
+- [ ] **Step 3: Implement.** A finding is due for an alert when `Alerts(f)` is true and its notify ID has no row on any channel, or is more urgent than the merged rows of all channels (`MoreUrgent`), or `fixCame(merged, f.Facts)`. With `first` true, return no alert and record the findings that would alert on channel `first`. Other rows are recorded on channel `alert`. In `internal/engine`, `first` is true when `db.LastOutput()` finds no saved output before this scan. So alerts start at the second scan and never wait for the summary, while the first summary still lists everything that the first scan saw (Task 4). `AgentMark` does not count a `first` row as told (R44).
 - [ ] **Step 4: Run the tests, expect PASS.**
 - [ ] **Step 5: Commit.** "Alert only for proven threats"
 
