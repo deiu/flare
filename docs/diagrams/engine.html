@@ -74,7 +74,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="engine-title engine-desc">
         <title id="engine-title">One engine scan</title>
-        <desc id="engine-desc">The feed is synced into engine.db. Scan areas give components. Match gives certain or not sure results. Findings get marks and notifications, and the saved output is read by the MCP agent server.</desc>
+        <desc id="engine-desc">The feed is synced into engine.db. Scan areas give components. Match gives certain or not sure results. Findings get marks, become things (with the Tomorrow filter), and trigger notifications; the saved output is read by the MCP agent server.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
@@ -89,7 +89,8 @@
 <path d="M660 284 H700" fill="none" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 <path d="M800 236 V156" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 <path d="M940 284 H980" fill="none" stroke="#4f5d75" stroke-width="1" marker-end="url(#arrow)"/>
-<path d="M1100 332 V412" fill="none" stroke="#4f5d75" stroke-width="1" marker-end="url(#arrow)"/>
+<path d="M1040 332 V372 H820 V412" fill="none" stroke="#4f5d75" stroke-width="1" marker-end="url(#arrow)"/>
+<path d="M940 460 H980" fill="none" stroke="#4f5d75" stroke-width="1" marker-end="url(#arrow)"/>
 <rect x="628.0" y="188" width="72" height="14" rx="2" fill="#f5f5f5"/>
 <text x="664" y="198" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">FEED DATA</text>
 <rect x="808.0" y="188" width="48" height="14" rx="2" fill="#f5f5f5"/>
@@ -98,8 +99,6 @@
 <text x="396" y="376" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">GO MODULE</text>
 <rect x="568.0" y="366" width="96" height="14" rx="2" fill="#f5f5f5"/>
 <text x="616" y="376" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CALLS FOUND</text>
-<rect x="1108.0" y="366" width="68" height="14" rx="2" fill="#f5f5f5"/>
-<text x="1142" y="376" fill="#7a8399" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SCAN JSON</text>
 <rect x="60" y="60" width="200" height="96" rx="6" fill="#f5f5f5"/>
 <rect x="60" y="60" width="200" height="96" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
 <rect x="68" y="68" width="44" height="12" rx="2" fill="transparent" stroke="#7a8399" stroke-opacity="0.4" stroke-width="0.8"/>
@@ -156,6 +155,13 @@
 <text x="500.0" y="458" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Go call check</text>
 <text x="500.0" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">child process, 1.5 GiB cap</text>
 <text x="500.0" y="488" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">are vulnerable funcs called?</text>
+<rect x="700" y="412" width="240" height="96" rx="6" fill="#f5f5f5"/>
+<rect x="700" y="412" width="240" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="708" y="420" width="44" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+<text x="730" y="429" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">THINGS</text>
+<text x="820.0" y="458" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Things</text>
+<text x="820.0" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">one per update · done since last scan</text>
+<text x="820.0" y="488" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Tomorrow filter · alert rule</text>
 <rect x="980" y="412" width="240" height="96" rx="6" fill="#f5f5f5"/>
 <rect x="980" y="412" width="240" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <rect x="988" y="420" width="44" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>

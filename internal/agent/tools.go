@@ -1,6 +1,6 @@
 package agent
 
-// This file holds the nine tools (engine design 12.4 and 12.5). The read
+// This file holds the ten tools (engine design 12.4 and 12.5). The read
 // tools answer from the last output and the notified table; none of them
 // computes findings. The agent gets the findings, the "not checked" list and
 // the notifications, and never the full inventory (engine design 12.2).
@@ -39,7 +39,7 @@ type namedTool struct {
 	read bool
 }
 
-// tools returns the nine tools in the order tools/list shows them.
+// tools returns the ten tools in the order tools/list shows them.
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	noParams := schema(nil)
@@ -48,6 +48,8 @@ func (s *server) tools() []namedTool {
 			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors and whether agent access is on."}, s.status, true},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
 			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
+		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: noParams,
+			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason, effort, action and finding keys, then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
@@ -232,6 +234,18 @@ func (s *server) actions(context.Context, toolArgs) (map[string]any, error) {
 		list = append(list, e)
 	}
 	return map[string]any{"last_scan": out.Generated, "actions": list}, nil
+}
+
+// things gives the things, the done things and the progress counts of the
+// saved scan as the scan wrote them. The agent only reads them: it has no
+// tool for the "Tomorrow" mark, because an agent that hides an alert for a
+// day hides it from the person (things design, section 5).
+func (s *server) things(context.Context, toolArgs) (map[string]any, error) {
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"last_scan": out.Generated, "things": out.Things, "done": out.Done, "progress": out.Progress}, nil
 }
 
 func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) {

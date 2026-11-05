@@ -59,7 +59,7 @@ The owner chose candidate A, the arc flare: a thin trail that rises to a 4-point
 
 ## What the design needs from the engine
 
-The engine does not give these yet. The owner approved their design (`docs/superpowers/specs/2026-11-05-things-design.md`) "for now"; the plan is next:
+The engine gives these now. The owner approved their design (`docs/superpowers/specs/2026-11-05-things-design.md`) "for now"; the engine work is built (plan `docs/superpowers/plans/2026-11-05-things.md`):
 
 - One action group per app or repo. Today Chrome is split into 6 action groups by fix version.
 - An effort value for each thing.

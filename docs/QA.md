@@ -190,6 +190,9 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 15. A reminder (`reminder: true`, R67) is an item of the summary (`flare-engine summary`), not an alert (R69). It can come 30 days after the Arc group was told, if Arc's Chromium stays 154.0.8037.98 and new findings come. It can also come after an Arc update whose Chromium is still behind, once that version is 30 days old. Check that its title says how many days the engine has not changed and how many majors it is behind, and that no reminder comes within 30 days of an Arc update or of the last notification.
 16. No false "Flare cannot see" alert comes 3 days after this build. Your whole-Mac scan always has an error line (a broken lock file fixture). That line must not stop the scan from counting as finished (R73). Check that `flare-engine scan --notify` gives no alert with the title "Flare has not finished a scan" in the 4 days after the upgrade.
 17. The engine gives no "Flare cannot see" alert when it cannot read the feed manifest at all: a scan whose sync fails stops before the blind check. The app must give that alert (R69, cost if wrong). Check that the app covers this case when it is built.
+18. After you update an app, the next recording scan lists it in `done` and the progress counts it. Check that a scan that could not look again (Docker off, scan budget ended, a broken lock file) never lists a thing as done.
+19. With Docker off, the things of images show "not checked" with the reason `docker_not_running`, and keep their last counts. Check that they come back as normal when Docker runs.
+20. Press "Tomorrow" on a thing that alerted. The next scan after its end time alerts again, with the same reason and urgency. Check that a worse finding, or a fix that comes, ends the mark at once, and that the other things of the same notification still get it.
 
 ## 5. Decisions that wait for the owner
 

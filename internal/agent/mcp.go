@@ -64,7 +64,7 @@ type server struct {
 	o engine.Options
 }
 
-// NewServer returns the MCP server with the nine Flare tools. Every tool is
+// NewServer returns the MCP server with the ten Flare tools. Every tool is
 // added before the server runs, so the client never gets a "tools changed"
 // notification.
 func NewServer(o engine.Options) *mcp.Server {
