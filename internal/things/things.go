@@ -126,8 +126,8 @@ var effortLabels = map[string]string{
 }
 
 // Scan areas, as the engine names them (engine.AreaMac, AreaCode and
-// AreaDocker). The engine imports this package, so this package cannot use
-// engine.areaOf; areaOf below must give the same area for every kind.
+// AreaDocker). The engine will import this package, so this package cannot
+// use engine.areaOf; areaOf below must give the same area for every kind.
 const (
 	areaMac    = "mac"
 	areaCode   = "code"
@@ -135,7 +135,8 @@ const (
 )
 
 // areaOf returns the scan area that reads a component kind. It is a copy of
-// engine.areaOf; the engine checks that the two agree.
+// engine.areaOf; a later task of the things plan adds the engine test that
+// the two agree.
 func areaOf(k inventory.Kind) string {
 	switch k {
 	case inventory.KindPackage:
@@ -188,6 +189,8 @@ func homebrewRuntime(c inventory.Component) bool {
 	return c.Kind == inventory.KindRuntime && manager(c) == "homebrew"
 }
 
+// manager returns the runtime manager, or "" for a component without runtime
+// data, so that a stored component that lacks it never panics.
 func manager(c inventory.Component) string {
 	if c.Runtime == nil {
 		return ""
@@ -315,19 +318,33 @@ func makeThing(id string, fs []finding.Finding) Thing {
 			}
 		}
 	}
+	// A repo and Homebrew have one action that covers every finding with a
+	// fix. It is the main action only when the most urgent finding has a fix:
+	// a malicious package must be removed and a flaw with no fix cannot be
+	// updated away, so then that finding's action comes first and the
+	// combined action follows it (controller ruling on the plan, Task 1).
+	var combined *finding.Action
 	switch kind {
 	case KindHomebrew:
 		if a, ok := brewAction(fs); ok {
-			t.Action = a
+			combined = &a
 		}
 	case KindRepo:
-		t.Action = finding.Action{
+		combined = &finding.Action{
 			Type:  finding.ActionBumpDependency,
 			Title: "Update the dependencies of " + filepath.Base(repoOf(top.Component)),
 			Steps: []string{},
 		}
 	}
-	t.Actions = []finding.Action{t.Action}
+	t.Actions = []finding.Action{}
+	if combined != nil && hasFix(top.Action) {
+		t.Action = *combined
+	}
+	for _, a := range []*finding.Action{&t.Action, combined} {
+		if a != nil && !slices.ContainsFunc(t.Actions, func(b finding.Action) bool { return sameAction(*a, b) }) {
+			t.Actions = append(t.Actions, *a)
+		}
+	}
 	for _, f := range fs {
 		if !slices.ContainsFunc(t.Actions, func(a finding.Action) bool { return sameAction(a, f.Action) }) {
 			t.Actions = append(t.Actions, f.Action)
@@ -453,20 +470,27 @@ func reason(fs []finding.Finding) string {
 	return ReasonSecurityFix
 }
 
-// brewAction returns the one command that upgrades every formula and cask of
-// the thing that a brew_upgrade action names. The names are those of
-// finding.buildAction (SourceID, else Name). It is false when no finding has
-// a brew_upgrade action, for example when no formula has a fix yet; the
-// action of the most urgent finding then stays.
+// brewAction returns the one command that upgrades every formula, cask and
+// Homebrew runtime of the thing whose finding has a fix. The action type of
+// such a finding varies: a cask or a formula that the mapping links to a
+// product, and a Homebrew runtime, are matched against upstream records and
+// get update_app, but brew upgrade is still how the person updates them. A
+// formula or cask is named by SourceID, the Homebrew name that match.Resolve
+// keeps; a runtime by its Cellar folder, as finding.FormulaIdentity gives
+// it. It is false when no finding has a fix; the action of the most urgent
+// finding then stays.
 func brewAction(fs []finding.Finding) (finding.Action, bool) {
 	formulas, casks := map[string]bool{}, map[string]bool{}
 	for _, f := range fs {
-		if f.Action.Type != finding.ActionBrewUpgrade {
+		if !hasFix(f.Action) {
 			continue
 		}
-		if f.Component.Kind == inventory.KindCask {
+		switch {
+		case f.Component.Kind == inventory.KindCask:
 			casks[sourceOr(f.Component)] = true
-		} else {
+		case homebrewRuntime(f.Component):
+			formulas[finding.FormulaIdentity(f.Component).Name] = true
+		default:
 			formulas[sourceOr(f.Component)] = true
 		}
 	}
@@ -488,6 +512,15 @@ func brewAction(fs []finding.Finding) (finding.Action, bool) {
 	}, true
 }
 
+// hasFix reports whether an action fixes its finding by an update. A
+// malicious package is removed, and remove_or_mitigate means that no fix
+// exists.
+func hasFix(a finding.Action) bool {
+	return a.Type != finding.ActionRemoveOrMitigate && a.Type != finding.ActionRemovePackage
+}
+
+// sorted gives the names in a fixed order, so the command is the same on
+// every scan and does not depend on map order.
 func sorted(set map[string]bool) []string {
 	out := make([]string, 0, len(set))
 	for k := range set {
@@ -497,6 +530,8 @@ func sorted(set map[string]bool) []string {
 	return out
 }
 
+// sameAction compares two actions field by field, because Action holds a
+// slice and so cannot be compared with ==.
 func sameAction(a, b finding.Action) bool {
 	return a.Type == b.Type && a.Title == b.Title && a.Command == b.Command && slices.Equal(a.Steps, b.Steps)
 }
@@ -504,8 +539,9 @@ func sameAction(a, b finding.Action) bool {
 // effort returns the effort code of a thing (things design, section 3.3).
 // The type of the main action comes first, because the main action fixes the
 // most urgent finding: an image whose most urgent finding has no fix has "No
-// fix yet", not "Rebuild". A Homebrew thing has a brew_upgrade action and a
-// repo always has its bump_dependency action, so the kind decides for them.
+// fix yet", not "Rebuild". Otherwise the kind decides: a repo whose most
+// urgent finding is a malicious package keeps "Code change", because the
+// person removes it in the code.
 func effort(a finding.Action, kind string) string {
 	switch a.Type {
 	case finding.ActionRelaunch:
@@ -568,6 +604,8 @@ func moreUrgent(a, b finding.Finding) bool {
 	return a.Key < b.Key
 }
 
+// sign turns "a comes first" into the 1 or -1 of compareUrgency, so each
+// case of the switch reads as one comparison.
 func sign(aFirst bool) int {
 	if aFirst {
 		return 1

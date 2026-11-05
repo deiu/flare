@@ -101,6 +101,12 @@ func pkg(repo, name string) inventory.Component {
 	}
 }
 
+func devPkg(repo, name string) inventory.Component {
+	c := pkg(repo, name)
+	c.Dep.Dev = true
+	return c
+}
+
 func baseImage(repo, dockerfile string) inventory.Component {
 	return inventory.Component{
 		Kind: inventory.KindBaseImage, Name: "node", Version: "16", SourceID: "node:16",
@@ -182,26 +188,102 @@ func TestArcAndItsEngineAreOneThing(t *testing.T) {
 }
 
 func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
-	up := func(f *finding.Finding) {
+	up := func(typ string) func(*finding.Finding) {
+		return func(f *finding.Finding) { f.Action = finding.Action{Type: typ, Title: "Update " + f.Component.Name} }
+	}
+	// A mapped formula or cask has the product ID as its name and keeps the
+	// Homebrew name in SourceID (match.Resolve); its records give update_app.
+	mapped := func(kind inventory.Kind, product, token string) inventory.Component {
+		c := brew(kind, token)
+		c.Ecosystem, c.Name = "Flare:macapp", product
+		return c
+	}
+	brewNode := runtime("homebrew", "node", "20.11.0")
+	brewNode.Location.Path = "/opt/homebrew/Cellar/node@20/20.11.0"
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want string
+	}{
+		{"formulas and a cask with brew_upgrade actions", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2026-20", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-21", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
+			fnd(brew(inventory.KindCask, "firefox"), "CVE-2026-22", feed.SeverityCritical, up(finding.ActionBrewUpgrade)),
+		}, "brew upgrade jq openssl@3 && brew upgrade --cask firefox"},
+		{"a mapped cask with an update_app action", []finding.Finding{
+			fnd(mapped(inventory.KindCask, "chrome", "google-chrome"), "CVE-2026-23", feed.SeverityHigh, up(finding.ActionUpdateApp)),
+		}, "brew upgrade --cask google-chrome"},
+		{"a mapped formula with an update_app action", []finding.Finding{
+			fnd(mapped(inventory.KindFormula, "openssl", "openssl@3"), "CVE-2026-24", feed.SeverityHigh, up(finding.ActionUpdateApp)),
+		}, "brew upgrade openssl@3"},
+		{"a Homebrew runtime is named by its formula", []finding.Finding{
+			fnd(brewNode, "CVE-2026-25", feed.SeverityHigh, up(finding.ActionUpdateApp)),
+		}, "brew upgrade node@20"},
+		{"a formula with no fix is left out", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2026-26", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-27", feed.SeverityMedium, up(finding.ActionRemoveOrMitigate)),
+		}, "brew upgrade openssl@3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one Homebrew thing", ids(got))
+			}
+			th := got[0]
+			if th.ID != "homebrew" || th.Kind != KindHomebrew {
+				t.Errorf("thing = %s %s, want homebrew", th.ID, th.Kind)
+			}
+			if th.Action.Command != tt.want || th.Action.Type != finding.ActionBrewUpgrade {
+				t.Errorf("action = %s %q, want brew_upgrade %q", th.Action.Type, th.Action.Command, tt.want)
+			}
+			if th.Effort.Code != EffortOneCommand {
+				t.Errorf("effort = %q, want %q", th.Effort.Code, EffortOneCommand)
+			}
+		})
+	}
+}
+
+func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T) {
+	const repo = "/r/app"
+	bump := action(finding.ActionBumpDependency)
+	noFix := action(finding.ActionRemoveOrMitigate)
+	upgrade := func(f *finding.Finding) {
 		f.Action = finding.Action{Type: finding.ActionBrewUpgrade, Command: "brew upgrade " + f.Component.Name}
 	}
-	got := Build([]finding.Finding{
-		fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2026-20", feed.SeverityHigh, up),
-		fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-21", feed.SeverityHigh, up),
-		fnd(brew(inventory.KindCask, "firefox"), "CVE-2026-22", feed.SeverityCritical, up),
-	})
-	if len(got) != 1 {
-		t.Fatalf("things = %q, want one Homebrew thing", ids(got))
+	tests := []struct {
+		name               string
+		fs                 []finding.Finding
+		wantMain, wantNext string // action types: the main one and the next one
+		wantEffort         string
+	}{
+		{"a repo with a malicious package", []finding.Finding{
+			fnd(pkg(repo, "evil"), "MAL-1", feed.SeverityCritical, malicious),
+			fnd(pkg(repo, "lodash"), "CVE-1", feed.SeverityHigh, bump),
+		}, finding.ActionRemovePackage, finding.ActionBumpDependency, EffortCodeChange},
+		{"a repo whose most urgent finding has no fix", []finding.Finding{
+			fnd(pkg(repo, "minimist"), "CVE-1", feed.SeverityCritical, noFix),
+			fnd(pkg(repo, "lodash"), "CVE-2", feed.SeverityHigh, bump),
+		}, finding.ActionRemoveOrMitigate, finding.ActionBumpDependency, EffortNoFix},
+		{"Homebrew whose most urgent finding has no fix", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, noFix),
+			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
+		}, finding.ActionRemoveOrMitigate, finding.ActionBrewUpgrade, EffortNoFix},
 	}
-	th := got[0]
-	if th.ID != "homebrew" || th.Kind != KindHomebrew {
-		t.Errorf("thing = %s %s, want homebrew", th.ID, th.Kind)
-	}
-	if want := "brew upgrade jq openssl@3 && brew upgrade --cask firefox"; th.Action.Command != want || th.Action.Type != finding.ActionBrewUpgrade {
-		t.Errorf("action = %s %q, want brew_upgrade %q", th.Action.Type, th.Action.Command, want)
-	}
-	if th.Effort.Code != EffortOneCommand {
-		t.Errorf("effort = %q, want %q", th.Effort.Code, EffortOneCommand)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 || len(got[0].Actions) < 2 {
+				t.Fatalf("things %+v, want one with at least two actions", got)
+			}
+			th := got[0]
+			if th.Action.Type != tt.wantMain || th.Actions[0].Type != tt.wantMain || th.Actions[1].Type != tt.wantNext {
+				t.Errorf("main %s, actions %s %s; want %s, then %s", th.Action.Type, th.Actions[0].Type, th.Actions[1].Type, tt.wantMain, tt.wantNext)
+			}
+			if th.Effort.Code != tt.wantEffort {
+				t.Errorf("effort = %q, want %q", th.Effort.Code, tt.wantEffort)
+			}
+		})
 	}
 }
 
@@ -363,6 +445,7 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 		{"a macOS update needs a restart", fnd(osComp("macOS"), "CVE-1", feed.SeverityHigh, action(finding.ActionUpdateOS)), EffortRestart},
 		{"a Docker image is rebuilt", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRebuildImage)), EffortRebuild},
 		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
+		{"a Docker image with no fix has no fix yet", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"an app update takes a few minutes", fnd(zed, "CVE-1", feed.SeverityHigh), EffortUpdate},
 	}
 	for _, tt := range tests {
@@ -397,11 +480,15 @@ func TestThingsAreOrderedByTimeWordThenUrgency(t *testing.T) {
 		fnd(app("/Applications/C.app", "1"), "CVE-3", feed.SeverityCritical),               // this week
 		fnd(app("/Applications/D.app", "1"), "CVE-4", feed.SeverityCritical, notSure, kev), // this week, exploited
 		fnd(app("/Applications/E.app", "1"), "CVE-5", feed.SeverityMedium, kev),            // today
+		// Later too, because a dev dependency does not notify, but critical
+		// comes before high in the same tier.
+		fnd(devPkg("/r/tools", "minimist"), "CVE-6", feed.SeverityCritical),
 	})
 	want := []string{
 		"app|/Applications/E.app",
 		"app|/Applications/D.app",
 		"app|/Applications/C.app",
+		"repo|/r/tools",
 		"app|/Applications/A.app",
 		"app|/Applications/B.app",
 	}
@@ -412,7 +499,7 @@ func TestThingsAreOrderedByTimeWordThenUrgency(t *testing.T) {
 	for _, th := range got {
 		whens = append(whens, th.When)
 	}
-	if wantWhen := []string{Today, ThisWeek, ThisWeek, Later, Later}; !slices.Equal(whens, wantWhen) {
+	if wantWhen := []string{Today, ThisWeek, ThisWeek, Later, Later, Later}; !slices.Equal(whens, wantWhen) {
 		t.Errorf("time words = %q, want %q", whens, wantWhen)
 	}
 }
