@@ -1,0 +1,18 @@
+{
+  "CVE": "CVE-2026-110150",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2026-110150",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": "medium",
+      "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N",
+      "source": "cisa-adp"
+    }
+  },
+  "Records": null,
+  "Warnings": null,
+  "PlatformSkipped": 1
+}

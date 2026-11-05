@@ -1,0 +1,2 @@
+A Chrome record with no platforms list whose description says the flaw is in Chrome on Windows gives no record and counts one entry in PlatformSkipped, because the description text limits the issue to another operating system (the not-Mac rule).
+source: cache cvelist baseline.zip
