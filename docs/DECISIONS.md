@@ -7,7 +7,7 @@ Last update: 2026-11-04 (engine QA). Use this file to continue the work on a dif
 | Step (spec section 12) | State |
 |---|---|
 | 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
-| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA, is in progress (2026-11-04): steps 1 to 5 are done, layer 2 passes, every layer 3 difference that is not "Flare only, certain" has a builder review, and the fixes are rulings R50 to R55. Left for the owner: step 6 (959 "Flare only, certain" differences of layer 3), step 8 (agent check), the container part of step 7, and the decisions in the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
+| 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
 
@@ -91,6 +91,7 @@ From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-eng
 - Homebrew: map the formulas that matter most to their CVE products, starting with the formulas on the owner's Mac.
 - Go call check: use the newest Go on the Mac, add a "run go mod download" hint for missing modules, and match the stdlib of a go.mod at the Go that builds it.
 - Rulings R50 to R55 are approved.
+- Rulings R56 to R65 (the build of these decisions) wait for the owner's check.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
@@ -105,7 +106,8 @@ The full design, with the calls the author made, is in the spec. Each item there
 4. **Percentile at 2 decimals.** I rounded the EPSS percentile to 2 decimals, because at 3 decimals one EPSS day changed 40% of the signals file. Simulated churn at 2 decimals: 4.4%. Measure it again after a real EPSS day. Accept or reject.
 5. **Firefox and Chrome channels.** Firefox is now marked not exact, so Firefox findings show as "not sure" until the engine reads the update channel (Firefox or Firefox ESR, Chrome or Chrome Extended Stable).
 6. **UI design talk.** Choose when to start it. It must end before the app work.
-7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is in `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`.
+7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
+8. **Check rulings R56 to R65** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule.
 
 ## 5. Decisions for the engine plan
 

@@ -156,3 +156,74 @@ The first version of this report (commit 69d38b6) said "three times" for the ima
 7. bun.lock support (OSV-Scalibr has an extractor; the private registry rule must be added for it).
 8. `docker login` for Docker Scout, and a container with a published port for the exposure check.
 9. The Go call check uses the first `go` on PATH (Go 1.25.0 here), while Homebrew Go 1.27.1 is also installed. The newest Go found would let a module that needs a newer Go pass the check.
+
+## After the QA decisions (2026-11-05)
+
+The owner decided the nine items above on 2026-11-05 (`docs/DECISIONS.md` section 3). The plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md` did the work in nine tasks, and a final review and the live check below added one fix round. Rulings R56 to R65 record each decision of the build.
+
+### What changed
+
+| Decision | Change | Ruling |
+|---|---|---|
+| 9: Go of the call check | The newest Go on the Mac runs the call check. | R56 |
+| 1: memory of the call check | An import check (`go list -deps`) comes first. The call analysis runs only where a vulnerable package is imported, with a soft limit of 1 GiB and a hard stop at 1.5 GiB. | R57 |
+| 4: cost of R50 | The stdlib of a go.mod is `certain` again when every local Go builds it with the same Go. | R58 |
+| 3: notifications | One notification per app update, per Homebrew formula or cask, and per runtime release line. | R59 |
+| 5: browsers | Arc and Zen are checked through the Chromium and Firefox versions they ship, always as "not sure". | R60 |
+| 6: Homebrew | Nine formulas are mapped to the upstream CVE records, as "not sure", only when the Homebrew advisory records have none. | R61 |
+| 2: data folder | Records are stored compressed. A shard that no scan needed for 30 days is removed. Stale rows are cleaned up after a whole scan, and the scan reports the data size. | R62, R63 |
+| 2: pipeline and harness | `pipeline.db` gives free pages back. The harness keeps the 10 newest runs of each layer. | R64 |
+| Live check | A range bound with a suffix (`1.1.1zg`) is compared by its numbers when they differ. Simple text ranges (`>= 8.5.0, <= 10.0.1`) are read. | R65 |
+
+### Feed and pipeline
+
+| Measure | Before | After |
+|---|---|---|
+| `pipeline.db` | 1,795 MB (627 MB free pages) | 1,108 MB (no free pages, incremental vacuum on) |
+| Full run (`run --full`) | 66 s, 349 MB | 60 s, 343 MB (seq 8, no failed source) |
+
+The first full run after the build compacted `pipeline.db` once (89 s in total).
+
+### Engine scans
+
+| Measure | Before | After | Target |
+|---|---|---|---|
+| First scan after the build (database upgrade, all shards again) | 13.3 s | 22.3 s | none |
+| Second scan, no changes | 1.3 s, 153 to 158 MB | 1.2 s, 134 to 147 MB | below 10 s, below 300 MB: met |
+| Largest process of a scan that runs the Go call check | 724 MB (no limit) | 1,107 MB | below the 1.5 GiB hard stop: met |
+| Data folder | 496 MB | 225 MB | below 500 MB: met |
+
+The upgrade of the engine database kept all 1,132 marks (owner marks and builder reviews). The 300 MB target is met by the engine process. The Go call child stays above it by the owner's decision 1, and no module reached the hard stop.
+
+| Tier | Before | After |
+|---|---|---|
+| notify | 115 | 115 |
+| top | 716 | 648 |
+| list | 2,526 | 2,458 |
+| hidden | 856 | 706 |
+
+- Notifications: 85 before, 23 after. Chrome gives one notification ("583 vulnerabilities, 64 critical") in place of 61. The Cursor and macOS updates give one each.
+- Arc: 787 engine findings, 523 near the top of the list and 264 hidden, all "not sure". Zen: 49 hidden and 1 near the top.
+- Mapped formulas: 114 findings, all "not sure". Seven OpenSSL records near the top give only free text ranges ("Fixed in OpenSSL 1.1.1j (Affected 1.1.1-1.1.1i)"), so Flare does not decide them.
+- The stdlib of the owner's go.mod files has no finding: the local Go is 1.27.3 (both installs), and that release has no open stdlib record.
+- No module failed the Go call check (3 before).
+
+### Harness
+
+| Layer | Result | Unreviewed | Not sure rate | Missed findings |
+|---|---|---|---|---|
+| 2 | pass | 0 | 0.0% (17.5% before) | none (govulncheck 60 before) |
+| 3 | pass | 0 | 31.3% (34.2% before) | osv-scanner 2,280 (same reasons as before); brew vulns 8 (23 before); govulncheck 0 (180 before) |
+
+- Errors among reviewed differences: E1 0, E2 0, E3 0, E4 0 in both layers.
+- Layer 3 had 541 new "Flare only, not sure" differences. 523 of them are Arc engine findings. Before the final fix round, the owner's Chrome component review also covered them; now a mark on Chrome no longer covers Arc. The builder reviewed them by component (Arc, OpenSSL, SQLite, harfbuzz, brotli, Zen).
+- brew vulns, 8 left: five OSS-Fuzz IDs that no CVE record has (boost 2, cairo, librsvg, jpeg-turbo), a feed gap; and three that do not apply to these formulas on a Mac: a CPAN module record for brotli, a uv record that says "Non-Windows hosts are not affected", and a GitLab record for ruby. The other 15 were a harness join gap: `brew vulns` names the formula (`openssl@3`) and Flare's mapped finding names the product (`openssl`) at the same Cellar folder. The join now pairs them (R53).
+- The harness removed its two pulled images after each run. It keeps 8 layer 3 runs now (limit 10).
+
+### Still open for the owner
+
+- Step 8 (agent check) and the container part of step 7.
+- Update Chrome and check that its findings close and that its one notification goes away.
+- Please verify the new mapping strings: Arc (`The Browser Company of New York` / `Arc`), Zen (`zen-browser` / `desktop`), and the nine formulas (R61).
+- Restart a running `flare-engine mcp` after you install this build, because the database schema changed.
+- Edge, Brave, Vivaldi, Opera and Dia are the next browsers (owner decision). None is on this Mac, so each needs a check on a real install of how it stores its Chromium version.
