@@ -6,7 +6,10 @@ func TestOneBannerPerScan(t *testing.T) {
 	malicious := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Action: "Remove it.", Malicious: true}
 	kev := Notification{VulnID: "CVE-2026-1", Title: "Attackers use a flaw in Foo.", Action: "Update Foo.", KEV: true, Exploited: true}
 	blind := Notification{VulnID: BlindVulnID, Title: "Flare has not finished a scan for 4 days.", Action: "Open Flare."}
-	reminder := Notification{VulnID: "app|x", Title: "Engine is old.", Action: "Update.", Reminder: true}
+	// A reminder repeats an alert, so it always has Exploited or Malicious
+	// set, as the alert had.
+	reminder := Notification{VulnID: "CVE-2026-0", Title: "Attackers still use a flaw in Bar.", Action: "Update.", Reminder: true, Exploited: true}
+	malReminder := Notification{VulnID: "MAL-0", Title: "A malicious package is still installed.", Action: "Remove it.", Reminder: true, Malicious: true}
 
 	t.Run("no alert gives no banner", func(t *testing.T) {
 		if b := BannerFor(nil); b != nil {
@@ -42,6 +45,8 @@ func TestOneBannerPerScan(t *testing.T) {
 		}{
 			{"exploited before blind", []Notification{blind, kev}, kev.Title},
 			{"blind before reminder", []Notification{reminder, blind}, blind.Title},
+			{"a new exploited alert before a malicious reminder", []Notification{malReminder, kev}, kev.Title},
+			{"an exploited reminder after a new exploited alert", []Notification{reminder, kev}, kev.Title},
 			{"a reminder before a KEV flag alone", []Notification{kevOnly, reminder}, reminder.Title},
 			{"ties go by VulnID", []Notification{kev, second}, second.Title},
 		}

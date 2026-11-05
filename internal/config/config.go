@@ -79,7 +79,10 @@ func defaults() Config {
 			NodeDistIndex:      "https://nodejs.org/dist/index.json",
 			EOL:                "https://endoflife.date/api/v1/products",
 			NVD:                "https://services.nvd.nist.gov/rest/json/cves/2.0",
-			ChromeReleases:     "https://chromereleases.googleblog.com/feeds/posts/default",
+			// The blog feed gives 25 posts when no count is asked, and the
+			// blog posts many channel updates a week, so a note on an
+			// exploit could leave the feed before a missed run reads it.
+			ChromeReleases: "https://chromereleases.googleblog.com/feeds/posts/default?max-results=100",
 		},
 	}
 }

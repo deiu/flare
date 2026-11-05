@@ -105,6 +105,96 @@ func TestSummaryRecordsOnlyWhenDueAndAsked(t *testing.T) {
 	}
 }
 
+// TestSummaryLeavesOutAFindingMarkedAfterTheScan checks that the summary
+// applies the marks of now to the saved scan: a finding that the person
+// marked after the last scan is no longer open and is not news.
+func TestSummaryLeavesOutAFindingMarkedAfterTheScan(t *testing.T) {
+	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	f := seedCriticalApp(t, dir, now.Add(-2*time.Hour))
+	facts, err := json.Marshal(f.Facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := edb.Open(filepath.Join(dir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.AddMark(edb.MarkRecord{
+		Scope: edb.ScopeKey, Value: f.Key, Who: edb.WhoOwner, Verdict: edb.VerdictIrrelevant,
+		Reason: "not used", Date: now.Add(-time.Hour), Tier: f.Tier, Facts: facts,
+	})
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Summary(Options{DataDir: dir}, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Due || len(s.New) != 0 || s.Open != 0 {
+		t.Fatalf("summary = %+v, want nothing new and nothing open", s)
+	}
+}
+
+// TestARecordedSummaryAfterADryScanDoesNotSilenceAnAlert checks ruling R75
+// in a run. Pillow was told in a summary when it was only critical. Then KEV
+// lists it, and it has a fix, so it alerts. A dry scan saves it, and a
+// recorded summary must leave it out, so that the next recording scan still
+// alerts.
+func TestARecordedSummaryAfterADryScanDoesNotSilenceAnAlert(t *testing.T) {
+	pypi := resolved(t, t.TempDir())
+	writePillow(t, pypi)
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = nil
+	runFirstScan(t, o)
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{pypi}}) }); err != nil {
+		t.Fatal(err)
+	}
+
+	// The dry whole scan saves the output that the summary reads.
+	out := mustRun(t, o)
+	var pillow finding.Finding
+	for _, f := range out.Findings {
+		if f.VulnID == "CVE-2023-4863" {
+			pillow = f
+		}
+	}
+	if !finding.Alerts(pillow) {
+		t.Fatalf("findings = %v, want the pillow finding that alerts", keysOf(out.Findings))
+	}
+	id := finding.NotifyID(pillow)
+	before := pillow.Facts
+	before.KEV, before.VendorExploited = false, false
+	facts, err := json.Marshal(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withDB(o, func(db *edb.DB) error {
+		return db.SaveNotified([]edb.NotifiedRow{{Key: pillow.Key, VulnID: id, Tier: pillow.Tier, Facts: facts,
+			Date: testNow.Add(-48 * time.Hour), Channel: finding.ChannelSummary}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Summary(o, true, testNow.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range s.New {
+		if n.VulnID == id {
+			t.Fatalf("the summary listed the finding that alerts: %+v", n)
+		}
+	}
+	o.NoNotifyState = false
+	o.Now = func() time.Time { return testNow.Add(2 * time.Hour) }
+	got := mustRun(t, o).Notifications
+	if len(got) != 1 || got[0].VulnID != id || !got[0].Exploited {
+		t.Errorf("notifications = %+v, want the alert for pillow", got)
+	}
+}
+
 func readState(t *testing.T, dir string) edb.AlertState {
 	t.Helper()
 	db, err := edb.Open(filepath.Join(dir, "engine.db"))

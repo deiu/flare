@@ -72,8 +72,8 @@ func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.T
 // (rulings R69 and R70): no recording scan has stored its date yet. A dry
 // scan never stores it, so a dry scan (an agent's, or one without --notify)
 // does not use up the person's first scan. A database from before ruling R69
-// that has a saved output gets the date from its upgrade (edb), because its
-// person was told by the old rule.
+// that has a saved output and a notified row gets the date from its upgrade
+// (edb, rulings R70 and R74), because its person was told by the old rule.
 func isFirstScan(db *edb.DB) (bool, error) {
 	st, err := db.AlertState()
 	return err == nil && st.FirstScan.IsZero(), err
@@ -308,20 +308,23 @@ func withDB(o Options, fn func(db *edb.DB) error) error {
 }
 
 // checkBlind runs the alert "Flare cannot see" (ruling R69) for a scan that
-// records its notifications. A scan is complete when it has no error line
-// and no stale shard: the rule of completeOf in internal/agent, which this
-// package cannot import. A complete scan sets the last complete scan to now.
+// records its notifications. complete says that the scan reached its end with
+// no area that failed as a whole and no stale shard (ruling R73). An error
+// line about one input does not count against it, unlike in the agent's
+// complete flag: a broken file that stays would else make Flare alert that it
+// cannot see while every scan runs. A complete scan sets the last complete
+// scan to now.
 // While none is stored, the age counts from the first scan, and from now
 // when that is not stored either, so a new engine does not alert at once.
 // The state is read and written in one step, so the fields that other code
 // sets (the first scan, the last summary) are kept. The alert is returned
 // only when the state was stored, so that a failed write cannot alert twice.
-func checkBlind(db *edb.DB, out finding.Output, now time.Time) (*finding.Notification, error) {
+func checkBlind(db *edb.DB, complete bool, now time.Time) (*finding.Notification, error) {
 	st, err := db.AlertState()
 	if err != nil {
 		return nil, err
 	}
-	if len(out.Errors) == 0 && len(out.Stale) == 0 {
+	if complete {
 		st.LastComplete = now
 	}
 	lastComplete := st.LastComplete

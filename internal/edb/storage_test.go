@@ -147,8 +147,8 @@ func oldDatabase(t *testing.T) string {
 }
 
 // withoutFirstScan drops the first_scan row from a dump of settings: the
-// upgrade adds it to a database with a saved output (ruling R70), and it is
-// the only change it may make there.
+// upgrade adds it to a database with a saved output and a notified row
+// (rulings R70 and R74), and it is the only change it may make there.
 func withoutFirstScan(tb string, rows []string) []string {
 	if tb != "settings" {
 		return rows
@@ -467,15 +467,22 @@ func TestTheChannelOfANotifiedRowIsStored(t *testing.T) {
 	}
 }
 
-// TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan checks ruling
-// R70: the version 4 upgrade stores a first scan date for a database that has
-// a saved output, so the person of an upgraded engine gets alerts at once. A
-// version 3 database with no saved output had no first scan.
-func TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan(t *testing.T) {
+// TestAnUpgradedDatabaseWithASavedOutputAndANotifiedRowHasHadItsFirstScan checks rulings
+// R70 and R74: the version 4 upgrade stores a first scan date only for a
+// database that has a saved output and a notified row, because only then did
+// the old rule tell the person something. A saved output alone can come from
+// dry scans, so that database keeps its first scan, and so does one with
+// neither.
+func TestAnUpgradedDatabaseWithASavedOutputAndANotifiedRowHasHadItsFirstScan(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		saved bool
-	}{{"with a saved output", true}, {"with no saved output", false}} {
+		name            string
+		saved, notified bool
+	}{
+		{"with a saved output and a notified row", true, true},
+		{"with a saved output and no notified row", true, false},
+		{"with a notified row and no saved output", false, true},
+		{"with neither", false, false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "engine.db")
 			raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
@@ -485,6 +492,9 @@ func TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan(t *testing.T) {
 			stmts := []string{schemaV3, `PRAGMA user_version = 3`}
 			if tc.saved {
 				stmts = append(stmts, `INSERT INTO last_output (id, generated, json) VALUES (1, '2026-10-04T00:00:00Z', '{}')`)
+			}
+			if tc.notified {
+				stmts = append(stmts, `INSERT INTO notified (key, vuln, tier, facts, date) VALUES ('k1','CVE-1','notify','{}','2026-10-04T00:00:00Z')`)
 			}
 			for _, s := range stmts {
 				if _, err := raw.Exec(s); err != nil {
@@ -502,8 +512,8 @@ func TestAnUpgradedDatabaseWithASavedOutputHasHadItsFirstScan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if st.FirstScan.IsZero() == tc.saved {
-				t.Errorf("FirstScan = %v, want a date: %v", st.FirstScan, tc.saved)
+			if want := tc.saved && tc.notified; st.FirstScan.IsZero() == want {
+				t.Errorf("FirstScan = %v, want a date: %v", st.FirstScan, want)
 			}
 		})
 	}

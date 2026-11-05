@@ -107,8 +107,10 @@ func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
 // would alert on channel first, and the next scan stays quiet about it.
 // Ruling R70: only a recording scan ends the first scan; a dry whole scan
 // saves an output but does not. A database from before this build that has
-// a saved output gets its first scan date from the upgrade, so it can alert,
-// but a KEV finding that the old rule told stays quiet (Review Focus 2).
+// a saved output and a notified row gets its first scan date from the
+// upgrade, so it can alert, but a KEV finding that the old rule told stays
+// quiet (Review Focus 2). One with no notified row keeps its first scan
+// (ruling R74).
 func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 	feedDir := builtFeed(t, "seq1")
 	pypi, mal := resolved(t, t.TempDir()), resolved(t, layer1Code(t, "code-malicious"))
@@ -160,23 +162,29 @@ func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		// The database goes back to version 3, which had no first scan date;
-		// the next Open upgrades it again.
-		raw, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, q := range []string{`DELETE FROM settings WHERE key = 'first_scan'`, `PRAGMA user_version = 3`} {
-			if _, err := raw.Exec(q); err != nil {
-				t.Fatalf("%s: %v", q, err)
-			}
-		}
-		raw.Close()
+		backToVersion3(t, o)
 		o.NoNotifyState = false
 		o.Folders = []string{pypi, mal}
 		got := mustRun(t, o).Notifications
 		if len(got) != 1 || !got[0].Malicious {
 			t.Errorf("notifications = %+v, want one alert for the malicious package and none for pillow", got)
+		}
+	})
+
+	// Ruling R74: an old engine that saved an output but never told its
+	// person anything has not had the first summary, so the upgrade keeps
+	// its first scan and the first recording scan stays quiet.
+	t.Run("a database from before this build that never notified", func(t *testing.T) {
+		o := codeOptions(t, feedDir, pypi)
+		mustRun(t, o)
+		if err := withDB(o, func(db *edb.DB) error { return db.SaveOutput([]byte(`{}`), testNow) }); err != nil {
+			t.Fatal(err)
+		}
+		backToVersion3(t, o)
+		o.NoNotifyState = false
+		o.Folders = []string{pypi, mal}
+		if got := mustRun(t, o).Notifications; len(got) != 0 {
+			t.Errorf("the first recording scan after the upgrade alerted: %+v", got)
 		}
 	})
 
@@ -201,6 +209,23 @@ func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 			t.Errorf("the first recording scan after a dry scan alerted: %+v", out.Notifications)
 		}
 	})
+}
+
+// backToVersion3 puts the engine database of o back to schema version 3,
+// which had no first scan date, so the next Open runs the version 4 upgrade
+// again.
+func backToVersion3(t *testing.T, o Options) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	for _, q := range []string{`DELETE FROM settings WHERE key = 'first_scan'`, `PRAGMA user_version = 3`} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
 }
 
 // TestTheAgentCannotMarkWhatOnlyTheFirstScanSaw checks ruling R44 under
@@ -636,11 +661,12 @@ func TestFlareCannotSeeInARun(t *testing.T) {
 	}
 }
 
-// TestOnlyACompleteScanRefreshesTheLastCompleteScan checks the rule of
-// completeOf in a run: a scan with an error line leaves the last complete
-// scan as it was, so its age grows and the title names the scan; a complete
-// scan sets it to now.
-func TestOnlyACompleteScanRefreshesTheLastCompleteScan(t *testing.T) {
+// TestOnlyAFinishedScanRefreshesTheLastCompleteScan checks ruling R73 in a
+// run: a recording scan in which an area failed as a whole (a folder that is
+// gone) leaves the last complete scan as it was, so its age grows and the
+// title names the scan. A scan whose areas all ran sets it to now, also when
+// one input gave an error line (a lock file that cannot be read).
+func TestOnlyAFinishedScanRefreshesTheLastCompleteScan(t *testing.T) {
 	good, gone := resolved(t, t.TempDir()), filepath.Join(resolved(t, t.TempDir()), "gone")
 	o := codeOptions(t, builtFeed(t, "seq1"), good)
 	runFirstScan(t, o)
@@ -668,12 +694,19 @@ func TestOnlyACompleteScanRefreshesTheLastCompleteScan(t *testing.T) {
 		t.Fatalf("title = %q", title)
 	}
 
+	broken := filepath.Join(good, "broken")
+	if err := os.MkdirAll(broken, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, "package-lock.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	o.Folders = []string{good}
-	if out := mustRun(t, o); len(out.Errors) != 0 {
-		t.Fatalf("errors = %q", out.Errors)
+	if out := mustRun(t, o); len(out.Errors) != 1 {
+		t.Fatalf("errors = %q, want one line for the broken lock file", out.Errors)
 	}
 	if got := blindState(t, o).LastComplete; !got.Equal(testNow) {
-		t.Fatalf("a complete scan left LastComplete at %v", got)
+		t.Fatalf("a finished scan with one input error left LastComplete at %v", got)
 	}
 }
 

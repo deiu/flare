@@ -210,15 +210,10 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 	due := map[string][]Finding{}
 	recorded := map[string]Sent{}
 	for _, f := range active {
-		if !Alerts(f) {
+		if !alertDue(f, told, sent) {
 			continue
 		}
 		id := NotifyID(f)
-		own, hasOwn := sent[f.Key]
-		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) && !fixCame(s.Facts, f.Facts) &&
-			!(hasOwn && fixCame(own.Facts, f.Facts)) {
-			continue
-		}
 		due[id] = append(due[id], f)
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
 	}
@@ -235,6 +230,25 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 		return []Notification{}, recorded
 	}
 	return buildNotifications(due, active, nil, nil, now), recorded
+}
+
+// alertDue reports whether a finding alerts now: Alerts is true, and its
+// notify ID has no sent row, or it is more urgent than the merge of the rows
+// of that ID, or its fix came since the merge or since its own row (ruling
+// R71). told is sentByVuln of all of sent, the rows of every channel.
+// Notifications sends what it says, and BuildSummary leaves it out (ruling
+// R75), so that a summary never records a row that silences an alert.
+func alertDue(f Finding, told, sent map[string]Sent) bool {
+	if !Alerts(f) {
+		return false
+	}
+	s, ok := told[NotifyID(f)]
+	if !ok {
+		return true
+	}
+	own, hasOwn := sent[f.Key]
+	return MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) || fixCame(s.Facts, f.Facts) ||
+		hasOwn && fixCame(own.Facts, f.Facts)
 }
 
 // buildNotifications makes one notification of the due findings of each

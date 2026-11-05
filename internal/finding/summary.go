@@ -4,7 +4,10 @@ package finding
 // not interrupt the person wait for one summary a day, at a time that the
 // person chooses.
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
 // weeklySummaryAfter is how long the summary stays away while it has nothing
 // new and "Today" findings stay open (ruling R69): once a week, so that the
@@ -24,6 +27,9 @@ const weeklySummaryAfter = 7 * 24 * time.Hour
 // scan never alerts, so what it saw goes into the first summary. Open counts
 // the notify IDs of all candidates, told or not.
 //
+// A candidate that alerts now (alertDue) is not an item: the alert of the
+// next recording scan tells it (ruling R75). It still counts as open.
+//
 // The summary is due when it has a new item, or, with something still open,
 // when the last summary is 7 days old or more or there was none. A zero
 // lastSummary means that no summary was ever shown.
@@ -34,7 +40,8 @@ const weeklySummaryAfter = 7 * 24 * time.Hour
 func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.Time) (Summary, map[string]Sent) {
 	rows := toldRows(sent)
 	told := sentByVuln(rows)
-	due := map[string][]Finding{}
+	all := sentByVuln(sent)
+	due, alerting := map[string][]Finding{}, map[string][]Finding{}
 	recorded := map[string]Sent{}
 	open := map[string]bool{}
 	for _, f := range active {
@@ -43,6 +50,15 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 		}
 		id := NotifyID(f)
 		open[id] = true
+		// Ruling R75: a finding that the next recording scan alerts for is
+		// left to that alert. A summary row for it would read as told, so a
+		// dry scan and a recorded summary would turn a proven threat into a
+		// summary item with no alert. The alert test reads the rows of every
+		// channel, as Notifications does.
+		if alertDue(f, all, sent) {
+			alerting[id] = append(alerting[id], f)
+			continue
+		}
 		if s, ok := told[id]; ok && !MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) {
 			continue
 		}
@@ -50,8 +66,15 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: ChannelSummary}
 	}
 	// The reminder reads the same rows as the normal pass, so a row on
-	// channel first is not a notification there either.
-	reminder, engineSince := engineReminders(active, rows, told, due, now)
+	// channel first is not a notification there either. A group with a
+	// finding that alerts gets no reminder, as a group with a new item gets
+	// none: the alert tells the person, and the rows of the reminder would
+	// read as told and silence that alert (ruling R75).
+	taken := maps.Clone(due)
+	for id, fs := range alerting {
+		taken[id] = append(taken[id], fs...)
+	}
+	reminder, engineSince := engineReminders(active, rows, told, taken, now)
 	for id, fs := range reminder {
 		due[id] = fs
 		for _, f := range fs {

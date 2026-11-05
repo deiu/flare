@@ -292,6 +292,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// by an area that is only not covered (no code folder): that area gave a
 	// complete answer, and a pruning decision needs only that.
 	errored := map[string]bool{}
+	// areaFailed is set by an area that could not run at all (its scanner
+	// returned an error). Unlike errored it ignores an error line about one
+	// input, because the blind alert asks whether the scan finished, and one
+	// broken lock file must not keep a scan from counting (ruling R73).
+	areaFailed := false
 	var dockerCov dockerCoverage
 	var stats Stats
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
@@ -309,6 +314,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		if err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", a.area, err))
 			clean[a.area], errored[a.area] = false, true
+			areaFailed = true
 			continue
 		}
 		if a.area == AreaDocker {
@@ -486,8 +492,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	// Ruling R69: a scan that records its notifications also tells the person
 	// when Flare cannot see. The alert is not a finding, so it has no row.
+	// The scan counts as complete when every area ran and no shard is stale
+	// (ruling R73).
 	if !o.NoNotifyState {
-		if n, err := checkBlind(db, out, out.Generated); err != nil {
+		if n, err := checkBlind(db, !areaFailed && len(out.Stale) == 0, out.Generated); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the state of the blind alert was not stored: %v", err))
 		} else if n != nil {
 			out.Notifications = append(out.Notifications, *n)

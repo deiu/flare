@@ -51,6 +51,14 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		for i := range out.Findings {
 			out.Findings[i].Facts = finding.FactsOf(out.Findings[i])
 		}
+		// The saved findings are the active ones of their scan. A mark made
+		// since then must count too, or the summary would show the finding
+		// that the person just marked as news. The marks compare facts, so
+		// they are applied after FactsOf.
+		active, _, err := applyMarks(db, out.Findings)
+		if err != nil {
+			return err
+		}
 		sent, err := sentRows(db)
 		if err != nil {
 			return err
@@ -60,7 +68,7 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 			return err
 		}
 		var rows map[string]finding.Sent
-		s, rows = finding.BuildSummary(out.Findings, sent, st.LastSummary, now)
+		s, rows = finding.BuildSummary(active, sent, st.LastSummary, now)
 		if !record || !s.Due {
 			return nil
 		}

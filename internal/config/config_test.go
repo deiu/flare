@@ -82,7 +82,7 @@ func TestLoadDefaults(t *testing.T) {
 		NodeDistIndex:      "https://nodejs.org/dist/index.json",
 		EOL:                "https://endoflife.date/api/v1/products",
 		NVD:                "https://services.nvd.nist.gov/rest/json/cves/2.0",
-		ChromeReleases:     "https://chromereleases.googleblog.com/feeds/posts/default",
+		ChromeReleases:     "https://chromereleases.googleblog.com/feeds/posts/default?max-results=100",
 	}
 	if cfg.Sources != wantSrc {
 		t.Errorf("Sources = %+v", cfg.Sources)

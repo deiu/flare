@@ -186,18 +186,21 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	// Version 4 (ruling R70): a database with a saved output belongs to an
-	// engine that has scanned and told its person under the old rule, so its
-	// first scan is over and the next scan may alert. The upgrade stores the
-	// first scan date for it. A database with no saved output, or none of the
-	// tables yet, keeps its first scan.
+	// Version 4 (rulings R70 and R74): a database with a saved output and a
+	// notified row belongs to an engine that has scanned and told its person
+	// under the old rule, so its first scan is over and the next scan may
+	// alert. The upgrade stores the first scan date for it. A saved output
+	// alone is no proof, because dry scans save one too: a person who never
+	// got a notification has not had the first summary, so that database
+	// keeps its first scan, as does one with none of the tables yet.
 	if v < 4 {
 		var tables int
-		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('last_output', 'settings')`).Scan(&tables); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('last_output', 'settings', 'notified')`).Scan(&tables); err != nil {
 			return err
 		}
-		if tables == 2 {
-			if _, err := tx.Exec(`INSERT INTO settings (key, value) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM last_output)
+		if tables == 3 {
+			if _, err := tx.Exec(`INSERT INTO settings (key, value) SELECT ?, ?
+				WHERE EXISTS (SELECT 1 FROM last_output) AND EXISTS (SELECT 1 FROM notified)
 				ON CONFLICT(key) DO NOTHING`, alertFirstScan, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 				return err
 			}

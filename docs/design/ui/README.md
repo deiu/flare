@@ -30,7 +30,7 @@ The owner said: "I like the style of A but the approach of B", and asked for les
 The model of D:
 
 1. Flare counts things to do, not vulnerabilities. A thing is one update: one app, macOS, one Homebrew command, or one code repo. On the owner's Mac, 1,224 engine action groups become 79 things: 16 today, 24 this week, 40 later. Vulnerability counts appear only in the detail view.
-2. Time words, not tiers: Today (Flare would notify), This week, Later. The main view never shows "notify", "top", "list", "hidden", "KEV" or "CVE".
+2. Time words, not tiers: Today (needs action now), This week, Later. The main view never shows "notify", "top", "list", "hidden", "KEV" or "CVE".
 3. Each thing shows one plain reason, the strongest one: "Used in real attacks", "Reachable from the internet", "Critical flaw", or "May be behind on security fixes" (not sure).
 4. Each thing shows its effort: "Relaunch, 1 min", "Restart, about 20 min", "One command" or "Code change".
 5. Two places to act: "On this Mac" and "In your code". Code has one row per repo.
