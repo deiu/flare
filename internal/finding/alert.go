@@ -30,15 +30,39 @@ func fixCame(old, cur Facts) bool {
 	return old.NoFix && !cur.NoFix
 }
 
-// EndsTomorrow reports whether a finding of a thing that the owner put aside
-// with "Tomorrow" got worse since the mark, so that the mark ends at once
-// (things design, section 5). old is what the mark stored for the finding,
-// cur is the finding now. A more urgent finding ends it, by the rule that
-// lets a finding notify again (MoreUrgent), and so does a fix that came,
-// because then the person can act. Both rules stay here, beside Alerts, so
-// the mark and the alerts never disagree about what "worse" is.
-func EndsTomorrow(old, cur Sent) bool {
-	return MoreUrgent(old.Facts, cur.Facts, old.Tier, cur.Tier) || fixCame(old.Facts, cur.Facts)
+// EndsTomorrow reports whether finding f ends a "Tomorrow" mark at once,
+// because its thing got worse since the mark (things design, section 5).
+// stored is what the mark kept: the tier and facts of each finding key of
+// the thing, with VulnID the notify ID (NotifyID), as a notified row has it.
+//
+// The spec takes "more urgent" from the notify-once rule (rulings R28, R69
+// and R71), and so does this rule, with the mark's entries in place of the
+// sent rows. When the mark saw the notify ID of f, f ends it when it is more
+// urgent than the merge of the entries of that ID, or its fix came since the
+// merge or since its own entry. A key that the mark did not see under an ID
+// that it saw is judged by the merge too: an update that is still behind
+// gives a new key (the key holds the installed version), and with the same
+// facts it must not end the mark and alert again. A member that grew but
+// stays below the merge does not end it either, as it would not notify.
+//
+// When the mark never saw the notify ID, f ends it when it alerts, or when
+// its tier is above every tier the mark kept: a new flaw that is less urgent
+// than what the person put aside is no reason to show the thing early.
+func EndsTomorrow(stored map[string]Sent, f Finding) bool {
+	if s, ok := sentByVuln(stored)[NotifyID(f)]; ok {
+		own, hasOwn := stored[f.Key]
+		return MoreUrgent(s.Facts, f.Facts, s.Tier, f.Tier) || fixCame(s.Facts, f.Facts) ||
+			hasOwn && fixCame(own.Facts, f.Facts)
+	}
+	if Alerts(f) {
+		return true
+	}
+	for _, s := range stored {
+		if tierRank[f.Tier] <= tierRank[s.Tier] {
+			return false
+		}
+	}
+	return true
 }
 
 // alertReminderAfter is how long an alert stays alone before its one reminder

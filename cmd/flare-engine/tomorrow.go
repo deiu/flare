@@ -42,8 +42,10 @@ func tomorrowCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "flare-engine tomorrow: --thing is required")
 		return exitUsage
 	}
-	// The flags are checked before the prompt, so the person never types
-	// yes for a mark that then fails.
+	// The flags and the time syntax are checked before the prompt, so the
+	// person never types yes for a command line that cannot work. The thing
+	// ID and whether the time is after now are checked by the engine, after
+	// the prompt, because they need the database.
 	var end time.Time
 	switch {
 	case *clearMark && *until != "":

@@ -306,43 +306,67 @@ func TestADoneThingTakesItsTomorrowMarkWithIt(t *testing.T) {
 	}
 }
 
-// TestATomorrowMarkEndsEarlyOnANewFindingOnlyWhenItIsWorse checks the
-// branches of the end rule that a finding the mark did not store takes. The
-// branches of a stored finding are in finding.EndsTomorrow.
+// TestTheMarkOfAThingThatWasNotCheckedStaysAsItIs checks a kept thing: a
+// repo whose only lock file cannot be read has no findings in the scan, so
+// the scan has no facts to end its mark with. The mark neither ends nor is
+// deleted, and the thing shows TomorrowUntil only while the end time has
+// not come.
+func TestTheMarkOfAThingThatWasNotCheckedStaysAsItIs(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	o := tomorrowOptions(t, repo)
+	th := repoThing(t, scanAt(t, o, 1, false), repo)
+	markAt(t, o, 1, th.ID, 10)
+	if err := os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte(`{"lockfileVersion":3,"packages":{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		h         int
+		wantUntil bool
+	}{{2, true}, {11, false}} {
+		got := repoThing(t, scanAt(t, o, step.h, false), repo)
+		if got.NotChecked == "" {
+			t.Fatalf("hour %d: repo = %+v, want it kept as not checked", step.h, got)
+		}
+		if (got.TomorrowUntil != nil) != step.wantUntil {
+			t.Errorf("hour %d: tomorrow_until = %v, want set %v", step.h, got.TomorrowUntil, step.wantUntil)
+		}
+		if _, ok := tomorrows(t, o)[th.ID]; !ok {
+			t.Errorf("hour %d: the mark is gone, want it kept until a scan sees the repo", step.h)
+		}
+	}
+}
+
+// TestATomorrowMarkEndsEarlyOnANewFindingOnlyWhenItIsWorse checks the end
+// rule as a scan applies it to the stored facts of a mark. The branches of
+// one finding are in finding.EndsTomorrow; these rows are the ones that
+// pass through the stored JSON.
 func TestATomorrowMarkEndsEarlyOnANewFindingOnlyWhenItIsWorse(t *testing.T) {
 	now := testNow
-	f := func(key, tier string, facts finding.Facts) finding.Finding {
-		return finding.Finding{Key: key, Component: appComp("/Applications/App.app"), Tier: tier, Facts: facts}
+	c := lockPkg("/code/app/package-lock.json")
+	id, _, _ := things.ID(c)
+	// A KEV finding with a fix alerts, so only the notify ID keeps a new
+	// key of the same CVE from ending the mark.
+	top := finding.Facts{Confidence: "certain", Class: finding.ClassCode, Severity: feed.SeverityHigh, KEV: true}
+	f := func(key, vuln, tier string) finding.Finding {
+		return finding.Finding{Key: key, VulnID: vuln, Component: c, Tier: tier, Facts: top}
 	}
-	id, _, _ := things.ID(appComp("/Applications/App.app"))
-	top := finding.Facts{Confidence: "certain", Class: finding.ClassTool, Severity: feed.SeverityHigh}
-	raw, err := json.Marshal(map[string]finding.Sent{"old": {Tier: finding.Top, Facts: top}})
+	// The mark stored CVE-1 under the key of left-pad 1.0.0. Its notify ID
+	// is the CVE (ruling R28).
+	raw, err := json.Marshal(map[string]finding.Sent{"k-1.0.0": {VulnID: "CVE-1", Tier: finding.Top, Facts: top}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A mark of a thing at tier notify: a new KEV finding at the same tier
-	// is not above it, so only its alert can end the mark.
-	notify := top
-	notify.Exposed = true
-	rawNotify, err := json.Marshal(map[string]finding.Sent{"old": {Tier: finding.Notify, Facts: notify}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	kev := top
-	kev.KEV = true
 	tests := []struct {
 		name  string
 		facts []byte
 		fs    []finding.Finding
 		want  bool
 	}{
-		{"the same finding holds", raw, []finding.Finding{f("old", finding.Top, top)}, false},
-		{"a new finding at a lower tier holds", raw, []finding.Finding{f("old", finding.Top, top), f("new", finding.List, top)}, false},
-		{"a new finding at the same tier holds", raw, []finding.Finding{f("old", finding.Top, top), f("new", finding.Top, top)}, false},
-		{"a new finding at a higher tier ends it", raw, []finding.Finding{f("old", finding.Top, top), f("new", finding.Notify, top)}, true},
-		{"a new finding at the same tier that does not alert holds", rawNotify, []finding.Finding{f("old", finding.Notify, notify), f("new", finding.Notify, notify)}, false},
-		{"a new finding at the same tier that alerts ends it", rawNotify, []finding.Finding{f("old", finding.Notify, notify), f("new", finding.Notify, kev)}, true},
-		{"facts that cannot be read end it", []byte("{"), []finding.Finding{f("old", finding.Top, top)}, true},
+		{"the same CVE under a new key with the same facts holds", raw, []finding.Finding{f("k-1.0.1", "CVE-1", finding.Top)}, false},
+		{"a new vulnerability at a higher tier ends it", raw, []finding.Finding{f("k-1.0.0", "CVE-1", finding.Top), f("k-1.0.0-2", "CVE-2", finding.Notify)}, true},
+		{"facts that cannot be read end it", []byte("{"), []finding.Finding{f("k-1.0.0", "CVE-1", finding.Top)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -390,6 +414,12 @@ func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
 	f := seedCriticalApp(t, dir, now.Add(-time.Hour))
 	id, _, _ := things.ID(f.Component)
 	o := Options{DataDir: dir, Now: func() time.Time { return now }}
+	noOutput := t.TempDir()
+	db, err := edb.Open(filepath.Join(noOutput, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
 	tests := []struct {
 		name  string
 		o     Options
@@ -401,6 +431,7 @@ func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
 		{"an end time that is now", o, id, now, ErrBadOptions},
 		{"an end time in the past", o, id, now.Add(-time.Hour), ErrBadOptions},
 		{"a data folder with no scan", Options{DataDir: t.TempDir(), Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
+		{"a database with no saved output", Options{DataDir: noOutput, Now: o.Now}, id, now.Add(time.Hour), ErrNoScan},
 		{"a thing of the saved scan and a later time", o, id, now.Add(time.Hour), nil},
 	}
 	for _, tt := range tests {
@@ -414,8 +445,9 @@ func TestTomorrowRefusesAnUnknownThingOrAPastTime(t *testing.T) {
 	// compares with.
 	row, ok := tomorrows(t, o)[id]
 	var facts map[string]finding.Sent
-	if !ok || json.Unmarshal(row.Facts, &facts) != nil || facts[f.Key].Tier != finding.Notify || facts[f.Key].Facts != f.Facts {
-		t.Errorf("mark = %+v (facts %+v), want the finding's tier and facts", row, facts)
+	if !ok || json.Unmarshal(row.Facts, &facts) != nil || facts[f.Key].Tier != finding.Notify || facts[f.Key].Facts != f.Facts ||
+		facts[f.Key].VulnID != finding.NotifyID(f) {
+		t.Errorf("mark = %+v (facts %+v), want the finding's notify ID, tier and facts", row, facts)
 	}
 	if err := ClearTomorrow(o, id); err != nil {
 		t.Fatal(err)

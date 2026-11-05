@@ -62,32 +62,67 @@ func TestAFixThatComesIsSeenOnlyWhenTheOldFactsHadNone(t *testing.T) {
 }
 
 // TestATomorrowMarkEndsOnlyWhenTheFindingGetsWorse checks the end rule of
-// the "Tomorrow" mark (things design, section 5): the mark ends at once when
-// a finding of the thing is more urgent than at the mark, or its fix came.
+// the "Tomorrow" mark (things design, section 5): the notify-once rule of
+// R28, R69 and R71 with the mark's entries in place of the sent rows, and,
+// for a notify ID that the mark never saw, an alert or a higher tier.
 func TestATomorrowMarkEndsOnlyWhenTheFindingGetsWorse(t *testing.T) {
-	at := Sent{Tier: Top, Facts: Facts{Confidence: "certain", Class: ClassTool, Severity: feed.SeverityHigh}}
-	with := func(change func(*Sent)) Sent {
-		s := at
-		change(&s)
-		return s
+	// entries is what a mark keeps of findings: the notify ID, the tier and
+	// the facts of each key.
+	entries := func(fs ...Finding) map[string]Sent {
+		out := map[string]Sent{}
+		for _, f := range fs {
+			out[f.Key] = Sent{VulnID: NotifyID(f), Tier: f.Tier, Facts: f.Facts}
+		}
+		return out
 	}
+	high := Facts{Severity: feed.SeverityHigh, Confidence: "certain", Class: ClassCode}
+	code := func(vuln string, change func(*Finding)) Finding {
+		f := repoFinding("/code/app", vuln, high)
+		f.Tier = Top
+		if change != nil {
+			change(&f)
+		}
+		return f
+	}
+	base := code("CVE-1", nil)
+	noFix := code("CVE-1", func(f *Finding) { f.Facts.NoFix = true })
+	// A partial macOS update that is still behind: 15.5 to 15.6, with the
+	// fix at 15.7, gives a new key in the same group.
+	mac155, mac156 := notifyRelease("SOFA-macOS-15.7", "15.7", "15.5", true), notifyRelease("SOFA-macOS-15.7", "15.7", "15.6", true)
+	// Two flaws of one app are one group; one grows but stays below the
+	// critical one.
+	low, critical := appVuln("Chrome", "CVE-1", "121.0", feed.SeverityLow, false), appVuln("Chrome", "CVE-2", "121.0", feed.SeverityCritical, false)
+	lowToHigh := low
+	lowToHigh.Facts.Severity = feed.SeverityHigh
+	// One member of the group had no fix at the mark and has one now; the
+	// other had one, so the merge already had a fix (ruling R71).
+	unfixed := appVuln("Chrome", "CVE-3", "", feed.SeverityHigh, false)
+	fixed := appVuln("Chrome", "CVE-3", "122.0", feed.SeverityHigh, false)
 	tests := []struct {
-		name     string
-		old, cur Sent
-		want     bool
+		name   string
+		stored map[string]Sent
+		f      Finding
+		want   bool
 	}{
-		{"the same facts hold the mark", at, at, false},
-		{"a higher tier ends it", at, with(func(s *Sent) { s.Tier = Notify }), true},
-		{"a new KEV entry ends it", at, with(func(s *Sent) { s.Facts.KEV = true }), true},
-		{"a higher severity ends it", at, with(func(s *Sent) { s.Facts.Severity = feed.SeverityCritical }), true},
-		{"a newly exposed finding ends it", at, with(func(s *Sent) { s.Facts.Exposed = true }), true},
-		{"a fix that came ends it", with(func(s *Sent) { s.Facts.NoFix = true }), at, true},
-		{"a lower severity holds it", at, with(func(s *Sent) { s.Facts.Severity = feed.SeverityMedium }), false},
-		{"a fix that went holds it", at, with(func(s *Sent) { s.Facts.NoFix = true }), false},
+		{"the same facts hold the mark", entries(base), base, false},
+		{"a higher tier ends it", entries(base), code("CVE-1", func(f *Finding) { f.Tier = Notify }), true},
+		{"a new KEV entry ends it", entries(base), code("CVE-1", func(f *Finding) { f.Facts.KEV = true }), true},
+		{"a higher severity ends it", entries(base), code("CVE-1", func(f *Finding) { f.Facts.Severity = feed.SeverityCritical }), true},
+		{"a newly exposed finding ends it", entries(base), code("CVE-1", func(f *Finding) { f.Facts.Exposed = true }), true},
+		{"a fix that came ends it", entries(noFix), base, true},
+		{"a lower severity holds it", entries(base), code("CVE-1", func(f *Finding) { f.Facts.Severity = feed.SeverityMedium }), false},
+		{"a fix that went holds it", entries(base), noFix, false},
+		{"an OS update that is still behind holds it", entries(mac155), mac156, false},
+		{"a member that grows below its group holds it", entries(low, critical), lowToHigh, false},
+		{"a fix that came for one member of a group ends it", entries(unfixed, critical), fixed, true},
+		{"a new flaw at the same tier holds it", entries(base), code("CVE-2", nil), false},
+		{"a new flaw at a lower tier holds it", entries(base), code("CVE-2", func(f *Finding) { f.Tier = List }), false},
+		{"a new flaw at a higher tier ends it", entries(base), code("CVE-2", func(f *Finding) { f.Tier = Notify }), true},
+		{"a new flaw that alerts ends it at the same tier", entries(base), code("CVE-2", func(f *Finding) { f.Facts.KEV = true }), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := EndsTomorrow(tt.old, tt.cur); got != tt.want {
+			if got := EndsTomorrow(tt.stored, tt.f); got != tt.want {
 				t.Errorf("EndsTomorrow = %v, want %v", got, tt.want)
 			}
 		})

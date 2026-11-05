@@ -93,9 +93,10 @@ func ClearTomorrow(o Options, thingID string) error {
 	})
 }
 
-// thingFacts gives the tier and facts of each finding key of a thing, as the
-// things package keeps them (things.Thing.Facts), which the saved output
-// does not hold. A key comes from the saved findings; a thing that the saved
+// thingFacts gives the tier and facts of each finding key of a thing, which
+// the saved output does not hold. Each entry has the notify ID of its
+// finding as its VulnID, as a notified row has it, because the end rule
+// compares by notify ID (finding.EndsTomorrow). A key comes from the saved findings; a thing that the saved
 // scan could not check has keys whose findings only the store has, so the
 // store is read for those. A key that neither has is left out: the mark then
 // knows less, and a finding with no stored entry can end it early, which is
@@ -122,7 +123,8 @@ func thingFacts(db *edb.DB, saved []finding.Finding, keys []string) (map[string]
 		}
 		// The saved and stored JSON have no facts; FactsOf gives the ones
 		// Build gave.
-		out[key] = finding.Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: finding.FactsOf(f)}
+		f.Facts = finding.FactsOf(f)
+		out[key] = finding.Sent{VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: f.Facts}
 	}
 	return out, nil
 }
@@ -160,43 +162,15 @@ func decideTomorrows(marks map[string]edb.TomorrowRow, fs []finding.Finding, now
 }
 
 // tomorrowWorse reports whether a thing got worse since its "Tomorrow" mark,
-// which ends the mark at once. A finding that the mark stored ends it when
-// finding.EndsTomorrow says so. A finding that the mark did not store ends it
-// when it alerts, or when its tier is above every tier the mark stored: a new
-// flaw that is less urgent than what the person put aside is no reason to
-// show the thing early. Facts that cannot be read end the mark, as a damaged
-// irrelevant mark shows its finding (finding.ApplyMarks): a mark must not
-// hide a thing without proof.
+// which ends the mark at once (finding.EndsTomorrow). Facts that cannot be
+// read end the mark, as a damaged irrelevant mark shows its finding
+// (finding.ApplyMarks): a mark must not hide a thing without proof.
 func tomorrowWorse(stored []byte, fs []finding.Finding) bool {
 	var old map[string]finding.Sent
 	if json.Unmarshal(stored, &old) != nil {
 		return true
 	}
-	for _, f := range fs {
-		cur := finding.Sent{VulnID: f.VulnID, Tier: f.Tier, Facts: f.Facts}
-		if s, ok := old[f.Key]; ok {
-			if finding.EndsTomorrow(s, cur) {
-				return true
-			}
-			continue
-		}
-		if finding.Alerts(f) || aboveEvery(f.Tier, old) {
-			return true
-		}
-	}
-	return false
-}
-
-// aboveEvery reports whether tier is above the tier of every stored entry.
-// MoreUrgent with empty facts on both sides compares the tiers only, so the
-// order of the tiers stays in package finding.
-func aboveEvery(tier string, old map[string]finding.Sent) bool {
-	for _, s := range old {
-		if !finding.MoreUrgent(finding.Facts{}, finding.Facts{}, s.Tier, tier) {
-			return false
-		}
-	}
-	return true
+	return slices.ContainsFunc(fs, func(f finding.Finding) bool { return finding.EndsTomorrow(old, f) })
 }
 
 // withoutHeld returns the findings whose thing has no "Tomorrow" mark that
