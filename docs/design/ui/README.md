@@ -57,9 +57,9 @@ The owner chose candidate A, the arc flare: a thin trail that rises to a 4-point
 - Attention (something to do today): the spark is filled, and the count shows next to it.
 - App icon: the same shape in the lavender accent on a dark rounded square.
 
-## What the design needs from the engine (builder, not approved yet)
+## What the design needs from the engine
 
-The engine does not give these yet. Each one needs a plan and the owner's approval:
+The engine does not give these yet. The owner approved their design (`docs/superpowers/specs/2026-11-05-things-design.md`) "for now"; the plan is next:
 
 - One action group per app or repo. Today Chrome is split into 6 action groups by fix version.
 - An effort value for each thing.
