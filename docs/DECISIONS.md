@@ -1,12 +1,12 @@
 # Flare: decisions and status
 
-Last update: 2026-11-04 (engine QA). Use this file to continue the work on a different computer.
+Last update: 2026-11-05 (pipeline test harness). Use this file to continue the work on a different computer.
 
 ## 1. Where the work is
 
 | Step (spec section 12) | State |
 |---|---|
-| 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. |
+| 1. Pipeline (Go) | Done. On `main`, all tests pass (also with `-race`). Two full live runs and one incremental live run passed. The test harness plan (`docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`) adds a golden set, a publish check and a round trip test. |
 | 2. Engine (Go): sync, scan, match | Tasks 1 to 22 done, reviewed and on `main`. Task 23, the live QA: layers 2 and 3 pass with no open difference (2026-11-05). The owner's nine QA decisions are built (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`, rulings R56 to R65) and checked live. Left for the owner: step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the report. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`. The QA plan is `docs/QA.md`. |
 | 3. UI design talk with the owner | Not started. The spec says it starts with the pipeline work and must end before step 4. |
 | 4. App (Swift, SwiftUI) | Not started. |
@@ -17,6 +17,7 @@ Documents:
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`
+- Pipeline test harness plan (the golden set of the record conversion, the publish check, the round trip test): `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`
 - Engine plan (23 tasks; 1 to 22 done, Task 23 is the QA): `docs/superpowers/plans/2026-11-04-flare-engine.md`
 - Engine QA plan (how to run and judge the live check, and what waits for the owner): `docs/QA.md`
 - Live run report with all numbers: `docs/superpowers/reports/2026-11-pipeline-first-run.md`
@@ -91,10 +92,11 @@ From the engine QA (2026-11-05, details in `docs/superpowers/reports/2026-11-eng
 - Homebrew: map the formulas that matter most to their CVE products, starting with the formulas on the owner's Mac.
 - Go call check: use the newest Go on the Mac, add a "run go mod download" hint for missing modules, and match the stdlib of a go.mod at the Go that builds it.
 - Rulings R50 to R55 are approved.
-- Rulings R56 to R65 (the build of these decisions), R66 and R67 (the two decisions below), and R68 (the publish check, last decision below), wait for the owner's check.
+- Rulings R56 to R65 (the build of these decisions), R66 and R67 (the two decisions below), and R68 (the publish check and the other pipeline test decisions, listed below), wait for the owner's check.
 - 2026-11-05: a host browser (Arc, Zen) gives one notification when its engine is behind an upstream release that fixes a vulnerability that would notify if the match were certain. Each finding stays `not_sure` and the notification says "not sure" (ruling R66). This changes the approved rule that a not_sure match never notifies.
 - 2026-11-05: a host browser's engine group notifies again when the engine looks stuck (the same engine version, a new due finding, and 30 days since the last notification of the group), at most once in 30 days, and never only because Chrome shipped a new major (ruling R67).
-- 2026-11-05 (owner): the pipeline test gaps are closed by a golden set for the record conversion, a publish check and a round trip test from the pipeline through the engine (plan `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`, ruling R68). A publish is refused (exit code 4) when a shard loses more than 100 records and more than 10% since the last manifest; `run --accept-drops` accepts it for one run. Removing an ecosystem from the config is not a drop today (R68).
+- 2026-11-05 (owner): the pipeline test gaps are closed by a golden set for the record conversion, a publish check and a round trip test from the pipeline through the engine (plan `docs/superpowers/plans/2026-11-05-pipeline-test-harness.md`). A publish that loses many records of a shard is refused (exit code 4), and `run --accept-drops` accepts it for one run.
+- 2026-11-05 (builder, ruling R68): the check refuses a shard that loses more than 100 records and more than 10% since the last manifest. Removing an ecosystem from the config is not a drop today. After a source fix, an OSV or CVE List shard needs one `--full` run to get its records back.
 - 2026-11-05 (owner): no CI for now. The local gate (`go vet ./... && go test -race ./...` and the docs gate) runs before each push.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).

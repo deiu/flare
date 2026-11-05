@@ -34,11 +34,11 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 
 | Path | What |
 |---|---|
-| `cmd/flare-pipeline/` | Pipeline CLI: `run`, `serve`, `keygen`, `mapping-candidates` |
+| `cmd/flare-pipeline/` | Pipeline CLI: `run` (`--accept-drops` accepts a refused shard drop, R68), `serve`, `keygen`, `mapping-candidates` |
 | `internal/feed/` | The feed format shared by the pipeline and the engine: records, shards, zstd codec, signed manifest |
 | `internal/store/` | Pipeline SQLite state: records, change log, CVE facts, publish state |
 | `internal/source/` | One package per source (`osv`, `cvelist`, `homebrew`, `nodejs`, `sofa`, `kev`, `epss`, `nvd`, `eol`, `signals`, `mappingsrc`), plus `gitsync` for the two Git sources |
-| `internal/publish/` | Snapshots, deltas, retention and the signed manifest |
+| `internal/publish/` | Snapshots, deltas, retention, the signed manifest and the shard drop check (exit code 4, R68) |
 | `internal/pipeline/` | Run order, error handling, the run report |
 | `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |

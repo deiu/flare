@@ -93,7 +93,7 @@ The run refuses to start when the feed folder holds a newer feed than `pipeline.
 
 ### "refused: shard X has N records" (exit 4)
 
-The run refuses to publish when a shard lost more than 100 records and more than 10% of its records since the last publish. A source that changes its format can give far fewer records with no error, and this check stops such a loss before it reaches the engines. The feed stays as it was. The run summary in the log has one line per shard, for example `refused: shard npm has 20 records, the last publish had 150`. The sources kept the new data in `pipeline.db`, so each next run is refused too, until the counts come back or you accept the loss.
+The run refuses to publish when a shard lost more than 100 records and more than 10% of its records since the last publish. A source that changes its format can give far fewer records with no error, and this check stops such a loss before it reaches the engines. The feed stays as it was. The run summary in the log has one line per shard, for example `refused: shard npm has 20 records, the last publish had 150`. The sources kept the new data in `pipeline.db`, so each next run is refused too, until the counts come back or you accept the loss. For an OSV or CVE List source, the counts come back only after a `--full` run (see below).
 
 To find the cause:
 
@@ -106,7 +106,7 @@ When the loss is real (for example, a large withdrawal upstream), publish it onc
 bin/flare-pipeline run --config pipeline.local.yaml --accept-drops
 ```
 
-Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source, and the next run publishes when the counts are back.
+Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source. After you fix an OSV or CVE List source, run once with `bin/flare-pipeline run --config pipeline.local.yaml --full` (without `--accept-drops`): only a `--full` run deletes the missing records and gets all records again, because an hourly run is incremental. That run publishes your real feed.
 
 ## Look at the feed
 
