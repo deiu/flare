@@ -292,3 +292,23 @@ func TestFoldersWithSkipsDependencyFoldersAndLinks(t *testing.T) {
 		t.Fatalf("want only a, got %v", got)
 	}
 }
+
+func TestOSVScannerRepoFindingsInSkippedFoldersAreDropped(t *testing.T) {
+	root := "/r/repo"
+	fs := []ToolFinding{
+		{Package: "kept-root", Location: "/r/repo/package-lock.json"},
+		{Package: "kept-tests", Location: "/r/repo/tests/e2e/package-lock.json"},
+		{Package: "dropped-testdata", Location: "/r/repo/internal/x/testdata/npm/package-lock.json"},
+		{Package: "dropped-vendor", Location: "/r/repo/vendor/a/go.mod"},
+		// A skip folder name above the root is not part of the repo walk.
+		{Package: "kept-above", Location: "/r/testdata/repo2/package-lock.json"},
+	}
+	var got []string
+	for _, f := range dropSkipped(root, fs) {
+		got = append(got, f.Package)
+	}
+	want := []string{"kept-root", "kept-tests", "kept-above"}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %v, want %v", got, want)
+	}
+}

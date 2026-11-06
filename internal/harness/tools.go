@@ -65,9 +65,13 @@ func Tools() []Tool {
 }
 
 // skipDirs are the folders that the repo walk never enters (global
-// constraints, file walk).
+// constraints, file walk). They are the folders of inventory.Walk, so that a
+// reference tool is compared on the same lock files as Flare: npm audit and
+// govulncheck run only in the folders of the walk, and the osv-scanner
+// findings in these folders are dropped (dropSkipped). "testdata" is there
+// for the same reason (the owner's choice of 2026-11-06).
 var skipDirs = map[string]bool{
-	"node_modules": true, ".git": true, "vendor": true, "dist": true, "build": true,
+	"node_modules": true, ".git": true, "vendor": true, "dist": true, "build": true, "testdata": true,
 	"target": true, ".venv": true, "venv": true, "__pycache__": true, ".next": true,
 	".cache": true, "Pods": true, "DerivedData": true, ".terraform": true, ".gradle": true,
 }
@@ -372,7 +376,8 @@ func (OSVScanner) Run(ctx context.Context, t Target) ([]ToolFinding, error) {
 		if err != nil {
 			return nil, err
 		}
-		return parseOSVScanner(out)
+		fnd, err := parseOSVScanner(out)
+		return dropSkipped(t.Path, fnd), err
 	case TargetImage:
 		out, err := runTool(ctx, "", "osv-scanner", "scan", "image", "--format", "json", t.ImageRef)
 		if err != nil {
@@ -779,4 +784,26 @@ func sortFindings(fs []ToolFinding) {
 		}
 		return strings.Join(a.IDs, ",") < strings.Join(b.IDs, ",")
 	})
+}
+
+// dropSkipped leaves out the findings of lock files under a folder that the
+// repo walk skips (skipDirs). osv-scanner reads the whole repo, so without
+// this a lock file that Flare never reads, such as a test input under
+// testdata, would show as a finding that Flare missed. A location outside
+// root is kept, because its folders are not part of the walk.
+func dropSkipped(root string, fs []ToolFinding) []ToolFinding {
+	var out []ToolFinding
+	for _, f := range fs {
+		rel, err := filepath.Rel(root, filepath.Dir(f.Location))
+		skipped := false
+		if err == nil && !strings.HasPrefix(rel, "..") {
+			for _, part := range strings.Split(rel, string(filepath.Separator)) {
+				skipped = skipped || skipDirs[part]
+			}
+		}
+		if !skipped {
+			out = append(out, f)
+		}
+	}
+	return out
 }

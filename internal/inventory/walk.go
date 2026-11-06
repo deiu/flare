@@ -7,9 +7,12 @@ import (
 
 // skipDirs are folders that hold generated or vendored files. A lock file in
 // one of them describes someone else's code, not the person's own project, and
-// walking them is slow.
+// walking them is slow. A "testdata" folder holds test inputs (the go tool
+// never builds it), so a lock file or Dockerfile there is data and nothing in
+// it is installed: the owner chose to skip it on 2026-11-06, after the flare
+// repo showed a malicious package and many plan folders from its test inputs.
 var skipDirs = map[string]bool{
-	"node_modules": true, ".git": true, "vendor": true, "dist": true,
+	"node_modules": true, ".git": true, "vendor": true, "dist": true, "testdata": true,
 	"build": true, "target": true, ".venv": true, "venv": true,
 	"__pycache__": true, ".next": true, ".cache": true, "Pods": true,
 	"DerivedData": true, ".terraform": true, ".gradle": true,

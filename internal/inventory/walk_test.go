@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestWalkSymlinks(t *testing.T) {
+func TestWalkSkipsLinksAndSkipFolders(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -17,7 +17,7 @@ func TestWalkSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"a/keep.txt", "a/node_modules/skip.txt", "extra/skip2.txt"} {
+	for _, f := range []string{"a/keep.txt", "a/node_modules/skip.txt", "extra/skip2.txt", "a/testdata/case/package-lock.json"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o755); err != nil {
 			t.Fatal(err)
 		}
