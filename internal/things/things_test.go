@@ -509,6 +509,10 @@ func TestAReachableThingSaysWhyInItsDetail(t *testing.T) {
 		return func(f *finding.Finding) { f.Exposed, f.ExposedReason = true, reason }
 	}
 	c := pkg("/r/app", "lodash")
+	// A mapped cask has the product ID as its name and keeps its Homebrew
+	// name in SourceID (match.Resolve), so the two names differ here.
+	cask := brew(inventory.KindCask, "google-chrome")
+	cask.Ecosystem, cask.Name = "Flare:macapp", "chrome"
 	tests := []struct {
 		name string
 		fs   []finding.Finding
@@ -525,6 +529,11 @@ func TestAReachableThingSaysWhyInItsDetail(t *testing.T) {
 		{"the most urgent exposed finding wins", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 1")),
 			fnd(c, "CVE-2", feed.SeverityCritical, why("listens on port 2"))}, "app listens on port 2"},
+		{"a Homebrew cask that opens web pages is named by its Homebrew name", []finding.Finding{
+			fnd(cask, "CVE-1", feed.SeverityHigh, why("opens internet content"))}, "google-chrome opens web pages"},
+		{"a Homebrew service that listens is named by its formula", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "postgresql@16"), "CVE-1", feed.SeverityHigh, why("listens on port 5432")),
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-2", feed.SeverityHigh)}, "postgresql@16 listens on port 5432"},
 		{"a thing that is not reachable has no detail", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, kev)}, ""},
 	}

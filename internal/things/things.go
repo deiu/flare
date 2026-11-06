@@ -316,7 +316,7 @@ func makeThing(id string, fs []finding.Finding) Thing {
 	t.Reason = Label{Code: code, Label: reasonLabels[code]}
 	t.NotSure = code == ReasonMayBeBehind
 	if code == ReasonReachable {
-		t.Detail = reachableDetail(t.Name, fs)
+		t.Detail = reachableDetail(t, fs)
 	}
 
 	t.Action = top.Action
@@ -491,10 +491,19 @@ const exposureInternetContent = "opens internet content"
 // of its most urgent exposed finding that is certain, the same findings that
 // give the reason. fs is most urgent first. An exposure reason that this code
 // does not know keeps its engine text after the name.
-func reachableDetail(name string, fs []finding.Finding) string {
+//
+// The sentence names the thing by Thing.Name (ruling R104), except for the
+// Homebrew thing: its name is the group "Homebrew", and "Homebrew listens on
+// port 5432" is untrue, so it names the formula or cask of the finding that
+// gives the detail (ruling R133).
+func reachableDetail(t Thing, fs []finding.Finding) string {
 	for _, f := range fs {
 		if !f.Exposed || f.Confidence != match.Certain || f.ExposedReason == "" {
 			continue
+		}
+		name := t.Name
+		if t.Kind == KindHomebrew {
+			name = homebrewName(f.Component)
 		}
 		if f.ExposedReason == exposureInternetContent {
 			return name + " opens web pages"
@@ -502,6 +511,16 @@ func reachableDetail(name string, fs []finding.Finding) string {
 		return name + " " + f.ExposedReason
 	}
 	return ""
+}
+
+// homebrewName returns the name that Homebrew knows a component by: the Cellar
+// folder of a Homebrew runtime, as finding.FormulaIdentity gives it, else the
+// formula or cask name that match.Resolve keeps in SourceID.
+func homebrewName(c inventory.Component) string {
+	if homebrewRuntime(c) {
+		return finding.FormulaIdentity(c).Name
+	}
+	return sourceOr(c)
 }
 
 // brewAction returns the one command that upgrades every formula, cask and
