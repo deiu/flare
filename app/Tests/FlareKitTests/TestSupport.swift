@@ -1,0 +1,186 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import FlareKit
+
+// Helpers that the runner and the scheduler tests share: the fake engine,
+// a test clock, and a scan runner whose results the test chooses.
+
+/// fakeEngine gives the path of Fixtures/fake-engine.sh, ready to run. The
+/// runner starts it as the engine binary, so it must be executable; a
+/// resource copy may drop the bit, so the test sets it again.
+func fakeEngine() throws -> URL {
+    let url = try #require(
+        Bundle.module.url(forResource: "fake-engine", withExtension: "sh", subdirectory: "Fixtures"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    return url
+}
+
+/// engineOutputFixture gives the path of the output of a real engine scan.
+func engineOutputFixture() throws -> URL {
+    try #require(
+        Bundle.module.url(forResource: "output", withExtension: "json", subdirectory: "Fixtures"))
+}
+
+/// scratchFolder makes an empty folder for the files of one test, so tests
+/// that run in parallel never share a file.
+func scratchFolder() throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appending(path: "flare-app-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+/// smallOutput is a valid scan output with no things, for tests where only
+/// the kind of the result counts.
+func smallOutput() throws -> ScanOutput {
+    try decodeScanOutput(Data(#"{"schema": 3, "generated": "2026-11-04T12:00:00Z", "things": []}"#.utf8))
+}
+
+// ScanResult has no Equatable, because ScanOutput has none; these give the
+// tests one value to compare.
+extension ScanResult {
+    var output: ScanOutput? {
+        if case .output(let output) = self { output } else { nil }
+    }
+    var isLocked: Bool {
+        if case .locked = self { true } else { false }
+    }
+    var needsUpdateSchema: Int? {
+        if case .needsUpdate(let schema) = self { schema } else { nil }
+    }
+    var failure: String? {
+        if case .failed(let message) = self { message } else { nil }
+    }
+}
+
+/// eventually waits until `condition` is true by giving the other tasks
+/// turns, never by sleeping (unit-tests-do-not-sleep). It records an issue
+/// after a bound, so a broken scheduler fails the test and does not hang it.
+@MainActor
+func eventually(_ what: String, _ condition: () -> Bool) async {
+    for _ in 0..<100_000 {
+        if condition() { return }
+        await Task.yield()
+    }
+    Issue.record("timed out waiting for: \(what)")
+}
+
+/// settle gives the other tasks many turns. A test calls it before it checks
+/// that something did not happen, such as a scan that must be ignored.
+@MainActor
+func settle() async {
+    for _ in 0..<1_000 { await Task.yield() }
+}
+
+/// TestClock is a clock that moves only when the test calls advance, so a
+/// test of the 4 hour schedule runs at once.
+final class TestClock: Clock, Sendable {
+    struct Instant: InstantProtocol {
+        var offset: Duration
+        func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }
+        func duration(to other: Instant) -> Duration { other.offset - offset }
+        static func < (a: Instant, b: Instant) -> Bool { a.offset < b.offset }
+    }
+
+    private struct Sleeper {
+        let deadline: Instant
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var now = Instant(offset: .zero)
+        var sleepers: [Sleeper] = []
+    }
+
+    private let state = Mutex(State())
+
+    var now: Instant { state.withLock { $0.now } }
+    var minimumResolution: Duration { .zero }
+
+    /// The number of sleeps that wait for the clock to move.
+    var sleeperCount: Int { state.withLock { $0.sleepers.count } }
+
+    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let due = state.withLock { s in
+                if deadline <= s.now { return true }
+                s.sleepers.append(Sleeper(deadline: deadline, continuation: continuation))
+                return false
+            }
+            if due { continuation.resume() }
+        }
+    }
+
+    /// advance moves the clock and wakes every sleep whose deadline has come.
+    func advance(by duration: Duration) {
+        let due = state.withLock { s in
+            s.now = s.now.advanced(by: duration)
+            let now = s.now
+            let due = s.sleepers.filter { $0.deadline <= now }
+            s.sleepers.removeAll { $0.deadline <= now }
+            return due
+        }
+        for sleeper in due { sleeper.continuation.resume() }
+    }
+
+    /// waitForSleepers waits until `count` sleeps wait for the clock, so a
+    /// later advance wakes them and does not run before they start.
+    @MainActor
+    func waitForSleepers(_ count: Int) async {
+        await eventually("\(count) sleepers") { sleeperCount >= count }
+    }
+}
+
+/// Gate holds every caller of wait until the test opens it.
+final class Gate: Sendable {
+    private let state = Mutex<(open: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+    func open() {
+        let waiters = state.withLock { s in
+            s.open = true
+            defer { s.waiters = [] }
+            return s.waiters
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let isOpen = state.withLock { s in
+                if s.open { return true }
+                s.waiters.append(continuation)
+                return false
+            }
+            if isOpen { continuation.resume() }
+        }
+    }
+}
+
+/// ScriptedRunner gives the results that the test lists, one per scan, and
+/// then `fallback`. With a gate, each scan waits until the gate opens, so a
+/// test can act while a scan runs.
+final class ScriptedRunner: ScanRunning {
+    private let state: Mutex<(results: [ScanResult], calls: Int)>
+    private let fallback: ScanResult
+    private let gate: Gate?
+
+    init(_ results: [ScanResult], fallback: ScanResult, gate: Gate? = nil) {
+        state = Mutex((results, 0))
+        self.fallback = fallback
+        self.gate = gate
+    }
+
+    /// The number of scans that started.
+    var calls: Int { state.withLock { $0.calls } }
+
+    func scan() async -> ScanResult {
+        let result = state.withLock { s in
+            s.calls += 1
+            return s.results.isEmpty ? fallback : s.results.removeFirst()
+        }
+        if let gate { await gate.wait() }
+        return result
+    }
+}

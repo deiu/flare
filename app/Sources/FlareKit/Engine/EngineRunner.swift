@@ -1,0 +1,228 @@
+import Foundation
+import Synchronization
+
+// The app runs `flare-engine scan` as a child process and reads its JSON
+// (app stages design, section 3). This file turns one run into a result that
+// the presenter can show: the exit codes, the timeout and the decode.
+
+/// ScanResult is what one engine scan gives the app.
+public enum ScanResult: Sendable {
+    /// The engine exited with 0 or 2 and wrote an output of the known schema.
+    /// Exit code 2 means that part of the scan had errors; the owner's Mac
+    /// always gives it (R73), so it is a result and not a failure.
+    case output(ScanOutput)
+    /// The engine exited with 3: another engine process holds the lock.
+    case locked
+    /// The engine exited with 0 or 2, but its output has a schema that this
+    /// app does not know: the app shows "Flare needs an update".
+    case needsUpdate(schema: Int)
+    /// The scan gave no result: exit code 1, 4 or another code, a timeout,
+    /// an engine that did not start, or an output the app cannot read. The
+    /// message is for the footer; the app keeps the last good result.
+    case failed(String)
+}
+
+/// ScanRunning runs one scan. The scheduler takes this protocol and not the
+/// runner, so its tests can give results without a child process.
+public protocol ScanRunning: Sendable {
+    /// scan runs one scan and gives its result; it never throws, because
+    /// every failure is a result that the footer shows.
+    func scan() async -> ScanResult
+}
+
+/// EngineRunner runs `flare-engine scan` as a child process and reads its
+/// result.
+public struct EngineRunner: ScanRunning {
+    /// The stage 1 scan: JSON on standard output, and `--background` so the
+    /// engine uses 2 workers and the Mac stays fast. It has no `--notify`:
+    /// until stage 3 shows notifications, a scan must not record any as sent
+    /// (R39, R69).
+    @usableFromInline static let defaultArguments = ["scan", "--format", "json", "--background"]
+
+    let executable: URL
+    let arguments: [String]
+    let timeout: Duration
+    let killGrace: Duration
+    let environment: [String: String]
+
+    /// Makes a runner of the engine binary at `executable`. After `timeout`
+    /// the runner stops the engine: SIGTERM first, then SIGKILL after
+    /// 5 seconds.
+    public init(
+        executable: URL, arguments: [String] = defaultArguments, timeout: Duration = .seconds(600)
+    ) {
+        self.init(executable: executable, arguments: arguments, timeout: timeout, killGrace: .seconds(5), environment: [:])
+    }
+
+    // The tests need a short wait before SIGKILL, and environment variables
+    // that tell the fake engine what to do; the app needs neither.
+    init(
+        executable: URL, arguments: [String] = defaultArguments, timeout: Duration = .seconds(600),
+        killGrace: Duration, environment: [String: String]
+    ) {
+        self.executable = executable
+        self.arguments = arguments
+        self.timeout = timeout
+        self.killGrace = killGrace
+        self.environment = environment
+    }
+
+    /// scan runs the engine once and waits until it exits or the timeout
+    /// stops it.
+    public func scan() async -> ScanResult {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
+        // The engine never reads input; a closed input makes sure that it
+        // can never wait for one.
+        process.standardInput = FileHandle.nullDevice
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        // The handler is set before the run, so an engine that exits at once
+        // is still seen.
+        let exit = ExitWatch()
+        process.terminationHandler = { _ in exit.markExited() }
+        do {
+            try process.run()
+        } catch {
+            return .failed("Flare could not start the engine")
+        }
+        // Both pipes are read at the same time from the start. A pipe holds
+        // about 64 KB; an engine that fills one pipe while the app reads only
+        // the other would block and never exit.
+        let outData = readToEnd(stdout.fileHandleForReading)
+        let errData = readToEnd(stderr.fileHandleForReading)
+
+        guard await exit.wait(upTo: timeout) else {
+            await stop(process, exit: exit)
+            // The pipes are not read to the end here: a child of the engine
+            // may still hold them open, and the result is the timeout anyway.
+            return .failed("The scan took more than 10 minutes and was stopped")
+        }
+        let out = await outData.value
+        let err = await errData.value
+        if process.terminationReason == .uncaughtSignal {
+            return .failed(lastLine(of: err) ?? "The scan stopped on signal \(process.terminationStatus)")
+        }
+        return result(exitCode: process.terminationStatus, stdout: out, stderr: err)
+    }
+
+    /// stop ends an engine that ran past the timeout. SIGTERM lets the engine
+    /// close its database cleanly; SIGKILL follows for an engine that hangs
+    /// so badly that it does not answer SIGTERM.
+    private func stop(_ process: Process, exit: ExitWatch) async {
+        // isRunning guards each signal: the engine may exit just after the
+        // timeout, and its pid may then belong to another process.
+        if process.isRunning { process.terminate() }
+        if await exit.wait(upTo: killGrace) { return }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        _ = await exit.wait(upTo: killGrace)
+    }
+}
+
+/// result reads the exit code and the output of an engine that exited by
+/// itself (app stages design, section 3).
+private func result(exitCode: Int32, stdout: Data, stderr: Data) -> ScanResult {
+    switch exitCode {
+    case 0, 2:
+        do {
+            return .output(try decodeScanOutput(stdout))
+        } catch OutputError.unknownSchema(let schema) {
+            return .needsUpdate(schema: schema)
+        } catch {
+            return .failed("Flare could not read the scan result")
+        }
+    case 3:
+        return .locked
+    default:
+        // The engine writes its reason as the last line of standard error,
+        // after any warnings.
+        return .failed(lastLine(of: stderr) ?? "The scan failed (exit \(exitCode))")
+    }
+}
+
+/// lastLine gives the last line of `data` that has text, without the space
+/// around it; nil when there is none.
+private func lastLine(of data: Data) -> String? {
+    String(decoding: data, as: UTF8.self)
+        .split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .last { !$0.isEmpty }
+}
+
+/// readToEnd reads a pipe to its end on a dispatch queue and gives a task
+/// that holds the data. The read blocks a thread until the engine closes the
+/// pipe, so it must not run on the threads of Swift concurrency. A caller may
+/// leave the task without waiting for it.
+private func readToEnd(_ handle: FileHandle) -> Task<Data, Never> {
+    Task {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: (try? handle.readToEnd()) ?? Data())
+            }
+        }
+    }
+}
+
+/// ExitWatch learns from the termination handler of a process that the
+/// process exited, and lets the runner wait for that with a limit. It allows
+/// more than one wait, because a timeout is followed by a second wait after
+/// SIGTERM.
+private final class ExitWatch: Sendable {
+    private let state = Mutex<(exited: Bool, waiters: [@Sendable () -> Void])>((false, []))
+
+    func markExited() {
+        let waiters = state.withLock { s in
+            s.exited = true
+            defer { s.waiters = [] }
+            return s.waiters
+        }
+        for waiter in waiters { waiter() }
+    }
+
+    /// wait gives true when the process exits within `limit`, else false.
+    func wait(upTo limit: Duration) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let answer = Answer(continuation)
+            let timer = Task {
+                try? await Task.sleep(for: limit)
+                answer.give(false)
+            }
+            let exited = state.withLock { s in
+                if s.exited { return true }
+                s.waiters.append {
+                    answer.give(true)
+                    timer.cancel()
+                }
+                return false
+            }
+            if exited {
+                answer.give(true)
+                timer.cancel()
+            }
+        }
+    }
+}
+
+/// Answer resumes a continuation once: the exit and the timer race, and the
+/// first one decides.
+private final class Answer: Sendable {
+    private let continuation: Mutex<CheckedContinuation<Bool, Never>?>
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) {
+        self.continuation = Mutex(continuation)
+    }
+
+    func give(_ value: Bool) {
+        let first = continuation.withLock { c in
+            defer { c = nil }
+            return c
+        }
+        first?.resume(returning: value)
+    }
+}
