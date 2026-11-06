@@ -71,6 +71,19 @@ public struct EngineRunner: ScanRunning {
     /// scan runs the engine once and waits until it exits or the timeout
     /// stops it.
     public func scan() async -> ScanResult {
+        switch await run(arguments, timeout: timeout) {
+        case .exited(let code, let stdout, let stderr):
+            return result(exitCode: code, stdout: stdout, stderr: stderr)
+        case .failed(let message):
+            return .failed(message)
+        }
+    }
+
+    /// run starts the engine with `arguments` and waits until it exits or
+    /// `timeout` stops it. A run that ends with no exit code of the engine's
+    /// own (the engine did not start, the timeout, a cancel, a signal) is a
+    /// failure, with the message for the footer.
+    private func run(_ arguments: [String], timeout: Duration) async -> RunEnd {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -97,7 +110,7 @@ public struct EngineRunner: ScanRunning {
         // so that the engine never runs on without a reader, and so that a
         // test time limit can end a scan that blocks.
         return await withTaskCancellationHandler {
-            await finish(process, exit: exit, stdout: stdout, stderr: stderr)
+            await finish(process, exit: exit, stdout: stdout, stderr: stderr, timeout: timeout)
         } onCancel: {
             Task { await stop(process, exit: exit) }
         }
@@ -105,7 +118,9 @@ public struct EngineRunner: ScanRunning {
 
     /// finish reads the pipes of a running engine, waits until it exits or
     /// the timeout stops it, and gives the result.
-    private func finish(_ process: Process, exit: ExitWatch, stdout: Pipe, stderr: Pipe) async -> ScanResult {
+    private func finish(
+        _ process: Process, exit: ExitWatch, stdout: Pipe, stderr: Pipe, timeout: Duration
+    ) async -> RunEnd {
         // Both pipes are read at the same time from the start. A pipe holds
         // about 64 KB; an engine that fills one pipe while the app reads only
         // the other would block and never exit.
@@ -126,7 +141,7 @@ public struct EngineRunner: ScanRunning {
         if process.terminationReason == .uncaughtSignal {
             return .failed(lastLine(of: err) ?? "The scan stopped on signal \(process.terminationStatus)")
         }
-        return result(exitCode: process.terminationStatus, stdout: out, stderr: err)
+        return .exited(code: process.terminationStatus, stdout: out, stderr: err)
     }
 
     /// stop ends an engine that ran past the timeout or whose scan was
@@ -141,6 +156,13 @@ public struct EngineRunner: ScanRunning {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         _ = await exit.wait(upTo: killGrace)
     }
+}
+
+/// RunEnd is how one run of the engine ended: with an exit code and output
+/// of its own, or with a failure before it could give one.
+private enum RunEnd {
+    case exited(code: Int32, stdout: Data, stderr: Data)
+    case failed(String)
 }
 
 /// result reads the exit code and the output of an engine that exited by
