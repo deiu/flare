@@ -4,7 +4,7 @@ import Testing
 @testable import FlareKit
 
 // The small decisions inside the views: which glyph a thing gets, what its
-// row says, how the footer says the age of the last scan, and what the main
+// row says, how the header says the age of the last scan, and what the main
 // view says before the first result. The look itself is checked in the
 // render tests.
 
@@ -65,7 +65,7 @@ private let scan = Date(timeIntervalSince1970: 1_793_000_000)
     (3 * 86_400, "3 days ago"),
     (-120, "just now"),
 ] as [(TimeInterval, String)])
-func theFooterSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
+func theHeaderSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
     #expect(checkedAgo(scan, now: scan.addingTimeInterval(age)) == want)
 }
 

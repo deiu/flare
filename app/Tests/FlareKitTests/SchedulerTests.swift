@@ -24,7 +24,9 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let runner = ScriptedRunner([.locked, .locked], fallback: .output(try smallOutput()))
     let scheduler = Scheduler(runner: runner, clock: clock)
     var results: [ScanResult] = []
+    var starts = 0
     scheduler.onResult = { results.append($0) }
+    scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan") { results.count == 1 }
     #expect(scheduler.retryPending)
@@ -47,6 +49,9 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     #expect(runner.calls == 3)
     clock.advance(by: .seconds(1))
     await eventually("the regular scan") { results.count == 4 }
+    // The scan at start, both retries and the regular scan each tell the
+    // app that a scan starts, so "Scan now" shows "Scanning…" for each.
+    #expect(starts == 4)
 }
 
 @MainActor
@@ -55,15 +60,21 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let runner = ScriptedRunner([], fallback: .output(try smallOutput()), gate: gate)
     let scheduler = Scheduler(runner: runner, clock: TestClock())
     var results: [ScanResult] = []
+    var starts = 0
     scheduler.onResult = { results.append($0) }
+    scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan to start") { runner.calls == 1 }
+    // The start comes while the scan runs, before its result.
+    #expect(starts == 1)
 
     // Two engine processes would only meet the engine lock (exit code 3).
+    // A click that starts no scan tells the app nothing.
     scheduler.scanNow()
     scheduler.scanNow()
     await settle()
     #expect(runner.calls == 1)
+    #expect(starts == 1)
 
     gate.open()
     await eventually("the first result") { results.count == 1 }
@@ -71,6 +82,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     scheduler.scanNow()
     await eventually("the second result") { results.count == 2 }
     #expect(runner.calls == 2)
+    #expect(starts == 2)
 }
 
 @MainActor

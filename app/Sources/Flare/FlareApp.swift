@@ -13,8 +13,9 @@ struct FlareApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            // The footer says "Checked 2 min ago"; the timeline redraws it
-            // each minute while the popover is open.
+            // The header says "Checked 2 min ago", and turns it warm when a
+            // regular scan was missed; the timeline redraws it each minute
+            // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 PopoverView(
                     presenter: model.presenter, now: context.date, scanNow: model.scanNow, notice: model.notice)
@@ -46,6 +47,9 @@ final class AppModel: ObservableObject {
         }
         notice = nil
         let scheduler = FlareKit.Scheduler(runner: EngineRunner(executable: engine), clock: ContinuousClock())
+        scheduler.onScanStart = { [presenter] in
+            presenter.scanStarted()
+        }
         scheduler.onResult = { [presenter] result in
             presenter.apply(result, now: Date())
         }

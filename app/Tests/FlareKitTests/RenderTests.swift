@@ -125,6 +125,36 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
+// While a scan runs, "Scan now" shows a spinner and "Scanning…". The
+// spinner is an AppKit view, which ImageRenderer draws as a placeholder, so
+// this picture goes through a window.
+@MainActor
+@Test func theHeaderShowsAScanThatRuns() async throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    presenter.scanStarted()
+    #expect(presenter.screen.scanning)
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, now: now, scanNow: {}), name: "header-scanning")
+    expectPopoverSized(image, minHeight: 100)
+}
+
+// A last scan 23 hours old gives the longest time words that the header
+// shows ("Checked 23 hours ago"), so this picture is also the check that
+// the header holds them, the button and the quit button on one line.
+@MainActor
+@Test func theHeaderShowsAnOverdueScanInWarmText() throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(23 * 3_600)
+    presenter.apply(.output(output), now: now)
+    #expect(presenter.screen.scanIsOverdue(now: now))
+    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "header-overdue")
+    expectPopoverSized(image, minHeight: 100)
+}
+
 @MainActor
 @Test func theDetailOfAReachableThingRenders() throws {
     let output = try detailOutput()
@@ -199,7 +229,8 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     presenter.apply(.output(output), now: now)
     #expect(presenter.screen.nextUp == nil)
     let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "later-only")
-    expectPopoverSized(image, minHeight: 180)
+    // The header, the calm block and the strip; this output gives no footer.
+    expectPopoverSized(image, minHeight: 150)
 }
 
 // A list longer than the cap must be drawn, and stop at the cap: a

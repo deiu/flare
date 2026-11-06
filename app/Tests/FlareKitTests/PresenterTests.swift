@@ -196,6 +196,44 @@ private let day: TimeInterval = 86_400
     #expect(presenter.screen.nextUp == nil)
 }
 
+// "Scan now" shows "Scanning…" from the start of a scan until its result.
+// Every kind of result ends it, or a failed or locked scan would leave the
+// button disabled until the next scan.
+@MainActor
+@Test(arguments: ["output", "locked", "failed", "needsUpdate"])
+func everyResultEndsTheScanningState(kind: String) throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.scanStarted()
+    #expect(presenter.screen.scanning)
+    // A scan that runs keeps the last answer on screen, and the icon shows
+    // no scan state (app stages design, section 4).
+    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.screen.icon == .attention(count: 1))
+
+    let result: ScanResult =
+        switch kind {
+        case "output": .output(try output())
+        case "locked": .locked
+        case "failed": .failed("boom")
+        default: .needsUpdate(schema: 4)
+        }
+    presenter.apply(result, now: now)
+    #expect(!presenter.screen.scanning)
+}
+
+// The app scans every 4 hours, so a last scan more than 4 hours 30 minutes
+// old means that a scan was missed, and the header time turns warm.
+@MainActor
+@Test(arguments: [
+    (4.5 * 3_600, false),
+    (4.5 * 3_600 + 1, true),
+] as [(TimeInterval, Bool)])
+func theLastScanIsOverdueAfterFourAndAHalfHours(age: TimeInterval, overdue: Bool) throws {
+    let presenter = shown(try output())
+    let lastScan = try #require(presenter.screen.lastScan)
+    #expect(presenter.screen.scanIsOverdue(now: lastScan + age) == overdue)
+}
+
 @MainActor
 @Test func lookupsReadTheLastOutput() throws {
     let presenter = shown(try output(things: [thingJSON("a")], generated: "2026-11-04T12:00:00Z"))

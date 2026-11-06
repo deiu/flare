@@ -2,15 +2,17 @@ import AppKit
 import SwiftUI
 
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
-// board D). Top to bottom: the header with "Scan now" and "Quit Flare", the
-// Next up card, the other Today things split into "On this Mac" and "In your
-// code", one quiet strip for This week and Later, and the footer. A click on a row opens its
-// detail, and a click on a strip half opens its list, inside the popover.
+// board D). Top to bottom: the header with the time of the last scan, "Scan
+// now" and "Quit Flare", the Next up card, the other Today things split into
+// "On this Mac" and "In your code", one quiet strip for This week and Later,
+// and the footer, which shows only an error or a warning. A click on a row
+// opens its detail, and a click on a strip half opens its list, inside the
+// popover.
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
 // NavigationStack blank in the render tests.
 
-/// checkedAgo gives the age of the last scan in words for the footer. The
+/// checkedAgo gives the age of the last scan in words for the header. The
 /// words are written here and not by RelativeDateTimeFormatter, because that
 /// formatter's words change with the language of the Mac, and the render
 /// tests must give the same picture on every Mac. A time in the future (a
@@ -240,6 +242,11 @@ public struct PopoverView: View {
     /// also when no scan can run: a menu bar app has no Dock icon and no
     /// menu, and each stage install must replace the running copy (ruling
     /// R132).
+    ///
+    /// The main header says when the last scan ran, right before the button
+    /// that starts the next one, so the person sees at a glance whether a
+    /// scan is due (owner, stage 1 polish). A list header has no room for it
+    /// next to its title and count, so it shows only the button.
     private func header(back: Bool, title: String, count: Int? = nil) -> some View {
         HStack(spacing: 8) {
             if back {
@@ -253,18 +260,15 @@ public struct PopoverView: View {
             }
             Spacer(minLength: 0)
             if notice == nil {
-                Button(action: scanNow) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
-                        Text("Scan now").font(Theme.font(12, .medium))
-                    }
-                    .foregroundStyle(Theme.soft)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 28)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                    .contentShape(Rectangle())
+                if !back, let lastScan = presenter.screen.lastScan {
+                    // Warm, as a footer warning, when a regular scan was
+                    // missed; else muted, because a fresh time is no news.
+                    Text("Checked \(checkedAgo(lastScan, now: now))")
+                        .font(Theme.font(12))
+                        .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+                ScanNowButton(scanning: presenter.screen.scanning, action: scanNow)
             }
             if !back {
                 Button(action: quit) {
@@ -291,23 +295,19 @@ public struct PopoverView: View {
         NSApplication.shared.terminate(nil)
     }
 
-    /// The footer is one piece of news (plan task 6, ruling): an error of
-    /// the last scan when there is one, because it is the newest; else the
-    /// age of the last scan, and the one warning that changes the results on
-    /// its own line, as in the all-clear column of board D.
+    /// The footer is one piece of news (ruling R113, as the stage 1 polish
+    /// plan changes it): an error of the last scan when there is one,
+    /// because it is the newest; else the one warning that changes the
+    /// results. With neither it is hidden: the time of the last scan is in
+    /// the header, next to "Scan now".
     @ViewBuilder private var footer: some View {
         let screen = presenter.screen
-        let error = screen.footerError
-        let age = screen.lastScan.map { "Checked \(checkedAgo($0, now: now))" }
-        if notice == nil, error != nil || age != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                if let error {
+        if notice == nil, screen.footerError != nil || screen.footerWarning != nil {
+            Group {
+                if let error = screen.footerError {
                     FooterNote(symbol: "exclamationmark.circle", color: Theme.urgent, text: error)
-                } else if let age {
-                    Text(age)
-                    if let warning = screen.footerWarning {
-                        FooterNote(symbol: "exclamationmark.triangle", color: Theme.apricot, text: warning)
-                    }
+                } else if let warning = screen.footerWarning {
+                    FooterNote(symbol: "exclamationmark.triangle", color: Theme.apricot, text: warning)
                 }
             }
             .font(Theme.font(12))
@@ -371,6 +371,56 @@ struct StripHalf: View {
         .buttonStyle(.plain)
         .disabled(count == 0)
     }
+}
+
+/// ScanNowButton starts a scan, and while one runs it shows a spinner and
+/// "Scanning…" and takes no click. Both labels are laid out and only one
+/// shows, so the button keeps the width of the wider one and the header does
+/// not move when a scan starts or ends.
+struct ScanNowButton: View {
+    let scanning: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                    Text("Scan now")
+                }
+                .opacity(scanning ? 0 : 1)
+                HStack(spacing: 5) {
+                    // The spinner exists only while a scan runs, so it never
+                    // spins out of sight. The clear color keeps its place,
+                    // because an empty view with a frame takes no width.
+                    ZStack {
+                        Color.clear
+                        if scanning {
+                            // The popover is dark on a light Mac too (Theme),
+                            // and the system spinner follows the color scheme,
+                            // so it is drawn for dark or it would not show.
+                            ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+                        }
+                    }
+                    .frame(width: Self.spinnerSize, height: Self.spinnerSize)
+                    Text("Scanning…")
+                }
+                .opacity(scanning ? 1 : 0)
+            }
+            .font(Theme.font(12, .medium))
+            .foregroundStyle(Theme.soft)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(scanning)
+        .accessibilityLabel(scanning ? "Scanning" : "Scan now")
+    }
+
+    /// The side of a small system spinner, in points.
+    private static let spinnerSize: CGFloat = 16
 }
 
 /// FooterNote is a warning or an error in the footer, with its glyph.

@@ -13,6 +13,16 @@ public final class Scheduler {
     /// onResult gets the result of every scan, on the main actor.
     public var onResult: (ScanResult) -> Void = { _ in }
 
+    /// onScanStart is called when a scan starts, on the main actor, for the
+    /// scan at start, the regular scan, a locked retry and "Scan now". The
+    /// header shows "Scanning…" from this call until `onResult`.
+    public var onScanStart: () -> Void = {}
+
+    /// regularInterval is the time between two regular scans (app stages
+    /// design, section 4). The header counts a scan as missed from it, so
+    /// both rules read the same value.
+    nonisolated public static let regularInterval: Duration = .seconds(4 * 3600)
+
     /// True while a retry after a locked scan waits for its time. Only the
     /// tests read it: it shows whether a retry follows a result.
     private(set) var retryPending = false
@@ -30,7 +40,7 @@ public final class Scheduler {
     /// After each locked scan (exit code 3), it tries again after
     /// `lockedRetry`.
     public init(
-        runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = .seconds(4 * 3600),
+        runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = Scheduler.regularInterval,
         lockedRetry: Duration = .seconds(300)
     ) {
         self.runner = runner
@@ -70,6 +80,10 @@ public final class Scheduler {
 
     /// perform runs the scan that begin marked and gives its result.
     private func perform() async {
+        // Every path to a scan (the start loop, "Scan now" and the locked
+        // retry) passes here, and only after begin said yes, so a click that
+        // starts no scan never shows "Scanning…".
+        onScanStart()
         let result = await runner.scan()
         scanning = false
         // Another engine process holds the lock: try again after lockedRetry

@@ -26,10 +26,28 @@ public struct Screen: Sendable, Equatable {
     public var footerWarning: String?
     public var footerError: String?
     public var icon: IconState
+    /// True from the start of a scan until its result, of any kind: the
+    /// header shows "Scanning…" in place of "Scan now". The icon does not
+    /// change (app stages design, section 4).
+    public var scanning: Bool
 
     static let initial = Screen(
         state: .firstScan, nextUp: nil, todayMac: [], todayCode: [], thisWeek: [], later: [],
-        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle)
+        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false)
+
+    // The app scans every 4 hours. The 30 minutes more cover a scan that
+    // runs up to the runner's 10 minute timeout, so a schedule that runs as
+    // planned never turns the header time warm; only a missed scan does.
+    private static let overdueAfter = TimeInterval(Scheduler.regularInterval.components.seconds) + 30 * 60
+
+    /// scanIsOverdue tells whether the last result is more than 4 hours 30
+    /// minutes older than `now`, which means that a regular scan was missed
+    /// (the header time then turns warm). Before the first result it is
+    /// false, because the header shows no time then.
+    public func scanIsOverdue(now: Date) -> Bool {
+        guard let lastScan else { return false }
+        return now.timeIntervalSince(lastScan) > Self.overdueAfter
+    }
 }
 
 /// IconState is the menu bar icon: quiet, or marked with the Today count.
@@ -50,11 +68,21 @@ public enum IconState: Sendable, Equatable {
 
     public init() {}
 
+    /// scanStarted shows that a scan runs. It keeps the last answer on
+    /// screen, because the scan may fail and the last good answer must stay.
+    public func scanStarted() {
+        screen.scanning = true
+    }
+
     /// apply shows one scan result. A failure or a lock keeps the last
     /// screen and only sets the footer error, so a bad scan never hides the
     /// last good answer; an unknown schema drops it, because the app cannot
     /// read the engine any more.
     public func apply(_ result: ScanResult, now: Date) {
+        // Every kind of result ends the scan, also a failure or a lock, or
+        // the button would stay "Scanning…" until the next scan. The cases
+        // that make a new screen start from one that is not scanning.
+        screen.scanning = false
         switch result {
         case .output(let new):
             output = new
