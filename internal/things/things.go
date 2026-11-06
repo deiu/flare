@@ -616,17 +616,28 @@ func sameAction(a, b finding.Action) bool {
 }
 
 // effort returns the effort code of a thing (things design, section 3.3).
-// The type of the main action comes first, because the main action fixes the
-// most urgent finding: an image whose most urgent finding has no fix has "No
-// fix yet", not "Rebuild". An update of the engine of a host browser is a
-// check for an update: its type is update_app, so the component of the most
-// urgent finding, top, tells it apart. Otherwise the kind decides. A repo is
-// "One command" when its plan has only update and refresh steps and each has
-// a command, else "Code change" (repo fix plan design, section 3): a remove
-// step, a new major, a step with no command or a Dockerfile asks the person
-// to change code. A repo whose most urgent finding has no fix keeps "No fix
-// yet" from the main action, as before.
+// A repo takes its effort from its plan before anything else (repo fix plan
+// design, section 3): "One command" when the plan has only update and
+// refresh steps and each has a command, else "Code change". A remove step, a
+// new major, a step with no command or a Dockerfile asks the person to change
+// code, and so does a pip step, whose command only installs on this Mac while
+// the fix is the pin in the requirements file. A repo whose most urgent
+// package has no fix is "Code change" too, because its plan can still hold
+// updates that the person can do now (review of the plan, fix round 1).
+//
+// For any other thing the type of the main action comes first, because the
+// main action fixes the most urgent finding: an image whose most urgent
+// finding has no fix has "No fix yet", not "Rebuild". An update of the engine
+// of a host browser is a check for an update: its type is update_app, so the
+// component of the most urgent finding, top, tells it apart. Otherwise the
+// kind decides.
 func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder) string {
+	if kind == KindRepo {
+		if oneCommand(plan) {
+			return EffortOneCommand
+		}
+		return EffortCodeChange
+	}
 	switch a.Type {
 	case finding.ActionRelaunch:
 		return EffortRelaunch
@@ -641,11 +652,6 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 	switch kind {
 	case KindHomebrew:
 		return EffortOneCommand
-	case KindRepo:
-		if oneCommand(plan) {
-			return EffortOneCommand
-		}
-		return EffortCodeChange
 	case KindImage:
 		return EffortRebuild
 	}
@@ -653,12 +659,16 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 }
 
 // oneCommand reports whether a plan has only update and refresh steps, each
-// with at least one command.
+// with at least one command, and no pip folder: pip install only checks that
+// the fixed version installs, and the fix is an edit of the requirements file.
 func oneCommand(plan []PlanFolder) bool {
 	if len(plan) == 0 {
 		return false
 	}
 	for _, f := range plan {
+		if f.Tool == finding.ToolPip {
+			return false
+		}
 		for _, s := range f.Steps {
 			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 {
 				return false

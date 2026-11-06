@@ -264,7 +264,7 @@ func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T
 		{"a repo whose most urgent finding has no fix", []finding.Finding{
 			fnd(pkg(repo, "minimist"), "CVE-1", feed.SeverityCritical, noFix),
 			fnd(pkg(repo, "lodash"), "CVE-2", feed.SeverityHigh, bump),
-		}, finding.ActionRemoveOrMitigate, finding.ActionBumpDependency, EffortNoFix},
+		}, finding.ActionRemoveOrMitigate, finding.ActionBumpDependency, EffortCodeChange},
 		{"Homebrew whose most urgent finding has no fix", []finding.Finding{
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, noFix),
 			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/deiu/flare/internal/finding"
@@ -375,8 +376,9 @@ func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
 }
 
 // fixStep is an update, refresh or major step: the commands of its packages
-// combined, their notes once each, and for a refresh the step for a package
-// that stays old with the override snippet of the tool.
+// combined, their notes joined (noteList), and for a refreshed package the
+// step for a package that stays old, with the override snippet of the tool in
+// a refresh step.
 func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
 	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Packages: []PlanPackage{}}
 	switch kind {
@@ -394,33 +396,206 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.Notes = append(s.Notes, "Read the release notes of each package first, and run your tests after this: a new major version can change how a package works.")
 	}
 	var cmds []planCommand
-	var refreshed []*planRow
-	var vias []string
+	var notes noteList
+	// The refreshed packages with a command and without one: Yarn says
+	// "run yarn install" only for a package that has no command.
+	var withCmd, noCmd []*planRow
+	var viasWith, viasNo []string
 	for _, r := range rows {
-		s.Packages = append(s.Packages, pkgOf(r))
+		pkg := pkgOf(r)
+		s.Packages = append(s.Packages, pkg)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
 		cmds = addCommand(cmds, r.c.Name, p.Command)
 		if p.Unsafe {
-			s.Notes = appendOnce(s.Notes, r.c.Name+": "+finding.UnsafeNote)
+			notes.addNamed(finding.UnsafeNote, r.c.Name)
 		}
 		for _, n := range p.Notes {
-			s.Notes = appendOnce(s.Notes, n)
+			notes.add(n, r.c.Name, r.to)
 		}
-		if p.Refresh {
-			refreshed = append(refreshed, r)
-			if v := s.Packages[len(s.Packages)-1].Via; v != "" && !slices.Contains(vias, v) {
-				vias = append(vias, v)
-			}
+		if !p.Refresh {
+			continue
+		}
+		if p.Command == "" {
+			noCmd, viasNo = append(noCmd, r), addVia(viasNo, pkg.Via)
+		} else {
+			withCmd, viasWith = append(withCmd, r), addVia(viasWith, pkg.Via)
 		}
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
-	if len(refreshed) > 0 {
-		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, vias, len(s.Commands) == 0))
-		if kind == StepRefresh {
-			s.Override = overrideSnippet(f.Tool, refreshed)
+	s.Notes = append(s.Notes, notes.render()...)
+	switch {
+	case f.Tool == finding.ToolYarn && len(noCmd) > 0 && len(withCmd) > 0:
+		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, viasWith, false),
+			listNames(rowNames(noCmd))+": "+staysOldNote(f.Tool, f.LockFile, viasNo, true))
+	case len(noCmd)+len(withCmd) > 0:
+		vias := viasWith
+		for _, v := range viasNo {
+			vias = addVia(vias, v)
 		}
+		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, vias, len(withCmd) == 0))
+	}
+	if kind == StepRefresh && len(noCmd)+len(withCmd) > 0 {
+		s.Override = overrideSnippet(f.Tool, slices.Concat(withCmd, noCmd))
 	}
 	return s
+}
+
+// addVia adds a parent that the list does not have yet.
+func addVia(vias []string, v string) []string {
+	if v == "" || slices.Contains(vias, v) {
+		return vias
+	}
+	return append(vias, v)
+}
+
+// rowNames gives the names of rows, each once.
+func rowNames(rows []*planRow) []string {
+	var out []string
+	for _, r := range rows {
+		if !slices.Contains(out, r.c.Name) {
+			out = append(out, r.c.Name)
+		}
+	}
+	return out
+}
+
+// maxNoteNames is how many names a joined note lists before "and N more".
+const maxNoteNames = 5
+
+// listNames writes names as "a", "a and b", "a, b and c", or after
+// maxNoteNames names "a, b, c, d, e and 3 more".
+func listNames(names []string) string {
+	if len(names) > maxNoteNames {
+		return strings.Join(names[:maxNoteNames], ", ") + " and " + strconv.Itoa(len(names)-maxNoteNames) + " more"
+	}
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// stepNote is one note of a step while the step is built. One real step had
+// 76 notes for 85 packages, almost all the same sentence with another name
+// and version (review of the plan, fix round 1), so notes that differ only in
+// the package name and fixed version become one note that lists the names.
+type stepNote struct {
+	// template is the note with the name and the fixed version replaced by
+	// <name> and <version>.
+	template string
+	names    []string
+	// texts are the notes as finding.FixOfDep wrote them, each once.
+	texts []string
+	// named is set for a note that never holds the name (UnsafeNote), so
+	// the names always go in front of it.
+	named bool
+}
+
+// noteList holds the notes of a step in the order of their first package.
+type noteList []*stepNote
+
+// add puts the note of one package in the list.
+func (l *noteList) add(text, name, to string) {
+	t := replaceToken(text, name, "<name>", nameInside, nameAfter)
+	if to != "" {
+		t = replaceToken(t, to, "<version>", versionInside, versionAfter)
+	}
+	l.put(&stepNote{template: t, names: []string{name}, texts: []string{text}})
+}
+
+// addNamed puts a note that the names go in front of.
+func (l *noteList) addNamed(text, name string) {
+	l.put(&stepNote{template: text, names: []string{name}, texts: []string{text}, named: true})
+}
+
+func (l *noteList) put(n *stepNote) {
+	for _, have := range *l {
+		if have.template != n.template || have.named != n.named {
+			continue
+		}
+		if !slices.Contains(have.names, n.names[0]) {
+			have.names = append(have.names, n.names[0])
+		}
+		if !slices.Contains(have.texts, n.texts[0]) {
+			have.texts = append(have.texts, n.texts[0])
+		}
+		return
+	}
+	*l = append(*l, n)
+}
+
+// render writes the notes. A note that names no package is shown once as it
+// is; a note of one package keeps its own words; a note of several packages
+// lists their names in front of the template.
+func (l noteList) render() []string {
+	out := []string{}
+	for _, n := range l {
+		switch {
+		case n.named:
+			out = append(out, listNames(n.names)+": "+n.template)
+		case !strings.Contains(n.template, "<name>"):
+			out = append(out, n.texts[0])
+		case len(n.names) == 1:
+			out = append(out, n.texts...)
+		default:
+			out = append(out, listNames(n.names)+": "+n.template)
+		}
+	}
+	return out
+}
+
+// The characters that can sit next to a name or a version inside the same
+// word. A name is a word only when the characters around it are not name
+// characters ("a" is not replaced inside "Change"), but "@" may follow it, as
+// in 'x@1.2.3'. A "." ends a word only when no letter or digit follows it,
+// so "x." at the end of a sentence is the name x, and "x.y" is not.
+func nameInside(c byte) bool {
+	return isAlnum(c) || strings.IndexByte("-_./@~", c) >= 0
+}
+
+func nameAfter(c byte) bool {
+	return isAlnum(c) || strings.IndexByte("-_/~", c) >= 0
+}
+
+func versionInside(c byte) bool {
+	return c >= '0' && c <= '9' || c == '.'
+}
+
+func versionAfter(c byte) bool {
+	return isAlnum(c)
+}
+
+func isAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// replaceToken replaces each whole-word tok in s with repl. inside tells
+// which characters before tok make it part of a longer word, and after which
+// characters after it do.
+func replaceToken(s, tok, repl string, inside, after func(byte) bool) string {
+	if tok == "" {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		j := strings.Index(s[i:], tok)
+		if j < 0 {
+			b.WriteString(s[i:])
+			break
+		}
+		j += i
+		end := j + len(tok)
+		before := j == 0 || !inside(s[j-1])
+		behind := end == len(s) || !after(s[end]) && (s[end] != '.' || end+1 == len(s) || !isAlnum(s[end+1]))
+		if before && behind {
+			b.WriteString(s[i:j])
+			b.WriteString(repl)
+			i = end
+			continue
+		}
+		b.WriteString(s[i : j+1])
+		i = j + 1
+	}
+	return b.String()
 }
 
 // otherSteps are the Dockerfile and Go version steps, with the action that
@@ -519,16 +694,9 @@ func renderCommands(tool string, cmds []planCommand) []string {
 	return out
 }
 
-// appendOnce adds a note that the step does not have yet.
-func appendOnce(notes []string, n string) []string {
-	if slices.Contains(notes, n) {
-		return notes
-	}
-	return append(notes, n)
-}
-
 // staysOldNote is the step for a refreshed package that stays old, once for
-// the whole step: what finding.FixOfDep says for each package (rulings R148
+// the packages of a step (once for those with a command and once for those
+// without, in a Yarn step that has both): what finding.FixOfDep says for each package (rulings R148
 // and R150), with the parent named when the step has one, or pointed to on
 // each row when it has several.
 func staysOldNote(tool, lock string, vias []string, noCommand bool) string {

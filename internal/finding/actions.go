@@ -303,9 +303,11 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	safe := tool == "" || safeForShell(tool, pkg, fix)
 	p := DepFix{Tool: tool, Unsafe: !safe, Notes: []string{}}
 	p.Folder, p.Relative = lockFolder(c)
-	// When the package is unsafe, the commands and the unsafe step leave out
-	// the name. The title and the other steps still name the package, but
-	// they are text to read, not commands to paste.
+	// When the package is unsafe, the command is "" and UnsafeNote leaves
+	// out the name. The title and the other steps still name the package, and
+	// the repo plan puts the name in front of UnsafeNote, because its package
+	// row shows the name anyway: all of these are text to read, never a
+	// command to paste.
 	lock := "the lock file"
 	if d.LockFile != "" {
 		lock = filepath.Base(d.LockFile)

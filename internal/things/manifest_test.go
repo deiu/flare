@@ -3,6 +3,7 @@ package things
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,9 @@ replace golang.org/x/crypto => ../crypto
 		{"go.mod replace only", "go.mod", goMod, "go.mod", "go", "golang.org/x/crypto", 0, true},
 		{"a Pipfile dev package with a quoted key", "Pipfile", pipfile, "Pipfile.lock", "pipenv", "py_test", 5, true},
 		{"no manifest", "other.txt", "", "package-lock.json", "npm", "react", 0, false},
+		// A manifest over the limit is not read at all.
+		{"a manifest over 1 MB", "package.json", `{"dependencies": {"react": "1"}, "description": "` + strings.Repeat("x", maxLocalFile) + `"}`,
+			"package-lock.json", "npm", "react", 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

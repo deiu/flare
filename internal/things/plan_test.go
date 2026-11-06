@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -235,6 +236,31 @@ func TestCommandsOfAStepAreCombined(t *testing.T) {
 			fnd(dep(repo, "pnpm-lock.yaml", "x", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.3.0")),
 			fnd(dep(repo, "pnpm-lock.yaml", "a", "1.0.0", direct), "CVE-3", feed.SeverityHigh, bump("1.0.1")),
 		}, StepUpdate, []string{"pnpm update 'a@1.0.1' 'x@1.5.0'", "pnpm update 'x@2.3.0'"}},
+		{"pipenv puts a dev package in a second command", []finding.Finding{
+			fnd(dep(repo, "Pipfile.lock", "a", "1.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, DevSection: true}), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "Pipfile.lock", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+			fnd(dep(repo, "Pipfile.lock", "c", "3.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, DevSection: true}), "CVE-3", feed.SeverityHigh, bump("3.0.1")),
+		}, StepUpdate, []string{"pipenv install --dev 'a>=1.0.1' 'c>=3.0.1'", "pipenv install 'b>=2.0.1'"}},
+		{"Yarn 1 updates", []finding.Finding{
+			fnd(dep(repo, "yarn.lock", "a", "1.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, Yarn: inventory.YarnClassic}), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "yarn.lock", "b", "2.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, Yarn: inventory.YarnClassic}), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+		}, StepUpdate, []string{"yarn upgrade 'a@1.0.1' 'b@2.0.1'"}},
+		{"Yarn 2 updates", []finding.Finding{
+			fnd(dep(repo, "yarn.lock", "a", "1.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, Yarn: inventory.YarnBerry}), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "yarn.lock", "b", "2.0.0", inventory.DepInfo{Direct: true, DirectKnown: true, Yarn: inventory.YarnBerry}), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+		}, StepUpdate, []string{"yarn up 'a@1.0.1' 'b@2.0.1'"}},
+		{"poetry", []finding.Finding{
+			fnd(dep(repo, "poetry.lock", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "poetry.lock", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+		}, StepUpdate, []string{"poetry update 'a' 'b'"}},
+		{"pip", []finding.Finding{
+			fnd(dep(repo, "requirements.txt", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "requirements.txt", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+		}, StepUpdate, []string{"pip install 'a>=1.0.1' 'b>=2.0.1'"}},
+		{"pnpm refresh outside a workspace", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "x", "1.0.0", indirect), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
+			fnd(dep(repo, "pnpm-lock.yaml", "y", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.1.0")),
+		}, StepRefresh, []string{"pnpm update 'x' 'y'"}},
 		{"a package with two flaws moves to the highest fix", []finding.Finding{
 			fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.3.0")),
 			fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-2", feed.SeverityCritical, bump("1.2.0")),
@@ -253,11 +279,12 @@ func TestCommandsOfAStepAreCombined(t *testing.T) {
 func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 	const repo = "/r/app"
 	classic := inventory.DepInfo{DirectKnown: true, Yarn: inventory.YarnClassic}
+	berry := inventory.DepInfo{DirectKnown: true, Yarn: inventory.YarnBerry}
 	tests := []struct {
 		name         string
 		fs           []finding.Finding
 		want         []string // commands
-		note         string   // a note of the step holds this
+		note         []string // one note of the step holds all of these
 		override     string   // the override holds this
 		overrideNone string   // the override does not hold this
 	}{
@@ -265,11 +292,17 @@ func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 		// step says to add the resolution and run yarn install.
 		{"Yarn 1 refresh", []finding.Finding{
 			fnd(dep(repo, "yarn.lock", "x", "1.0.0", classic), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{}, `"resolutions" in package.json`, `"x": "1.0.5"`, ""},
+		}, []string{}, []string{`"resolutions" in package.json`, "yarn install"}, `"x": "1.0.5"`, ""},
 		{"a name that is not safe in a shell", []finding.Finding{
 			fnd(dep(repo, "package-lock.json", "safe", "1.0.0", indirect), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
 			fnd(dep(repo, "package-lock.json", "bad'name", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{"npm update 'safe'"}, "bad'name: " + finding.UnsafeNote, `"safe": "1.0.5"`, "bad'name"},
+		}, []string{"npm update 'safe'"}, []string{"bad'name: " + finding.UnsafeNote}, `"safe": "1.0.5"`, "bad'name"},
+		// In a Yarn step that mixes both, only the package with no command
+		// gets "run yarn install", as depFix gives it.
+		{"a Yarn step with and without a command", []finding.Finding{
+			fnd(dep(repo, "yarn.lock", "x", "1.0.0", berry), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
+			fnd(dep(repo, "yarn.lock", "bad'name", "1.0.0", berry), "CVE-2", feed.SeverityHigh, bump("1.0.5")),
+		}, []string{"yarn up -R 'x'"}, []string{"bad'name: ", "run yarn install"}, `"x": "1.0.5"`, "bad'name"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -277,7 +310,9 @@ func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 			if !slices.Equal(s.Commands, tt.want) {
 				t.Errorf("commands = %q, want %q", s.Commands, tt.want)
 			}
-			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, tt.note) }) {
+			if !slices.ContainsFunc(s.Notes, func(n string) bool {
+				return !slices.ContainsFunc(tt.note, func(w string) bool { return !strings.Contains(n, w) })
+			}) {
 				t.Errorf("notes = %q, want one with %q", s.Notes, tt.note)
 			}
 			if !strings.Contains(s.Override, tt.override) || tt.overrideNone != "" && strings.Contains(s.Override, tt.overrideNone) {
@@ -300,21 +335,21 @@ func TestTheRefreshStepNamesTheParentAndTheOverride(t *testing.T) {
 		name     string
 		fs       []finding.Finding
 		via      string // the Via of x
-		parent   string // the stays-old note names this
+		parent   string // the stays-old note names this, when the lock file gives a chain
 		override string
 	}{
 		{"npm names the one parent", two("package-lock.json", via("parent", "mid", "x"), via("parent", "y")), "parent", "(parent)",
 			"\"overrides\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
 		{"npm with two parents points to each package", two("package-lock.json", via("p1", "x"), via("p2", "y")), "p1", "(shown on each package)",
 			"\"overrides\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
-		{"pnpm", two("pnpm-lock.yaml", indirect, indirect), "", "brings it in,",
+		{"pnpm", two("pnpm-lock.yaml", indirect, indirect), "", "",
 			"overrides:\n  \"x\": \"1.0.5\"\n  \"y\": \"2.0.1\""},
-		{"yarn 2 and later", two("yarn.lock", berry, berry), "", "brings it in,",
+		{"yarn 2 and later", two("yarn.lock", berry, berry), "", "",
 			"\"resolutions\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
-		{"uv", two("uv.lock", indirect, indirect), "", "brings it in,",
+		{"uv", two("uv.lock", indirect, indirect), "", "",
 			"[tool.uv]\noverride-dependencies = [\n  \"x==1.0.5\",\n  \"y==2.0.1\",\n]"},
 		// poetry has no override, so the step names only the parent.
-		{"poetry", two("poetry.lock", indirect, indirect), "", "brings it in.", ""},
+		{"poetry", two("poetry.lock", indirect, indirect), "", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -325,7 +360,7 @@ func TestTheRefreshStepNamesTheParentAndTheOverride(t *testing.T) {
 			if s.Packages[0].Via != tt.via {
 				t.Errorf("via of x = %q, want %q", s.Packages[0].Via, tt.via)
 			}
-			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, tt.parent) }) {
+			if tt.parent != "" && !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, tt.parent) }) {
 				t.Errorf("notes = %q, want the stays-old step with %q", s.Notes, tt.parent)
 			}
 		})
@@ -388,6 +423,13 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 		{"a new major", []finding.Finding{update, fnd(dep(repo, "package-lock.json", "c", "1.0.0", direct), "CVE-3", feed.SeverityMedium, majorBump("2.0.0"))}, EffortCodeChange},
 		{"a refresh with no command", []finding.Finding{update,
 			fnd(dep(repo, "yarn.lock", "d", "1.0.0", inventory.DepInfo{DirectKnown: true, Yarn: inventory.YarnClassic}), "CVE-4", feed.SeverityMedium, bump("1.0.1"))}, EffortCodeChange},
+		// The plan decides before the main action: the most urgent package
+		// has no fix, but the person can still update the others now.
+		{"a most urgent package with no fix", []finding.Finding{update,
+			fnd(dep(repo, "package-lock.json", "e", "1.0.0", direct), "CVE-5", feed.SeverityCritical, noFix)}, EffortCodeChange},
+		// pip install only checks the fix; the fix is the pin in the file.
+		{"a pip update", []finding.Finding{
+			fnd(dep(repo, "requirements.txt", "f", "1.0.0", direct), "CVE-6", feed.SeverityHigh, bump("1.0.1"))}, EffortCodeChange},
 		{"a Dockerfile step", []finding.Finding{update,
 			fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage))}, EffortCodeChange},
 	}
@@ -396,6 +438,52 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 			got := Build(tt.fs)
 			if len(got) != 1 || got[0].Effort.Code != tt.want {
 				t.Fatalf("things %+v, want one with effort %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNotesThatDifferOnlyInTheNameAreJoined(t *testing.T) {
+	const repo = "/r/app"
+	unknown := inventory.DepInfo{}
+	pkgs := func(lock string, d inventory.DepInfo, names ...string) []finding.Finding {
+		var fs []finding.Finding
+		for i, n := range names {
+			fs = append(fs, fnd(dep(repo, lock, n, "1.0.0", d), "CVE-"+n, feed.SeverityHigh, bump("1.0."+strconv.Itoa(i+1))))
+		}
+		return fs
+	}
+	tests := []struct {
+		name  string
+		fs    []finding.Finding
+		kind  string
+		lead  string // the joined note starts with this
+		notes int    // the number of notes of the step
+	}{
+		// Each package of unknown directness has its own command for the case
+		// that package.json lists it; the joined note keeps the form of that
+		// command with <name> and <version>.
+		{"three packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c"), StepRefresh, "a, b and c: ", 2},
+		{"seven packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c", "d", "e", "f", "g"), StepRefresh, "a, b, c, d, e and 2 more: ", 2},
+		{"one package keeps its own note", pkgs("package-lock.json", unknown, "a"), StepRefresh, "Flare cannot tell whether package.json lists a.", 2},
+		// The pin notes join, and the note that names no package stays once.
+		{"the pins of two requirements", pkgs("requirements.txt", direct, "a", "b"), StepUpdate, "a and b: ", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := stepOf(t, planOf(t, tt.fs...)[0], tt.kind)
+			if len(s.Notes) != tt.notes || !strings.HasPrefix(s.Notes[0], tt.lead) {
+				t.Errorf("notes = %q, want %d notes, the first starting with %q", s.Notes, tt.notes, tt.lead)
+			}
+			if strings.HasSuffix(tt.lead, ": ") && !strings.Contains(s.Notes[0], "<name>") {
+				t.Errorf("joined note %q has no <name> in place of the names", s.Notes[0])
+			}
+			// A note that names no package (the pip check, the stays-old
+			// step) does not get the names in front.
+			for _, n := range s.Notes[1:] {
+				if strings.HasPrefix(n, tt.lead) {
+					t.Errorf("note %q has the names in front, want only the joined note", n)
+				}
 			}
 		})
 	}
