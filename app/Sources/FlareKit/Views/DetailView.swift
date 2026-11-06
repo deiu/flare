@@ -120,7 +120,7 @@ public struct DetailView: View {
             editors = []
             return
         }
-        editors = chooser.editors(folder: place.folder, manifest: place.manifest, repo: thing.location)
+        editors = chooser.editors(folder: place.folder, repo: thing.location)
     }
 
     /// prompt makes the text of "Copy prompt" from the plan of the repo.

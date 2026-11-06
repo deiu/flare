@@ -10,80 +10,113 @@ import Testing
 
 private func appURL(_ name: String) -> URL { URL(fileURLWithPath: "/Applications/\(name).app") }
 
-/// mac makes a fake Mac whose apps have the bundle ID "id.<name>".
-private func mac(_ names: [String], manifestDefault: String? = nil, folderDefault: String? = nil) -> FakeMac {
-    var fake = FakeMac(apps: names.map(appURL))
-    for name in names {
+/// mac makes a fake Mac whose apps have the bundle ID "id.<name>". `text`
+/// is the apps that open plain text; nil means all of `names`. `used` gives
+/// the last used dates by app name.
+private func mac(_ names: [String], text: [String]? = nil, used: [String: Date] = [:]) -> FakeMac {
+    var fake = FakeMac(apps: names.map(appURL), textApps: (text ?? names).map(appURL))
+    for name in Set(names + (text ?? [])) {
         fake.ids[appURL(name).path] = "id.\(name)"
     }
-    if let manifestDefault {
-        fake.defaults["package.json"] = appURL(manifestDefault)
-    }
-    if let folderDefault {
-        fake.defaults["web"] = appURL(folderDefault)
+    for (name, date) in used {
+        fake.used[appURL(name).path] = date
     }
     return fake
 }
 
 private func ids(_ chooser: EditorChooser, repo: String? = nil) -> [String] {
-    chooser.editors(folder: "/Users/test/dev/web", manifest: "/Users/test/dev/web/package.json", repo: repo).map(\.id)
+    chooser.editors(folder: "/Users/test/dev/web", repo: repo).map(\.id)
 }
 
-@Test func theRememberedEditorForTheRepoComesFirst() {
-    let chooser = EditorChooser(environment: mac(["Alpha", "Beta", "Gamma"], manifestDefault: "Gamma"), store: DictStore())
-    chooser.remember(EditorApp(id: "id.Beta", name: "Beta", url: appURL("Beta")), repo: "repo:a")
-    chooser.remember(EditorApp(id: "id.Alpha", name: "Alpha", url: appURL("Alpha")), repo: "repo:b")
-
-    // repo:a leads with its own choice, then the last choice overall.
-    #expect(ids(chooser, repo: "repo:a") == ["id.Beta", "id.Alpha", "id.Gamma"])
-    // A repo with no choice starts with the last choice overall.
-    #expect(ids(chooser, repo: "repo:new").first == "id.Alpha")
+private func day(_ text: String) -> Date {
+    ISO8601DateFormatter().date(from: text + "T12:00:00Z")!
 }
 
-// The default app of the manifest leads, then the default app of the
-// folder, but only when macOS lists them for the folder: the button opens
-// the folder, and TextEdit, the default app of a requirements file, cannot
-// open one.
+/// The apps that macOS listed on the owner's Mac on 2026-11-06 for the
+/// flare repo folder and for plain text, and the last used dates that
+/// Spotlight gave. VLC opens folders and is the default app of go.mod (".mod"
+/// is also a music file), so the old rule put it first. Here it also has the
+/// newest date, so the row proves that use alone never makes an app an
+/// editor.
+private let ownerFolderApps = [
+    "Archive Utility", "Books", "ChatGPT", "Claude", "Cursor", "Finder", "Kiro", "QuickTime Player", "VLC",
+    "Visual Studio Code", "Zed", "cmux", "iTerm",
+]
+private let ownerTextApps = [
+    "Chromium", "Claude", "Cursor", "Firefox", "Google Chrome", "Instruments", "Kiro", "Microsoft Excel",
+    "Microsoft Word", "Notes", "Numbers", "Pages", "Safari", "Script Editor", "TextEdit", "Visual Studio Code",
+    "Xcode", "Zed", "Zen", "calibre",
+]
+private let ownerUsed = [
+    "Cursor": day("2026-11-06"), "Claude": day("2026-11-05"), "Zed": day("2026-10-17"), "Kiro": day("2025-09-04"),
+    "VLC": day("2026-11-07"),
+]
+private let ownerOrder = ["id.Cursor", "id.Claude", "id.Zed", "id.Kiro", "id.Visual Studio Code"]
+
+/// EditorCase is one Mac and the picks that the person made on it.
+struct EditorCase: Sendable, CustomTestStringConvertible {
+    let name: String
+    let folderApps: [String]
+    var textApps: [String]? = nil
+    var used: [String: Date] = [:]
+    /// The picks in order, each as (repo, app name). The last pick is also
+    /// the last choice overall.
+    var picks: [(String, String)] = []
+    let want: [String]
+
+    var testDescription: String { name }
+}
+
+// An editor is an app that macOS lists both for the folder and for plain
+// text (ruling R173): the button opens the folder, and an editor edits
+// text. The order is the choice for the repo, the last choice overall, the
+// newest last used date, then the name. The question is always for
+// "repo:a".
 @Test(arguments: [
-    ("both defaults can open the folder", ["Alpha", "Beta", "Gamma", "Delta"], "Gamma", "Delta",
-     ["id.Gamma", "id.Delta", "id.Alpha", "id.Beta"]),
-    ("a manifest default that cannot open the folder is left out", ["Alpha", "Beta"], "TextEdit", nil,
-     ["id.Alpha", "id.Beta"]),
-    ("a folder default that cannot open the folder is left out", ["Alpha", "Beta"], "Beta", "Other",
-     ["id.Beta", "id.Alpha"]),
-] as [(String, [String], String?, String?, [String])])
-func theDefaultAppsLeadOnlyWhenTheyOpenTheFolder(
-    name: String, apps: [String], manifestDefault: String?, folderDefault: String?, want: [String]
-) {
-    let chooser = EditorChooser(
-        environment: mac(apps, manifestDefault: manifestDefault, folderDefault: folderDefault), store: DictStore())
-    #expect(ids(chooser) == want, "\(name)")
+    EditorCase(name: "the owner's Mac gives Cursor first and no VLC", folderApps: ownerFolderApps,
+               textApps: ownerTextApps, used: ownerUsed, want: ownerOrder),
+    EditorCase(name: "an app with no last used date goes after the apps with one",
+               folderApps: ["Alpha", "Beta", "Gamma", "Delta"], used: ["Gamma": day("2026-11-01"), "Delta": day("2026-01-01")],
+               want: ["id.Gamma", "id.Delta", "id.Alpha", "id.Beta"]),
+    EditorCase(name: "the choice for the repo, then the last choice, lead", folderApps: ownerFolderApps,
+               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "Kiro"), ("repo:b", "Zed")],
+               want: ["id.Kiro", "id.Zed", "id.Cursor", "id.Claude", "id.Visual Studio Code"]),
+    EditorCase(name: "a repo with no choice starts with the last choice", folderApps: ownerFolderApps,
+               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:b", "Visual Studio Code")],
+               want: ["id.Visual Studio Code", "id.Cursor", "id.Claude", "id.Zed", "id.Kiro"]),
+    EditorCase(name: "a remembered app that is gone falls back", folderApps: ownerFolderApps,
+               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "Gone")], want: ownerOrder),
+    EditorCase(name: "a remembered app that cannot open the folder is left out", folderApps: ownerFolderApps,
+               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "TextEdit")], want: ownerOrder),
+])
+func theEditorsOpenTheFolderAndTextByLastUse(_ test: EditorCase) {
+    let fake = mac(test.folderApps, text: test.textApps, used: test.used)
+    let chooser = EditorChooser(environment: fake, store: DictStore())
+    for (repo, name) in test.picks {
+        chooser.remember(EditorApp(id: "id.\(name)", name: name, url: appURL(name)), repo: repo)
+    }
+    #expect(ids(chooser, repo: "repo:a") == test.want)
 }
 
+// Finder opens folders, and an older macOS can list it for text too, so it
+// is left out by its bundle ID or its name.
 @Test func finderIsNeverAnEditor() {
-    var fake = mac(["Alpha", "Finder", "Other"], folderDefault: "Finder")
+    var fake = mac(["Alpha", "Finder", "Other"])
     fake.ids[appURL("Other").path] = "com.apple.finder"
     let chooser = EditorChooser(environment: fake, store: DictStore())
     #expect(ids(chooser) == ["id.Alpha"])
 }
 
-@Test func aRememberedAppThatIsGoneFallsBack() {
-    let store = DictStore()
-    EditorChooser(environment: mac(["Alpha", "Beta"]), store: store)
-        .remember(EditorApp(id: "id.Gone", name: "Gone", url: appURL("Gone")), repo: "repo:a")
-    let chooser = EditorChooser(environment: mac(["Alpha", "Beta"], manifestDefault: "Beta"), store: store)
-    #expect(ids(chooser, repo: "repo:a") == ["id.Beta", "id.Alpha"])
-}
-
 @Test func oneEntryPerBundleID() {
-    var fake = FakeMac(apps: [
+    let apps = [
         URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Users/test/Downloads/Zed.app"),
         URL(fileURLWithPath: "/Applications/Nobundle.app"),
-    ])
+    ]
+    var fake = FakeMac(apps: apps, textApps: apps)
     fake.ids["/Applications/Zed.app"] = "dev.zed"
     fake.ids["/Users/test/Downloads/Zed.app"] = "dev.zed"
     let chooser = EditorChooser(environment: fake, store: DictStore())
-    let found = chooser.editors(folder: "/Users/test/dev/web", manifest: nil)
+    let found = chooser.editors(folder: "/Users/test/dev/web")
     // The app with no bundle ID is named by its path.
     #expect(found.map(\.id) == ["/Applications/Nobundle.app", "dev.zed"])
     #expect(found.last?.url.path == "/Applications/Zed.app")
@@ -94,13 +127,15 @@ func theDefaultAppsLeadOnlyWhenTheyOpenTheFolder(
 // menu does not change from one view to the next. macOS gives them in no set
 // order; here the later path comes first.
 @Test func twoAppsWithOneNameAreOrderedByPath() {
-    var fake = FakeMac(apps: [
+    let apps = [
         URL(fileURLWithPath: "/Users/test/Applications/Code.app"), URL(fileURLWithPath: "/Applications/Code.app"),
-    ])
+    ]
+    // macOS gives each list in its own order, so the text list is reversed.
+    var fake = FakeMac(apps: apps, textApps: apps.reversed())
     fake.ids["/Users/test/Applications/Code.app"] = "id.code.user"
     fake.ids["/Applications/Code.app"] = "id.code.system"
     let chooser = EditorChooser(environment: fake, store: DictStore())
-    #expect(chooser.editors(folder: "/Users/test/dev/web", manifest: nil).map(\.id) == ["id.code.system", "id.code.user"])
+    #expect(chooser.editors(folder: "/Users/test/dev/web").map(\.id) == ["id.code.system", "id.code.user"])
 }
 
 // The copied line must reach the shell as the folder the person has, whatever

@@ -579,18 +579,18 @@ private func longStepOutput() throws -> ScanOutput {
 // The buttons of a repo under its title: "Open in Cursor" with the menu of
 // the other editor, "Copy prompt" and "Dependabot ↗", and in the plan the
 // package rows with their manifest line and "Open the manifest". A fake Mac
-// lists Cursor and Zed, and a dictionary store keeps the choices, so the
+// lists Cursor and Zed for the folder and for text, with Cursor used last,
+// and a dictionary store keeps the choices, so the
 // render reads nothing of this Mac and writes nothing to it. The menu is an
 // AppKit control, so the picture is drawn in a window.
 @MainActor
 @Test func theButtonsOfARepoRender() async throws {
     let output = try planOutput(folders: 2)
-    var mac = FakeMac(apps: [
-        URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Applications/Cursor.app"),
-    ])
+    let editors = [URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Applications/Cursor.app")]
+    var mac = FakeMac(apps: editors, textApps: editors)
     mac.ids["/Applications/Zed.app"] = "dev.zed.Zed"
     mac.ids["/Applications/Cursor.app"] = "com.todesktop.cursor"
-    mac.defaults["package.json"] = URL(fileURLWithPath: "/Applications/Cursor.app")
+    mac.used["/Applications/Cursor.app"] = Date(timeIntervalSince1970: 1_793_000_000)
     let chooser = EditorChooser(environment: mac, store: DictStore())
     let image = try await renderInWindow(
         DetailView(

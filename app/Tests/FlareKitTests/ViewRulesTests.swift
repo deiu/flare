@@ -251,19 +251,17 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     #expect(repoActions(for: thing, editors: editors, open: open) == want, "\(name)")
 }
 
-// The place of the editor button passes the manifest of the open folder, so
-// the app that macOS opens it with can lead the list: the manifest of the
-// first direct package, none for a folder of Dockerfiles, none for a repo
+// The editor button opens the folder that is open in the plan, or the repo
 // with no plan. An index past the end, after a new scan, gives the first
 // folder. Any thing that is not a repo has no place.
 @Test(arguments: [
-    ("the first folder", "repo", true, 0, RepoPlace(folder: "/r/web", manifest: "/r/web/package.json") as RepoPlace?),
-    ("a folder of Dockerfiles", "repo", true, 1, RepoPlace(folder: "/r/web/deploy", manifest: nil)),
-    ("a repo with no plan", "repo", false, 0, RepoPlace(folder: "/r/web", manifest: nil)),
-    ("an open folder that a new scan removed", "repo", true, 5, RepoPlace(folder: "/r/web", manifest: "/r/web/package.json")),
+    ("the first folder", "repo", true, 0, RepoPlace(folder: "/r/web") as RepoPlace?),
+    ("a folder of Dockerfiles", "repo", true, 1, RepoPlace(folder: "/r/web/deploy")),
+    ("a repo with no plan", "repo", false, 0, RepoPlace(folder: "/r/web")),
+    ("an open folder that a new scan removed", "repo", true, 5, RepoPlace(folder: "/r/web")),
     ("an app", "app", true, 0, nil),
 ])
-func theEditorPlaceIsTheOpenFolderAndItsManifest(name: String, kind: String, plan: Bool, open: Int, want: RepoPlace?) throws {
+func theEditorPlaceIsTheOpenFolder(name: String, kind: String, plan: Bool, open: Int, want: RepoPlace?) throws {
     #expect(repoPlace(for: try repoThing(kind: kind, plan: plan), open: open) == want, "\(name)")
 }
 

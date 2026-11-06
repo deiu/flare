@@ -8,12 +8,9 @@ import SwiftUI
 // presses Return. What each button acts on is decided by plain functions, so
 // a table test checks it without drawing anything.
 
-/// RepoPlace is the folder that "Open in <Editor>" opens, and the manifest
-/// whose default app leads the editor list.
+/// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
     let folder: String
-    /// The manifest of the first direct package of the folder, or nil.
-    let manifest: String?
 }
 
 /// RepoActions is what the buttons of a repo act on.
@@ -44,17 +41,12 @@ func openPlanFolder(of thing: Thing, open: Int) -> PlanFolder? {
 
 /// repoPlace gives the place that the editor button of a repo opens: the
 /// open folder of the plan, or the repo when it has no plan. Any other kind
-/// gives nil. The manifest lets the app that macOS opens the manifest with
-/// lead the list (design section 4.0).
+/// gives nil.
 func repoPlace(for thing: Thing, open: Int) -> RepoPlace? {
     guard thing.kind == "repo" else {
         return nil
     }
-    guard let folder = openPlanFolder(of: thing, open: open) else {
-        return RepoPlace(folder: thing.location, manifest: nil)
-    }
-    let manifest = folder.steps.lazy.flatMap(\.packages).first { !$0.manifest.isEmpty }?.manifest
-    return RepoPlace(folder: folder.folder, manifest: manifest)
+    return RepoPlace(folder: openPlanFolder(of: thing, open: open)?.folder ?? thing.location)
 }
 
 /// repoActions gives what the buttons of a repo act on, or nil for any other

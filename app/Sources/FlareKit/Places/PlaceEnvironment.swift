@@ -1,10 +1,13 @@
 import AppKit
+import CoreServices
 import Foundation
+import UniformTypeIdentifiers
 
 // The reads that the editor list makes of the Mac: which apps macOS says can
-// open a folder, which app opens a file by default, and the name and bundle
-// ID of an app. They sit behind a protocol, so the order of the list is plain
-// logic and its tests give a fake Mac instead of reading this one. Flare
+// open a folder, which apps it says can open plain text, when the person
+// last used an app, and the name and bundle ID of an app. They sit behind a
+// protocol, so the order of the list is plain logic and its tests give a
+// fake Mac instead of reading this one. Flare
 // keeps no list of editors, and it reads no config file of any app (repo fix
 // plan design, section 4.0).
 
@@ -13,8 +16,12 @@ public protocol EditorEnvironment: Sendable {
     /// appsThatOpen gives the apps that macOS says can open `url`
     /// (Launch Services).
     func appsThatOpen(_ url: URL) -> [URL]
-    /// defaultApp gives the app that macOS opens `url` with, or nil.
-    func defaultApp(for url: URL) -> URL?
+    /// appsThatOpenPlainText gives the apps that macOS says can open plain
+    /// text (Launch Services).
+    func appsThatOpenPlainText() -> [URL]
+    /// lastUsed gives the date when the person last opened `app`, or nil
+    /// when macOS has none.
+    func lastUsed(_ app: URL) -> Date?
     /// displayName gives the name of the app that a person sees.
     func displayName(of app: URL) -> String
     /// bundleID gives the bundle ID of the app, or nil for a bundle with none.
@@ -29,8 +36,19 @@ public struct MacEditorEnvironment: EditorEnvironment {
         NSWorkspace.shared.urlsForApplications(toOpen: url)
     }
 
-    public func defaultApp(for url: URL) -> URL? {
-        NSWorkspace.shared.urlForApplication(toOpen: url)
+    public func appsThatOpenPlainText() -> [URL] {
+        NSWorkspace.shared.urlsForApplications(toOpen: UTType.plainText)
+    }
+
+    /// lastUsed reads the last used date that Spotlight keeps in the
+    /// metadata of the app bundle. It reads that one item only: no
+    /// Spotlight query, no file of the app, and no network. An app that
+    /// Spotlight does not index gives nil.
+    public func lastUsed(_ app: URL) -> Date? {
+        guard let item = MDItemCreateWithURL(kCFAllocatorDefault, app as CFURL) else {
+            return nil
+        }
+        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
     }
 
     public func displayName(of app: URL) -> String {

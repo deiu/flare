@@ -1,15 +1,18 @@
 import Foundation
 
-// The editor list of a repo (repo fix plan design, section 4.0). Flare keeps
-// no list of editors: the list is what macOS says can open the folder. The
-// order is the person's earlier choices first, then the app that macOS opens
-// the manifest file with, then the app that opens the folder, then the rest
-// by name. Every entry must be in the list of apps that can open the folder,
-// because the button opens the folder: TextEdit opens a requirements file,
-// but it cannot open a folder. Every read goes through EditorEnvironment, so a test gives the
-// Mac it wants.
+// The editor list of a repo (repo fix plan design, section 4.0, ruling
+// R173). Flare keeps no list of editors: an editor is an app that macOS
+// lists both for the folder and for plain text. The folder list alone holds
+// VLC, QuickTime Player, Archive Utility and terminals, and the text list
+// alone holds TextEdit and Pages, which cannot open a folder; the button
+// opens the folder, and the person edits text there. The order is the
+// person's earlier choices first, then the app used last, then the name.
+// The default app of a manifest or of the folder sets no order: macOS opens
+// go.mod with VLC (".mod" is also a music file) and a folder with Finder.
+// Every read goes through EditorEnvironment, so a test gives the Mac it
+// wants.
 
-/// EditorApp is one app that can open a folder.
+/// EditorApp is one editor: an app that can open a folder and plain text.
 public struct EditorApp: Sendable, Equatable, Identifiable {
     /// The bundle ID, else the app path.
     public let id: String
@@ -34,39 +37,49 @@ public struct EditorChooser {
         self.store = store
     }
 
-    /// editors gives the apps that can open `folder`, the best first. With a
-    /// `repo`, the choice remembered for it leads. A remembered app or a
-    /// default app that macOS does not list for the folder is left out.
-    public func editors(folder: String, manifest: String?, repo: String? = nil) -> [EditorApp] {
+    /// editors gives the editors that can open `folder`, the best first.
+    /// With a `repo`, the choice remembered for it leads, then the last
+    /// choice overall. A remembered app that is not an editor of the folder
+    /// now (gone, or not listed for the folder) is left out.
+    public func editors(folder: String, repo: String? = nil) -> [EditorApp] {
         let folderURL = URL(fileURLWithPath: folder, isDirectory: true)
-        let manifestURL = manifest.map { URL(fileURLWithPath: $0, isDirectory: false) }
 
-        var byName = environment.appsThatOpen(folderURL).compactMap(app)
-        // macOS gives the apps in no set order, so two apps with one name
-        // are ordered by path; else the menu could change between views.
-        byName.sort {
-            switch $0.name.localizedCaseInsensitiveCompare($1.name) {
-            case .orderedAscending: true
-            case .orderedDescending: false
-            case .orderedSame: $0.url.path < $1.url.path
+        // The two lists are matched by the entry ID (the bundle ID, else the
+        // path), the key that also keeps one entry per app, because the two
+        // lists can spell the URL of one app in two ways.
+        let opensText = Set(environment.appsThatOpenPlainText().compactMap(app).map(\.id))
+        let candidates = environment.appsThatOpen(folderURL).compactMap(app).filter { opensText.contains($0.id) }
+        // The date is read once for each candidate, and only for those,
+        // because each read asks Spotlight for the metadata of a bundle.
+        var byUse = candidates.map { (app: $0, used: environment.lastUsed($0.url)) }
+        // macOS gives the apps in no set order, so the order is total: the
+        // newest date first, an app with no date after the apps with one,
+        // then the name, then the path for two apps with one name. Else
+        // the menu could change between views.
+        byUse.sort { a, b in
+            switch (a.used, b.used) {
+            case let (x?, y?) where x != y: return x > y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+            switch a.app.name.localizedCaseInsensitiveCompare(b.app.name) {
+            case .orderedAscending: return true
+            case .orderedDescending: return false
+            case .orderedSame: return a.app.url.path < b.app.url.path
             }
         }
         var known: [String: EditorApp] = [:]
-        for candidate in byName where known[candidate.id] == nil {
-            known[candidate.id] = candidate
+        for candidate in byUse where known[candidate.app.id] == nil {
+            known[candidate.app.id] = candidate.app
         }
-        // The default apps only set the order; an app that is not in `known`
-        // is dropped below, as a remembered app that is gone is.
-        let manifestDefault = manifestURL.flatMap { environment.defaultApp(for: $0) }.flatMap(app)
-        let folderDefault = environment.defaultApp(for: folderURL).flatMap(app)
 
         var order: [String] = []
         if let repo {
             order.append(contentsOf: store.string(forKey: repoKey(repo)).map { [$0] } ?? [])
         }
         order.append(contentsOf: store.string(forKey: lastKey).map { [$0] } ?? [])
-        order.append(contentsOf: [manifestDefault?.id, folderDefault?.id].compactMap { $0 })
-        order.append(contentsOf: byName.map(\.id))
+        order.append(contentsOf: byUse.map(\.app.id))
 
         var seen = Set<String>()
         return order.compactMap { id -> EditorApp? in

@@ -199,16 +199,18 @@ final class ScriptedRunner: ScanRunning {
 }
 
 /// FakeMac stands in for the Mac in the editor list tests and the renders:
-/// the apps it lists for every folder, the default app of a file or folder
-/// by its last path part, and the names and bundle IDs of the apps.
+/// the apps it lists for every folder, the apps it lists for plain text, the
+/// last used dates by app path, and the names and bundle IDs of the apps.
 struct FakeMac: EditorEnvironment {
     var apps: [URL] = []
-    var defaults: [String: URL] = [:]
+    var textApps: [URL] = []
+    var used: [String: Date] = [:]
     var names: [String: String] = [:]
     var ids: [String: String] = [:]
 
     func appsThatOpen(_ url: URL) -> [URL] { apps }
-    func defaultApp(for url: URL) -> URL? { defaults[url.lastPathComponent] }
+    func appsThatOpenPlainText() -> [URL] { textApps }
+    func lastUsed(_ app: URL) -> Date? { used[app.path] }
     func displayName(of app: URL) -> String { names[app.path] ?? app.deletingPathExtension().lastPathComponent }
     func bundleID(of app: URL) -> String? { ids[app.path] }
 }
