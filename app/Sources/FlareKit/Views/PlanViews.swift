@@ -366,8 +366,14 @@ struct CodeBlock: View {
     let copiedWords: String
 
     @State private var showsAll = false
-    @State private var copied = false
-    @State private var reset: Task<Void, Never>?
+    private var copied = CopiedFlag(for: .seconds(2))
+
+    init(text: String, copyText: String, moreWords: String, copiedWords: String) {
+        self.text = text
+        self.copyText = copyText
+        self.moreWords = moreWords
+        self.copiedWords = copiedWords
+    }
 
     /// The lines that a long text shows before its button.
     static let lines = 4
@@ -407,7 +413,7 @@ struct CodeBlock: View {
             if capped {
                 ShowMoreButton(words: moreWords) { showsAll = true }
             }
-            if copied {
+            if copied.isOn {
                 CopiedLine(words: copiedWords)
             }
         }
@@ -417,16 +423,7 @@ struct CodeBlock: View {
     /// sees that the click worked and where the text goes. It runs nothing.
     private func copy() {
         Opener.copy(copyText)
-        copied = true
-        // A second click starts the 2 seconds again, so an older timer never
-        // hides the line of a newer click.
-        reset?.cancel()
-        reset = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled {
-                copied = false
-            }
-        }
+        copied.show()
     }
 }
 

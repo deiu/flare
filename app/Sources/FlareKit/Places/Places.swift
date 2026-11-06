@@ -4,7 +4,9 @@ import Foundation
 // no list of editors: the list is what macOS says can open the folder. The
 // order is the person's earlier choices first, then the app that macOS opens
 // the manifest file with, then the app that opens the folder, then the rest
-// by name. Every read goes through EditorEnvironment, so a test gives the
+// by name. Every entry must be in the list of apps that can open the folder,
+// because the button opens the folder: TextEdit opens a requirements file,
+// but it cannot open a folder. Every read goes through EditorEnvironment, so a test gives the
 // Mac it wants.
 
 /// EditorApp is one app that can open a folder.
@@ -33,8 +35,8 @@ public struct EditorChooser {
     }
 
     /// editors gives the apps that can open `folder`, the best first. With a
-    /// `repo`, the choice remembered for it leads. A remembered app that
-    /// macOS no longer lists is skipped.
+    /// `repo`, the choice remembered for it leads. A remembered app or a
+    /// default app that macOS does not list for the folder is left out.
     public func editors(folder: String, manifest: String?, repo: String? = nil) -> [EditorApp] {
         let folderURL = URL(fileURLWithPath: folder, isDirectory: true)
         let manifestURL = manifest.map { URL(fileURLWithPath: $0, isDirectory: false) }
@@ -53,12 +55,10 @@ public struct EditorChooser {
         for candidate in byName where known[candidate.id] == nil {
             known[candidate.id] = candidate
         }
-        // The default apps lead even when the folder list leaves them out.
+        // The default apps only set the order; an app that is not in `known`
+        // is dropped below, as a remembered app that is gone is.
         let manifestDefault = manifestURL.flatMap { environment.defaultApp(for: $0) }.flatMap(app)
         let folderDefault = environment.defaultApp(for: folderURL).flatMap(app)
-        for candidate in [manifestDefault, folderDefault].compactMap({ $0 }) where known[candidate.id] == nil {
-            known[candidate.id] = candidate
-        }
 
         var order: [String] = []
         if let repo {
@@ -81,12 +81,6 @@ public struct EditorChooser {
     public func remember(_ app: EditorApp, repo: String) {
         store.set(app.id, forKey: repoKey(repo))
         store.set(app.id, forKey: lastKey)
-    }
-
-    /// best gives the editor that the main button opens, or nil when macOS
-    /// lists none.
-    public func best(folder: String, manifest: String?, repo: String) -> EditorApp? {
-        editors(folder: folder, manifest: manifest, repo: repo).first
     }
 
     private let lastKey = "editor.last"

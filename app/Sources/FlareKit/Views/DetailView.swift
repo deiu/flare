@@ -73,10 +73,8 @@ public struct DetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
-            if let actions = repoActions(for: thing, editors: editors, open: folding.open),
-                actions.editor != nil || actions.prompt != nil || actions.dependabot != nil
-            {
-                RepoButtons(actions: actions, pick: pick)
+            if let actions = repoActions(for: thing, editors: editors, open: folding.open), actions.hasButtons {
+                RepoButtons(actions: actions, prompt: prompt, pick: pick)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
@@ -123,6 +121,11 @@ public struct DetailView: View {
             return
         }
         editors = chooser.editors(folder: place.folder, manifest: place.manifest, repo: thing.location)
+    }
+
+    /// prompt makes the text of "Copy prompt" from the plan of the repo.
+    private func prompt() -> String {
+        Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan)
     }
 
     /// pick keeps the editor that the person chose in the menu for this repo,

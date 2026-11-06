@@ -445,7 +445,7 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     let override = #"\"overrides\": {\n  \"ws\": \"8.17.1\",\n  \"braces\": \"3.0.3\"\n}"#
     let root = """
         {"folder": "/Users/me/dev/web", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
-         "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+         "closing": "Then run your tests, commit package.json and package-lock.json, and press Scan now.",
          "steps": [
           {"kind": "remove", "title": "Remove the malicious packages, and remove or limit the packages with no fix",
            "commands": [], "notes": [
@@ -482,7 +482,7 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     func member(_ i: Int) -> String {
         """
         {"folder": "/Users/me/dev/web/packages/lib-\(i)", "relative": "packages/lib-\(i)", "tool": "npm",
-         "lock_file": "package-lock.json", "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+         "lock_file": "package-lock.json", "closing": "Then run your tests, commit package.json and package-lock.json, and press Scan now.",
          "steps": [{"kind": "update", "title": "Update the direct packages in their major version",
                     "commands": ["npm install 'lodash@4.17.21'"], "notes": [],
                     "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 5))]}]}

@@ -5,8 +5,8 @@ import Testing
 
 // The editor list of a repo and the copied lines (repo fix plan design,
 // section 4.0). A fake environment and a dictionary store (TestSupport)
-// stand in for the Mac and for UserDefaults, so no test reads anything of this Mac or writes
-// anything to it.
+// stand in for the Mac and for UserDefaults, so no test reads anything of
+// this Mac or writes anything to it.
 
 private func appURL(_ name: String) -> URL { URL(fileURLWithPath: "/Applications/\(name).app") }
 
@@ -36,16 +36,28 @@ private func ids(_ chooser: EditorChooser, repo: String? = nil) -> [String] {
 
     // repo:a leads with its own choice, then the last choice overall.
     #expect(ids(chooser, repo: "repo:a") == ["id.Beta", "id.Alpha", "id.Gamma"])
-    #expect(chooser.best(folder: "/Users/test/dev/web", manifest: nil, repo: "repo:a")?.id == "id.Beta")
     // A repo with no choice starts with the last choice overall.
     #expect(ids(chooser, repo: "repo:new").first == "id.Alpha")
 }
 
-@Test func theDefaultAppOfTheManifestComesNext() {
+// The default app of the manifest leads, then the default app of the
+// folder, but only when macOS lists them for the folder: the button opens
+// the folder, and TextEdit, the default app of a requirements file, cannot
+// open one.
+@Test(arguments: [
+    ("both defaults can open the folder", ["Alpha", "Beta", "Gamma", "Delta"], "Gamma", "Delta",
+     ["id.Gamma", "id.Delta", "id.Alpha", "id.Beta"]),
+    ("a manifest default that cannot open the folder is left out", ["Alpha", "Beta"], "TextEdit", nil,
+     ["id.Alpha", "id.Beta"]),
+    ("a folder default that cannot open the folder is left out", ["Alpha", "Beta"], "Beta", "Other",
+     ["id.Beta", "id.Alpha"]),
+] as [(String, [String], String?, String?, [String])])
+func theDefaultAppsLeadOnlyWhenTheyOpenTheFolder(
+    name: String, apps: [String], manifestDefault: String?, folderDefault: String?, want: [String]
+) {
     let chooser = EditorChooser(
-        environment: mac(["Alpha", "Beta", "Gamma", "Delta"], manifestDefault: "Gamma", folderDefault: "Delta"),
-        store: DictStore())
-    #expect(ids(chooser) == ["id.Gamma", "id.Delta", "id.Alpha", "id.Beta"])
+        environment: mac(apps, manifestDefault: manifestDefault, folderDefault: folderDefault), store: DictStore())
+    #expect(ids(chooser) == want, "\(name)")
 }
 
 @Test func finderIsNeverAnEditor() {
@@ -122,41 +134,60 @@ private struct TestPackage: PromptPlanPackage {
     let name: String
     let from: String
     let to: String
+    var malicious = false
 }
 
 private struct TestStep: PromptPlanStep {
     let title: String
     let commands: [String]
+    var notes: [String] = []
+    var override = ""
     let packages: [TestPackage]
 }
 
 private struct TestFolder: PromptPlanFolder {
     let folder: String
+    let tool: String
     let steps: [TestStep]
 }
 
+// The prompt must hold the whole plan for an agent without the Flare tools.
+// For a pip pin, a malicious package and a package that a refresh leaves
+// old, the note or the override is the fix itself, so the prompt holds the
+// notes and the override snippet of each step. The opening names the repo
+// only, because the plan has more than one folder.
 @Test func thePromptWorksWithAndWithoutFlare() throws {
+    let override = "\"overrides\": {\n  \"ws\": \"8.17.1\"\n}"
     let plan = [
-        TestFolder(folder: "/Users/test/dev/web/apps/site", steps: [
-            TestStep(title: "Update the direct packages", commands: ["pnpm update 'next@14.2.30'"],
+        TestFolder(folder: "/Users/test/dev/web/apps/site", tool: "npm", steps: [
+            TestStep(title: "Remove the malicious packages, and remove or limit the packages with no fix", commands: [],
+                     notes: ["Rotate the secrets on this Mac, because install scripts can already have run."],
+                     packages: [TestPackage(name: "evil-pkg", from: "1.0.1", to: "", malicious: true),
+                                TestPackage(name: "event-stream", from: "3.3.6", to: "")]),
+            TestStep(title: "Update the direct packages", commands: ["npm install 'next@14.2.30'"],
                      packages: [TestPackage(name: "next", from: "14.2.3", to: "14.2.30")]),
-            TestStep(title: "Remove the packages with no fix", commands: [],
-                     packages: [TestPackage(name: "event-stream", from: "3.3.6", to: "")]),
+            TestStep(title: "Refresh the indirect packages", commands: ["npm update 'ws'"],
+                     notes: ["If package-lock.json still has an older version of a package, update socket.io."],
+                     override: override, packages: [TestPackage(name: "ws", from: "8.11.0", to: "8.17.1")]),
         ]),
-        TestFolder(folder: "/Users/test/dev/web/apps/api", steps: [
-            TestStep(title: "Update the direct packages", commands: ["uv sync"],
+        TestFolder(folder: "/Users/test/dev/web/apps/api", tool: "pip", steps: [
+            TestStep(title: "Update the packages in their major version", commands: ["pip install 'jinja2>=3.1.6'"],
+                     notes: ["Change the pin of jinja2 in requirements.txt to jinja2==3.1.6."],
                      packages: [TestPackage(name: "jinja2", from: "3.1.2", to: "3.1.6")]),
         ]),
     ]
     let prompt = Copied.agentPrompt(thingID: "repo:9f2", repoName: "web", plan: plan)
-    #expect(prompt.hasPrefix("Fix the vulnerable packages that Flare found in web (/Users/test/dev/web/apps/site)."))
+    #expect(prompt.hasPrefix("Fix the vulnerable packages that Flare found in web. If you have the Flare tools"))
     #expect(prompt.contains("flare_repo_plan for the thing repo:9f2"))
     #expect(prompt.hasSuffix("Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit."))
     for part in [
         "If not, here is the plan:", "In /Users/test/dev/web/apps/site:", "Update the direct packages",
-        "Remove the packages with no fix", "cd '/Users/test/dev/web/apps/site' && pnpm update 'next@14.2.30'",
-        "cd '/Users/test/dev/web/apps/api' && uv sync", "next 14.2.3 \u{2192} 14.2.30",
-        "event-stream 3.3.6 (no fix)", "jinja2 3.1.2 \u{2192} 3.1.6",
+        "cd '/Users/test/dev/web/apps/site' && npm install 'next@14.2.30'",
+        "cd '/Users/test/dev/web/apps/api' && pip install 'jinja2>=3.1.6'", "next 14.2.3 \u{2192} 14.2.30",
+        "evil-pkg 1.0.1 (malicious: remove it)", "event-stream 3.3.6 (no fix)", "jinja2 3.1.2 \u{2192} 3.1.6",
+        "Note: Rotate the secrets on this Mac",
+        "Note: Change the pin of jinja2 in requirements.txt to jinja2==3.1.6.",
+        "Override (package.json):\n      \"overrides\": {\n        \"ws\": \"8.17.1\"\n      }",
     ] {
         #expect(prompt.contains(part), "\(part)")
     }

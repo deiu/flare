@@ -19,18 +19,20 @@ struct RepoPlace: Hashable {
 /// RepoActions is what the buttons of a repo act on.
 struct RepoActions: Equatable {
     let folder: String
-    let manifest: String?
     /// The editor of the main part of the button; nil hides the button,
     /// because a button that opens nothing would look broken.
     let editor: EditorApp?
     /// The editors of the menu, in the order of the editor list.
     let otherEditors: [EditorApp]
-    /// The text of "Copy prompt"; nil hides the button.
-    let prompt: String?
+    /// True shows "Copy prompt". The prompt itself is made only on a press,
+    /// because a plan can hold hundreds of packages and the view draws often.
+    let copiesPrompt: Bool
     let dependabot: URL?
-    /// The lines that the Copy buttons of the open folder give, one list for
-    /// each step and one line for each command of the step.
-    let commandLines: [[String]]
+
+    /// hasButtons says whether the row has any button to show.
+    var hasButtons: Bool {
+        editor != nil || copiesPrompt || dependabot != nil
+    }
 }
 
 /// openPlanFolder gives the folder of the plan whose steps show. A new scan
@@ -65,11 +67,22 @@ func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActio
         return nil
     }
     return RepoActions(
-        folder: place.folder, manifest: place.manifest, editor: editors.first,
-        otherEditors: Array(editors.dropFirst()),
-        prompt: thing.plan.isEmpty ? nil : Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan),
-        dependabot: thing.dependabotURL,
-        commandLines: openPlanFolder(of: thing, open: open).map(planCopyLines) ?? [])
+        folder: place.folder, editor: editors.first, otherEditors: Array(editors.dropFirst()),
+        copiesPrompt: !thing.plan.isEmpty, dependabot: thing.dependabotURL)
+}
+
+/// editorMenuName gives the name of an editor in the menu. Two apps with the
+/// same name (two copies of one editor, or two editors that share a name)
+/// get the folder that holds each, so the person can tell them apart. `all`
+/// is the whole editor list, the main button too, because a menu row named
+/// as the main button would look like the same app.
+func editorMenuName(_ app: EditorApp, among all: [EditorApp]) -> String {
+    let sameName = all.filter { $0.name.localizedCaseInsensitiveCompare(app.name) == .orderedSame }
+    guard sameName.count > 1 else {
+        return app.name
+    }
+    let parent = (app.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+    return "\(app.name) (\(parent))"
 }
 
 /// planCopyLines gives the line that each Copy of a folder gives: the cd line
@@ -86,25 +99,38 @@ func planCopyLines(_ folder: PlanFolder) -> [[String]] {
 /// then "Copy prompt" and "Dependabot ↗".
 struct RepoButtons: View {
     let actions: RepoActions
+    /// Makes the text of "Copy prompt". It is called only on a press.
+    let prompt: () -> String
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
 
-    @State private var promptCopied = false
-    @State private var reset: Task<Void, Never>?
+    /// The copied line shows for 4 seconds, long enough to switch to the
+    /// agent and read it.
+    private var copied = CopiedFlag(for: .seconds(4))
+
+    init(actions: RepoActions, prompt: @escaping () -> String, pick: @escaping (EditorApp) -> Void) {
+        self.actions = actions
+        self.prompt = prompt
+        self.pick = pick
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let editor = actions.editor {
                 EditorButton(
                     editor: editor, others: actions.otherEditors,
-                    // Opener.open gives true once the request starts; macOS
-                    // tells nothing of a later failure, so no "Opened" shows.
+                    // NSWorkspace can report the result of the open in a
+                    // completion handler, but Flare passes none and does not
+                    // wait, so no "Opened" shows.
                     open: { _ = Opener.open(actions.folder, with: editor) }, pick: pick)
             }
-            if actions.prompt != nil || actions.dependabot != nil {
+            if actions.copiesPrompt || actions.dependabot != nil {
                 HStack(spacing: 12) {
-                    if let prompt = actions.prompt {
-                        SoftButton(symbol: "doc.on.doc", words: "Copy prompt") { copy(prompt) }
+                    if actions.copiesPrompt {
+                        SoftButton(symbol: "doc.on.doc", words: "Copy prompt") {
+                            Opener.copy(prompt())
+                            copied.show()
+                        }
                     }
                     Spacer(minLength: 0)
                     if let url = actions.dependabot {
@@ -113,24 +139,8 @@ struct RepoButtons: View {
                     }
                 }
             }
-            if promptCopied {
+            if copied.isOn {
                 CopiedLine(words: "Copied. Paste it into your agent.")
-            }
-        }
-    }
-
-    /// copy puts the prompt on the clipboard and shows the copied line for
-    /// 4 seconds, long enough to switch to the agent and read it.
-    private func copy(_ prompt: String) {
-        Opener.copy(prompt)
-        promptCopied = true
-        // A second click starts the 4 seconds again, so an older timer never
-        // hides the line of a newer click.
-        reset?.cancel()
-        reset = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled {
-                promptCopied = false
             }
         }
     }
@@ -168,7 +178,7 @@ struct EditorButton: View {
                     .frame(width: 1, height: 22)
                 Menu {
                     ForEach(others) { app in
-                        Button(app.name) { pick(app) }
+                        Button(editorMenuName(app, among: [editor] + others)) { pick(app) }
                     }
                 } label: {
                     Image(systemName: "chevron.down")
@@ -210,6 +220,37 @@ struct SoftButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// CopiedFlag is the state of a copied line: on after a click, and off
+/// again after `duration`. The Copy of a command and "Copy prompt" share it,
+/// so both treat a second click the same way.
+struct CopiedFlag: DynamicProperty {
+    let duration: Duration
+    @State private var on = false
+    @State private var reset: Task<Void, Never>?
+
+    init(for duration: Duration) {
+        self.duration = duration
+    }
+
+    /// isOn says whether the copied line shows.
+    var isOn: Bool { on }
+
+    /// show turns the line on and starts the time again. A second click
+    /// cancels the timer of the first, so an older timer never hides the
+    /// line of a newer click.
+    @MainActor
+    func show() {
+        on = true
+        reset?.cancel()
+        reset = Task { @MainActor in
+            try? await Task.sleep(for: duration)
+            if !Task.isCancelled {
+                on = false
+            }
+        }
     }
 }
 

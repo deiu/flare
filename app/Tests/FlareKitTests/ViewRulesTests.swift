@@ -173,19 +173,15 @@ private let dependabotPage = URL(string: "https://github.com/example/web/securit
 
 // The buttons under the title of a repo (repo fix plan design, section 4.0):
 // "Open in <Editor>" opens the folder that is open in the plan, or the repo
-// with no plan, and passes the manifest of that folder so its default app can
-// lead; the first editor is the main button and the others are the menu; no
-// editor hides the button. "Copy prompt" needs a plan to hold. Each Copy of a
-// command gives the cd line of its own folder, and a step with no command has
-// none. Only a repo gets the buttons.
+// with no plan; the first editor is the main button and the others are the
+// menu; no editor hides the button. "Copy prompt" needs a plan to hold. Only
+// a repo gets the buttons.
 @Test(arguments: [
     "a repo with a plan", "the second folder is open", "a repo with no plan", "no editor",
     "an open folder that a new scan removed", "an app",
 ])
 func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     let planned = try repoThing()
-    let prompt = Copied.agentPrompt(thingID: planned.id, repoName: planned.name, plan: planned.plan)
-    let rootLines = [[], ["cd '/r/web' && npm install 'lodash@4.17.21'"]] as [[String]]
     let thing: Thing
     var editors = [cursor, zed]
     var open = 0
@@ -194,34 +190,63 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     case "a repo with a plan":
         thing = planned
         want = RepoActions(
-            folder: "/r/web", manifest: "/r/web/package.json", editor: cursor, otherEditors: [zed],
-            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
     case "the second folder is open":
         thing = planned
         open = 1
         want = RepoActions(
-            folder: "/r/web/deploy", manifest: nil, editor: cursor, otherEditors: [zed],
-            prompt: prompt, dependabot: dependabotPage, commandLines: [[]])
+            folder: "/r/web/deploy", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
     case "a repo with no plan":
         thing = try repoThing(plan: false, dependabot: false)
-        want = RepoActions(
-            folder: "/r/web", manifest: nil, editor: cursor, otherEditors: [zed],
-            prompt: nil, dependabot: nil, commandLines: [])
+        want = RepoActions(folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: false, dependabot: nil)
     case "no editor":
         thing = planned
         editors = []
-        want = RepoActions(
-            folder: "/r/web", manifest: "/r/web/package.json", editor: nil, otherEditors: [],
-            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+        want = RepoActions(folder: "/r/web", editor: nil, otherEditors: [], copiesPrompt: true, dependabot: dependabotPage)
     case "an open folder that a new scan removed":
         thing = planned
         open = 5
         want = RepoActions(
-            folder: "/r/web", manifest: "/r/web/package.json", editor: cursor, otherEditors: [zed],
-            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
     default:
         thing = try repoThing(kind: "app")
         want = nil
     }
     #expect(repoActions(for: thing, editors: editors, open: open) == want, "\(name)")
+}
+
+// The place of the editor button passes the manifest of the open folder, so
+// the app that macOS opens it with can lead the list: the manifest of the
+// first direct package, none for a folder of Dockerfiles, none for a repo
+// with no plan. An index past the end, after a new scan, gives the first
+// folder. Any thing that is not a repo has no place.
+@Test(arguments: [
+    ("the first folder", "repo", true, 0, RepoPlace(folder: "/r/web", manifest: "/r/web/package.json") as RepoPlace?),
+    ("a folder of Dockerfiles", "repo", true, 1, RepoPlace(folder: "/r/web/deploy", manifest: nil)),
+    ("a repo with no plan", "repo", false, 0, RepoPlace(folder: "/r/web", manifest: nil)),
+    ("an open folder that a new scan removed", "repo", true, 5, RepoPlace(folder: "/r/web", manifest: "/r/web/package.json")),
+    ("an app", "app", true, 0, nil),
+])
+func theEditorPlaceIsTheOpenFolderAndItsManifest(name: String, kind: String, plan: Bool, open: Int, want: RepoPlace?) throws {
+    #expect(repoPlace(for: try repoThing(kind: kind, plan: plan), open: open) == want, "\(name)")
+}
+
+// Each Copy of a command gives the cd line of the folder of its step, never
+// of the repo root, and a step with no command gives none.
+@Test func eachCopyGivesTheCdLineOfItsFolder() throws {
+    let plan = try repoThing().plan
+    #expect(planCopyLines(plan[0]) == [[], ["cd '/r/web' && npm install 'lodash@4.17.21'"]])
+    #expect(planCopyLines(plan[1]) == [[]])
+}
+
+// Two apps with the same name show the folder that holds each in the menu,
+// the main button too, so the person can tell them apart; an app with a name
+// of its own shows the name alone.
+@Test func twoEditorsWithOneNameShowTheirFolders() {
+    let system = EditorApp(id: "id.code.system", name: "Code", url: URL(fileURLWithPath: "/Applications/Code.app"))
+    let user = EditorApp(id: "id.code.user", name: "Code", url: URL(fileURLWithPath: "/Opt/Apps/Code.app"))
+    let all = [system, zed, user]
+    #expect(editorMenuName(user, among: all) == "Code (/Opt/Apps)")
+    #expect(editorMenuName(system, among: all) == "Code (/Applications)")
+    #expect(editorMenuName(zed, among: all) == "Zed")
 }

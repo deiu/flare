@@ -11,8 +11,11 @@ import Foundation
 public protocol PromptPlanPackage {
     var name: String { get }
     var from: String { get }
-    /// The fixed version, or "" when the package has no fix.
+    /// The fixed version, or "" when the package has no fix or is malicious.
     var to: String { get }
+    /// True for a malicious package. It has no fixed version either, but
+    /// "no fix" would read as "limit its use", and the person must remove it.
+    var malicious: Bool { get }
 }
 
 /// PromptPlanStep is what the prompt needs of one step of a plan.
@@ -20,6 +23,12 @@ public protocol PromptPlanStep {
     associatedtype Package: PromptPlanPackage
     var title: String { get }
     var commands: [String] { get }
+    /// The notes of the step. For a pip pin, pipenv lock, a Yarn 1
+    /// resolution, a uv or poetry constraint, a Dockerfile FROM line and the
+    /// secrets to rotate, the note is the fix itself, so the prompt holds it.
+    var notes: [String] { get }
+    /// The override snippet of a refresh step, or "".
+    var override: String { get }
     var packages: [Package] { get }
 }
 
@@ -31,6 +40,9 @@ public protocol PromptPlanFolder {
     associatedtype Step: PromptPlanStep
     /// The absolute path of the folder.
     var folder: String { get }
+    /// The tool of the folder (npm, pnpm, yarn, uv and the others), which
+    /// names the file that an override snippet goes in.
+    var tool: String { get }
     var steps: [Step] { get }
 }
 
@@ -46,12 +58,14 @@ public enum Copied {
     /// agentPrompt gives one prompt that works for every agent. An agent
     /// with the Flare tools reads the plan with flare_repo_plan; any other
     /// agent gets the plan as text: each folder, each step title, its
-    /// commands as cd lines and its packages. The words of the first and
-    /// last sentences are the spec's (section 4.0).
+    /// commands as cd lines, its notes, its packages and its override
+    /// snippet, in the order of the detail view. The opening names only the
+    /// repo, because a plan can have many folders and the body names each
+    /// one. The words of the first and last sentences are the spec's
+    /// (section 4.0).
     public static func agentPrompt<F: PromptPlanFolder>(thingID: String, repoName: String, plan: [F]) -> String {
-        let place = plan.first.map { " (\($0.folder))" } ?? ""
         var lines = [
-            "Fix the vulnerable packages that Flare found in \(repoName)\(place). "
+            "Fix the vulnerable packages that Flare found in \(repoName). "
                 + "If you have the Flare tools, read the plan with flare_repo_plan for the thing \(thingID). "
                 + "If not, here is the plan:"
         ]
@@ -63,8 +77,20 @@ public enum Copied {
                 for command in step.commands {
                     lines.append("   Run: " + commandLine(folder: planFolder.folder, command: command))
                 }
+                for note in step.notes {
+                    lines.append("   Note: " + note)
+                }
                 for package in step.packages {
                     lines.append("   Package: " + packageWords(package))
+                }
+                if !step.override.isEmpty {
+                    let file = overrideFile(tool: planFolder.tool).map { " (\($0))" } ?? ""
+                    lines.append("   Override\(file):")
+                    // The snippet goes into the file as it is, so its own
+                    // indent stays and the prompt only moves it in.
+                    for snippetLine in step.override.split(separator: "\n", omittingEmptySubsequences: false) {
+                        lines.append("      " + snippetLine)
+                    }
                 }
             }
         }
@@ -80,7 +106,25 @@ public enum Copied {
     }
 
     private static func packageWords<P: PromptPlanPackage>(_ package: P) -> String {
-        package.to.isEmpty ? "\(package.name) \(package.from) (no fix)" : "\(package.name) \(package.from) \u{2192} \(package.to)"
+        if package.malicious {
+            return "\(package.name) \(package.from) (malicious: remove it)"
+        }
+        return package.to.isEmpty
+            ? "\(package.name) \(package.from) (no fix)" : "\(package.name) \(package.from) \u{2192} \(package.to)"
+    }
+
+    /// overrideFile names the file that the override snippet of a tool goes
+    /// in, as the engine writes the snippet (internal/things, overrideSnippet):
+    /// package.json for npm and Yarn, pnpm-workspace.yaml for pnpm and
+    /// pyproject.toml for uv. Any other tool gives nil, and the prompt then
+    /// names no file.
+    private static func overrideFile(tool: String) -> String? {
+        switch tool {
+        case "npm", "yarn": "package.json"
+        case "pnpm": "pnpm-workspace.yaml"
+        case "uv": "pyproject.toml"
+        default: nil
+        }
     }
 }
 
