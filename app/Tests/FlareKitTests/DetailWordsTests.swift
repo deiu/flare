@@ -115,3 +115,15 @@ func theFixedVersionNamesTheBrowserOfAnEngineFix(name: String, fixed: String, fi
 func onlyWebLinksOpen(name: String, text: String, opens: Bool) {
     #expect((webLink(text) != nil) == opens, "\(name)")
 }
+
+// A package row of the fix plan says where its version goes. A package with
+// no fix has no arrow, because an arrow to nothing reads as a broken row,
+// and a malicious package shows only its version: its tag says what to do.
+@Test(arguments: [
+    ("a fix", "4.17.20", "4.17.21", false, "4.17.20 → 4.17.21"),
+    ("no fix", "2.3.0", "", false, "2.3.0, no fix yet"),
+    ("malicious", "1.0.1", "", true, "1.0.1"),
+])
+func aPackageRowSaysWhereItsVersionGoes(name: String, from: String, to: String, malicious: Bool, want: String) {
+    #expect(planVersionWords(from: from, to: to, malicious: malicious) == want, "\(name)")
+}

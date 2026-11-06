@@ -1,0 +1,386 @@
+import SwiftUI
+
+// The fix plan of a repo in the detail view (repo fix plan design, sections
+// 3 and 4.0): one plan for each project folder, the most urgent folder open
+// and the others folded, each step with its commands, notes and packages.
+// The app never runs a command (main design 6.1): each command block can be
+// selected, and its "Copy" puts one full line on the clipboard,
+// `cd '<folder>' && <command>`, that works in any terminal. A real step can
+// hold 85 packages and many notes, so a step shows the first few of each and
+// a button that shows the rest in place. The rows are plain stacks, not lazy
+// ones, because the popover measures the detail view to size its scroll
+// view, and a lazy stack that never measured its rows draws nothing.
+
+/// PlanFolding is which folders of a plan show and which one is open. Only
+/// one folder is open at a time: the most urgent at first, then the one the
+/// person clicks, so the plan of a monorepo with 24 lock folders never fills
+/// the popover (design section 3, review focus 1).
+struct PlanFolding: Equatable {
+    /// The index of the folder whose steps show.
+    private(set) var open = 0
+    /// True once the person pressed "N more folders".
+    private(set) var showsAll = false
+
+    /// shown gives the folders whose header shows, in plan order: the first
+    /// alone, or all once the person asked for them.
+    func shown(count: Int) -> Range<Int> {
+        showsAll ? 0..<count : 0..<min(count, 1)
+    }
+
+    /// moreWords gives the words of the button that shows the folded
+    /// folders, or nil when no folder is folded.
+    func moreWords(count: Int) -> String? {
+        let folded = shown(count: count).count < count ? count - 1 : 0
+        switch folded {
+        case 0: return nil
+        case 1: return "1 more folder"
+        default: return "\(folded) more folders"
+        }
+    }
+
+    mutating func showAll() {
+        showsAll = true
+    }
+
+    /// select opens the folder at `index` and closes the one that was open.
+    /// A folder after the first can be clicked only once all show, and they
+    /// stay shown, so the open folder never hides.
+    mutating func select(_ index: Int) {
+        open = index
+    }
+}
+
+/// PlanSection is the "Fix plan" part of the detail view of a repo with a
+/// plan. It takes the place of the action block (design section 4.0).
+struct PlanSection: View {
+    let thing: Thing
+    /// Opens every override snippet at first; only the render tests set it,
+    /// so the picture shows the snippet block.
+    var overridesOpen = false
+
+    @State private var folding = PlanFolding()
+
+    var body: some View {
+        let plan = thing.plan
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Fix plan")
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.quiet)
+            ForEach(Array(folding.shown(count: plan.count)), id: \.self) { index in
+                PlanFolderView(
+                    folder: plan[index], repoName: thing.name, isOpen: folding.open == index,
+                    foldable: plan.count > 1, overridesOpen: overridesOpen, open: { folding.select(index) })
+            }
+            if let words = folding.moreWords(count: plan.count) {
+                Button { folding.showAll() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(words)
+                            .font(Theme.font(13, .medium))
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+}
+
+/// PlanFolderView is one folder of a plan: its header, and when it is open,
+/// its numbered steps and its closing line.
+struct PlanFolderView: View {
+    let folder: PlanFolder
+    let repoName: String
+    let isOpen: Bool
+    /// False when the plan has one folder: its header then needs no chevron.
+    let foldable: Bool
+    let overridesOpen: Bool
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if isOpen {
+                ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
+                    PlanStepView(
+                        number: index + 1, step: step, folder: folder.folder, overrideOpen: overridesOpen)
+                }
+                if !folder.closing.isEmpty {
+                    Text(folder.closing)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// The header names the folder relative to the repo, or the repo at its
+    /// root, and the tool, so the person knows where the commands go.
+    private var header: some View {
+        // An open header does nothing on a click, but it is not disabled,
+        // because a disabled button dims the name of the open folder.
+        Button { if !isOpen { open() } } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if foldable {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.quiet)
+                        .frame(width: 12)
+                }
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+                Text(folder.relative.isEmpty ? repoName : folder.relative)
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(isOpen ? Theme.text : Theme.soft)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if !folder.tool.isEmpty {
+                    Text("· \(folder.tool)")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.quiet)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// PlanStepView is one step: its number and title, its commands, its notes,
+/// its packages and, for a refresh step, the override snippet on request.
+struct PlanStepView: View {
+    let number: Int
+    let step: PlanStep
+    /// The absolute folder of the step, for the line that Copy gives.
+    let folder: String
+
+    @State private var showsOverride: Bool
+    @State private var showsAllNotes = false
+    @State private var showsAllPackages = false
+
+    init(number: Int, step: PlanStep, folder: String, overrideOpen: Bool = false) {
+        self.number = number
+        self.step = step
+        self.folder = folder
+        _showsOverride = State(initialValue: overrideOpen)
+    }
+
+    /// How many notes and packages a step shows before its "Show all"
+    /// button: enough for a usual step, few enough that a step with 85
+    /// packages stays one screen.
+    static let notesShown = 3
+    static let packagesShown = 5
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(Theme.font(11, .medium))
+                .foregroundStyle(Theme.soft)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Theme.softFill))
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(step.title)
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(step.commands.enumerated()), id: \.offset) { _, command in
+                    CodeBlock(text: command, copyText: Copied.commandLine(folder: folder, command: command))
+                }
+                notes
+                packages
+                if !step.override.isEmpty {
+                    overrideBlock
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notes: some View {
+        let shown = showsAllNotes ? step.notes : Array(step.notes.prefix(Self.notesShown))
+        ForEach(Array(shown.enumerated()), id: \.offset) { _, note in
+            Text(note)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !showsAllNotes, step.notes.count > Self.notesShown {
+            ShowMoreButton(words: "Show all \(step.notes.count) notes") { showsAllNotes = true }
+        }
+    }
+
+    @ViewBuilder
+    private var packages: some View {
+        if !step.packages.isEmpty {
+            let shown = showsAllPackages ? step.packages : Array(step.packages.prefix(Self.packagesShown))
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, package in
+                    PlanPackageRow(package: package, showsRelease: step.kind == "major")
+                }
+            }
+            .padding(.top, 2)
+            if !showsAllPackages, step.packages.count > Self.packagesShown {
+                ShowMoreButton(words: "Show all \(step.packages.count) packages") { showsAllPackages = true }
+            }
+        }
+    }
+
+    /// The override pins each package of the step at its fixed version. It
+    /// is folded, because the person needs it only when a refresh leaves a
+    /// package old (design section 3).
+    private var overrideBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { showsOverride.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showsOverride ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 12)
+                    Text("Override")
+                        .font(Theme.font(12, .medium))
+                }
+                .foregroundStyle(Theme.soft)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showsOverride {
+                // The snippet goes into a file as it is, so Copy gives the
+                // snippet alone, with no cd line.
+                CodeBlock(text: step.override, copyText: step.override)
+            }
+        }
+    }
+}
+
+/// PlanPackageRow is one package of a step: its name and versions, the
+/// package that brings it in, its tags and, for a new major, its release
+/// notes.
+struct PlanPackageRow: View {
+    let package: PlanPackage
+    let showsRelease: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                let versions = planVersionWords(from: package.from, to: package.to, malicious: package.malicious)
+                Text("\(Text(package.name).font(Theme.mono(12)).foregroundStyle(Theme.text))  \(Text(versions).font(Theme.font(12)).foregroundStyle(Theme.muted))")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if showsRelease, let url = webLink(package.releaseURL) {
+                    WebLinkLabel(words: "Release notes", url: url)
+                }
+            }
+            if !package.via.isEmpty {
+                Text("comes in through \(package.via)")
+                    .font(Theme.font(11))
+                    .foregroundStyle(Theme.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if package.malicious || package.dev {
+                HStack(spacing: 8) {
+                    if package.malicious {
+                        TagPill(words: "Malicious package", color: Theme.urgent)
+                    }
+                    if package.dev {
+                        TagPill(words: "Only in development tools", color: Theme.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// CodeBlock is a command or a snippet in a mono block whose text can be
+/// selected, with a "Copy" button. The block shows `text`; Copy puts
+/// `copyText` on the clipboard, which for a command is the full cd line.
+struct CodeBlock: View {
+    let text: String
+    let copyText: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(text)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+            CopyButton(text: copyText)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+    }
+}
+
+/// CopyButton puts its text on the clipboard and says "Copied" for 2
+/// seconds, so the person sees that the click worked. It runs nothing.
+struct CopyButton: View {
+    let text: String
+
+    @State private var copied = false
+    @State private var reset: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            Opener.copy(text)
+            copied = true
+            // A second click starts the 2 seconds again, so an older
+            // timer never clears the word of a newer click.
+            reset?.cancel()
+            reset = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled {
+                    copied = false
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if copied {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                Text(copied ? "Copied" : "Copy")
+                    .font(Theme.font(11, .medium))
+            }
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 56, minHeight: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// ShowMoreButton shows the rest of a capped list in place.
+struct ShowMoreButton: View {
+    let words: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(words)
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

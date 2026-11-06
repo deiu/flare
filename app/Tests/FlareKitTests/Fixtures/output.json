@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T13:06:50.762808+01:00",
+  "generated": "2026-11-06T14:11:18.246407+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
   "stale": {},
@@ -156,7 +156,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -231,7 +231,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -310,7 +310,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -389,7 +389,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -465,7 +465,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -555,7 +555,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -645,7 +645,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T13:06:50.762808+01:00",
+      "first_seen": "2026-11-06T14:11:18.246407+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -680,8 +680,8 @@
       },
       "not_sure": false,
       "effort": {
-        "code": "code_change",
-        "label": "Code change"
+        "code": "one_command",
+        "label": "One command"
       },
       "action": {
         "type": "bump_dependency",
@@ -730,6 +730,34 @@
           "fixed": "4.17.21",
           "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
           "attack_url": ""
+        }
+      ],
+      "plan": [
+        {
+          "folder": "/tmp/flare-fixture/code-npm/app",
+          "relative": "",
+          "tool": "npm",
+          "lock_file": "package-lock.json",
+          "steps": [
+            {
+              "kind": "update",
+              "title": "Update the direct packages in their major version",
+              "commands": [
+                "npm install 'lodash@4.17.21'"
+              ],
+              "notes": [],
+              "packages": [
+                {
+                  "name": "lodash",
+                  "from": "4.17.20",
+                  "to": "4.17.21",
+                  "manifest": "/tmp/flare-fixture/code-npm/app/package.json",
+                  "line": 3
+                }
+              ]
+            }
+          ],
+          "closing": "Then run your tests, commit package-lock.json, and press Scan now."
         }
       ]
     },
@@ -803,6 +831,36 @@
           "attack_url": "",
           "malicious": true
         }
+      ],
+      "plan": [
+        {
+          "folder": "/tmp/flare-fixture/code-malicious",
+          "relative": "",
+          "tool": "npm",
+          "lock_file": "package-lock.json",
+          "steps": [
+            {
+              "kind": "remove",
+              "title": "Remove the malicious packages",
+              "commands": [],
+              "notes": [
+                "Remove the malicious packages from the project, and change to a safe version if one exists.",
+                "Rotate the secrets on this Mac, because install scripts can already have run."
+              ],
+              "packages": [
+                {
+                  "name": "evil-pkg",
+                  "from": "1.0.1",
+                  "to": "",
+                  "malicious": true,
+                  "manifest": "/tmp/flare-fixture/code-malicious/package.json",
+                  "line": 3
+                }
+              ]
+            }
+          ],
+          "closing": "Then run your tests, commit package-lock.json, and press Scan now."
+        }
       ]
     },
     {
@@ -875,8 +933,8 @@
       },
       "not_sure": false,
       "effort": {
-        "code": "code_change",
-        "label": "Code change"
+        "code": "one_command",
+        "label": "One command"
       },
       "action": {
         "type": "bump_dependency",
@@ -925,6 +983,35 @@
           "fixed": "4.17.21",
           "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
           "attack_url": ""
+        }
+      ],
+      "plan": [
+        {
+          "folder": "/tmp/flare-fixture/code-npm/tools",
+          "relative": "",
+          "tool": "npm",
+          "lock_file": "package-lock.json",
+          "steps": [
+            {
+              "kind": "update",
+              "title": "Update the direct packages in their major version",
+              "commands": [
+                "npm install 'lodash@4.17.21'"
+              ],
+              "notes": [],
+              "packages": [
+                {
+                  "name": "lodash",
+                  "from": "4.17.20",
+                  "to": "4.17.21",
+                  "dev": true,
+                  "manifest": "/tmp/flare-fixture/code-npm/tools/package.json",
+                  "line": 3
+                }
+              ]
+            }
+          ],
+          "closing": "Then run your tests, commit package-lock.json, and press Scan now."
         }
       ]
     },

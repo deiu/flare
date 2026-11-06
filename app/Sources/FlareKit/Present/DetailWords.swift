@@ -114,6 +114,20 @@ func fixedWords(_ fixed: String, fixedIn: String, malicious: Bool = false) -> St
     return "Fixed in \(fixed)"
 }
 
+/// planVersionWords says where the version of a package of the fix plan
+/// goes: "4.17.20 → 4.17.21". A package with no fix gets no arrow, because an
+/// arrow to nothing reads as a broken row. A malicious package shows only its
+/// version, because its tag already says to remove it.
+func planVersionWords(from: String, to: String, malicious: Bool) -> String {
+    if malicious {
+        return from
+    }
+    if to.isEmpty {
+        return "\(from), no fix yet"
+    }
+    return "\(from) \u{2192} \(to)"
+}
+
 /// webLink gives the URL of a link that the app may open, or nil. Only an
 /// http or https link opens, in the default browser, because a link of
 /// another scheme in a record could open a program on the Mac. The engine

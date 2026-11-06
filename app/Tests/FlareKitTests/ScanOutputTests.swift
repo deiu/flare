@@ -49,6 +49,12 @@ private func outputJSON(things: String) -> Data {
         // The app shows the sentence of the reason and never the code
         // (things design, section 3.4), so each reason code needs its text.
         #expect(output.texts[thing.reason.code] != nil, "\(thing.reason.code)")
+        // The engine gives each repo its fix plan (repo fix plan design,
+        // section 3); an empty plan here means the app reads a JSON name
+        // that the engine does not write.
+        if thing.kind == "repo" {
+            #expect(thing.plan.first?.steps.first?.packages.isEmpty == false, "\(thing.name)")
+        }
     }
     // The engine writes "generated" with fractional seconds and the test
     // feed time without them, so both date forms are read here.
@@ -159,3 +165,66 @@ private let flawFields = #"""
                    "exploited": true, "likely": true, "fixed": "3.0.0", "url": "https://example.com/advisory",
                    "attack_url": "https://example.com/attack", "fixed_in": "Chrome", "malicious": true}]
     """#
+
+// Each plan field has a JSON name of its own; a typo in one would read as
+// "none" and pass every other test, so every field here has a value that no
+// default gives.
+@Test func readsThePlanOfARepo() throws {
+    let plan = #"""
+        , "dependabot_url": "https://github.com/example/web/security/dependabot",
+        "plan": [{"folder": "/Users/me/dev/web/apps/site", "relative": "apps/site", "tool": "pnpm",
+                  "lock_file": "pnpm-lock.yaml", "closing": "Then run your tests.",
+                  "steps": [{"kind": "refresh", "title": "Refresh the indirect packages",
+                             "commands": ["pnpm update -r 'ws'"], "notes": ["If ws stays old, update the parent."],
+                             "override": "overrides:\n  \"ws\": \"8.17.1\"",
+                             "packages": [{"name": "ws", "from": "8.11.0", "to": "8.17.1", "via": "socket.io",
+                                           "dev": true, "malicious": true, "manifest": "/Users/me/dev/web/package.json",
+                                           "line": 12, "release_url": "https://www.npmjs.com/package/ws?activeTab=versions"}]}]}]
+        """#
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(kind: "repo", extra: plan)))
+    let thing = try #require(output.things.first)
+    #expect(thing.dependabotURL == URL(string: "https://github.com/example/web/security/dependabot"))
+    let folder = try #require(thing.plan.first)
+    #expect(folder.folder == "/Users/me/dev/web/apps/site")
+    #expect(folder.relative == "apps/site")
+    #expect(folder.tool == "pnpm")
+    #expect(folder.lockFile == "pnpm-lock.yaml")
+    #expect(folder.closing == "Then run your tests.")
+    let step = try #require(folder.steps.first)
+    #expect(step.kind == "refresh")
+    #expect(step.title == "Refresh the indirect packages")
+    #expect(step.commands == ["pnpm update -r 'ws'"])
+    #expect(step.notes == ["If ws stays old, update the parent."])
+    #expect(step.override == "overrides:\n  \"ws\": \"8.17.1\"")
+    let package = try #require(step.packages.first)
+    #expect(package.name == "ws")
+    #expect(package.from == "8.11.0")
+    #expect(package.to == "8.17.1")
+    #expect(package.via == "socket.io")
+    #expect(package.dev)
+    #expect(package.malicious)
+    #expect(package.manifest == "/Users/me/dev/web/package.json")
+    #expect(package.line == 12)
+    #expect(package.releaseURL == "https://www.npmjs.com/package/ws?activeTab=versions")
+}
+
+// A thing from an engine older than the plan, a thing that is not a repo,
+// and a plan whose lists Go wrote as null all still show: the app falls back
+// to the action of the thing. A Dependabot link that is not a web link is
+// dropped, because the app is the program that opens it.
+@Test(arguments: [
+    ("no plan field", "", 0),
+    ("a null plan", #", "plan": null, "dependabot_url": """#, 0),
+    ("a link of another scheme", #", "dependabot_url": "file:///etc/passwd""#, 0),
+    ("null lists in a folder", #", "plan": [{"folder": "/x", "steps": [{"kind": "update", "commands": null, "notes": null, "packages": null}]}]"#, 1),
+])
+func readsAThingWithNoPlan(name: String, extra: String, folders: Int) throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(extra: extra)))
+    let thing = try #require(output.things.first, "\(name)")
+    #expect(thing.plan.count == folders, "\(name)")
+    #expect(thing.dependabotURL == nil, "\(name)")
+    let step = thing.plan.first?.steps.first
+    #expect(step?.commands.isEmpty ?? true, "\(name)")
+    #expect(step?.notes.isEmpty ?? true, "\(name)")
+    #expect(step?.packages.isEmpty ?? true, "\(name)")
+}

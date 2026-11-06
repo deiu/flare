@@ -4,11 +4,12 @@ import SwiftUI
 // D, "Detail: Chrome"; stage 1 polish plan, Task 3). It shows only what the
 // engine gives: the reason with its plain sentence, the effort, the action
 // with its steps and command, for a repo the commands of its other actions,
-// and what the update fixes, flaw by flaw. Vulnerability IDs show only in
-// the flaw rows. The one button that acts opens the app or System Settings,
-// which is not a fix command (owner, stage 1 polish, point 3). Stage 1 has
-// no "Copy" and no "Not relevant…" button; the command text can be selected
-// and copied by hand.
+// and what the update fixes, flaw by flaw; a repo with a fix plan shows the
+// plan in place of its actions. Vulnerability IDs show only in the flaw
+// rows. The one button that acts opens the app or System Settings, which is
+// not a fix command (owner, stage 1 polish, point 3). Only the commands of a
+// plan have "Copy" (repo fix plan design, section 4.0); other command text
+// can be selected and copied by hand. Stage 1 has no "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -18,6 +19,7 @@ public struct DetailView: View {
     let back: () -> Void
     let showFlaws: () -> Void
     let exists: (String) -> Bool
+    let overridesOpen: Bool
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
@@ -33,16 +35,18 @@ public struct DetailView: View {
     }
 
     // The render tests give the file check, because the apps of their
-    // outputs are not on the Mac that runs them.
+    // outputs are not on the Mac that runs them, and can open the override
+    // snippets of a plan, so the picture shows them.
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool
+        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false
     ) {
         self.thing = thing
         self.sentence = sentence
         self.back = back
         self.showFlaws = showFlaws
         self.exists = exists
+        self.overridesOpen = overridesOpen
     }
 
     public var body: some View {
@@ -62,9 +66,16 @@ public struct DetailView: View {
                 FlawsSection(thing: thing, showAll: showFlaws)
             }
             Rule()
-            howToFix
-            if thing.kind == "repo", !otherActions.isEmpty {
-                otherFixes
+            // A repo with a plan shows the plan in place of its action
+            // block (repo fix plan design, section 4.0). A repo from an
+            // older engine has no plan and keeps the view it had.
+            if thing.kind == "repo", !thing.plan.isEmpty {
+                PlanSection(thing: thing, overridesOpen: overridesOpen)
+            } else {
+                howToFix
+                if thing.kind == "repo", !otherActions.isEmpty {
+                    otherFixes
+                }
             }
             // The line closes the view, below every command that it is
             // about (board D puts it under the command block).

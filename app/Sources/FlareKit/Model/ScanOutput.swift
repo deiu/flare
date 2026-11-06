@@ -87,10 +87,19 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// Why an update of a host browser may not fix its engine flaws; nil for
     /// every other thing.
     public let note: String?
+    /// The fix plan of a repo, one folder for each lock file, the most
+    /// urgent folder first (repo fix plan design, section 3). Every other
+    /// thing, and a repo from an older engine, has none.
+    public let plan: [PlanFolder]
+    /// The Dependabot page of a repo with a GitHub remote; nil for every
+    /// other thing. Only an http or https link is kept, as for every link
+    /// that the app opens (webLink).
+    public let dependabotURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case id, place, kind, name, location, when, reason, detail, effort
-        case action, actions, flaws, critical, counts, note
+        case action, actions, flaws, critical, counts, note, plan
+        case dependabotURL = "dependabot_url"
         case notSure = "not_sure"
         case tomorrowUntil = "tomorrow_until"
         case notChecked = "not_checked"
@@ -120,8 +129,124 @@ public struct Thing: Decodable, Sendable, Identifiable {
         flawList = try c.decodeIfPresent([Flaw].self, forKey: .flawList) ?? []
         let note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         self.note = note.isEmpty ? nil : note
+        plan = try c.decodeIfPresent([PlanFolder].self, forKey: .plan) ?? []
+        dependabotURL = webLink(try c.decodeIfPresent(String.self, forKey: .dependabotURL) ?? "")
     }
 }
+
+/// PlanFolder is the plan of one project folder: one lock file, one go.mod,
+/// or the Dockerfiles of one folder (internal/things/plan.go). Every field
+/// reads as none when it is missing, so a plan from a later engine with a
+/// field less still shows.
+public struct PlanFolder: Decodable, Sendable, Equatable {
+    /// The absolute path of the folder.
+    public let folder: String
+    /// The folder relative to the repo, "" at the repo root.
+    public let relative: String
+    /// npm, pnpm, yarn, uv, poetry, pipenv, pip, go or docker, or "" when
+    /// Flare does not know the tool of the lock file.
+    public let tool: String
+    /// The base name of the lock file, "" for a folder of Dockerfiles.
+    public let lockFile: String
+    public let steps: [PlanStep]
+    /// The last line of the folder: test, commit and scan again.
+    public let closing: String
+
+    enum CodingKeys: String, CodingKey {
+        case folder, relative, tool, steps, closing
+        case lockFile = "lock_file"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? ""
+        relative = try c.decodeIfPresent(String.self, forKey: .relative) ?? ""
+        tool = try c.decodeIfPresent(String.self, forKey: .tool) ?? ""
+        lockFile = try c.decodeIfPresent(String.self, forKey: .lockFile) ?? ""
+        // Go writes a nil list as null; both read as none.
+        steps = try c.decodeIfPresent([PlanStep].self, forKey: .steps) ?? []
+        closing = try c.decodeIfPresent(String.self, forKey: .closing) ?? ""
+    }
+}
+
+/// PlanStep is one step of a folder. Kind stays a string, because a kind
+/// that a later engine adds must still show its title and commands.
+public struct PlanStep: Decodable, Sendable, Equatable {
+    /// remove, update, refresh, major or other.
+    public let kind: String
+    public let title: String
+    /// The commands of the step, in the order the person runs them in the
+    /// folder; empty when the tool has none. The app never runs them.
+    public let commands: [String]
+    /// The notes of the step as the engine gives them. A note that the
+    /// engine joined for several packages holds `<name>` and `<version>`;
+    /// each package row shows its own values.
+    public let notes: [String]
+    /// The override snippet of the tool for a refresh step, or "".
+    public let override: String
+    public let packages: [PlanPackage]
+
+    enum CodingKeys: String, CodingKey {
+        case kind, title, commands, notes, override, packages
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        commands = try c.decodeIfPresent([String].self, forKey: .commands) ?? []
+        notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
+        override = try c.decodeIfPresent(String.self, forKey: .override) ?? ""
+        packages = try c.decodeIfPresent([PlanPackage].self, forKey: .packages) ?? []
+    }
+}
+
+/// PlanPackage is one package of a step: one name and installed version.
+public struct PlanPackage: Decodable, Sendable, Equatable {
+    public let name: String
+    /// The installed version.
+    public let from: String
+    /// The version that fixes every flaw of the package, "" when no fix
+    /// exists or the package is malicious.
+    public let to: String
+    /// The package that brings it in, the top of its chain, or "".
+    public let via: String
+    /// True when only development dependencies bring the package in.
+    public let dev: Bool
+    public let malicious: Bool
+    /// The absolute path of the manifest of a direct package, or "".
+    public let manifest: String
+    /// The 1-based line of the package in the manifest, 0 when not found.
+    public let line: Int
+    /// The version list of a package that moves to a new major, or "".
+    public let releaseURL: String
+
+    enum CodingKeys: String, CodingKey {
+        case name, from, to, via, dev, malicious, manifest, line
+        case releaseURL = "release_url"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        from = try c.decodeIfPresent(String.self, forKey: .from) ?? ""
+        to = try c.decodeIfPresent(String.self, forKey: .to) ?? ""
+        // The engine leaves these out when they are empty (omitempty).
+        via = try c.decodeIfPresent(String.self, forKey: .via) ?? ""
+        dev = try c.decodeIfPresent(Bool.self, forKey: .dev) ?? false
+        malicious = try c.decodeIfPresent(Bool.self, forKey: .malicious) ?? false
+        manifest = try c.decodeIfPresent(String.self, forKey: .manifest) ?? ""
+        line = try c.decodeIfPresent(Int.self, forKey: .line) ?? 0
+        releaseURL = try c.decodeIfPresent(String.self, forKey: .releaseURL) ?? ""
+    }
+}
+
+// The plan types give the prompt of "Copy prompt" what it needs
+// (Places/Opener.swift, Copied.agentPrompt); their fields already have the
+// names of the protocols.
+extension PlanFolder: PromptPlanFolder {}
+extension PlanStep: PromptPlanStep {}
+extension PlanPackage: PromptPlanPackage {}
 
 /// FlawCounts counts the flaws of a thing (internal/things/flaws.go). The
 /// levels count every flaw once and add up to `flaws`; exploited and likely

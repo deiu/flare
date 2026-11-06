@@ -407,3 +407,128 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     #expect(image.height >= 560 * 2)
     #expect(image.height <= 720 * 2)
 }
+
+/// planPackageJSON is one package of a plan step as the engine writes it;
+/// the engine leaves out the empty optional fields.
+private func planPackageJSON(
+    _ name: String, _ from: String, _ to: String, via: String = "", dev: Bool = false, malicious: Bool = false,
+    line: Int = 0, release: String = ""
+) -> String {
+    var fields = [#""name": "\#(name)""#, #""from": "\#(from)""#, #""to": "\#(to)""#]
+    if !via.isEmpty { fields.append(#""via": "\#(via)""#) }
+    if dev { fields.append(#""dev": true"#) }
+    if malicious { fields.append(#""malicious": true"#) }
+    if line > 0 { fields += [#""manifest": "/Users/me/dev/web/package.json""#, #""line": \#(line)"#] }
+    if !release.isEmpty { fields.append(#""release_url": "\#(release)""#) }
+    return "{" + fields.joined(separator: ", ") + "}"
+}
+
+/// planOutput has one repo with a fix plan. With `folders` 2, the first
+/// folder has a remove, an update, a refresh with an override and a parent,
+/// and a new major with its release link, and the second folder is a folder
+/// of Dockerfiles with an other step. With more folders, each folder has one
+/// small update step, as a monorepo with many lock files. The
+/// names are generic, because the PNG files go into Git
+/// (inventory-stays-on-the-mac).
+private func planOutput(folders: Int) throws -> ScanOutput {
+    let refreshed = [
+        planPackageJSON("ws", "8.11.0", "8.17.1", via: "socket.io"),
+        planPackageJSON("braces", "3.0.2", "3.0.3", via: "socket.io"),
+        planPackageJSON("cookie", "0.5.0", "0.7.0", via: "socket.io"),
+        planPackageJSON("path-to-regexp", "0.1.7", "0.1.12", via: "socket.io"),
+        planPackageJSON("micromatch", "4.0.5", "4.0.8", via: "socket.io", dev: true),
+        planPackageJSON("send", "0.18.0", "0.19.0", via: "socket.io"),
+        planPackageJSON("body-parser", "1.20.1", "1.20.3", via: "socket.io"),
+    ]
+    // The snippet is a JSON string inside the JSON, so its quotes and line
+    // ends are written escaped, as the engine writes them.
+    let override = #"\"overrides\": {\n  \"ws\": \"8.17.1\",\n  \"braces\": \"3.0.3\"\n}"#
+    let root = """
+        {"folder": "/Users/me/dev/web", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
+         "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+         "steps": [
+          {"kind": "remove", "title": "Remove the malicious packages, and remove or limit the packages with no fix",
+           "commands": [], "notes": [
+             "Remove the malicious packages from the project, and change to a safe version if one exists.",
+             "Rotate the secrets on this Mac, because install scripts can already have run.",
+             "For a package with no fix: remove it or limit its use."],
+           "packages": [\(planPackageJSON("evil-pkg", "1.0.1", "", malicious: true, line: 14)),
+                        \(planPackageJSON("old-parser", "2.3.0", "", via: "legacy-kit"))]},
+          {"kind": "update", "title": "Update the direct packages in their major version",
+           "commands": ["npm install 'lodash@4.17.21' 'express@4.21.2' 'eslint-plugin-import@2.31.0'"], "notes": [],
+           "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 9)),
+                        \(planPackageJSON("express", "4.18.2", "4.21.2", line: 8)),
+                        \(planPackageJSON("eslint-plugin-import", "2.27.5", "2.31.0", dev: true, line: 21))]},
+          {"kind": "refresh", "title": "Refresh the indirect packages",
+           "commands": ["npm update 'ws' 'braces' 'cookie' 'path-to-regexp' 'micromatch' 'send' 'body-parser'"],
+           "notes": [
+             "ws and braces: Flare cannot tell whether package.json lists <name>. If it does, run npm install '<name>@<version>' instead.",
+             "If package-lock.json still has an older version of a package, update the package that brings it in (socket.io), or set it to its fixed version or later in overrides."],
+           "override": "\(override)",
+           "packages": [\(refreshed.joined(separator: ","))]},
+          {"kind": "major", "title": "Move to a new major version",
+           "commands": ["npm install 'axios@1.7.4'"],
+           "notes": ["Read the release notes of each package first, and run your tests after this: a new major version can change how a package works."],
+           "packages": [\(planPackageJSON("axios", "0.27.2", "1.7.4", line: 7, release: "https://www.npmjs.com/package/axios?activeTab=versions"))]}
+         ]}
+        """
+    let docker = """
+        {"folder": "/Users/me/dev/web/deploy", "relative": "deploy", "tool": "docker", "lock_file": "",
+         "closing": "Then rebuild and test the image, commit Dockerfile, and press Scan now.",
+         "steps": [{"kind": "other", "title": "Move the base image to node:22", "commands": [],
+                    "notes": ["Change the FROM line of Dockerfile to node:22."],
+                    "packages": [\(planPackageJSON("node", "18", "22"))]}]}
+        """
+    func member(_ i: Int) -> String {
+        """
+        {"folder": "/Users/me/dev/web/packages/lib-\(i)", "relative": "packages/lib-\(i)", "tool": "npm",
+         "lock_file": "package-lock.json", "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+         "steps": [{"kind": "update", "title": "Update the direct packages in their major version",
+                    "commands": ["npm install 'lodash@4.17.21'"], "notes": [],
+                    "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 5))]}]}
+        """
+    }
+    let plan = folders <= 2 ? Array([root, docker].prefix(folders)) : (1...folders).map(member)
+    let json = """
+        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+          {"id": "repo|/Users/me/dev/web", "place": "code", "kind": "repo", "name": "web",
+           "location": "/Users/me/dev/web", "when": "today",
+           "reason": {"code": "malicious", "label": "Malicious package"}, "not_sure": false,
+           "effort": {"code": "code_change", "label": "Code change"},
+           "action": {"type": "remove_dependency", "title": "Remove evil-pkg"},
+           "flaws": 14, "critical": 2, "counts": {"exploited": 0, "likely": 0, "critical": 2, "high": 5, "medium": 6, "low": 1, "unknown": 0},
+           "dependabot_url": "https://github.com/example/web/security/dependabot",
+           "plan": [\(plan.joined(separator: ","))]}
+        ],
+        "texts": {"malicious": "This package was published to steal data or run harmful code. Remove it today."}}
+        """
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+// A repo with a fix plan: the plan in place of the action block, the first
+// folder open with every step kind, the override snippet open, and the
+// second folder folded.
+@MainActor
+@Test func theDetailOfARepoWithAPlanRenders() throws {
+    let output = try planOutput(folders: 2)
+    let image = try render(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            overridesOpen: true),
+        name: "repo-plan")
+    expectPopoverSized(image, minHeight: 900)
+}
+
+// A monorepo with 24 lock folders: only the first folder is open, and the
+// other 23 fold under one line, so the picture stays about as tall as one
+// folder (review focus 1). With every folder open it would be more than
+// 3,000 points tall.
+@MainActor
+@Test func theDetailOfAMonorepoFoldsItsFolders() throws {
+    let output = try planOutput(folders: 24)
+    let image = try render(
+        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "repo-plan-folded")
+    expectPopoverSized(image, minHeight: 400)
+    #expect(image.height <= 800 * 2)
+}
