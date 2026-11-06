@@ -18,10 +18,15 @@ cp "$bin_dir/Flare" "$app/Contents/MacOS/Flare"
 cp bin/flare-engine "$app/Contents/MacOS/flare-engine"
 
 # The committed plist is the template; only the bundle copy gets the version.
+# macOS expects dotted numbers in both version keys, so the commit goes in a
+# key of its own; --dirty marks a build from a changed tree (ruling R134).
 cp app/Info.plist "$app/Contents/Info.plist"
-version="$(git describe --always)"
+version="0.1.0"
+build="$(git rev-list --count HEAD)"
+commit="$(git describe --always --dirty)"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
+plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
 
 # First "Apple Development:" identity, else ad hoc. Never "Developer ID".
 identity="$(security find-identity -v -p codesigning |
@@ -42,4 +47,6 @@ codesign --verify --deep --strict "$app"
 
 echo "bundle: $app"
 echo "version: $version"
+echo "build: $build"
+echo "commit: $commit"
 echo "identity: $label"
