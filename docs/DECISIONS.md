@@ -11,6 +11,15 @@ Last update: 2026-11-06 (app stage 1 built; repo fix plan built). Use this file 
 | 3. UI design talk with the owner | Started 2026-11-05. The owner chose a direction (option D, "Focus") and the app icon (the arc flare) for now. The boards, renders and briefs are in `docs/design/ui/`. The alert rules and the daily summary are decided (ruling R69). The engine changes that the design needs are built (plan `docs/superpowers/plans/2026-11-05-things.md`). It ended for stage 1: the owner approved the app stages spec on 2026-11-06, and stage 1 is built from design D. The design is not final, so later stages may change details (`docs/design/ui/README.md`). |
 | 4. App (Swift, SwiftUI) | Stage 1 is built and waits for the owner's live check (plan `docs/superpowers/plans/2026-11-05-app-stage-1.md`, spec `docs/superpowers/specs/2026-11-05-app-stages-design.md`, rulings R104 to R136; the repo fix plan on top of it, spec `docs/superpowers/specs/2026-11-06-repo-fix-plan-design.md`, rulings R151 to R168, and the later app changes R169 to R173). The Swift package is in `app/`; `scripts/build-app.sh` makes `build/Flare.app`. The owner's steps are in `docs/QA.md`, section 4b. |
 
+Next, in this order (keep this list current; remove a line when its work is done):
+
+1. The owner's live check of app stage 1 and the repo fix plan: `docs/QA.md` section 4b.
+2. The owner decides how Flare treats findings in test files (section 4, item 9). Build the choice before stage 2, because it changes what the lists show.
+3. App stage 2, "Act" (spec `docs/superpowers/specs/2026-11-05-app-stages-design.md`): "Tomorrow", "Not relevant…" for a whole thing (an engine change), the progress line, and the scans that record the thing state without notifications. "Copy" is already built (R151). It needs a plan first.
+4. App stage 3, "Tell": macOS notifications, the daily summary, the "Flare cannot see" alert. The engine side is built (R69 to R72).
+5. App stage 4, "Settings": code folders, agent access, the summary time, start at login, the Health page.
+6. Open engine checks for the owner (row 2): QA step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the engine report.
+
 Documents:
 
 - Agent guide (read it first in a new session, any harness, then this file): `AGENTS.md`, with the code conventions in `docs/conventions/`
@@ -135,6 +144,10 @@ The full design, with the calls the author made, is in the spec. Each item there
    - The daily summary. Decided by the owner on 2026-11-05 (ruling R69, section 3). The engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). The app must show the banner of each scan, run the summary at the time that the person chose, and alert when no scan ran for 3 days, because the engine cannot see that.
 7. **Engine QA (2026-11-04).** Decided by the owner on 2026-11-05; see section 3. The work is done (plan `docs/superpowers/plans/2026-11-05-qa-decisions-and-storage-bounds.md`).
 8. **Check rulings R56 to R68 and R70 to R103** in `docs/superpowers/rulings.md`. R59 refines R28 (one notification per app update), R58 and R65 refine R50 and the version compare, R62 and R63 delete stored data by rule, R66 lets the engine group of a host browser notify although its findings are `not_sure`, R67 reminds when that engine looks stuck (R66 and R67 are owner decisions of 2026-11-05), and R68 refuses a publish when a shard loses many records. R69 (the alert rules) is an owner decision of 2026-11-05 and needs no check. R70 to R75 are rulings of the alert rules plan (the first-scan marker, the members of an alerting group, the agent refusal for Apple and Google notes, the finished scan of the blind alert, the upgrade that needs a notified row, and the summary that leaves a finding that alerts to its alert) and need a check. R73 changes the "complete scan" rule of the blind alert in R69, and R74 changes the upgrade rule of R70. R76 to R103 are rulings of the things plan (the thing rules, the checked test, the "Tomorrow" mark, the agent tool and the final review) and need a check. R100 changes the cleanup rule of R99. None of them changes a rule that the owner approved; the "Tomorrow" alert that goes past notify-once is an owner decision (spec section 5).
+9. **Findings in test files (2026-11-06).** The flare repo shows "Malicious package" for `evil-pkg` in `testdata/golden/layer1/code-malicious/input/code/package-lock.json`. The record is real (MAL-2026-6374), but the file is a test input: nothing is installed. Any repo with test lock files gives the same wrong alarm. The choices:
+   - Skip folders such as `testdata` in the code scan.
+   - Show those findings with a "test file" tag and a lower urgency.
+   - Let the owner mark the folder "Not relevant" (stage 2).
 
 ## 5. Decisions for the engine plan
 
