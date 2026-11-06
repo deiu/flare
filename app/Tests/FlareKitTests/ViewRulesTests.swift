@@ -4,8 +4,9 @@ import Testing
 @testable import FlareKit
 
 // The small decisions inside the views: which glyph a thing gets, what its
-// row says, and how the footer says the age of the last scan. The look itself
-// is checked in the render tests.
+// row says, how the footer says the age of the last scan, and what the main
+// view says before the first result. The look itself is checked in the
+// render tests.
 
 private func thing(kind: String = "app", name: String, title: String) throws -> Thing {
     let json = """
@@ -66,4 +67,20 @@ private let scan = Date(timeIntervalSince1970: 1_793_000_000)
 ] as [(TimeInterval, String)])
 func theFooterSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
     #expect(checkedAgo(scan, now: scan.addingTimeInterval(age)) == want)
+}
+
+// Before the first result, the main view says that the first scan runs. Once
+// a first scan failed or met the lock, that is no longer true, so it says the
+// scan could not finish (ruling R135). The sentences are the contract here.
+@MainActor
+@Test(arguments: [
+    (nil, "Flare is checking your Mac for the first time.", nil),
+    ("boom", "Flare could not finish its first scan.", "It tries again in 4 hours, or press Scan now."),
+] as [(String?, String, String?)])
+func theFirstScanMessageSaysWhenTheFirstScanFailed(error: String?, title: String, line: String?) {
+    let presenter = Presenter()
+    if let error { presenter.apply(.failed(error), now: scan) }
+    let message = firstScanMessage(presenter.screen)
+    #expect(message.title == title)
+    #expect(message.line == line)
 }

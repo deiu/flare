@@ -29,6 +29,18 @@ func checkedAgo(_ date: Date, now: Date) -> String {
     }
 }
 
+/// firstScanMessage gives the main text before the first result: the title
+/// and an optional second line. After a first scan that failed or met the
+/// lock, "checking for the first time" is no longer true, so the text says
+/// that the scan could not finish and when it runs again (ruling R135). The
+/// footer still holds the error itself.
+func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
+    if screen.footerError != nil {
+        return ("Flare could not finish its first scan.", "It tries again in 4 hours, or press Scan now.")
+    }
+    return ("Flare is checking your Mac for the first time.", nil)
+}
+
 /// PopoverView is everything that the menu bar icon opens.
 public struct PopoverView: View {
     @ObservedObject var presenter: Presenter
@@ -94,7 +106,8 @@ public struct PopoverView: View {
         } else {
             switch presenter.screen.state {
             case .firstScan:
-                MessageBlock(symbol: "magnifyingglass", title: "Flare is checking your Mac for the first time.", line: nil)
+                let message = firstScanMessage(presenter.screen)
+                MessageBlock(symbol: "magnifyingglass", title: message.title, line: message.line)
             case .needsUpdate:
                 MessageBlock(
                     symbol: "arrow.down.circle", title: "Flare needs an update",
