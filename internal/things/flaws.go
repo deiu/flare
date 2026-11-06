@@ -59,6 +59,10 @@ type Flaw struct {
 	// itself. A host browser thing holds both kinds (ruling R60), so the
 	// app cannot tell them apart without it.
 	FixedIn string `json:"fixed_in,omitempty"`
+	// Malicious is true for a malicious package record. Such a record has
+	// no fixed version, because the whole package is the problem, so the
+	// app shows "Remove this package" and not "No fix yet".
+	Malicious bool `json:"malicious,omitempty"`
 }
 
 // likelyEPSS is the EPSS from which a flaw is likely to be used soon: a 10%
@@ -103,6 +107,9 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 				Level:   feed.SeverityUnknown,
 				Fixed:   f.Fix.Version,
 				FixedIn: fixedIn(f.Component),
+				// A vulnerability ID is one record, so the kind of the first
+				// finding is the kind of every finding of the flaw.
+				Malicious: f.Kind == finding.KindMalicious,
 			}}
 			byID[f.VulnID] = e
 			all = append(all, e)

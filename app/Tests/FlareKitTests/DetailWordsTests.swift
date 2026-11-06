@@ -89,6 +89,13 @@ func theFixedVersionNamesTheBrowserOfAnEngineFix(name: String, fixed: String, fi
     #expect(fixedWords(fixed, fixedIn: fixedIn) == want, "\(name)")
 }
 
+// A malicious package has no fixed version; the row says to remove it
+// instead of "No fix yet", which would contradict the action of the thing.
+@Test func aMaliciousFlawSaysToRemoveThePackage() {
+    #expect(fixedWords("", fixedIn: "", malicious: true) == "Remove this package")
+    #expect(fixedWords("", fixedIn: "", malicious: false) == "No fix yet")
+}
+
 // Only a web link opens: a record could hold a link of another scheme that
 // opens a program on the Mac.
 @Test(arguments: [

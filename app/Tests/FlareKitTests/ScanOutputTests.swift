@@ -148,6 +148,7 @@ func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) 
     #expect(flaw.url == "https://example.com/advisory")
     #expect(flaw.attackURL == "https://example.com/attack")
     #expect(flaw.fixedIn == "Chrome")
+    #expect(flaw.malicious)
 }
 
 /// The flaw fields of a thing, each with a value that no default gives.
@@ -156,5 +157,5 @@ private let flawFields = #"""
     "counts": {"exploited": 1, "likely": 2, "critical": 3, "high": 4, "medium": 5, "low": 6, "unknown": 7},
     "flaw_list": [{"id": "CVE-2026-0001", "title": "Heap overflow in the image decoder", "level": "high",
                    "exploited": true, "likely": true, "fixed": "3.0.0", "url": "https://example.com/advisory",
-                   "attack_url": "https://example.com/attack", "fixed_in": "Chrome"}]
+                   "attack_url": "https://example.com/attack", "fixed_in": "Chrome", "malicious": true}]
     """#

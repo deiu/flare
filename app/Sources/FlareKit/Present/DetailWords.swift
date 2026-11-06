@@ -94,8 +94,13 @@ func countsLine(_ thing: Thing) -> (total: String, parts: [CountsPart]) {
 /// fixedWords gives the words of the fixed version of a flaw. The version
 /// of an engine flaw of a host browser is a Chrome or Firefox version, which
 /// the person never sees on the app, so the engine's `fixed_in` names the
-/// browser; any other version is the thing's own.
-func fixedWords(_ fixed: String, fixedIn: String) -> String {
+/// browser; any other version is the thing's own. A malicious package has
+/// no fixed version and the fix is to remove it, so "No fix yet" would
+/// contradict the action of the thing.
+func fixedWords(_ fixed: String, fixedIn: String, malicious: Bool = false) -> String {
+    if malicious {
+        return "Remove this package"
+    }
     if fixed.isEmpty {
         return "No fix yet"
     }

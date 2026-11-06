@@ -329,3 +329,34 @@ func TestAnEngineFlawNamesTheBrowserOfItsFix(t *testing.T) {
 		})
 	}
 }
+
+// TestAMaliciousPackageFlawIsMarkedMalicious checks that a flaw row of a
+// malicious package says so, because it has no fixed version and the app
+// would otherwise read it as "no fix yet" next to an action that says to
+// remove the package.
+func TestAMaliciousPackageFlawIsMarkedMalicious(t *testing.T) {
+	repo := inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "npm", Name: "evil-pkg", Version: "1.0.0",
+		Location: inventory.Location{Path: "/tmp/web/package-lock.json"},
+	}
+	got := Build([]finding.Finding{
+		fnd(repo, "MAL-2026-1", feed.SeverityCritical, malicious),
+		fnd(inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "npm", Name: "left-pad", Version: "1.0.0",
+			Location: inventory.Location{Path: "/tmp/web/package-lock.json"},
+		}, "CVE-2026-7001", feed.SeverityHigh, fix("1.1.0")),
+	})
+	want := map[string]bool{"MAL-2026-1": true, "CVE-2026-7001": false}
+	seen := 0
+	for _, th := range got {
+		for _, f := range th.FlawList {
+			seen++
+			if f.Malicious != want[f.ID] {
+				t.Errorf("%s malicious = %v, want %v", f.ID, f.Malicious, want[f.ID])
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("flaws = %d, want %d", seen, len(want))
+	}
+}

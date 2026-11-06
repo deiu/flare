@@ -133,20 +133,23 @@ struct FlawRow: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                 }
-                if flaw.exploited || flaw.likely {
+                if flaw.exploited || flaw.likely || flaw.malicious {
                     HStack(spacing: 10) {
+                        if flaw.malicious {
+                            TagPill(words: "Malicious package", color: Theme.urgent)
+                        }
                         if flaw.exploited {
                             TagPill(words: "Used in real attacks", color: Theme.urgent)
                             if let url = webLink(flaw.attackURL) {
                                 WebLinkLabel(words: "Attack report", url: url)
                             }
-                        } else {
+                        } else if flaw.likely {
                             TagPill(words: "Likely to be used soon", color: Theme.apricot)
                         }
                     }
                 }
                 HStack(spacing: 10) {
-                    Text(fixedWords(flaw.fixed, fixedIn: flaw.fixedIn))
+                    Text(fixedWords(flaw.fixed, fixedIn: flaw.fixedIn, malicious: flaw.malicious))
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)

@@ -168,9 +168,12 @@ public struct Flaw: Decodable, Sendable, Identifiable {
     /// engine flaw of a host browser such as Arc; "" when `fixed` is a
     /// version of the thing itself.
     public let fixedIn: String
+    /// True for a malicious package: it has no fixed version, and the fix
+    /// is to remove the package.
+    public let malicious: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, title, level, exploited, likely, fixed, url
+        case id, title, level, exploited, likely, fixed, url, malicious
         case attackURL = "attack_url"
         case fixedIn = "fixed_in"
     }
@@ -188,6 +191,7 @@ public struct Flaw: Decodable, Sendable, Identifiable {
         url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
         attackURL = try c.decodeIfPresent(String.self, forKey: .attackURL) ?? ""
         fixedIn = try c.decodeIfPresent(String.self, forKey: .fixedIn) ?? ""
+        malicious = try c.decodeIfPresent(Bool.self, forKey: .malicious) ?? false
     }
 }
 
