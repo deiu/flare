@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T18:27:43.371269+01:00",
+  "generated": "2026-11-06T18:56:11.069968+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
   "stale": {},
@@ -156,7 +156,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -191,6 +191,12 @@
           "stdlib_build": false,
           "lock_keys": [
             "node_modules/evil-pkg"
+          ],
+          "requirers": [
+            {
+              "range": "1.0.1",
+              "root": true
+            }
           ],
           "installed": false
         },
@@ -235,7 +241,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -314,7 +320,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -393,7 +399,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -469,7 +475,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -504,6 +510,12 @@
           "stdlib_build": false,
           "lock_keys": [
             "node_modules/lodash"
+          ],
+          "requirers": [
+            {
+              "range": "4.17.20",
+              "root": true
+            }
           ]
         },
         "exposure": {
@@ -562,7 +574,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -597,6 +609,12 @@
           "stdlib_build": false,
           "lock_keys": [
             "node_modules/lodash"
+          ],
+          "requirers": [
+            {
+              "range": "4.17.20",
+              "root": true
+            }
           ]
         },
         "exposure": {
@@ -655,7 +673,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T18:27:43.371269+01:00",
+      "first_seen": "2026-11-06T18:56:11.069968+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
