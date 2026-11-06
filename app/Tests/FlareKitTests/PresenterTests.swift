@@ -126,8 +126,8 @@ private let day: TimeInterval = 86_400
     #expect(exactly.screen.footerWarning == nil)
     let old = shown(try output(feedGenerated: now - 5.5 * day))
     #expect(old.screen.footerWarning == "The vulnerability data is 5 days old")
-    let fresh = shown(try output(feedGenerated: now - 3 * day - 1))
-    #expect(fresh.screen.footerWarning != nil)
+    let justOver = shown(try output(feedGenerated: now - 3 * day - 1))
+    #expect(justOver.screen.footerWarning == "The vulnerability data is 3 days old")
 }
 
 @MainActor
@@ -195,6 +195,15 @@ private let day: TimeInterval = 86_400
     let data = try Data(contentsOf: engineOutputFixture())
     let presenter = shown(try decodeScanOutput(data))
     let screen = presenter.screen
-    #expect(screen.state == .things || screen.state == .allClear)
-    if let next = screen.nextUp { #expect(presenter.thing(next) != nil) }
+    // The fixture has two Today repos, one This week Mac thing and three
+    // Later things, so a real engine output fills every list but Today on
+    // this Mac.
+    let today = presenter.output!.things.filter { $0.when == "today" }.map(\.id)
+    #expect(screen.state == .things)
+    #expect(screen.nextUp == today.first)
+    #expect(screen.todayCode == Array(today.dropFirst()))
+    #expect(screen.todayMac.isEmpty)
+    #expect(screen.thisWeek.count == 1)
+    #expect(screen.later.count == 3)
+    #expect(screen.icon == .attention(count: 2))
 }
