@@ -222,9 +222,11 @@ func flawTitle(summary string, names []string) string {
 }
 
 // splitFirstSentence splits s after its first sentence. A sentence ends at a
-// period that a space and a capital letter or a digit follow, so that "Inc."
-// or "e.g." in the middle of a sentence does not end it. It is false when no
-// sentence follows.
+// period that a space and a capital letter or a digit follow, so that a
+// period inside a sentence before a lower case word ("Acme Inc. and", "e.g.
+// a file") does not end it. A period before a capital still ends it ("e.g.
+// Chrome"), which can cut a self-description short; the title then keeps the
+// rest of it. It is false when no sentence follows.
 func splitFirstSentence(s string) (first, rest string, ok bool) {
 	for i := 0; i+2 < len(s); i++ {
 		if s[i] != '.' || s[i+1] != ' ' {

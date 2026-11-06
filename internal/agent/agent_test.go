@@ -637,7 +637,9 @@ func TestTheNotificationsToolShowsTheChannel(t *testing.T) {
 // TestFlareThingsReturnsTheThingsOfTheSavedScan checks that the tool gives
 // the things, the done things and the progress of the saved output as they
 // were saved, and not a list it made itself. An output saved before schema 3
-// has none of them, and the tool gives the empty values of NewOutput.
+// has none of them, and the tool gives the empty values of NewOutput. The
+// flaw list of a thing is left out, because a browser thing has hundreds of
+// flaws; its counts and note stay.
 func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 	saved := struct{ things, done, progress string }{
 		`[{"id":"app|/Applications/Example.app","name":"Example","when":"today"}]`,
@@ -651,6 +653,12 @@ func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 	}{
 		{"a saved scan with things", json.RawMessage(saved.things), json.RawMessage(saved.done), json.RawMessage(saved.progress), saved},
 		{"a saved scan from before schema 3", nil, nil, nil, struct{ things, done, progress string }{`[]`, `[]`, `{}`}},
+		{"a thing with a flaw list gives its counts and note and no flaw list",
+			json.RawMessage(`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155.","flaw_list":[{"id":"CVE-1"},{"id":"CVE-2"}]}]`),
+			json.RawMessage(saved.done), json.RawMessage(saved.progress),
+			struct{ things, done, progress string }{
+				`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155."}]`, saved.done, saved.progress,
+			}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

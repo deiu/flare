@@ -49,7 +49,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
 			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: noParams,
-			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action and finding keys, then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
+			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action, finding keys, counts (flaws by level, used in real attacks, likely to be used soon) and, for a host browser, a note on its engine; the details of each flaw come from flare_finding with a finding key. Then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
@@ -237,16 +237,38 @@ func (s *server) actions(context.Context, toolArgs) (map[string]any, error) {
 }
 
 // things gives the things, the done things and the progress counts of the
-// saved scan as the scan wrote them. The agent only reads them: it has no
-// tool for the "Tomorrow" mark, because an agent that hides an alert for a
-// day hides it from the person (things design, section 5).
+// saved scan as the scan wrote them, except the flaw list of each thing. The
+// agent only reads them: it has no tool for the "Tomorrow" mark, because an
+// agent that hides an alert for a day hides it from the person (things
+// design, section 5).
 func (s *server) things(context.Context, toolArgs) (map[string]any, error) {
 	out, err := s.lastOutput()
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"last_scan": out.Generated, "things": orEmpty(out.Things, `[]`),
+	list, err := withoutFlawList(orEmpty(out.Things, `[]`))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"last_scan": out.Generated, "things": list,
 		"done": orEmpty(out.Done, `[]`), "progress": orEmpty(out.Progress, `{}`)}, nil
+}
+
+// withoutFlawList removes flaw_list from each thing. A browser thing has
+// hundreds of flaws (Arc had 419 on the owner's Mac, about 150 KB), which is
+// more than an agent's tool result can hold. The counts and the note stay,
+// and the agent reads each flaw with flare_finding by its finding key. Every
+// other field stays as the scan wrote it, so a field that this code does not
+// know still reaches the agent.
+func withoutFlawList(raw json.RawMessage) (json.RawMessage, error) {
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("read the things of the saved scan: %w", err)
+	}
+	for _, t := range list {
+		delete(t, "flaw_list")
+	}
+	return json.Marshal(list)
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the
