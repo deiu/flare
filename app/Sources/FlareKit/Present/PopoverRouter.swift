@@ -20,6 +20,16 @@ import Foundation
     public init(stack: [Route] = []) {
         self.stack = stack
     }
+
+    /// Opens the view that a click on a notification names (rulings R182
+    /// and R183): the detail of the thing, or the main view for nil. The
+    /// views that were open before are dropped, so back from the detail goes
+    /// to the main view and not to a list that the person opened at another
+    /// time. A thing that is gone when the person looks shows the view of
+    /// R125.
+    public func show(thing id: Thing.ID?) {
+        stack = id.map { [.detail($0)] } ?? []
+    }
 }
 
 /// Route is one view opened on top of the main view.

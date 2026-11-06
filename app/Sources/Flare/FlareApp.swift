@@ -30,6 +30,50 @@ struct FlareApp: App {
         }
         .menuBarExtraStyle(.window)
     }
+
+    /// openPopover opens the popover as a click on the menu bar icon does
+    /// (ruling R183), and says whether it found the icon. It does nothing
+    /// when the popover is already open. MenuBarExtra has no public call that
+    /// opens its window, so this finds the status item button
+    /// (NSStatusBarButton) in the app's windows and clicks it. The risk: a
+    /// macOS update can change this window tree, or the class and level of
+    /// the popover's panel; then no button is found, or a click closes an
+    /// open popover. With no button, the route stays in the router, and the
+    /// next click on the icon shows it.
+    @MainActor static func openPopover() -> Bool {
+        func button(in view: NSView?) -> NSStatusBarButton? {
+            guard let view else { return nil }
+            if let button = view as? NSStatusBarButton { return button }
+            return view.subviews.lazy.compactMap { button(in: $0) }.first
+        }
+        guard let button = NSApp.windows.lazy.compactMap({ button(in: $0.contentView) }).first else {
+            return false
+        }
+        // The popover is open when its own panel shows: a panel at the level
+        // of a pop-up menu (seen on macOS 26.6). An open or save panel is
+        // left out, and the Settings window is not a panel. The state of the
+        // button is not used: it stays on when the panel hides as Flare
+        // loses the focus, and a click that saw it would open nothing.
+        let popoverShows = NSApp.windows.contains {
+            $0 is NSPanel && !($0 is NSSavePanel) && $0.level == .popUpMenu && $0.isVisible
+        }
+        // A click opens the panel only after this turn, so a second
+        // notification click right after the first still sees it hidden;
+        // a second click would then close it.
+        let now = ContinuousClock.now
+        if popoverShows || lastOpenClick.map({ now - $0 < .seconds(1) }) == true {
+            return true
+        }
+        lastOpenClick = now
+        // The click opens the popover; the app must be active, or the
+        // popover does not take the keyboard focus.
+        NSApp.activate()
+        button.performClick(nil)
+        return true
+    }
+
+    /// The time of the last click of openPopover, kept only in memory.
+    @MainActor private static var lastOpenClick: ContinuousClock.Instant?
 }
 
 /// AppDelegate makes the notifier before the app finishes launching (plan
@@ -48,6 +92,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // delegate of the center must be set before that, or the click is
         // lost. Reading the notifier makes it, and makes it the delegate.
         _ = Self.notifier
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.launched = true
+        // The menu bar icon exists from here on (seen on macOS 26.6), so a
+        // click whose open found no icon earlier gets one more try.
+        if Self.openPending {
+            Self.openPending = false
+            _ = FlareApp.openPopover()
+        }
+    }
+
+    private static var launched = false
+    private static var openPending = false
+
+    /// openAfterLaunch asks for one more open of the popover when the app
+    /// has finished launching. A click on a notification can come before
+    /// the menu bar icon exists, and then the open finds no icon. After the
+    /// launch it does nothing: the route stays, and the next click on the
+    /// icon shows it (ruling R183).
+    static func openAfterLaunch() {
+        if !launched {
+            openPending = true
+        }
     }
 }
 
@@ -80,6 +148,25 @@ final class AppModel: ObservableObject {
 
     init() {
         blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
+        // A click on a notification opens the popover at its thing (rulings
+        // R182 and R183). The model is made before the app finishes
+        // launching, before the menu bar icon exists, and the notifier gives
+        // a click that launched Flare as soon as this handler is set (R207).
+        // So the popover opens in a task after this turn of the main actor;
+        // the icon usually exists then, but not always. When the open finds
+        // no icon before the launch ends, the delegate tries once more when
+        // the launch ends. After that, the route stays and the next click on
+        // the icon shows the thing. This comes before the engine check, so a
+        // click also opens a bundle without its engine, where the popover
+        // says what is wrong.
+        AppDelegate.notifier?.onOpen = { [router] id in
+            router.show(thing: id)
+            Task { @MainActor in
+                if !FlareApp.openPopover() {
+                    AppDelegate.openAfterLaunch()
+                }
+            }
+        }
         // scripts/build-app.sh puts the engine next to the app binary in
         // Contents/MacOS. A `swift run` build has no bundle and no engine.
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
