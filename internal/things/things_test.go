@@ -447,12 +447,21 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"a Docker image with no fix has no fix yet", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"an app update takes a few minutes", fnd(zed, "CVE-1", feed.SeverityHigh), EffortUpdate},
+		// Flare cannot know whether Arc has shipped the newer engine, so the
+		// person can only check for an update.
+		{"the engine of a host browser is a check for an update", fnd(engineOf("/Applications/Arc.app", "arc"), "CVE-1", feed.SeverityHigh), EffortCheckUpdate},
+		{"the engine of a host browser with no fix has no fix yet",
+			fnd(engineOf("/Applications/Arc.app", "arc"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Build([]finding.Finding{tt.f})
 			if len(got) != 1 || got[0].Effort.Code != tt.want {
 				t.Fatalf("things %+v, want one with effort %q", got, tt.want)
+			}
+			// The app shows the label, so every effort code needs one.
+			if got[0].Effort.Label == "" {
+				t.Errorf("effort %q has no label", got[0].Effort.Code)
 			}
 		})
 	}

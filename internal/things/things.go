@@ -112,6 +112,10 @@ const (
 	EffortCodeChange = "code_change"
 	EffortRebuild    = "rebuild"
 	EffortNoFix      = "no_fix"
+	// EffortCheckUpdate is the engine of a host browser: Flare cannot know
+	// whether the maker has shipped the newer engine, so the person can only
+	// check for an update (stage 1 polish plan, Task 1).
+	EffortCheckUpdate = "check_update"
 )
 
 // effortLabels are the owner's words of board D, verbatim.
@@ -123,6 +127,8 @@ var effortLabels = map[string]string{
 	EffortCodeChange: "Code change",
 	EffortRebuild:    "Rebuild",
 	EffortNoFix:      "No fix yet",
+	// Not a board D word: the stage 1 polish plan gives it.
+	EffortCheckUpdate: "Check for an update",
 }
 
 // Scan areas, as the engine names them (engine.AreaMac, AreaCode and
@@ -364,7 +370,7 @@ func makeThing(id string, fs []finding.Finding) Thing {
 			t.Actions = append(t.Actions, f.Action)
 		}
 	}
-	e := effort(t.Action, kind)
+	e := effort(t.Action, kind, top.Component)
 	t.Effort = Label{Code: e, Label: effortLabels[e]}
 
 	flaws, critical := map[string]bool{}, map[string]bool{}
@@ -592,10 +598,12 @@ func sameAction(a, b finding.Action) bool {
 // effort returns the effort code of a thing (things design, section 3.3).
 // The type of the main action comes first, because the main action fixes the
 // most urgent finding: an image whose most urgent finding has no fix has "No
-// fix yet", not "Rebuild". Otherwise the kind decides: a repo whose most
-// urgent finding is a malicious package keeps "Code change", because the
-// person removes it in the code.
-func effort(a finding.Action, kind string) string {
+// fix yet", not "Rebuild". An update of the engine of a host browser is a
+// check for an update: its type is update_app, so the component of the most
+// urgent finding, top, tells it apart. Otherwise the kind decides: a repo
+// whose most urgent finding is a malicious package keeps "Code change",
+// because the person removes it in the code.
+func effort(a finding.Action, kind string, top inventory.Component) string {
 	switch a.Type {
 	case finding.ActionRelaunch:
 		return EffortRelaunch
@@ -603,6 +611,9 @@ func effort(a finding.Action, kind string) string {
 		return EffortRestart
 	case finding.ActionRemoveOrMitigate:
 		return EffortNoFix
+	}
+	if a.Type == finding.ActionUpdateApp && top.App != nil && top.App.HostProduct != "" {
+		return EffortCheckUpdate
 	}
 	switch kind {
 	case KindHomebrew:

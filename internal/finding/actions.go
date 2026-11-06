@@ -2,6 +2,7 @@ package finding
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -45,6 +46,12 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	if host := hostProduct(c); host != "" {
 		name = host
 	}
+	// An app is named as the person knows it ("Cursor", "Google Chrome"),
+	// not by its mapping ID ("cursor", "chrome"). The engine component of a
+	// host browser has the path of the host, so it gets the host's name.
+	if c.Kind == inventory.KindApp {
+		name = appName(c, name)
+	}
 	hasFixed := len(m.Affected.Action.FixedVersions) > 0
 
 	typ := m.Affected.Action.Type
@@ -59,9 +66,17 @@ func buildAction(m match.Match, fix match.Fix) Action {
 
 	// The engine of an app is fixed by updating the app. The fixed version is
 	// a Chrome or Firefox version, which the person never sees on the app.
+	// Flare cannot know whether the maker has shipped that engine yet,
+	// because it never asks the vendor (inventory-stays-on-the-mac), so the
+	// action says to check for an update, not that an update fixes it. The
+	// type stays update_app, because Group joins the engine findings by it.
 	// With no fix, the normal no-fix action stays: an update would not help.
 	if host := hostProduct(c); host != "" && typ != ActionRemoveOrMitigate && typ != ActionRemovePackage {
-		return Action{Type: ActionUpdateApp, Title: "Update " + host, Steps: []string{}}
+		return Action{
+			Type:  ActionUpdateApp,
+			Title: "Check " + name + " for an update",
+			Steps: []string{"Open " + name + " and look for an update."},
+		}
 	}
 
 	a := Action{Type: typ, Steps: []string{}}
@@ -120,6 +135,18 @@ func hostProduct(c inventory.Component) string {
 		return ""
 	}
 	return c.App.HostProduct
+}
+
+// appName returns the name of an app as the person knows it: the name of its
+// bundle without ".app", which is also the name that things.describe gives
+// the thing of the app. A path that is not a bundle gives fallback, so the
+// title never holds a folder name that is not the app.
+func appName(c inventory.Component, fallback string) string {
+	base := filepath.Base(c.Location.Path)
+	if !strings.HasSuffix(base, ".app") || base == ".app" {
+		return fallback
+	}
+	return strings.TrimSuffix(base, ".app")
 }
 
 // relaunchFixes reports whether a relaunch is enough (ruling R14): the
@@ -211,9 +238,9 @@ func Group(fs []Finding) []ActionGroup {
 		if host := hostProduct(f.Component); host != "" && f.Action.Type == ActionUpdateApp {
 			// The engine of a host browser is fixed by one update of the host
 			// (ruling R60), and its title names no version, so each Chrome or
-			// Firefox fix would otherwise make its own "Update <host>" group
-			// (ruling R66). The host's own findings name an app version in
-			// their title, so they stay a group of their own.
+			// Firefox fix would otherwise make its own "Check <App> for an
+			// update" group (ruling R66). The host's own findings name an app
+			// version in their title, so they stay a group of their own.
 			k.name, k.fix = host, ""
 		}
 		a, ok := byKey[k]

@@ -668,11 +668,14 @@ func TestEngineFindingJoinsTheUpdateOfTheHostApp(t *testing.T) {
 		if f.Action.Type != tc.wantType {
 			t.Errorf("fixed %v: action type = %q, want %q", tc.fixed, f.Action.Type, tc.wantType)
 		}
-		if tc.fixed != nil && f.Action.Title != "Update arc" {
-			t.Errorf("fixed %v: title = %q, want \"Update arc\" (no engine version, no \"chrome\")", tc.fixed, f.Action.Title)
+		// Flare cannot know whether Arc has shipped the newer engine, so the
+		// action says to check for an update, not that an update fixes it.
+		if tc.fixed != nil && (f.Action.Title != "Check Arc for an update" ||
+			!slices.Equal(f.Action.Steps, []string{"Open Arc and look for an update."})) {
+			t.Errorf("fixed %v: action = %+v, want \"Check Arc for an update\" with its step (no engine version, no \"chrome\")", tc.fixed, f.Action)
 		}
-		if tc.fixed == nil && f.Action.Title != "No fix exists: remove arc or limit its use" {
-			t.Errorf("no fix: title = %q, want it to name arc, not chrome", f.Action.Title)
+		if tc.fixed == nil && f.Action.Title != "No fix exists: remove Arc or limit its use" {
+			t.Errorf("no fix: title = %q, want it to name Arc, not chrome", f.Action.Title)
 		}
 		// The same group as the findings of Arc itself, not a second group
 		// for "chrome" at the Arc path.
