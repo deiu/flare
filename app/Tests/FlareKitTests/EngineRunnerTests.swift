@@ -139,6 +139,42 @@ func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema:
     }
 }
 
+// At launch the app runs `flare-engine last` to show the saved scan before
+// its own scan ends. Exit code 6 says that no scan has finished, which lets
+// the app say "for the first time"; any other end, also an output that this
+// app cannot read, only means that the app does not know. The arguments are
+// read from what the engine received, because they are the contract with
+// the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("a saved scan", 0, "fixture", "output"),
+    ("no scan has finished", 6, nil, "none"),
+    ("a failure", 1, nil, "failed"),
+    ("a newer schema", 0, #"{"schema": 4, "things": "changed shape"}"#, "failed"),
+] as [(String, Int, String?, String)])
+func theLastCommandGivesTheSavedScanOrSaysThereIsNone(name: String, code: Int, stdout: String?, want: String) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    var environment = ["FAKE_ARGS_FILE": argsFile.path, "FAKE_EXIT": "\(code)"]
+    switch stdout {
+    case "fixture"?:
+        environment["FAKE_OUTPUT"] = try engineOutputFixture().path
+    case let text?:
+        let outputFile = folder.appending(path: "output")
+        try Data(text.utf8).write(to: outputFile)
+        environment["FAKE_OUTPUT"] = outputFile.path
+    case nil:
+        break
+    }
+    let result = try await fakeRunner(environment).last()
+    switch want {
+    case "output": #expect(result.output.map { !$0.things.isEmpty } == true, "\(name)")
+    case "none": #expect(result.isNoSavedScan, "\(name)")
+    default: #expect(result.isFailed, "\(name)")
+    }
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["last", "--format", "json"], "\(name)")
+}
+
 @Test(.timeLimit(.minutes(1))) func aMissingEngineIsAFailure() async throws {
     // The bundle may lack the engine binary; the app must still show a
     // footer error and not crash.

@@ -23,6 +23,23 @@ public enum ScanResult: Sendable {
     case failed(String)
 }
 
+/// LastResult is what `flare-engine last` gives the app at launch: the
+/// output that the last scan saved, before the app's own scan ends.
+public enum LastResult: Sendable {
+    /// The engine exited with 0 and printed a saved output of the known
+    /// schema.
+    case output(ScanOutput)
+    /// The engine exited with 6: no scan has finished on this Mac, so the
+    /// app's first scan is really the first.
+    case noSavedScan
+    /// Any other end: another exit code, a timeout, an engine that did not
+    /// start, or an output that this app cannot read. An unknown schema is a
+    /// failure here and not "needs update": an engine update may have left
+    /// an output that the old engine saved, and the scan that follows
+    /// decides. The app then knows nothing, and shows nothing of it.
+    case failed
+}
+
 /// ScanRunning runs one scan. The scheduler takes this protocol and not the
 /// runner, so its tests can give results without a child process.
 public protocol ScanRunning: Sendable {
@@ -39,6 +56,18 @@ public struct EngineRunner: ScanRunning {
     /// until stage 3 shows notifications, a scan must not record any as sent
     /// (R39, R69).
     @usableFromInline static let defaultArguments = ["scan", "--format", "json", "--background"]
+
+    /// The arguments of `last`, which only reads the saved output.
+    static let lastArguments = ["last", "--format", "json"]
+
+    /// `last` reads one row and answers in well under a second. 30 seconds
+    /// covers a slow disk and a database busy with a scan, and stops an
+    /// engine that hangs before it holds up the first scan for long.
+    static let lastTimeout: Duration = .seconds(30)
+
+    /// The exit code of `last` when no scan has finished (exitNoScan in
+    /// cmd/flare-engine/main.go).
+    static let noScanExitCode: Int32 = 6
 
     let executable: URL
     let arguments: [String]
@@ -77,6 +106,19 @@ public struct EngineRunner: ScanRunning {
         case .failed(let message):
             return .failed(message)
         }
+    }
+
+    /// last runs `flare-engine last` and gives the output that the last scan
+    /// saved. It never throws, for the reason that scan never throws.
+    public func last() async -> LastResult {
+        guard case .exited(let code, let stdout, let stderr) = await run(Self.lastArguments, timeout: Self.lastTimeout)
+        else { return .failed }
+        if code == Self.noScanExitCode { return .noSavedScan }
+        // The output is read by the rule of a scan, so the two can never
+        // read the same JSON in two ways. Only exit 0 prints an output.
+        guard code == 0, case .output(let output) = result(exitCode: code, stdout: stdout, stderr: stderr)
+        else { return .failed }
+        return .output(output)
     }
 
     /// run starts the engine with `arguments` and waits until it exits or

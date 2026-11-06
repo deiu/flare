@@ -51,7 +51,8 @@ final class AppModel: ObservableObject {
             return
         }
         notice = nil
-        let scheduler = FlareKit.Scheduler(runner: EngineRunner(executable: engine), clock: ContinuousClock())
+        let runner = EngineRunner(executable: engine)
+        let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock())
         scheduler.onScanStart = { [presenter] in
             presenter.scanStarted()
         }
@@ -59,7 +60,17 @@ final class AppModel: ObservableObject {
             presenter.apply(result, now: Date())
         }
         self.scheduler = scheduler
+        // The first scan and `last` start together. `last` shows the saved
+        // output of the last scan, so a relaunch shows the last answer at
+        // once and not "for the first time". The scan does not wait for it,
+        // so a hung `last` (timeout 30 seconds) never holds up the first
+        // scan; the presenter takes the two in either order (ruling R171).
+        // The task runs on the main actor, but the engine runs in a child
+        // process, so the wait never blocks it.
         scheduler.start()
+        Task { [presenter] in
+            presenter.applySaved(await runner.last(), now: Date())
+        }
         // The label reads the presenter through the model, so a change of
         // the presenter must also tell the model's observers.
         presenterChanges = presenter.objectWillChange.sink { [weak self] _ in

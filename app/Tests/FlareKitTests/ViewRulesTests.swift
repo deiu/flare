@@ -69,20 +69,32 @@ func theHeaderSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
     #expect(checkedAgo(scan, now: scan.addingTimeInterval(age)) == want)
 }
 
-// Before the first result, the main view says that the first scan runs. Once
-// a first scan failed or met the lock, that is no longer true, so it says the
-// scan could not finish (ruling R135). The sentences are the contract here.
+// Before the first result, the main view says that a scan runs. It says
+// "for the first time" only when `flare-engine last` said that no scan has
+// finished; when `last` failed or has not answered, Flare does not know.
+// Once that scan failed or met the lock, "checking" is no longer true, so it
+// says the scan could not finish (ruling R135). The sentences are the
+// contract here.
 @MainActor
 @Test(arguments: [
-    (nil, "Flare is checking your Mac for the first time.", nil),
-    ("boom", "Flare could not finish its first scan.", "Press Scan now, or Flare tries again later."),
-] as [(String?, String, String?)])
-func theFirstScanMessageSaysWhenTheFirstScanFailed(error: String?, title: String, line: String?) {
+    ("no saved scan", nil, "Flare is checking your Mac for the first time.", nil),
+    ("last failed", nil, "Flare is checking your Mac.", nil),
+    ("last has not answered", nil, "Flare is checking your Mac.", nil),
+    ("no saved scan", "boom", "Flare could not finish its first scan.", "Press Scan now, or Flare tries again later."),
+    ("last failed", "boom", "Flare could not finish its scan.", "Press Scan now, or Flare tries again later."),
+    ("last has not answered", "boom", "Flare could not finish its scan.", "Press Scan now, or Flare tries again later."),
+] as [(String, String?, String, String?)])
+func theFirstScanMessageSaysOnlyWhatFlareKnows(last: String, error: String?, title: String, line: String?) {
     let presenter = Presenter()
+    switch last {
+    case "no saved scan": presenter.applySaved(.noSavedScan, now: scan)
+    case "last failed": presenter.applySaved(.failed, now: scan)
+    default: break
+    }
     if let error { presenter.apply(.failed(error), now: scan) }
     let message = firstScanMessage(presenter.screen)
-    #expect(message.title == title)
-    #expect(message.line == line)
+    #expect(message.title == title, "\(last)")
+    #expect(message.line == line, "\(last)")
 }
 
 // A monorepo with 24 lock folders opens only its most urgent folder; the

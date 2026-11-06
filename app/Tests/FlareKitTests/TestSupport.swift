@@ -55,6 +55,19 @@ extension ScanResult {
     }
 }
 
+// LastResult has no Equatable for the same reason.
+extension LastResult {
+    var output: ScanOutput? {
+        if case .output(let output) = self { output } else { nil }
+    }
+    var isNoSavedScan: Bool {
+        if case .noSavedScan = self { true } else { false }
+    }
+    var isFailed: Bool {
+        if case .failed = self { true } else { false }
+    }
+}
+
 /// eventually waits until `condition` is true by giving the other tasks
 /// turns, never by sleeping (unit-tests-do-not-sleep). It records an issue
 /// after a bound, so a broken scheduler fails the test and does not hang it.

@@ -230,6 +230,7 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 26. Press "Copy prompt" and paste it into an agent that has Flare set up (`flare-engine agent setup`): it must call `flare_repo_plan` with the thing ID and follow the plan. Paste it into an agent without Flare: the prompt holds the plan as text, with the notes of each step and the override snippet, and the agent can follow it. For a pip folder, check that the prompt holds the note that tells the agent to change the pin. "Copied. Paste it into your agent." goes away after about 4 seconds. A repo with no plan has no "Copy prompt".
 27. Press "Dependabot" on a repo that has a Dependabot link. The default browser opens the link. Flare itself sends nothing.
 28. Check that no command ran by itself during steps 20 to 27: no terminal opened, no package changed, and no agent started. Flare only opens a place or copies text.
+29. Quit Flare and open it again. The last result shows at once, with its time in the header ("Checked 3 hours ago"), and the header shows "Scanning…". When the scan ends, the screen updates and the header says "Checked just now". On a Mac where Flare has never finished a scan, the text says "Flare is checking your Mac for the first time." (R169 to R171).
 
 Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-1-*.png` show what the tests draw.
 

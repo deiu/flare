@@ -33,16 +33,19 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 }
 
 /// firstScanMessage gives the main text before the first result: the title
-/// and an optional second line. After a first scan that failed or met the
-/// lock, "checking for the first time" is no longer true, so the text says
-/// that the scan could not finish (ruling R135). It names no retry time,
-/// because a failed scan and a locked scan retry at different times; the
-/// footer holds the error and the exact retry text.
+/// and an optional second line. It says "first" only when the engine said
+/// that no scan has finished on this Mac (`screen.noSavedScan`, ruling
+/// R170); otherwise Flare does not know, and the text leaves the word out.
+/// After a scan that failed or met the lock, "checking" is no longer true,
+/// so the text says that the scan could not finish (ruling R135). It names
+/// no retry time, because a failed scan and a locked scan retry at
+/// different times; the footer holds the error and the exact retry text.
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {
-        return ("Flare could not finish its first scan.", "Press Scan now, or Flare tries again later.")
+        let title = screen.noSavedScan ? "Flare could not finish its first scan." : "Flare could not finish its scan."
+        return (title, "Press Scan now, or Flare tries again later.")
     }
-    return ("Flare is checking your Mac for the first time.", nil)
+    return (screen.noSavedScan ? "Flare is checking your Mac for the first time." : "Flare is checking your Mac.", nil)
 }
 
 /// PopoverView is everything that the menu bar icon opens.

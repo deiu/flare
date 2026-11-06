@@ -221,6 +221,61 @@ func everyResultEndsTheScanningState(kind: String) throws {
     #expect(!presenter.screen.scanning)
 }
 
+// At launch the app shows the output that the last scan saved (`flare-engine
+// last`) while its own scan runs. It must show exactly as the same output
+// from a scan does: the lists, the icon, the header time from its own
+// `generated` time and the warm time when it is old.
+@MainActor
+@Test func aSavedOutputShowsAsAScanResult() throws {
+    let out = try output(things: [thingJSON("a"), thingJSON("w", when: "this_week")])
+    let presenter = Presenter()
+    presenter.applySaved(.output(out), now: now)
+    #expect(presenter.screen == shown(out).screen)
+    #expect(presenter.screen.lastScan == out.generated)
+    #expect(presenter.thing("a") != nil)
+}
+
+// The saved output is older than the result of any scan of this run, so it
+// never replaces a result that holds an answer: an output, or an unknown
+// schema. A failure or a lock holds no answer, so the saved output still
+// shows, and the footer keeps the error of that scan.
+@MainActor
+@Test(arguments: ["output", "needsUpdate", "failed", "locked"])
+func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
+    let presenter = Presenter()
+    let result: ScanResult =
+        switch kind {
+        case "output": .output(try output(things: [thingJSON("new")]))
+        case "needsUpdate": .needsUpdate(schema: 4)
+        case "failed": .failed("boom")
+        default: .locked
+        }
+    presenter.apply(result, now: now)
+    let before = presenter.screen
+    presenter.applySaved(.output(try output(things: [thingJSON("old")])), now: now)
+    switch kind {
+    case "output", "needsUpdate":
+        #expect(presenter.screen == before, "\(kind)")
+        #expect(presenter.thing("old") == nil, "\(kind)")
+    default:
+        #expect(presenter.screen.nextUp == "old", "\(kind)")
+        #expect(presenter.screen.footerError == before.footerError, "\(kind)")
+    }
+}
+
+// The app starts its first scan at the same time as `last`, so the scan
+// usually runs before the saved output comes. The header must still say
+// "Scanning…" next to the saved time, until that scan gives its result.
+@MainActor
+@Test func aSavedOutputKeepsAScanThatRuns() throws {
+    let out = try output(things: [thingJSON("a")])
+    let presenter = Presenter()
+    presenter.scanStarted()
+    presenter.applySaved(.output(out), now: now)
+    #expect(presenter.screen.scanning)
+    #expect(presenter.screen.lastScan == out.generated)
+}
+
 // The app scans every 4 hours, so a last scan more than 4 hours 30 minutes
 // old means that a scan was missed, and the header time turns warm.
 @MainActor

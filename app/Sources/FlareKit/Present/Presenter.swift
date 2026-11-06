@@ -30,10 +30,15 @@ public struct Screen: Sendable, Equatable {
     /// header shows "Scanning…" in place of "Scan now". The icon does not
     /// change (app stages design, section 4).
     public var scanning: Bool
+    /// True when `flare-engine last` said that no scan has finished on this
+    /// Mac. Only then is the first scan of the app really the first, and
+    /// the main view may say "for the first time"; while `last` has not
+    /// answered, or after it failed, Flare does not know (ruling R170).
+    public var noSavedScan: Bool
 
     static let initial = Screen(
         state: .firstScan, nextUp: nil, todayMac: [], todayCode: [], thisWeek: [], later: [],
-        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false)
+        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false, noSavedScan: false)
 
     // The app scans every 4 hours. The 30 minutes more cover a scan that
     // runs up to the runner's 10 minute timeout, so a schedule that runs as
@@ -95,6 +100,35 @@ public enum IconState: Sendable, Equatable {
             output = nil
             screen = Screen.initial
             screen.state = .needsUpdate
+        }
+    }
+
+    /// applySaved shows what `flare-engine last` gave at launch: the output
+    /// that the last scan saved, shown as a scan result is, so the person
+    /// sees the last answer at once and not an empty "first time" view.
+    ///
+    /// A scan of this run is newer than anything the database held at
+    /// launch, so once a scan gave an answer (an output, or an unknown
+    /// schema) the saved result is ignored (ruling R171). A failure or a lock
+    /// gives no answer, so the saved output still shows after one, and the
+    /// footer keeps that scan's error. A scan that runs keeps "Scanning…":
+    /// the app starts its first scan at the same time as `last`, so that
+    /// scan usually runs when the saved output comes.
+    public func applySaved(_ result: LastResult, now: Date) {
+        guard output == nil, screen.state != .needsUpdate else { return }
+        switch result {
+        case .output(let saved):
+            output = saved
+            var next = Self.screen(for: saved, now: now)
+            next.scanning = screen.scanning
+            next.footerError = screen.footerError
+            screen = next
+        case .noSavedScan:
+            screen.noSavedScan = true
+        case .failed:
+            // The app knows nothing more than before; the scan that follows
+            // gives the answer.
+            break
         }
     }
 
