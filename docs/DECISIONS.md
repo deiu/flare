@@ -113,6 +113,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - 2026-11-06 (owner feedback on stage 1; this changes the approved stage 1 spec): (1) the time of the last scan sits next to "Scan now" in the header (R141, which changes R115); (2) the popover shows the scan state, a spinner and "Scanning…", while a scan runs; (3) the detail view has a button that opens the app, or Software Update (R142); (4) the detail view lists the flaws that the update fixes, with a link to the details of each and its ID (R137, R139); (5) the same list shows all flaws on its own page. The rulings are R137 to R147.
 - 2026-11-06 (owner): the spec of the repo fix plan, a short plan for each project folder of a repo with the right place to open and the right next steps (`docs/superpowers/specs/2026-11-06-repo-fix-plan-design.md`), "looks good".
 - 2026-11-06 (owner, "go"; this changes the first design of section 4 of that spec, and moves "Copy" from stage 2 to now): no catalog of editors, terminals or agents. The editor list comes from macOS; "Copy" on a command gives one line with `cd`; one "Copy prompt" works for every agent (ruling R151, others R152 to R165). The owner's steps are in `docs/QA.md`, section 4b.
+- 2026-11-06 (owner): the "On this Mac" section of the popover is now "Apps and tools", because it also holds macOS, Safari, Homebrew, runtimes, extensions and Docker images. This changes the approved board D words.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
@@ -163,6 +164,13 @@ These come from the pipeline build. The engine plan must include them. They are 
 - App stage 1 polish: the high severity square reads grey-brown next to medium.
 - App stage 1 polish: a failed app open shows no message.
 - App stage 1 polish: a thing stored before this change shows no flaw list and no browser name until a scan checks it again.
+
+- Repo fix plan: the override of a major step with indirect packages has no snippet; its note says to use overrides, and its only command (`npm update`) cannot cross a major (R148).
+- Repo fix plan: the "stays old" sentence of the plan is a copy of the one in `internal/finding/actions.go`, so the two can drift apart.
+- Repo fix plan: a note that joins several packages shows `<name>` and `<version>`; each package row shows its own version (R157).
+- Repo fix plan: notes join only when they differ by the package name alone; a name that is also a word of the note keeps its note apart.
+- Repo fix plan: a repo detail shows no editor button for its first frame, until the editor list is made (QA 4b step 24).
+- Repo fix plan: the copied lines (2 and 4 seconds) and the menu clicks have no test; the owner checks them (QA 4b).
 
 ## 7. Main pipeline facts
 
