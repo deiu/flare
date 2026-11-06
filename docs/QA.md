@@ -1,6 +1,8 @@
-# Flare engine: QA plan (Task 23)
+# Flare: QA plans
 
-This is the plan for the live check of the engine on the owner's Mac. It is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.
+This file holds two live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app.
+
+The engine check is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.
 
 Status (2026-11-05): steps 1 to 6 are done, and both layers pass with no open difference. The owner's QA decisions are built and checked live (rulings R56 to R65). Step 7 is done except the container exposure check. Step 8 waits for the owner. The numbers are in `docs/superpowers/reports/2026-11-engine-first-run.md`.
 
