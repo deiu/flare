@@ -30,6 +30,13 @@ struct FlareApp: App {
                 .accessibilityLabel("Flare")
         }
         .menuBarExtraStyle(.window)
+        // The Settings window opens only from the gear of the popover; a
+        // Settings scene never opens by itself at launch (ruling R193).
+        Settings {
+            SettingsView(
+                navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller,
+                notificationsButton: model.notificationsButton, timeChanged: model.summaryTimeChanged)
+        }
     }
 
     /// openPopover opens the popover as a click on the menu bar icon does
@@ -135,6 +142,9 @@ final class AppModel: ObservableObject {
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
+    /// The tab of the Settings window, kept for the life of the app, so the
+    /// gear opens the tab that the person last saw.
+    let settings = SettingsNavigation()
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -302,5 +312,13 @@ final class AppModel: ObservableObject {
 
     func scanNow() {
         scheduler?.scanNow()
+    }
+
+    /// summaryTimeChanged tells the running summary loop that the person
+    /// chose a new time in Settings, so it checks at once and sleeps until
+    /// the new time, with no restart. The General tab has already saved the
+    /// time in the UserDefaults that the loop reads (ruling R194).
+    func summaryTimeChanged() {
+        summaries?.timeChanged()
     }
 }

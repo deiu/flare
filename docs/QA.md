@@ -240,7 +240,7 @@ Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-
 
 ## 4c. Stages 3 and 4, please verify
 
-Stage 3 ("Tell") gives macOS notifications, the daily summary and the app's own "Flare cannot see" alert (`docs/superpowers/specs/2026-11-05-app-stages-design.md`, section 4; plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`). An agent built it and cannot open it or click a notification. Do these steps **(owner)**. The stage 4 steps come here when stage 4 is built.
+Stage 3 ("Tell") gives macOS notifications, the daily summary and the app's own "Flare cannot see" alert (`docs/superpowers/specs/2026-11-05-app-stages-design.md`, section 4; plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`). An agent built it and cannot open it or click a notification. Do these steps **(owner)**. The stage 4 steps come here as each part of stage 4 is built.
 
 Steps 6 to 8 and 14 to 16 each use one Flare notification, and a click removes it. You cannot make a notification when you want one: a summary comes once a day, and only when something is new or a week has passed (R69). An alert comes only for a new proven threat. So do these steps over several days, or when an alert comes.
 
@@ -250,7 +250,7 @@ Stage 3:
 2. At the first launch, macOS asks whether Flare may send notifications. Choose "Don't Allow" first. The popover shows "Notifications are off. Flare cannot tell you about urgent problems." with "Turn on" (R198, R226). Press "Scan now": no notification comes (the scan does not record). Press "Turn on": System Settings opens on Flare's own row in Notifications. Apple does not document this URL (R227): if only the Notifications pane opens, or nothing opens, tell the agent. Allow the notifications, with the style "Banners".
 3. The line in the popover goes away the next time the popover opens (R225).
 4. If you never ran `flare-engine scan --notify` on this Mac, press "Scan now". The first scan that records is the engine's first scan on your database (R70, R74): no notification comes. This is correct. If you ran it before, an alert can come at once.
-5. At 9:00 (stage 3 has no setting for the time; stage 4 adds it), one notification "Daily summary: N new problems" comes when the summary is due (R69). The first summary after you install comes at the next 9:00, not at once (R184). When step 4 was the engine's first scan, it lists every due problem that this scan saw, so N can be about 16.
+5. At 9:00 (the default time; the General tab of the Settings window changes it), one notification "Daily summary: N new problems" comes when the summary is due (R69). The first summary after you install comes at the next 9:00, not at once (R184). When step 4 was the engine's first scan, it lists every due problem that this scan saw, so N can be about 16.
 6. Click the summary notification. Flare's popover opens: on the thing when the summary has one new item, else on the main view (R182).
 7. Open the popover a minute before the summary time (9:00), and keep it open. When the summary comes, it still shows as a banner. It can come a little later when a scan runs first (R214). Keep this banner for step 14.
 8. Quit Flare. Click a Flare notification in Notification Center. Flare starts and opens the popover. If Flare starts but the popover does not open, the next click on the icon must show the thing (R183, R221); tell the agent.
@@ -265,6 +265,12 @@ Stage 3:
 17. In System Settings, set the alert style of Flare to "None", and keep the notifications on. Open the popover: the line "Notifications are off" shows, with "Turn on" (R180, R226). Set the style to "Banners" again.
 18. Each Flare notification plays the default sound (R208). If you do not want it, turn the sound off for Flare in System Settings, and tell the agent.
 19. The footer may say "Flare could not show a notification. Open Flare to see what is new." (R187) or "Flare may have missed a notification." (R209, R213). Each means that a run recorded and macOS may not have shown it. If you see one, tell the agent what came before it.
+
+Stage 4:
+
+20. Press the gear in the popover header. The Settings window opens in front of other windows (R193). Click a window of another app, then open the popover and press the gear again: the Settings window comes to the front again. If it stays behind, tell the agent.
+21. General: the line under the summary time says whether notifications are on (R239). Set the summary time a few minutes ahead, on a day when the daily summary has not run yet (before the summary time). At that time the summary runs when it is due (R69). After the day's summary has run, a new time starts on the next day (R237). If nothing is new and no week has passed, no notification comes; `/Applications/Flare.app/Contents/MacOS/flare-engine summary` in a terminal shows `"due": false` then.
+22. Read the popover header at different ages of the last scan: it says "Checked 45 min ago", "Checked 3 hours ago", and so on, next to "Scan now", the gear and the power button (R238).
 
 ## 5. Decisions that wait for the owner
 

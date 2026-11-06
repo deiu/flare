@@ -19,6 +19,12 @@ public final class SummaryLoop {
     /// for a scan (app stages design, section 3).
     nonisolated static let lockedRetry: Duration = .seconds(300)
 
+    /// timeChangeGrace is the wait after a change of the summary time
+    /// before the loop reads it. The time picker sends a value for each
+    /// typed digit and each arrow step, and a value on the way (01:30 on the
+    /// way to 18:30) must not start a summary that records.
+    nonisolated static let timeChangeGrace: Duration = .seconds(2)
+
     /// The key of the last run in the app's UserDefaults: the seconds since
     /// 1970, as text.
     static let lastRunKey = "summaryLastRun"
@@ -43,6 +49,17 @@ public final class SummaryLoop {
     /// loop asks for no more (ruling R214): when scans fail, each check
     /// would else start a full scan, every 15 minutes.
     private var lastScanAsked: Date?
+    /// The sleep of the start loop while it waits for the next check. A
+    /// change of the summary time cancels it, so the loop checks at once and
+    /// then sleeps until the new time.
+    private var nap: Task<Void, any Error>?
+    /// True when the summary time changed since the start loop began its
+    /// last check, so the loop checks again before it sleeps: the check
+    /// that ran may have read the old time.
+    private var wakePending = false
+    /// The grace after the last change of the summary time; the next
+    /// change cancels it and starts a new one.
+    private var grace: Task<Void, Never>?
 
     /// Makes a loop that runs the summary with `runner`. It waits for the
     /// scans of `scheduler`, asks `teller` whether it may record and posts
@@ -73,16 +90,75 @@ public final class SummaryLoop {
         started = true
         Task { [sleep] in
             while true {
+                wakePending = false
                 await check()
+                if wakePending { continue }
                 let time = SummaryTime.load(from: store)
                 let date = now()
                 let untilNext = time.next(after: date, calendar: calendar).timeIntervalSince(date)
                 // The floor of one second keeps the loop from spinning when
                 // the wall clock and the sleep clock disagree by a moment.
                 let wait = max(1, min(untilNext, Self.checkEvery))
-                do { try await sleep(.milliseconds(Int64(wait * 1000))) } catch { return }
+                // The sleep runs in a task of its own, so timeChanged can
+                // end it without cancelling a check, whose engine run must
+                // not stop half way.
+                let nap = Task { try await sleep(.milliseconds(Int64(wait * 1000))) }
+                self.nap = nap
+                let slept = await nap.result
+                self.nap = nil
+                // Only timeChanged cancels the sleep. A sleep that fails for
+                // another cause would fail again at once, so the loop ends
+                // rather than spin.
+                if case .failure = slept, !wakePending { return }
             }
         }
+    }
+
+    /// timeChanged tells the loop that the person chose a new summary time
+    /// (the Settings window, Task 14). After a grace of 2 seconds with no
+    /// other change, a running loop checks at once and then sleeps until
+    /// the new time, so the change needs no restart and a time a few minutes
+    /// ahead is not up to 15 minutes late. A loop that has not started reads
+    /// the time when it starts.
+    ///
+    /// A check that a wake or a locked retry runs at that moment may have
+    /// read the old time already. The guard of `check` then skips the
+    /// loop's own check, and the new time waits for the next check, at most
+    /// 15 minutes. No summary is lost.
+    public func timeChanged() {
+        grace?.cancel()
+        grace = Task { [sleep] in
+            do { try await sleep(Self.timeChangeGrace) } catch { return }
+            // A change that came while this task waited for the main actor
+            // has its own grace.
+            guard !Task.isCancelled else { return }
+            grace = nil
+            applyTimeChange()
+        }
+    }
+
+    /// applyTimeChange reads the time that the person chose and wakes the
+    /// loop.
+    ///
+    /// Ruling R237: after today's summary, a new time waits for tomorrow,
+    /// whether it has passed today or comes later today, so a day never gets
+    /// a second summary (R69, R184). `check` alone would run one at once for
+    /// a time that has passed after the run, and one at a time later today.
+    /// So today counts as run up to the new time of today. "Today's summary"
+    /// is the stored last run, which on the day of the first launch is the
+    /// marker of R184; a change of the time on that day then waits for
+    /// tomorrow too.
+    private func applyTimeChange() {
+        let date = now()
+        if let lastRun = storedLastRun(), calendar.isDate(lastRun, inSameDayAs: date) {
+            let time = SummaryTime.load(from: store)
+            let todaysTime = time.next(after: calendar.startOfDay(for: date).addingTimeInterval(-1), calendar: calendar)
+            if todaysTime > lastRun {
+                store.set(String(todaysTime.timeIntervalSince1970), forKey: Self.lastRunKey)
+            }
+        }
+        wakePending = true
+        nap?.cancel()
     }
 
     /// check runs the summary when it is due and Flare may record it, and

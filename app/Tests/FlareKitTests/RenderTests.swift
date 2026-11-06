@@ -147,7 +147,8 @@ private func detailOutput() throws -> ScanOutput {
 
 // A last scan 23 hours old gives the longest time words that the header
 // shows ("Checked 23 hours ago"), so this picture is also the check that
-// the header holds them, the button and the quit button on one line.
+// the header holds them, the button, the gear and the quit button on one
+// line (Task 14).
 @MainActor
 @Test func theHeaderShowsAnOverdueScanInWarmText() throws {
     let presenter = Presenter()

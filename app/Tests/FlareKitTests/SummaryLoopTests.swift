@@ -375,8 +375,10 @@ func aSummaryThatCannotBeShownCountsAsRunAndSaysSo(name: String) async throws {
     rig.loop.start()
     await rig.clock.waitForSleepers(1)
     #expect(rig.summaries.calls == 0)
-    // The person moves the summary to 10:05; the loop sleeps 15 minutes
-    // from 10:00, since the next 9:00 is a day away.
+    // The stored time moves to 10:05 with no call of timeChanged, as a
+    // summary time that a clock change brings near; the loop sleeps 15
+    // minutes from 10:00, since the next 9:00 is a day away. (A change in
+    // the Settings window goes through timeChanged and ruling R237.)
     SummaryTime(hour: 10, minute: 5).save(to: rig.store)
     rig.now.date = at(6, 10, 14)
     rig.clock.advance(by: .seconds(14 * 60 + 59))
@@ -385,4 +387,90 @@ func aSummaryThatCannotBeShownCountsAsRunAndSaysSo(name: String) async throws {
     rig.now.date = at(6, 10, 15)
     rig.clock.advance(by: .seconds(1))
     await eventually("the check after the sleep") { rig.summaries.calls == 1 }
+}
+
+// Task 14: the person changes the time in the Settings window, and the
+// running loop reads it after a grace of 2 seconds (timeChanged), with no
+// restart. Here the day had no summary yet, and the new time has passed, so
+// the summary runs then.
+@MainActor
+@Test func aNewTimeBeforeNowMakesTodaysSummaryDue() async throws {
+    let rig = try Rig(
+        now: at(6, 10), lastRun: at(5, 18), lastScan: at(6, 9, 50), fallback: .summary(try dueSummary()))
+    SummaryTime(hour: 18, minute: 0).save(to: rig.store)
+    rig.loop.start()
+    await rig.clock.waitForSleepers(1)
+    #expect(rig.summaries.calls == 0)
+    SummaryTime(hour: 8, minute: 0).save(to: rig.store)
+    rig.loop.timeChanged()
+    await rig.clock.waitForSleepers(2)
+    rig.clock.advance(by: SummaryLoop.timeChangeGrace)
+    await eventually("the summary at the new time") { rig.summaries.calls == 1 }
+}
+
+// Ruling R237: today's summary ran at 9:00, and at 10:00 the person moves
+// the time. A time that has passed today, and a time later today, both wait
+// for tomorrow: one summary a day (R69, R184).
+@MainActor
+@Test(arguments: [("a time that has passed", 9, 30), ("a time later today", 11, 0)])
+func aNewTimeAfterTodaysRunWaitsForTomorrow(name: String, hour: Int, minute: Int) async throws {
+    let rig = try Rig(
+        now: at(6, 10), lastRun: at(6, 9), lastScan: at(6, 9, 50), fallback: .summary(try dueSummary()))
+    SummaryTime(hour: hour, minute: minute).save(to: rig.store)
+    rig.loop.timeChanged()
+    await rig.clock.waitForSleepers(1)
+    rig.clock.advance(by: SummaryLoop.timeChangeGrace)
+    await settle()
+    await rig.loop.check()
+    rig.now.date = at(6, 11)
+    rig.presenter.apply(.output(try output(at: at(6, 10, 50))), now: rig.now.date)
+    await rig.loop.check()
+    #expect(rig.summaries.calls == 0, "\(name)")
+    rig.now.date = at(7, hour, minute)
+    rig.presenter.apply(.output(try output(at: at(7, hour, minute).addingTimeInterval(-600))), now: rig.now.date)
+    await rig.loop.check()
+    #expect(rig.summaries.calls == 1, "\(name)")
+}
+
+// The time picker sends a value for each typed digit and each arrow step.
+// A value on the way (here 01:30, before now) must not start the summary
+// that records: only the time that stays for 2 seconds counts.
+@MainActor
+@Test func aTimeOnTheWayToTheChosenOneRunsNoSummary() async throws {
+    let rig = try Rig(
+        now: at(6, 10), lastRun: at(5, 18, 30), lastScan: at(6, 9, 50), fallback: .summary(try dueSummary()))
+    SummaryTime(hour: 18, minute: 0).save(to: rig.store)
+    rig.loop.start()
+    await rig.clock.waitForSleepers(1)
+    SummaryTime(hour: 1, minute: 30).save(to: rig.store)
+    rig.loop.timeChanged()
+    await settle()
+    SummaryTime(hour: 18, minute: 30).save(to: rig.store)
+    rig.loop.timeChanged()
+    await settle()
+    rig.clock.advance(by: SummaryLoop.timeChangeGrace)
+    await settle()
+    #expect(rig.summaries.calls == 0)
+}
+
+// A new time later today moves the loop's sleep: the loop slept up to 15
+// minutes for the old time, and now wakes at the new time, so the person who
+// sets the time a few minutes ahead gets the summary at that time, not up to
+// 15 minutes later.
+@MainActor
+@Test func aNewTimeLaterTodayMovesTheNextCheckToIt() async throws {
+    let rig = try Rig(
+        now: at(6, 14), lastRun: at(5, 15), lastScan: at(6, 13, 50), fallback: .summary(try dueSummary()))
+    SummaryTime(hour: 15, minute: 0).save(to: rig.store)
+    rig.loop.start()
+    await rig.clock.waitForSleepers(1)
+    SummaryTime(hour: 14, minute: 5).save(to: rig.store)
+    rig.loop.timeChanged()
+    await rig.clock.waitForSleepers(2)
+    rig.clock.advance(by: SummaryLoop.timeChangeGrace)
+    await settle()
+    #expect(rig.summaries.calls == 0)
+    rig.now.date = at(6, 14, 5)
+    rig.clock.advance(by: .seconds(5 * 60))
+    await eventually("the summary at the new time") { rig.summaries.calls == 1 }
 }

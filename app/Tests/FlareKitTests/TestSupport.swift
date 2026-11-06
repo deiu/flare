@@ -111,6 +111,7 @@ final class TestClock: Clock, Sendable {
     }
 
     private struct Sleeper {
+        let id: Int
         let deadline: Instant
         let continuation: CheckedContinuation<Void, any Error>
     }
@@ -118,6 +119,7 @@ final class TestClock: Clock, Sendable {
     private struct State {
         var now = Instant(offset: .zero)
         var sleepers: [Sleeper] = []
+        var nextID = 0
     }
 
     private let state = Mutex(State())
@@ -128,14 +130,32 @@ final class TestClock: Clock, Sendable {
     /// The number of sleeps that wait for the clock to move.
     var sleeperCount: Int { state.withLock { $0.sleepers.count } }
 
+    /// sleep ends at `deadline`, or throws CancellationError when its task
+    /// is cancelled first, as the sleep of a real clock does; the summary
+    /// loop cancels its sleep when the person changes the summary time.
     func sleep(until deadline: Instant, tolerance: Duration?) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            let due = state.withLock { s in
-                if deadline <= s.now { return true }
-                s.sleepers.append(Sleeper(deadline: deadline, continuation: continuation))
-                return false
+        let id = state.withLock { s in
+            defer { s.nextID += 1 }
+            return s.nextID
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                // The check of the cancel flag sits under the lock, so a
+                // cancel that comes before the sleeper is added still ends
+                // the sleep: the flag is set before the handler runs.
+                let outcome: Result<Void, any Error>? = state.withLock { s in
+                    if Task.isCancelled { return .failure(CancellationError()) }
+                    if deadline <= s.now { return .success(()) }
+                    s.sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
+                    return nil
+                }
+                if let outcome { continuation.resume(with: outcome) }
             }
-            if due { continuation.resume() }
+        } onCancel: {
+            let sleeper = state.withLock { s in
+                s.sleepers.firstIndex { $0.id == id }.map { s.sleepers.remove(at: $0) }
+            }
+            sleeper?.continuation.resume(throwing: CancellationError())
         }
     }
 

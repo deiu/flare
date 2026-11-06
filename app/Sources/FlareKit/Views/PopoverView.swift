@@ -59,6 +59,8 @@ public struct PopoverView: View {
     let chooser: EditorChooser?
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
+    /// Opens the window of the app's Settings scene (ruling R193).
+    @Environment(\.openSettings) private var openSettings
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -281,27 +283,45 @@ public struct PopoverView: View {
     /// menu, and each stage install must replace the running copy (ruling
     /// R132).
     ///
+    /// The main header also has a gear that opens the Settings window
+    /// (Task 14), next to the power button and in every state, as that one.
+    ///
     /// The main header says when the last scan ran, right before the button
     /// that starts the next one, so the person sees at a glance whether a
     /// scan is due (owner, stage 1 polish). A list header has no room for it
     /// next to its title and count, so it shows only the button.
     private func header(back: Bool, title: String, count: Int? = nil) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if back {
                 BackButton { router.stack.removeLast() }
                     .padding(.leading, -12)
-                    .padding(.trailing, -8)
+                    .padding(.trailing, -6)
             }
-            Text(title).font(Theme.font(15, .semibold))
-            if let count {
-                Text("· \(count)").font(Theme.font(15)).foregroundStyle(Theme.quiet)
+            // The title takes the free width, in place of a Spacer, whose
+            // own two gaps would cost the header room that it needs for the
+            // time words, "Scan now", the gear and the power button.
+            HStack(spacing: 8) {
+                Text(title).font(Theme.font(15, .semibold))
+                if let count {
+                    Text("· \(count)").font(Theme.font(15)).foregroundStyle(Theme.quiet)
+                }
             }
-            Spacer(minLength: 0)
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(-1)
             if notice == nil {
                 if !back, let lastScan = presenter.screen.lastScan {
                     // Warm, as a footer warning, when a regular scan was
                     // missed; else muted, because a fresh time is no news.
-                    Text("Checked \(checkedAgo(lastScan, now: now))")
+                    // With the system font, "Checked 23 hours ago" fits next
+                    // to "Scan now", the gear and the power button. A wider
+                    // font or larger text may not fit; the words then drop
+                    // "Checked" and never cut the age itself (ruling R238).
+                    let ago = checkedAgo(lastScan, now: now)
+                    ViewThatFits(in: .horizontal) {
+                        Text("Checked \(ago)")
+                        Text(ago)
+                    }
                         .font(Theme.font(12))
                         .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
                         .lineLimit(1)
@@ -309,21 +329,34 @@ public struct PopoverView: View {
                 ScanNowButton(scanning: presenter.screen.scanning, action: scanNow)
             }
             if !back {
-                Button(action: quit) {
-                    Image(systemName: "power")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.quiet)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                // The gear and the power button sit as one pair whose hit
+                // areas touch, so the header keeps room for the time words
+                // and "Scan now".
+                HStack(spacing: 0) {
+                    HeaderIconButton(symbol: "gearshape", help: "Settings", action: showSettings)
+                    HeaderIconButton(symbol: "power", help: "Quit Flare (⌘Q)", label: "Quit Flare", action: quit)
                 }
-                .buttonStyle(.plain)
-                .help("Quit Flare (⌘Q)")
-                .accessibilityLabel("Quit Flare")
             }
         }
         .padding(.leading, 16)
-        .padding(.trailing, 10)
+        // The glyph buttons of the main header have room around their
+        // glyphs, so the header ends closer to the edge there than after
+        // "Scan now" in a list or detail header.
+        .padding(.trailing, back ? 10 : 8)
         .frame(minHeight: 48)
+    }
+
+    /// showSettings brings Flare to the front and then opens the Settings
+    /// window (ruling R193), because an app with no Dock icon (LSUIElement)
+    /// does not come to the front by itself, and the window would open
+    /// behind the window that the person used last. If the owner's check
+    /// shows the window behind other windows, the fallback is
+    /// `NSApp.setActivationPolicy(.regular)` before the activation, and
+    /// `.accessory` again when the Settings window closes; a Window scene in
+    /// place of the Settings scene does not change the activation.
+    private func showSettings() {
+        NSApp.activate()
+        openSettings()
     }
 
     /// quit ends the app and acts on nothing on the Mac. An engine scan
@@ -441,7 +474,7 @@ struct ScanNowButton: View {
             }
             .font(Theme.font(12, .medium))
             .foregroundStyle(Theme.soft)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .frame(minHeight: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
             .contentShape(Rectangle())
@@ -500,6 +533,30 @@ struct NotificationsOffLine: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .overlay(alignment: .top) { Rule() }
+    }
+}
+
+/// HeaderIconButton is a quiet glyph button of the main header: the gear
+/// and the power button. Its hit area is 24 points wide, the glyph's width
+/// with room around it, because the header holds both next to the time
+/// words and "Scan now" on one line.
+struct HeaderIconButton: View {
+    let symbol: String
+    let help: String
+    var label: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.quiet)
+                .frame(width: 24, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label ?? help)
     }
 }
 
