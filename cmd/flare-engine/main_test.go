@@ -496,11 +496,11 @@ func TestTomorrowWithAppNeedsNoPrompt(t *testing.T) {
 	}
 }
 
-func runSummary(t *testing.T, data string, extra ...string) (finding.Summary, int) {
+func runSummary(t *testing.T, data string, extra ...string) (summaryJSON, int) {
 	t.Helper()
 	var stdout bytes.Buffer
 	code := dispatch(append([]string{"summary", "--data", data}, extra...), &stdout, &bytes.Buffer{})
-	var s finding.Summary
+	var s summaryJSON
 	if code == exitOK {
 		if err := json.Unmarshal(stdout.Bytes(), &s); err != nil {
 			t.Fatalf("stdout is not the summary JSON: %v", err)
@@ -517,12 +517,15 @@ func TestTheSummaryCommandShowsAndRecords(t *testing.T) {
 		if code != exitOK || !s.Due || len(s.New) != 1 || s.Open != 1 {
 			t.Fatalf("summary = %+v, code %d; want one new item, due", s, code)
 		}
+		if s.Banner == nil || s.Banner.Count != 1 {
+			t.Fatalf("banner = %+v; want a banner for the one new item", s.Banner)
+		}
 	}
 	if s, code := runSummary(t, data, "--record"); code != exitOK || !s.Due {
 		t.Fatalf("record: %+v, code %d", s, code)
 	}
-	if s, code := runSummary(t, data); code != exitOK || s.Due || len(s.New) != 0 || s.Open != 1 {
-		t.Fatalf("after record: %+v, code %d; want not due, 1 open", s, code)
+	if s, code := runSummary(t, data); code != exitOK || s.Due || len(s.New) != 0 || s.Open != 1 || s.Banner != nil {
+		t.Fatalf("after record: %+v, code %d; want not due, 1 open, no banner", s, code)
 	}
 	var text bytes.Buffer
 	if code := dispatch([]string{"summary", "--data", data, "--format", "text"}, &text, &bytes.Buffer{}); code != exitOK || !strings.Contains(text.String(), "1 open") {

@@ -1,6 +1,7 @@
 package engine
 
-// This file gives the app the daily summary of ruling R69 and records it.
+// This file gives the app the daily summary of ruling R69, records it and
+// words its one notification.
 
 import (
 	"encoding/json"
@@ -8,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 )
 
@@ -101,4 +104,68 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		return db.SaveAlertState(st)
 	})
 	return s, err
+}
+
+// SummaryBanner words the one notification of a daily summary (ruling R185).
+// It returns nil when the summary is not due. The engine words it, as it
+// words the banner of a scan, because the app shows what the engine says
+// (app stages design, section 2). A weekly summary has no new item, so it
+// gives the open count. A summary with new items names the most urgent one;
+// with one item the body also gives its action, as the banner of one alert
+// does.
+func SummaryBanner(s finding.Summary) *finding.Banner {
+	if !s.Due {
+		return nil
+	}
+	if len(s.New) == 0 {
+		title := fmt.Sprintf("Weekly reminder: %d problems are still open.", s.Open)
+		if s.Open == 1 {
+			title = "Weekly reminder: 1 problem is still open."
+		}
+		return &finding.Banner{Title: title, Body: "Open Flare to see what to do.", Count: s.Open}
+	}
+	// The command writes New next to the banner, so the sort works on a
+	// copy and the app reads New in the engine's order.
+	ordered := append([]finding.Notification(nil), s.New...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		ri, rj := summaryRank(ordered[i]), summaryRank(ordered[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return ordered[i].VulnID < ordered[j].VulnID
+	})
+	top := ordered[0]
+	if len(ordered) == 1 {
+		return &finding.Banner{Title: "Daily summary: 1 new problem", Body: top.Title + "\n" + top.Action, Count: 1}
+	}
+	return &finding.Banner{
+		Title: fmt.Sprintf("Daily summary: %d new problems", len(ordered)),
+		Body:  fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
+		Count: len(ordered),
+	}
+}
+
+// summaryRank orders the items of a summary by threat: a malicious package,
+// then a flaw that attackers use, then a critical flaw, then the rest. A
+// reminder comes after every other item, because news must come before what
+// the person was told already. It mirrors alertRank in
+// internal/finding/banner.go, which orders the alerts of a scan. The order is
+// a copy and not a call, because the two differ on purpose (ruling R185). A
+// summary has no "Flare cannot see" item, so it ranks a critical flaw in its
+// place. And a reminder is last here, while alertRank puts it before an alert
+// with no threat flag: the plain items of a summary are new critical flaws or
+// the engine group of a host browser, and a reminder only repeats what the
+// person was told. Any other change to one order must go to the other.
+func summaryRank(n finding.Notification) int {
+	switch {
+	case n.Reminder:
+		return 4
+	case n.Malicious:
+		return 0
+	case n.Exploited:
+		return 1
+	case n.Severity == feed.SeverityCritical:
+		return 2
+	}
+	return 3
 }

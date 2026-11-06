@@ -57,11 +57,20 @@ func summaryCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(s); err != nil {
+	if err := enc.Encode(summaryJSON{Summary: s, Banner: engine.SummaryBanner(s)}); err != nil {
 		fmt.Fprintf(stderr, "flare-engine summary: %v\n", err)
 		return exitFatal
 	}
 	return exitOK
+}
+
+// summaryJSON is the JSON form of the summary: the fields of
+// finding.Summary keep their names, and the banner is added next to them, so
+// an app that reads only the old fields still works. The banner is left out
+// when the summary is not due, as the banner of a scan with no alert is.
+type summaryJSON struct {
+	finding.Summary
+	Banner *finding.Banner `json:"banner,omitempty"`
 }
 
 // writeSummaryText prints one line for each new item and one line with the

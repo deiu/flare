@@ -251,3 +251,53 @@ func TestSummaryTakesTheEngineLock(t *testing.T) {
 		t.Fatalf("err = %v, want lock.ErrLocked", err)
 	}
 }
+
+func TestTheSummaryBanner(t *testing.T) {
+	critical := finding.Notification{VulnID: "CVE-2026-0001", Title: "A critical flaw in Foo.", Action: "Update Foo.", Severity: feed.SeverityCritical}
+	exploited := finding.Notification{VulnID: "CVE-2026-0002", Title: "Attackers use a flaw in Bar.", Action: "Update Bar.", Severity: feed.SeverityHigh, Exploited: true}
+	malicious := finding.Notification{VulnID: "MAL-9", Title: "A malicious package is installed.", Action: "Remove it.", Malicious: true}
+	// A reminder repeats an earlier item, so it has a threat flag and a
+	// VulnID that sorts first, and must still come after the critical item.
+	reminder := finding.Notification{VulnID: "A", Title: "The engine of Chrome looks stuck.", Action: "Relaunch Chrome.", Severity: feed.SeverityCritical, Exploited: true, Reminder: true}
+	plain := finding.Notification{VulnID: "Z", Title: "A critical flaw in Baz.", Action: "Update Baz.", Severity: feed.SeverityCritical}
+
+	cases := []struct {
+		name string
+		in   finding.Summary
+		want *finding.Banner
+	}{
+		{"a summary that is not due gives no banner",
+			finding.Summary{Due: false, New: []finding.Notification{critical}, Open: 1}, nil},
+		{"a weekly summary with one open problem",
+			finding.Summary{Due: true, Weekly: true, Open: 1},
+			&finding.Banner{Title: "Weekly reminder: 1 problem is still open.", Body: "Open Flare to see what to do.", Count: 1}},
+		{"a weekly summary with three open problems",
+			finding.Summary{Due: true, Weekly: true, Open: 3},
+			&finding.Banner{Title: "Weekly reminder: 3 problems are still open.", Body: "Open Flare to see what to do.", Count: 3}},
+		{"one new item gives its title and action",
+			finding.Summary{Due: true, New: []finding.Notification{critical}, Open: 2},
+			&finding.Banner{Title: "Daily summary: 1 new problem", Body: critical.Title + "\n" + critical.Action, Count: 1}},
+		{"three new items group under the malicious one",
+			finding.Summary{Due: true, New: []finding.Notification{critical, exploited, malicious}, Open: 3},
+			&finding.Banner{Title: "Daily summary: 3 new problems", Body: malicious.Title + ", and 2 more.", Count: 3}},
+		{"a reminder comes after a critical item",
+			finding.Summary{Due: true, New: []finding.Notification{reminder, plain}, Open: 2},
+			&finding.Banner{Title: "Daily summary: 2 new problems", Body: plain.Title + ", and 1 more.", Count: 2}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := SummaryBanner(c.in)
+			if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+				t.Fatalf("banner = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+
+	// The command writes New next to the banner, so the banner must not
+	// change the order that the app reads.
+	in := []finding.Notification{critical, exploited, malicious}
+	SummaryBanner(finding.Summary{Due: true, New: in, Open: 3})
+	if in[0].VulnID != critical.VulnID || in[2].VulnID != malicious.VulnID {
+		t.Fatal("SummaryBanner sorted the new items of the summary")
+	}
+}
