@@ -127,3 +127,14 @@ func onlyWebLinksOpen(name: String, text: String, opens: Bool) {
 func aPackageRowSaysWhereItsVersionGoes(name: String, from: String, to: String, malicious: Bool, want: String) {
     #expect(planVersionWords(from: from, to: to, malicious: malicious) == want, "\(name)")
 }
+
+// A direct package names its manifest, and the line only when the engine
+// found it: a line 0 would send the person to a line that is not there.
+@Test(arguments: [
+    ("a line", "/r/web/package.json", 9, "package.json, line 9"),
+    ("no line found", "/r/web/package.json", 0, "package.json"),
+    ("no manifest", "", 0, nil),
+] as [(String, String, Int, String?)])
+func aDirectPackageSaysItsManifestLine(name: String, manifest: String, line: Int, want: String?) {
+    #expect(manifestWords(manifest, line: line) == want, "\(name)")
+}

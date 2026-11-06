@@ -128,6 +128,19 @@ func planVersionWords(from: String, to: String, malicious: Bool) -> String {
     return "\(from) \u{2192} \(to)"
 }
 
+/// manifestWords names the manifest of a direct package of the fix plan,
+/// with its line when the engine found it: "package.json, line 9". A line of
+/// 0 means that the engine did not find the package in the file, so no line
+/// shows (repo fix plan design, section 4.0). An indirect package has no
+/// manifest and gets nil.
+func manifestWords(_ manifest: String, line: Int) -> String? {
+    guard !manifest.isEmpty else {
+        return nil
+    }
+    let name = (manifest as NSString).lastPathComponent
+    return line > 0 ? "\(name), line \(line)" : name
+}
+
 /// webLink gives the URL of a link that the app may open, or nil. Only an
 /// http or https link opens, in the default browser, because a link of
 /// another scheme in a record could open a program on the Mac. The engine

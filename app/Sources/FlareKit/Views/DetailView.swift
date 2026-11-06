@@ -6,10 +6,12 @@ import SwiftUI
 // with its steps and command, for a repo the commands of its other actions,
 // and what the update fixes, flaw by flaw; a repo with a fix plan shows the
 // plan in place of its actions. Vulnerability IDs show only in the flaw
-// rows. The one button that acts opens the app or System Settings, which is
-// not a fix command (owner, stage 1 polish, point 3). Only the commands of a
-// plan have "Copy" (repo fix plan design, section 4.0); other command text
-// can be selected and copied by hand. Stage 1 has no "Not relevant…" button.
+// rows. The open button of an app opens the app or System Settings, which is
+// not a fix command (owner, stage 1 polish, point 3). A repo has its own
+// buttons in that place: an editor, the agent prompt and Dependabot (repo
+// fix plan design, section 4.0). Only the commands of a plan have "Copy";
+// other command text can be selected and copied by hand. Stage 1 has no
+// "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -20,18 +22,28 @@ public struct DetailView: View {
     let showFlaws: () -> Void
     let exists: (String) -> Bool
     let overridesOpen: Bool
+    let chooser: EditorChooser?
+
+    /// Which folder of the plan is open. The detail view keeps it, and not
+    /// the plan section, because the editor button opens that folder.
+    @State private var folding = PlanFolding()
+    /// The editor list of the place of a repo. Asking macOS for it takes a
+    /// Launch Services lookup, so it is made when the view appears and when
+    /// the place changes, never in `body`.
+    @State private var editors: [EditorApp] = []
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
     /// returns to the list that opened it; `showFlaws` opens the list of all
-    /// its flaws.
+    /// its flaws; `chooser` makes the editor list of a repo, and with none a
+    /// repo has no editor button.
     public init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void = {}
+        showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil
     ) {
         self.init(
             thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
-            exists: { FileManager.default.fileExists(atPath: $0) })
+            exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser)
     }
 
     // The render tests give the file check, because the apps of their
@@ -39,7 +51,8 @@ public struct DetailView: View {
     // snippets of a plan, so the picture shows them.
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false
+        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
+        chooser: EditorChooser? = nil
     ) {
         self.thing = thing
         self.sentence = sentence
@@ -47,6 +60,7 @@ public struct DetailView: View {
         self.showFlaws = showFlaws
         self.exists = exists
         self.overridesOpen = overridesOpen
+        self.chooser = chooser
     }
 
     public var body: some View {
@@ -59,6 +73,13 @@ public struct DetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
+            if let actions = repoActions(for: thing, editors: editors, open: folding.open),
+                actions.editor != nil || actions.prompt != nil || actions.dependabot != nil
+            {
+                RepoButtons(actions: actions, pick: pick)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+            }
             Rule()
             why
             if thing.flaws > 0 {
@@ -68,9 +89,10 @@ public struct DetailView: View {
             Rule()
             if Self.showsPlan(thing) {
                 // A new scan can change the plan while the view is open; the
-                // id gives the section new state then, so an open folder or
-                // override never points at another folder or step.
-                PlanSection(thing: thing, overridesOpen: overridesOpen)
+                // id gives the section new state then, and the folding starts
+                // again (onChange below), so an open folder or override never
+                // points at another folder or step.
+                PlanSection(thing: thing, folding: $folding, editor: editors.first, overridesOpen: overridesOpen)
                     .id(thing.plan)
             } else {
                 howToFix
@@ -87,6 +109,33 @@ public struct DetailView: View {
                 .padding(.bottom, 14)
         }
         .background(Theme.surface)
+        .task(id: repoPlace(for: thing, open: folding.open)) { loadEditors() }
+        // A new plan starts with its first folder open, as the plan section
+        // starts again; an old index could name another folder.
+        .onChange(of: thing.plan) { folding = PlanFolding() }
+    }
+
+    /// loadEditors asks for the editor list of the place of a repo. Any other
+    /// thing, or a view with no chooser, has none.
+    private func loadEditors() {
+        guard let chooser, let place = repoPlace(for: thing, open: folding.open) else {
+            editors = []
+            return
+        }
+        editors = chooser.editors(folder: place.folder, manifest: place.manifest, repo: thing.location)
+    }
+
+    /// pick keeps the editor that the person chose in the menu for this repo,
+    /// opens the place with it, as the main part of the button would, and
+    /// makes the list again, so the chosen editor leads. The repo path is the
+    /// key, because the thing ID of a repo holds the same path.
+    private func pick(_ app: EditorApp) {
+        guard let place = repoPlace(for: thing, open: folding.open) else {
+            return
+        }
+        chooser?.remember(app, repo: thing.location)
+        _ = Opener.open(place.folder, with: app)
+        loadEditors()
     }
 
     private var header: some View {

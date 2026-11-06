@@ -18,7 +18,8 @@ struct FlareApp: App {
             // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 PopoverView(
-                    presenter: model.presenter, now: context.date, scanNow: model.scanNow, notice: model.notice)
+                    presenter: model.presenter, now: context.date, scanNow: model.scanNow, notice: model.notice,
+                    chooser: model.chooser)
             }
         } label: {
             Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
@@ -32,6 +33,10 @@ struct FlareApp: App {
 @MainActor
 final class AppModel: ObservableObject {
     let presenter = Presenter()
+    /// The editor list of a repo reads the real Mac (Launch Services) and
+    /// keeps the choices of the person in the app's UserDefaults (repo fix
+    /// plan design, section 4.5).
+    let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?

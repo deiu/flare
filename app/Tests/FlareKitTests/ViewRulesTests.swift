@@ -139,3 +139,89 @@ func onlyARepoWithAPlanShowsThePlan(name: String, kind: String, hasPlan: Bool, w
 func aLongCommandShowsFourLines(name: String, text: String, want: Bool) {
     #expect(CodeBlock.isLong(text) == want, "\(name)")
 }
+
+/// repoThing is a repo for the button rules. With a plan, the first folder
+/// is the repo root with a direct package in a remove step that has no
+/// command and an update step with one command, and the second folder holds
+/// Dockerfiles, with one step that has no command and no manifest.
+private func repoThing(kind: String = "repo", plan: Bool = true, dependabot: Bool = true) throws -> Thing {
+    let folders = """
+        [{"folder": "/r/web", "relative": "", "tool": "npm", "steps": [
+           {"kind": "remove", "title": "Remove the malicious packages", "commands": [],
+            "packages": [{"name": "evil-pkg", "from": "1.0.1", "to": "", "malicious": true,
+                          "manifest": "/r/web/package.json", "line": 14}]},
+           {"kind": "update", "title": "Update the direct packages", "commands": ["npm install 'lodash@4.17.21'"],
+            "packages": [{"name": "lodash", "from": "4.17.20", "to": "4.17.21",
+                          "manifest": "/r/web/package.json", "line": 9}]}]},
+         {"folder": "/r/web/deploy", "relative": "deploy", "tool": "docker", "steps": [
+           {"kind": "other", "title": "Move the base image to node:22", "commands": [],
+            "packages": [{"name": "node", "from": "18", "to": "22"}]}]}]
+        """
+    let link = dependabot ? #", "dependabot_url": "https://github.com/example/web/security/dependabot""# : ""
+    let json = """
+        {"id": "repo|/r/web", "place": "code", "kind": "\(kind)", "name": "web", "location": "/r/web",
+         "when": "today", "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "code_change", "label": "Code change"}, "action": {"type": "x", "title": "Fix web"},
+         "flaws": 2, "critical": 1\(plan ? #", "plan": \#(folders)"# : "")\(link)}
+        """
+    return try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
+}
+
+private let cursor = EditorApp(id: "com.todesktop.cursor", name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
+private let zed = EditorApp(id: "dev.zed.Zed", name: "Zed", url: URL(fileURLWithPath: "/Applications/Zed.app"))
+private let dependabotPage = URL(string: "https://github.com/example/web/security/dependabot")
+
+// The buttons under the title of a repo (repo fix plan design, section 4.0):
+// "Open in <Editor>" opens the folder that is open in the plan, or the repo
+// with no plan, and passes the manifest of that folder so its default app can
+// lead; the first editor is the main button and the others are the menu; no
+// editor hides the button. "Copy prompt" needs a plan to hold. Each Copy of a
+// command gives the cd line of its own folder, and a step with no command has
+// none. Only a repo gets the buttons.
+@Test(arguments: [
+    "a repo with a plan", "the second folder is open", "a repo with no plan", "no editor",
+    "an open folder that a new scan removed", "an app",
+])
+func theRepoButtonsActOnTheOpenFolder(name: String) throws {
+    let planned = try repoThing()
+    let prompt = Copied.agentPrompt(thingID: planned.id, repoName: planned.name, plan: planned.plan)
+    let rootLines = [[], ["cd '/r/web' && npm install 'lodash@4.17.21'"]] as [[String]]
+    let thing: Thing
+    var editors = [cursor, zed]
+    var open = 0
+    let want: RepoActions?
+    switch name {
+    case "a repo with a plan":
+        thing = planned
+        want = RepoActions(
+            folder: "/r/web", manifest: "/r/web/package.json", editor: cursor, otherEditors: [zed],
+            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+    case "the second folder is open":
+        thing = planned
+        open = 1
+        want = RepoActions(
+            folder: "/r/web/deploy", manifest: nil, editor: cursor, otherEditors: [zed],
+            prompt: prompt, dependabot: dependabotPage, commandLines: [[]])
+    case "a repo with no plan":
+        thing = try repoThing(plan: false, dependabot: false)
+        want = RepoActions(
+            folder: "/r/web", manifest: nil, editor: cursor, otherEditors: [zed],
+            prompt: nil, dependabot: nil, commandLines: [])
+    case "no editor":
+        thing = planned
+        editors = []
+        want = RepoActions(
+            folder: "/r/web", manifest: "/r/web/package.json", editor: nil, otherEditors: [],
+            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+    case "an open folder that a new scan removed":
+        thing = planned
+        open = 5
+        want = RepoActions(
+            folder: "/r/web", manifest: "/r/web/package.json", editor: cursor, otherEditors: [zed],
+            prompt: prompt, dependabot: dependabotPage, commandLines: rootLines)
+    default:
+        thing = try repoThing(kind: "app")
+        want = nil
+    }
+    #expect(repoActions(for: thing, editors: editors, open: open) == want, "\(name)")
+}

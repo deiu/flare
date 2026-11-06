@@ -4,27 +4,9 @@ import Testing
 @testable import FlareKit
 
 // The editor list of a repo and the copied lines (repo fix plan design,
-// section 4.0). A fake environment and a dictionary store stand in for the
-// Mac and for UserDefaults, so no test reads anything of this Mac or writes
+// section 4.0). A fake environment and a dictionary store (TestSupport)
+// stand in for the Mac and for UserDefaults, so no test reads anything of this Mac or writes
 // anything to it.
-
-private struct FakeMac: EditorEnvironment {
-    var apps: [URL] = []
-    var defaults: [String: URL] = [:]
-    var names: [String: String] = [:]
-    var ids: [String: String] = [:]
-
-    func appsThatOpen(_ url: URL) -> [URL] { apps }
-    func defaultApp(for url: URL) -> URL? { defaults[url.lastPathComponent] }
-    func displayName(of app: URL) -> String { names[app.path] ?? app.deletingPathExtension().lastPathComponent }
-    func bundleID(of app: URL) -> String? { ids[app.path] }
-}
-
-private final class DictStore: ChoiceStore, @unchecked Sendable {
-    private var values: [String: String] = [:]
-    func string(forKey key: String) -> String? { values[key] }
-    func set(_ value: String?, forKey key: String) { values[key] = value }
-}
 
 private func appURL(_ name: String) -> URL { URL(fileURLWithPath: "/Applications/\(name).app") }
 
@@ -93,6 +75,20 @@ private func ids(_ chooser: EditorChooser, repo: String? = nil) -> [String] {
     // The app with no bundle ID is named by its path.
     #expect(found.map(\.id) == ["/Applications/Nobundle.app", "dev.zed"])
     #expect(found.last?.url.path == "/Applications/Zed.app")
+}
+
+// Two apps with the same name and different bundle IDs (two copies of one
+// editor, or two editors that share a name) keep one order, by path, so the
+// menu does not change from one view to the next. macOS gives them in no set
+// order; here the later path comes first.
+@Test func twoAppsWithOneNameAreOrderedByPath() {
+    var fake = FakeMac(apps: [
+        URL(fileURLWithPath: "/Users/test/Applications/Code.app"), URL(fileURLWithPath: "/Applications/Code.app"),
+    ])
+    fake.ids["/Users/test/Applications/Code.app"] = "id.code.user"
+    fake.ids["/Applications/Code.app"] = "id.code.system"
+    let chooser = EditorChooser(environment: fake, store: DictStore())
+    #expect(chooser.editors(folder: "/Users/test/dev/web", manifest: nil).map(\.id) == ["id.code.system", "id.code.user"])
 }
 
 // The copied line must reach the shell as the folder the person has, whatever

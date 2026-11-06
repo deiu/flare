@@ -51,6 +51,7 @@ public struct PopoverView: View {
     let now: Date
     let scanNow: () -> Void
     let notice: String?
+    let chooser: EditorChooser?
 
     /// The views opened on top of the main view; the last one shows. Back
     /// removes the last one.
@@ -60,18 +61,26 @@ public struct PopoverView: View {
     /// of the last scan from; the app gives the real time, a test a fixed
     /// one. `scanNow` starts a scan. With a `notice`, the popover shows only
     /// that sentence and no "Scan now", because no scan can run (for example
-    /// when the engine is missing from the app bundle).
-    public init(presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil) {
-        self.init(presenter: presenter, now: now, scanNow: scanNow, notice: notice, opened: [])
+    /// when the engine is missing from the app bundle). `chooser` makes the
+    /// editor list of a repo in its detail view.
+    public init(
+        presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil,
+        chooser: EditorChooser? = nil
+    ) {
+        self.init(presenter: presenter, now: now, scanNow: scanNow, notice: notice, opened: [], chooser: chooser)
     }
 
     // The render tests open a list on top of the main view, because a click
     // cannot reach the popover in ImageRenderer.
-    init(presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil, opened: [Route]) {
+    init(
+        presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil, opened: [Route],
+        chooser: EditorChooser? = nil
+    ) {
         self.presenter = presenter
         self.now = now
         self.scanNow = scanNow
         self.notice = notice
+        self.chooser = chooser
         _stack = State(initialValue: opened)
     }
 
@@ -87,7 +96,7 @@ public struct PopoverView: View {
                     CappedScroll(maxHeight: Self.maxScrollHeight) {
                         DetailView(
                             thing: thing, sentence: presenter.sentence(for:), back: { stack.removeLast() },
-                            showFlaws: { stack.append(.flaws(id)) })
+                            showFlaws: { stack.append(.flaws(id)) }, chooser: chooser)
                     }
                 } else {
                     gone

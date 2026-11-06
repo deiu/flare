@@ -5,7 +5,9 @@ import SwiftUI
 // and the others folded, each step with its commands, notes and packages.
 // The app never runs a command (main design 6.1): each command block can be
 // selected, and its "Copy" puts one full line on the clipboard,
-// `cd '<folder>' && <command>`, that works in any terminal. A real step can
+// `cd '<folder>' && <command>`, that works in any terminal, and a line
+// under the block says to paste it there. A direct package names its
+// manifest line and can open the manifest in the chosen editor. A real step can
 // hold 85 packages and many notes, and the engine joins all its packages into
 // one command of about 1,200 characters. So a step shows the first few
 // packages and notes, a long command or snippet shows its first four lines,
@@ -54,14 +56,17 @@ struct PlanFolding: Equatable {
 }
 
 /// PlanSection is the "Fix plan" part of the detail view of a repo with a
-/// plan. It takes the place of the action block (design section 4.0).
+/// plan. It takes the place of the action block (design section 4.0). The
+/// detail view keeps the folding, because its editor button opens the folder
+/// that is open here.
 struct PlanSection: View {
     let thing: Thing
+    @Binding var folding: PlanFolding
+    /// The editor that "Open the manifest" opens with; nil hides it.
+    var editor: EditorApp?
     /// Opens every override snippet at first; only the render tests set it,
     /// so the picture shows the snippet block.
     var overridesOpen = false
-
-    @State private var folding = PlanFolding()
 
     var body: some View {
         let plan = thing.plan
@@ -72,7 +77,8 @@ struct PlanSection: View {
             ForEach(Array(folding.shown(count: plan.count)), id: \.self) { index in
                 PlanFolderView(
                     folder: plan[index], repoName: thing.name, isOpen: folding.open == index,
-                    foldable: plan.count > 1, overridesOpen: overridesOpen, open: { folding.select(index) })
+                    foldable: plan.count > 1, editor: editor, overridesOpen: overridesOpen,
+                    open: { folding.select(index) })
             }
             if let words = folding.moreWords(count: plan.count) {
                 Button { folding.showAll() } label: {
@@ -103,6 +109,7 @@ struct PlanFolderView: View {
     let isOpen: Bool
     /// False when the plan has one folder: its header then needs no chevron.
     let foldable: Bool
+    let editor: EditorApp?
     let overridesOpen: Bool
     let open: () -> Void
 
@@ -110,9 +117,11 @@ struct PlanFolderView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if isOpen {
+                let lines = planCopyLines(folder)
                 ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
                     PlanStepView(
-                        number: index + 1, step: step, folder: folder.folder, overrideOpen: overridesOpen)
+                        number: index + 1, step: step, copyLines: lines[index], editor: editor,
+                        overrideOpen: overridesOpen)
                 }
                 if !folder.closing.isEmpty {
                     Text(folder.closing)
@@ -165,17 +174,20 @@ struct PlanFolderView: View {
 struct PlanStepView: View {
     let number: Int
     let step: PlanStep
-    /// The absolute folder of the step, for the line that Copy gives.
-    let folder: String
+    /// The line that the Copy of each command gives, in command order
+    /// (planCopyLines).
+    let copyLines: [String]
+    let editor: EditorApp?
 
     @State private var showsOverride: Bool
     @State private var showsAllNotes = false
     @State private var showsAllPackages = false
 
-    init(number: Int, step: PlanStep, folder: String, overrideOpen: Bool = false) {
+    init(number: Int, step: PlanStep, copyLines: [String], editor: EditorApp?, overrideOpen: Bool = false) {
         self.number = number
         self.step = step
-        self.folder = folder
+        self.copyLines = copyLines
+        self.editor = editor
         _showsOverride = State(initialValue: overrideOpen)
     }
 
@@ -198,10 +210,10 @@ struct PlanStepView: View {
                     .font(Theme.font(13, .medium))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(step.commands.enumerated()), id: \.offset) { _, command in
+                ForEach(Array(zip(step.commands, copyLines).enumerated()), id: \.offset) { _, pair in
                     CodeBlock(
-                        text: command, copyText: Copied.commandLine(folder: folder, command: command),
-                        moreWords: "Show the full command")
+                        text: pair.0, copyText: pair.1, moreWords: "Show the full command",
+                        copiedWords: "Copied. Paste it into a terminal.")
                 }
                 notes
                 packages
@@ -232,7 +244,7 @@ struct PlanStepView: View {
             let shown = showsAllPackages ? step.packages : Array(step.packages.prefix(Self.packagesShown))
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, package in
-                    PlanPackageRow(package: package, showsRelease: step.kind == "major")
+                    PlanPackageRow(package: package, showsRelease: step.kind == "major", editor: editor)
                 }
             }
             .padding(.top, 2)
@@ -263,18 +275,22 @@ struct PlanStepView: View {
             if showsOverride {
                 // The snippet goes into a file as it is, so Copy gives the
                 // snippet alone, with no cd line.
-                CodeBlock(text: step.override, copyText: step.override, moreWords: "Show the full snippet")
+                CodeBlock(
+                    text: step.override, copyText: step.override, moreWords: "Show the full snippet",
+                    copiedWords: "Copied.")
             }
         }
     }
 }
 
 /// PlanPackageRow is one package of a step: its name and versions, the
-/// package that brings it in, its tags and, for a new major, its release
-/// notes.
+/// package that brings it in, its manifest line, its tags and, for a new
+/// major, its release notes.
 struct PlanPackageRow: View {
     let package: PlanPackage
     let showsRelease: Bool
+    /// The editor that "Open the manifest" opens with; nil hides the button.
+    let editor: EditorApp?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -303,21 +319,55 @@ struct PlanPackageRow: View {
                     }
                 }
             }
+            // The manifest line comes last, under the tags of the package, so
+            // its button sits on a line of its own at the edge.
+            if let words = manifestWords(package.manifest, line: package.line) {
+                manifestLine(words)
+            }
+        }
+    }
+
+    /// The manifest line names the file and the line of the package. The
+    /// button opens the file, not the line: an editor has no common way to
+    /// open at a line, and Flare keeps no list of editors (design section
+    /// 4.0).
+    private func manifestLine(_ words: String) -> some View {
+        HStack(spacing: 8) {
+            Text(words)
+                .font(Theme.font(11))
+                .foregroundStyle(Theme.quiet)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            if let editor {
+                Button { _ = Opener.open(package.manifest, with: editor) } label: {
+                    Text("Open the manifest")
+                        .font(Theme.font(11, .medium))
+                        .foregroundStyle(Theme.accent)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }
 
 /// CodeBlock is a command or a snippet in a mono block whose text can be
 /// selected, with a "Copy" button. The block shows `text`; Copy puts
-/// `copyText` on the clipboard, which for a command is the full cd line. A
-/// long text shows its first `lines` lines and a button with `moreWords`
-/// that shows it all; Copy gives the full text in both states.
+/// `copyText` on the clipboard, which for a command is the full cd line, and
+/// shows `copiedWords` under the block for 2 seconds. A long text shows its
+/// first `lines` lines and a button with `moreWords` that shows it all; Copy
+/// gives the full text in both states.
 struct CodeBlock: View {
     let text: String
     let copyText: String
     let moreWords: String
+    let copiedWords: String
 
     @State private var showsAll = false
+    @State private var copied = false
+    @State private var reset: Task<Void, Never>?
 
     /// The lines that a long text shows before its button.
     static let lines = 4
@@ -347,7 +397,7 @@ struct CodeBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
-                CopyButton(text: copyText)
+                CopyButton(action: copy)
             }
             .padding(.leading, 12)
             .padding(.trailing, 8)
@@ -357,48 +407,45 @@ struct CodeBlock: View {
             if capped {
                 ShowMoreButton(words: moreWords) { showsAll = true }
             }
+            if copied {
+                CopiedLine(words: copiedWords)
+            }
+        }
+    }
+
+    /// copy fills the clipboard and shows the copied line, so the person
+    /// sees that the click worked and where the text goes. It runs nothing.
+    private func copy() {
+        Opener.copy(copyText)
+        copied = true
+        // A second click starts the 2 seconds again, so an older timer never
+        // hides the line of a newer click.
+        reset?.cancel()
+        reset = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled {
+                copied = false
+            }
         }
     }
 }
 
-/// CopyButton puts its text on the clipboard and says "Copied" for 2
-/// seconds, so the person sees that the click worked. It runs nothing. It is
-/// quieter than the command button of board D, because a plan has many
-/// commands, but its target is 28 points high, as every small button of the
-/// plan.
+/// CopyButton is the "Copy" button of a code block; the block says what was
+/// copied in the line under it. It is quieter than the command button of
+/// board D, because a plan has many commands, but its target is 28 points
+/// high, as every small button of the plan.
 struct CopyButton: View {
-    let text: String
-
-    @State private var copied = false
-    @State private var reset: Task<Void, Never>?
+    let action: () -> Void
 
     var body: some View {
-        Button {
-            Opener.copy(text)
-            copied = true
-            // A second click starts the 2 seconds again, so an older
-            // timer never clears the word of a newer click.
-            reset?.cancel()
-            reset = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                if !Task.isCancelled {
-                    copied = false
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                if copied {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                Text(copied ? "Copied" : "Copy")
-                    .font(Theme.font(11, .medium))
-            }
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 8)
-            .frame(minWidth: 56, minHeight: 28)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
-            .contentShape(Rectangle())
+        Button(action: action) {
+            Text("Copy")
+                .font(Theme.font(11, .medium))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 56, minHeight: 28)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

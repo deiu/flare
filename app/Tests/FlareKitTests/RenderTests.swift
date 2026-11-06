@@ -575,3 +575,28 @@ private func longStepOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 500)
     #expect(image.height <= 1_200 * 2)
 }
+
+// The buttons of a repo under its title: "Open in Cursor" with the menu of
+// the other editor, "Copy prompt" and "Dependabot ↗", and in the plan the
+// package rows with their manifest line and "Open the manifest". A fake Mac
+// lists Cursor and Zed, and a dictionary store keeps the choices, so the
+// render reads nothing of this Mac and writes nothing to it. The menu is an
+// AppKit control, so the picture is drawn in a window.
+@MainActor
+@Test func theButtonsOfARepoRender() async throws {
+    let output = try planOutput(folders: 2)
+    var mac = FakeMac(apps: [
+        URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Applications/Cursor.app"),
+    ])
+    mac.ids["/Applications/Zed.app"] = "dev.zed.Zed"
+    mac.ids["/Applications/Cursor.app"] = "com.todesktop.cursor"
+    mac.defaults["package.json"] = URL(fileURLWithPath: "/Applications/Cursor.app")
+    let chooser = EditorChooser(environment: mac, store: DictStore())
+    let image = try await renderInWindow(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            chooser: chooser
+        ).frame(width: popoverWidth),
+        name: "repo-buttons")
+    expectPopoverSized(image, minHeight: 900)
+}

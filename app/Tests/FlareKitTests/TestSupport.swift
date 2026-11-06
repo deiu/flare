@@ -184,3 +184,26 @@ final class ScriptedRunner: ScanRunning {
         return result
     }
 }
+
+/// FakeMac stands in for the Mac in the editor list tests and the renders:
+/// the apps it lists for every folder, the default app of a file or folder
+/// by its last path part, and the names and bundle IDs of the apps.
+struct FakeMac: EditorEnvironment {
+    var apps: [URL] = []
+    var defaults: [String: URL] = [:]
+    var names: [String: String] = [:]
+    var ids: [String: String] = [:]
+
+    func appsThatOpen(_ url: URL) -> [URL] { apps }
+    func defaultApp(for url: URL) -> URL? { defaults[url.lastPathComponent] }
+    func displayName(of app: URL) -> String { names[app.path] ?? app.deletingPathExtension().lastPathComponent }
+    func bundleID(of app: URL) -> String? { ids[app.path] }
+}
+
+/// DictStore stands in for UserDefaults, so no test writes the choices of
+/// the person to this Mac.
+final class DictStore: ChoiceStore, @unchecked Sendable {
+    private var values: [String: String] = [:]
+    func string(forKey key: String) -> String? { values[key] }
+    func set(_ value: String?, forKey key: String) { values[key] = value }
+}

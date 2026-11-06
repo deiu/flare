@@ -40,7 +40,15 @@ public struct EditorChooser {
         let manifestURL = manifest.map { URL(fileURLWithPath: $0, isDirectory: false) }
 
         var byName = environment.appsThatOpen(folderURL).compactMap(app)
-        byName.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // macOS gives the apps in no set order, so two apps with one name
+        // are ordered by path; else the menu could change between views.
+        byName.sort {
+            switch $0.name.localizedCaseInsensitiveCompare($1.name) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: $0.url.path < $1.url.path
+            }
+        }
         var known: [String: EditorApp] = [:]
         for candidate in byName where known[candidate.id] == nil {
             known[candidate.id] = candidate
