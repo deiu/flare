@@ -45,6 +45,11 @@ type Result struct {
 	// stored findings may still be true, so the scan must not count the
 	// images as covered.
 	Partial bool
+	// Unread holds the folders inside the chosen folders that the
+	// Dockerfile walk could not list (ruling R292). They are in NotChecked
+	// or Errors too; the engine adds them to its folders, so that it covers
+	// no path in them. The image scan leaves it empty.
+	Unread inventory.Folders
 }
 
 // API is what the image scan needs from Docker. *Client is the real one,

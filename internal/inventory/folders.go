@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -15,7 +16,9 @@ import (
 // the scanners and to the rules that decide which stored findings the scan
 // covered (ruling R290). Two resolves could disagree: a volume mounted
 // between them would make the scan cover a folder that it never read, and
-// delete the findings there as fixed.
+// delete the findings there as fixed. The engine adds the folders inside
+// them that a walk could not list (With, ruling R292), so that those count
+// as not read too.
 type Folders struct {
 	// Resolved holds each folder that the scans read, absolute and with
 	// its links resolved, because the scanners store resolved paths.
@@ -36,8 +39,11 @@ type Folders struct {
 	Errors []string
 	// given holds each folder as the person gave it, made absolute.
 	given []string
-	// notRead holds every folder of Missing, Unreadable and Errors.
+	// notRead holds every folder of Missing, Unreadable and Errors, and
+	// causes holds the error of each, so that a folder can be filed again
+	// in another Folders (With).
 	notRead []string
+	causes  []error
 	err     error
 }
 
@@ -99,9 +105,11 @@ func (f Folders) NotChecked(kind Kind) []NotChecked {
 
 // ResolveFolders sorts the chosen folders by what it found (ruling R290).
 // One folder that is gone or cannot be read must not stop the scan of the
-// others. A folder counts as read only when it can be listed: the walk of a
-// folder that it cannot list skips it with no word, which would make every
-// finding stored under it look fixed.
+// others. A folder counts as read only when it can be listed, so that a
+// folder that Flare may not open is not checked with its reason before any
+// scanner runs, and Err fails the area when no folder can be listed. The
+// walk checks each folder again (ruling R292), because access can change
+// during the scan.
 func ResolveFolders(roots []string) Folders {
 	var out Folders
 	var problems []string
@@ -119,20 +127,65 @@ func ResolveFolders(roots []string) Folders {
 			out.Resolved = append(out.Resolved, resolved)
 			continue
 		}
-		where := lastKnown(written, 0)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			out.Missing = append(out.Missing, where)
-		case errors.Is(err, fs.ErrPermission):
-			out.Unreadable = append(out.Unreadable, where)
-		default:
-			out.Errors = append(out.Errors, fmt.Sprintf("%s: cannot open the folder: %v", where, err))
-		}
-		out.notRead = append(out.notRead, where)
+		out.notReadAt(lastKnown(written, 0), err)
 		problems = append(problems, err.Error())
 	}
 	if len(out.Resolved) == 0 && len(roots) > 0 {
 		out.err = fmt.Errorf("%w: %s", ErrNoFolder, strings.Join(problems, "; "))
+	}
+	return out
+}
+
+// notReadAt files a folder that could not be listed by its error: gone,
+// no permission (a mode, or macOS privacy, which gives EPERM), or another
+// problem, which gives an error line that names the folder first. The
+// chosen folders and the folders that a walk meets inside them follow the
+// same rule (rulings R290 and R292). A folder that is listed already is not
+// listed again.
+func (f *Folders) notReadAt(where string, err error) {
+	if slices.Contains(f.notRead, where) {
+		return
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		f.Missing = append(f.Missing, where)
+	case errors.Is(err, fs.ErrPermission):
+		f.Unreadable = append(f.Unreadable, where)
+	default:
+		f.Errors = append(f.Errors, fmt.Sprintf("%s: cannot open the folder: %v", where, err))
+	}
+	f.notRead = append(f.notRead, where)
+	f.causes = append(f.causes, err)
+}
+
+// Walk walks the folders that were read (inventory.Walk) and returns the
+// folders inside them that the walk could not list (ruling R292). A folder
+// that f already lists as not read (a chosen folder inside another chosen
+// folder) is left out, so that the scan lists it once.
+func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
+	walked, err := Walk(f.Resolved, skip, fn)
+	var out Folders
+	for i, p := range walked.notRead {
+		if !slices.Contains(f.notRead, p) {
+			out.notReadAt(p, walked.causes[i])
+		}
+	}
+	return out, err
+}
+
+// With returns f with the folders that the walks could not list added, so
+// that the coverage rules, the cleanup and the things step treat them like
+// chosen folders that were not read (ruling R292). A folder in both is kept
+// once. The given folders and Err stay those of f.
+func (f Folders) With(walked Folders) Folders {
+	out := f
+	out.Missing = slices.Clone(f.Missing)
+	out.Unreadable = slices.Clone(f.Unreadable)
+	out.Errors = slices.Clone(f.Errors)
+	out.notRead = slices.Clone(f.notRead)
+	out.causes = slices.Clone(f.causes)
+	for i, p := range walked.notRead {
+		out.notReadAt(p, walked.causes[i])
 	}
 	return out
 }

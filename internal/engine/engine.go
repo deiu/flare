@@ -87,11 +87,16 @@ type areaResult struct {
 	// clean, so the scan deletes none of its stored findings.
 	notCovered bool
 	// partial is true when the area read only some of its folders: one is
-	// gone or cannot be read (ruling R290). The area is clean for the
+	// gone or cannot be read (ruling R290), or the walk could not list a
+	// folder inside one (ruling R292). The area is clean for the
 	// folders it read, but it does not know every shard and stored row that
 	// the Mac needs, so the scan prunes and cleans up nothing, as it did
 	// when such a folder failed the whole area.
 	partial bool
+	// unread holds the folders inside the chosen folders that the walk of
+	// the area could not list (ruling R292). Run adds them to its folders
+	// before the coverage, the things step and the cleanup.
+	unread inventory.Folders
 }
 
 // dockerCoverage says which part of the docker area ran with no error:
@@ -353,6 +358,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		if res.partial {
 			errored[a.area] = true
 		}
+		// A folder that a walk could not list is not read, like a chosen
+		// folder that is gone, so the scan covers no path in it (ruling
+		// R292). Each area lists its own not checked entry for it; folders
+		// keeps each folder once.
+		folders = folders.With(res.unread)
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
 		inputs = append(inputs, res.Inputs...)
@@ -916,8 +926,15 @@ func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	if err != nil {
 		return areaResult{}, err
 	}
-	partial := len(env.folders.Missing)+len(env.folders.Unreadable) > 0
-	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial}, nil
+	partial := notAllRead(env.folders) || notAllRead(res.Unread)
+	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial, unread: res.Unread}, nil
+}
+
+// notAllRead says whether a folder was not read for a reason that is not an
+// error line: it is gone, or Flare has no permission to read it. An error
+// line already keeps the area from pruning and cleaning up.
+func notAllRead(f inventory.Folders) bool {
+	return len(f.Missing)+len(f.Unreadable) > 0
 }
 
 // scanDocker is the docker area: the OS packages of the local images, read
@@ -965,6 +982,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 		} else {
 			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
 			out.docker.dockerfiles = len(res.Errors) == 0
+			out.unread = res.Unread
 		}
 	}
 	return out, nil

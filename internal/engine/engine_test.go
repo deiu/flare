@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -431,6 +432,145 @@ func TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo(t *testing.T) {
 	}
 }
 
+// TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo
+// checks ruling R292 for the lock files and the Dockerfiles: when a repo
+// deeper inside the chosen folder cannot be listed (no permission, as macOS
+// privacy gives for Documents when the person chose the home folder), the
+// scan lists that folder once in each area as not checked with its reason
+// and gives no error line. Its stored finding stays and its repo stays in
+// the list as not checked, never done, while the fixed repo next to it is
+// done and its finding goes (doubt-means-not-sure).
+func TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists a folder with no permissions")
+	}
+	writeBoth := func(t *testing.T, dir string) {
+		t.Helper()
+		writeLodash(t, dir)
+		writeDockerfile(t, dir)
+	}
+	tests := []struct {
+		name  string
+		areas []string
+		write func(t *testing.T, dir string)
+		kinds []inventory.Kind // one not checked entry of each
+	}{
+		{"lock files", []string{AreaCode}, writeLodash, []inventory.Kind{inventory.KindPackage}},
+		{"Dockerfiles", []string{AreaDocker}, writeDockerfile, []inventory.Kind{inventory.KindBaseImage}},
+		{"both areas", []string{AreaCode, AreaDocker}, writeBoth, []inventory.Kind{inventory.KindPackage, inventory.KindBaseImage}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := resolved(t, t.TempDir())
+			fixed, shut := filepath.Join(root, "fixed"), filepath.Join(root, "work", "shut")
+			for _, repo := range []string{fixed, shut} {
+				tc.write(t, repo)
+				if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o := thingOptions(t, tc.areas...)
+			saveFolders(t, o, root)
+			first := mustRun(t, at(o, 0))
+			fixedKey, shutKey := keyUnder(t, first.Findings, fixed), keyUnder(t, first.Findings, shut)
+			list, _, _ := outThings(t, first)
+			fixedID := ""
+			for _, th := range list {
+				if th.Location == fixed {
+					fixedID = th.ID
+				}
+			}
+
+			// The fixed repo drops the files that gave its findings, and the
+			// other repo can no longer be listed.
+			for _, name := range []string{"package-lock.json", "Dockerfile"} {
+				if err := os.Remove(filepath.Join(fixed, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(shut, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(shut, 0o755) })
+
+			out := mustRun(t, at(o, 1))
+			if len(out.Errors) != 0 || len(out.FailedAreas) != 0 {
+				t.Fatalf("errors = %q, failed areas = %v, want none", out.Errors, out.FailedAreas)
+			}
+			for _, kind := range tc.kinds {
+				n := 0
+				for _, e := range out.NotChecked {
+					if e.Kind == kind && e.Reason == inventory.ReasonFolderNotReadable && e.Location == shut {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("not checked = %+v, want the shut folder once as %s with %s", out.NotChecked, kind, inventory.ReasonFolderNotReadable)
+				}
+			}
+			stored := storedKeys(t, o)
+			if _, ok := stored[shutKey]; !ok {
+				t.Errorf("the stored finding of the folder that cannot be listed was deleted")
+			}
+			if _, ok := stored[fixedKey]; ok {
+				t.Errorf("the finding of the fixed repo is still stored")
+			}
+			list, done, _ := outThings(t, out)
+			reason, kept := "", false
+			for _, th := range list {
+				if th.Location == shut {
+					reason, kept = th.NotChecked, true
+				}
+			}
+			if !kept || reason != inventory.ReasonFolderNotReadable {
+				t.Errorf("repo of the shut folder kept = %v with not checked %q, want kept with %s", kept, reason, inventory.ReasonFolderNotReadable)
+			}
+			if len(done) != 1 || done[0].ID != fixedID {
+				t.Errorf("done = %+v, want only the fixed repo %s", done, fixedID)
+			}
+		})
+	}
+}
+
+// TestAChosenFolderThatCannotBeListedDuringTheScanKeepsItsFindings checks
+// ruling R292 for a chosen folder that the resolve could list but the walk
+// could not: the person took Flare's access away during the scan. The walk
+// lists it, so the scan covers nothing in it and its finding stays.
+func TestAChosenFolderThatCannotBeListedDuringTheScanKeepsItsFindings(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists a folder with no permissions")
+	}
+	top := resolved(t, t.TempDir())
+	here, root := filepath.Join(top, "here"), filepath.Join(top, "shut")
+	writeDockerfile(t, here)
+	writeDockerfile(t, root)
+	o := thingOptions(t, AreaDocker)
+	saveFolders(t, o, here, root)
+	key := keyUnder(t, mustRun(t, at(o, 0)).Findings, root)
+
+	// The docker area connects to Docker after the resolve and before the
+	// walk of the Dockerfiles: the folder is shut at that moment.
+	o.Docker = func(context.Context, string) (docker.API, error) {
+		if err := os.Chmod(root, 0); err != nil {
+			t.Error(err)
+		}
+		return nil, docker.ErrNotRunning
+	}
+	t.Cleanup(func() { os.Chmod(root, 0o755) })
+	out := mustRun(t, at(o, 1))
+	if len(out.Errors) != 0 {
+		t.Fatalf("errors = %q, want none", out.Errors)
+	}
+	if !slices.ContainsFunc(out.NotChecked, func(e inventory.NotChecked) bool {
+		return e.Reason == inventory.ReasonFolderNotReadable && e.Location == root
+	}) {
+		t.Errorf("not checked = %+v, want the shut folder with %s", out.NotChecked, inventory.ReasonFolderNotReadable)
+	}
+	if _, ok := storedKeys(t, o)[key]; !ok {
+		t.Error("the finding of the folder that the walk could not list was deleted")
+	}
+}
+
 // TestAGoneLinkedCodeFolderKeepsItsFindingsAndItsRepo checks ruling R290
 // for a chosen folder that is a link to a volume. Its findings and its repo
 // are stored under the volume path. When the volume is unplugged, the link
@@ -793,6 +933,14 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writeLodash(t, repo)
 	gone := filepath.Join(t.TempDir(), "gone")
+	// A code folder with a repo inside that cannot be listed.
+	shut := resolved(t, t.TempDir())
+	writeLodash(t, filepath.Join(shut, "open"))
+	writeLodash(t, filepath.Join(shut, "private"))
+	if err := os.Chmod(filepath.Join(shut, "private"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Join(shut, "private"), 0o755) })
 	tests := []struct {
 		name       string
 		areas      []string
@@ -800,17 +948,23 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 		docker     func(context.Context, string) (docker.API, error)
 		wantPkg    bool // the old package shard is kept
 		wantDistro bool // the old distro shard is kept
+		perms      bool // the row needs a user that permissions stop
 	}{
-		{"a whole scan with Docker answering drops both", nil, []string{repo}, (&fakeDocker{}).connect, false, false},
-		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true},
-		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false},
-		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true},
+		{"a whole scan with Docker answering drops both", nil, []string{repo}, (&fakeDocker{}).connect, false, false, false},
+		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true, false},
+		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false, false},
+		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true, false},
 		// The gone folder may need the shard (ruling R290).
-		{"a gone code folder next to a present one drops nothing", nil, []string{repo, gone}, (&fakeDocker{}).connect, true, true},
-		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true},
+		{"a gone code folder next to a present one drops nothing", nil, []string{repo, gone}, (&fakeDocker{}).connect, true, true, false},
+		// So may the folder inside it that cannot be listed (ruling R292).
+		{"a folder inside a code folder that cannot be listed drops nothing", nil, []string{shut}, (&fakeDocker{}).connect, true, true, true},
+		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.perms && os.Geteuid() == 0 {
+				t.Skip("root lists a folder with no permissions")
+			}
 			o := codeOptions(t, builtFeed(t, "seq1"))
 			o.Areas, o.Docker = tc.areas, tc.docker
 			if err := withDB(o, func(db *edb.DB) error {

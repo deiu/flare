@@ -1,8 +1,11 @@
 package inventory
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 )
 
 // skipDirs are folders that hold generated or vendored files. A lock file in
@@ -21,26 +24,47 @@ var skipDirs = map[string]bool{
 // Walk calls fn for every regular file under each root. It never follows a
 // symbolic link: a link is skipped, so a link loop ends and a link to a folder
 // outside the root is not read. The default folders in skipDirs are skipped,
-// and so are the folder names in skip. A root that is itself a link is
-// resolved once, because the person chose it.
-func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) error {
+// and so are the folder names in skip. The roots must be resolved already
+// (ResolveFolders resolves the chosen folders once, and a chosen link there),
+// so that a root is never resolved a second time to another place.
+//
+// It returns the folders that it could not list, sorted like ResolveFolders
+// sorts the chosen folders (ruling R292). A folder that it skips by name is
+// never opened, so it is never in that list. A folder inside a root that is
+// gone when the walk comes to it was deleted during the walk (a cache, app
+// data), so nothing in it is installed and it is skipped with no word. When
+// no root could be read, the error is ErrNoFolder, as in ResolveFolders.
+func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
+	var unread Folders
+	anyRead := false
 	for _, root := range roots {
-		resolved, err := filepath.EvalSymlinks(root)
-		if err != nil {
-			return err
-		}
-		err = filepath.WalkDir(resolved, func(path string, d fs.DirEntry, err error) error {
+		read := true
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				// An unreadable folder must not stop the walk of the others.
-				if d != nil && d.IsDir() {
+				if path != root && errors.Is(err, fs.ErrNotExist) {
+					return fs.SkipDir
+				}
+				// A folder that cannot be listed must not stop the walk of
+				// the others, but Flare did not look inside it, so it is
+				// listed: without that, the findings stored under it would
+				// look fixed (doubt-means-not-sure). WalkDir gives a folder
+				// here after fn saw it, so a folder skipped by name never
+				// comes here. A root that is gone comes here with no entry.
+				unread.notReadAt(path, err)
+				read = read && path != root
+				return fs.SkipDir
+			}
+			if d.IsDir() {
+				if path != root && (skipDirs[d.Name()] || skip[d.Name()]) {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if d.IsDir() {
-				if path != resolved && (skipDirs[d.Name()] || skip[d.Name()]) {
-					return fs.SkipDir
-				}
+			// A root that is a file or a link now was replaced during the
+			// scan, so it was not read.
+			if path == root {
+				unread.notReadAt(path, errNotAFolder)
+				read = false
 				return nil
 			}
 			// WalkDir does not follow links and reports them with the link type,
@@ -51,8 +75,15 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 			return fn(path, d)
 		})
 		if err != nil {
-			return err
+			return unread, err
 		}
+		anyRead = anyRead || read
 	}
-	return nil
+	if len(roots) > 0 && !anyRead {
+		return unread, fmt.Errorf("%w: %s", ErrNoFolder, strings.Join(unread.notRead, ", "))
+	}
+	return unread, nil
 }
+
+// errNotAFolder files a root that is no longer a folder as an error line.
+var errNotAFolder = errors.New("not a folder")

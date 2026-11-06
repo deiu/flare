@@ -275,7 +275,7 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	res.Errors = append(res.Errors, folders.Errors...)
 	resolved := folders.Resolved
 	repos := map[string]string{}
-	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
+	unread, err := folders.Walk(nil, func(path string, d fs.DirEntry) error {
 		if !isDockerfile(d.Name()) {
 			return nil
 		}
@@ -289,6 +289,11 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		res.NotChecked = append(res.NotChecked, in.NotChecked...)
 		return nil
 	})
+	// A folder inside a chosen folder that the walk could not list is not
+	// checked like a chosen folder that was not read (ruling R292).
+	res.NotChecked = append(res.NotChecked, unread.NotChecked(inventory.KindBaseImage)...)
+	res.Errors = append(res.Errors, unread.Errors...)
+	res.Unread = unread
 	return res, err
 }
 

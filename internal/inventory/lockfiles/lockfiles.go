@@ -53,6 +53,11 @@ type Result struct {
 	// scan. A lock file that gave an error line is not in it, so it is read
 	// again, and its error shown again, in every scan.
 	Inputs []inventory.Input
+	// Unread holds the folders inside the chosen folders that the walk
+	// could not list (ruling R292). They are in NotChecked or Errors too;
+	// the engine adds them to its folders, so that it covers no path in
+	// them.
+	Unread inventory.Folders
 }
 
 // Format ids. Each id picks the extractor, the manifest file that is read for
@@ -155,7 +160,7 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 	resolved := folders.Resolved
 	repos := map[string]string{}
 
-	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
+	unread, err := folders.Walk(nil, func(path string, d fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -187,6 +192,11 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 		s.scanFile(ctx, f, path, d, inventory.RepoOf(path, resolved, repos), cache, &res)
 		return nil
 	})
+	// A folder inside a chosen folder that the walk could not list is not
+	// checked like a chosen folder that was not read (ruling R292).
+	res.NotChecked = append(res.NotChecked, unread.NotChecked(inventory.KindPackage)...)
+	res.Errors = append(res.Errors, unread.Errors...)
+	res.Unread = unread
 	return res, err
 }
 
