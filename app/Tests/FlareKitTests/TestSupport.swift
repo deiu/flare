@@ -238,3 +238,43 @@ final class DictStore: ChoiceStore, @unchecked Sendable {
     func string(forKey key: String) -> String? { values[key] }
     func set(_ value: String?, forKey key: String) { values[key] = value }
 }
+
+/// FakeNotifier stands in for SystemNotifier, because the real notification
+/// center stops a test process (it has no app bundle). The test sets the
+/// permission that macOS would give, and the answer of a request for it,
+/// makes a post throw, and reads what was posted.
+@MainActor
+final class FakeNotifier: Notifying {
+    /// What permission() gives.
+    var current: NotifyPermission
+    /// What the person answers when askPermission() asks; it becomes the
+    /// current permission.
+    var answer: NotifyPermission
+    /// When true, post throws as macOS does when it refuses a notification.
+    var failPosts = false
+    /// The notifications that were posted, in order.
+    private(set) var posted: [NotificationContent] = []
+    /// The number of times the app asked the person.
+    private(set) var asked = 0
+    var onOpen: (Thing.ID?) -> Void = { _ in }
+
+    struct PostFailed: Error {}
+
+    init(_ current: NotifyPermission, answer: NotifyPermission = .allowed) {
+        self.current = current
+        self.answer = answer
+    }
+
+    func permission() async -> NotifyPermission { current }
+
+    func askPermission() async -> NotifyPermission {
+        asked += 1
+        if current == .notAsked { current = answer }
+        return current
+    }
+
+    func post(_ content: NotificationContent) async throws {
+        if failPosts { throw PostFailed() }
+        posted.append(content)
+    }
+}

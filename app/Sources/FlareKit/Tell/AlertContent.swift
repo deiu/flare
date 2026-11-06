@@ -1,0 +1,71 @@
+import Foundation
+
+// What each notification holds and where its click goes (rulings R181 and
+// R182). These are pure functions of the engine output, so the tests can pin
+// every branch without a notification center. The words are the engine's
+// banner (app stages design, section 2); the app adds only the fixed words
+// of its own blind alert.
+
+/// scanNotification is the one notification of a scan that recorded: the
+/// banner of its output, or nil when the output has none. The engine already
+/// gives one item per app update (ruling R59) and one banner per scan
+/// (ruling R69), so the app adds no grouping of its own.
+public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
+    guard let banner = output.banner else { return nil }
+    // A banner of one alert takes the alert's VulnID as its ID, so a later
+    // alert or reminder about the same update replaces it in Notification
+    // Center. The count alone is not enough: without the alert itself
+    // there is no VulnID to name and no keys to find a thing by.
+    if banner.count == 1, output.notifications.count == 1, let alert = output.notifications.first {
+        return NotificationContent(
+            id: "alert." + alert.vulnID, thread: "alerts",
+            title: banner.title, body: banner.body,
+            thingID: thing(for: alert.findingKeys, in: output.things))
+    }
+    // A banner of several alerts is new news each time; the scan time keeps
+    // it from replacing an earlier one that the person has not read.
+    return NotificationContent(
+        id: "alerts." + output.generated.ISO8601Format(), thread: "alerts",
+        title: banner.title, body: banner.body, thingID: nil)
+}
+
+/// summaryNotification is the notification of a daily summary, or nil when
+/// the summary is not due or has no banner. `things` are the things of the
+/// scan that the person sees now, because the summary output has none.
+public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> NotificationContent? {
+    guard summary.due, let banner = summary.banner else { return nil }
+    // The thing comes from the new items and never from the banner count:
+    // a weekly summary with one open problem has a count of 1 and no new
+    // item (internal/engine/summary.go).
+    var thingID: Thing.ID?
+    if summary.new.count == 1, let item = summary.new.first {
+        thingID = thing(for: item.findingKeys, in: things)
+    }
+    // One ID for every summary, so a new summary replaces the old one.
+    return NotificationContent(
+        id: "summary", thread: "summary", title: banner.title, body: banner.body, thingID: thingID)
+}
+
+/// blindNotification is the app's own "Flare cannot see" alert (ruling
+/// R186), for scans that fail as a whole, which the engine cannot see. The
+/// words are those of the engine's blind alert (internal/finding/blind.go),
+/// so the person reads one sentence for one problem. As in the engine's
+/// alert, the words give only the whole days since the last scan that
+/// finished, which the caller counts.
+public func blindNotification(days: Int) -> NotificationContent {
+    NotificationContent(
+        id: "blind", thread: "health",
+        title: "Flare has not finished a scan for \(days) days.",
+        body: "Flare can miss new problems. Open Flare to see why.",
+        thingID: nil)
+}
+
+/// thing gives the first thing, in engine order, that shares a finding key
+/// with an alert (ruling R182). The engine output has no thing ID on a
+/// notification. An alert with no keys, such as the engine's blind alert,
+/// has no thing, and its click opens the main view.
+public func thing(for findingKeys: [String], in things: [Thing]) -> Thing.ID? {
+    let keys = Set(findingKeys)
+    guard !keys.isEmpty else { return nil }
+    return things.first { !keys.isDisjoint(with: $0.findingKeys) }?.id
+}
