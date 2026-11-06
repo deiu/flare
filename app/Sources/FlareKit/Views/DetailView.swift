@@ -124,7 +124,7 @@ public struct DetailView: View {
     }
 
     /// prompt makes the text of "Copy prompt" from the plan of the repo.
-    private func prompt() -> String {
+    private func prompt() -> String? {
         Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan)
     }
 

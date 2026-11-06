@@ -180,7 +180,9 @@ func aLongCommandShowsFourLines(name: String, text: String, want: Bool) {
 /// is the repo root with a direct package in a remove step that has no
 /// command and an update step with one command, and the second folder holds
 /// Dockerfiles, with one step that has no command and no manifest.
-private func repoThing(kind: String = "repo", plan: Bool = true, dependabot: Bool = true) throws -> Thing {
+private func repoThing(
+    kind: String = "repo", plan: Bool = true, dependabot: Bool = true, id: String = "repo|/r/web"
+) throws -> Thing {
     let folders = """
         [{"folder": "/r/web", "relative": "", "tool": "npm", "steps": [
            {"kind": "remove", "title": "Remove the malicious packages", "commands": [],
@@ -195,7 +197,7 @@ private func repoThing(kind: String = "repo", plan: Bool = true, dependabot: Boo
         """
     let link = dependabot ? #", "dependabot_url": "https://github.com/example/web/security/dependabot""# : ""
     let json = """
-        {"id": "repo|/r/web", "place": "code", "kind": "\(kind)", "name": "web", "location": "/r/web",
+        {"id": "\(id)", "place": "code", "kind": "\(kind)", "name": "web", "location": "/r/web",
          "when": "today", "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
          "effort": {"code": "code_change", "label": "Code change"}, "action": {"type": "x", "title": "Fix web"},
          "flaws": 2, "critical": 1\(plan ? #", "plan": \#(folders)"# : "")\(link)}
@@ -210,11 +212,12 @@ private let dependabotPage = URL(string: "https://github.com/example/web/securit
 // The buttons under the title of a repo (repo fix plan design, section 4.0):
 // "Open in <Editor>" opens the folder that is open in the plan, or the repo
 // with no plan; the first editor is the main button and the others are the
-// menu; no editor hides the button. "Copy prompt" needs a plan to hold. Only
-// a repo gets the buttons.
+// menu; no editor hides the button. "Copy prompt" needs a plan to hold, and
+// a repo path with a control character, which a terminal takes as a key,
+// gives no prompt (ruling R291). Only a repo gets the buttons.
 @Test(arguments: [
     "a repo with a plan", "the second folder is open", "a repo with no plan", "no editor",
-    "an open folder that a new scan removed", "an app",
+    "an open folder that a new scan removed", "a repo path with a control character", "an app",
 ])
 func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     let planned = try repoThing()
@@ -244,6 +247,10 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
         open = 5
         want = RepoActions(
             folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
+    case "a repo path with a control character":
+        thing = try repoThing(id: #"repo|/r/w\u001b[201~eb"#)
+        want = RepoActions(
+            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: false, dependabot: dependabotPage)
     default:
         thing = try repoThing(kind: "app")
         want = nil

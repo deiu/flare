@@ -51,11 +51,46 @@ public protocol PromptPlanFolder {
 
 /// Copied builds the text that goes to the clipboard.
 public enum Copied {
-    /// commandLine gives one line that works in any terminal. `command` is
-    /// the command as the engine gives it, already quoted. `&&` keeps the
-    /// command from running in the wrong folder when the cd fails.
-    public static func commandLine(folder: String, command: String) -> String {
-        "cd \(shellQuote(folder)) && \(command)"
+    /// holdsControl says whether `s` holds a control character (a Unicode
+    /// scalar of category Cc: C0, DEL and C1). Single quotes make `$`,
+    /// backticks and quotes plain text for the shell, but a terminal takes a
+    /// pasted control character as a key: ESC [201~ ends bracketed paste
+    /// early, Ctrl-U clears the line and a CR runs what follows. So a path
+    /// that holds one is never put in text that the person pastes (ruling
+    /// R291), as the engine gives no command for a package name that is not
+    /// safe in a shell (internal/finding, safeInQuotes). The Settings tabs
+    /// apply the same rule to their commands (ruling R247) through
+    /// FoldersModel.hasControl, which calls this function.
+    public static func holdsControl(_ s: String) -> Bool {
+        s.unicodeScalars.contains(where: isControl)
+    }
+
+    /// isControl says whether one scalar is a control character (category
+    /// Cc). holdsControl and visible both ask it, so the check that withholds
+    /// a line and the one that marks a name never disagree.
+    static func isControl(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.generalCategory == .control
+    }
+
+    /// commandLine gives one line that works in any terminal, or nil when
+    /// the folder holds a control character (holdsControl), because no
+    /// quoting makes that line safe to paste. `command` is the command as
+    /// the engine gives it, already quoted, and the engine gives no command
+    /// for a name that is not safe in a shell. `&&` keeps the command from
+    /// running in the wrong folder when the cd fails.
+    public static func commandLine(folder: String, command: String) -> String? {
+        guard !holdsControl(folder) else {
+            return nil
+        }
+        return "cd \(shellQuote(folder)) && \(command)"
+    }
+
+    /// canCopyPrompt says whether the opening of the prompt can name the
+    /// repo: the thing ID of a repo holds its path, and the name is the last
+    /// part of it. The view asks this to show "Copy prompt" without making
+    /// the prompt, and agentPrompt asks it too, so the two never disagree.
+    public static func canCopyPrompt(thingID: String, repoName: String) -> Bool {
+        !holdsControl(thingID) && !holdsControl(repoName)
     }
 
     /// agentPrompt gives one prompt that works for every agent. An agent
@@ -66,33 +101,65 @@ public enum Copied {
     /// repo, because a plan can have many folders and the body names each
     /// one. The words of the first and last sentences are the spec's
     /// (section 4.0).
-    public static func agentPrompt<F: PromptPlanFolder>(thingID: String, repoName: String, plan: [F]) -> String {
+    ///
+    /// The prompt is pasted too, often into an agent in a terminal, so it
+    /// holds no control character but its own line ends (ruling R291). It is
+    /// nil when the opening cannot name the repo (canCopyPrompt). A folder
+    /// whose path holds a control character is left out of the text plan,
+    /// with a line that says so, because a cd line to another path would
+    /// send the agent to the wrong folder; an agent with the Flare tools
+    /// still reads it with flare_repo_plan. Any other text that holds one (a
+    /// package name from a lock file, a note) shows U+FFFD in its place, and
+    /// a line then tells the agent that the name is not the real one.
+    public static func agentPrompt<F: PromptPlanFolder>(thingID: String, repoName: String, plan: [F]) -> String? {
+        guard canCopyPrompt(thingID: thingID, repoName: repoName) else {
+            return nil
+        }
         var lines = [
             "Fix the vulnerable packages that Flare found in \(repoName). "
                 + "If you have the Flare tools, read the plan with flare_repo_plan for the thing \(thingID). "
                 + "If not, here is the plan:"
         ]
+        var leftOut = 0
+        var marked = false
+        // shown is visible, and it notes that the prompt needs the U+FFFD
+        // line.
+        func shown(_ text: String) -> String {
+            if holdsControl(text) {
+                marked = true
+            }
+            return visible(text)
+        }
         for planFolder in plan where !planFolder.steps.isEmpty {
+            guard !holdsControl(planFolder.folder) else {
+                leftOut += 1
+                continue
+            }
             lines.append("")
             lines.append("In \(planFolder.folder):")
             for (index, step) in planFolder.steps.enumerated() {
-                lines.append("\(index + 1). \(step.title)")
+                lines.append("\(index + 1). \(shown(step.title))")
                 for command in step.commands {
-                    lines.append("   Run: " + commandLine(folder: planFolder.folder, command: command))
+                    // The folder has no control character, so the line is
+                    // there.
+                    if let line = commandLine(folder: planFolder.folder, command: command) {
+                        lines.append("   Run: " + line)
+                    }
                 }
                 for note in step.notes {
-                    lines.append("   Note: " + note)
+                    lines.append("   Note: " + shown(note))
                 }
                 // A check comes after the notes and never as a "Run:" line:
                 // an agent runs the first command it reads, and the pip
                 // check before the pin change would change the Python of
                 // the Mac (ruling R176).
                 for check in step.checks {
-                    let line = commandLine(folder: planFolder.folder, command: check)
-                    lines.append("   Optional check, after the change: " + line)
+                    if let line = commandLine(folder: planFolder.folder, command: check) {
+                        lines.append("   Optional check, after the change: " + line)
+                    }
                 }
                 for package in step.packages {
-                    lines.append("   Package: " + packageWords(package))
+                    lines.append("   Package: " + shown(packageWords(package)))
                 }
                 if !step.override.isEmpty {
                     let file = overrideFile(tool: planFolder.tool).map { " (\($0))" } ?? ""
@@ -100,14 +167,42 @@ public enum Copied {
                     // The snippet goes into the file as it is, so its own
                     // indent stays and the prompt only moves it in.
                     for snippetLine in step.override.split(separator: "\n", omittingEmptySubsequences: false) {
-                        lines.append("      " + snippetLine)
+                        lines.append("      " + shown(String(snippetLine)))
                     }
                 }
             }
         }
+        if leftOut > 0 {
+            lines.append("")
+            lines.append(
+                leftOut == 1
+                    ? "Flare left out one folder of this plan, because its path has a control character "
+                        + "that is not safe to paste. flare_repo_plan gives the full plan."
+                    : "Flare left out \(leftOut) folders of this plan, because their paths have a control character "
+                        + "that is not safe to paste. flare_repo_plan gives the full plan.")
+        }
+        if marked {
+            lines.append("")
+            lines.append("U+FFFD marks a character that is not safe to paste; read the real name in the lock file.")
+        }
         lines.append("")
         lines.append("Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit.")
         return lines.joined(separator: "\n")
+    }
+
+    /// visible puts U+FFFD in place of each control character of `s`, so a
+    /// name from a lock file cannot act as a key in the terminal that the
+    /// prompt is pasted into, and the agent still sees that a character was
+    /// there.
+    private static func visible(_ s: String) -> String {
+        guard holdsControl(s) else {
+            return s
+        }
+        var out = String.UnicodeScalarView()
+        for scalar in s.unicodeScalars {
+            out.append(isControl(scalar) ? "\u{FFFD}" : scalar)
+        }
+        return String(out)
     }
 
     /// shellQuote puts `s` in single quotes for a POSIX shell; a single

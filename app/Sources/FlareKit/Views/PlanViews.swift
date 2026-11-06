@@ -177,10 +177,10 @@ struct PlanStepView: View {
     let number: Int
     let step: PlanStep
     /// The line that the Copy of each command gives, in command order
-    /// (planCopyLines).
-    let copyLines: [String]
+    /// (planCopyLines); nil gives no Copy.
+    let copyLines: [String?]
     /// The line that the Copy of each check gives, in check order.
-    let checkLines: [String]
+    let checkLines: [String?]
     let editor: EditorApp?
 
     @State private var showsOverride: Bool
@@ -188,7 +188,7 @@ struct PlanStepView: View {
     @State private var showsAllPackages = false
 
     init(
-        number: Int, step: PlanStep, copyLines: [String], checkLines: [String], editor: EditorApp?,
+        number: Int, step: PlanStep, copyLines: [String?], checkLines: [String?], editor: EditorApp?,
         overrideOpen: Bool = false
     ) {
         self.number = number
@@ -388,14 +388,17 @@ struct PlanPackageRow: View {
 /// gives the full text in both states.
 struct CodeBlock: View {
     let text: String
-    let copyText: String
+    /// The text that Copy gives. nil hides the Copy button: the text still
+    /// shows and can be selected, but Flare does not offer a line that is
+    /// not safe to paste (ruling R291).
+    let copyText: String?
     let moreWords: String
     let copiedWords: String
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(text: String, copyText: String, moreWords: String, copiedWords: String) {
+    init(text: String, copyText: String?, moreWords: String, copiedWords: String) {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords
@@ -430,7 +433,9 @@ struct CodeBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
-                CopyButton(action: copy)
+                if let copyText {
+                    CopyButton { copy(copyText) }
+                }
             }
             .padding(.leading, 12)
             .padding(.trailing, 8)
@@ -448,7 +453,7 @@ struct CodeBlock: View {
 
     /// copy fills the clipboard and shows the copied line, so the person
     /// sees that the click worked and where the text goes. It runs nothing.
-    private func copy() {
+    private func copy(_ copyText: String) {
         Opener.copy(copyText)
         copied.show()
     }

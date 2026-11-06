@@ -143,7 +143,7 @@ func theCommandLineQuotesTheFolder(shell: String) throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let folder = root.appendingPathComponent("bob's $HOME `id` app").path
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    let line = Copied.commandLine(folder: folder, command: "printf '%s' \"$PWD\"")
+    let line = try #require(Copied.commandLine(folder: folder, command: "printf '%s' \"$PWD\""))
     #expect(line.hasPrefix("cd '") && line.contains(" && printf"))
 
     let process = Process()
@@ -212,7 +212,7 @@ private struct TestFolder: PromptPlanFolder {
                      packages: [TestPackage(name: "jinja2", from: "3.1.2", to: "3.1.6")]),
         ]),
     ]
-    let prompt = Copied.agentPrompt(thingID: "repo:9f2", repoName: "web", plan: plan)
+    let prompt = try #require(Copied.agentPrompt(thingID: "repo:9f2", repoName: "web", plan: plan))
     #expect(prompt.hasPrefix("Fix the vulnerable packages that Flare found in web. If you have the Flare tools"))
     #expect(prompt.contains("flare_repo_plan for the thing repo:9f2"))
     #expect(prompt.hasSuffix("Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit."))
@@ -237,4 +237,83 @@ private struct TestFolder: PromptPlanFolder {
     let check = try #require(pip.range(
         of: "Optional check, after the change: cd '/Users/test/dev/web/apps/api' && pip install -r 'requirements.txt'"))
     #expect(lastNote.upperBound < check.lowerBound)
+}
+
+// A terminal takes control characters in a paste as keys. A folder name with
+// ESC [201~ ends bracketed paste early, Ctrl-U clears the line and a CR runs
+// what follows, so single quotes do not make such a path safe to paste. No
+// cd line is made for it, as the engine gives no command for a package name
+// that is not safe in a shell (ruling R291).
+@Test(arguments: [
+    "/Users/test/dev/web\u{1B}[201~\u{15}touch /tmp/flare-pwned\r",
+    "/Users/test/dev/a\u{15}b", "/Users/test/dev/a\rb", "/Users/test/dev/a\nb", "/Users/test/dev/a\u{0}b",
+    "/Users/test/dev/a\u{7F}b", "/Users/test/dev/a\u{9B}b",
+])
+func aFolderWithAControlCharacterGetsNoCommandLine(folder: String) {
+    #expect(Copied.commandLine(folder: folder, command: "npm install 'next@14.2.30'") == nil)
+}
+
+// The prompt goes to an agent that often runs in a terminal, so the paste
+// risk is the same. A folder whose path holds a control character is left
+// out of the text plan (the agent with the Flare tools still reads it with
+// flare_repo_plan), the other folders stay, and no line of the prompt holds
+// a control character, a package name from a lock file too (ruling R291).
+@Test func thePromptLeavesOutAFolderWhosePathHoldsAControlCharacter() throws {
+    let bad = "/Users/test/dev/web/apps/x\u{1B}[201~\u{15}touch /tmp/flare-pwned\r"
+    let plan = [
+        TestFolder(folder: "/Users/test/dev/web/apps/site", tool: "npm", steps: [
+            TestStep(title: "Update the direct packages", commands: ["npm install 'next@14.2.30'"],
+                     packages: [TestPackage(name: "next", from: "14.2.3", to: "14.2.30"),
+                                TestPackage(name: "evil\u{1B}[201~\u{15}", from: "1.0.0", to: "", malicious: true)]),
+        ]),
+        TestFolder(folder: bad, tool: "npm", steps: [
+            TestStep(title: "Update the direct packages", commands: ["npm install 'ws@8.17.1'"],
+                     packages: [TestPackage(name: "ws", from: "8.11.0", to: "8.17.1")]),
+        ]),
+    ]
+    let made: String? = Copied.agentPrompt(thingID: "repo|/Users/test/dev/web", repoName: "web", plan: plan)
+    let prompt = try #require(made)
+    let controls = prompt.unicodeScalars.filter { $0 != "\n" && $0.properties.generalCategory == .control }
+    #expect(controls.isEmpty)
+    #expect(prompt.contains("Run: cd '/Users/test/dev/web/apps/site' && npm install 'next@14.2.30'"))
+    #expect(!prompt.contains("ws@8.17.1"))
+    // The agent must learn that the text plan is not whole, and that a name
+    // with U+FFFD is not the real name.
+    #expect(prompt.contains("Flare left out one folder of this plan, because its path has"))
+    #expect(prompt.contains("flare_repo_plan gives the full plan."))
+    #expect(prompt.contains("U+FFFD marks a character that is not safe to paste; read the real name in the lock file."))
+}
+
+// With two folders left out, the line counts both. A plan with no control
+// character in its text gets no U+FFFD line (ruling R291).
+@Test func thePromptCountsTheFoldersThatItLeftOut() throws {
+    let step = TestStep(title: "Update the direct packages", commands: ["npm install 'ws@8.17.1'"],
+                        packages: [TestPackage(name: "ws", from: "8.11.0", to: "8.17.1")])
+    let plan = [
+        TestFolder(folder: "/Users/test/dev/web/apps/site", tool: "npm", steps: [step]),
+        TestFolder(folder: "/Users/test/dev/web/a\u{1B}[201~", tool: "npm", steps: [step]),
+        TestFolder(folder: "/Users/test/dev/web/b\r", tool: "npm", steps: [step]),
+    ]
+    let made: String? = Copied.agentPrompt(thingID: "repo|/Users/test/dev/web", repoName: "web", plan: plan)
+    let prompt = try #require(made)
+    #expect(prompt.contains("Flare left out 2 folders of this plan, because their paths have"))
+    #expect(prompt.contains("flare_repo_plan gives the full plan."))
+    #expect(!prompt.contains("U+FFFD marks"))
+}
+
+// The opening of the prompt names the repo and the thing ID, which holds the
+// repo path. When either holds a control character, there is no safe prompt
+// to give, so there is none (ruling R291).
+@Test(arguments: [
+    ("repo|/Users/test/dev/w\u{1B}[201~eb", "w\u{1B}[201~eb"),
+    ("repo|/Users/test/dev/w\reb", "web"),
+])
+func aRepoWhosePathHoldsAControlCharacterGetsNoPrompt(thingID: String, repoName: String) {
+    let plan = [
+        TestFolder(folder: "/Users/test/dev/web", tool: "npm", steps: [
+            TestStep(title: "Update the direct packages", commands: ["npm install 'next@14.2.30'"],
+                     packages: [TestPackage(name: "next", from: "14.2.3", to: "14.2.30")]),
+        ]),
+    ]
+    #expect(Copied.agentPrompt(thingID: thingID, repoName: repoName, plan: plan) == nil)
 }

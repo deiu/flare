@@ -221,8 +221,10 @@ public final class FoldersModel: ObservableObject {
 
     /// hasControl says whether `text` holds a control character (Unicode
     /// category Cc): newline, carriage return, tab, ESC and the C1 controls.
+    /// It calls the check of the copied text (Copied.holdsControl), so the
+    /// tabs and the plan view keep one rule (rulings R247 and R291).
     static func hasControl(_ text: String) -> Bool {
-        text.unicodeScalars.contains { $0.properties.generalCategory == .control }
+        Copied.holdsControl(text)
     }
 
     /// path gives the path of a chosen folder as the engine stores it: the

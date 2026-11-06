@@ -53,14 +53,16 @@ func repoPlace(for thing: Thing, open: Int) -> RepoPlace? {
 /// kind. `editors` is the editor list of the place, the best first; `open`
 /// is the index of the folder that is open in the plan. A repo with no plan
 /// gets no "Copy prompt", because the prompt would promise a plan that it
-/// does not hold.
+/// does not hold, and neither does a repo whose path holds a control
+/// character, because the prompt names it (ruling R291).
 func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActions? {
     guard let place = repoPlace(for: thing, open: open) else {
         return nil
     }
     return RepoActions(
         folder: place.folder, editor: editors.first, otherEditors: Array(editors.dropFirst()),
-        copiesPrompt: !thing.plan.isEmpty, dependabot: thing.dependabotURL)
+        copiesPrompt: !thing.plan.isEmpty && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name),
+        dependabot: thing.dependabotURL)
 }
 
 /// editorMenuName gives the name of an editor in the menu. Two apps with the
@@ -80,8 +82,10 @@ func editorMenuName(_ app: EditorApp, among all: [EditorApp]) -> String {
 /// planCopyLines gives the line that each Copy of a folder gives: the cd line
 /// of the folder of the step, never of the repo root, because the commands of
 /// a monorepo folder must run in that folder. `of` picks the commands or the
-/// optional checks of each step, which run in the same folder.
-func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> = \.commands) -> [[String]] {
+/// optional checks of each step, which run in the same folder. A line is nil
+/// when the folder holds a control character, and that command then has no
+/// Copy (ruling R291).
+func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> = \.commands) -> [[String?]] {
     folder.steps.map { step in
         step[keyPath: lines].map { Copied.commandLine(folder: folder.folder, command: $0) }
     }
@@ -92,8 +96,10 @@ func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> =
 /// then "Copy prompt" and "Dependabot ↗".
 struct RepoButtons: View {
     let actions: RepoActions
-    /// Makes the text of "Copy prompt". It is called only on a press.
-    let prompt: () -> String
+    /// Makes the text of "Copy prompt". It is called only on a press. It is
+    /// nil only when the repo cannot be named, and then the button does not
+    /// show (repoActions).
+    let prompt: () -> String?
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
 
@@ -101,7 +107,7 @@ struct RepoButtons: View {
     /// agent and read it.
     private var copied = CopiedFlag(for: .seconds(4))
 
-    init(actions: RepoActions, prompt: @escaping () -> String, pick: @escaping (EditorApp) -> Void) {
+    init(actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void) {
         self.actions = actions
         self.prompt = prompt
         self.pick = pick
@@ -121,8 +127,10 @@ struct RepoButtons: View {
                 HStack(spacing: 12) {
                     if actions.copiesPrompt {
                         SoftButton(symbol: "doc.on.doc", words: "Copy prompt") {
-                            Opener.copy(prompt())
-                            copied.show()
+                            if let text = prompt() {
+                                Opener.copy(text)
+                                copied.show()
+                            }
                         }
                     }
                     Spacer(minLength: 0)
