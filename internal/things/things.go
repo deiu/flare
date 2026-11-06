@@ -602,7 +602,7 @@ func sorted(set map[string]bool) []string {
 // sameAction compares two actions field by field, because Action holds a
 // slice and so cannot be compared with ==.
 func sameAction(a, b finding.Action) bool {
-	return a.Type == b.Type && a.Title == b.Title && a.Command == b.Command && slices.Equal(a.Steps, b.Steps)
+	return a.Type == b.Type && a.Title == b.Title && a.Command == b.Command && a.Folder == b.Folder && slices.Equal(a.Steps, b.Steps)
 }
 
 // effort returns the effort code of a thing (things design, section 3.3).

@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T11:33:52.17823+01:00",
+  "generated": "2026-11-06T12:41:36.998598+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
   "stale": {},
@@ -11,6 +11,7 @@
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
         "command": "npm install lodash@4.17.21",
+        "folder": "/tmp/flare-fixture/code-npm/app",
         "steps": [
           "Commit the updated lock file package-lock.json."
         ]
@@ -52,7 +53,8 @@
       "action": {
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
-        "command": "npm install lodash@4.17.21",
+        "command": "npm install --save-dev lodash@4.17.21",
+        "folder": "/tmp/flare-fixture/code-npm/tools",
         "steps": [
           "Commit the updated lock file package-lock.json."
         ]
@@ -154,7 +156,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -229,7 +231,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -308,7 +310,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -387,7 +389,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -463,7 +465,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -545,6 +547,7 @@
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
         "command": "npm install lodash@4.17.21",
+        "folder": "/tmp/flare-fixture/code-npm/app",
         "steps": [
           "Commit the updated lock file package-lock.json."
         ]
@@ -552,7 +555,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -633,7 +636,8 @@
       "action": {
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
-        "command": "npm install lodash@4.17.21",
+        "command": "npm install --save-dev lodash@4.17.21",
+        "folder": "/tmp/flare-fixture/code-npm/tools",
         "steps": [
           "Commit the updated lock file package-lock.json."
         ]
@@ -641,7 +645,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T11:33:52.17823+01:00",
+      "first_seen": "2026-11-06T12:41:36.998598+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -659,7 +663,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 630176,
+    "data_bytes": 621936,
     "limit_bytes": 524288000
   },
   "things": [
@@ -696,6 +700,7 @@
           "type": "bump_dependency",
           "title": "Update lodash to 4.17.21",
           "command": "npm install lodash@4.17.21",
+          "folder": "/tmp/flare-fixture/code-npm/app",
           "steps": [
             "Commit the updated lock file package-lock.json."
           ]
@@ -889,7 +894,8 @@
         {
           "type": "bump_dependency",
           "title": "Update lodash to 4.17.21",
-          "command": "npm install lodash@4.17.21",
+          "command": "npm install --save-dev lodash@4.17.21",
+          "folder": "/tmp/flare-fixture/code-npm/tools",
           "steps": [
             "Commit the updated lock file package-lock.json."
           ]

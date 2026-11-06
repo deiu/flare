@@ -449,3 +449,24 @@ func TestRepoIsNearestGitFolderAboveRoot(t *testing.T) {
 		t.Error("a new .git changes the stored locations, so the fingerprint must change")
 	}
 }
+
+// TestYarnLockSaysWhichYarnWroteIt checks that a yarn.lock component says
+// whether Yarn 1 or a later Yarn wrote the file, because the two take other
+// commands to update a package (finding.depFix), and only the scan has the
+// bytes of the lock file. A lock file of another tool says nothing.
+func TestYarnLockSaysWhichYarnWroteIt(t *testing.T) {
+	tests := []struct {
+		fixture, pkg, want string
+	}{
+		{"yarnshared", "lodash", inventory.YarnClassic},
+		{"yarnberry", "lodash", inventory.YarnBerry},
+		{"npm", "lodash", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			if got := find(t, scanFixture(t, tt.fixture), tt.pkg).Dep.Yarn; got != tt.want {
+				t.Errorf("yarn = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

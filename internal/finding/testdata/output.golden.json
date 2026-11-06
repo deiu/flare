@@ -15,6 +15,7 @@
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
         "command": "npm install lodash@4.17.21",
+        "folder": "/code/app",
         "steps": [
           "Commit the updated lock file /code/app/package-lock.json."
         ]
@@ -84,6 +85,7 @@
         "type": "bump_dependency",
         "title": "Update lodash to 4.17.21",
         "command": "npm install lodash@4.17.21",
+        "folder": "/code/app",
         "steps": [
           "Commit the updated lock file /code/app/package-lock.json."
         ]

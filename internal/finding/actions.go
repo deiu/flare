@@ -26,11 +26,14 @@ const (
 )
 
 // Action is what the person does to fix a finding. Flare shows the command
-// and never runs it (main design 6.1).
+// and never runs it (main design 6.1). Folder is the absolute folder to run
+// the command in, set for a code dependency: one repo can hold many lock
+// files, and the command itself never changes folder.
 type Action struct {
 	Type    string   `json:"type"`
 	Title   string   `json:"title"`
 	Command string   `json:"command"`
+	Folder  string   `json:"folder,omitempty"`
 	Steps   []string `json:"steps"`
 }
 
@@ -103,10 +106,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		}
 	case ActionBumpDependency:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
-		a.Command = bumpCommand(c.Ecosystem, name, fix.Version)
-		if c.Dep != nil && c.Dep.LockFile != "" {
-			a.Steps = []string{"Commit the updated lock file " + c.Dep.LockFile + "."}
-		}
+		a.Command, a.Folder, a.Steps = depFix(c, name, fix.Version)
 	case ActionUpdateOS:
 		product := osProduct(name)
 		a.Title = osTitle(product, fix.Version)
@@ -179,18 +179,276 @@ func imageOr(c inventory.Component) string {
 	return c.Name
 }
 
-// bumpCommand returns the command that moves a dependency to a fixed
-// version, or "" for an ecosystem with no known command.
-func bumpCommand(ecosystem, pkg, fix string) string {
-	switch ecosystem {
+// The tools that write the lock files Flare reads (lockfiles.newScanner).
+// bun.lock and bun.lockb are not read, so no component has them.
+const (
+	toolNPM    = "npm"
+	toolPnpm   = "pnpm"
+	toolYarn   = "yarn"
+	toolUV     = "uv"
+	toolPoetry = "poetry"
+	toolPipenv = "pipenv"
+	toolPip    = "pip"
+	toolGo     = "go"
+)
+
+// toolOf names the tool of a dependency from the name of its lock file,
+// because the ecosystem alone sent a pnpm repo to npm (live QA, 2026-11-06).
+// With no lock file the ecosystem picks the tool, as it did before.
+func toolOf(c inventory.Component) string {
+	base := ""
+	if c.Dep != nil && c.Dep.LockFile != "" {
+		base = filepath.Base(c.Dep.LockFile)
+	}
+	switch base {
+	case "package-lock.json", "npm-shrinkwrap.json":
+		return toolNPM
+	case "pnpm-lock.yaml":
+		return toolPnpm
+	case "yarn.lock":
+		return toolYarn
+	case "uv.lock":
+		return toolUV
+	case "poetry.lock":
+		return toolPoetry
+	case "Pipfile.lock":
+		return toolPipenv
+	case "go.mod":
+		return toolGo
+	}
+	// The same test as the requirements format of the lock file scan.
+	if filepath.Ext(base) == ".txt" && strings.Contains(base, "requirements") {
+		return toolPip
+	}
+	switch c.Ecosystem {
 	case "npm":
-		return "npm install " + pkg + "@" + fix
+		return toolNPM
 	case "PyPI":
-		return "pip install '" + pkg + ">=" + fix + "'"
+		return toolPip
 	case "Go":
+		return toolGo
+	}
+	return ""
+}
+
+// depFix builds the fix of a code dependency: the command, the folder to run
+// it in and the steps. A direct dependency gets the command that moves it to
+// the fixed version. Any other gets the command that refreshes it inside the
+// versions its parents allow, because a command that adds it to the
+// manifest would make it a new direct dependency on a guess
+// (doubt-means-not-sure); a step then says what to do when that is not
+// enough. Go and pip have no such split: go get sets the version of an
+// indirect module too, and pip never writes a manifest.
+func depFix(c inventory.Component, pkg, fix string) (command, folder string, steps []string) {
+	d := inventory.DepInfo{}
+	if c.Dep != nil {
+		d = *c.Dep
+	}
+	tool := toolOf(c)
+	direct := d.DirectKnown && d.Direct
+	steps = []string{}
+	folder, rel := lockFolder(c)
+	if rel != "" {
+		steps = append(steps, "Run this in "+rel+".")
+	}
+	add := directCommand(tool, d.Yarn, pkg, fix, d.Dev)
+	switch {
+	case tool == toolGo || tool == "":
+		command = add
+	case tool == toolPip:
+		command = add
+		if d.LockFile != "" {
+			// A requirements file pins every package, so the pin in the file
+			// is the fix; pip install alone leaves the file as it was.
+			steps = append(steps,
+				"Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".",
+				"The command only installs the fixed version on this Mac, to check that it installs.")
+		}
+	case direct:
+		command = add
+	default:
+		command = refreshCommand(tool, d.Yarn, pkg)
+		if !d.DirectKnown {
+			steps = append(steps, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+add+" instead.")
+		}
+		steps = append(steps, indirectStep(tool, d, pkg, fix, command == ""))
+	}
+	if d.LockFile != "" {
+		steps = append(steps, "Commit the updated lock file "+d.LockFile+".")
+	}
+	return command, folder, steps
+}
+
+// directCommand moves a direct dependency to the fixed version with its
+// tool. A dev dependency gets the dev option where the tool has one, so that
+// the command does not move it to the runtime dependencies. Sources:
+//   - npm: https://docs.npmjs.com/cli/v10/commands/npm-install (-D, --save-dev)
+//   - pnpm: https://pnpm.io/cli/update ("pnpm up foo@2"; the new version is
+//     written back to the declared range, so the dependency stays where it is)
+//   - Yarn 1: https://classic.yarnpkg.com/en/docs/cli/upgrade ("yarn upgrade
+//     [package]@[version]" also changes the reference in package.json)
+//   - Yarn 2 and later: https://yarnpkg.com/cli/up ("yarn up lodash@1.2.3")
+//   - Yarn of unknown version: https://yarnpkg.com/cli/add and
+//     https://classic.yarnpkg.com/en/docs/cli/add; both versions have yarn add
+//   - uv: https://docs.astral.sh/uv/concepts/projects/dependencies/ (uv add
+//     changes the constraint of an existing dependency; --dev is --group dev)
+//   - poetry: https://python-poetry.org/docs/cli/ (poetry add with a
+//     constraint updates a dependency that is already there; --group)
+//   - pipenv: https://pipenv.pypa.io/en/latest/commands.html
+//     (pipenv install "requests>=2.20.0"; pipenv install pytest --dev)
+//   - go: https://go.dev/ref/mod#go-get (go get golang.org/x/text@v0.3.2)
+func directCommand(tool, yarn, pkg, fix string, dev bool) string {
+	switch tool {
+	case toolNPM:
+		if dev {
+			return "npm install --save-dev " + pkg + "@" + fix
+		}
+		return "npm install " + pkg + "@" + fix
+	case toolPnpm:
+		return "pnpm update " + pkg + "@" + fix
+	case toolYarn:
+		switch yarn {
+		case inventory.YarnClassic:
+			return "yarn upgrade " + pkg + "@" + fix
+		case inventory.YarnBerry:
+			return "yarn up " + pkg + "@" + fix
+		}
+		return "yarn add " + pkg + "@" + fix
+	case toolUV:
+		if dev {
+			return `uv add --dev "` + pkg + ">=" + fix + `"`
+		}
+		return `uv add "` + pkg + ">=" + fix + `"`
+	case toolPoetry:
+		if dev {
+			return `poetry add --group dev "` + pkg + ">=" + fix + `"`
+		}
+		return `poetry add "` + pkg + ">=" + fix + `"`
+	case toolPipenv:
+		if dev {
+			return `pipenv install --dev "` + pkg + ">=" + fix + `"`
+		}
+		return `pipenv install "` + pkg + ">=" + fix + `"`
+	case toolPip:
+		return "pip install '" + pkg + ">=" + fix + "'"
+	case toolGo:
 		return "go get " + pkg + "@v" + strings.TrimPrefix(fix, "v")
 	}
 	return ""
+}
+
+// refreshCommand updates a package that is not known to be direct inside the
+// versions that its parents allow, without adding it to the manifest. Yarn 1
+// has no documented command for an indirect package, and the version of a
+// yarn.lock may be unknown, so then it is "" and the step says what to do.
+// Sources:
+//   - npm: https://docs.npmjs.com/cli/v10/commands/npm-update (npm update
+//     does not change package.json by default)
+//   - pnpm: https://pnpm.io/cli/update (a name with no version; --depth is
+//     Infinity by default, so indirect packages are updated too)
+//   - Yarn 2 and later: https://yarnpkg.com/cli/up (-R resolves the ranges
+//     again and does not touch the manifests)
+//   - uv: https://docs.astral.sh/uv/concepts/projects/sync/
+//     (uv lock --upgrade-package <package>)
+//   - poetry: https://python-poetry.org/docs/cli/ (poetry update does not
+//     modify pyproject.toml)
+//   - pipenv: https://pipenv.pypa.io/en/latest/commands.html (pipenv update
+//     runs upgrade for the named packages, which updates the lock file)
+func refreshCommand(tool, yarn, pkg string) string {
+	switch tool {
+	case toolNPM:
+		return "npm update " + pkg
+	case toolPnpm:
+		return "pnpm update " + pkg
+	case toolYarn:
+		if yarn == inventory.YarnBerry {
+			return "yarn up -R " + pkg
+		}
+	case toolUV:
+		return "uv lock --upgrade-package " + pkg
+	case toolPoetry:
+		return "poetry update " + pkg
+	case toolPipenv:
+		return "pipenv update " + pkg
+	}
+	return ""
+}
+
+// indirectStep says what to do when the refresh cannot reach the fix: the
+// parents allow only older versions. It names the package that brings it in
+// when the chain is known (only npm lock files give one), and the override
+// key of the tool, where the tool has one. Sources of the keys:
+//   - npm: https://docs.npmjs.com/cli/v10/configuring-npm/package-json#overrides
+//   - pnpm: https://pnpm.io/settings/dependency-resolution (overrides in
+//     pnpm-workspace.yaml; older pnpm read pnpm.overrides in package.json)
+//   - Yarn: https://classic.yarnpkg.com/en/docs/selective-version-resolutions
+//     and https://yarnpkg.com/configuration/manifest#resolutions
+//   - uv: https://docs.astral.sh/uv/concepts/resolution/#dependency-overrides
+//
+// poetry and pipenv have no override, so the step names only the parent.
+// With no command, the step is the fix itself.
+func indirectStep(tool string, d inventory.DepInfo, pkg, fix string, noCommand bool) string {
+	parent := "the package that brings it in"
+	if len(d.Chain) > 0 {
+		parent += " (" + d.Chain[0] + ")"
+	}
+	override := ""
+	switch tool {
+	case toolNPM:
+		override = `"overrides" in package.json`
+	case toolPnpm:
+		override = `"overrides" in pnpm-workspace.yaml ("pnpm.overrides" in package.json for an older pnpm)`
+	case toolYarn:
+		override = `"resolutions" in package.json`
+	case toolUV:
+		override = `"override-dependencies" in [tool.uv] of pyproject.toml`
+	}
+	lock := "the lock file"
+	if d.LockFile != "" {
+		lock = filepath.Base(d.LockFile)
+	}
+	if noCommand {
+		return "Update " + parent + ", or set " + pkg + " to " + fix + " or later in " + override + " and run yarn install."
+	}
+	if override == "" {
+		return "If " + lock + " still has an older version, update " + parent + "."
+	}
+	return "If " + lock + " still has an older version, update " + parent + ", or set " + pkg + " to " + fix + " or later in " + override + "."
+}
+
+// manifestOf names the file that lists the direct dependencies for a tool.
+func manifestOf(tool string) string {
+	switch tool {
+	case toolUV, toolPoetry:
+		return "pyproject.toml"
+	case toolPipenv:
+		return "Pipfile"
+	}
+	return "package.json"
+}
+
+// lockFolder returns the absolute folder of the lock file of a dependency,
+// and that folder relative to the repo when it is not the repo root. The
+// lock file scan stores LockFile relative to the repo, or absolute when it
+// cannot make it relative, so both forms are read, as locationOf does.
+func lockFolder(c inventory.Component) (abs, rel string) {
+	if c.Dep == nil || c.Dep.LockFile == "" {
+		return "", ""
+	}
+	lock, repo := c.Dep.LockFile, c.Location.Repo
+	if !filepath.IsAbs(lock) {
+		if repo == "" {
+			return "", ""
+		}
+		lock = filepath.Join(repo, lock)
+	}
+	abs = filepath.Dir(lock)
+	if repo != "" {
+		if r, err := filepath.Rel(repo, abs); err == nil && r != "." && !strings.HasPrefix(r, "..") {
+			rel = r
+		}
+	}
+	return abs, rel
 }
 
 // osProduct names the product of an OS component the way the person knows it.

@@ -273,6 +273,13 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		lockRel = path
 	}
 	foreign := foreignPackages(f.id, data)
+	yarn := ""
+	if f.id == fmtYarn {
+		yarn = inventory.YarnBerry
+		if yarnClassic(data) {
+			yarn = inventory.YarnClassic
+		}
+	}
 	seen := map[string]bool{}
 	var comps []inventory.Component
 	var unchecked []inventory.NotChecked
@@ -328,7 +335,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			Version:   pkg.Version,
 			Location:  inventory.Location{Path: path, Repo: repo},
 			Dep: &inventory.DepInfo{
-				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain,
+				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain, Yarn: yarn,
 			},
 		})
 	}

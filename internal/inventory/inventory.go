@@ -67,7 +67,18 @@ type DepInfo struct {
 	// worked out the Go that builds the module and put its version in
 	// Version, instead of the go line (ruling R58).
 	StdlibBuild bool `json:"stdlib_build"`
+	// Yarn says which Yarn wrote a yarn.lock: YarnClassic (Yarn 1) or
+	// YarnBerry (Yarn 2 and later). The two take other commands to update a
+	// package, and only the lock file scan has the bytes that tell them
+	// apart. It is "" for every other lock file, and when it is not known.
+	Yarn string `json:"yarn,omitempty"`
 }
+
+// The values of DepInfo.Yarn.
+const (
+	YarnClassic = "classic"
+	YarnBerry   = "berry"
+)
 
 // AppInfo describes a Mac app. Channel is the update channel the app reports
 // (Firefox "release" or "esr", Chrome "stable" or "extended"), or "" when it

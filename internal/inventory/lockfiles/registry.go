@@ -105,12 +105,20 @@ func npmForeign(lock []byte) map[string]bool {
 	return out
 }
 
+// yarnClassic says whether Yarn 1 wrote a yarn.lock. Yarn 1 writes the
+// "# yarn lockfile v1" header; Yarn 2 and later write another format with
+// no such line. The registry check and DepInfo.Yarn both use it, so the two
+// never disagree on a file.
+func yarnClassic(lock []byte) bool {
+	return strings.Contains(string(lock), "# yarn lockfile v1")
+}
+
 // yarnForeign reads the "resolved" line of each entry of a classic (v1)
 // yarn.lock. The berry format names no URL for a registry package (its
 // registry is in .yarnrc.yml), so it gives nothing here.
 func yarnForeign(lock []byte) map[string]bool {
 	out := map[string]bool{}
-	if !strings.Contains(string(lock), "# yarn lockfile v1") {
+	if !yarnClassic(lock) {
 		return out
 	}
 	var name, version, resolved string

@@ -1,6 +1,9 @@
 package finding
 
 import (
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/feed"
@@ -52,5 +55,144 @@ func TestAnAppActionNamesTheAppAsThePersonKnowsIt(t *testing.T) {
 				t.Errorf("title = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDependencyFixFollowsTheLockFileAndTheDependencyPath checks the fix of a
+// code dependency. The live QA of 2026-11-06 saw a pnpm repo told to run npm,
+// indirect packages told to become direct dependencies with "npm install",
+// and no word on the folder of a nested lock file. The command is the
+// contract: the person copies it. A package that is indirect, or whose
+// directness is unknown, must never get a command that adds it to the
+// manifest (doubt-means-not-sure); it gets the refresh command of its tool,
+// and a step that names the override key and the package that brings it in.
+func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
+	const repo = "/code/mono"
+	type dep struct {
+		lock          string // relative to the repo, as the lock file scan stores it
+		direct, known bool
+		dev           bool
+		chain         []string
+		yarn          string
+	}
+	tests := []struct {
+		name      string
+		eco, pkg  string
+		d         dep
+		fix       string
+		wantCmd   string
+		wantSteps []string // each must appear in some step
+		noSteps   []string // none may appear in any step
+		wantRunIn string   // the folder of the first step, "" for no such step
+	}{
+		{"npm direct", "npm", "next", dep{lock: "package-lock.json", direct: true, known: true}, "15.5.24",
+			"npm install next@15.5.24", nil, []string{"overrides"}, ""},
+		{"npm direct dev dependency", "npm", "vitest", dep{lock: "package-lock.json", direct: true, known: true, dev: true}, "1.6.1",
+			"npm install --save-dev vitest@1.6.1", nil, nil, ""},
+		{"npm shrinkwrap is npm", "npm", "next", dep{lock: "npm-shrinkwrap.json", direct: true, known: true}, "15.5.24",
+			"npm install next@15.5.24", nil, nil, ""},
+		{"npm indirect names the top of the chain", "npm", "fast-xml-parser",
+			dep{lock: "package-lock.json", known: true, chain: []string{"@aws-sdk/client-s3", "@aws-sdk/core", "fast-xml-parser"}}, "4.5.4",
+			"npm update fast-xml-parser", []string{"@aws-sdk/client-s3", `"overrides"`}, nil, ""},
+		{"npm unknown directness", "npm", "leftpad", dep{lock: "package-lock.json"}, "1.3.1",
+			"npm update leftpad", []string{"npm install leftpad@1.3.1", `"overrides"`}, nil, ""},
+		{"pnpm direct", "npm", "next", dep{lock: "pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
+			"pnpm update next@15.5.24", nil, nil, ""},
+		{"pnpm indirect", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
+			"pnpm update fast-xml-parser", []string{"pnpm-workspace.yaml"}, nil, ""},
+		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
+			"yarn upgrade next@15.5.24", nil, nil, ""},
+		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
+			"", []string{`"resolutions"`, "yarn install"}, nil, ""},
+		{"yarn berry direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnBerry}, "15.5.24",
+			"yarn up next@15.5.24", nil, nil, ""},
+		{"yarn berry indirect", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnBerry}, "4.5.4",
+			"yarn up -R fast-xml-parser", []string{`"resolutions"`}, nil, ""},
+		{"yarn of unknown version direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true}, "15.5.24",
+			"yarn add next@15.5.24", nil, nil, ""},
+		{"uv direct", "PyPI", "jinja2", dep{lock: "uv.lock", direct: true, known: true}, "3.1.6",
+			`uv add "jinja2>=3.1.6"`, nil, nil, ""},
+		{"uv direct dev dependency", "PyPI", "pytest", dep{lock: "uv.lock", direct: true, known: true, dev: true}, "8.3.5",
+			`uv add --dev "pytest>=8.3.5"`, nil, nil, ""},
+		{"uv indirect", "PyPI", "markupsafe", dep{lock: "uv.lock", known: true}, "2.1.5",
+			"uv lock --upgrade-package markupsafe", []string{"override-dependencies"}, nil, ""},
+		{"poetry direct", "PyPI", "jinja2", dep{lock: "poetry.lock", direct: true, known: true}, "3.1.6",
+			`poetry add "jinja2>=3.1.6"`, nil, nil, ""},
+		{"poetry direct dev dependency", "PyPI", "pytest", dep{lock: "poetry.lock", direct: true, known: true, dev: true}, "8.3.5",
+			`poetry add --group dev "pytest>=8.3.5"`, nil, nil, ""},
+		{"poetry indirect", "PyPI", "markupsafe", dep{lock: "poetry.lock", known: true}, "2.1.5",
+			"poetry update markupsafe", nil, nil, ""},
+		{"pipenv direct", "PyPI", "jinja2", dep{lock: "Pipfile.lock", direct: true, known: true}, "3.1.6",
+			`pipenv install "jinja2>=3.1.6"`, nil, nil, ""},
+		{"pipenv indirect", "PyPI", "markupsafe", dep{lock: "Pipfile.lock", known: true}, "2.1.5",
+			"pipenv update markupsafe", nil, nil, ""},
+		{"requirements file pin is changed in the file", "PyPI", "jinja2", dep{lock: "requirements-dev.txt", direct: true, known: true}, "3.1.6",
+			"pip install 'jinja2>=3.1.6'", []string{"requirements-dev.txt", "jinja2==3.1.6"}, nil, ""},
+		{"go direct", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
+			"go get golang.org/x/net@v0.38.0", nil, nil, ""},
+		{"go indirect", "Go", "golang.org/x/text", dep{lock: "go.mod", known: true}, "0.3.8",
+			"go get golang.org/x/text@v0.3.8", nil, []string{"override"}, ""},
+		{"nested lock file says where to run", "npm", "next", dep{lock: "apps/web/pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
+			"pnpm update next@15.5.24", nil, nil, "apps/web"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := inventory.Component{
+				Kind: inventory.KindPackage, Ecosystem: tt.eco, Name: tt.pkg, Version: "0.0.1",
+				Location: inventory.Location{Path: filepath.Join(repo, tt.d.lock), Repo: repo},
+				Dep: &inventory.DepInfo{
+					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,
+					Chain: tt.d.chain, Yarn: tt.d.yarn,
+				},
+			}
+			a := Build([]match.Match{bumpMatch(c, tt.fix)}, nil, now)[0].Action
+			if a.Type != ActionBumpDependency || a.Command != tt.wantCmd {
+				t.Errorf("command = %q (type %s), want %q", a.Command, a.Type, tt.wantCmd)
+			}
+			if want := filepath.Join(repo, filepath.Dir(tt.d.lock)); a.Folder != want {
+				t.Errorf("folder = %q, want %q", a.Folder, want)
+			}
+			if strings.Contains(a.Command, "cd ") {
+				t.Errorf("command %q changes folder; the folder is a field and a step", a.Command)
+			}
+			for _, w := range tt.wantSteps {
+				if !slices.ContainsFunc(a.Steps, func(s string) bool { return strings.Contains(s, w) }) {
+					t.Errorf("no step names %q: %q", w, a.Steps)
+				}
+			}
+			for _, w := range tt.noSteps {
+				if slices.ContainsFunc(a.Steps, func(s string) bool { return strings.Contains(s, w) }) {
+					t.Errorf("a step names %q: %q", w, a.Steps)
+				}
+			}
+			runIn := len(a.Steps) > 0 && strings.HasPrefix(a.Steps[0], "Run this in ")
+			switch {
+			case tt.wantRunIn == "" && runIn:
+				t.Errorf("a lock file at the repo root needs no folder step: %q", a.Steps)
+			case tt.wantRunIn != "" && (!runIn || !strings.Contains(a.Steps[0], tt.wantRunIn)):
+				t.Errorf("first step = %q, want it to name %q", a.Steps, tt.wantRunIn)
+			}
+		})
+	}
+}
+
+// TestDependencyFixFolderTakesAnAbsoluteLockFile checks the other form of
+// DepInfo.LockFile: the scan keeps the path absolute when it cannot make it
+// relative to the repo, and the test components of this package use it too.
+func TestDependencyFixFolderTakesAnAbsoluteLockFile(t *testing.T) {
+	a := Build([]match.Match{bumpMatch(npmComp("lodash", "4.17.0"), "4.17.21")}, nil, now)[0].Action
+	if a.Folder != "/code/app" {
+		t.Errorf("folder = %q, want /code/app", a.Folder)
+	}
+	if len(a.Steps) > 0 && strings.HasPrefix(a.Steps[0], "Run this in ") {
+		t.Errorf("a lock file at the repo root needs no folder step: %q", a.Steps)
+	}
+}
+
+func bumpMatch(c inventory.Component, fix string) match.Match {
+	return match.Match{
+		Component: c, Record: feed.Record{ID: "CVE-2026-0200", Kind: feed.KindVuln},
+		Affected: feed.Affected{Action: feed.Action{Type: ActionBumpDependency, FixedVersions: []string{fix}}},
+		Version:  c.Version, Confidence: match.Certain,
 	}
 }
