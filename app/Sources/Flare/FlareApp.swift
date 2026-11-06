@@ -66,6 +66,10 @@ final class AppModel: ObservableObject {
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
     private let scheduler: FlareKit.Scheduler?
+    /// The daily summary at the time that the person chose (ruling R184).
+    private let summaries: SummaryLoop?
+    /// The observer of the Mac's wake, kept for the life of the app.
+    private var wakeObserver: (any NSObjectProtocol)?
 
     init() {
         // scripts/build-app.sh puts the engine next to the app binary in
@@ -73,6 +77,7 @@ final class AppModel: ObservableObject {
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
             notice = "The engine is missing from the app bundle"
             scheduler = nil
+            summaries = nil
             return
         }
         notice = nil
@@ -98,6 +103,14 @@ final class AppModel: ObservableObject {
             }
         }
         self.scheduler = scheduler
+        // The summary reads the time from the app's UserDefaults (ruling
+        // R194). The calendar follows the Mac, so a change of the time zone
+        // moves the summary to the chosen wall clock time of the new zone.
+        let summaries = SummaryLoop(
+            runner: runner, scheduler: scheduler, teller: teller, presenter: presenter,
+            store: DefaultsChoiceStore(), calendar: .autoupdatingCurrent, now: Date.init,
+            sleep: { try await ContinuousClock().sleep(for: $0) })
+        self.summaries = summaries
         // The first scan and `last` start together. `last` shows the saved
         // output of the last scan, so a relaunch shows the last answer at
         // once and not "for the first time". The scan does not wait for it,
@@ -108,6 +121,19 @@ final class AppModel: ObservableObject {
         scheduler.start()
         Task { [presenter] in
             presenter.applySaved(await runner.last(), now: Date())
+        }
+        // The loop checks at launch too. When the summary is due then, it
+        // waits for the first scan, which has just started, so the two
+        // never meet at the engine lock (plan Review Focus 5).
+        summaries.start()
+        // A Mac that slept through the summary time gets one summary at
+        // wake, not one per missed day (plan Review Focus 5). The loop's
+        // own sleep can end up to 15 minutes after the wake, and a check
+        // that runs already makes this one do nothing.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in await summaries.check() }
         }
         // macOS asks the person at the first launch. The first scan does not
         // wait for the answer: it reads the gate as it stands and may run

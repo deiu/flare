@@ -132,6 +132,17 @@ public enum IconState: Sendable, Equatable {
         }
     }
 
+    /// mayHaveMissedLine ends the footer after a run that was asked to
+    /// record and gave nothing that the app can read (rulings R209 and
+    /// R213). The engine usually recorded nothing then, so the words say
+    /// "may".
+    public static let mayHaveMissedLine = "Flare may have missed a notification."
+
+    /// notShownLine is the footer after the engine recorded a notification
+    /// that macOS did not show (ruling R187): the post failed, or the person
+    /// turned notifications off while the run went on (ruling R212).
+    public static let notShownLine = "Flare could not show a notification. Open Flare to see what is new."
+
     /// notificationFailed says in the footer that the person may have missed
     /// a notification that the engine recorded as sent (rulings R187 and
     /// R209). The engine's record cannot be taken back, so the footer is the
@@ -141,24 +152,46 @@ public enum IconState: Sendable, Equatable {
     /// caller calls it after `apply` of the same result, so a footer error is
     /// the cause of that scan.
     public func notificationFailed() {
-        // After a scan with no output the engine usually recorded nothing,
-        // so the words say "may"; after a post that failed, it did record.
-        let mayHaveMissed = "Flare may have missed a notification."
         if let cause = screen.footerError {
             // A scan that recorded but gave no output: its cause stays in
             // front, because it says what to fix, and the Today list cannot
             // show the new problem yet.
-            let trimmed = cause.hasSuffix(".") ? String(cause.dropLast()) : cause
-            screen.footerError = "\(trimmed). \(mayHaveMissed)"
+            screen.footerError = Self.withCause(cause, Self.mayHaveMissedLine)
         } else if screen.state == .needsUpdate {
             // The main view already says that Flare needs an update, and
             // until then Flare cannot show what is new.
-            screen.footerError = mayHaveMissed
+            screen.footerError = Self.mayHaveMissedLine
         } else {
             // A post that failed after an output: the Today list shows the
             // problem that the notification was about.
-            screen.footerError = "Flare could not show a notification. Open Flare to see what is new."
+            screen.footerError = Self.notShownLine
         }
+    }
+
+    /// summaryNotShown says in the footer that the person may not have seen
+    /// the daily summary (ruling R213). With a cause, the recording summary
+    /// gave nothing that the app can read, and the engine may have recorded
+    /// it; without one, the engine recorded it and macOS did not show it
+    /// (rulings R187 and R212). An error that the footer shows already (of
+    /// a scan) stays in front, as in notificationFailed, because it says
+    /// what to fix. The line is added once: a summary that fails at each
+    /// check leaves the footer as it is. It stays until the next scan
+    /// result, as the line of a scan does.
+    public func summaryNotShown(cause: String?) {
+        let line = cause.map { Self.withCause($0, Self.mayHaveMissedLine) } ?? Self.notShownLine
+        guard let shown = screen.footerError else {
+            screen.footerError = line
+            return
+        }
+        if !shown.hasSuffix(line) {
+            screen.footerError = Self.withCause(shown, line)
+        }
+    }
+
+    /// withCause puts a cause in front of a line, as one sentence each.
+    private static func withCause(_ cause: String, _ line: String) -> String {
+        let trimmed = cause.hasSuffix(".") ? String(cause.dropLast()) : cause
+        return "\(trimmed). \(line)"
     }
 
     public func thing(_ id: Thing.ID) -> Thing? {
