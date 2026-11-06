@@ -163,6 +163,7 @@ These come from the pipeline build. The engine plan must include them. They are 
 - An NVD lookup that fails later can overwrite a stored good NVD severity with "unknown".
 - An NVD lookup that fails with an error other than 404 is not recorded, so the next run tries it first again. If 200 or more CVEs fail on every run, they take all places. A rate limit answer (403, 429 or 503) also stops the NVD lookups of the run, so one run can leave the rest of its 200 CVEs for later.
 - When the clock goes back, publish can see a gap in the snapshot age rule (Task 16, Minor 8).
+- A stored code folder that is gone (an unplugged volume, a deleted project) fails the code area of every scan for all folders, and the Dockerfile part of the docker area, until the person removes it (R254). A fix scans the folders that exist and reports the missing one as not checked.
 - App stage 1: after the app stops the engine at its time limit (SIGKILL), the Go call check child can run on until its own scan ends. A fix gives the child its own process group.
 - App stage 1: the 4 hour scan period moves later by the time of each scan.
 - App stage 1: no command line test checks exit 1 for a newer engine database for `scan` and `sync` (`last` has one).

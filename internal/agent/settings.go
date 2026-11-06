@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,6 +102,12 @@ func SetAccess(o engine.Options, on bool, now time.Time) error {
 // SetFolders stores the code folders that a scan given none reads. Each is
 // stored as an absolute path, because the MCP server starts in whatever
 // folder the agent runs in.
+//
+// Only a folder that is not stored yet must exist and be a folder (ruling
+// R254). The app sends the whole list on every change, so a stored folder on
+// an unplugged volume, or a project folder that was deleted, would otherwise
+// block every later add and every remove. The scan reports such a folder on
+// its own.
 func SetFolders(o engine.Options, folders []string) error {
 	abs := make([]string, 0, len(folders))
 	for _, f := range folders {
@@ -108,12 +115,23 @@ func SetFolders(o engine.Options, folders []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(a); err != nil {
-			return fmt.Errorf("%w: folder %s: %w", engine.ErrBadOptions, a, err)
-		}
 		abs = append(abs, a)
 	}
 	return writeSettings(o, func(s *edb.Settings) error {
+		// The check reads the stored list under engine.lock, so it judges
+		// against the list that this write replaces.
+		for _, a := range abs {
+			if slices.Contains(s.Folders, a) {
+				continue
+			}
+			info, err := os.Stat(a)
+			if err != nil {
+				return fmt.Errorf("%w: folder %s: %w", engine.ErrBadOptions, a, err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("%w: %s is not a folder", engine.ErrBadOptions, a)
+			}
+		}
 		s.Folders = abs
 		return nil
 	})
