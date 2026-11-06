@@ -150,12 +150,14 @@ public struct DetailView: View {
                 RowTitleText(thing: thing, size: 15, weight: .semibold, lighter: .medium)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)")
-                    .font(Theme.font(11))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle = detailSubtitle(thing) {
+                    Text(subtitle)
+                        .font(Theme.font(11))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -390,4 +392,16 @@ struct BackButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
     }
+}
+
+/// detailSubtitle gives the line under the title of the detail view, or nil
+/// for none: the name and the place of the thing. A repo gives its path
+/// only: its title is already its name (rowTitle), and the view must not say
+/// the name twice (ruling R172). A repo with no path gives nil, because an
+/// empty line would only add height.
+func detailSubtitle(_ thing: Thing) -> String? {
+    if thing.kind == "repo" {
+        return thing.location.isEmpty ? nil : thing.location
+    }
+    return thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)"
 }

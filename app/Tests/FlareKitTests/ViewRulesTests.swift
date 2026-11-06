@@ -8,9 +8,9 @@ import Testing
 // view says before the first result. The look itself is checked in the
 // render tests.
 
-private func thing(kind: String = "app", name: String, title: String) throws -> Thing {
+private func thing(kind: String = "app", name: String, title: String, location: String = "") throws -> Thing {
     let json = """
-        {"id": "x", "place": "mac", "kind": "\(kind)", "name": "\(name)", "location": "", "when": "today",
+        {"id": "x", "place": "mac", "kind": "\(kind)", "name": "\(name)", "location": "\(location)", "when": "today",
          "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
          "effort": {"code": "update", "label": "Update"}, "action": {"type": "update_app", "title": "\(title)"},
          "flaws": 1, "critical": 1}
@@ -39,18 +39,42 @@ func eachKindGetsItsGlyph(kind: String, name: String, want: Glyph) {
 }
 
 // The row says what to do. The name leads only when the action title does not
-// already hold it, as board D does for a repo ("photo-tool · Upgrade Pillow").
+// already hold it ("python 3.9 · Upgrade to a supported major"). A repo with
+// a name is the exception: the owner asked for the repo name as the title,
+// with no action words (ruling R172), and a repo with no name keeps the
+// action title.
 @Test(arguments: [
-    ("python 3.9", "Upgrade to a supported major (3.12.6)", "python 3.9"),
-    ("code-malicious", "Remove evil-pkg", "code-malicious"),
-    ("Homebrew", "Upgrade Homebrew packages", nil),
-    ("app", "Update the dependencies of App", nil),
-    ("web", "Update website", "web"),
-] as [(String, String, String?)])
-func theRowNamesTheThingOnlyWhenTheTitleDoesNot(name: String, title: String, lead: String?) throws {
-    let parts = rowTitle(try thing(name: name, title: title))
-    #expect(parts.lead == lead)
-    #expect(parts.title == title)
+    ("a runtime", "runtime", "python 3.9", "Upgrade to a supported major (3.12.6)", "python 3.9",
+     "Upgrade to a supported major (3.12.6)"),
+    ("a title that holds the name", "homebrew", "Homebrew", "Upgrade Homebrew packages", nil, "Upgrade Homebrew packages"),
+    ("an app whose title holds the name", "app", "app", "Update the dependencies of App", nil,
+     "Update the dependencies of App"),
+    ("a name that is part of a word only", "app", "web", "Update website", "web", "Update website"),
+    ("a repo", "repo", "flare", "Update the dependencies of flare", nil, "flare"),
+    ("a repo whose title does not hold the name", "repo", "code-malicious", "Remove evil-pkg", nil, "code-malicious"),
+    ("a repo with no name", "repo", "", "Update the dependencies of web", nil, "Update the dependencies of web"),
+] as [(String, String, String, String, String?, String)])
+func theRowNamesTheThingOnlyWhenTheTitleDoesNot(
+    row: String, kind: String, name: String, title: String, lead: String?, wantTitle: String
+) throws {
+    let parts = rowTitle(try thing(kind: kind, name: name, title: title))
+    #expect(parts.lead == lead, "\(row)")
+    #expect(parts.title == wantTitle, "\(row)")
+}
+
+// The line under the title of the detail view never says the name twice: a
+// repo with its name as the title gives its path only (ruling R172), and
+// any other thing gives its name and its place.
+@Test(arguments: [
+    ("a repo", "repo", "flare", "/Users/me/dev/flare", "/Users/me/dev/flare" as String?),
+    ("a repo with no path", "repo", "flare", "", nil),
+    ("a repo with no name", "repo", "", "/Users/me/dev/flare", "/Users/me/dev/flare"),
+    ("an app", "app", "Zed", "/Applications/Zed.app", "Zed · /Applications/Zed.app"),
+    ("macOS", "macos", "macOS", "", "macOS"),
+])
+func theDetailSubtitleSaysTheNameOnce(row: String, kind: String, name: String, location: String, want: String?) throws {
+    let thing = try thing(kind: kind, name: name, title: "Update", location: location)
+    #expect(detailSubtitle(thing) == want, "\(row)")
 }
 
 private let scan = Date(timeIntervalSince1970: 1_793_000_000)

@@ -4,13 +4,19 @@ import SwiftUI
 // reason label and the effort, and a chevron that says the row opens.
 
 /// rowTitle gives the words of a row: the action title, with the name of the
-/// thing in front only when the title does not already hold it. Board D
-/// shows "photo-tool · Upgrade Pillow to 13.0.0" for a repo and "Update
-/// Chrome to …" for an app; an engine title such as "Upgrade to a supported
-/// major (3.12.6)" would not say which runtime it is about without the name.
-/// The name must be a whole word of the title: a repo "web" with the title
-/// "Update website" still needs its name.
+/// thing in front only when the title does not already hold it. An engine
+/// title such as "Upgrade to a supported major (3.12.6)" would not say which
+/// runtime it is about without the name, and "Update Chrome to …" already
+/// says it. The name must be a whole word of the title: a thing "web" with
+/// the title "Update website" still needs its name. A repo with a name is
+/// the exception: its title is the name alone, because the owner wants the
+/// lists to name the repos, and the action words ("Update the dependencies
+/// of web") said the same for every repo (ruling R172). The engine keeps
+/// those words for the agent and the notifications.
 func rowTitle(_ thing: Thing) -> (lead: String?, title: String) {
+    if thing.kind == "repo" && !thing.name.isEmpty {
+        return (nil, thing.name)
+    }
     let title = thing.action.title
     if thing.name.isEmpty || containsWord(title, thing.name) {
         return (nil, title)
@@ -34,9 +40,9 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
     return false
 }
 
-/// RowTitleText is the title of a row or of the Next up card. When the name
-/// leads, it has the weight of the title and the action is one step lighter,
-/// as the repo rows of board D.
+/// RowTitleText is the title of a row, of the Next up card and of the detail
+/// view. When the name leads, it has the weight of the title and the action
+/// is one step lighter, as the rows of board D.
 struct RowTitleText: View {
     let thing: Thing
     let size: CGFloat
