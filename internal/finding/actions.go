@@ -184,14 +184,14 @@ func imageOr(c inventory.Component) string {
 // The tools that write the lock files Flare reads (lockfiles.newScanner).
 // bun.lock and bun.lockb are not read, so no component has them.
 const (
-	toolNPM    = "npm"
-	toolPnpm   = "pnpm"
-	toolYarn   = "yarn"
-	toolUV     = "uv"
-	toolPoetry = "poetry"
-	toolPipenv = "pipenv"
-	toolPip    = "pip"
-	toolGo     = "go"
+	ToolNPM    = "npm"
+	ToolPnpm   = "pnpm"
+	ToolYarn   = "yarn"
+	ToolUV     = "uv"
+	ToolPoetry = "poetry"
+	ToolPipenv = "pipenv"
+	ToolPip    = "pip"
+	ToolGo     = "go"
 )
 
 // toolOf names the tool of a dependency from the name of its lock file,
@@ -204,47 +204,96 @@ func toolOf(c inventory.Component) string {
 	}
 	switch base {
 	case "package-lock.json", "npm-shrinkwrap.json":
-		return toolNPM
+		return ToolNPM
 	case "pnpm-lock.yaml":
-		return toolPnpm
+		return ToolPnpm
 	case "yarn.lock":
-		return toolYarn
+		return ToolYarn
 	case "uv.lock":
-		return toolUV
+		return ToolUV
 	case "poetry.lock":
-		return toolPoetry
+		return ToolPoetry
 	case "Pipfile.lock":
-		return toolPipenv
+		return ToolPipenv
 	case "go.mod":
-		return toolGo
+		return ToolGo
 	}
 	// The same test as the requirements format of the lock file scan.
 	if filepath.Ext(base) == ".txt" && strings.Contains(base, "requirements") {
-		return toolPip
+		return ToolPip
 	}
 	switch c.Ecosystem {
 	case "npm":
-		return toolNPM
+		return ToolNPM
 	case "PyPI":
-		return toolPip
+		return ToolPip
 	case "Go":
-		return toolGo
+		return ToolGo
 	}
 	return ""
 }
 
+// DepFix is the fix of one code dependency in parts. depFix joins the parts
+// into the steps of one action; the repo plan (internal/things) combines the
+// parts of many packages of one folder, so it needs them apart, and it takes
+// every command from here so that it never makes a form of its own (rulings
+// R148 to R150).
+type DepFix struct {
+	// Tool is the tool of the lock file (ToolNPM and the others), or "".
+	Tool string
+	// Folder is the absolute folder of the lock file, and Relative that
+	// folder relative to the repo, "" at the repo root.
+	Folder, Relative string
+	// Command is the command of this package alone, "" when there is none.
+	Command string
+	// Refresh is set when Command refreshes the package inside the versions
+	// that its parents allow, because it is not known to be direct.
+	Refresh bool
+	// Unsafe is set when the name or the version is not safe in a shell, so
+	// Command is "" and the UnsafeNote step applies.
+	Unsafe bool
+	// Notes are the steps about this package alone, after the unsafe step.
+	Notes []string
+	// StaysOld is the step for a refreshed package that stays old, else "".
+	StaysOld string
+}
+
+// UnsafeNote is the step of a package whose name or version is not safe to
+// paste in a shell.
+const UnsafeNote = "Flare gives no command, because the name or the version of this package has characters that are not safe to paste in a shell."
+
 // depFix builds the fix of a code dependency: the command, the folder to run
-// it in and the steps. Only a direct dependency gets a command that sets its
-// version, and no command may write a manifest section that the scan cannot
-// see. Any other dependency gets the command that refreshes it inside the
-// versions its parents allow, because a command that adds it to the
-// manifest would make it a new direct dependency on a guess
-// (doubt-means-not-sure); a step then says what to do when that is not
-// enough. Go and pip have no such split: go get sets the version of an
-// indirect module too, and pip never writes a manifest. Every command puts
+// it in and the steps, from the parts that FixOfDep gives.
+func depFix(c inventory.Component, pkg, fix string) (command, folder string, steps []string) {
+	p := FixOfDep(c, pkg, fix)
+	steps = []string{}
+	if p.Relative != "" {
+		steps = append(steps, "Run this in "+p.Relative+".")
+	}
+	if p.Unsafe {
+		steps = append(steps, UnsafeNote)
+	}
+	steps = append(steps, p.Notes...)
+	if p.StaysOld != "" {
+		steps = append(steps, p.StaysOld)
+	}
+	if c.Dep != nil && c.Dep.LockFile != "" {
+		steps = append(steps, "Commit the updated lock file "+c.Dep.LockFile+".")
+	}
+	return p.Command, p.Folder, steps
+}
+
+// FixOfDep gives the fix of a code dependency in parts. Only a direct
+// dependency gets a command that sets its version, and no command may write
+// a manifest section that the scan cannot see. Any other dependency gets the
+// command that refreshes it inside the versions its parents allow, because a
+// command that adds it to the manifest would make it a new direct dependency
+// on a guess (doubt-means-not-sure); a step then says what to do when that
+// is not enough. Go and pip have no such split: go get sets the version of
+// an indirect module too, and pip never writes a manifest. Every command puts
 // the package in single quotes, and a name or version with a character that
 // is not safe there gives no command at all (safeForShell).
-func depFix(c inventory.Component, pkg, fix string) (command, folder string, steps []string) {
+func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	d := inventory.DepInfo{}
 	if c.Dep != nil {
 		d = *c.Dep
@@ -252,58 +301,54 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 	tool := toolOf(c)
 	direct := d.DirectKnown && d.Direct
 	safe := tool == "" || safeForShell(tool, pkg, fix)
-	steps = []string{}
-	folder, rel := lockFolder(c)
-	if rel != "" {
-		steps = append(steps, "Run this in "+rel+".")
-	}
-	if !safe {
-		// The commands and this step leave out the name. The title and the
-		// other steps still name the package, but they are text to read, not
-		// commands to paste.
-		steps = append(steps, "Flare gives no command, because the name or the version of this package has characters that are not safe to paste in a shell.")
-	}
+	p := DepFix{Tool: tool, Unsafe: !safe, Notes: []string{}}
+	p.Folder, p.Relative = lockFolder(c)
+	// When the package is unsafe, the commands and the unsafe step leave out
+	// the name. The title and the other steps still name the package, but
+	// they are text to read, not commands to paste.
 	lock := "the lock file"
 	if d.LockFile != "" {
 		lock = filepath.Base(d.LockFile)
 	}
 	switch {
-	case tool == toolGo || tool == "":
-		command = directCommand(tool, d, pkg, fix)
-	case tool == toolPip:
-		command = directCommand(tool, d, pkg, fix)
+	case tool == ToolGo || tool == "":
+		p.Command = directCommand(tool, d, pkg, fix)
+	case tool == ToolPip:
+		p.Command = directCommand(tool, d, pkg, fix)
 		if d.LockFile != "" {
 			// A requirements file pins every package, so the pin in the file
 			// is the fix; pip install alone leaves the file as it was.
-			steps = append(steps, "Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".")
+			p.Notes = append(p.Notes, "Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".")
 			if safe {
-				steps = append(steps, "The command only installs the fixed version on this Mac, to check that it installs.")
+				p.Notes = append(p.Notes, PipCheckNote)
 			}
 		}
 	case direct:
-		command = directCommand(tool, d, pkg, fix)
-		if tool == toolUV || tool == toolPoetry {
+		p.Command = directCommand(tool, d, pkg, fix)
+		if tool == ToolUV || tool == ToolPoetry {
 			// The command stays inside the constraint in pyproject.toml, because
 			// the scan cannot tell which table of the file holds the package.
-			steps = append(steps, "If "+lock+" still has an older version, raise the constraint of "+pkg+" in pyproject.toml to >="+fix+".")
+			p.Notes = append(p.Notes, "If "+lock+" still has an older version, raise the constraint of "+pkg+" in pyproject.toml to >="+fix+".")
 		}
 	default:
-		command = refreshCommand(tool, d, pkg)
+		p.Refresh = true
+		p.Command = refreshCommand(tool, d, pkg)
 		if !d.DirectKnown && safe {
-			if alt := unknownCommand(tool, d, pkg, fix); alt != "" && alt != command {
-				steps = append(steps, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
+			if alt := unknownCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
+				p.Notes = append(p.Notes, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
 			}
 		}
-		steps = append(steps, indirectStep(tool, d, pkg, fix, lock, command == "" || !safe))
+		p.StaysOld = indirectStep(tool, d, pkg, fix, lock, p.Command == "" || !safe)
 	}
 	if !safe {
-		command = ""
+		p.Command = ""
 	}
-	if d.LockFile != "" {
-		steps = append(steps, "Commit the updated lock file "+d.LockFile+".")
-	}
-	return command, folder, steps
+	return p
 }
+
+// PipCheckNote says what the pip command is for, because a requirements
+// file is the fix and the command only checks it.
+const PipCheckNote = "The command only installs the fixed version on this Mac, to check that it installs."
 
 // npmNameRe is the npm package name rule (an optional @scope/ and a name of
 // URL-safe characters), except that a name may not start with "-", "." or
@@ -326,11 +371,11 @@ func safeForShell(tool, pkg, fix string) bool {
 		return false
 	}
 	switch tool {
-	case toolNPM, toolPnpm, toolYarn:
+	case ToolNPM, ToolPnpm, ToolYarn:
 		return npmNameRe.MatchString(pkg)
-	case toolUV, toolPoetry, toolPipenv, toolPip:
+	case ToolUV, ToolPoetry, ToolPipenv, ToolPip:
 		return pep508NameRe.MatchString(pkg)
-	case toolGo:
+	case ToolGo:
 		return module.CheckPath(pkg) == nil
 	}
 	return false
@@ -362,11 +407,11 @@ func safeForShell(tool, pkg, fix string) bool {
 //   - go: https://go.dev/ref/mod#go-get (go get golang.org/x/text@v0.3.2)
 func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 	switch tool {
-	case toolNPM:
+	case ToolNPM:
 		return "npm install '" + pkg + "@" + fix + "'"
-	case toolPnpm:
+	case ToolPnpm:
 		return "pnpm update '" + pkg + "@" + fix + "'"
-	case toolYarn:
+	case ToolYarn:
 		switch d.Yarn {
 		case inventory.YarnClassic:
 			return "yarn upgrade '" + pkg + "@" + fix + "'"
@@ -374,18 +419,18 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 			return "yarn up '" + pkg + "@" + fix + "'"
 		}
 		return "yarn add '" + pkg + "@" + fix + "'"
-	case toolUV:
+	case ToolUV:
 		return "uv lock --upgrade-package '" + pkg + "==" + fix + "'"
-	case toolPoetry:
+	case ToolPoetry:
 		return "poetry update '" + pkg + "'"
-	case toolPipenv:
+	case ToolPipenv:
 		if d.DevSection {
 			return "pipenv install --dev '" + pkg + ">=" + fix + "'"
 		}
 		return "pipenv install '" + pkg + ">=" + fix + "'"
-	case toolPip:
+	case ToolPip:
 		return "pip install '" + pkg + ">=" + fix + "'"
-	case toolGo:
+	case ToolGo:
 		return "go get '" + pkg + "@v" + strings.TrimPrefix(fix, "v") + "'"
 	}
 	return ""
@@ -397,7 +442,7 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 // every member (https://pnpm.io/cli/update: "pnpm --recursive update
 // typescript@latest").
 func unknownCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
-	if tool == toolPnpm && d.Workspace {
+	if tool == ToolPnpm && d.Workspace {
 		return "pnpm update -r '" + pkg + "@" + fix + "'"
 	}
 	return directCommand(tool, d, pkg, fix)
@@ -424,20 +469,20 @@ func unknownCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 //     modify pyproject.toml)
 func refreshCommand(tool string, d inventory.DepInfo, pkg string) string {
 	switch tool {
-	case toolNPM:
+	case ToolNPM:
 		return "npm update '" + pkg + "'"
-	case toolPnpm:
+	case ToolPnpm:
 		if d.Workspace {
 			return "pnpm update -r '" + pkg + "'"
 		}
 		return "pnpm update '" + pkg + "'"
-	case toolYarn:
+	case ToolYarn:
 		if d.Yarn == inventory.YarnBerry {
 			return "yarn up -R '" + pkg + "'"
 		}
-	case toolUV:
+	case ToolUV:
 		return "uv lock --upgrade-package '" + pkg + "'"
-	case toolPoetry:
+	case ToolPoetry:
 		return "poetry update '" + pkg + "'"
 	}
 	return ""
@@ -463,20 +508,11 @@ func indirectStep(tool string, d inventory.DepInfo, pkg, fix, lock string, noCom
 	if len(d.Chain) > 0 {
 		parent += " (" + d.Chain[0] + ")"
 	}
-	override := ""
-	switch tool {
-	case toolNPM:
-		override = `"overrides" in package.json`
-	case toolPnpm:
-		override = `"overrides" in pnpm-workspace.yaml ("pnpm.overrides" in package.json for an older pnpm)`
-	case toolYarn:
-		override = `"resolutions" in package.json`
-	case toolUV:
-		override = `"override-dependencies" in [tool.uv] of pyproject.toml`
-	case toolPipenv:
+	if tool == ToolPipenv {
 		return "Run pipenv lock to refresh Pipfile.lock inside the Pipfile ranges. It refreshes every package. If " + pkg + " stays old, update " + parent + "."
 	}
-	if noCommand && tool == toolYarn {
+	override := OverrideKey(tool)
+	if noCommand && tool == ToolYarn {
 		return "Update " + parent + ", or set " + pkg + " to " + fix + " or later in " + override + " and run yarn install."
 	}
 	if override == "" {
@@ -485,12 +521,28 @@ func indirectStep(tool string, d inventory.DepInfo, pkg, fix, lock string, noCom
 	return "If " + lock + " still has an older version, update " + parent + ", or set " + pkg + " to " + fix + " or later in " + override + "."
 }
 
+// OverrideKey names the override key of a tool and the file that holds it,
+// or "" for a tool with none (the sources are those of indirectStep).
+func OverrideKey(tool string) string {
+	switch tool {
+	case ToolNPM:
+		return `"overrides" in package.json`
+	case ToolPnpm:
+		return `"overrides" in pnpm-workspace.yaml ("pnpm.overrides" in package.json for an older pnpm)`
+	case ToolYarn:
+		return `"resolutions" in package.json`
+	case ToolUV:
+		return `"override-dependencies" in [tool.uv] of pyproject.toml`
+	}
+	return ""
+}
+
 // manifestOf names the file that lists the direct dependencies for a tool.
 func manifestOf(tool string) string {
 	switch tool {
-	case toolUV, toolPoetry:
+	case ToolUV, ToolPoetry:
 		return "pyproject.toml"
-	case toolPipenv:
+	case ToolPipenv:
 		return "Pipfile"
 	}
 	return "package.json"
