@@ -152,12 +152,27 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"pipenv install --dev 'werkzeug>=3.0.6'", nil, nil, ""},
 		{"pipenv indirect has no command and relocks", "PyPI", "markupsafe", dep{lock: "Pipfile.lock", known: true}, "2.1.5",
 			"", []string{"pipenv lock"}, []string{"pipenv update"}, ""},
-		{"requirements file pin is changed in the file", "PyPI", "jinja2", dep{lock: "requirements-dev.txt", direct: true, known: true}, "3.1.6",
-			"pip install 'jinja2>=3.1.6'", []string{"requirements-dev.txt", "jinja2==3.1.6"}, nil, ""},
-		{"a PEP 440 epoch is safe in single quotes", "PyPI", "jinja2", dep{lock: "requirements.txt", direct: true, known: true}, "1!2.0",
-			"pip install 'jinja2>=1!2.0'", nil, []string{"not safe"}, ""},
-		{"a PyPI name outside PEP 508 gives no command", "PyPI", "jinja2$(id)", dep{lock: "requirements.txt", direct: true, known: true}, "3.1.6",
-			"", []string{"not safe"}, []string{"only installs"}, ""},
+		// A pip install outside a virtual environment changes the Python of
+		// the Mac, or fails on Homebrew Python, so a requirements file gets
+		// no command: the pin change is the fix, and pip install -r of the
+		// file is an optional check after it (ruling R176).
+		{"requirements file pin is changed in the file, with only a check", "PyPI", "jinja2", dep{lock: "requirements-dev.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"requirements-dev.txt", "jinja2==3.1.6", "pip install -r 'requirements-dev.txt'"}, []string{"'jinja2>=3.1.6'"}, ""},
+		// The check is all that runs, so the folder goes into its sentence
+		// and no "Run this in" step leads.
+		{"a nested requirements file names its folder in the check", "PyPI", "jinja2", dep{lock: "api/requirements.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"in api, pip install -r 'requirements.txt'"}, []string{"Run this in"}, ""},
+		{"a requirements file name with a quote gives no check", "PyPI", "jinja2", dep{lock: "requirements-'dev.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"jinja2==3.1.6"}, []string{"pip install"}, ""},
+		{"a requirements file name with a control character gives no check", "PyPI", "jinja2", dep{lock: "requirements\n.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"jinja2==3.1.6"}, []string{"pip install"}, ""},
+		// The check holds no package name, so an odd name changes nothing.
+		{"a PyPI name outside PEP 508 in a requirements file keeps its check", "PyPI", "jinja2$(id)", dep{lock: "requirements.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"pip install -r 'requirements.txt'"}, []string{"not safe"}, ""},
+		{"a PEP 440 epoch is safe in single quotes", "PyPI", "jinja2", dep{lock: "uv.lock", direct: true, known: true}, "1!2.0",
+			"uv lock --upgrade-package 'jinja2==1!2.0'", nil, []string{"not safe"}, ""},
+		{"a PyPI name outside PEP 508 gives no command", "PyPI", "jinja2$(id)", dep{lock: "uv.lock", direct: true, known: true}, "3.1.6",
+			"", []string{"not safe"}, nil, ""},
 		{"PyPI with no lock file falls back to pip", "PyPI", "requests", dep{noDep: true}, "2.32.4",
 			"pip install 'requests>=2.32.4'", nil, []string{"pin", "Commit"}, ""},
 		{"go direct", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",

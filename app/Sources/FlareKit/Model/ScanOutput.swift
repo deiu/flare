@@ -182,12 +182,16 @@ public struct PlanStep: Decodable, Sendable, Hashable {
     /// engine joined for several packages holds `<name>` and `<version>`;
     /// each package row shows its own values.
     public let notes: [String]
+    /// The optional checks of the step, run in the folder after the change;
+    /// empty when there are none. Only a pip step has one, because its fix
+    /// is the pin change in a note and it has no command (ruling R176).
+    public let checks: [String]
     /// The override snippet of the tool for a refresh step, or "".
     public let override: String
     public let packages: [PlanPackage]
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, commands, notes, override, packages
+        case kind, title, commands, notes, checks, override, packages
     }
 
     public init(from decoder: any Decoder) throws {
@@ -196,6 +200,8 @@ public struct PlanStep: Decodable, Sendable, Hashable {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         commands = try c.decodeIfPresent([String].self, forKey: .commands) ?? []
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
+        // An output saved by an engine older than the checks has no field.
+        checks = try c.decodeIfPresent([String].self, forKey: .checks) ?? []
         override = try c.decodeIfPresent(String.self, forKey: .override) ?? ""
         packages = try c.decodeIfPresent([PlanPackage].self, forKey: .packages) ?? []
     }

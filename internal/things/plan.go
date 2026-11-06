@@ -58,6 +58,11 @@ type PlanStep struct {
 	// none. The person runs them in the folder, in this order.
 	Commands []string `json:"commands"`
 	Notes    []string `json:"notes"`
+	// Checks are the optional checks of the step, to run in the folder after
+	// the change, empty when there are none. Only a pip step has one: its
+	// fix is the pin change that a note asks for, so it has no command, and
+	// pip install -r only checks the changed file (ruling R176).
+	Checks []string `json:"checks"`
 	// Override is the override snippet of the tool for a refresh step, with
 	// every package of the step at its fixed version, else "".
 	Override string        `json:"override,omitempty"`
@@ -330,6 +335,7 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	}
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
 	slices.SortStableFunc(f.Steps, func(a, b PlanStep) int { return stepOrder[a.Kind] - stepOrder[b.Kind] })
+	lastCheck(f.Steps)
 	f.Closing = closing(f, g.dockerfile)
 	return f
 }
@@ -352,7 +358,7 @@ func packageOf(r *planRow) PlanPackage {
 // removeStep is the step of the malicious packages and of the packages with
 // no fix. Flare has no remove command for any tool, so the step has none.
 func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
-	s := PlanStep{Kind: StepRemove, Commands: []string{}, Notes: []string{}, Packages: []PlanPackage{}}
+	s := PlanStep{Kind: StepRemove, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	mal, noFix := false, false
 	for _, r := range rows {
 		s.Packages = append(s.Packages, pkgOf(r))
@@ -377,18 +383,49 @@ func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
 	return s
 }
 
+// pipVenvNote goes after the pin notes of a step with a pip check. pip
+// installs into the Python that runs it, so outside the virtual environment
+// of the project the check changes the Python of this Mac, or fails on
+// Homebrew Python, which refuses it (PEP 668, ruling R176).
+const pipVenvNote = "Optional check, after the change: run the check in the virtual environment of this project. Outside one, pip changes the Python of this Mac, or fails on Homebrew Python."
+
+// lastCheck keeps the checks and their note only on the last step that has
+// a check. pip install -r installs the whole file, so a check after the
+// update step would run before the pin changes of the major step (ruling
+// R176); once, after the last change, it checks them all.
+func lastCheck(steps []PlanStep) {
+	last := -1
+	for i, s := range steps {
+		if len(s.Checks) > 0 {
+			last = i
+		}
+	}
+	for i := 0; i < last; i++ {
+		if len(steps[i].Checks) > 0 {
+			steps[i].Checks = []string{}
+			steps[i].Notes = slices.DeleteFunc(steps[i].Notes, func(n string) bool { return n == pipVenvNote })
+		}
+	}
+}
+
 // fixStep is an update, refresh or major step: the commands of its packages
-// combined, their notes joined (noteList), and for a refreshed package the
-// step for a package that stays old, with the override snippet of the tool in
-// a refresh step.
+// combined, their checks once, their notes joined (noteList), and for a
+// refreshed package the step for a package that stays old, with the override
+// snippet of the tool in a refresh step.
 func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
-	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Packages: []PlanPackage{}}
+	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	switch kind {
 	case StepUpdate:
 		s.Title = "Update the direct packages in their major version"
-		if f.Tool == finding.ToolGo || f.Tool == finding.ToolPip || f.Tool == "" {
-			// go get and pip install set the version of any package, so
-			// this step holds every package that is not a new major.
+		switch {
+		case f.Tool == finding.ToolPip && f.LockFile != "":
+			// The fix is an edit of the requirements file, and pip has no
+			// command here (ruling R176), so the title names the file.
+			s.Title = "Change the pins in " + f.LockFile
+		case f.Tool == finding.ToolGo || f.Tool == finding.ToolPip || f.Tool == "":
+			// go get sets the version of any module, and so does pip
+			// install for a package with no lock file, so this step holds
+			// every package that is not a new major.
 			s.Title = "Update the packages in their major version"
 		}
 	case StepRefresh:
@@ -408,6 +445,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.Packages = append(s.Packages, pkg)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
 		cmds = addCommand(cmds, r.c.Name, p.Command)
+		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
+			s.Checks = append(s.Checks, p.Check)
+		}
 		if p.Unsafe {
 			notes.addNamed(finding.UnsafeNote, r.c.Name)
 		}
@@ -425,6 +465,11 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.Notes = append(s.Notes, notes.render()...)
+	if len(s.Checks) > 0 {
+		// Added here and not through notes, because the note must stay once
+		// and as it is: noteList would put a package named "pip" in it.
+		s.Notes = append(s.Notes, pipVenvNote)
+	}
 	switch {
 	case f.Tool == finding.ToolYarn && len(noCmd) > 0 && len(withCmd) > 0:
 		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, viasWith, false),
@@ -612,7 +657,7 @@ func otherSteps(rows []*planRow, pkgOf func(*planRow) PlanPackage) []PlanStep {
 			out[i].Packages = append(out[i].Packages, pkgOf(r))
 			continue
 		}
-		s := PlanStep{Kind: StepOther, Title: a.Title, Commands: []string{}, Notes: append([]string{}, a.Steps...), Packages: []PlanPackage{pkgOf(r)}}
+		s := PlanStep{Kind: StepOther, Title: a.Title, Commands: []string{}, Notes: append([]string{}, a.Steps...), Checks: []string{}, Packages: []PlanPackage{pkgOf(r)}}
 		if a.Command != "" {
 			s.Commands = append(s.Commands, a.Command)
 		}

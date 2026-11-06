@@ -253,10 +253,6 @@ func TestCommandsOfAStepAreCombined(t *testing.T) {
 			fnd(dep(repo, "poetry.lock", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
 			fnd(dep(repo, "poetry.lock", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
 		}, StepUpdate, []string{"poetry update 'a' 'b'"}},
-		{"pip", []finding.Finding{
-			fnd(dep(repo, "requirements.txt", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
-			fnd(dep(repo, "requirements.txt", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
-		}, StepUpdate, []string{"pip install 'a>=1.0.1' 'b>=2.0.1'"}},
 		{"pnpm refresh outside a workspace", []finding.Finding{
 			fnd(dep(repo, "pnpm-lock.yaml", "x", "1.0.0", indirect), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
 			fnd(dep(repo, "pnpm-lock.yaml", "y", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.1.0")),
@@ -271,6 +267,76 @@ func TestCommandsOfAStepAreCombined(t *testing.T) {
 			plan := planOf(t, tt.fs...)
 			if got := stepOf(t, plan[0], tt.kind).Commands; !slices.Equal(got, tt.want) {
 				t.Errorf("commands = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAPipStepChangesThePinsAndOnlyChecks checks the steps of a requirements
+// file (ruling R176). The owner saw an agent run the first "Run:" line, pip
+// install, which changes the Python of the Mac or fails on Homebrew Python,
+// while the real fix, the pin change, was only a note. So a pip step has no
+// command, and pip install -r of the file is one optional check, once for
+// the step, with the note about the virtual environment after the pin notes.
+func TestAPipStepChangesThePinsAndOnlyChecks(t *testing.T) {
+	const repo = "/r/app"
+	const check = "pip install -r 'requirements.txt'"
+	tests := []struct {
+		name      string
+		fs        []finding.Finding
+		kind      string
+		title     string
+		checks    []string
+		firstNote string // the first note starts with this, when set
+		before    string // the kind of an earlier step that has no check, when set
+	}{
+		{"two updates", []finding.Finding{
+			fnd(dep(repo, "requirements.txt", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "requirements.txt", "b", "2.0.0", direct), "CVE-2", feed.SeverityHigh, bump("2.0.1")),
+		}, StepUpdate, "Change the pins in requirements.txt", []string{check}, "a and b: Change the pin", ""},
+		{"a new major", []finding.Finding{
+			fnd(dep(repo, "requirements.txt", "c", "1.0.0", direct), "CVE-3", feed.SeverityHigh, majorBump("2.0.0")),
+		}, StepMajor, "Move to a new major version", []string{check}, "", ""},
+		// The check installs the whole file, so it comes once, after the
+		// last pin change of the folder, and not before the major pins.
+		{"an update and a new major", []finding.Finding{
+			fnd(dep(repo, "requirements.txt", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+			fnd(dep(repo, "requirements.txt", "c", "1.0.0", direct), "CVE-3", feed.SeverityHigh, majorBump("2.0.0")),
+		}, StepMajor, "Move to a new major version", []string{check}, "", StepUpdate},
+		{"a file name that is not safe in a shell", []finding.Finding{
+			fnd(dep(repo, "requirements-'x.txt", "d", "1.0.0", direct), "CVE-4", feed.SeverityHigh, bump("1.0.1")),
+		}, StepUpdate, "Change the pins in requirements-'x.txt", []string{}, "Change the pin of d", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			folder := planOf(t, tt.fs...)[0]
+			s := stepOf(t, folder, tt.kind)
+			if tt.before != "" {
+				b := stepOf(t, folder, tt.before)
+				if len(b.Checks) != 0 || slices.Contains(b.Notes, pipVenvNote) {
+					t.Errorf("%s step: checks %q, notes %q; want no check and no check note before the last pin change", tt.before, b.Checks, b.Notes)
+				}
+			}
+			if s.Title != tt.title {
+				t.Errorf("title = %q, want %q", s.Title, tt.title)
+			}
+			if len(s.Commands) != 0 {
+				t.Errorf("commands = %q, want none: the pin change is the fix", s.Commands)
+			}
+			if !slices.Equal(s.Checks, tt.checks) {
+				t.Errorf("checks = %q, want %q", s.Checks, tt.checks)
+			}
+			if len(s.Notes) == 0 || tt.firstNote != "" && !strings.HasPrefix(s.Notes[0], tt.firstNote) {
+				t.Errorf("notes = %q, want the first to start with %q", s.Notes, tt.firstNote)
+			}
+			// The note about the virtual environment comes last, after the
+			// pin notes, and only with a check.
+			last := s.Notes[len(s.Notes)-1]
+			if hasNote := last == pipVenvNote; hasNote != (len(tt.checks) > 0) {
+				t.Errorf("notes = %q, want the check note last only when the step has a check", s.Notes)
+			}
+			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "Change the pin") }) {
+				t.Errorf("notes = %q, want the pin note", s.Notes)
 			}
 		})
 	}
@@ -427,7 +493,7 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 		// has no fix, but the person can still update the others now.
 		{"a most urgent package with no fix", []finding.Finding{update,
 			fnd(dep(repo, "package-lock.json", "e", "1.0.0", direct), "CVE-5", feed.SeverityCritical, noFix)}, EffortCodeChange},
-		// pip install only checks the fix; the fix is the pin in the file.
+		// A pip step has no command: the fix is the pin in the file.
 		{"a pip update", []finding.Finding{
 			fnd(dep(repo, "requirements.txt", "f", "1.0.0", direct), "CVE-6", feed.SeverityHigh, bump("1.0.1"))}, EffortCodeChange},
 		{"a Dockerfile step", []finding.Finding{update,
@@ -478,8 +544,8 @@ func TestNotesThatDifferOnlyInTheNameAreJoined(t *testing.T) {
 			if strings.HasSuffix(tt.lead, ": ") && !strings.Contains(s.Notes[0], "<name>") {
 				t.Errorf("joined note %q has no <name> in place of the names", s.Notes[0])
 			}
-			// A note that names no package (the pip check, the stays-old
-			// step) does not get the names in front.
+			// A note that names no package (the note of the pip check, the
+			// stays-old step) does not get the names in front.
 			for _, n := range s.Notes[1:] {
 				if strings.HasPrefix(n, tt.lead) {
 					t.Errorf("note %q has the names in front, want only the joined note", n)

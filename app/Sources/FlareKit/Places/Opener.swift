@@ -27,6 +27,9 @@ public protocol PromptPlanStep {
     /// resolution, a uv or poetry constraint, a Dockerfile FROM line and the
     /// secrets to rotate, the note is the fix itself, so the prompt holds it.
     var notes: [String] { get }
+    /// The optional checks of the step, to run after the change. They are
+    /// never part of the fix, so the prompt writes them after the notes.
+    var checks: [String] { get }
     /// The override snippet of a refresh step, or "".
     var override: String { get }
     var packages: [Package] { get }
@@ -58,8 +61,8 @@ public enum Copied {
     /// agentPrompt gives one prompt that works for every agent. An agent
     /// with the Flare tools reads the plan with flare_repo_plan; any other
     /// agent gets the plan as text: each folder, each step title, its
-    /// commands as cd lines, its notes, its packages and its override
-    /// snippet, in the order of the detail view. The opening names only the
+    /// commands as cd lines, its notes, its optional checks as cd lines, its
+    /// packages and its override snippet, in the order of the detail view. The opening names only the
     /// repo, because a plan can have many folders and the body names each
     /// one. The words of the first and last sentences are the spec's
     /// (section 4.0).
@@ -79,6 +82,14 @@ public enum Copied {
                 }
                 for note in step.notes {
                     lines.append("   Note: " + note)
+                }
+                // A check comes after the notes and never as a "Run:" line:
+                // an agent runs the first command it reads, and the pip
+                // check before the pin change would change the Python of
+                // the Mac (ruling R176).
+                for check in step.checks {
+                    let line = commandLine(folder: planFolder.folder, command: check)
+                    lines.append("   Optional check, after the change: " + line)
                 }
                 for package in step.packages {
                     lines.append("   Package: " + packageWords(package))

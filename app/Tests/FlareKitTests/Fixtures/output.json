@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T15:09:01.674448+01:00",
+  "generated": "2026-11-06T17:57:13.786924+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
   "stale": {},
@@ -156,7 +156,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -231,7 +231,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -310,7 +310,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -389,7 +389,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -465,7 +465,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -555,7 +555,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -645,7 +645,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T15:09:01.674448+01:00",
+      "first_seen": "2026-11-06T17:57:13.786924+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -746,6 +746,7 @@
                 "npm install 'lodash@4.17.21'"
               ],
               "notes": [],
+              "checks": [],
               "packages": [
                 {
                   "name": "lodash",
@@ -847,6 +848,7 @@
                 "Remove the malicious packages from the project, and change to a safe version if one exists.",
                 "Rotate the secrets on this Mac, because install scripts can already have run."
               ],
+              "checks": [],
               "packages": [
                 {
                   "name": "evil-pkg",
@@ -999,6 +1001,7 @@
                 "npm install 'lodash@4.17.21'"
               ],
               "notes": [],
+              "checks": [],
               "packages": [
                 {
                   "name": "lodash",

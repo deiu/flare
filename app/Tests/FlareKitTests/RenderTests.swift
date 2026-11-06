@@ -600,3 +600,35 @@ private func longStepOutput() throws -> ScanOutput {
         name: "repo-buttons")
     expectPopoverSized(image, minHeight: 900)
 }
+
+// A pip folder (ruling R176): the step changes the pins and has no command,
+// and its check shows after the notes under "Optional check", with a Copy
+// button as a command has. The picture is about 680 points tall; without the
+// check block it is under 600.
+@MainActor
+@Test func theCheckOfAPipStepRenders() throws {
+    let json = """
+        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+          {"id": "repo|/Users/me/dev/api", "place": "code", "kind": "repo", "name": "api",
+           "location": "/Users/me/dev/api", "when": "this_week",
+           "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+           "effort": {"code": "code_change", "label": "Code change"},
+           "action": {"type": "bump_dependency", "title": "Update jinja2 to 3.1.6"},
+           "flaws": 2, "critical": 1,
+           "plan": [{"folder": "/Users/me/dev/api", "relative": "", "tool": "pip", "lock_file": "requirements.txt",
+                     "closing": "Then run your tests, commit requirements.txt, and press Scan now.",
+                     "steps": [{"kind": "update", "title": "Change the pins in requirements.txt", "commands": [],
+                                "notes": ["jinja2 and requests: Change the pin of <name> in requirements.txt to <name>==<version>.",
+                                          "Optional check, after the change: run the check in the virtual environment of this project. Outside one, pip changes the Python of this Mac, or fails on Homebrew Python."],
+                                "checks": ["pip install -r 'requirements.txt'"],
+                                "packages": [\(planPackageJSON("jinja2", "3.1.2", "3.1.6")),
+                                             \(planPackageJSON("requests", "2.31.0", "2.32.4"))]}]}]}
+        ],
+        "texts": {"critical": "A flaw here is very serious. Update soon."}}
+        """
+    let output = try decodeScanOutput(Data(json.utf8))
+    let image = try render(
+        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "repo-plan-pip")
+    expectPopoverSized(image, minHeight: 640)
+}

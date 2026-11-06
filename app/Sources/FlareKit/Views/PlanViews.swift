@@ -118,10 +118,11 @@ struct PlanFolderView: View {
             header
             if isOpen {
                 let lines = planCopyLines(folder)
+                let checkLines = planCopyLines(folder, of: \.checks)
                 ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
                     PlanStepView(
-                        number: index + 1, step: step, copyLines: lines[index], editor: editor,
-                        overrideOpen: overridesOpen)
+                        number: index + 1, step: step, copyLines: lines[index], checkLines: checkLines[index],
+                        editor: editor, overrideOpen: overridesOpen)
                 }
                 if !folder.closing.isEmpty {
                     Text(folder.closing)
@@ -170,23 +171,30 @@ struct PlanFolderView: View {
 }
 
 /// PlanStepView is one step: its number and title, its commands, its notes,
-/// its packages and, for a refresh step, the override snippet on request.
+/// its optional checks, its packages and, for a refresh step, the override
+/// snippet on request.
 struct PlanStepView: View {
     let number: Int
     let step: PlanStep
     /// The line that the Copy of each command gives, in command order
     /// (planCopyLines).
     let copyLines: [String]
+    /// The line that the Copy of each check gives, in check order.
+    let checkLines: [String]
     let editor: EditorApp?
 
     @State private var showsOverride: Bool
     @State private var showsAllNotes = false
     @State private var showsAllPackages = false
 
-    init(number: Int, step: PlanStep, copyLines: [String], editor: EditorApp?, overrideOpen: Bool = false) {
+    init(
+        number: Int, step: PlanStep, copyLines: [String], checkLines: [String], editor: EditorApp?,
+        overrideOpen: Bool = false
+    ) {
         self.number = number
         self.step = step
         self.copyLines = copyLines
+        self.checkLines = checkLines
         self.editor = editor
         _showsOverride = State(initialValue: overrideOpen)
     }
@@ -216,6 +224,9 @@ struct PlanStepView: View {
                         copiedWords: "Copied. Paste it into a terminal.")
                 }
                 notes
+                if !step.checks.isEmpty {
+                    checks
+                }
                 packages
                 if !step.override.isEmpty {
                     overrideBlock
@@ -235,6 +246,22 @@ struct PlanStepView: View {
         }
         if !showsAllNotes, step.notes.count > Self.notesShown {
             ShowMoreButton(words: "Show all \(step.notes.count) notes") { showsAllNotes = true }
+        }
+    }
+
+    /// The checks come after the notes and under their own label, never
+    /// among the commands: the fix of a pip step is the pin change in its
+    /// notes, and its check only installs the changed file (ruling R176).
+    private var checks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Optional check")
+                .font(Theme.font(11, .medium))
+                .foregroundStyle(Theme.quiet)
+            ForEach(Array(zip(step.checks, checkLines).enumerated()), id: \.offset) { _, pair in
+                CodeBlock(
+                    text: pair.0, copyText: pair.1, moreWords: "Show the full command",
+                    copiedWords: "Copied. Paste it into a terminal.")
+            }
         }
     }
 

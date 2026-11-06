@@ -79,10 +79,11 @@ func editorMenuName(_ app: EditorApp, among all: [EditorApp]) -> String {
 
 /// planCopyLines gives the line that each Copy of a folder gives: the cd line
 /// of the folder of the step, never of the repo root, because the commands of
-/// a monorepo folder must run in that folder.
-func planCopyLines(_ folder: PlanFolder) -> [[String]] {
+/// a monorepo folder must run in that folder. `of` picks the commands or the
+/// optional checks of each step, which run in the same folder.
+func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> = \.commands) -> [[String]] {
     folder.steps.map { step in
-        step.commands.map { Copied.commandLine(folder: folder.folder, command: $0) }
+        step[keyPath: lines].map { Copied.commandLine(folder: folder.folder, command: $0) }
     }
 }
 

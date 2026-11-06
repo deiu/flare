@@ -176,6 +176,7 @@ private let flawFields = #"""
                   "lock_file": "pnpm-lock.yaml", "closing": "Then run your tests.",
                   "steps": [{"kind": "refresh", "title": "Refresh the indirect packages",
                              "commands": ["pnpm update -r 'ws'"], "notes": ["If ws stays old, update the parent."],
+                             "checks": ["pip install -r 'requirements.txt'"],
                              "override": "overrides:\n  \"ws\": \"8.17.1\"",
                              "packages": [{"name": "ws", "from": "8.11.0", "to": "8.17.1", "via": "socket.io",
                                            "dev": true, "malicious": true, "manifest": "/Users/me/dev/web/package.json",
@@ -195,6 +196,7 @@ private let flawFields = #"""
     #expect(step.title == "Refresh the indirect packages")
     #expect(step.commands == ["pnpm update -r 'ws'"])
     #expect(step.notes == ["If ws stays old, update the parent."])
+    #expect(step.checks == ["pip install -r 'requirements.txt'"])
     #expect(step.override == "overrides:\n  \"ws\": \"8.17.1\"")
     let package = try #require(step.packages.first)
     #expect(package.name == "ws")
@@ -210,8 +212,10 @@ private let flawFields = #"""
 
 // A thing from an engine older than the plan, a thing that is not a repo,
 // and a plan whose lists Go wrote as null all still show: the app falls back
-// to the action of the thing. A Dependabot link that is not a web link is
-// dropped, because the app is the program that opens it.
+// to the action of the thing. A step from an engine older than the checks
+// has no "checks" field and reads as a step with none. A Dependabot link
+// that is not a web link is dropped, because the app is the program that
+// opens it.
 @Test(arguments: [
     ("no plan field", "", 0),
     ("a null plan", #", "plan": null, "dependabot_url": """#, 0),
@@ -226,5 +230,6 @@ func readsAThingWithNoPlan(name: String, extra: String, folders: Int) throws {
     let step = thing.plan.first?.steps.first
     #expect(step?.commands.isEmpty ?? true, "\(name)")
     #expect(step?.notes.isEmpty ?? true, "\(name)")
+    #expect(step?.checks.isEmpty ?? true, "\(name)")
     #expect(step?.packages.isEmpty ?? true, "\(name)")
 }

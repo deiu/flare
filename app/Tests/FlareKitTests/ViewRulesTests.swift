@@ -265,12 +265,19 @@ func theEditorPlaceIsTheOpenFolder(name: String, kind: String, plan: Bool, open:
     #expect(repoPlace(for: try repoThing(kind: kind, plan: plan), open: open) == want, "\(name)")
 }
 
-// Each Copy of a command gives the cd line of the folder of its step, never
-// of the repo root, and a step with no command gives none.
+// Each Copy of a command or a check gives the cd line of the folder of its
+// step, never of the repo root, and a step with no command gives none. A
+// check is never copied as a command (ruling R176).
 @Test func eachCopyGivesTheCdLineOfItsFolder() throws {
     let plan = try repoThing().plan
     #expect(planCopyLines(plan[0]) == [[], ["cd '/r/web' && npm install 'lodash@4.17.21'"]])
     #expect(planCopyLines(plan[1]) == [[]])
+    let pip = try JSONDecoder().decode(PlanFolder.self, from: Data(#"""
+        {"folder": "/r/web/api", "tool": "pip", "steps": [{"kind": "update", "commands": [],
+         "checks": ["pip install -r 'requirements.txt'"]}]}
+        """#.utf8))
+    #expect(planCopyLines(pip, of: \.checks) == [["cd '/r/web/api' && pip install -r 'requirements.txt'"]])
+    #expect(planCopyLines(pip) == [[]])
 }
 
 // Two apps with the same name show the folder that holds each in the menu,

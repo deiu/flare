@@ -171,6 +171,7 @@ private struct TestStep: PromptPlanStep {
     let title: String
     let commands: [String]
     var notes: [String] = []
+    var checks: [String] = []
     var override = ""
     let packages: [TestPackage]
 }
@@ -184,8 +185,11 @@ private struct TestFolder: PromptPlanFolder {
 // The prompt must hold the whole plan for an agent without the Flare tools.
 // For a pip pin, a malicious package and a package that a refresh leaves
 // old, the note or the override is the fix itself, so the prompt holds the
-// notes and the override snippet of each step. The opening names the repo
-// only, because the plan has more than one folder.
+// notes and the override snippet of each step. A pip step has no command,
+// and its check comes after its notes: the owner saw an agent run the first
+// "Run:" line, a pip install that changes the Python of the Mac, before the
+// pin change (ruling R176). The opening names the repo only, because the
+// plan has more than one folder.
 @Test func thePromptWorksWithAndWithoutFlare() throws {
     let override = "\"overrides\": {\n  \"ws\": \"8.17.1\"\n}"
     let plan = [
@@ -201,8 +205,10 @@ private struct TestFolder: PromptPlanFolder {
                      override: override, packages: [TestPackage(name: "ws", from: "8.11.0", to: "8.17.1")]),
         ]),
         TestFolder(folder: "/Users/test/dev/web/apps/api", tool: "pip", steps: [
-            TestStep(title: "Update the packages in their major version", commands: ["pip install 'jinja2>=3.1.6'"],
-                     notes: ["Change the pin of jinja2 in requirements.txt to jinja2==3.1.6."],
+            TestStep(title: "Change the pins in requirements.txt", commands: [],
+                     notes: ["Change the pin of jinja2 in requirements.txt to jinja2==3.1.6.",
+                             "Optional check, after the change: run the check in the virtual environment of this project."],
+                     checks: ["pip install -r 'requirements.txt'"],
                      packages: [TestPackage(name: "jinja2", from: "3.1.2", to: "3.1.6")]),
         ]),
     ]
@@ -213,7 +219,7 @@ private struct TestFolder: PromptPlanFolder {
     for part in [
         "If not, here is the plan:", "In /Users/test/dev/web/apps/site:", "Update the direct packages",
         "cd '/Users/test/dev/web/apps/site' && npm install 'next@14.2.30'",
-        "cd '/Users/test/dev/web/apps/api' && pip install 'jinja2>=3.1.6'", "next 14.2.3 \u{2192} 14.2.30",
+        "next 14.2.3 \u{2192} 14.2.30",
         "evil-pkg 1.0.1 (malicious: remove it)", "event-stream 3.3.6 (no fix)", "jinja2 3.1.2 \u{2192} 3.1.6",
         "Note: Rotate the secrets on this Mac",
         "Note: Change the pin of jinja2 in requirements.txt to jinja2==3.1.6.",
@@ -224,4 +230,11 @@ private struct TestFolder: PromptPlanFolder {
     let site = try #require(prompt.range(of: "apps/site:"))
     let api = try #require(prompt.range(of: "apps/api:"))
     #expect(site.lowerBound < api.lowerBound)
+    // The pip folder has no "Run:" line, and its check follows its last note.
+    let pip = prompt[api.upperBound...]
+    #expect(!pip.contains("Run:"))
+    let lastNote = try #require(pip.range(of: "Note: Optional check, after the change: run the check"))
+    let check = try #require(pip.range(
+        of: "Optional check, after the change: cd '/Users/test/dev/web/apps/api' && pip install -r 'requirements.txt'"))
+    #expect(lastNote.upperBound < check.lowerBound)
 }

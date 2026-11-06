@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
@@ -257,6 +259,9 @@ type DepFix struct {
 	Notes []string
 	// StaysOld is the step for a refreshed package that stays old, else "".
 	StaysOld string
+	// Check is the optional check of a pip package, to run after the pin
+	// change in the folder of the requirements file, else "" (ruling R176).
+	Check string
 }
 
 // UnsafeNote is the step of a package whose name or version is not safe to
@@ -268,13 +273,19 @@ const UnsafeNote = "Flare gives no command, because the name or the version of t
 func depFix(c inventory.Component, pkg, fix string) (command, folder string, steps []string) {
 	p := FixOfDep(c, pkg, fix)
 	steps = []string{}
-	if p.Relative != "" {
+	// With no command, the check is all that runs, so the check names its
+	// folder and no "Run this in" step leads the pin note.
+	checkOnly := p.Command == "" && p.Check != ""
+	if p.Relative != "" && !checkOnly {
 		steps = append(steps, "Run this in "+p.Relative+".")
 	}
 	if p.Unsafe {
 		steps = append(steps, UnsafeNote)
 	}
 	steps = append(steps, p.Notes...)
+	if p.Check != "" {
+		steps = append(steps, checkStep(p.Relative, p.Check))
+	}
 	if p.StaysOld != "" {
 		steps = append(steps, p.StaysOld)
 	}
@@ -290,10 +301,12 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 // command that refreshes it inside the versions its parents allow, because a
 // command that adds it to the manifest would make it a new direct dependency
 // on a guess (doubt-means-not-sure); a step then says what to do when that
-// is not enough. Go and pip have no such split: go get sets the version of
-// an indirect module too, and pip never writes a manifest. Every command puts
-// the package in single quotes, and a name or version with a character that
-// is not safe there gives no command at all (safeForShell).
+// is not enough. Go has no such split: go get sets the version of an
+// indirect module too. A requirements file gets no command at all: the pin
+// in the file is the fix, and pip install -r of the file is only an optional
+// check (ruling R176). Every command puts the package in single quotes, and
+// a name or version with a character that is not safe there gives no
+// command at all (safeForShell).
 func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	d := inventory.DepInfo{}
 	if c.Dep != nil {
@@ -319,16 +332,19 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 		if c.Ecosystem == "Go" && v0MinorChange(c.Version, fix) {
 			p.Notes = append(p.Notes, V0Note(pkg))
 		}
+	case tool == ToolPip && d.LockFile != "":
+		// A requirements file pins every package, so the pin in the file is
+		// the fix. A pip install of the package would leave the file as it
+		// was, and outside a virtual environment it changes the Python of
+		// this Mac or fails on Homebrew Python (ruling R176), so there is no
+		// command. The check installs the changed file; it holds no package
+		// name, so an odd name is not unsafe here.
+		p.Notes = append(p.Notes, "Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".")
+		p.Check = pipCheck(d.LockFile)
+		p.Unsafe = false
 	case tool == ToolPip:
+		// With no lock file there is no pin to change, so the install stays.
 		p.Command = directCommand(tool, d, pkg, fix)
-		if d.LockFile != "" {
-			// A requirements file pins every package, so the pin in the file
-			// is the fix; pip install alone leaves the file as it was.
-			p.Notes = append(p.Notes, "Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".")
-			if safe {
-				p.Notes = append(p.Notes, pipCheckNote)
-			}
-		}
 	case direct:
 		p.Command = directCommand(tool, d, pkg, fix)
 		if tool == ToolUV || tool == ToolPoetry {
@@ -376,9 +392,40 @@ func goSemver(v string) string {
 	return "v" + v
 }
 
-// pipCheckNote says what the pip command is for, because a requirements
-// file is the fix and the command only checks it.
-const pipCheckNote = "The command only installs the fixed version on this Mac, to check that it installs."
+// pipCheck is the optional check of a requirements file: pip install -r of
+// its base name, run in its folder after the pin change. It is "" when the
+// name is not safe in single quotes, because the name comes from the disk
+// and the person pastes the check into a shell.
+func pipCheck(lockFile string) string {
+	base := filepath.Base(lockFile)
+	if !safeInQuotes(base) {
+		return ""
+	}
+	return "pip install -r '" + base + "'"
+}
+
+// safeInQuotes reports whether s can go inside single quotes as it is. A
+// quote would end the quoted text, and a control character (a line end, an
+// escape) can run a line early or change the terminal, so either makes it
+// unsafe. A name that starts with "-" is safe, because it follows -r as its
+// value.
+func safeInQuotes(s string) bool {
+	if s == "" || !utf8.ValidString(s) {
+		return false
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool { return r == '\'' || unicode.IsControl(r) })
+}
+
+// checkStep is the step of a finding that has an optional check: the check
+// comes after the change and runs in the virtual environment of the project,
+// because pip outside one changes the Python of this Mac (ruling R176). rel
+// is the folder of the check relative to the repo, "" at the repo root.
+func checkStep(rel, check string) string {
+	if rel != "" {
+		check = "in " + rel + ", " + check
+	}
+	return "Optional check, after the change, in the virtual environment of this project: " + check + "."
+}
 
 // npmNameRe is the npm package name rule (an optional @scope/ and a name of
 // URL-safe characters), except that a name may not start with "-", "." or

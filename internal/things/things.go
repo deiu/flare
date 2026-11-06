@@ -620,10 +620,11 @@ func sameAction(a, b finding.Action) bool {
 // design, section 3): "One command" when the plan has only update and
 // refresh steps and each has a command, else "Code change". A remove step, a
 // new major, a step with no command or a Dockerfile asks the person to change
-// code, and so does a pip step, whose command only installs on this Mac while
-// the fix is the pin in the requirements file. A repo whose most urgent
-// package has no fix is "Code change" too, because its plan can still hold
-// updates that the person can do now (review of the plan, fix round 1).
+// code, and so does a pip step, whose fix is the pin in the requirements file
+// and which has only an optional check, no command (ruling R176). A repo
+// whose most urgent package has no fix is "Code change" too, because its
+// plan can still hold updates that the person can do now (review of the
+// plan, fix round 1).
 //
 // For any other thing the type of the main action comes first, because the
 // main action fixes the most urgent finding: an image whose most urgent
@@ -659,8 +660,8 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 }
 
 // oneCommand reports whether a plan has only update and refresh steps, each
-// with at least one command, and no pip folder: pip install only checks that
-// the fixed version installs, and the fix is an edit of the requirements file.
+// with at least one command, and no pip folder: the fix of a pip folder is an
+// edit of the requirements file, and its pip install -r is only a check.
 func oneCommand(plan []PlanFolder) bool {
 	if len(plan) == 0 {
 		return false
