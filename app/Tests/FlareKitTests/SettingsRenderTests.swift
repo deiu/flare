@@ -37,21 +37,40 @@ private func renderSettings(_ view: some View, name: String) throws -> CGSize {
     return hosting.bounds.size
 }
 
-// The General tab shows the stored summary time and the notification state,
-// with the button when notifications are off (Task 14). The time is 18:30,
-// so the PNG shows whether the picker keeps the hour and the minute.
+// The General tab shows the stored summary time, start at login and the
+// notification state, with the button when notifications are off (Task 14)
+// and the line of each login state that needs one (Task 15). The last row
+// is a register that failed outside the Applications folder (ruling R245).
+// The time is 18:30, so the PNG shows whether the picker keeps the hour and
+// the minute.
 @MainActor
-@Test(arguments: [(NotifyPermission.allowed, "settings-general"), (.denied, "settings-general-notifications-off")])
-func theGeneralTabRenders(permission: NotifyPermission, name: String) async throws {
+@Test(arguments: [
+    (NotifyPermission.allowed, LoginState.off, false, "settings-general"),
+    (.denied, .off, false, "settings-general-notifications-off"),
+    (.allowed, .on, false, "settings-general-login-on"),
+    (.allowed, .needsApproval, false, "settings-general-login-needs-approval"),
+    (.allowed, .off, true, "settings-general-login-outside-applications"),
+])
+func theGeneralTabRenders(
+    permission: NotifyPermission, login: LoginState, failedOutside: Bool, name: String
+) async throws {
     let store = DictStore()
     SummaryTime(hour: 18, minute: 30).save(to: store)
     let teller = Teller(notifier: FakeNotifier(permission), clock: TestClock())
     await teller.refreshPermission()
-    let tab = GeneralTab(store: store, teller: teller, notificationsButton: { _ in }, timeChanged: {})
+    let control = FakeLoginControl(login)
+    let model = LoginModel(control: control, app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
+    if failedOutside {
+        control.failLeaving = login
+        model.set(true)
+    }
+    let tab = GeneralTab(
+        store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
     let size = try renderSettings(tab, name: name)
     #expect(size.width == settingsWidth)
-    // The summary row and the notification line, each at least 44 points.
-    #expect(size.height >= 2 * 44)
+    // The summary row, the login row and the notification line, each at
+    // least 44 points.
+    #expect(size.height >= 3 * 44)
 }
 
 // The gear of the Settings window sits in the popover header (Task 14). The

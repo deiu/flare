@@ -269,8 +269,9 @@ Stage 3:
 Stage 4:
 
 20. Press the gear in the popover header. The Settings window opens in front of other windows (R193). Click a window of another app, then open the popover and press the gear again: the Settings window comes to the front again. If it stays behind, tell the agent.
-21. General: the line under the summary time says whether notifications are on (R239). Set the summary time a few minutes ahead, on a day when the daily summary has not run yet (before the summary time). At that time the summary runs when it is due (R69). After the day's summary has run, a new time starts on the next day (R237). If nothing is new and no week has passed, no notification comes; `/Applications/Flare.app/Contents/MacOS/flare-engine summary` in a terminal shows `"due": false` then.
+21. General: the last line of the tab says whether notifications are on (R239). Set the summary time a few minutes ahead, on a day when the daily summary has not run yet (before the summary time). At that time the summary runs when it is due (R69). After the day's summary has run, a new time starts on the next day (R237). If nothing is new and no week has passed, no notification comes; `/Applications/Flare.app/Contents/MacOS/flare-engine summary` in a terminal shows `"due": false` then.
 22. Read the popover header at different ages of the last scan: it says "Checked 45 min ago", "Checked 3 hours ago", and so on, next to "Scan now", the gear and the power button (R238).
+23. General: turn on "Start at login" (R197). Check that Flare is in System Settings, General, Login Items. Log out and log in: Flare starts. Turn it off: Flare leaves Login Items. If macOS asks for approval, the tab says "macOS needs your approval in Login Items." with "Open Login Items": press it, allow Flare, and come back to Flare; the line goes away (R241, R243). If the switch goes back to off with "Start at login works when Flare is in the Applications folder." or "Flare could not change this setting.", although Flare is in `/Applications`, tell the agent (R245).
 
 ## 5. Decisions that wait for the owner
 

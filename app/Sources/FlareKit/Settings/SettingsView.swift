@@ -11,20 +11,23 @@ public struct SettingsView: View {
     @ObservedObject var navigation: SettingsNavigation
     let store: any ChoiceStore
     let teller: Teller?
+    let login: LoginModel
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
 
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
-    /// `store` and calls `timeChanged` after each change; `teller` and
-    /// `notificationsButton` give the notification state and its button.
+    /// `store` and calls `timeChanged` after each change; `login` is the
+    /// start at login setting; `teller` and `notificationsButton` give the
+    /// notification state and its button.
     public init(
-        navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?,
+        navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
         notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void
     ) {
         self.navigation = navigation
         self.store = store
         self.teller = teller
+        self.login = login
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
     }
@@ -32,7 +35,8 @@ public struct SettingsView: View {
     public var body: some View {
         TabView(selection: $navigation.tab) {
             GeneralTab(
-                store: store, teller: teller, notificationsButton: notificationsButton, timeChanged: timeChanged
+                store: store, teller: teller, login: login, notificationsButton: notificationsButton,
+                timeChanged: timeChanged
             )
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(SettingsTab.general)

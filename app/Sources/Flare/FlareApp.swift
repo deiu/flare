@@ -34,7 +34,7 @@ struct FlareApp: App {
         // Settings scene never opens by itself at launch (ruling R193).
         Settings {
             SettingsView(
-                navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller,
+                navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
                 notificationsButton: model.notificationsButton, timeChanged: model.summaryTimeChanged)
         }
     }
@@ -145,6 +145,9 @@ final class AppModel: ObservableObject {
     /// The tab of the Settings window, kept for the life of the app, so the
     /// gear opens the tab that the person last saw.
     let settings = SettingsNavigation()
+    /// Start at login, through SMAppService.mainApp (ruling R197). It is off
+    /// until the person turns it on in the General tab.
+    let login = LoginModel(control: MainAppLoginItem())
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -156,8 +159,8 @@ final class AppModel: ObservableObject {
     private let summaries: SummaryLoop?
     /// The observer of the Mac's wake, kept for the life of the app.
     private var wakeObserver: (any NSObjectProtocol)?
-    /// The observers that read the notification permission again, kept for
-    /// the life of the app.
+    /// The observers that read the notification permission and the login
+    /// state again, kept for the life of the app.
     private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
@@ -290,6 +293,16 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in await teller.refreshPermission() }
                 })
         }
+        // The same holds for start at login: the person approves Flare in
+        // Login Items and comes back to the Settings window, which still
+        // shows its tab, so the tab's own read does not run again (ruling
+        // R243).
+        permissionObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [login] _ in
+                Task { @MainActor in login.refresh() }
+            })
     }
 
     private var presenterChanges: AnyCancellable?
