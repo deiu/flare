@@ -289,11 +289,11 @@ func TestActionCommands(t *testing.T) {
 			ActionBrewUpgrade, []string{"1.1.0"}, "brew upgrade wget", ""},
 		{"cask", inventory.Component{Kind: inventory.KindCask, Ecosystem: "Flare:macapp", Name: "Zoom", SourceID: "zoom", Version: "1.0.0"},
 			ActionBrewUpgrade, []string{"1.1.0"}, "brew upgrade --cask zoom", ""},
-		{"npm", npmComp("lodash", "4.0.0"), ActionBumpDependency, []string{"4.1.0"}, "npm install lodash@4.1.0", ""},
+		{"npm", npmComp("lodash", "4.0.0"), ActionBumpDependency, []string{"4.1.0"}, "npm install 'lodash@4.1.0'", ""},
 		{"pypi", inventory.Component{Kind: inventory.KindPackage, Ecosystem: "PyPI", Name: "requests", Version: "2.0.0"},
 			ActionBumpDependency, []string{"2.1.0"}, "pip install 'requests>=2.1.0'", ""},
 		{"go", inventory.Component{Kind: inventory.KindPackage, Ecosystem: "Go", Name: "golang.org/x/net", Version: "0.1.0"},
-			ActionBumpDependency, []string{"0.2.0"}, "go get golang.org/x/net@v0.2.0", ""},
+			ActionBumpDependency, []string{"0.2.0"}, "go get 'golang.org/x/net@v0.2.0'", ""},
 		{"macos", inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple-os", Name: "macOS", Version: "15.0"},
 			ActionUpdateOS, []string{"15.1"}, "", "Update macOS to 15.1"},
 		{"safari", inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple-os", Name: "Safari", Version: "18.0"},
@@ -327,7 +327,7 @@ func TestOtherMajorTitle(t *testing.T) {
 	if !f.Fix.OtherMajor || f.Action.Title != "Upgrade to a supported major (2.0.0)" {
 		t.Errorf("fix = %+v title = %q", f.Fix, f.Action.Title)
 	}
-	if f.Action.Command != "npm install a@2.0.0" {
+	if f.Action.Command != "npm install 'a@2.0.0'" {
 		t.Errorf("command = %q", f.Action.Command)
 	}
 }

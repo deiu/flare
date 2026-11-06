@@ -470,3 +470,31 @@ func TestYarnLockSaysWhichYarnWroteIt(t *testing.T) {
 		})
 	}
 }
+
+// TestNestedCopyOfADirectNameIsNotDirect checks that package.json lists a
+// name, not a version: x ^2 is direct, while the x 1.0.0 that a dev tool
+// brings in is not. A version that the root lists stays direct when a
+// parent has a copy of it too. The review of the fix commands found that the nested
+// copy was direct, so its fix set the root entry of x (finding.depFix).
+func TestNestedCopyOfADirectNameIsNotDirect(t *testing.T) {
+	res := scanFixture(t, "npmnested")
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors: %v", res.Errors)
+	}
+	got := map[string]inventory.DepInfo{}
+	for _, c := range res.Components {
+		got[c.Name+"@"+c.Version] = *c.Dep
+	}
+	root, nested := got["x@2.1.0"], got["x@1.0.0"]
+	if !root.Direct || !root.DirectKnown || len(root.Chain) != 0 {
+		t.Errorf("x 2.1.0 is the root entry, so direct with no chain: %+v", root)
+	}
+	if nested.Direct || !nested.DirectKnown || !nested.Dev || !reflect.DeepEqual(nested.Chain, []string{"devtool", "x"}) {
+		t.Errorf("x 1.0.0 comes from devtool, so known indirect, dev, chain [devtool x]: %+v", nested)
+	}
+	// devtool has its own copy of y 1.0.0, the version the root lists, so
+	// y 1.0.0 is still the root entry.
+	if y := got["y@1.0.0"]; !y.Direct || !y.DirectKnown {
+		t.Errorf("y 1.0.0 is a root entry even with a nested copy: %+v", y)
+	}
+}

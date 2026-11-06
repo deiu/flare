@@ -324,9 +324,12 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		seen[key] = true
 		direct, known := di.direct(pkg.Name)
 		dev := hasDevGroup(pkg) || di.dev(pkg.Name, pkg.Version)
-		var chain []string
-		if !direct {
-			chain = di.chains[key]
+		// The manifest lists names, not versions: a nested copy of a direct
+		// name, which a parent brings in, is not direct. Its fix must not set
+		// the version of the root entry.
+		chain := di.chains[key]
+		if len(chain) > 0 {
+			direct = false
 		}
 		comps = append(comps, inventory.Component{
 			Kind:      inventory.KindPackage,

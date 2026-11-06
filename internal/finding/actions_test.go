@@ -66,6 +66,8 @@ func TestAnAppActionNamesTheAppAsThePersonKnowsIt(t *testing.T) {
 // directness is unknown, must never get a command that adds it to the
 // manifest (doubt-means-not-sure); it gets the refresh command of its tool,
 // and a step that names the override key and the package that brings it in.
+// No command may move a package to another manifest section, and a name or
+// version that is not safe in single quotes gives no command.
 func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 	const repo = "/code/mono"
 	type dep struct {
@@ -74,6 +76,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		dev           bool
 		chain         []string
 		yarn          string
+		noDep, noRepo bool // a component with no DepInfo, or with no repo
 	}
 	tests := []struct {
 		name      string
@@ -86,54 +89,77 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		wantRunIn string   // the folder of the first step, "" for no such step
 	}{
 		{"npm direct", "npm", "next", dep{lock: "package-lock.json", direct: true, known: true}, "15.5.24",
-			"npm install next@15.5.24", nil, []string{"overrides"}, ""},
-		{"npm direct dev dependency", "npm", "vitest", dep{lock: "package-lock.json", direct: true, known: true, dev: true}, "1.6.1",
-			"npm install --save-dev vitest@1.6.1", nil, nil, ""},
+			"npm install 'next@15.5.24'", nil, []string{"overrides"}, ""},
+		{"npm direct dev dependency keeps its section", "npm", "vitest", dep{lock: "package-lock.json", direct: true, known: true, dev: true}, "1.6.1",
+			"npm install 'vitest@1.6.1'", nil, nil, ""},
 		{"npm shrinkwrap is npm", "npm", "next", dep{lock: "npm-shrinkwrap.json", direct: true, known: true}, "15.5.24",
-			"npm install next@15.5.24", nil, nil, ""},
+			"npm install 'next@15.5.24'", nil, nil, ""},
 		{"npm indirect names the top of the chain", "npm", "fast-xml-parser",
 			dep{lock: "package-lock.json", known: true, chain: []string{"@aws-sdk/client-s3", "@aws-sdk/core", "fast-xml-parser"}}, "4.5.4",
-			"npm update fast-xml-parser", []string{"@aws-sdk/client-s3", `"overrides"`}, nil, ""},
+			"npm update 'fast-xml-parser'", []string{"@aws-sdk/client-s3", `"overrides"`}, nil, ""},
+		{"npm nested dev copy of a direct name is refreshed", "npm", "x",
+			dep{lock: "package-lock.json", known: true, dev: true, chain: []string{"devtool", "x"}}, "1.0.1",
+			"npm update 'x'", []string{"devtool", `"overrides"`}, []string{"--save-dev"}, ""},
 		{"npm unknown directness", "npm", "leftpad", dep{lock: "package-lock.json"}, "1.3.1",
-			"npm update leftpad", []string{"npm install leftpad@1.3.1", `"overrides"`}, nil, ""},
+			"npm update 'leftpad'", []string{"npm install 'leftpad@1.3.1'", `"overrides"`}, nil, ""},
+		{"npm with no lock file falls back to the ecosystem", "npm", "leftpad", dep{noDep: true}, "1.3.1",
+			"npm update 'leftpad'", []string{"npm install 'leftpad@1.3.1'"}, []string{"Commit"}, ""},
+		{"npm name that is not safe in a shell gives no command", "npm", "x'; rm -rf ~; '", dep{lock: "package-lock.json", direct: true, known: true}, "1.0.1",
+			"", []string{"not safe"}, []string{"rm -rf"}, ""},
+		{"npm name that reads as an option gives no command", "npm", "--global", dep{lock: "package-lock.json", known: true}, "1.0.1",
+			"", []string{"not safe"}, nil, ""},
 		{"pnpm direct", "npm", "next", dep{lock: "pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
-			"pnpm update next@15.5.24", nil, nil, ""},
-		{"pnpm indirect", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
-			"pnpm update fast-xml-parser", []string{"pnpm-workspace.yaml"}, nil, ""},
+			"pnpm update 'next@15.5.24'", nil, nil, ""},
+		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
+			"pnpm update -r 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
+		{"pnpm unknown names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",
+			"pnpm update -r 'fast-xml-parser'", []string{"pnpm update -r 'fast-xml-parser@4.5.4'"}, nil, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
-			"yarn upgrade next@15.5.24", nil, nil, ""},
+			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
 		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
 			"", []string{`"resolutions"`, "yarn install"}, nil, ""},
 		{"yarn berry direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnBerry}, "15.5.24",
-			"yarn up next@15.5.24", nil, nil, ""},
+			"yarn up 'next@15.5.24'", nil, nil, ""},
 		{"yarn berry indirect", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnBerry}, "4.5.4",
-			"yarn up -R fast-xml-parser", []string{`"resolutions"`}, nil, ""},
+			"yarn up -R 'fast-xml-parser'", []string{`"resolutions"`}, nil, ""},
 		{"yarn of unknown version direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true}, "15.5.24",
-			"yarn add next@15.5.24", nil, nil, ""},
-		{"uv direct", "PyPI", "jinja2", dep{lock: "uv.lock", direct: true, known: true}, "3.1.6",
-			`uv add "jinja2>=3.1.6"`, nil, nil, ""},
-		{"uv direct dev dependency", "PyPI", "pytest", dep{lock: "uv.lock", direct: true, known: true, dev: true}, "8.3.5",
-			`uv add --dev "pytest>=8.3.5"`, nil, nil, ""},
+			"yarn add 'next@15.5.24'", nil, nil, ""},
+		{"yarn of unknown version indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true}, "4.5.4",
+			"", []string{`"resolutions"`, "yarn install"}, nil, ""},
+		{"uv direct stays inside the pyproject constraint", "PyPI", "jinja2", dep{lock: "uv.lock", direct: true, known: true}, "3.1.6",
+			"uv lock --upgrade-package 'jinja2==3.1.6'", []string{"pyproject.toml", ">=3.1.6"}, nil, ""},
+		{"uv direct dev dependency gets no group option", "PyPI", "pytest", dep{lock: "uv.lock", direct: true, known: true, dev: true}, "8.3.5",
+			"uv lock --upgrade-package 'pytest==8.3.5'", nil, nil, ""},
 		{"uv indirect", "PyPI", "markupsafe", dep{lock: "uv.lock", known: true}, "2.1.5",
-			"uv lock --upgrade-package markupsafe", []string{"override-dependencies"}, nil, ""},
-		{"poetry direct", "PyPI", "jinja2", dep{lock: "poetry.lock", direct: true, known: true}, "3.1.6",
-			`poetry add "jinja2>=3.1.6"`, nil, nil, ""},
-		{"poetry direct dev dependency", "PyPI", "pytest", dep{lock: "poetry.lock", direct: true, known: true, dev: true}, "8.3.5",
-			`poetry add --group dev "pytest>=8.3.5"`, nil, nil, ""},
+			"uv lock --upgrade-package 'markupsafe'", []string{"override-dependencies"}, nil, ""},
+		{"poetry direct stays inside the pyproject constraint", "PyPI", "jinja2", dep{lock: "poetry.lock", direct: true, known: true}, "3.1.6",
+			"poetry update 'jinja2'", []string{"poetry.lock", "pyproject.toml", ">=3.1.6"}, nil, ""},
+		{"poetry direct dev dependency gets no group option", "PyPI", "pytest", dep{lock: "poetry.lock", direct: true, known: true, dev: true}, "8.3.5",
+			"poetry update 'pytest'", nil, nil, ""},
 		{"poetry indirect", "PyPI", "markupsafe", dep{lock: "poetry.lock", known: true}, "2.1.5",
-			"poetry update markupsafe", nil, nil, ""},
+			"poetry update 'markupsafe'", nil, nil, ""},
 		{"pipenv direct", "PyPI", "jinja2", dep{lock: "Pipfile.lock", direct: true, known: true}, "3.1.6",
-			`pipenv install "jinja2>=3.1.6"`, nil, nil, ""},
-		{"pipenv indirect", "PyPI", "markupsafe", dep{lock: "Pipfile.lock", known: true}, "2.1.5",
-			"pipenv update markupsafe", nil, nil, ""},
+			"pipenv install 'jinja2>=3.1.6'", nil, nil, ""},
+		{"pipenv direct in the develop section", "PyPI", "pytest", dep{lock: "Pipfile.lock", direct: true, known: true, dev: true}, "8.3.5",
+			"pipenv install --dev 'pytest>=8.3.5'", nil, nil, ""},
+		{"pipenv indirect has no command and relocks", "PyPI", "markupsafe", dep{lock: "Pipfile.lock", known: true}, "2.1.5",
+			"", []string{"pipenv lock"}, []string{"pipenv update"}, ""},
 		{"requirements file pin is changed in the file", "PyPI", "jinja2", dep{lock: "requirements-dev.txt", direct: true, known: true}, "3.1.6",
 			"pip install 'jinja2>=3.1.6'", []string{"requirements-dev.txt", "jinja2==3.1.6"}, nil, ""},
+		{"a PEP 440 epoch is safe in single quotes", "PyPI", "jinja2", dep{lock: "requirements.txt", direct: true, known: true}, "1!2.0",
+			"pip install 'jinja2>=1!2.0'", nil, []string{"not safe"}, ""},
+		{"a PyPI name outside PEP 508 gives no command", "PyPI", "jinja2$(id)", dep{lock: "requirements.txt", direct: true, known: true}, "3.1.6",
+			"", []string{"not safe"}, []string{"only installs"}, ""},
+		{"PyPI with no lock file falls back to pip", "PyPI", "requests", dep{noDep: true}, "2.32.4",
+			"pip install 'requests>=2.32.4'", nil, []string{"pin", "Commit"}, ""},
 		{"go direct", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
-			"go get golang.org/x/net@v0.38.0", nil, nil, ""},
+			"go get 'golang.org/x/net@v0.38.0'", nil, nil, ""},
 		{"go indirect", "Go", "golang.org/x/text", dep{lock: "go.mod", known: true}, "0.3.8",
-			"go get golang.org/x/text@v0.3.8", nil, []string{"override"}, ""},
+			"go get 'golang.org/x/text@v0.3.8'", nil, []string{"override"}, ""},
 		{"nested lock file says where to run", "npm", "next", dep{lock: "apps/web/pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
-			"pnpm update next@15.5.24", nil, nil, "apps/web"},
+			"pnpm update 'next@15.5.24'", nil, nil, "apps/web"},
+		{"a relative lock file with no repo has no folder", "npm", "next", dep{lock: "apps/web/package-lock.json", direct: true, known: true, noRepo: true}, "15.5.24",
+			"npm install 'next@15.5.24'", nil, nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,12 +171,19 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 					Chain: tt.d.chain, Yarn: tt.d.yarn,
 				},
 			}
+			wantFolder := filepath.Join(repo, filepath.Dir(tt.d.lock))
+			if tt.d.noDep {
+				c.Dep, wantFolder = nil, ""
+			}
+			if tt.d.noRepo {
+				c.Location.Repo, wantFolder = "", ""
+			}
 			a := Build([]match.Match{bumpMatch(c, tt.fix)}, nil, now)[0].Action
 			if a.Type != ActionBumpDependency || a.Command != tt.wantCmd {
 				t.Errorf("command = %q (type %s), want %q", a.Command, a.Type, tt.wantCmd)
 			}
-			if want := filepath.Join(repo, filepath.Dir(tt.d.lock)); a.Folder != want {
-				t.Errorf("folder = %q, want %q", a.Folder, want)
+			if a.Folder != wantFolder {
+				t.Errorf("folder = %q, want %q", a.Folder, wantFolder)
 			}
 			if strings.Contains(a.Command, "cd ") {
 				t.Errorf("command %q changes folder; the folder is a field and a step", a.Command)

@@ -40,7 +40,10 @@ type depInfo struct {
 	// reaches. It is used only when graph is true.
 	runtime map[string]bool
 	graph   bool
-	// chains maps "name@version" to the shortest chain from a direct dependency.
+	// chains maps "name@version" to the shortest chain from a direct
+	// dependency, for a version that only a parent brings in. Such a version
+	// is not direct, even when the root manifest lists another version of
+	// the same name.
 	chains map[string][]string
 	// nonRegistry holds "name@version" of the npm packages that the lock file
 	// says come from a path or a workspace. foreignPackages finds the other
@@ -219,14 +222,22 @@ func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool
 		}
 	}
 	chains = map[string][]string{}
+	atRoot := map[string]bool{}
 	for key, chain := range chainOf {
+		id := nodeName(key) + "@" + pk[key].Version
 		if len(chain) < 2 {
+			atRoot[id] = true
 			continue
 		}
-		id := nodeName(key) + "@" + pk[key].Version
 		if old, ok := chains[id]; !ok || len(chain) < len(old) {
 			chains[id] = chain
 		}
+	}
+	// A version that the root manifest reaches itself has no chain, even when
+	// a parent also has a copy of it, because the scan reads a chain as "a
+	// parent brings this version in, so it is not direct".
+	for id := range atRoot {
+		delete(chains, id)
 	}
 	return chains, local
 }
