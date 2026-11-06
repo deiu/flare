@@ -232,7 +232,7 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 28. Check that no command ran by itself during steps 20 to 27: no terminal opened, no package changed, and no agent started. Flare only opens a place or copies text.
 29. Quit Flare and open it again. The last result shows at once, with its time in the header ("Checked 3 hours ago"), and the header shows "Scanning…". When the scan ends, the screen updates and the header says "Checked just now". On a Mac where Flare has never finished a scan, the text says "Flare is checking your Mac for the first time." (R169 to R171).
 30. Read the rows of the repos in "In your code", in This week and in Later, and the Next up card when it is a repo. Each repo shows its name as the title, not "Update the dependencies of <repo>". Open one: the title is the repo name, and the line under it is the path only (R172).
-31. Open the detail view of a Go repo (a folder with `go.mod`). The editor button must not say "Open in VLC"; it names the editor that you used last (R173).
+31. Open the detail view of a Go repo (a folder with `go.mod`). The editor button must not say "Open in VLC"; it names your remembered pick (step 23), or else the editor that you used last (R173).
 
 Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-1-*.png` show what the tests draw.
 

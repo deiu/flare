@@ -40,7 +40,7 @@ public struct EditorChooser {
     /// editors gives the editors that can open `folder`, the best first.
     /// With a `repo`, the choice remembered for it leads, then the last
     /// choice overall. A remembered app that is not an editor of the folder
-    /// now (gone, or not listed for the folder) is left out.
+    /// now (gone, or not listed for the folder or for plain text) is left out.
     public func editors(folder: String, repo: String? = nil) -> [EditorApp] {
         let folderURL = URL(fileURLWithPath: folder, isDirectory: true)
 

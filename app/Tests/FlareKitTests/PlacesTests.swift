@@ -32,26 +32,21 @@ private func day(_ text: String) -> Date {
     ISO8601DateFormatter().date(from: text + "T12:00:00Z")!
 }
 
-/// The apps that macOS listed on the owner's Mac on 2026-11-06 for the
-/// flare repo folder and for plain text, and the last used dates that
-/// Spotlight gave. VLC opens folders and is the default app of go.mod (".mod"
-/// is also a music file), so the old rule put it first. Here it also has the
-/// newest date, so the row proves that use alone never makes an app an
-/// editor.
-private let ownerFolderApps = [
-    "Archive Utility", "Books", "ChatGPT", "Claude", "Cursor", "Finder", "Kiro", "QuickTime Player", "VLC",
-    "Visual Studio Code", "Zed", "cmux", "iTerm",
+/// A Mac like the owner's on 2026-11-06, with neutral app names (private
+/// names stay out of Git: inventory-stays-on-the-mac). "Player" is a video
+/// player that opens folders and that macOS gave as the default app of
+/// go.mod (".mod" is also a music file), so the old rule put it first. Here
+/// it also has the newest date, so the row proves that use alone never makes
+/// an app an editor.
+private let macFolderApps = [
+    "Archiver", "Chat", "Coder", "Finder", "Player", "Scratch", "Studio", "Terminal", "Writer",
 ]
-private let ownerTextApps = [
-    "Chromium", "Claude", "Cursor", "Firefox", "Google Chrome", "Instruments", "Kiro", "Microsoft Excel",
-    "Microsoft Word", "Notes", "Numbers", "Pages", "Safari", "Script Editor", "TextEdit", "Visual Studio Code",
-    "Xcode", "Zed", "Zen", "calibre",
+private let macTextApps = ["Browser", "Chat", "Coder", "Notes", "Scratch", "Sheet", "Studio", "TextPad", "Writer"]
+private let macUsed = [
+    "Coder": day("2026-11-06"), "Chat": day("2026-11-05"), "Scratch": day("2026-10-17"),
+    "Writer": day("2025-09-04"), "Player": day("2026-11-07"),
 ]
-private let ownerUsed = [
-    "Cursor": day("2026-11-06"), "Claude": day("2026-11-05"), "Zed": day("2026-10-17"), "Kiro": day("2025-09-04"),
-    "VLC": day("2026-11-07"),
-]
-private let ownerOrder = ["id.Cursor", "id.Claude", "id.Zed", "id.Kiro", "id.Visual Studio Code"]
+private let macOrder = ["id.Coder", "id.Chat", "id.Scratch", "id.Writer", "id.Studio"]
 
 /// EditorCase is one Mac and the picks that the person made on it.
 struct EditorCase: Sendable, CustomTestStringConvertible {
@@ -73,21 +68,21 @@ struct EditorCase: Sendable, CustomTestStringConvertible {
 // newest last used date, then the name. The question is always for
 // "repo:a".
 @Test(arguments: [
-    EditorCase(name: "the owner's Mac gives Cursor first and no VLC", folderApps: ownerFolderApps,
-               textApps: ownerTextApps, used: ownerUsed, want: ownerOrder),
+    EditorCase(name: "the editor used last comes first, and the video player is out", folderApps: macFolderApps,
+               textApps: macTextApps, used: macUsed, want: macOrder),
     EditorCase(name: "an app with no last used date goes after the apps with one",
                folderApps: ["Alpha", "Beta", "Gamma", "Delta"], used: ["Gamma": day("2026-11-01"), "Delta": day("2026-01-01")],
                want: ["id.Gamma", "id.Delta", "id.Alpha", "id.Beta"]),
-    EditorCase(name: "the choice for the repo, then the last choice, lead", folderApps: ownerFolderApps,
-               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "Kiro"), ("repo:b", "Zed")],
-               want: ["id.Kiro", "id.Zed", "id.Cursor", "id.Claude", "id.Visual Studio Code"]),
-    EditorCase(name: "a repo with no choice starts with the last choice", folderApps: ownerFolderApps,
-               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:b", "Visual Studio Code")],
-               want: ["id.Visual Studio Code", "id.Cursor", "id.Claude", "id.Zed", "id.Kiro"]),
-    EditorCase(name: "a remembered app that is gone falls back", folderApps: ownerFolderApps,
-               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "Gone")], want: ownerOrder),
-    EditorCase(name: "a remembered app that cannot open the folder is left out", folderApps: ownerFolderApps,
-               textApps: ownerTextApps, used: ownerUsed, picks: [("repo:a", "TextEdit")], want: ownerOrder),
+    EditorCase(name: "the choice for the repo, then the last choice, lead", folderApps: macFolderApps,
+               textApps: macTextApps, used: macUsed, picks: [("repo:a", "Writer"), ("repo:b", "Scratch")],
+               want: ["id.Writer", "id.Scratch", "id.Coder", "id.Chat", "id.Studio"]),
+    EditorCase(name: "a repo with no choice starts with the last choice", folderApps: macFolderApps,
+               textApps: macTextApps, used: macUsed, picks: [("repo:b", "Studio")],
+               want: ["id.Studio", "id.Coder", "id.Chat", "id.Scratch", "id.Writer"]),
+    EditorCase(name: "a remembered app that is gone falls back", folderApps: macFolderApps,
+               textApps: macTextApps, used: macUsed, picks: [("repo:a", "Gone")], want: macOrder),
+    EditorCase(name: "a remembered app that cannot open the folder is left out", folderApps: macFolderApps,
+               textApps: macTextApps, used: macUsed, picks: [("repo:a", "TextPad")], want: macOrder),
 ])
 func theEditorsOpenTheFolderAndTextByLastUse(_ test: EditorCase) {
     let fake = mac(test.folderApps, text: test.textApps, used: test.used)
@@ -98,8 +93,8 @@ func theEditorsOpenTheFolderAndTextByLastUse(_ test: EditorCase) {
     #expect(ids(chooser, repo: "repo:a") == test.want)
 }
 
-// Finder opens folders, and an older macOS can list it for text too, so it
-// is left out by its bundle ID or its name.
+// Finder opens folders but is not an editor, so it is left out by its
+// bundle ID or its name, whatever the text list says.
 @Test func finderIsNeverAnEditor() {
     var fake = mac(["Alpha", "Finder", "Other"])
     fake.ids[appURL("Other").path] = "com.apple.finder"
