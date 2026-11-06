@@ -97,7 +97,7 @@ private func detailOutput() throws -> ScanOutput {
            "flaws": 3, "critical": 1, "not_checked": "scan_incomplete"}
         ],
         "texts": {
-          "reachable": "Attackers can reach this from the internet. Update soon.",
+          "reachable": "This software talks to the network or the internet, so a flaw here can be used from outside. Update soon.",
           "critical": "A flaw here is very serious. Update soon.",
           "scan_incomplete": "Flare could not finish the check of this place in this scan. Its list may be missing items."
         }}
