@@ -70,7 +70,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `harness/` | Layer 2 files in Git: `layer2/targets.yaml` (public repos and images, pinned by commit and digest) and `layer2/reviews.json` (reviews with public names only; the clone folder is written as `$LAYER2`). Layer 3 reviews are marks in the real engine database |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`), and the conversion cases in `pipeline/osv/<case>/` and `pipeline/cvelist/<case>/` (an upstream `input.json`, the converter's `want.json` and a `why.txt`; the tests in `internal/osvjson` and `internal/source/cvelist` run them, `-update` rewrites every `want.json`, and a `known-bug.txt` skips a case) |
 | `deploy/launchd/` | The launchd job for the pipeline |
-| `app/` | The Swift package of the menu bar app: the library `FlareKit` (the model of the engine JSON output), the executable `Flare`, and the tests `FlareKitTests` (Swift Testing) with the fixture `Fixtures/output.json` |
+| `app/` | The Swift package of the menu bar app: the library `FlareKit` (the model of the engine JSON output, the engine runner and its schedule, the presenter and the SwiftUI views), the executable `Flare` (the menu bar entry point), and the tests `FlareKitTests` (Swift Testing) with the fixture `Fixtures/output.json`; `RenderTests` draws the views to PNG files in the temporary folder |
 | `scripts/app-fixture.sh` | Writes the app's fixture from a real `flare-engine scan` of golden layer 1 inputs and the test feed, with a temp data folder; `scripts/build-test-feed/` builds that feed |
 | `scripts/check-agent-docs.mjs` | The docs gate |
 

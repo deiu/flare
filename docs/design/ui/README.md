@@ -1,12 +1,13 @@
 # Flare app UI design
 
-This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (step 3 of `docs/DECISIONS.md`). The design is not final. The owner approved the direction and the details below "for now". The app work (step 4) has not started.
+This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (step 3 of `docs/DECISIONS.md`). The design is not final. The owner approved the direction and the details below "for now". The app is built in stages in `app/` (`docs/superpowers/specs/2026-11-05-app-stages-design.md`).
 
 ## What is here
 
 | Path | What |
 |---|---|
 | `renders/*.png` | One picture per board. Open these first. |
+| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state, two detail views and the menu bar icon. |
 | `boards/*.dc.html` | The boards. They are written for the claude.ai design canvas. The canvas runtime (`support.js`) is not in the repo, so a browser does not show a board as it is. |
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |

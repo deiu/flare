@@ -1,0 +1,68 @@
+import SwiftUI
+
+// The Next up card: the one thing to do first, above everything else (board
+// D, "one card first; the rest waits"). Stage 1 has no "Tomorrow" button
+// (app stages design, stage 1: no buttons that act), so the card has one
+// button, and it only opens the detail view.
+
+struct NextUpCard: View {
+    let thing: Thing
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                ThingTile(thing: thing, size: 40, behind: Theme.cardFill)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("NEXT UP")
+                            .font(Theme.font(11, .medium))
+                            .kerning(0.66)
+                            .foregroundStyle(Theme.accent)
+                        Spacer(minLength: 0)
+                        ReasonPill(reason: thing.reason, notSure: thing.notSure)
+                    }
+                    RowTitleText(thing: thing, size: 18, weight: .semibold, lighter: .medium)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    EffortLine(effort: thing.effort)
+                }
+            }
+            Button(action: open) {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.right.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("How to fix").font(Theme.font(13, .semibold))
+                }
+                .foregroundStyle(Theme.ground)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardBorder))
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+    }
+}
+
+/// EffortLine is the effort with a small clock, as under the card title and
+/// in the detail view of board D.
+struct EffortLine: View {
+    let effort: CodedLabel
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "clock").font(.system(size: 11))
+            Text(effort.label).font(Theme.font(12))
+        }
+        .foregroundStyle(Theme.muted)
+    }
+}

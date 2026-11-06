@@ -1,0 +1,345 @@
+import SwiftUI
+
+// The popover of the menu bar icon (app stages design, section 4, stage 1;
+// board D). Top to bottom: the header with "Scan now", the Next up card, the
+// other Today things split into "On this Mac" and "In your code", one quiet
+// strip for This week and Later, and the footer. A click on a row opens its
+// detail, and a click on a strip half opens its list, inside the popover.
+// Navigation is a plain stack of routes and not a NavigationStack, because
+// a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
+// NavigationStack blank in the render tests.
+
+/// checkedAgo gives the age of the last scan in words for the footer. The
+/// words are written here and not by RelativeDateTimeFormatter, because that
+/// formatter's words change with the language of the Mac, and the render
+/// tests must give the same picture on every Mac. A time in the future (a
+/// clock that moved back) reads as "just now".
+func checkedAgo(_ date: Date, now: Date) -> String {
+    let seconds = now.timeIntervalSince(date)
+    let minutes = Int(seconds / 60)
+    let hours = minutes / 60
+    let days = hours / 24
+    switch true {
+    case minutes < 1: return "just now"
+    case hours < 1: return "\(minutes) min ago"
+    case hours == 1: return "1 hour ago"
+    case days < 1: return "\(hours) hours ago"
+    case days == 1: return "yesterday"
+    default: return "\(days) days ago"
+    }
+}
+
+/// PopoverView is everything that the menu bar icon opens.
+public struct PopoverView: View {
+    @ObservedObject var presenter: Presenter
+    let now: Date
+    let scanNow: () -> Void
+    let notice: String?
+
+    /// The views opened on top of the main view; the last one shows. Back
+    /// removes the last one.
+    @State private var stack: [Route] = []
+
+    /// Makes the popover. `now` is the time that the footer counts the age
+    /// of the last scan from; the app gives the real time, a test a fixed
+    /// one. `scanNow` starts a scan. With a `notice`, the popover shows only
+    /// that sentence and no "Scan now", because no scan can run (for example
+    /// when the engine is missing from the app bundle).
+    public init(presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil) {
+        self.presenter = presenter
+        self.now = now
+        self.scanNow = scanNow
+        self.notice = notice
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch stack.last {
+            case nil:
+                main
+            case .list(let list):
+                listView(list)
+            case .detail(let id):
+                if let thing = presenter.thing(id) {
+                    CappedScroll(maxHeight: Self.maxScrollHeight) {
+                        DetailView(thing: thing, sentence: presenter.sentence(for:), back: { stack.removeLast() })
+                    }
+                } else {
+                    // A new scan no longer has this thing: it is done, or
+                    // the scan changed. Back still works.
+                    header(back: true, title: "Flare")
+                    MessageBlock(symbol: "checkmark", title: "The last scan no longer has this thing", line: nil)
+                }
+            }
+            footer
+        }
+        .frame(width: popoverWidth)
+        .background(Theme.surface)
+        .foregroundStyle(Theme.text)
+    }
+
+    // MARK: Main view
+
+    @ViewBuilder private var main: some View {
+        header(back: false, title: "Flare")
+        if let notice {
+            MessageBlock(symbol: "exclamationmark.triangle", title: notice, line: nil, tint: Theme.urgent)
+        } else {
+            switch presenter.screen.state {
+            case .firstScan:
+                MessageBlock(symbol: "magnifyingglass", title: "Flare is checking your Mac for the first time.", line: nil)
+            case .needsUpdate:
+                MessageBlock(
+                    symbol: "arrow.down.circle", title: "Flare needs an update",
+                    line: "This app cannot read the results of its engine.")
+            case .allClear:
+                AllClearView()
+            case .things:
+                things
+            }
+        }
+    }
+
+    @ViewBuilder private var things: some View {
+        let screen = presenter.screen
+        if let id = screen.nextUp, let thing = presenter.thing(id) {
+            NextUpCard(thing: thing) { stack.append(.detail(id)) }
+        }
+        if !screen.todayMac.isEmpty {
+            SectionLabel(title: "On this Mac")
+            rows(screen.todayMac, more: .todayMac, moreWord: "more")
+        }
+        if !screen.todayCode.isEmpty {
+            SectionLabel(title: "In your code", trailing: repoCount(screen.todayCode.count))
+                .overlay(alignment: .top) { if !screen.todayMac.isEmpty { Rule() } }
+                .padding(.top, screen.todayMac.isEmpty ? 0 : 6)
+            rows(screen.todayCode, more: .todayCode, moreWord: screen.todayCode.count - Self.rowLimit == 1 ? "more repo" : "more repos")
+        }
+        Spacer().frame(height: 6)
+        strip
+    }
+
+    /// rows shows the first rows of a Today section, and one row that opens
+    /// the whole section when it has more. The owner's Mac has 16 Today
+    /// things, and the popover must fit on the screen (board D: "9 more
+    /// repos").
+    @ViewBuilder private func rows(_ ids: [Thing.ID], more list: TimeList, moreWord: String) -> some View {
+        ForEach(ids.prefix(Self.rowLimit), id: \.self) { id in
+            if let thing = presenter.thing(id) {
+                ThingRow(thing: thing) { stack.append(.detail(id)) }
+            }
+        }
+        if ids.count > Self.rowLimit {
+            Button { stack.append(.list(list)) } label: {
+                HStack(spacing: 10) {
+                    Spacer().frame(width: 28)
+                    Text("\(ids.count - Self.rowLimit) \(moreWord)")
+                        .font(Theme.font(13))
+                        .foregroundStyle(Theme.muted)
+                    Spacer(minLength: 0)
+                    Chevron()
+                }
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+        }
+    }
+
+    private func repoCount(_ count: Int) -> String {
+        count == 1 ? "1 repo" : "\(count) repos"
+    }
+
+    /// The strip with This week and Later: quiet, with counts, so the rest
+    /// waits (board D). A half with no thing does not open.
+    private var strip: some View {
+        HStack(spacing: 0) {
+            StripHalf(title: "This week", count: presenter.screen.thisWeek.count) { stack.append(.list(.thisWeek)) }
+            Rectangle().fill(Theme.divider).frame(width: 1)
+            StripHalf(title: "Later", count: presenter.screen.later.count) { stack.append(.list(.later)) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    // MARK: Lists
+
+    private func listView(_ list: TimeList) -> some View {
+        let ids = ids(of: list)
+        return VStack(alignment: .leading, spacing: 0) {
+            header(back: true, title: list.title, count: ids.count)
+            Rule()
+            CappedScroll(maxHeight: Self.maxScrollHeight) {
+                VStack(spacing: 0) {
+                    ForEach(ids, id: \.self) { id in
+                        if let thing = presenter.thing(id) {
+                            ThingRow(thing: thing) { stack.append(.detail(id)) }
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func ids(of list: TimeList) -> [Thing.ID] {
+        let screen = presenter.screen
+        switch list {
+        case .todayMac: return screen.todayMac
+        case .todayCode: return screen.todayCode
+        case .thisWeek: return screen.thisWeek
+        case .later: return screen.later
+        }
+    }
+
+    // MARK: Header and footer
+
+    /// The header: the title, and "Scan now", the one button that acts
+    /// (stage 1). A view opened on top has a back button in front.
+    private func header(back: Bool, title: String, count: Int? = nil) -> some View {
+        HStack(spacing: 8) {
+            if back {
+                BackButton { stack.removeLast() }
+                    .padding(.leading, -12)
+                    .padding(.trailing, -8)
+            }
+            Text(title).font(Theme.font(15, .semibold))
+            if let count {
+                Text("· \(count)").font(Theme.font(15)).foregroundStyle(Theme.quiet)
+            }
+            Spacer(minLength: 0)
+            if notice == nil {
+                Button(action: scanNow) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                        Text("Scan now").font(Theme.font(12, .medium))
+                    }
+                    .foregroundStyle(Theme.soft)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .frame(minHeight: 48)
+    }
+
+    /// The footer is one piece of news (plan task 6, ruling): an error of
+    /// the last scan when there is one, because it is the newest; else the
+    /// age of the last scan, and the one warning that changes the results on
+    /// its own line, as in the all-clear column of board D.
+    @ViewBuilder private var footer: some View {
+        let screen = presenter.screen
+        let error = screen.footerError
+        let age = screen.lastScan.map { "Checked \(checkedAgo($0, now: now))" }
+        if notice == nil, error != nil || age != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let error {
+                    FooterNote(symbol: "exclamationmark.circle", color: Theme.urgent, text: error)
+                } else if let age {
+                    Text(age)
+                    if let warning = screen.footerWarning {
+                        FooterNote(symbol: "exclamationmark.triangle", color: Theme.apricot, text: warning)
+                    }
+                }
+            }
+            .font(Theme.font(12))
+            .foregroundStyle(Theme.quiet)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.12))
+            .overlay(alignment: .top) { Rule(color: Theme.border) }
+        }
+    }
+
+    /// How many rows a Today section shows before its "more" row (board D
+    /// shows 3).
+    private static let rowLimit = 3
+    /// The most that a list or a detail view grows before it scrolls, so the
+    /// popover stays on a 13 inch screen.
+    private static let maxScrollHeight: CGFloat = 560
+}
+
+/// Route is one view opened on top of the main view.
+enum Route: Equatable {
+    case list(TimeList)
+    case detail(Thing.ID)
+}
+
+/// TimeList is a list that the popover can open: a whole Today section, or
+/// This week, or Later.
+enum TimeList: Equatable {
+    case todayMac, todayCode, thisWeek, later
+
+    var title: String {
+        switch self {
+        case .todayMac: "On this Mac"
+        case .todayCode: "In your code"
+        case .thisWeek: "This week"
+        case .later: "Later"
+        }
+    }
+}
+
+/// StripHalf is one half of the This week and Later strip.
+struct StripHalf: View {
+    let title: String
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Text("\(Text(title).foregroundStyle(Theme.soft)) \(Text("· \(count)").foregroundStyle(Theme.quiet))")
+                    .font(Theme.font(13))
+                Spacer(minLength: 0)
+                if count > 0 { Chevron() }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(count == 0)
+    }
+}
+
+/// FooterNote is a warning or an error in the footer, with its glyph.
+struct FooterNote: View {
+    let symbol: String
+    let color: Color
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(color)
+            Text(text).foregroundStyle(Theme.soft).lineLimit(2)
+        }
+    }
+}
+
+/// CappedScroll is as tall as its content up to `maxHeight`, and scrolls
+/// beyond it. A plain ScrollView in a MenuBarExtra window does not size to
+/// its content, so the height is measured and set here.
+struct CappedScroll<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .frame(height: min(max(height, 1), maxHeight))
+    }
+}

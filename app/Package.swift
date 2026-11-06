@@ -14,7 +14,7 @@ let package = Package(
     ],
     targets: [
         // FlareKit holds everything that a unit test can reach: the model,
-        // and later the engine runner and the presenter. The executable
+        // the engine runner, the presenter and the views. The executable
         // keeps only the SwiftUI entry point.
         .target(name: "FlareKit"),
         .executableTarget(name: "Flare", dependencies: ["FlareKit"]),

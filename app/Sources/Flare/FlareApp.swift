@@ -1,13 +1,66 @@
+import Combine
 import FlareKit
 import SwiftUI
 
-/// FlareApp is the menu bar app. This is a stub, so that the package builds
-/// while the model comes first; the real popover replaces it (plan task 6).
+/// FlareApp is the menu bar app (app stages design, section 4, stage 1): the
+/// arc flare icon and the popover of board D, read only.
 @main
 struct FlareApp: App {
+    // The model is made when the app starts, not when the popover first
+    // opens: a MenuBarExtra makes its content view only on the first click,
+    // and the first scan must run at launch.
+    @StateObject private var model = AppModel()
+
     var body: some Scene {
-        MenuBarExtra("Flare", systemImage: "flame") {
-            Text("Flare")
+        MenuBarExtra {
+            // The footer says "Checked 2 min ago"; the timeline redraws it
+            // each minute while the popover is open.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                PopoverView(
+                    presenter: model.presenter, now: context.date, scanNow: model.scanNow, notice: model.notice)
+            }
+        } label: {
+            Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
+                .accessibilityLabel("Flare")
         }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+/// AppModel owns the presenter and the scheduler for the life of the app.
+@MainActor
+final class AppModel: ObservableObject {
+    let presenter = Presenter()
+    /// The sentence that the popover shows in place of the lists when no
+    /// scan can run; nil when the engine is in the bundle.
+    let notice: String?
+    private let scheduler: FlareKit.Scheduler?
+
+    init() {
+        // scripts/build-app.sh puts the engine next to the app binary in
+        // Contents/MacOS. A `swift run` build has no bundle and no engine.
+        guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
+            notice = "The engine is missing from the app bundle"
+            scheduler = nil
+            return
+        }
+        notice = nil
+        let scheduler = FlareKit.Scheduler(runner: EngineRunner(executable: engine), clock: ContinuousClock())
+        scheduler.onResult = { [presenter] result in
+            presenter.apply(result, now: Date())
+        }
+        self.scheduler = scheduler
+        scheduler.start()
+        // The label reads the presenter through the model, so a change of
+        // the presenter must also tell the model's observers.
+        presenterChanges = presenter.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    private var presenterChanges: AnyCancellable?
+
+    func scanNow() {
+        scheduler?.scanNow()
     }
 }
