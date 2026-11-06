@@ -221,8 +221,24 @@ func keyOf(t *testing.T, out finding.Output, name string) string {
 }
 
 var toolNames = []string{
-	"flare_status", "flare_actions", "flare_things", "flare_finding", "flare_marked", "flare_not_checked",
+	"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked",
 	"flare_notifications", "flare_scan", "flare_mark_irrelevant", "flare_unmark",
+}
+
+// repoThingID returns the ID of a repo thing of a saved output.
+func repoThingID(t *testing.T, out finding.Output) string {
+	t.Helper()
+	var list []struct{ ID, Kind string }
+	if err := json.Unmarshal(out.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range list {
+		if th.Kind == "repo" {
+			return th.ID
+		}
+	}
+	t.Fatalf("no repo thing in %s", out.Things)
+	return ""
 }
 
 func TestToolsRefuseWhenAccessOff(t *testing.T) {
@@ -245,7 +261,7 @@ func TestToolsRefuseWhenAccessOff(t *testing.T) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
 	for _, name := range toolNames {
-		args := map[string]any{"key": "vuln|npm|x|y|1|CVE-1", "reason": "test"}
+		args := map[string]any{"key": "vuln|npm|x|y|1|CVE-1", "reason": "test", "thing_id": "repo|/x"}
 		if r := c.tool(name, args); !r.isError || r.code() != codeAccessOff {
 			t.Errorf("%s with access off: error %v, code %q, want the access off error", name, r.isError, r.code())
 		}
@@ -275,9 +291,10 @@ func TestEveryResultCarriesPrivacyNote(t *testing.T) {
 	if r := c.tool("flare_scan", nil); r.isError {
 		t.Fatalf("flare_scan: %s", r.body["error"])
 	}
-	key := keyOf(t, lastOutput(t, o), "requests")
-	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
-		r := c.tool(name, map[string]any{"key": key})
+	out := lastOutput(t, o)
+	args := map[string]any{"key": keyOf(t, out, "requests"), "thing_id": repoThingID(t, out)}
+	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
+		r := c.tool(name, args)
 		var note string
 		if err := json.Unmarshal(r.body["privacy_note"], &note); err != nil || note == "" {
 			t.Errorf("%s: privacy_note = %s, want the note", name, r.body["privacy_note"])
@@ -304,9 +321,10 @@ func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
 	if r := c.tool("flare_scan", nil); r.isError {
 		t.Fatalf("flare_scan: %s", r.body["error"])
 	}
-	key := keyOf(t, lastOutput(t, o), "requests")
-	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
-		r := c.tool(name, map[string]any{"key": key})
+	out := lastOutput(t, o)
+	args := map[string]any{"key": keyOf(t, out, "requests"), "thing_id": repoThingID(t, out)}
+	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
+		r := c.tool(name, args)
 		var complete bool
 		var errs []string
 		if json.Unmarshal(r.body["complete"], &complete) != nil || complete || json.Unmarshal(r.body["errors"], &errs) != nil || len(errs) != 1 {
@@ -639,7 +657,9 @@ func TestTheNotificationsToolShowsTheChannel(t *testing.T) {
 // were saved, and not a list it made itself. An output saved before schema 3
 // has none of them, and the tool gives the empty values of NewOutput. The
 // flaw list of a thing is left out, because a browser thing has hundreds of
-// flaws; its counts and note stay.
+// flaws; its counts and note stay. The plan of a repo is left out too
+// (TestFlareThingsLeavesOutThePlan is its row): a monorepo has a plan for
+// each lock file, and the agent reads it with flare_repo_plan.
 func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 	saved := struct{ things, done, progress string }{
 		`[{"id":"app|/Applications/Example.app","name":"Example","when":"today"}]`,
@@ -658,6 +678,12 @@ func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 			json.RawMessage(saved.done), json.RawMessage(saved.progress),
 			struct{ things, done, progress string }{
 				`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155."}]`, saved.done, saved.progress,
+			}},
+		{"TestFlareThingsLeavesOutThePlan: a repo thing gives its Dependabot page and no plan",
+			json.RawMessage(`[{"id":"repo|/r/app","kind":"repo","plan":[{"folder":"/r/app","steps":[]}],"dependabot_url":"https://github.com/o/r/security/dependabot"}]`),
+			json.RawMessage(saved.done), json.RawMessage(saved.progress),
+			struct{ things, done, progress string }{
+				`[{"id":"repo|/r/app","kind":"repo","dependabot_url":"https://github.com/o/r/security/dependabot"}]`, saved.done, saved.progress,
 			}},
 	}
 	for _, tt := range tests {
@@ -713,6 +739,62 @@ func TestTheAgentHasNoTomorrowTool(t *testing.T) {
 	for _, tl := range list.Tools {
 		if strings.Contains(strings.ToLower(tl.Name), "tomorrow") {
 			t.Errorf("tool %s lets the agent use Tomorrow", tl.Name)
+		}
+	}
+}
+
+// TestFlareRepoPlanReturnsThePlan checks that the tool gives the plan of one
+// repo thing of the saved scan as the scan wrote it, with its name, location
+// and Dependabot page, and a clear error for an ID that the scan does not
+// have, for a thing that is not a repo and for no ID.
+func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
+	const plan = `[{"folder":"/r/app/web","relative":"web","tool":"pnpm","lock_file":"pnpm-lock.yaml",` +
+		`"steps":[{"kind":"update","title":"Update","commands":["pnpm update 'a@1.0.1'"],"notes":[],"packages":[{"name":"a","from":"1.0.0","to":"1.0.1"}]}],` +
+		`"closing":"Then run your tests, commit pnpm-lock.yaml, and press Scan now."}]`
+	saved := `[{"id":"repo|/r/app","kind":"repo","name":"app","location":"/r/app","plan":` + plan +
+		`,"dependabot_url":"https://github.com/o/app/security/dependabot"},` +
+		`{"id":"app|/Applications/Zed.app","kind":"app","name":"Zed"}]`
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.Things = json.RawMessage(saved)
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+
+	r := c.tool("flare_repo_plan", map[string]any{"thing_id": "repo|/r/app"})
+	if r.isError {
+		t.Fatalf("flare_repo_plan: %s", r.body["error"])
+	}
+	for _, f := range []struct{ field, want string }{
+		{"plan", plan}, {"thing_id", `"repo|/r/app"`}, {"name", `"app"`}, {"location", `"/r/app"`},
+		{"dependabot_url", `"https://github.com/o/app/security/dependabot"`},
+	} {
+		var got, want any
+		if err := json.Unmarshal(r.body[f.field], &got); err != nil {
+			t.Fatalf("%s = %s: %v", f.field, r.body[f.field], err)
+		}
+		if err := json.Unmarshal([]byte(f.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %s, want %s", f.field, r.body[f.field], f.want)
+		}
+	}
+	var note string
+	if json.Unmarshal(r.body["privacy_note"], &note) != nil || note != PrivacyNote {
+		t.Errorf("privacy_note = %s, want the note", r.body["privacy_note"])
+	}
+
+	for _, tt := range []struct {
+		name, id, code string
+	}{
+		{"an ID the scan does not have", "repo|/r/other", codeNotFound},
+		{"a thing that is not a repo", "app|/Applications/Zed.app", codeBadRequest},
+		{"no ID", "", codeBadRequest},
+	} {
+		if r := c.tool("flare_repo_plan", map[string]any{"thing_id": tt.id}); !r.isError || r.code() != tt.code {
+			t.Errorf("%s: error %v, code %q; want %q", tt.name, r.isError, r.code(), tt.code)
 		}
 	}
 }

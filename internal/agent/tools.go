@@ -1,6 +1,7 @@
 package agent
 
-// This file holds the ten tools (engine design 12.4 and 12.5). The read
+// This file holds the eleven tools (engine design 12.4 and 12.5, and the
+// repo fix plan design, section 3). The read
 // tools answer from the last output and the notified table; none of them
 // computes findings. The agent gets the findings, the "not checked" list and
 // the notifications, and never the full inventory (engine design 12.2).
@@ -21,6 +22,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/lock"
+	"github.com/deiu/flare/internal/things"
 )
 
 // scanTimeout is how long flare_scan waits for its scan. A scan of a Mac with
@@ -31,6 +33,9 @@ const scanTimeout = 10 * time.Minute
 // keyParam describes the key parameter of the tools that take one.
 const keyParam = "The finding key, as flare_actions or flare_marked gives it."
 
+// thingParam describes the thing ID parameter of flare_repo_plan.
+const thingParam = "The ID of a repo thing, as flare_things gives it (repo|<path>)."
+
 // namedTool is one tool with its body. A read tool answers from the saved
 // scan and changes nothing.
 type namedTool struct {
@@ -39,7 +44,7 @@ type namedTool struct {
 	read bool
 }
 
-// tools returns the ten tools in the order tools/list shows them.
+// tools returns the eleven tools in the order tools/list shows them.
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	noParams := schema(nil)
@@ -49,7 +54,9 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
 			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: noParams,
-			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action, finding keys, counts (flaws by level, used in real attacks, likely to be used soon) and, for a host browser, a note on its engine; the details of each flaw come from flare_finding with a finding key. Then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
+			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action, finding keys, counts (flaws by level, used in real attacks, likely to be used soon) and, for a host browser, a note on its engine; the details of each flaw come from flare_finding with a finding key, and the fix plan of a repo from flare_repo_plan with its thing ID. Then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
+		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(map[string]string{"thing_id": thingParam}),
+			Description: "The fix plan of one repo: for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
@@ -237,7 +244,8 @@ func (s *server) actions(context.Context, toolArgs) (map[string]any, error) {
 }
 
 // things gives the things, the done things and the progress counts of the
-// saved scan as the scan wrote them, except the flaw list of each thing. The
+// saved scan as the scan wrote them, except the flaw list and the plan of
+// each thing. The
 // agent only reads them: it has no tool for the "Tomorrow" mark, because an
 // agent that hides an alert for a day hides it from the person (things
 // design, section 5).
@@ -246,7 +254,7 @@ func (s *server) things(context.Context, toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := withoutFlawList(orEmpty(out.Things, `[]`))
+	list, err := withoutDetail(orEmpty(out.Things, `[]`))
 	if err != nil {
 		return nil, err
 	}
@@ -254,21 +262,63 @@ func (s *server) things(context.Context, toolArgs) (map[string]any, error) {
 		"done": orEmpty(out.Done, `[]`), "progress": orEmpty(out.Progress, `{}`)}, nil
 }
 
-// withoutFlawList removes flaw_list from each thing. A browser thing has
-// hundreds of flaws (Arc had 419 on the owner's Mac, about 150 KB), which is
-// more than an agent's tool result can hold. The counts and the note stay,
-// and the agent reads each flaw with flare_finding by its finding key. Every
-// other field stays as the scan wrote it, so a field that this code does not
-// know still reaches the agent.
-func withoutFlawList(raw json.RawMessage) (json.RawMessage, error) {
+// withoutDetail removes flaw_list and plan from each thing (ruling R147). A
+// browser thing has hundreds of flaws (Arc had 419 on the owner's Mac, about
+// 150 KB), and a monorepo has a plan for each of its lock files, which is
+// more than an agent's tool result can hold. The counts and the note stay;
+// the agent reads each flaw with flare_finding by its finding key, and the
+// plan of one repo with flare_repo_plan. Every other field stays as the scan
+// wrote it, so a field that this code does not know still reaches the agent.
+func withoutDetail(raw json.RawMessage) (json.RawMessage, error) {
+	list, err := thingsOf(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range list {
+		delete(t, "flaw_list")
+		delete(t, "plan")
+	}
+	return json.Marshal(list)
+}
+
+// thingsOf reads the things of the saved scan field by field.
+func thingsOf(raw json.RawMessage) ([]map[string]json.RawMessage, error) {
 	var list []map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, fmt.Errorf("read the things of the saved scan: %w", err)
 	}
-	for _, t := range list {
-		delete(t, "flaw_list")
+	return list, nil
+}
+
+// repoPlan gives the plan of one repo thing of the saved scan, as the scan
+// wrote it, with its name, location and Dependabot page (repo fix plan
+// design, section 3). The plan holds package names and paths of the Mac, so
+// the handler adds the privacy note as it does to every result.
+func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error) {
+	id := strings.TrimSpace(a.ThingID)
+	if id == "" {
+		return nil, fail(codeBadRequest, "thing_id is required")
 	}
-	return json.Marshal(list)
+	out, err := s.lastOutput()
+	if err != nil {
+		return nil, err
+	}
+	list, err := thingsOf(orEmpty(out.Things, `[]`))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range list {
+		var tid, kind string
+		if json.Unmarshal(t["id"], &tid) != nil || tid != id {
+			continue
+		}
+		if json.Unmarshal(t["kind"], &kind) != nil || kind != things.KindRepo {
+			return nil, fail(codeBadRequest, "the thing %q is not a repo; only a repo has a fix plan", id)
+		}
+		return map[string]any{"last_scan": out.Generated, "thing_id": id, "name": t["name"], "location": t["location"],
+			"plan": orEmpty(t["plan"], `[]`), "dependabot_url": orEmpty(t["dependabot_url"], `""`)}, nil
+	}
+	return nil, fail(codeNotFound, "the last scan has no thing with ID %q; call flare_things for the IDs", id)
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the

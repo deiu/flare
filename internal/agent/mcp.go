@@ -26,7 +26,7 @@ const (
 	codeAccessOff   = "access_off"   // agent access is off
 	codeScanRunning = "scan_running" // engine.lock is held by another engine process
 	codeRefused     = "refused"      // engine design 12.5 does not allow the change
-	codeNotFound    = "not_found"    // no finding or no mark with this key
+	codeNotFound    = "not_found"    // no finding, mark or thing with this key or ID
 	codeNoScan      = "no_scan"      // no scan has finished yet
 	codeBadRequest  = "bad_request"  // a parameter is missing
 	codeFailed      = "failed"       // anything else
@@ -53,8 +53,9 @@ type toolFunc func(ctx context.Context, args toolArgs) (map[string]any, error)
 
 // toolArgs are the parameters that any tool takes.
 type toolArgs struct {
-	Key    string `json:"key"`
-	Reason string `json:"reason"`
+	Key     string `json:"key"`
+	Reason  string `json:"reason"`
+	ThingID string `json:"thing_id"`
 }
 
 // server answers the tools from the engine data folder. It holds no state
@@ -64,7 +65,7 @@ type server struct {
 	o engine.Options
 }
 
-// NewServer returns the MCP server with the ten Flare tools. Every tool is
+// NewServer returns the MCP server with the eleven Flare tools. Every tool is
 // added before the server runs, so the client never gets a "tools changed"
 // notification.
 func NewServer(o engine.Options) *mcp.Server {
