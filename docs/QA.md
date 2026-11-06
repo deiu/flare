@@ -196,6 +196,26 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 21. Make a VS Code extensions folder unreadable (`chmod 000 ~/.vscode/extensions`) and run a recording scan. Check that the things of its extensions show "not checked" and are not in `done`. Then give the folder its rights back (`chmod 755 ~/.vscode/extensions`).
 22. Two known paths can still give a false "done". The Chrome scan skips the folder of one extension (`Extensions/<id>`) with no word when it cannot read it. The Firefox scan skips a profile folder or `profiles.ini` with no word when it cannot read it. In both cases the things of those extensions can show as done. If a done extension is still installed, check the rights of these folders.
 
+## 4b. Stage 1, please verify
+
+Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-design.md`, section 4). An agent built it and cannot open it. Do these steps **(owner)**.
+
+1. Run `scripts/build-app.sh`. It prints the bundle path and the signing identity. It signs with your "Apple Development" identity, or ad hoc when it finds none.
+2. Copy `build/Flare.app` to `/Applications` and open it. If macOS blocks it, open it from System Settings, Privacy & Security.
+3. Look at the menu bar icon. It is a spark. With nothing due today it has no count. With things due today it shows a count. Check that the spark and the count look sharp and take the menu bar color, in a light menu bar and in a dark menu bar (ruling R126).
+4. Click the icon. The popover opens. Check its height in the real menu bar window.
+5. Read the "Next up" card. It must name the thing that matters most today, with the reason and the effort.
+6. Read the four sections: Today, This week, Later and the footer. Today shows 3 rows per section, then "N more" (R117). Open "This week" and "Later". Long lists must scroll and stop at about 560 points (R128).
+7. Hover over a row. It must show a fill.
+8. Click a row. The detail view opens. Check that the command text can be selected and copied by hand. The app never runs a command.
+9. Find a "May be behind on security fixes" row. Its effort text may be cut ("Relaun..."); the detail view shows it whole (R130).
+10. Read the footer. It says when the last scan finished ("Checked N ago"). A warning, for example a stale feed, sits on a second line (R116).
+11. Press "Scan now". The footer must show that a scan runs. After it ends, the time must say "just now".
+12. Check the text font. Inter is not installed, so the app uses the system font.
+13. Check that no notification came during all of this. The app runs `flare-engine scan --format json --background` with no `--notify`, so its scans never send a notification and never record one (R39).
+
+Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-1-*.png` show what the tests draw.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

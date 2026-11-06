@@ -6,7 +6,7 @@ their Mac, the dependencies in their code and their Docker images, how urgent
 each one is, and what to do. It has three parts: a Go pipeline that collects
 the sources and publishes a signed feed (built), a Go engine that syncs the
 feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift menu bar app
-(stage 1 in progress, in `app/`). Everything runs on the owner's Mac for now.
+(stage 1 built, waiting for the owner's live check, in `app/`). Everything runs on the owner's Mac for now.
 
 ## How instructions are organized
 
@@ -71,6 +71,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`), and the conversion cases in `pipeline/osv/<case>/` and `pipeline/cvelist/<case>/` (an upstream `input.json`, the converter's `want.json` and a `why.txt`; the tests in `internal/osvjson` and `internal/source/cvelist` run them, `-update` rewrites every `want.json`, and a `known-bug.txt` skips a case) |
 | `deploy/launchd/` | The launchd job for the pipeline |
 | `app/` | The Swift package of the menu bar app: the library `FlareKit` (the model of the engine JSON output, the engine runner and its schedule, the presenter and the SwiftUI views), the executable `Flare` (the menu bar entry point), and the tests `FlareKitTests` (Swift Testing) with the fixture `Fixtures/output.json`; `RenderTests` draws the views to PNG files in the temporary folder |
+| `scripts/build-app.sh` | Builds the engine and the app and makes `build/Flare.app` (the engine in `Contents/MacOS`, `app/Info.plist` as the template, signed with the first "Apple Development" identity, else ad hoc); it installs and launches nothing |
 | `scripts/app-fixture.sh` | Writes the app's fixture from a real `flare-engine scan` of golden layer 1 inputs and the test feed, with a temp data folder; `scripts/build-test-feed/` builds that feed |
 | `scripts/check-agent-docs.mjs` | The docs gate |
 
@@ -95,6 +96,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   one only when a task asks for a live step.
 - **`pipeline.local.yaml`** is git-ignored and holds the owner's ecosystem
   list (`npm, PyPI, Go, Debian, Alpine`). Do not commit it.
+- **The installed app scans the real engine database.** The app (`build/Flare.app`) runs `flare-engine scan` on the owner's real engine database. Never run it during a task, and never run it with an engine you changed.
 - **Live tests download a lot.** The `cvelist` live test downloads about
   650 MB into the real cache. Run a live test only for the package you
   changed.
