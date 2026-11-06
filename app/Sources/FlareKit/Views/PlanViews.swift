@@ -181,7 +181,7 @@ struct PlanStepView: View {
 
     /// How many notes and packages a step shows before its "Show all"
     /// button: enough for a usual step. With the four line cap of a long
-    /// command (CodeBlock), a step with 85 packages stays about one screen.
+    /// command (CodeBlock), a step with 85 packages stays under 1,000 points.
     static let notesShown = 3
     static let packagesShown = 5
 

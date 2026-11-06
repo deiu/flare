@@ -562,7 +562,7 @@ private func longStepOutput() throws -> ScanOutput {
 
 // A refresh of 85 packages: the command and the open override show four
 // lines each with a button, and the step shows five packages, so the view
-// stays about one screen. Without the caps it is more than 2,500 points.
+// stays under 1,000 points. Without the caps it is more than 2,500 points.
 @MainActor
 @Test func aStepOf85PackagesIsCapped() throws {
     let output = try longStepOutput()
