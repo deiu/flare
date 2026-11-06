@@ -48,9 +48,9 @@ public final class Teller: ObservableObject {
     /// scan: that scan reads the gate as it stands and may run dry.
     public func start() async {
         guard let notifier, let now = await readPermission(notifier) else { return }
-        permission = now
+        keep(now)
         if now == .notAsked {
-            permission = await notifier.askPermission()
+            keep(await notifier.askPermission())
         }
     }
 
@@ -58,7 +58,30 @@ public final class Teller: ObservableObject {
     /// keeps the answer.
     public func askPermission() async {
         guard let notifier else { return }
-        permission = await notifier.askPermission()
+        keep(await notifier.askPermission())
+    }
+
+    /// refreshPermission reads the permission again and keeps it, and never
+    /// asks. The person can change it in System Settings while Flare runs,
+    /// and the scans read it only every 4 hours, so the app calls this when
+    /// it becomes active or one of its windows (the popover) becomes key.
+    /// Then the line "Notifications are off" is true when the person looks
+    /// (Task 10). It never asks, because it runs each time the popover
+    /// opens. A read with no answer within `limit` keeps the known
+    /// permission (ruling R210).
+    public func refreshPermission() async {
+        guard let notifier, let now = await readPermission(notifier) else { return }
+        keep(now)
+    }
+
+    /// keep sets the permission only when it changed. A published value
+    /// tells its observers at each set, also with the same value, and the
+    /// permission is read before each scan, for the summary and each time a
+    /// window of Flare becomes key; the popover redraws only on a change.
+    private func keep(_ now: NotifyPermission) {
+        if permission != now {
+            permission = now
+        }
     }
 
     /// mayRecord is the gate of every run that records: true only when macOS
@@ -69,7 +92,7 @@ public final class Teller: ObservableObject {
     /// again.
     public func mayRecord() async -> Bool {
         guard let notifier, let now = await readPermission(notifier) else { return false }
-        permission = now
+        keep(now)
         return now == .allowed
     }
 

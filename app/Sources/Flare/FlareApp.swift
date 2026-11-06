@@ -22,7 +22,8 @@ struct FlareApp: App {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 PopoverView(
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
-                    notice: model.notice, chooser: model.chooser)
+                    notice: model.notice, chooser: model.chooser, teller: model.teller,
+                    notificationsButton: model.notificationsButton)
             }
         } label: {
             Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
@@ -145,6 +146,9 @@ final class AppModel: ObservableObject {
     private let summaries: SummaryLoop?
     /// The observer of the Mac's wake, kept for the life of the app.
     private var wakeObserver: (any NSObjectProtocol)?
+    /// The observers that read the notification permission again, kept for
+    /// the life of the app.
+    private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
         blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
@@ -261,9 +265,40 @@ final class AppModel: ObservableObject {
         presenterChanges = presenter.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        // The person can change the permission in System Settings while
+        // Flare runs, and the scans read it only every 4 hours. So the app
+        // reads it again when it becomes active (for example back from
+        // System Settings after "Turn on") and when one of its windows
+        // becomes key, which the popover's panel does when it opens. Both
+        // are watched, because a click on the menu bar icon is not sure to
+        // make the app active; onAppear of the popover is not used, because
+        // a MenuBarExtra window can keep its views between opens. The read
+        // never asks, and it has the 10 second limit of ruling R210.
+        for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification] {
+            permissionObservers.append(
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [teller] _ in
+                    Task { @MainActor in await teller.refreshPermission() }
+                })
+        }
     }
 
     private var presenterChanges: AnyCancellable?
+
+    /// notificationsButton is the button of the line "Notifications are
+    /// off" (ruling R198). "Allow" asks the person; macOS shows its dialog
+    /// only when it has not asked yet. "Turn on" opens Flare's notification
+    /// settings, because once macOS has a "no", a request shows nothing and
+    /// only the person can change it there. The line changes with the
+    /// answer to "Allow", or with the read when the person comes back to
+    /// Flare from System Settings.
+    func notificationsButton(_ line: NotificationsOff) {
+        switch line {
+        case .allow:
+            Task { [teller] in await teller.askPermission() }
+        case .turnOn:
+            _ = openNotificationSettings(bundleID: Bundle.main.bundleIdentifier) { NSWorkspace.shared.open($0) }
+        }
+    }
 
     func scanNow() {
         scheduler?.scanNow()

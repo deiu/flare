@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 
@@ -162,6 +163,50 @@ func aRecordingScanWithNoOutputMayHaveMissedANotification(
     await eventually("the gate to give up") { answer != nil }
     #expect(answer == false)
     #expect(teller.permission == .notAsked)
+}
+
+// The person can change the permission in System Settings while Flare runs.
+// The app reads it again when it becomes active or a window of Flare (the
+// popover) becomes key, so the line "Notifications are off" (Task 10) is
+// true when the person looks. That read must never ask: it runs each time
+// the popover opens, and a dialog then would come from nothing that the
+// person did.
+@MainActor
+@Test(arguments: [
+    ("turned off in System Settings", NotifyPermission.allowed, NotifyPermission.denied),
+    ("turned on in System Settings", .denied, .allowed),
+    ("not asked stays not asked", .notAsked, .notAsked),
+])
+func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
+    name: String, before: NotifyPermission, after: NotifyPermission
+) async {
+    let notifier = FakeNotifier(before)
+    let teller = Teller(notifier: notifier, clock: TestClock())
+    await teller.refreshPermission()
+    #expect(teller.permission == before, "\(name)")
+    notifier.current = after
+    await teller.refreshPermission()
+    #expect(teller.permission == after, "\(name)")
+    #expect(notifier.asked == 0, "\(name)")
+}
+
+// The popover observes the teller, and the permission is read before each
+// scan, for the summary and each time a window of Flare becomes key. A read
+// that gives the same permission must not tell the observers, or each read
+// redraws the popover. The count of changes is the rule here.
+@MainActor
+@Test func aReadThatGivesTheSamePermissionChangesNothing() async {
+    let notifier = FakeNotifier(.allowed)
+    let teller = Teller(notifier: notifier, clock: TestClock())
+    var changes = 0
+    let watch = teller.objectWillChange.sink { changes += 1 }
+    #expect(await teller.mayRecord())
+    #expect(changes == 1, "the first read changed notAsked to allowed")
+    #expect(await teller.mayRecord())
+    await teller.refreshPermission()
+    await teller.start()
+    #expect(changes == 1)
+    watch.cancel()
 }
 
 // The gate reads the permission before the scan, and the post comes after

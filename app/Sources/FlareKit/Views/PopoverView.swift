@@ -57,6 +57,8 @@ public struct PopoverView: View {
     let scanNow: () -> Void
     let notice: String?
     let chooser: EditorChooser?
+    let teller: Teller?
+    let notificationsButton: (NotificationsOff) -> Void
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -64,10 +66,15 @@ public struct PopoverView: View {
     /// `scanNow` starts a scan. With a `notice`, the popover shows only
     /// that sentence and no "Scan now", because no scan can run (for example
     /// when the engine is missing from the app bundle). `chooser` makes the
-    /// editor list of a repo in its detail view.
+    /// editor list of a repo in its detail view. When the permission of
+    /// `teller` is not `allowed`, the main view says that notifications are
+    /// off, and its button calls `notificationsButton` with the line that
+    /// the person saw. No teller shows no line, for the tests that are not
+    /// about it.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
-        notice: String? = nil, chooser: EditorChooser? = nil
+        notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
+        notificationsButton: @escaping (NotificationsOff) -> Void = { _ in }
     ) {
         self.presenter = presenter
         self.router = router
@@ -75,6 +82,8 @@ public struct PopoverView: View {
         self.scanNow = scanNow
         self.notice = notice
         self.chooser = chooser
+        self.teller = teller
+        self.notificationsButton = notificationsButton
     }
 
     public var body: some View {
@@ -149,6 +158,13 @@ public struct PopoverView: View {
                 AllClearView()
             case .things:
                 things
+            }
+            // The line is in the main view only, under its content and above
+            // the footer (ruling R198): a list or a detail is about one part
+            // of the results. With a notice no scan can run, so no scan can
+            // record either, and the notice is the one thing to say.
+            if let teller {
+                NotificationsOffLine(teller: teller, action: notificationsButton)
             }
         }
     }
@@ -437,6 +453,54 @@ struct ScanNowButton: View {
 
     /// The side of a small system spinner, in points.
     private static let spinnerSize: CGFloat = 16
+}
+
+/// NotificationsOffLine says that Flare cannot tell the person about urgent
+/// problems, with the button that can change it (ruling R198), and shows
+/// nothing while notifications are allowed. It observes the teller itself,
+/// as the popover observes the presenter, so it changes as soon as a read
+/// of the permission changes it. It is quiet, as the footer: Flare still
+/// shows everything in the popover, and the person may have said no on
+/// purpose.
+struct NotificationsOffLine: View {
+    @ObservedObject var teller: Teller
+    /// Called with the line that the person saw, so a permission that
+    /// changes between the drawing and the click cannot change the action.
+    let action: (NotificationsOff) -> Void
+
+    var body: some View {
+        if let line = NotificationsOff(teller.permission) {
+            content(line)
+        }
+    }
+
+    private func content(_ line: NotificationsOff) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "bell.slash")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.quiet)
+            Text(NotificationsOff.sentence)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.soft)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { action(line) } label: {
+                Text(line.button)
+                    .font(Theme.font(12, .medium))
+                    .foregroundStyle(Theme.soft)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
 }
 
 /// FooterNote is a warning or an error in the footer, with its glyph.
