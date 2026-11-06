@@ -250,7 +250,7 @@ Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-
    - Final review fix 1: a malicious-package match that is "not sure" now goes near the top of the list with no notification, like any other "not sure" match (main design 7.2 and 7.4). Ruling R66 later made one exception: the engine group of a host browser.
    - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
 3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
-4. **The older open items** in `docs/DECISIONS.md` section 4 (NVD lookups, weekly full sync, size target, EPSS rounding, UI design talk).
+4. **The older open items** in `docs/DECISIONS.md` section 4 (weekly full sync, size target, EPSS rounding, UI design talk).
 
 ## 6. How to resume with an agent
 

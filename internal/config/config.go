@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// NVDConfig controls optional NVD lookups.
+// NVDConfig controls NVD lookups.
 type NVDConfig struct {
 	Enabled          bool   `yaml:"enabled"`
 	APIKeyEnv        string `yaml:"api_key_env"`
@@ -65,7 +65,7 @@ func defaults() Config {
 		OSVEcosystems:   []string{"npm", "PyPI", "Go", "crates.io", "Maven", "RubyGems", "Packagist", "VSCode", "Debian", "Ubuntu", "Alpine"},
 		EOLProducts:     []string{"nodejs", "python", "go", "debian", "ubuntu", "alpine"},
 		HTTPConcurrency: 8,
-		NVD:             NVDConfig{APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200},
+		NVD:             NVDConfig{Enabled: true, APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200},
 		DeltaRetention:  168 * time.Hour,
 		Sources: SourceURLs{
 			OSV:                "https://storage.googleapis.com/osv-vulnerabilities",

@@ -1,5 +1,5 @@
 // Package nvd looks up CVSS severities at the NVD for CVEs that have no CNA
-// or CISA ADP severity. It is optional and off by default.
+// or CISA ADP severity. It is on by default and works without an API key.
 package nvd
 
 import (
@@ -116,9 +116,12 @@ func candidates(st *store.Store, now time.Time, limit int) ([]store.CVEFacts, er
 	return out[:max(0, min(len(out), limit))], nil
 }
 
-// Sync looks up at most MaxLookupsPerRun CVEs. A 404 or an answer without
-// vulnerabilities records the check with an unknown severity. Other errors
-// count a warning and are tried again on a later run.
+// Sync looks up at most MaxLookupsPerRun CVEs. Reaching that number is the
+// normal end of the NVD work of a run, not an error. A 404 or an answer
+// without vulnerabilities records the check with an unknown severity. Other
+// errors count a warning and are tried again on a later run. An answer that
+// means "rate limit" (403, 429 or 503) stops the lookups of this run: see
+// rateLimited.
 func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error) {
 	log := env.Log
 	if log == nil {
@@ -139,7 +142,7 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 			hdr = http.Header{"apiKey": []string{key}}
 		}
 	}
-	for _, f := range cands {
+	for i, f := range cands {
 		if err := ctx.Err(); err != nil {
 			return stats, err
 		}
@@ -147,6 +150,18 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 		if err != nil {
 			if ctx.Err() != nil {
 				return stats, ctx.Err()
+			}
+			if rateLimited(err) {
+				// Nothing is recorded for this CVE or the ones not tried, so
+				// the next run tries them first, as after any other failure.
+				stats.Warnings++
+				// api_key_set tells a refused key (a 403 at every run) from
+				// the rate limit of the keyless lookups.
+				log.Warn("NVD refused a lookup, so the NVD lookups of this run stop",
+					"source", name, "cve", f.CVE, "error", err,
+					"lookups_done", i, "lookups_left", len(cands)-i,
+					"api_key_set", hdr != nil)
+				return stats, nil
 			}
 			stats.Warnings++
 			log.Warn("NVD lookup failed", "source", name, "cve", f.CVE, "error", err)
@@ -163,6 +178,25 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 	}
 	log.Info("nvd sync", "source", name, "lookups", len(cands), "warnings", stats.Warnings)
 	return stats, nil
+}
+
+// rateLimited reports whether err is an NVD answer that means the rate limit
+// is passed. Without an API key the NVD answers 403 for this; 429 and 503 are
+// the usual answers of a busy or limiting server. Every lookup after such an
+// answer would fail and wait too, so the caller stops at the first one. The
+// fetch client does not retry a 403. For the other two it stops after its 3
+// retries, so the stop costs at most those waits (up to about 3 minutes with
+// a long Retry-After), once per run.
+func rateLimited(err error) bool {
+	var se *fetch.StatusError
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.Code {
+	case http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		return true
+	}
+	return false
 }
 
 // lookup asks the NVD about one CVE. record is false when the check must not

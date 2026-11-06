@@ -94,8 +94,9 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   `osv_ecosystems`, so a run writes to the same `pipeline.db` and feed folder
   as the launchd job and publishes a new seq. A full run
   (`bin/flare-pipeline run --config pipeline.local.yaml --full`) also
-  downloads from every source and takes 3 to 5 minutes and about 340 MB. Run
-  one only when a task asks for a live step.
+  downloads from every source and takes about 25 minutes (about 20 of them
+  are NVD lookups) and about 340 MB. Run one only when a task asks for a live
+  step.
 - **`pipeline.local.yaml`** is git-ignored and holds the owner's ecosystem
   list (`npm, PyPI, Go, Debian, Alpine`). Do not commit it.
 - **The installed app scans the real engine database.** The app (`build/Flare.app`) runs `flare-engine scan` on the owner's real engine database. Never run it during a task, and never run it with an engine you changed.

@@ -67,7 +67,7 @@ func TestLoadDefaults(t *testing.T) {
 	if !reflect.DeepEqual(cfg.EOLProducts, wantEOL) {
 		t.Errorf("EOLProducts = %v", cfg.EOLProducts)
 	}
-	if cfg.NVD != (NVDConfig{Enabled: false, APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200}) {
+	if cfg.NVD != (NVDConfig{Enabled: true, APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200}) {
 		t.Errorf("NVD = %+v", cfg.NVD)
 	}
 	wantSrc := SourceURLs{

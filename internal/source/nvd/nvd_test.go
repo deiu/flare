@@ -224,7 +224,7 @@ func TestNVDNotFoundAndEmptyRecordCheck(t *testing.T) {
 
 func TestNVDHTTPErrorWarnsAndContinues(t *testing.T) {
 	env, f := setup(t, "CVE-2026-1001", "CVE-2026-1002")
-	f.status["CVE-2026-1001"] = 503
+	f.status["CVE-2026-1001"] = 500
 	stats, err := New().Sync(context.Background(), env)
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +238,39 @@ func TestNVDHTTPErrorWarnsAndContinues(t *testing.T) {
 	}
 	if fa["CVE-2026-1002"].NVD.Level != "critical" {
 		t.Fatalf("second CVE not stored: %+v", fa["CVE-2026-1002"].NVD)
+	}
+}
+
+// A refusal for the rate limit means every later lookup would be refused
+// too, so the run stops its NVD work, records nothing for the refused CVE and
+// the ones not tried, and does not fail.
+func TestNVDRateLimitAnswerStopsLookupsWithoutError(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			env, f := setup(t, "CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "CVE-2026-1004", "CVE-2026-1005")
+			f.status["CVE-2026-1003"] = status
+			stats, err := New().Sync(context.Background(), env)
+			if err != nil {
+				t.Fatalf("Sync returned %v, want nil", err)
+			}
+			if len(f.queries) != 3 {
+				t.Fatalf("%d lookups (%v), want 3: two answered and the refused one", len(f.queries), f.queries)
+			}
+			if stats.Warnings != 1 {
+				t.Fatalf("warnings = %d, want 1", stats.Warnings)
+			}
+			fa := facts(t, env.Store)
+			for _, id := range []string{"CVE-2026-1001", "CVE-2026-1002"} {
+				if fa[id].NVDChecked.IsZero() {
+					t.Errorf("%s not recorded", id)
+				}
+			}
+			for _, id := range []string{"CVE-2026-1003", "CVE-2026-1004", "CVE-2026-1005"} {
+				if !fa[id].NVDChecked.IsZero() {
+					t.Errorf("%s recorded although it was refused or not tried", id)
+				}
+			}
+		})
 	}
 }
 

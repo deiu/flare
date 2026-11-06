@@ -11,7 +11,7 @@ workers: 0            # 0 means max(1, min(4, NumCPU/2))
 http_concurrency: 8
 delta_retention: 168h
 nvd:
-  enabled: false
+  enabled: true
   api_key_env: FLARE_NVD_API_KEY
   max_lookups_per_run: 200
 sources:
