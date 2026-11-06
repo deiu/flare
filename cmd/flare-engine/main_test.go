@@ -356,6 +356,102 @@ func TestFoldersSetNeedsAPerson(t *testing.T) {
 	}
 }
 
+// loadSettings reads the stored settings of a data folder.
+func loadSettings(t *testing.T, data string) edb.Settings {
+	t.Helper()
+	o := engine.DefaultOptions()
+	o.DataDir = data
+	st, err := agent.LoadSettings(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// withApp makes the parent check of --app give err until the test ends.
+func withApp(t *testing.T, err error) {
+	t.Helper()
+	old := fromApp
+	fromApp = func() error { return err }
+	t.Cleanup(func() { fromApp = old })
+}
+
+// TestTheAppPathIsRefusedOutsideTheApp checks ruling R189 with the real
+// parent check: the test binary is not the Flare app, so --app exits 5 and
+// changes nothing, even with a person who would type yes at a terminal.
+func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
+	data, folder := t.TempDir(), t.TempDir()
+	withTerminal(t, true, "yes\n")
+	for _, args := range [][]string{
+		{"folders", "set", "--app", "--data", data, "--", folder},
+		{"agent", "enable", "--app", "--data", data},
+	} {
+		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitNotConfirmed {
+			t.Errorf("%v: exit code = %d, want %d", args, code, exitNotConfirmed)
+		}
+	}
+	st := loadSettings(t, data)
+	if st.AgentAccess || len(st.Folders) != 0 {
+		t.Errorf("settings = %+v, want access off and no folders", st)
+	}
+}
+
+// TestTheAppPathSetsFoldersAndAccess checks that the app, once the parent
+// check passes, sets the folders and turns access on with no terminal, and
+// that no folder argument clears the list (ruling R190).
+func TestTheAppPathSetsFoldersAndAccess(t *testing.T) {
+	data, a, b := t.TempDir(), t.TempDir(), t.TempDir()
+	withTerminal(t, false, "")
+	withApp(t, nil)
+	steps := []struct {
+		name        string
+		args        []string
+		want        int
+		wantFolders []string
+		wantAccess  bool
+	}{
+		{"set stores each folder", []string{"folders", "set", "--app", "--data", data, "--", a, b}, exitOK, []string{a, b}, false},
+		{"enable turns access on", []string{"agent", "enable", "--app", "--data", data}, exitOK, []string{a, b}, true},
+		{"an empty folder name is a usage error", []string{"folders", "set", "--app", "--data", data, "--", a, ""}, exitUsage, []string{a, b}, true},
+		{"no folder clears the list", []string{"folders", "set", "--app", "--data", data, "--"}, exitOK, nil, true},
+	}
+	for _, s := range steps {
+		if code := dispatch(s.args, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
+			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+		st := loadSettings(t, data)
+		if !slices.Equal(st.Folders, s.wantFolders) || st.AgentAccess != s.wantAccess {
+			t.Errorf("%s: folders = %v, access = %v; want %v, %v", s.name, st.Folders, st.AgentAccess, s.wantFolders, s.wantAccess)
+		}
+	}
+}
+
+// TestTheAppPathKeepsAFolderWithACommaWhole checks ruling R190 and Review
+// Focus 8 of the plan: with --app, a comma or a leading dash stays in the
+// folder name.
+func TestTheAppPathKeepsAFolderWithACommaWhole(t *testing.T) {
+	data := t.TempDir()
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"a,b", "-dash"} {
+		if err := os.Mkdir(name, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withApp(t, nil)
+	args := []string{"folders", "set", "--app", "--data", data, "--", "a,b", "-dash"}
+	if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("exit code = %d, want %d", code, exitOK)
+	}
+	want := []string{filepath.Join(wd, "a,b"), filepath.Join(wd, "-dash")}
+	if got := loadSettings(t, data).Folders; !slices.Equal(got, want) {
+		t.Errorf("folders = %v, want %v", got, want)
+	}
+}
+
 func TestTextOutputSaysWhenTheDataFolderIsAboveItsLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

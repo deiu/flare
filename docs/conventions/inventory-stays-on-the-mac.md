@@ -8,9 +8,10 @@ requirement: >
   sends requests only to the configured feed URL and never sends what it
   found on the Mac. The one exception is agent access (engine design 12):
   the MCP server gives the findings to the user's local agent, only after a
-  person turns access on in a terminal, and every answer carries the privacy
-  note. Only the harness runs reference tools that send package
-  lists to their own services, and only when someone starts it. Private names
+  person turns access on in a terminal, or in the Flare app's confirmation
+  dialog (R189, R191), and every answer carries the privacy note. Only the
+  harness runs reference tools that send package lists to their own
+  services, and only when someone starts it. Private names
   (the owner's repos, apps, packages) never go into a file in Git: layer 3
   results stay outside the repo.
 purpose: >

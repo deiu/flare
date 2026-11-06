@@ -43,7 +43,11 @@ repo="$PWD"
 app="$repo/build/Flare.app"
 
 # Find the identity first, so a missing one stops before the slow builds.
-codesign_flags=()
+# Every build signs with the hardened runtime, so no program can load its
+# own code into Flare or the engine with DYLD_INSERT_LIBRARIES. The engine
+# trusts its parent only by the parent's signature (ruling R236). Neither
+# program needs an entitlement: no JIT, no plug-ins, no Apple Events.
+codesign_flags=(--options runtime)
 if [ "$notarize" = 1 ]; then
 	# Match the team inside the name, so another team's identity is never used.
 	identity="$(security find-identity -v -p codesigning |
@@ -54,8 +58,8 @@ if [ "$notarize" = 1 ]; then
 	fi
 	label="$(security find-identity -v -p codesigning |
 		sed -n "s/^.*\"\(Developer ID Application: [^\"]*(${team})\)\".*/\1/p" | head -n 1)"
-	# Notarization needs the hardened runtime and a secure timestamp.
-	codesign_flags=(--options runtime --timestamp)
+	# Notarization also needs a secure timestamp.
+	codesign_flags+=(--timestamp)
 else
 	# First "Apple Development:" identity, else ad hoc. Never "Developer ID".
 	identity="$(security find-identity -v -p codesigning |
@@ -92,7 +96,7 @@ plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
 
 # Sign the inner engine first, then the bundle. No --deep, so each
-# signature stays its own. The hardened runtime is only for notarized builds.
+# signature stays its own.
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"

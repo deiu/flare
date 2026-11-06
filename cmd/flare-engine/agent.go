@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -24,6 +25,11 @@ var (
 	stdinIsTerminal           = func() bool { return agent.IsTerminal(os.Stdin) }
 )
 
+// fromApp says whether the Flare app started this engine, which `--app` on
+// `folders set` and `agent enable` needs in place of the typed yes (ruling
+// R189). Tests replace it, because the test binary is never the app.
+var fromApp = agent.FromApp
+
 // confirm asks the person at the terminal to type yes. The prompt goes to
 // stderr, because stdout of some commands is JSON.
 func confirm(stderr io.Writer, prompt string) error {
@@ -32,9 +38,12 @@ func confirm(stderr io.Writer, prompt string) error {
 
 // confirmCode returns the exit code of a failed confirmation and says why.
 func confirmCode(stderr io.Writer, cmd string, err error) int {
-	if errors.Is(err, agent.ErrNoTerminal) {
+	switch {
+	case errors.Is(err, agent.ErrNoTerminal):
 		fmt.Fprintf(stderr, "flare-engine %s: this acts for you, so run it yourself in a terminal; an agent cannot confirm it\n", cmd)
-	} else {
+	case errors.Is(err, agent.ErrNotTheApp):
+		fmt.Fprintf(stderr, "flare-engine %s: --app is for the Flare app; run the command without --app in a terminal (%v)\n", cmd, err)
+	default:
 		fmt.Fprintf(stderr, "flare-engine %s: %v\n", cmd, err)
 	}
 	return exitNotConfirmed
@@ -65,7 +74,7 @@ func writeCode(stderr io.Writer, cmd string, err error) int {
 	return exitFatal
 }
 
-const agentUsage = "usage: flare-engine agent <enable|disable|setup> [--data DIR]"
+const agentUsage = "usage: flare-engine agent <enable [--app]|disable|setup> [--data DIR]"
 
 // agentCmd runs `flare-engine agent`: it turns agent access on (after the
 // warning and a typed yes) or off, or prints the configuration lines for the
@@ -76,6 +85,12 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	set := flag.NewFlagSet("agent "+args[0], flag.ContinueOnError)
+	// Only enable has --app: disable needs no person, and setup changes
+	// nothing.
+	app := new(bool)
+	if args[0] == "enable" {
+		app = set.Bool("app", false, "skip the warning and the typed yes; works only when the Flare app starts the engine")
+	}
 	dataDir, code := dataFlags(set, args[1:], stderr)
 	if code >= 0 {
 		return code
@@ -88,9 +103,17 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	o.DataDir = dataDir
 	switch args[0] {
 	case "enable":
-		fmt.Fprint(stderr, agent.Warning)
-		if err := confirm(stderr, "Type yes to turn on agent access: "); err != nil {
-			return confirmCode(stderr, "agent enable", err)
+		if *app {
+			// The app showed its own warning and its own confirmation
+			// (ruling R191), so the engine shows neither.
+			if err := fromApp(); err != nil {
+				return confirmCode(stderr, "agent enable", err)
+			}
+		} else {
+			fmt.Fprint(stderr, agent.Warning)
+			if err := confirm(stderr, "Type yes to turn on agent access: "); err != nil {
+				return confirmCode(stderr, "agent enable", err)
+			}
 		}
 		if err := agent.SetAccess(o, true, time.Now()); err != nil {
 			return writeCode(stderr, "agent enable", err)
@@ -121,7 +144,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-const foldersUsage = "usage: flare-engine folders <set a,b|show> [--data DIR]"
+const foldersUsage = "usage: flare-engine folders <set a,b|show> [--data DIR]\n       flare-engine folders set --app [--data DIR] -- [folder ...]  (the Flare app only)"
 
 // foldersCmd runs `flare-engine folders`: it stores the code folders that a
 // scan given none reads, so a scan that the agent starts covers the same code
@@ -132,6 +155,10 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	set := flag.NewFlagSet("folders "+args[0], flag.ContinueOnError)
+	app := new(bool)
+	if args[0] == "set" {
+		app = set.Bool("app", false, "skip the typed yes, and take each argument as one folder; works only when the Flare app starts the engine")
+	}
 	dataDir, code := dataFlags(set, args[1:], stderr)
 	if code >= 0 {
 		return code
@@ -139,13 +166,31 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 	o := engine.DefaultOptions()
 	o.DataDir = dataDir
 	switch {
-	case args[0] == "set" && set.NArg() == 1:
-		// Engine design 12.5 and 12.6: the folders decide what the owner's
-		// and the agent's scans read, so changing them acts for the owner and
-		// a person confirms it.
-		folders := splitList(set.Arg(0))
-		if err := confirm(stderr, fmt.Sprintf("Scan these folders for code: %v? Type yes: ", folders)); err != nil {
-			return confirmCode(stderr, "folders set", err)
+	case args[0] == "set" && (*app || set.NArg() == 1):
+		var folders []string
+		if *app {
+			// Ruling R190: the app passes each folder as its own argument
+			// after --, so a comma or a leading dash in a name stays in the
+			// name. No argument at all is the empty list: the person
+			// removed the last folder.
+			// The parent check goes first, so every --app from a shell
+			// exits 5, whatever its arguments.
+			if err := fromApp(); err != nil {
+				return confirmCode(stderr, "folders set", err)
+			}
+			folders = set.Args()
+			if slices.Contains(folders, "") {
+				fmt.Fprintln(stderr, "flare-engine folders set: an empty folder name")
+				return exitUsage
+			}
+		} else {
+			// Engine design 12.5 and 12.6: the folders decide what the
+			// owner's and the agent's scans read, so changing them acts for
+			// the owner and a person confirms it.
+			folders = splitList(set.Arg(0))
+			if err := confirm(stderr, fmt.Sprintf("Scan these folders for code: %v? Type yes: ", folders)); err != nil {
+				return confirmCode(stderr, "folders set", err)
+			}
 		}
 		if err := agent.SetFolders(o, folders); err != nil {
 			return writeCode(stderr, "folders set", err)
