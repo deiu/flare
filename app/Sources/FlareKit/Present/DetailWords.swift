@@ -91,30 +91,16 @@ func countsLine(_ thing: Thing) -> (total: String, parts: [CountsPart]) {
     return (total, parts.filter { $0.0 > 0 }.map { CountsPart(words: "\($0.0) \($0.1)", urgent: $0.2) })
 }
 
-/// hostEngine gives the browser whose versions fix the flaws of a host
-/// browser such as Arc: "Chrome" or "Firefox", else nil. The engine marks
-/// such a thing with its note, which names the upstream browser ("Chrome
-/// has fixes up to …"), and with a "Check <App> for an update" action. A
-/// "Check" thing without a note has no engine flaw with a fix (engineNote
-/// is empty then), so its rows say "No fix yet" and the browser is not
-/// needed.
-func hostEngine(_ thing: Thing) -> String? {
-    guard let note = thing.note else { return nil }
-    for browser in ["Chrome", "Firefox"] where note.contains("\(browser) has fixes up to") {
-        return browser
-    }
-    return nil
-}
-
-/// fixedWords gives the words of the fixed version of a flaw. On a host
-/// browser the version is a Chrome or Firefox version, which the person
-/// never sees on the app, so the browser is named.
-func fixedWords(_ fixed: String, engine: String?) -> String {
+/// fixedWords gives the words of the fixed version of a flaw. The version
+/// of an engine flaw of a host browser is a Chrome or Firefox version, which
+/// the person never sees on the app, so the engine's `fixed_in` names the
+/// browser; any other version is the thing's own.
+func fixedWords(_ fixed: String, fixedIn: String) -> String {
     if fixed.isEmpty {
         return "No fix yet"
     }
-    if let engine {
-        return "Fixed in \(engine) \(fixed)"
+    if !fixedIn.isEmpty {
+        return "Fixed in \(fixedIn) \(fixed)"
     }
     return "Fixed in \(fixed)"
 }

@@ -160,17 +160,18 @@ private func detailOutput() throws -> ScanOutput {
 /// flawJSON is one flaw as the engine writes it in `flaw_list`.
 private func flawJSON(
     _ id: String, _ title: String, level: String, exploited: Bool = false, likely: Bool = false,
-    fixed: String, url: String = "https://example.com/advisories/1", attack: String = ""
+    fixed: String, url: String = "https://example.com/advisories/1", attack: String = "", fixedIn: String = ""
 ) -> String {
     """
     {"id": "\(id)", "title": "\(title)", "level": "\(level)", "exploited": \(exploited), "likely": \(likely),
-     "fixed": "\(fixed)", "url": "\(url)", "attack_url": "\(attack)"}
+     "fixed": "\(fixed)", "url": "\(url)", "attack_url": "\(attack)", "fixed_in": "\(fixedIn)"}
     """
 }
 
 /// flawsOutput has an app with five flaws of every kind of row, and a host
-/// browser like Arc with 60 flaws whose fixes are Chrome versions, the
-/// check_update effort and the engine note. The fixture has neither. The
+/// browser like Arc with 60 flaws: engine flaws fixed in Chrome versions,
+/// one flaw of its own fixed in its own version, the check_update effort
+/// and the engine note. The fixture has neither. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
 private func flawsOutput() throws -> ScanOutput {
@@ -196,13 +197,17 @@ private func flawsOutput() throws -> ScanOutput {
     var browserFlaws = [
         flawJSON(
             "CVE-2026-9001", "Out of bounds memory access in V8", level: "high", exploited: true, fixed: "157.0.8103.38",
-            attack: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-9001"),
-        flawJSON("CVE-2026-9002", "Use after free in Dawn", level: "critical", likely: true, fixed: "156.0.8095.12"),
+            attack: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-9001",
+            fixedIn: "Chrome"),
+        flawJSON("CVE-2026-9002", "Use after free in Dawn", level: "critical", likely: true, fixed: "156.0.8095.12", fixedIn: "Chrome"),
+        // The browser's own flaw: its fix is a version of the browser, not
+        // of Chrome.
+        flawJSON("CVE-2026-9003", "Sidebar lets a page read the history of another space", level: "high", fixed: "1.170.0"),
     ]
-    browserFlaws += (3...60).map { i in
+    browserFlaws += (4...60).map { i in
         flawJSON(
             "CVE-2026-9\(String(format: "%03d", i))", browserTitles[i % browserTitles.count],
-            level: levels[i % levels.count], fixed: i % 2 == 0 ? "157.0.8103.38" : "156.0.8095.12")
+            level: levels[i % levels.count], fixed: i % 2 == 0 ? "157.0.8103.38" : "156.0.8095.12", fixedIn: "Chrome")
     }
     let note = "Example Browser uses Chromium 155.0.8059.80. Chrome has fixes up to 157.0.8103.38. "
         + "Example Browser may already have some of these fixes, because Flare compares its Chromium version only. "
@@ -248,8 +253,8 @@ private func flawsOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 450)
 }
 
-// A host browser like Arc: "Check for an update", the note under the counts
-// and the fixed versions named as Chrome versions.
+// A host browser like Arc: "Check for an update", the note under the counts,
+// the engine fixes named as Chrome versions and its own fix as its own.
 @MainActor
 @Test func theDetailOfAHostBrowserRenders() throws {
     let output = try flawsOutput()

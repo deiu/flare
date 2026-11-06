@@ -32,7 +32,7 @@ struct FlawsSection: View {
             if !thing.flawList.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(thing.flawList.prefix(Self.shown)) { flaw in
-                        FlawRow(flaw: flaw, engine: hostEngine(thing), titleLines: 2)
+                        FlawRow(flaw: flaw, titleLines: 2)
                     }
                 }
                 .padding(.top, 4)
@@ -74,7 +74,7 @@ struct FlawListView: View {
             }
             .padding(.bottom, 2)
             ForEach(thing.flawList) { flaw in
-                FlawRow(flaw: flaw, engine: hostEngine(thing), titleLines: 3)
+                FlawRow(flaw: flaw, titleLines: 3)
             }
         }
         .padding(.horizontal, 16)
@@ -105,8 +105,6 @@ struct CountsText: View {
 /// tag when attackers use it or may soon, its fixed version and its links.
 struct FlawRow: View {
     let flaw: Flaw
-    /// The browser whose versions fix the flaws of a host browser, or nil.
-    let engine: String?
     /// The most lines the title takes: 2 in the detail view, 3 in the full
     /// list, where there is room to read more.
     let titleLines: Int
@@ -147,7 +145,7 @@ struct FlawRow: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Text(fixedWords(flaw.fixed, engine: engine))
+                    Text(fixedWords(flaw.fixed, fixedIn: flaw.fixedIn))
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)

@@ -164,10 +164,15 @@ public struct Flaw: Decodable, Sendable, Identifiable {
     public let url: String
     /// The catalog page of a flaw used in real attacks, or "".
     public let attackURL: String
+    /// The browser whose version `fixed` is ("Chrome", "Firefox") for an
+    /// engine flaw of a host browser such as Arc; "" when `fixed` is a
+    /// version of the thing itself.
+    public let fixedIn: String
 
     enum CodingKeys: String, CodingKey {
         case id, title, level, exploited, likely, fixed, url
         case attackURL = "attack_url"
+        case fixedIn = "fixed_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -182,6 +187,7 @@ public struct Flaw: Decodable, Sendable, Identifiable {
         fixed = try c.decodeIfPresent(String.self, forKey: .fixed) ?? ""
         url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
         attackURL = try c.decodeIfPresent(String.self, forKey: .attackURL) ?? ""
+        fixedIn = try c.decodeIfPresent(String.self, forKey: .fixedIn) ?? ""
     }
 }
 

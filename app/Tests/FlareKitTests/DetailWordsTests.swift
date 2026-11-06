@@ -74,24 +74,18 @@ func theCountsLineNamesTheCountsThatAreNotZero(
     #expect(line.parts == parts, "\(name)")
 }
 
-/// The note as engineNote writes it for a Chromium or a Gecko host.
-private func note(engine: String, upstream: String) -> String {
-    #", "note": "Example uses \#(engine) 155.0.8059.80. \#(upstream) has fixes up to 157.0.8103.38. Example may already have some of these fixes.""#
-}
-
-// On a host browser the fixed version of a flaw is a version of the
-// upstream browser, so the words name it; elsewhere the version is the
-// thing's own.
+// The fixed version of an engine flaw of a host browser is a version of the
+// upstream browser, so the words name it; the app's own flaws on the same
+// thing keep their own version.
 @Test(arguments: [
-    ("a Chromium host", note(engine: "Chromium", upstream: "Chrome"), "157.0.8103.38", "Fixed in Chrome 157.0.8103.38"),
-    ("a Gecko host", note(engine: "Gecko", upstream: "Firefox"), "140.0", "Fixed in Firefox 140.0"),
-    ("an app with no note", "", "3.0.0", "Fixed in 3.0.0"),
-    ("a host with no fix", note(engine: "Chromium", upstream: "Chrome"), "", "No fix yet"),
+    ("a Chromium engine flaw", "157.0.8103.38", "Chrome", "Fixed in Chrome 157.0.8103.38"),
+    ("a Gecko engine flaw", "140.0", "Firefox", "Fixed in Firefox 140.0"),
+    ("the host's own flaw", "1.170.0", "", "Fixed in 1.170.0"),
+    ("an engine flaw with no fix", "", "Chrome", "No fix yet"),
     ("no fix", "", "", "No fix yet"),
 ] as [(String, String, String, String)])
-func theFixedVersionNamesTheBrowserOfAHost(name: String, extra: String, fixed: String, want: String) throws {
-    let t = try thing(effort: "check_update", title: "Check Example for an update", extra: extra)
-    #expect(fixedWords(fixed, engine: hostEngine(t)) == want, "\(name)")
+func theFixedVersionNamesTheBrowserOfAnEngineFix(name: String, fixed: String, fixedIn: String, want: String) {
+    #expect(fixedWords(fixed, fixedIn: fixedIn) == want, "\(name)")
 }
 
 // Only a web link opens: a record could hold a link of another scheme that
