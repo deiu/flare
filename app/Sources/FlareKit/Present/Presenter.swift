@@ -85,7 +85,10 @@ public enum IconState: Sendable, Equatable {
         let visible = output.things.filter { ($0.tomorrowUntil ?? .distantPast) <= now }
         let today = visible.filter { $0.when == "today" }
         let thisWeek = visible.filter { $0.when == "this_week" }
-        let later = visible.filter { $0.when == "later" }
+        // A time word that this app does not know (from a newer engine) goes
+        // to Later, so the thing still shows and never gives a false all
+        // clear (ruling R131).
+        let later = visible.filter { $0.when != "today" && $0.when != "this_week" }
 
         // The engine order is the display order. Next up is a Today thing
         // when there is one, so the list never repeats it.
@@ -96,7 +99,9 @@ public enum IconState: Sendable, Equatable {
         var screen = Screen.initial
         screen.state = nextUp == nil && later.isEmpty ? .allClear : .things
         screen.nextUp = nextUp?.id
-        screen.todayMac = todayRest.filter { $0.place == "mac" }.map(\.id)
+        // A place that this app does not know goes to "On this Mac", for the
+        // same reason as an unknown time word (ruling R131).
+        screen.todayMac = todayRest.filter { $0.place != "code" }.map(\.id)
         screen.todayCode = todayRest.filter { $0.place == "code" }.map(\.id)
         screen.thisWeek = listed.map(\.id)
         screen.later = later.map(\.id)

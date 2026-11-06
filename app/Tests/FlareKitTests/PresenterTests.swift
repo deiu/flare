@@ -105,12 +105,28 @@ private let day: TimeInterval = 86_400
     #expect(presenter.screen.thisWeek.isEmpty)
 }
 
+// A newer engine may send a time word or a place that this app does not
+// know. The thing must still show somewhere, and must not give a false all
+// clear (ruling R131, doubt-means-not-sure).
 @MainActor
-@Test func aThingWithAnUnknownWhenShowsInNoList() throws {
+@Test func aThingWithAnUnknownWhenGoesToLater() throws {
     let presenter = shown(try output(things: [thingJSON("x", when: "someday")]))
     let screen = presenter.screen
+    #expect(screen.state == .things)
     #expect(screen.nextUp == nil)
-    #expect(screen.todayMac.isEmpty && screen.todayCode.isEmpty && screen.thisWeek.isEmpty && screen.later.isEmpty)
+    #expect(screen.later == ["x"])
+}
+
+// The thing with the unknown place is the second Today thing, because the
+// first one is Next up, where the place does not count.
+@MainActor
+@Test func aTodayThingWithAnUnknownPlaceGoesToOnThisMac() throws {
+    let presenter = shown(try output(things: [thingJSON("a"), thingJSON("y", place: "cloud")]))
+    let screen = presenter.screen
+    #expect(screen.state == .things)
+    #expect(screen.nextUp == "a")
+    #expect(screen.todayMac == ["y"])
+    #expect(screen.todayCode.isEmpty)
 }
 
 @MainActor
