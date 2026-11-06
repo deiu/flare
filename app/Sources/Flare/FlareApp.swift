@@ -21,8 +21,8 @@ struct FlareApp: App {
             // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 PopoverView(
-                    presenter: model.presenter, now: context.date, scanNow: model.scanNow, notice: model.notice,
-                    chooser: model.chooser)
+                    presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
+                    notice: model.notice, chooser: model.chooser)
             }
         } label: {
             Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
@@ -55,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class AppModel: ObservableObject {
     let presenter = Presenter()
+    /// The views opened on top of the popover's main view. The model keeps
+    /// them for the life of the app, so the popover opens where the person
+    /// left it.
+    let router = PopoverRouter()
     /// The teller decides when a scan may record its notifications as sent,
     /// and shows the banner of a scan that recorded.
     let teller = Teller(notifier: AppDelegate.notifier)

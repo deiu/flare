@@ -113,7 +113,8 @@ private func detailOutput() throws -> ScanOutput {
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "popover")
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "popover")
     expectPopoverSized(image, minHeight: 300)
 }
 
@@ -123,7 +124,8 @@ private func detailOutput() throws -> ScanOutput {
     let output = try smallOutput()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "all-clear")
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "all-clear")
     expectPopoverSized(image, minHeight: 120)
 }
 
@@ -139,7 +141,7 @@ private func detailOutput() throws -> ScanOutput {
     presenter.scanStarted()
     #expect(presenter.screen.scanning)
     let image = try await renderInWindow(
-        PopoverView(presenter: presenter, now: now, scanNow: {}), name: "header-scanning")
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-scanning")
     expectPopoverSized(image, minHeight: 100)
 }
 
@@ -153,7 +155,8 @@ private func detailOutput() throws -> ScanOutput {
     let now = output.generated.addingTimeInterval(23 * 3_600)
     presenter.apply(.output(output), now: now)
     #expect(presenter.screen.scanIsOverdue(now: now))
-    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "header-overdue")
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-overdue")
     expectPopoverSized(image, minHeight: 100)
 }
 
@@ -308,7 +311,8 @@ private func flawsOutput() throws -> ScanOutput {
     presenter.apply(.output(output), now: now)
     let id = output.things[1].id
     let image = try await renderInWindow(
-        PopoverView(presenter: presenter, now: now, scanNow: {}, opened: [.detail(id), .flaws(id)]), name: "flaw-list")
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id), .flaws(id)]), now: now, scanNow: {}),
+        name: "flaw-list")
     #expect(image.height >= 560 * 2)
     #expect(image.height <= 720 * 2)
 }
@@ -387,7 +391,8 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     #expect(presenter.screen.nextUp == nil)
-    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "later-only")
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "later-only")
     // The header, the calm block and the strip; this output gives no footer.
     expectPopoverSized(image, minHeight: 150)
 }
@@ -401,7 +406,8 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let image = try await renderInWindow(
-        PopoverView(presenter: presenter, now: now, scanNow: {}, opened: [.list(.thisWeek)]), name: "list-this-week")
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.list(.thisWeek)]), now: now, scanNow: {}),
+        name: "list-this-week")
     // The header, the capped list and the footer: more than the cap, and
     // much less than 20 rows of 48 points.
     #expect(image.height >= 560 * 2)

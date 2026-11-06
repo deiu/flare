@@ -10,7 +10,8 @@ import SwiftUI
 // popover; a detail opens the list of all the flaws of its thing.
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
-// NavigationStack blank in the render tests.
+// NavigationStack blank in the render tests. The stack lives in a
+// PopoverRouter that the app owns, so code outside the view can open a view.
 
 /// checkedAgo gives the age of the last scan in words for the header. The
 /// words are written here and not by RelativeDateTimeFormatter, because that
@@ -51,45 +52,34 @@ func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
 /// PopoverView is everything that the menu bar icon opens.
 public struct PopoverView: View {
     @ObservedObject var presenter: Presenter
+    @ObservedObject var router: PopoverRouter
     let now: Date
     let scanNow: () -> Void
     let notice: String?
     let chooser: EditorChooser?
 
-    /// The views opened on top of the main view; the last one shows. Back
-    /// removes the last one.
-    @State private var stack: [Route] = []
-
-    /// Makes the popover. `now` is the time that the header counts the age
-    /// of the last scan from; the app gives the real time, a test a fixed
-    /// one. `scanNow` starts a scan. With a `notice`, the popover shows only
+    /// Makes the popover. `router` holds the views opened on top of the
+    /// main view. `now` is the time that the header counts the age of the
+    /// last scan from; the app gives the real time, a test a fixed one.
+    /// `scanNow` starts a scan. With a `notice`, the popover shows only
     /// that sentence and no "Scan now", because no scan can run (for example
     /// when the engine is missing from the app bundle). `chooser` makes the
     /// editor list of a repo in its detail view.
     public init(
-        presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil,
-        chooser: EditorChooser? = nil
-    ) {
-        self.init(presenter: presenter, now: now, scanNow: scanNow, notice: notice, opened: [], chooser: chooser)
-    }
-
-    // The render tests open a list on top of the main view, because a click
-    // cannot reach the popover in ImageRenderer.
-    init(
-        presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil, opened: [Route],
-        chooser: EditorChooser? = nil
+        presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
+        notice: String? = nil, chooser: EditorChooser? = nil
     ) {
         self.presenter = presenter
+        self.router = router
         self.now = now
         self.scanNow = scanNow
         self.notice = notice
         self.chooser = chooser
-        _stack = State(initialValue: opened)
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            switch stack.last {
+            switch router.stack.last {
             case nil:
                 main
             case .list(let list):
@@ -98,8 +88,8 @@ public struct PopoverView: View {
                 if let thing = presenter.thing(id) {
                     CappedScroll(maxHeight: Self.maxScrollHeight) {
                         DetailView(
-                            thing: thing, sentence: presenter.sentence(for:), back: { stack.removeLast() },
-                            showFlaws: { stack.append(.flaws(id)) }, chooser: chooser)
+                            thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
+                            showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser)
                     }
                 } else {
                     gone
@@ -166,7 +156,7 @@ public struct PopoverView: View {
     @ViewBuilder private var things: some View {
         let screen = presenter.screen
         if let id = screen.nextUp, let thing = presenter.thing(id) {
-            NextUpCard(thing: thing) { stack.append(.detail(id)) }
+            NextUpCard(thing: thing) { router.stack.append(.detail(id)) }
         } else {
             // No Next up means no Today and no This week thing: only Later
             // has things. Board D shows its calm block for that day, so the
@@ -194,11 +184,11 @@ public struct PopoverView: View {
     @ViewBuilder private func rows(_ ids: [Thing.ID], more list: TimeList, moreWord: String) -> some View {
         ForEach(ids.prefix(Self.rowLimit), id: \.self) { id in
             if let thing = presenter.thing(id) {
-                ThingRow(thing: thing) { stack.append(.detail(id)) }
+                ThingRow(thing: thing) { router.stack.append(.detail(id)) }
             }
         }
         if ids.count > Self.rowLimit {
-            Button { stack.append(.list(list)) } label: {
+            Button { router.stack.append(.list(list)) } label: {
                 HStack(spacing: 10) {
                     Spacer().frame(width: 28)
                     Text("\(ids.count - Self.rowLimit) \(moreWord)")
@@ -224,9 +214,13 @@ public struct PopoverView: View {
     /// waits (board D). A half with no thing does not open.
     private var strip: some View {
         HStack(spacing: 0) {
-            StripHalf(title: "This week", count: presenter.screen.thisWeek.count) { stack.append(.list(.thisWeek)) }
+            StripHalf(title: "This week", count: presenter.screen.thisWeek.count) {
+                router.stack.append(.list(.thisWeek))
+            }
             Rectangle().fill(Theme.divider).frame(width: 1)
-            StripHalf(title: "Later", count: presenter.screen.later.count) { stack.append(.list(.later)) }
+            StripHalf(title: "Later", count: presenter.screen.later.count) {
+                router.stack.append(.list(.later))
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .top) { Rule() }
@@ -243,7 +237,7 @@ public struct PopoverView: View {
                 VStack(spacing: 0) {
                     ForEach(ids, id: \.self) { id in
                         if let thing = presenter.thing(id) {
-                            ThingRow(thing: thing) { stack.append(.detail(id)) }
+                            ThingRow(thing: thing) { router.stack.append(.detail(id)) }
                         }
                     }
                 }
@@ -278,7 +272,7 @@ public struct PopoverView: View {
     private func header(back: Bool, title: String, count: Int? = nil) -> some View {
         HStack(spacing: 8) {
             if back {
-                BackButton { stack.removeLast() }
+                BackButton { router.stack.removeLast() }
                     .padding(.leading, -12)
                     .padding(.trailing, -8)
             }
@@ -356,17 +350,9 @@ public struct PopoverView: View {
     private static let maxScrollHeight: CGFloat = 560
 }
 
-/// Route is one view opened on top of the main view.
-enum Route: Equatable {
-    case list(TimeList)
-    case detail(Thing.ID)
-    /// Every flaw of a thing, opened from its detail view.
-    case flaws(Thing.ID)
-}
-
 /// TimeList is a list that the popover can open: a whole Today section, or
 /// This week, or Later.
-enum TimeList: Equatable {
+public enum TimeList: Equatable {
     case todayMac, todayCode, thisWeek, later
 
     var title: String {
