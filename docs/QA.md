@@ -202,8 +202,8 @@ These came up in the reviews. Tests cannot settle them; look at them during the 
 
 Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-design.md`, section 4). An agent built it and cannot open it. Do these steps **(owner)**.
 
-1. Run `scripts/build-app.sh`. It prints the bundle path and the signing identity. It signs with your "Apple Development" identity, or ad hoc when it finds none.
-2. Copy `build/Flare.app` to `/Applications` and open it. If macOS blocks it, open it from System Settings, Privacy & Security.
+1. Run `scripts/build-app.sh`. It prints the bundle path, the version (0.1.0), the build number, the commit and the signing identity. It signs with your "Apple Development" identity, or ad hoc when it finds none.
+2. If an older Flare runs, quit it first: press the power button at the right of the popover header, or run `killall Flare`. Then copy `build/Flare.app` over `/Applications/Flare.app` and open it. If macOS blocks it, open it from System Settings, Privacy & Security.
 3. Look at the menu bar icon. It is a spark. With nothing due today it has no count. With things due today it shows a count. Check that the spark and the count look sharp and take the menu bar color, in a light menu bar and in a dark menu bar (ruling R126).
 4. Click the icon. The popover opens. Check its height in the real menu bar window.
 5. Read the "Next up" card. It must name the thing that matters most today, with the reason and the effort.
@@ -212,9 +212,10 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 8. Click a row. The detail view opens. Check that the command text can be selected and copied by hand. The app never runs a command.
 9. Find a "May be behind on security fixes" row. Its effort text may be cut ("Relaun..."); the detail view shows it whole (R130).
 10. Read the footer. It says when the last scan finished ("Checked N ago"). A warning, for example a stale feed, sits on a second line (R116).
-11. Press "Scan now". The footer must show that a scan runs. After it ends, the time must say "just now".
-12. Check the text font. Inter is not installed, so the app uses the system font.
+11. Press "Scan now". In stage 1 nothing changes while the scan runs. After about 10 to 30 seconds the footer says "Checked just now".
+12. Check the text font. If Inter is not installed, the app uses the system font.
 13. Check that no notification came during all of this. The app runs `flare-engine scan --format json --background` with no `--notify`, so its scans never send a notification and never record one (R39).
+14. Open a detail view and press Command-Q. Flare must quit and its icon must leave the menu bar. Open Flare again, and quit it with the power button in the popover header (R132).
 
 Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-1-*.png` show what the tests draw.
 
