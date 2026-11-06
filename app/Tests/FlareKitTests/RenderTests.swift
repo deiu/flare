@@ -184,6 +184,22 @@ private func countsJSON(_ rows: [String]) throws -> (json: String, critical: Int
     return (json, level("critical"))
 }
 
+/// inEngineOrder sorts flaw rows as the engine does (internal/things/flaws.go):
+/// used in real attacks first, then the level from critical to unknown, then
+/// likely to be used soon, then the ID. The rows have no EPSS, so it is not a
+/// key. The renders show the list in the order the person sees it.
+private func inEngineOrder(_ rows: [String]) throws -> [String] {
+    let rank = ["critical": 4, "high": 3, "medium": 2, "low": 1]
+    let flaws = try JSONDecoder().decode([Flaw].self, from: Data("[\(rows.joined(separator: ","))]".utf8))
+    return zip(rows, flaws).sorted { a, b in
+        let (x, y) = (a.1, b.1)
+        if x.exploited != y.exploited { return x.exploited }
+        if rank[x.level, default: 0] != rank[y.level, default: 0] { return rank[x.level, default: 0] > rank[y.level, default: 0] }
+        if x.likely != y.likely { return x.likely }
+        return x.id < y.id
+    }.map(\.0)
+}
+
 /// flawsOutput has an app with five flaws of every kind of row, and a host
 /// browser like Arc with 60 flaws: engine flaws fixed in Chrome versions,
 /// one flaw of its own fixed in its own version, the check_update effort
@@ -225,6 +241,7 @@ private func flawsOutput() throws -> ScanOutput {
             "CVE-2026-9\(String(format: "%03d", i))", browserTitles[i % browserTitles.count],
             level: levels[i % levels.count], fixed: i % 2 == 0 ? "157.0.8103.38" : "156.0.8095.12", fixedIn: "Chrome")
     }
+    browserFlaws = try inEngineOrder(browserFlaws)
     let note = "Example Browser uses Chromium 155.0.8059.80. Chrome has fixes up to 157.0.8103.38. "
         + "Example Browser may already have some of these fixes, because Flare compares its Chromium version only. "
         + "If Example Browser says it is up to date, it has not shipped a newer Chromium yet."

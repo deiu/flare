@@ -519,8 +519,8 @@ func TestGroupPutsTheEngineOfAHostBrowserInOneAction(t *testing.T) {
 		byType[g.Action.Type] = g
 	}
 	up := byType[ActionUpdateApp]
-	if up.Action.Title != "Update arc" || !slices.Equal(up.FindingKeys, []string{a.Key, b.Key}) {
-		t.Errorf("update group = %+v, want Update arc with both engine findings that have a fix", up)
+	if up.Action.Title != "Check Arc for an update" || !slices.Equal(up.FindingKeys, []string{a.Key, b.Key}) {
+		t.Errorf("update group = %+v, want Check Arc for an update with both engine findings that have a fix", up)
 	}
 	if rm := byType[ActionRemoveOrMitigate]; !slices.Equal(rm.FindingKeys, []string{noFix.Key}) {
 		t.Errorf("no-fix group = %+v, want the engine finding with no fix alone", rm)

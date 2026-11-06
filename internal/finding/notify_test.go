@@ -705,7 +705,7 @@ func arcEngine(vuln, fix, level string, kev bool, reasons ...string) Finding {
 		Confidence: "not_sure",
 		Reasons:    reasons,
 		Fix:        match.Fix{Version: fix},
-		Action:     Action{Type: ActionUpdateApp, Title: "Update arc"},
+		Action:     Action{Type: ActionUpdateApp, Title: "Check Arc for an update"},
 		Facts:      facts,
 		Tier:       Tier(facts),
 	}
@@ -777,7 +777,7 @@ func TestEngineOfAHostBrowserNotifiesWhenItIsBehind(t *testing.T) {
 			}
 			// The action names the host the person updates or removes, never
 			// the "chrome" engine, which is not an app on the Mac.
-			if !strings.Contains(n.Action, "arc") || strings.Contains(n.Action, "chrome") || n.Severity != feed.SeverityCritical {
+			if !strings.Contains(n.Action, "Arc") || strings.Contains(n.Action, "Chrome") || n.Severity != feed.SeverityCritical {
 				t.Errorf("notification = %+v, want an action on arc and severity critical", n)
 			}
 			if want := keysOf(tc.fs); !slices.Equal(n.FindingKeys, slices.Sorted(slices.Values(want))) {

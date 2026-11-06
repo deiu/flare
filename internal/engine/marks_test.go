@@ -492,7 +492,7 @@ func TestTheSummaryReadsTheDateOfTheNotifiedRows(t *testing.T) {
 				Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"}},
 			Kind: finding.KindVuln, VulnID: vuln, Confidence: "not_sure", Reasons: []string{"browser_engine"},
 			Severity: feed.Severity{Level: feed.SeverityCritical}, Exposed: true,
-			Fix: match.Fix{Version: "157.0.8103.38"}, Action: finding.Action{Type: finding.ActionUpdateApp, Title: "Update arc"},
+			Fix: match.Fix{Version: "157.0.8103.38"}, Action: finding.Action{Type: finding.ActionUpdateApp, Title: "Check Arc for an update"},
 		}
 		f.Facts = finding.FactsOf(f)
 		f.Tier = finding.Tier(f.Facts)

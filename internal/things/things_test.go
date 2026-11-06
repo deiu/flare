@@ -170,7 +170,7 @@ func TestArcAndItsEngineAreOneThing(t *testing.T) {
 	// but it would notify if it were certain: EngineDue (ruling R66).
 	engine := fnd(engineOf(path, "arc"), "CVE-2026-11", feed.SeverityCritical, notSure, exposed, func(f *finding.Finding) {
 		f.Reasons = []string{match.ReasonBrowserEngine}
-		f.Action = finding.Action{Type: finding.ActionUpdateApp, Title: "Update arc", Steps: []string{}}
+		f.Action = finding.Action{Type: finding.ActionUpdateApp, Title: "Check Arc for an update", Steps: []string{}}
 	})
 	if engine.Tier != finding.Top || !finding.EngineDue(engine) {
 		t.Fatalf("setup: engine finding tier %s, due %v; want top and due", engine.Tier, finding.EngineDue(engine))
