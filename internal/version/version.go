@@ -63,7 +63,8 @@ func Compare(ecosystem, a, b string) (int, error) {
 // version above the installed one.
 //
 // Go standard library and toolchain versions are lines of two numbers ("1.22"),
-// while Go modules use the first number. "Go:stdlib" and "Go:toolchain" are this
+// while Go modules use the first number, also before 1.0 (0.61 and 0.62 are
+// one line). "Go:stdlib" and "Go:toolchain" are this
 // package's names for those two lines; callers pass them for the packages
 // "stdlib" and "toolchain". Plain "Go" is a module. In the same way,
 // "Flare:runtime:node" is the Node.js line; other runtimes, such as Python
@@ -98,7 +99,14 @@ func Major(ecosystem, v string) (string, error) {
 		rest, _ := splitRevision(v)
 		return firstNumbers(rest, 1)
 	case "Go":
-		return semverMajor(v)
+		// A Go module major above 1 changes the module path, so every v0
+		// minor is one path and one line for the go command (ruling R174).
+		// npm and PyPI differ: their caret ranges treat a 0.x minor as
+		// breaking, so their update tools cannot cross it. A move from v0 to
+		// v1 is still a new major although the path is the same: v1 is the
+		// first version with Go's compatibility promise, so it can break
+		// code like a major.
+		return firstNumbers(v, 1)
 	case "npm", "PyPI", "VSCode":
 		return semverMajor(v)
 	}

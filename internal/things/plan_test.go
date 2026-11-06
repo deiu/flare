@@ -547,3 +547,18 @@ func TestTheClosingLineNamesEveryFileToCommit(t *testing.T) {
 		})
 	}
 }
+
+// TestTheV0NoteOfSeveralModulesIsOneNote checks that the v0 note joins by
+// package name like the other notes, with one colon after the names.
+func TestTheV0NoteOfSeveralModulesIsOneNote(t *testing.T) {
+	const repo = "/r/app"
+	var fs []finding.Finding
+	for _, n := range []string{"example.com/a", "example.com/b", "example.com/c"} {
+		fs = append(fs, fnd(dep(repo, "go.mod", n, "0.14.0", inventory.DepInfo{DirectKnown: true, Direct: true}), "CVE-"+n, feed.SeverityHigh, bump("0.41.0")))
+	}
+	s := stepOf(t, planOf(t, fs...)[0], StepUpdate)
+	want := "example.com/a, example.com/b and example.com/c: " + finding.V0Note("<name>")
+	if !slices.Equal(s.Notes, []string{want}) {
+		t.Errorf("notes = %q, want %q", s.Notes, []string{want})
+	}
+}

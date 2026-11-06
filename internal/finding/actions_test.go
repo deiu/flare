@@ -164,6 +164,12 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"go get 'golang.org/x/net@v0.38.0'", nil, nil, ""},
 		{"go indirect", "Go", "golang.org/x/text", dep{lock: "go.mod", known: true}, "0.3.8",
 			"go get 'golang.org/x/text@v0.3.8'", nil, []string{"override"}, ""},
+		{"go v0 minor change warns that v0 has no compatibility promise", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
+			"go get 'golang.org/x/net@v0.38.0'", []string{V0Note("golang.org/x/net")}, nil, ""},
+		{"go v0 patch change has no v0 warning", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.0.5",
+			"go get 'golang.org/x/net@v0.0.5'", nil, []string{V0Note("golang.org/x/net")}, ""},
+		{"go v0 to v1 has no v0 warning", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "1.2.0",
+			"go get 'golang.org/x/net@v1.2.0'", nil, []string{V0Note("golang.org/x/net")}, ""},
 		{"nested lock file says where to run", "npm", "next", dep{lock: "apps/web/pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
 			"pnpm update 'next@15.5.24'", nil, nil, "apps/web"},
 		{"a relative lock file with no repo has no folder", "npm", "next", dep{lock: "apps/web/package-lock.json", direct: true, known: true, noRepo: true}, "15.5.24",
@@ -235,5 +241,18 @@ func bumpMatch(c inventory.Component, fix string) match.Match {
 		Component: c, Record: feed.Record{ID: "CVE-2026-0200", Kind: feed.KindVuln},
 		Affected: feed.Affected{Action: feed.Action{Type: ActionBumpDependency, FixedVersions: []string{fix}}},
 		Version:  c.Version, Confidence: match.Certain,
+	}
+}
+
+// TestOnlyAGoModuleGetsTheV0Note checks the ecosystem condition: with no lock
+// file the tool is unknown and the Go branch runs for any ecosystem.
+func TestOnlyAGoModuleGetsTheV0Note(t *testing.T) {
+	c := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "crates.io", Name: "serde", Version: "0.4.0"}
+	if p := FixOfDep(c, "serde", "0.5.0"); slices.Contains(p.Notes, V0Note("serde")) {
+		t.Errorf("notes = %q, want no v0 note for a crate", p.Notes)
+	}
+	c.Ecosystem = "Go"
+	if p := FixOfDep(c, "serde", "0.5.0"); !slices.Contains(p.Notes, V0Note("serde")) {
+		t.Errorf("notes = %q, want the v0 note for a Go module", p.Notes)
 	}
 }

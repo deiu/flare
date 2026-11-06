@@ -12,6 +12,7 @@ import (
 	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/version"
 	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 )
 
 // Action types. The first group comes from the pipeline (main design 6.1
@@ -315,6 +316,9 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	switch {
 	case tool == ToolGo || tool == "":
 		p.Command = directCommand(tool, d, pkg, fix)
+		if c.Ecosystem == "Go" && v0MinorChange(c.Version, fix) {
+			p.Notes = append(p.Notes, V0Note(pkg))
+		}
 	case tool == ToolPip:
 		p.Command = directCommand(tool, d, pkg, fix)
 		if d.LockFile != "" {
@@ -346,6 +350,30 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 		p.Command = ""
 	}
 	return p
+}
+
+// V0Note is the note of a Go module that moves between two v0 minors. It uses
+// a period, not a colon, so that a joined note of several packages has one
+// colon, the one after the names.
+func V0Note(pkg string) string {
+	return pkg + " is a v0 module. Go promises no compatibility before v1, so this update can change how it works. Run your tests after it."
+}
+
+// v0MinorChange says whether a Go module moves between two v0 minors. The
+// version package keeps both in one line, but Go promises no compatibility
+// before v1, so such a jump can still break code. A patch-only change, a
+// change to v1 and a version that cannot be read give false.
+func v0MinorChange(installed, fix string) bool {
+	a, b := semver.MajorMinor(goSemver(installed)), semver.MajorMinor(goSemver(fix))
+	return a != "" && b != "" && semver.Major(a) == "v0" && semver.Major(b) == "v0" && a != b
+}
+
+// goSemver gives a Go module version the "v" that x/mod/semver needs.
+func goSemver(v string) string {
+	if strings.HasPrefix(v, "v") {
+		return v
+	}
+	return "v" + v
 }
 
 // pipCheckNote says what the pip command is for, because a requirements

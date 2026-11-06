@@ -22,6 +22,8 @@ func TestChooseFix(t *testing.T) {
 		{"0.x fix in the next minor is another line", "npm", "0.4.1", []string{"0.5.0"}, Fix{Version: "0.5.0", OtherMajor: true}},
 		{"Debian has no major rule", "Debian:12", "1.2-3", []string{"1.2-3+deb12u1"}, Fix{Version: "1.2-3+deb12u1"}},
 		{"Debian picks the lowest above installed", "Debian:12", "1.2-3", []string{"2.0-1", "1.2-3+deb12u2", "1.2-3+deb12u1", "1.2-2"}, Fix{Version: "1.2-3+deb12u1"}},
+		{"Go module v0 minor bump stays in the line", "Go", "0.14.0", []string{"0.41.0"}, Fix{Version: "0.41.0"}},
+		{"Go module v0 to v1 is another major", "Go", "0.14.0", []string{"1.0.0"}, Fix{Version: "1.0.0", OtherMajor: true}},
 		{"Go stdlib line is two numbers", "Go:stdlib", "go1.22.1", []string{"1.22.5", "1.23.2"}, Fix{Version: "1.22.5"}},
 		{"Go stdlib next line is another major", "Go:stdlib", "1.22.1", []string{"1.21.9", "1.23.2"}, Fix{Version: "1.23.2", OtherMajor: true}},
 		{"Homebrew revision is above the same version", "Homebrew", "2.9.3", []string{"2.9.3_1"}, Fix{Version: "2.9.3_1"}},

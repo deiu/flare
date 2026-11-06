@@ -99,6 +99,8 @@ func TestMajor(t *testing.T) {
 		{"PyPI major is the first number", "PyPI", "2.31.0", "2", false},
 		{"VSCode major is the first number", "VSCode", "2026.1.0", "2026", false},
 		{"Go module major is the first number", "Go", "v1.9.1", "1", false},
+		{"Go module v0 minors are one line", "Go", "0.61.0", "0", false},
+		{"Go module incompatible major is the first number", "Go", "28.2.2+incompatible", "28", false},
 		{"Go stdlib major line is two numbers", "Go:stdlib", "1.22.3", "1.22", false},
 		{"Go stdlib accepts the go prefix", "Go:stdlib", "go1.22.3", "1.22", false},
 		{"Go toolchain major line is two numbers", "Go:toolchain", "1.23.0", "1.23", false},
