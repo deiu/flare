@@ -11,8 +11,9 @@ import Testing
 // EngineRunnerTests.swift check the arguments that reach the engine.
 
 /// FakeSettingsRunner stands in for the engine's settings commands. It keeps
-/// the folder list as the engine database would: a change that ends `done`
-/// stores the list it was given.
+/// the folder list and the agent access as the engine database would: a
+/// change that ends `done` stores what it was given. The agent tests in
+/// AgentModelTests.swift use it too.
 final class FakeSettingsRunner: SettingsRunning {
     private struct State {
         var stored: [String]
@@ -22,6 +23,12 @@ final class FakeSettingsRunner: SettingsRunning {
         var reads = 0
         var readGate: Gate?
         var readErrorAfterChange: CommandError?
+        var access = false
+        var accessSince: Date?
+        var agentResult: CommandResult = .done
+        var agentCalls: [Bool] = []
+        var setup: Result<String, CommandError> = .success("claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
+        var setupReads = 0
     }
 
     private let state: Mutex<State>
@@ -74,12 +81,46 @@ final class FakeSettingsRunner: SettingsRunning {
     /// The number of settings reads.
     var reads: Int { state.withLock { $0.reads } }
 
+    /// The agent access that the engine holds now, and since when. A test
+    /// sets them to stand in for a change made in a terminal.
+    var access: Bool {
+        get { state.withLock { $0.access } }
+        set { state.withLock { $0.access = newValue } }
+    }
+
+    var accessSince: Date? {
+        get { state.withLock { $0.accessSince } }
+        set { state.withLock { $0.accessSince = newValue } }
+    }
+
+    /// How an agent access change ends; `done` until a test sets another.
+    var agentResult: CommandResult {
+        get { state.withLock { $0.agentResult } }
+        set { state.withLock { $0.agentResult = newValue } }
+    }
+
+    /// Each agent access change, in order: true for enable, false for
+    /// disable.
+    var agentCalls: [Bool] { state.withLock { $0.agentCalls } }
+
+    /// What `agent setup` gives.
+    var setup: Result<String, CommandError> {
+        get { state.withLock { $0.setup } }
+        set { state.withLock { $0.setup = newValue } }
+    }
+
+    /// The number of `agent setup` reads.
+    var setupReads: Int { state.withLock { $0.setupReads } }
+
     func settings() async -> Result<EngineSettings, CommandError> {
         let (result, gate) = state.withLock { s in
             s.reads += 1
             defer { s.readGate = nil }
             if let error = s.readError { return (Result<EngineSettings, CommandError>.failure(error), s.readGate) }
-            return (.success(EngineSettings(agentAccess: false, agentAccessSince: nil, folders: s.stored)), s.readGate)
+            return (
+                .success(EngineSettings(agentAccess: s.access, agentAccessSince: s.accessSince, folders: s.stored)),
+                s.readGate
+            )
         }
         if let gate { await gate.wait() }
         return result
@@ -96,7 +137,33 @@ final class FakeSettingsRunner: SettingsRunning {
             return s.setResult
         }
     }
+
+    /// agent stores the access as the engine does: enable sets the time to
+    /// a fixed date, disable clears it. It waits for `gate` as a folder
+    /// change does.
+    func agent(_ on: Bool) async -> CommandResult {
+        if let gate { await gate.wait() }
+        return state.withLock { s in
+            s.agentCalls.append(on)
+            if s.agentResult == .done {
+                s.access = on
+                s.accessSince = on ? fakeEnableTime : nil
+                if let error = s.readErrorAfterChange { s.readError = error }
+            }
+            return s.agentResult
+        }
+    }
+
+    func agentSetup() async -> Result<String, CommandError> {
+        state.withLock { s in
+            s.setupReads += 1
+            return s.setup
+        }
+    }
 }
+
+/// The time that the fake engine stores when it turns agent access on.
+let fakeEnableTime = Date(timeIntervalSince1970: 1_793_000_000)
 
 /// FakeFolderPicker stands in for the open panel: it gives the folders that
 /// the test chose, or none for a cancel.

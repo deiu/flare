@@ -425,6 +425,13 @@ public protocol SettingsRunning: Sendable {
     /// setFolders stores `folders` as the whole list of code folders, with
     /// `folders set --app -- <each folder>`.
     func setFolders(_ folders: [String]) async -> CommandResult
+    /// agent turns agent access on with `agent enable --app`, or off with
+    /// `agent disable` (Task 17). The caller turns it on only after the
+    /// person confirmed the warning in the app (ruling R191).
+    func agent(_ on: Bool) async -> CommandResult
+    /// agentSetup runs `agent setup` and gives what it printed: the lines
+    /// that connect the common agents to this engine.
+    func agentSetup() async -> Result<String, CommandError>
 }
 
 extension EngineRunner: SettingsRunning {
@@ -467,6 +474,44 @@ extension EngineRunner: SettingsRunning {
     public func setFolders(_ folders: [String]) async -> CommandResult {
         let end = await run(Self.setFoldersArguments + folders, timeout: Self.settingsTimeout, what: "change")
         return commandResult(end, what: "the folders")
+    }
+
+    /// The command that turns agent access on. `--app` skips the engine's
+    /// warning and typed yes, and only the Flare app can use it (ruling
+    /// R189); the app showed its own warning, and the person pressed
+    /// "Turn on" (ruling R191).
+    static let agentEnableArguments = ["agent", "enable", "--app"]
+
+    /// The command that turns agent access off. It has no `--app`: turning
+    /// access off gives nothing away, so the engine asks no one (R41), and
+    /// `--app` there is an unknown flag (ruling R234).
+    static let agentDisableArguments = ["agent", "disable"]
+
+    /// The command that prints the configuration lines for the common
+    /// agents, with the path of this engine.
+    static let agentSetupArguments = ["agent", "setup"]
+
+    public func agent(_ on: Bool) async -> CommandResult {
+        let arguments = on ? Self.agentEnableArguments : Self.agentDisableArguments
+        let end = await run(arguments, timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "agent access")
+    }
+
+    public func agentSetup() async -> Result<String, CommandError> {
+        switch await run(Self.agentSetupArguments, timeout: Self.settingsTimeout, what: "setup read") {
+        case .exited(0, let stdout, _):
+            // The lines are the engine's own text (internal/agent/setup.go),
+            // shown as printed; only the line end after the last line goes.
+            let text = String(decoding: stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
+            guard !text.isEmpty else { return .failure(.failed("Flare could not read the setup lines")) }
+            return .success(text)
+        case .exited(3, _, _):
+            return .failure(.locked)
+        case .exited(let code, _, let stderr):
+            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the setup lines (exit \(code))"))
+        case .failed(let message):
+            return .failure(.failed(message))
+        }
     }
 
     /// commandResult reads how a settings change ended. `what` names the

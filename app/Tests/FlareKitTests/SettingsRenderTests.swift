@@ -116,3 +116,62 @@ func theFoldersTabRenders(stored: [String], refused: Bool, name: String) async t
     // points.
     #expect(size.height >= 2 * 44)
 }
+
+// The Agent access tab (Task 17): off, on with its date, and an enable that
+// the engine refused, with the reason and the terminal command (ruling
+// R189). The setup lines are the text that `flare-engine agent setup`
+// prints for an engine in /Applications, so the PNG shows the real length.
+// The model reads the fake engine before the draw.
+@MainActor
+@Test(arguments: [
+    (false, false, "settings-agent-off"),
+    (true, false, "settings-agent-on"),
+    (false, true, "settings-agent-refused"),
+] as [(Bool, Bool, String)])
+func theAgentTabRenders(on: Bool, refused: Bool, name: String) async throws {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.access = on
+    runner.accessSince = on ? fakeEnableTime : nil
+    runner.setup = .success(setupText)
+    let model = AgentModel(
+        runner: runner, confirmer: FakeConfirmer(true),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"))
+    await model.load()
+    if refused {
+        runner.agentResult = .refused("this build of Flare is not signed")
+        await model.turnOn()
+    }
+    let size = try renderSettings(AgentTab(model: model), name: name)
+    #expect(size.width == settingsWidth)
+    // The access row and the setup section, each at least 44 points.
+    #expect(size.height >= 2 * 44)
+}
+
+/// setupText is what `flare-engine agent setup` prints for the engine of an
+/// app in /Applications (internal/agent/setup.go), without its last line end.
+private let setupText = """
+    Connect your agent to Flare with one of these. Flare does not edit these files.
+
+    Claude Code (run in a terminal):
+
+    claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
+
+    Cursor (add to ~/.cursor/mcp.json):
+
+    {
+      "mcpServers": {
+        "flare": {
+          "command": "/Applications/Flare.app/Contents/MacOS/flare-engine",
+          "args": ["mcp"]
+        }
+      }
+    }
+
+    Codex (add to ~/.codex/config.toml):
+
+    [mcp_servers.flare]
+    command = "/Applications/Flare.app/Contents/MacOS/flare-engine"
+    args = ["mcp"]
+
+    The agent gets no data until you run: flare-engine agent enable
+    """

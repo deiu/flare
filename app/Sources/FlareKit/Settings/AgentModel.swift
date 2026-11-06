@@ -1,0 +1,227 @@
+import Foundation
+
+// Agent access in the Settings window (app stages 3 and 4 plan, Task 17;
+// ruling R191; engine design 12.2 to 12.6). With access on, the local agent
+// reads Flare's findings over the MCP server and sends them to its model
+// provider, the one accepted exception to "the inventory stays on the Mac".
+// So the engine turns access on without its typed yes only through
+// `agent enable --app`, which works only when the signed Flare app starts
+// the engine (ruling R189), and the app turns it on only after the person
+// confirmed the warning in its dialog.
+//
+// An agent can start the real Flare itself, and the engine's parent check
+// then passes for every command that Flare runs. So this model runs
+// `agent enable --app` only when the person pressed "Turn on" in the dialog
+// that `turnOn` showed, and never from UserDefaults, launch arguments, the
+// environment or a file, which another program can write.
+
+/// AccessConfirming asks the person whether agent access may go on, with
+/// the warning (ruling R191). The app shows the alert of `makeAccessAlert`
+/// as a sheet on the Settings window; the tests use a fake, because a test
+/// must never open a window.
+@MainActor
+public protocol AccessConfirming {
+    /// confirmAccess gives true only when the person pressed "Turn on".
+    /// A cancel, Return, Escape or a window that cannot hold the sheet gives
+    /// false.
+    func confirmAccess() async -> Bool
+}
+
+/// AgentModel is the Agent access tab: whether access is on, since when, the
+/// lines that connect an agent, and the turn on and turn off actions.
+@MainActor
+public final class AgentModel: ObservableObject {
+    /// The title of the dialog that asks before access goes on.
+    public nonisolated static let warningTitle = "Turn on agent access?"
+
+    /// The text of that dialog: what `agent.Warning` in
+    /// internal/agent/settings.go says in a terminal, in the app's words.
+    /// When one changes, change the other.
+    public nonisolated static let warning = """
+        Your local agent (Claude Code, Cursor, Codex and others) can then read what Flare found on this Mac: \
+        the findings, the names of the apps, packages and repos in them, the "not checked" list and the \
+        notifications. Your agent sends what it reads to its model provider, so these names leave this Mac. \
+        The agent can also start a scan and mark a finding as not relevant. It cannot change settings or \
+        folders, and it cannot remove your marks. You can turn access off here at any time.
+        """
+
+    /// True when the engine says that agent access is on.
+    @Published public private(set) var on = false
+    /// The time that access was turned on; nil while it is off, or when the
+    /// engine did not say.
+    @Published public private(set) var since: Date?
+    /// The lines of `flare-engine agent setup`, as the engine printed them;
+    /// nil until they are read, or when they cannot be shown.
+    @Published public private(set) var setupLines: String?
+    /// Why the last action changed nothing, or why the tab cannot show the
+    /// state. The words are those of the Code folders tab, so both tabs say
+    /// a refusal of `--app` in the same way.
+    @Published public private(set) var problem: FoldersProblem?
+    /// True while an action reads or changes the access. The tab turns its
+    /// switch off then, and a second action does nothing, so the app never
+    /// runs a second engine process that would only meet the lock.
+    @Published public private(set) var busy = false
+
+    /// The number of actions that started, so a load can tell that an
+    /// action began while it read.
+    private var actions = 0
+
+    private let runner: any SettingsRunning
+    private let confirmer: any AccessConfirming
+    private let engine: URL?
+
+    /// Makes the model. `confirmer` shows the dialog with the warning;
+    /// `engine` is the engine binary, named in the terminal command of a
+    /// refused enable and checked before the setup lines show (nil gives no
+    /// command and no check of the path).
+    public init(runner: some SettingsRunning, confirmer: some AccessConfirming, engine: URL? = nil) {
+        self.runner = runner
+        self.confirmer = confirmer
+        self.engine = engine
+    }
+
+    /// load reads the stored access, and the setup lines once. The tab calls
+    /// it each time it shows, because a terminal can turn access on or off.
+    public func load() async {
+        // A read changes nothing, so it does not turn the switch off. An
+        // action shows the state itself when it ends, so a load that starts
+        // while one runs has nothing to add, and its answer could be older
+        // than the action's. For the same reason the answer of a load is
+        // dropped when an action started during the read (ruling R249).
+        guard !busy else { return }
+        let started = actions
+        let result = await runner.settings()
+        // A tab switch cancels the read, and the runner then stops the
+        // engine; that is no problem to show.
+        guard !Task.isCancelled, actions == started, !busy else { return }
+        if show(result) != nil {
+            problem = nil
+        }
+        // The lines name the engine in the app bundle, which does not move
+        // while the app runs, so one read is enough.
+        guard setupLines == nil else { return }
+        let setup = await runner.agentSetup()
+        guard !Task.isCancelled, actions == started, !busy else { return }
+        switch setup {
+        case .success(let lines) where Self.hasControl(lines) || engineHasControl:
+            problem = .failed("Flare does not show the setup lines, because the path of the app holds a control character.")
+        case .success(let lines):
+            setupLines = lines
+        case .failure(.locked):
+            problem = .locked
+        case .failure(.failed(let line)):
+            problem = .failed(line)
+        }
+    }
+
+    /// turnOn shows the dialog with the warning, and runs `agent enable
+    /// --app` only when the person pressed "Turn on" there (ruling R191).
+    /// The model counts as busy while the dialog shows, so the switch is off
+    /// and no load or second action runs then.
+    public func turnOn() async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        defer { busy = false }
+        guard await confirmer.confirmAccess() else { return }
+        // The engine sets the time of access to now at each enable. A
+        // terminal may have turned access on since the tab read it, and a
+        // second enable would move that time, so the model reads first and
+        // runs nothing when access is on already. A read that fails runs
+        // nothing either: the model does not know what it would change.
+        guard let current = show(await runner.settings()) else { return }
+        guard !current.agentAccess else {
+            problem = nil
+            return
+        }
+        switch await runner.agent(true) {
+        case .done:
+            problem = nil
+            on = true
+            since = nil
+            // The engine stored the time; a read after the change that fails
+            // says nothing about the change, so the tab shows "On" without
+            // the time and no problem (ruling R248).
+            if case .success(let settings) = await runner.settings() {
+                on = settings.agentAccess
+                since = settings.agentAccess ? settings.agentAccessSince : nil
+            }
+        case .locked:
+            problem = .locked
+        case .refused(let reason):
+            problem = .refused(reason: reason, command: terminalCommand())
+        case .failed(let line):
+            problem = .failed(line)
+        }
+    }
+
+    /// turnOff runs `agent disable`. It needs no dialog: turning access off
+    /// gives nothing away (R41, ruling R191). It reads nothing first: a
+    /// second disable changes nothing that the person sees.
+    public func turnOff() async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        defer { busy = false }
+        switch await runner.agent(false) {
+        case .done:
+            problem = nil
+            on = false
+            since = nil
+        case .locked:
+            problem = .locked
+        case .refused(let reason):
+            // `agent disable` has no `--app`, so the engine never refuses
+            // it; a reason from a newer engine still shows, without the
+            // command for turning access on.
+            problem = .refused(reason: reason, command: nil)
+        case .failed(let line):
+            problem = .failed(line)
+        }
+    }
+
+    /// show shows the access of a settings read and gives the settings, or
+    /// shows why the read gave none and gives nil.
+    private func show(_ result: Result<EngineSettings, CommandError>) -> EngineSettings? {
+        switch result {
+        case .success(let settings):
+            on = settings.agentAccess
+            since = settings.agentAccess ? settings.agentAccessSince : nil
+            return settings
+        case .failure(.locked):
+            problem = .locked
+        case .failure(.failed(let line)):
+            problem = .failed(line)
+        }
+        return nil
+    }
+
+    /// engineHasControl says whether the path of the engine holds a control
+    /// character, a newline too (ruling R247).
+    private var engineHasControl: Bool {
+        engine.map { FoldersModel.hasControl($0.path(percentEncoded: false)) } ?? false
+    }
+
+    /// terminalCommand gives the command that turns access on from a
+    /// terminal, where the engine shows its own warning and the person types
+    /// yes. An engine path with a control character gets no command, for
+    /// the reason of FoldersModel.terminalCommand (ruling R247).
+    private func terminalCommand() -> String? {
+        guard let engine else { return nil }
+        let path = engine.path(percentEncoded: false)
+        guard !FoldersModel.hasControl(path) else { return nil }
+        return "\(Copied.shellQuote(path)) agent enable"
+    }
+
+    /// hasControl says whether the setup lines hold a control character
+    /// other than the newlines between them. The engine quotes the path for
+    /// JSON and TOML, which escape such characters, but not for the shell
+    /// line of Claude Code.
+    ///
+    /// A newline in the engine path passes that check, because the lines
+    /// are split at newlines first, so `engineHasControl` checks the path
+    /// itself.
+    static func hasControl(_ lines: String) -> Bool {
+        lines.split(separator: "\n", omittingEmptySubsequences: false).contains { FoldersModel.hasControl(String($0)) }
+    }
+}

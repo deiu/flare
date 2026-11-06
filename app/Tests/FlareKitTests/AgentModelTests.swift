@@ -1,0 +1,297 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+// Agent access in the Settings window (app stages 3 and 4 plan, Task 17;
+// ruling R191). No test opens the real dialog: it sits behind
+// AccessConfirming, and the engine behind SettingsRunning (the fake of
+// FoldersModelTests.swift), so these tests run no child process and open no
+// window. The runner's own tests in EngineRunnerTests.swift check the
+// arguments that reach the engine.
+
+/// FakeConfirmer stands in for the dialog: it gives the answer that the test
+/// chose. With a gate, it waits for the gate first, so a test can look at
+/// the model while the dialog shows.
+@MainActor
+final class FakeConfirmer: AccessConfirming {
+    var answer: Bool
+    var gate: Gate?
+    /// The number of times the dialog showed.
+    var asks = 0
+
+    init(_ answer: Bool, gate: Gate? = nil) {
+        self.answer = answer
+        self.gate = gate
+    }
+
+    func confirmAccess() async -> Bool {
+        asks += 1
+        if let gate { await gate.wait() }
+        return answer
+    }
+}
+
+/// The engine of the app bundle, named in the terminal command of a refusal.
+private let bundleEngine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+
+@MainActor
+@Test func theTabShowsTheStoredAccessAndTheSetupLines() async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.access = true
+    runner.accessSince = fakeEnableTime
+    runner.setup = .success("claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp")
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    #expect(model.on)
+    #expect(model.since == fakeEnableTime)
+    #expect(model.setupLines == "claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp")
+    #expect(model.problem == nil)
+    #expect(runner.agentCalls.isEmpty)
+}
+
+// Turning access on sends the findings off the Mac, so it asks first, and
+// while the dialog shows the engine is not even read (ruling R191).
+@MainActor
+@Test func turningOnAsksFirstAndRunsNothing() async {
+    let runner = FakeSettingsRunner(stored: [])
+    let gate = Gate()
+    let confirmer = FakeConfirmer(false, gate: gate)
+    let model = AgentModel(runner: runner, confirmer: confirmer)
+    await model.load()
+    let readsBefore = runner.reads
+    let turnOn = Task { await model.turnOn() }
+    await eventually("the dialog shows") { confirmer.asks == 1 }
+    await settle()
+    #expect(model.busy)
+    #expect(runner.reads == readsBefore)
+    #expect(runner.agentCalls.isEmpty)
+    gate.open()
+    await turnOn.value
+}
+
+// "Cancel", Return and Escape all give false: access stays off, and the
+// engine is never called.
+@MainActor
+@Test func cancelLeavesAccessOff() async {
+    let runner = FakeSettingsRunner(stored: [])
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(false))
+    await model.load()
+    await model.turnOn()
+    #expect(!model.on)
+    #expect(runner.agentCalls.isEmpty)
+    #expect(!model.busy)
+}
+
+// The dialog: "Cancel" comes first and has Return, and "Turn on" has no
+// key, so a stray Return never turns access on. The alert is made and never
+// shown.
+@MainActor
+@Test func theDialogMakesCancelTheReturnKey() {
+    let alert = makeAccessAlert()
+    #expect(alert.buttons.map(\.title) == ["Cancel", "Turn on"])
+    #expect(alert.buttons.map(\.keyEquivalent) == ["\r", ""])
+    #expect(alert.alertStyle == .warning)
+    #expect(alert.informativeText == AgentModel.warning)
+}
+
+@MainActor
+@Test func confirmTurnsAccessOnWithTheAppPath() async {
+    let runner = FakeSettingsRunner(stored: [])
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    await model.turnOn()
+    #expect(runner.agentCalls == [true])
+    #expect(model.on)
+    // The time is the one that the engine stored.
+    #expect(model.since == fakeEnableTime)
+    #expect(model.problem == nil)
+}
+
+// An enable that the engine stored stays a success when the read after it
+// fails: the tab shows "On" without the time, and no problem.
+@MainActor
+@Test func aFailedReadAfterAnEnableKeepsItOn() async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.readErrorAfterChange = .failed("flare-engine settings: open the database: busy")
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    await model.turnOn()
+    #expect(model.on)
+    #expect(model.since == nil)
+    #expect(model.problem == nil)
+}
+
+// Turning access off gives nothing away, so it shows no dialog (R41,
+// ruling R191).
+@MainActor
+@Test func turningOffNeedsNoDialog() async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.access = true
+    runner.accessSince = fakeEnableTime
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    await model.turnOff()
+    #expect(runner.agentCalls == [false])
+    #expect(!model.on)
+    #expect(model.since == nil)
+}
+
+// The engine refuses `--app` when it cannot confirm that the Flare app
+// started it (rulings R189 and R235). The tab then gives the reason and the
+// terminal command that turns access on after the engine's own warning and
+// a typed yes. An engine path with a control character gets no command,
+// because a terminal takes the control characters of a paste as keys
+// (ruling R247).
+@MainActor
+@Test(arguments: [
+    ("the bundle", bundleEngine, "'/Applications/Flare.app/Contents/MacOS/flare-engine' agent enable" as String?),
+    ("a control character in the path", URL(filePath: "/Applications/x\u{15}open -a Calculator\r/Flare.app/Contents/MacOS/flare-engine"), nil),
+] as [(String, URL, String?)])
+func aRefusedEnableSaysSoAndStaysOff(name: String, engine: URL, command: String?) async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.agentResult = .refused("this build of Flare is not signed")
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+    await model.load()
+    await model.turnOn()
+    #expect(runner.agentCalls == [true], "\(name)")
+    #expect(!model.on, "\(name)")
+    #expect(model.problem == .refused(reason: "this build of Flare is not signed", command: command), "\(name)")
+}
+
+// A scan holds the engine lock, or the engine fails: access stays off, and
+// the tab says why.
+@MainActor
+@Test(arguments: [
+    (CommandResult.locked, FoldersProblem.locked),
+    (.failed("flare-engine agent enable: open the database: disk full"), .failed("flare-engine agent enable: open the database: disk full")),
+])
+func anEnableThatIsNotDoneStaysOff(result: CommandResult, problem: FoldersProblem) async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.agentResult = result
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: bundleEngine)
+    await model.load()
+    await model.turnOn()
+    #expect(!model.on)
+    #expect(model.problem == problem)
+}
+
+// An enable reads the stored access first. When a terminal turned access
+// on after the tab read it, the engine is not called again, so the time
+// that access went on stays as it is; when the read fails, nothing runs.
+@MainActor
+@Test func anEnableReadsTheStoredAccessFirst() async {
+    let runner = FakeSettingsRunner(stored: [])
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    let earlier = Date(timeIntervalSince1970: 1_790_000_000)
+    runner.access = true
+    runner.accessSince = earlier
+    await model.turnOn()
+    #expect(runner.agentCalls.isEmpty)
+    #expect(model.on)
+    #expect(model.since == earlier)
+
+    let failing = FakeSettingsRunner(stored: [])
+    let other = AgentModel(runner: failing, confirmer: FakeConfirmer(true))
+    await other.load()
+    failing.readError = .failed("flare-engine settings: open the database: it is newer than this engine")
+    await other.turnOn()
+    #expect(failing.agentCalls.isEmpty)
+    #expect(!other.on)
+    #expect(other.problem == .failed("flare-engine settings: open the database: it is newer than this engine"))
+}
+
+// The setup lines hold the path of the engine. A path with a control
+// character would put those keys into the person's terminal at the paste
+// (ruling R247), so the tab does not show such lines. The newlines between
+// the lines are no such risk, but a newline in the path is: it ends the
+// shell line at the paste, so the path itself is checked too.
+@MainActor
+@Test(arguments: [
+    ("plain lines", bundleEngine,
+     "Claude Code (run in a terminal):\n\nclaude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp", true),
+    ("a control character in the path", bundleEngine,
+     "claude mcp add flare -- '/Applications/x\u{1B}[201~\u{15}open -a Calculator\r/flare-engine' mcp", false),
+    ("a newline in the path", URL(filePath: "/Applications/x\nopen -a Calculator\n/flare-engine"),
+     "claude mcp add flare -- '/Applications/x\nopen -a Calculator\n/flare-engine' mcp", false),
+] as [(String, URL, String, Bool)])
+func setupLinesWithAControlCharacterAreNotShown(name: String, engine: URL, lines: String, shown: Bool) async {
+    let runner = FakeSettingsRunner(stored: [])
+    runner.setup = .success(lines)
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+    await model.load()
+    #expect((model.setupLines == lines) == shown, "\(name)")
+    #expect((model.setupLines == nil) == !shown, "\(name)")
+}
+
+// The setup lines name the engine in the app bundle, which does not move
+// while the app runs, so each showing of the tab reads the access but not
+// the lines again.
+@MainActor
+@Test func theSetupLinesAreReadOnce() async {
+    let runner = FakeSettingsRunner(stored: [])
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    await model.load()
+    #expect(runner.setupReads == 1)
+    #expect(runner.reads == 2)
+}
+
+// One change at a time: a turn off while the enable runs starts no second
+// engine process, which would only meet the lock. It runs in a task of its
+// own, so a model that lets it through fails the test at the gate and does
+// not hang it.
+@MainActor
+@Test func aTurnOffWhileAnEnableRunsDoesNothing() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: [], gate: gate)
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    let first = Task { await model.turnOn() }
+    await eventually("the enable runs") { model.busy }
+    let second = Task { await model.turnOff() }
+    await settle()
+    gate.open()
+    await first.value
+    await second.value
+    #expect(runner.agentCalls == [true])
+    #expect(model.on)
+    #expect(!model.busy)
+}
+
+// The tab reads the access each time it shows. A read that started before
+// a change and ends after it holds the old state, and must not put it back
+// on screen over the state that the change stored.
+@MainActor
+@Test func aLoadThatEndsAfterAnAccessChangeDoesNotUndoIt() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: [])
+    runner.access = true
+    runner.accessSince = fakeEnableTime
+    runner.readGate = gate
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    let load = Task { await model.load() }
+    await eventually("the load reads") { runner.reads == 1 }
+    await model.turnOff()
+    gate.open()
+    await load.value
+    #expect(!model.on)
+}
+
+// Switching tabs cancels the tab's read, and the runner then stops the
+// engine with a failure; that is no problem for the person.
+@MainActor
+@Test func aCancelledAccessLoadShowsNoProblem() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: [])
+    runner.readGate = gate
+    runner.readError = .failed("The settings read was stopped")
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    let load = Task { await model.load() }
+    await eventually("the load reads") { runner.reads == 1 }
+    load.cancel()
+    gate.open()
+    await load.value
+    #expect(model.problem == nil)
+}

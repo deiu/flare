@@ -35,7 +35,7 @@ struct FlareApp: App {
         Settings {
             SettingsView(
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
-                folders: model.folders, notificationsButton: model.notificationsButton,
+                folders: model.folders, agent: model.agent, notificationsButton: model.notificationsButton,
                 timeChanged: model.summaryTimeChanged)
         }
     }
@@ -152,6 +152,9 @@ final class AppModel: ObservableObject {
     /// The Code folders tab of the Settings window (ruling R191); nil when
     /// the engine is missing, because then no command can run.
     let folders: FoldersModel?
+    /// The Agent access tab of the Settings window (ruling R191); nil when
+    /// the engine is missing, for the same reason.
+    let agent: AgentModel?
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -193,6 +196,7 @@ final class AppModel: ObservableObject {
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
             notice = "The engine is missing from the app bundle"
             folders = nil
+            agent = nil
             scheduler = nil
             summaries = nil
             return
@@ -239,6 +243,9 @@ final class AppModel: ObservableObject {
         folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
             scheduler.scanNow()
         }
+        // Access goes on only from the "Turn on" button of the tab's dialog,
+        // never from a stored value or an argument; see AgentModel.
+        agent = AgentModel(runner: runner, confirmer: SheetAccessConfirmer(), engine: engine)
         // The summary reads the time from the app's UserDefaults (ruling
         // R194). The calendar follows the Mac, so a change of the time zone
         // moves the summary to the chosen wall clock time of the new zone.
@@ -380,5 +387,41 @@ struct SheetFolderPicker: FolderPicking {
                 continuation.resume(returning: response == .OK ? panel.urls : [])
             }
         }
+    }
+}
+
+/// SheetAccessConfirmer asks before agent access goes on, with the alert of
+/// makeAccessAlert as a sheet on the Settings window (ruling R191). Like the
+/// open panel, it never sits on the popover's panel and is never app-modal.
+/// No test makes one; the tests use a fake.
+@MainActor
+struct SheetAccessConfirmer: AccessConfirming {
+    /// The key code of Escape.
+    private static let escape: UInt16 = 53
+
+    func confirmAccess() async -> Bool {
+        // The person turned the switch on in the Settings window, so it is
+        // the key window now. With no such window there is nothing to put
+        // the sheet on, and no answer means no access.
+        NSApp.activate()
+        guard let window = NSApp.keyWindow, !(window is NSPanel) else { return false }
+        let alert = makeAccessAlert()
+        // Cancel has Return as its key, so Escape cannot be a key of a
+        // button too. While the sheet shows, Escape ends it as Cancel; the
+        // monitor sees only the keys of this app, and only those of the
+        // sheet count.
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == Self.escape, event.window === alert.window else { return event }
+            window.endSheet(alert.window, returnCode: .alertFirstButtonReturn)
+            return nil
+        }
+        defer {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+        let response = await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: window) { continuation.resume(returning: $0) }
+        }
+        // Only "Turn on", the second button, turns access on.
+        return response == .alertSecondButtonReturn
     }
 }

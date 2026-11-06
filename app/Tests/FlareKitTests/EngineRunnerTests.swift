@@ -344,3 +344,42 @@ func aSettingsReadWithoutSettingsFails(name: String, code: Int, stderr: String, 
     }
     #expect(error == want, "\(name)")
 }
+
+// The app turns agent access on only with `agent enable --app`, after its
+// own dialog (rulings R189 and R191), and off with `agent disable`, which
+// has no `--app` and asks no one (R41, ruling R234). The arguments are the
+// contract with the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    (true, ["agent", "enable", "--app"]),
+    (false, ["agent", "disable"]),
+])
+func agentAccessUsesTheAppPathOnlyToTurnItOn(on: Bool, want: [String]) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path])
+    #expect(await runner.agent(on) == .done)
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == want)
+}
+
+// The setup lines are the engine's own text: the app shows them as `agent
+// setup` printed them, and writes no configuration text of its own. An exit
+// other than 0 gives no lines.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("the lines", 0, "Cursor (add to ~/.cursor/mcp.json):\n\n{\n  \"mcpServers\": {}\n}\n",
+     Result<String, CommandError>.success("Cursor (add to ~/.cursor/mcp.json):\n\n{\n  \"mcpServers\": {}\n}")),
+    ("a failure", 1, "", .failure(.failed("flare-engine agent setup: cannot find this program's path"))),
+] as [(String, Int, String, Result<String, CommandError>)])
+func theSetupLinesAreWhatTheEnginePrints(name: String, code: Int, stdout: String, want: Result<String, CommandError>) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let outputFile = folder.appending(path: "setup")
+    try Data(stdout.utf8).write(to: outputFile)
+    let runner = try fakeRunner([
+        "FAKE_ARGS_FILE": argsFile.path, "FAKE_OUTPUT": outputFile.path, "FAKE_EXIT": "\(code)",
+        "FAKE_STDERR": code == 0 ? "" : "flare-engine agent setup: cannot find this program's path\n",
+    ])
+    #expect(await runner.agentSetup() == want, "\(name)")
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["agent", "setup"], "\(name)")
+}

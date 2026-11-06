@@ -23,7 +23,8 @@ public protocol FolderPicking {
 }
 
 /// FoldersProblem is why the last action of the tab did not change the
-/// folders, or why the tab cannot show them.
+/// folders, or why the tab cannot show them. The Agent access tab uses it
+/// too, so both tabs say a refusal of `--app` in the same words.
 public enum FoldersProblem: Sendable, Equatable {
     /// A scan holds the engine lock; nothing changed.
     case locked

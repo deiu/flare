@@ -4,7 +4,7 @@ import SwiftUI
 // SwiftUI Settings scene with one tab per part. The open panel of the code
 // folders and the long error lines of the Health page need a real window,
 // and the popover closes when another window takes the focus. Task 14 builds
-// General and Task 16 "Code folders"; Tasks 17 and 18 add "Agent access" and
+// General, Task 16 "Code folders" and Task 17 "Agent access"; Task 18 adds
 // "Health".
 
 /// SettingsView is the content of the Settings window.
@@ -14,6 +14,7 @@ public struct SettingsView: View {
     let teller: Teller?
     let login: LoginModel
     let folders: FoldersModel?
+    let agent: AgentModel?
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
 
@@ -22,11 +23,12 @@ public struct SettingsView: View {
     /// `store` and calls `timeChanged` after each change; `login` is the
     /// start at login setting; `teller` and `notificationsButton` give the
     /// notification state and its button. `folders` is the Code folders
-    /// tab; nil leaves the tab out, in a build without the engine, where no
-    /// command can run.
+    /// tab and `agent` the Agent access tab; nil leaves a tab out, in a
+    /// build without the engine, where no command can run.
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
-        folders: FoldersModel? = nil, notificationsButton: @escaping (NotificationsOff) -> Void,
+        folders: FoldersModel? = nil, agent: AgentModel? = nil,
+        notificationsButton: @escaping (NotificationsOff) -> Void,
         timeChanged: @escaping () -> Void
     ) {
         self.navigation = navigation
@@ -34,6 +36,7 @@ public struct SettingsView: View {
         self.teller = teller
         self.login = login
         self.folders = folders
+        self.agent = agent
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
     }
@@ -50,6 +53,11 @@ public struct SettingsView: View {
                 FoldersTab(model: folders)
                     .tabItem { Label("Code folders", systemImage: "folder") }
                     .tag(SettingsTab.folders)
+            }
+            if let agent {
+                AgentTab(model: agent)
+                    .tabItem { Label("Agent access", systemImage: "sparkles") }
+                    .tag(SettingsTab.agent)
             }
         }
         .frame(width: settingsWidth)
