@@ -48,7 +48,7 @@ Codex (add to ~/.codex/config.toml):
 
 %s
 
-The agent gets no data until you run: flare-engine agent enable
+The agent gets no data until agent access is on (in the Settings window of the Flare app, or with: flare-engine agent enable).
 `, s.ClaudeCode, s.Cursor, s.Codex)
 	return err
 }
