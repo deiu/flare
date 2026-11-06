@@ -196,6 +196,43 @@ private let day: TimeInterval = 86_400
     #expect(presenter.screen.nextUp == nil)
 }
 
+// Rulings R187 and R209: a notification that the engine recorded and the
+// person may not have seen gets a footer error until the next output. After
+// a failed scan, the scan's own error stays in front, because it says what
+// to fix. A post that failed after an output has the words of R187, which
+// the ruling fixes. After a scan with no output the engine usually recorded
+// nothing, so that footer must not claim the R187 failure.
+@MainActor
+@Test(arguments: ["output", "failed", "needsUpdate"])
+func aMissedNotificationShowsInTheFooterUntilTheNextOutput(kind: String) throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    let result: ScanResult =
+        switch kind {
+        case "output": .output(try output(things: [thingJSON("a")]))
+        case "failed": .failed("Flare could not read the scan result")
+        default: .needsUpdate(schema: 4)
+        }
+    presenter.apply(result, now: now)
+    let before = presenter.screen.footerError
+    presenter.notificationFailed()
+    let footer = try #require(presenter.screen.footerError, "\(kind)")
+    #expect(footer != before, "\(kind)")
+    if let before {
+        #expect(footer.hasPrefix(before), "\(kind): the scan's error must stay in front")
+    }
+    let postFailed = "Flare could not show a notification. Open Flare to see what is new."
+    if kind == "output" {
+        #expect(footer == postFailed)
+    } else {
+        #expect(!footer.contains("could not show"), "\(kind): a scan with no output may have recorded nothing")
+    }
+    if kind == "needsUpdate" {
+        #expect(presenter.screen.state == .needsUpdate)
+    }
+    presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
+    #expect(presenter.screen.footerError == nil, "\(kind)")
+}
+
 // "Scan now" shows "Scanning…" from the start of a scan until its result.
 // Every kind of result ends it, or a failed or locked scan would leave the
 // button disabled until the next scan.

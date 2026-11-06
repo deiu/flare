@@ -1,0 +1,165 @@
+import Foundation
+
+// The Teller decides when a run may record its notifications as sent, and
+// shows the banner of a scan that recorded (app stages 3 and 4 plan, Task 5;
+// rulings R180, R187 and R188). The spec's anti-goal rules it: the app must
+// never record a notification as sent that the person did not see.
+
+/// Teller reads the notification permission for each run that may record,
+/// and posts the banner of each scan that recorded. It never sees the output
+/// of `flare-engine last`: that banner was shown when its scan ran (ruling
+/// R188), so it takes only the result of a scan that this app ran.
+@MainActor
+public final class Teller: ObservableObject {
+    /// The permission as macOS said it at the last read. The main view shows
+    /// "Notifications are off" from it (Task 10). A read that timed out does
+    /// not change it, because macOS said nothing then.
+    @Published public private(set) var permission: NotifyPermission
+
+    /// permissionLimit is how long the gate waits for macOS to say the
+    /// permission (ruling R210). The scheduler waits for the gate before
+    /// every scan, and the daily summary waits for both, so a read that never
+    /// ends would stop every scan.
+    nonisolated public static let permissionLimit: Duration = .seconds(10)
+
+    private let notifier: (any Notifying)?
+    // The clock is kept as its sleep only, as in Scheduler, so the class
+    // needs no generic parameter for the clock type.
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let limit: Duration
+
+    /// Makes a teller for `notifier`; nil is a build without an app bundle,
+    /// which can never show a notification, so its runs never record. The
+    /// `clock` times the wait for the permission (`limit`).
+    public init(
+        notifier: (any Notifying)?, clock: some Clock<Duration> = ContinuousClock(),
+        limit: Duration = Teller.permissionLimit
+    ) {
+        self.notifier = notifier
+        self.sleep = { try await clock.sleep(for: $0) }
+        self.limit = limit
+        // Without a notifier nothing can show, which is what "off" means to
+        // the person; with one, macOS has not said anything yet.
+        permission = notifier == nil ? .denied : .notAsked
+    }
+
+    /// start reads the permission at launch and asks the person once, when
+    /// macOS has not asked yet. The app does not wait for it before the first
+    /// scan: that scan reads the gate as it stands and may run dry.
+    public func start() async {
+        guard let notifier, let now = await readPermission(notifier) else { return }
+        permission = now
+        if now == .notAsked {
+            permission = await notifier.askPermission()
+        }
+    }
+
+    /// askPermission asks the person (the "Allow" button of Task 10) and
+    /// keeps the answer.
+    public func askPermission() async {
+        guard let notifier else { return }
+        permission = await notifier.askPermission()
+    }
+
+    /// mayRecord is the gate of every run that records: true only when macOS
+    /// says now that Flare may show its notifications (ruling R180). The
+    /// answer is never kept, because the person can turn notifications off
+    /// at any time. When macOS does not answer within `limit`, the run is
+    /// dry (ruling R210): a dry scan loses nothing, and the next one asks
+    /// again.
+    public func mayRecord() async -> Bool {
+        guard let notifier, let now = await readPermission(notifier) else { return false }
+        permission = now
+        return now == .allowed
+    }
+
+    /// scanFinished shows the banner of a scan that recorded. It gives false
+    /// when the person may have missed a notification that the engine
+    /// recorded as sent: the post failed (ruling R187), the permission was
+    /// gone when the banner was ready (ruling R212), or the scan recorded
+    /// and gave no output that the app can read, so there is nothing to post
+    /// (ruling R209). The caller then sets the footer error. A dry scan never
+    /// posts, even with a banner in its output: the engine did not record
+    /// that banner, so the next recording scan gives it again.
+    public func scanFinished(_ result: ScanResult, recorded: Bool) async -> Bool {
+        guard recorded else { return true }
+        switch result {
+        case .output(let output):
+            guard let content = scanNotification(output) else { return true }
+            // The gate read the permission before the scan, which can take
+            // minutes. A person who turned banners off since then would get
+            // the alert only in the Notification Center list, which is not a
+            // notification that the person saw (ruling R212). The read has
+            // the limit of the gate; no answer counts as not allowed.
+            guard await mayRecord() else { return false }
+            return await post(content)
+        case .locked:
+            // Another engine process held the lock, so this scan recorded
+            // nothing (ruling R203).
+            return true
+        case .failed, .needsUpdate:
+            // The engine usually records nothing when a scan fails: its
+            // errors before the alert step end the scan, and the errors after
+            // it become error lines of an output. But an output that the app
+            // cannot read, or a scan stopped late, can have recorded alerts
+            // (ruling R203). The app cannot know, so the footer says that a
+            // notification may be missed (ruling R209).
+            return false
+        }
+    }
+
+    /// post shows one notification and gives false when macOS refused it or
+    /// the app has no notifier. The daily summary and the blind alert use it
+    /// too.
+    public func post(_ content: NotificationContent) async -> Bool {
+        guard let notifier else { return false }
+        do {
+            try await notifier.post(content)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// readPermission gives what macOS says, or nil when it says nothing
+    /// within `limit`. The read and the timer race in two tasks. A task group
+    /// would wait for both children, and the read of the real center does
+    /// not stop when it is cancelled, so the wait would have no limit.
+    private func readPermission(_ notifier: any Notifying) async -> NotifyPermission? {
+        let first = FirstAnswer()
+        // A read that never ends stays suspended; it holds only the
+        // notifier, which lives as long as the app.
+        Task { @MainActor in first.give(await notifier.permission()) }
+        let timer = Task { @MainActor [sleep, limit] in
+            // A cancelled timer ends its sleep early; the answer is then
+            // already given, so its nil is dropped.
+            try? await sleep(limit)
+            first.give(nil)
+        }
+        let answer = await first.wait()
+        timer.cancel()
+        return answer
+    }
+}
+
+/// FirstAnswer keeps the first answer that it is given and drops the others,
+/// so the read of the permission and its timer can race.
+@MainActor
+private final class FirstAnswer {
+    private var given = false
+    private var answer: NotifyPermission?
+    private var waiter: CheckedContinuation<NotifyPermission?, Never>?
+
+    func give(_ value: NotifyPermission?) {
+        guard !given else { return }
+        given = true
+        answer = value
+        waiter?.resume(returning: value)
+        waiter = nil
+    }
+
+    func wait() async -> NotifyPermission? {
+        if given { return answer }
+        return await withCheckedContinuation { waiter = $0 }
+    }
+}

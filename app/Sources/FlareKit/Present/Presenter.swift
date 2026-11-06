@@ -132,6 +132,35 @@ public enum IconState: Sendable, Equatable {
         }
     }
 
+    /// notificationFailed says in the footer that the person may have missed
+    /// a notification that the engine recorded as sent (rulings R187 and
+    /// R209). The engine's record cannot be taken back, so the footer is the
+    /// only word the person gets. It stays until the next result: an output
+    /// builds a new screen, and a failure or a lock writes its own error
+    /// over it, because the footer shows one piece of news (R113). The
+    /// caller calls it after `apply` of the same result, so a footer error is
+    /// the cause of that scan.
+    public func notificationFailed() {
+        // After a scan with no output the engine usually recorded nothing,
+        // so the words say "may"; after a post that failed, it did record.
+        let mayHaveMissed = "Flare may have missed a notification."
+        if let cause = screen.footerError {
+            // A scan that recorded but gave no output: its cause stays in
+            // front, because it says what to fix, and the Today list cannot
+            // show the new problem yet.
+            let trimmed = cause.hasSuffix(".") ? String(cause.dropLast()) : cause
+            screen.footerError = "\(trimmed). \(mayHaveMissed)"
+        } else if screen.state == .needsUpdate {
+            // The main view already says that Flare needs an update, and
+            // until then Flare cannot show what is new.
+            screen.footerError = mayHaveMissed
+        } else {
+            // A post that failed after an output: the Today list shows the
+            // problem that the notification was about.
+            screen.footerError = "Flare could not show a notification. Open Flare to see what is new."
+        }
+    }
+
     public func thing(_ id: Thing.ID) -> Thing? {
         output?.things.first { $0.id == id }
     }

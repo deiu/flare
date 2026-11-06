@@ -252,6 +252,9 @@ final class FakeNotifier: Notifying {
     var answer: NotifyPermission
     /// When true, post throws as macOS does when it refuses a notification.
     var failPosts = false
+    /// When set, permission() waits for this gate, so a test can stand in
+    /// for a notification center that does not answer.
+    var permissionGate: Gate?
     /// The notifications that were posted, in order.
     private(set) var posted: [NotificationContent] = []
     /// The number of times the app asked the person.
@@ -265,7 +268,10 @@ final class FakeNotifier: Notifying {
         self.answer = answer
     }
 
-    func permission() async -> NotifyPermission { current }
+    func permission() async -> NotifyPermission {
+        if let permissionGate { await permissionGate.wait() }
+        return current
+    }
 
     func askPermission() async -> NotifyPermission {
         asked += 1

@@ -6,6 +6,9 @@ import SwiftUI
 /// arc flare icon and the popover of board D, read only.
 @main
 struct FlareApp: App {
+    // The delegate makes the notifier before the app finishes launching, so
+    // a click on a notification that launches Flare finds its delegate.
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // The model is made when the app starts, not when the popover first
     // opens: a MenuBarExtra makes its content view only on the first click,
     // and the first scan must run at launch.
@@ -29,10 +32,32 @@ struct FlareApp: App {
     }
 }
 
+/// AppDelegate makes the notifier before the app finishes launching (plan
+/// Review Focus 3, ruling R206).
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// The one notifier of the app; nil in a build without an app bundle.
+    /// It is static because the model is made by a property initializer of
+    /// FlareApp, which cannot reach the delegate object, and either may come
+    /// first. The first reader makes it, and the static keeps it for the
+    /// life of the app: the notification center keeps its delegate weak.
+    static let notifier: SystemNotifier? = SystemNotifier.makeIfBundled()
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // macOS gives the click that launched Flare right after launch; the
+        // delegate of the center must be set before that, or the click is
+        // lost. Reading the notifier makes it, and makes it the delegate.
+        _ = Self.notifier
+    }
+}
+
 /// AppModel owns the presenter and the scheduler for the life of the app.
 @MainActor
 final class AppModel: ObservableObject {
     let presenter = Presenter()
+    /// The teller decides when a scan may record its notifications as sent,
+    /// and shows the banner of a scan that recorded.
+    let teller = Teller(notifier: AppDelegate.notifier)
     /// The editor list of a repo reads the real Mac (Launch Services) and
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
@@ -52,14 +77,25 @@ final class AppModel: ObservableObject {
         }
         notice = nil
         let runner = EngineRunner(executable: engine)
-        let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock())
+        // A scan passes --notify only when macOS says, right before that
+        // scan, that Flare may show its notifications (ruling R180). Such a
+        // scan also records the thing state, so "done" works then (R39);
+        // with notifications off, every scan stays dry and "done" does not
+        // work.
+        let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
         scheduler.onScanStart = { [presenter] in
             presenter.scanStarted()
         }
-        // The scheduler gets no gate yet, so every scan stays dry, as in
-        // stage 1, and no scan records.
-        scheduler.onResult = { [presenter] result, _ in
+        // The popover shows the result first; the banner follows. Only the
+        // results of the scheduler's scans reach the teller: the output of
+        // `last` below was shown when its scan ran (ruling R188).
+        scheduler.onResult = { [presenter, teller] result, recorded in
             presenter.apply(result, now: Date())
+            Task {
+                if !(await teller.scanFinished(result, recorded: recorded)) {
+                    presenter.notificationFailed()
+                }
+            }
         }
         self.scheduler = scheduler
         // The first scan and `last` start together. `last` shows the saved
@@ -72,6 +108,12 @@ final class AppModel: ObservableObject {
         scheduler.start()
         Task { [presenter] in
             presenter.applySaved(await runner.last(), now: Date())
+        }
+        // macOS asks the person at the first launch. The first scan does not
+        // wait for the answer: it reads the gate as it stands and may run
+        // dry.
+        Task { [teller] in
+            await teller.start()
         }
         // The label reads the presenter through the model, so a change of
         // the presenter must also tell the model's observers.
