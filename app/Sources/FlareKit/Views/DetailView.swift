@@ -48,28 +48,31 @@ public struct DetailView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            // The open button sits right under the title, so the person can
+            // act at once (owner, stage 1 polish), before reading why.
+            if let target = openTarget(for: thing, exists: exists) {
+                OpenButton(target: target)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+            }
             Rule()
             why
+            if thing.flaws > 0 {
+                Rule()
+                FlawsSection(thing: thing, showAll: showFlaws)
+            }
             Rule()
             howToFix
             if thing.kind == "repo", !otherActions.isEmpty {
                 otherFixes
             }
-            // The line sits below every command that it is about (board D
-            // puts it under the command block).
+            // The line closes the view, below every command that it is
+            // about (board D puts it under the command block).
             Text("Flare never runs a command.")
                 .font(Theme.font(11))
                 .foregroundStyle(Theme.quiet)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
-            // The flaws come after the fix, not where the old "Fixes" row
-            // was: three flaw rows and a browser's note are about 400
-            // points, which would push the open button below the 560 point
-            // cap of the popover, and the owner asked to act at once.
-            if thing.flaws > 0 {
-                Rule()
-                FlawsSection(thing: thing, showAll: showFlaws)
-            }
         }
         .background(Theme.surface)
     }
@@ -164,10 +167,6 @@ public struct DetailView: View {
             Text("How to fix")
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.quiet)
-            if let target = openTarget(for: thing, exists: exists) {
-                OpenButton(target: target)
-                    .padding(.bottom, 4)
-            }
             ActionBlock(action: thing.action)
         }
         .padding(.horizontal, 16)
@@ -277,9 +276,9 @@ struct IconLine<Content: View>: View {
     }
 }
 
-/// OpenButton is the accent button at the top of "How to fix": it opens the
-/// app, or System Settings at Software Update, so the person can act at once
-/// (owner, stage 1 polish). It runs no command.
+/// OpenButton is the accent button under the title of the detail view: it
+/// opens the app, or System Settings at Software Update, so the person can
+/// act at once (owner, stage 1 polish). It runs no command.
 struct OpenButton: View {
     let target: OpenTarget
 

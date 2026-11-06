@@ -242,8 +242,8 @@ private func flawsOutput() throws -> ScanOutput {
     return try decodeScanOutput(Data(json.utf8))
 }
 
-// An app with flaws: the open button at the top of "How to fix", the
-// counts line, the first three flaws and "Show all".
+// An app with flaws: the open button under the title, the counts line, the
+// first three flaws and "Show all".
 @MainActor
 @Test func theDetailOfAnAppWithFlawsRenders() throws {
     let output = try flawsOutput()
