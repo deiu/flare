@@ -211,8 +211,8 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 7. Hover over a row. It must show a fill.
 8. Click a row. The detail view opens. Check that the command text can be selected and copied by hand. The app never runs a command.
 9. Find a "May be behind on security fixes" row. Its effort text may be cut ("Relaun..."); the detail view shows it whole (R130).
-10. Read the header. The time of the last scan sits next to "Scan now" ("5 min ago"). The footer no longer shows it. A warning, for example a stale feed, sits in the footer on its own line (R116, R141).
-11. Press "Scan now". A spinner and "Scanning…" show while the scan runs. After about 10 to 30 seconds the header time says "just now". Check the spinner on a light appearance, and check that "Scanning…" is not too faint.
+10. Read the header. The time of the last scan sits next to "Scan now" ("Checked 5 min ago"). The footer no longer shows it. A warning, for example a stale feed, sits in the footer on its own line (R116, R141).
+11. Press "Scan now". A spinner and "Scanning…" show while the scan runs. After about 10 to 30 seconds the header says "Checked just now". Check the spinner on a light appearance, and check that "Scanning…" is not too faint.
 12. Check the text font. If Inter is not installed, the app uses the system font.
 13. Check that no notification came during all of this. The app runs `flare-engine scan --format json --background` with no `--notify`, so its scans never send a notification and never record one (R39).
 14. Open a detail view and press Command-Q. Flare must quit and its icon must leave the menu bar. Open Flare again, and quit it with the power button in the popover header (R132).
