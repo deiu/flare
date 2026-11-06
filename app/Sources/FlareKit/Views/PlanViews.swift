@@ -6,10 +6,13 @@ import SwiftUI
 // The app never runs a command (main design 6.1): each command block can be
 // selected, and its "Copy" puts one full line on the clipboard,
 // `cd '<folder>' && <command>`, that works in any terminal. A real step can
-// hold 85 packages and many notes, so a step shows the first few of each and
-// a button that shows the rest in place. The rows are plain stacks, not lazy
-// ones, because the popover measures the detail view to size its scroll
-// view, and a lazy stack that never measured its rows draws nothing.
+// hold 85 packages and many notes, and the engine joins all its packages into
+// one command of about 1,200 characters. So a step shows the first few
+// packages and notes, a long command or snippet shows its first four lines,
+// and a button shows the rest in place; Copy always gives the full text. The
+// rows are plain stacks, not lazy ones, because the popover measures the
+// detail view to size its scroll view, and a lazy stack that never measured
+// its rows draws nothing.
 
 /// PlanFolding is which folders of a plan show and which one is open. Only
 /// one folder is open at a time: the most urgent at first, then the one the
@@ -150,7 +153,7 @@ struct PlanFolderView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 24)
+            .frame(minHeight: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -177,8 +180,8 @@ struct PlanStepView: View {
     }
 
     /// How many notes and packages a step shows before its "Show all"
-    /// button: enough for a usual step, few enough that a step with 85
-    /// packages stays one screen.
+    /// button: enough for a usual step. With the four line cap of a long
+    /// command (CodeBlock), a step with 85 packages stays about one screen.
     static let notesShown = 3
     static let packagesShown = 5
 
@@ -196,7 +199,9 @@ struct PlanStepView: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(step.commands.enumerated()), id: \.offset) { _, command in
-                    CodeBlock(text: command, copyText: Copied.commandLine(folder: folder, command: command))
+                    CodeBlock(
+                        text: command, copyText: Copied.commandLine(folder: folder, command: command),
+                        moreWords: "Show the full command")
                 }
                 notes
                 packages
@@ -251,14 +256,14 @@ struct PlanStepView: View {
                         .font(Theme.font(12, .medium))
                 }
                 .foregroundStyle(Theme.soft)
-                .frame(minHeight: 24)
+                .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if showsOverride {
                 // The snippet goes into a file as it is, so Copy gives the
                 // snippet alone, with no cd line.
-                CodeBlock(text: step.override, copyText: step.override)
+                CodeBlock(text: step.override, copyText: step.override, moreWords: "Show the full snippet")
             }
         }
     }
@@ -304,32 +309,63 @@ struct PlanPackageRow: View {
 
 /// CodeBlock is a command or a snippet in a mono block whose text can be
 /// selected, with a "Copy" button. The block shows `text`; Copy puts
-/// `copyText` on the clipboard, which for a command is the full cd line.
+/// `copyText` on the clipboard, which for a command is the full cd line. A
+/// long text shows its first `lines` lines and a button with `moreWords`
+/// that shows it all; Copy gives the full text in both states.
 struct CodeBlock: View {
     let text: String
     let copyText: String
+    let moreWords: String
+
+    @State private var showsAll = false
+
+    /// The lines that a long text shows before its button.
+    static let lines = 4
+
+    /// isLong says whether `text` takes more than four lines in the block.
+    /// It counts characters and line ends and does not measure the drawn
+    /// text, so the cap is the same in the popover and in ImageRenderer,
+    /// which draws once and never sees a measured state. The block is about
+    /// 29 mono characters wide in the 360 point popover, so 120 characters
+    /// always wrap to more than four lines; a shorter text that wraps to five
+    /// shows in full, which costs a line and never hides text without a
+    /// button.
+    static func isLong(_ text: String) -> Bool {
+        text.split(separator: "\n", omittingEmptySubsequences: false).count > lines || text.count > 120
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(text)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 2)
-            CopyButton(text: copyText)
+        let capped = Self.isLong(text) && !showsAll
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(text)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(capped ? Self.lines : nil)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                CopyButton(text: copyText)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+            if capped {
+                ShowMoreButton(words: moreWords) { showsAll = true }
+            }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
     }
 }
 
 /// CopyButton puts its text on the clipboard and says "Copied" for 2
-/// seconds, so the person sees that the click worked. It runs nothing.
+/// seconds, so the person sees that the click worked. It runs nothing. It is
+/// quieter than the command button of board D, because a plan has many
+/// commands, but its target is 28 points high, as every small button of the
+/// plan.
 struct CopyButton: View {
     let text: String
 
@@ -360,7 +396,7 @@ struct CopyButton: View {
             }
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 8)
-            .frame(minWidth: 56, minHeight: 24)
+            .frame(minWidth: 56, minHeight: 28)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
             .contentShape(Rectangle())
         }
@@ -378,7 +414,7 @@ struct ShowMoreButton: View {
             Text(words)
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.accent)
-                .frame(minHeight: 24)
+                .frame(minHeight: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

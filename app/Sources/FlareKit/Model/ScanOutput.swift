@@ -138,7 +138,7 @@ public struct Thing: Decodable, Sendable, Identifiable {
 /// or the Dockerfiles of one folder (internal/things/plan.go). Every field
 /// reads as none when it is missing, so a plan from a later engine with a
 /// field less still shows.
-public struct PlanFolder: Decodable, Sendable, Equatable {
+public struct PlanFolder: Decodable, Sendable, Hashable {
     /// The absolute path of the folder.
     public let folder: String
     /// The folder relative to the repo, "" at the repo root.
@@ -171,7 +171,7 @@ public struct PlanFolder: Decodable, Sendable, Equatable {
 
 /// PlanStep is one step of a folder. Kind stays a string, because a kind
 /// that a later engine adds must still show its title and commands.
-public struct PlanStep: Decodable, Sendable, Equatable {
+public struct PlanStep: Decodable, Sendable, Hashable {
     /// remove, update, refresh, major or other.
     public let kind: String
     public let title: String
@@ -202,7 +202,7 @@ public struct PlanStep: Decodable, Sendable, Equatable {
 }
 
 /// PlanPackage is one package of a step: one name and installed version.
-public struct PlanPackage: Decodable, Sendable, Equatable {
+public struct PlanPackage: Decodable, Sendable, Hashable {
     public let name: String
     /// The installed version.
     public let from: String

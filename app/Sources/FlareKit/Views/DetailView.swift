@@ -66,11 +66,12 @@ public struct DetailView: View {
                 FlawsSection(thing: thing, showAll: showFlaws)
             }
             Rule()
-            // A repo with a plan shows the plan in place of its action
-            // block (repo fix plan design, section 4.0). A repo from an
-            // older engine has no plan and keeps the view it had.
-            if thing.kind == "repo", !thing.plan.isEmpty {
+            if Self.showsPlan(thing) {
+                // A new scan can change the plan while the view is open; the
+                // id gives the section new state then, so an open folder or
+                // override never points at another folder or step.
                 PlanSection(thing: thing, overridesOpen: overridesOpen)
+                    .id(thing.plan)
             } else {
                 howToFix
                 if thing.kind == "repo", !otherActions.isEmpty {
@@ -208,6 +209,15 @@ public struct DetailView: View {
         thing.actions.filter {
             !($0.type == thing.action.type && $0.title == thing.action.title && $0.command == thing.action.command)
         }
+    }
+
+    /// showsPlan says whether the detail view shows the fix plan in place of
+    /// the action block (repo fix plan design, section 4.0): only for a repo
+    /// with a plan. A repo from an older engine has no plan and keeps the
+    /// view it had; a plan on any other kind is not a repo plan, so it is
+    /// not shown.
+    static func showsPlan(_ thing: Thing) -> Bool {
+        thing.kind == "repo" && !thing.plan.isEmpty
     }
 
     /// reasonSymbol gives the small glyph in front of the reason line. An

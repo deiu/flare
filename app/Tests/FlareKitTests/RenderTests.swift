@@ -532,3 +532,46 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 400)
     #expect(image.height <= 800 * 2)
 }
+
+/// longStepOutput has one repo whose plan has one refresh step of 85
+/// packages, as a real scan gave: one command of about 1,200 characters and
+/// an override of 87 lines.
+private func longStepOutput() throws -> ScanOutput {
+    let names = (1...85).map { "transitive-package-\($0)" }
+    let packages = names.map { planPackageJSON($0, "1.0.0", "1.0.1", via: "framework") }
+    let command = "npm update " + names.map { "'\($0)'" }.joined(separator: " ")
+    let override = #"\"overrides\": {\n"# + names.map { #"  \"\#($0)\": \"1.0.1\""# }.joined(separator: #",\n"#) + #"\n}"#
+    let json = """
+        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+          {"id": "repo|/Users/me/dev/web", "place": "code", "kind": "repo", "name": "web",
+           "location": "/Users/me/dev/web", "when": "this_week",
+           "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+           "effort": {"code": "one_command", "label": "One command"},
+           "action": {"type": "bump_dependency", "title": "Update the dependencies of web"},
+           "flaws": 85, "critical": 1,
+           "plan": [{"folder": "/Users/me/dev/web", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
+                     "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+                     "steps": [{"kind": "refresh", "title": "Refresh the indirect packages", "commands": ["\(command)"],
+                                "notes": ["If package-lock.json still has an older version of a package, update the package that brings it in (framework), or set it to its fixed version or later in overrides."],
+                                "override": "\(override)", "packages": [\(packages.joined(separator: ","))]}]}]}
+        ],
+        "texts": {"critical": "A flaw here is very serious. Update soon."}}
+        """
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+// A refresh of 85 packages: the command and the open override show four
+// lines each with a button, and the step shows five packages, so the view
+// stays about one screen. Without the caps it is more than 2,500 points.
+@MainActor
+@Test func aStepOf85PackagesIsCapped() throws {
+    let output = try longStepOutput()
+    #expect(output.things[0].plan[0].steps[0].commands[0].count > 1_000)
+    let image = try render(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            overridesOpen: true),
+        name: "repo-plan-long")
+    expectPopoverSized(image, minHeight: 500)
+    #expect(image.height <= 1_200 * 2)
+}
