@@ -33,8 +33,9 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 /// firstScanMessage gives the main text before the first result: the title
 /// and an optional second line. After a first scan that failed or met the
 /// lock, "checking for the first time" is no longer true, so the text says
-/// that the scan could not finish and when it runs again (ruling R135). The
-/// footer still holds the error itself.
+/// that the scan could not finish (ruling R135). It names no retry time,
+/// because a failed scan and a locked scan retry at different times; the
+/// footer holds the error and the exact retry text.
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {
         return ("Flare could not finish its first scan.", "Press Scan now, or Flare tries again later.")
