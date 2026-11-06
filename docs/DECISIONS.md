@@ -70,6 +70,7 @@ From the design talk:
 - Distribution and business model: later.
 - Execution: subagent-driven, as far as possible without questions, with live tests.
 - Integration: push straight to `main` (2026-11-03).
+- 2026-11-06 (owner): a notarized build is allowed, with the owner's personal Developer ID (team 9NH9RD9DM5) only; the company identity is never used. This changes the approved app stages spec, which listed notarization as a non-goal. One-time step: `xcrun notarytool store-credentials flare-notary --apple-id <apple id> --team-id 9NH9RD9DM5` (it asks for an app-specific password). Then `scripts/build-app.sh --notarize` builds the notarized app.
 
 From the engine design talk (2026-11-04, details in the engine design):
 

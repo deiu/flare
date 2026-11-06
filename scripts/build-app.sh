@@ -1,7 +1,42 @@
 #!/bin/bash
 # Builds build/Flare.app: the Swift app with the Go engine inside it.
 # It never installs, copies to /Applications, launches or runs anything.
+#
+#   scripts/build-app.sh             local build: Apple Development identity,
+#                                    else ad hoc
+#   scripts/build-app.sh --notarize  Developer ID build, notarized by Apple
+#                                    and stapled; it uploads the app to
+#                                    Apple's notary service
+#
+# Notarized mode (owner decision, 2026-11-06) signs only with a "Developer ID
+# Application" identity of the team in FLARE_TEAM_ID (default 9NH9RD9DM5, the
+# owner's personal team). It refuses team X836BQV3KR, a company identity that
+# Flare never uses. It never falls back to ad hoc or Apple Development.
+#
+# One-time step before the first notarized build. It asks for an app-specific
+# password and stores it in the keychain; this script never sees it:
+#   xcrun notarytool store-credentials flare-notary \
+#       --apple-id <apple id> --team-id 9NH9RD9DM5
+# FLARE_NOTARY_PROFILE names another profile (default flare-notary).
 set -euo pipefail
+
+notarize=0
+case "${1-}" in
+"") ;;
+--notarize) notarize=1 ;;
+*)
+	echo "usage: scripts/build-app.sh [--notarize]" >&2
+	exit 2
+	;;
+esac
+
+team="${FLARE_TEAM_ID:-9NH9RD9DM5}"
+profile="${FLARE_NOTARY_PROFILE:-flare-notary}"
+# Check the team before any build or upload, so a wrong team costs nothing.
+if [ "$notarize" = 1 ] && [ "$team" = "X836BQV3KR" ]; then
+	echo "error: team X836BQV3KR is a company identity; Flare never uses it" >&2
+	exit 1
+fi
 
 cd "$(dirname "$0")/.."
 repo="$PWD"
@@ -28,25 +63,69 @@ plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
 
-# First "Apple Development:" identity, else ad hoc. Never "Developer ID".
-identity="$(security find-identity -v -p codesigning |
-	sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development:.*/\1/p' | head -n 1)"
-label="ad hoc"
-if [ -n "$identity" ]; then
+codesign_flags=()
+if [ "$notarize" = 1 ]; then
+	# Match the team inside the name, so another team's identity is never used.
+	identity="$(security find-identity -v -p codesigning |
+		sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Developer ID Application: .*(${team})\".*/\1/p" | head -n 1)"
+	if [ -z "$identity" ]; then
+		echo "error: no \"Developer ID Application\" identity for team $team" >&2
+		exit 1
+	fi
 	label="$(security find-identity -v -p codesigning |
-		sed -n 's/^.*"\(Apple Development:[^"]*\)".*/\1/p' | head -n 1)"
+		sed -n "s/^.*\"\(Developer ID Application: [^\"]*(${team})\)\".*/\1/p" | head -n 1)"
+	# Notarization needs the hardened runtime and a secure timestamp.
+	codesign_flags=(--options runtime --timestamp)
 else
-	identity="-"
+	# First "Apple Development:" identity, else ad hoc. Never "Developer ID".
+	identity="$(security find-identity -v -p codesigning |
+		sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development:.*/\1/p' | head -n 1)"
+	label="ad hoc"
+	if [ -n "$identity" ]; then
+		label="$(security find-identity -v -p codesigning |
+			sed -n 's/^.*"\(Apple Development:[^"]*\)".*/\1/p' | head -n 1)"
+	else
+		identity="-"
+	fi
 fi
 
 # Sign the inner engine first, then the bundle. No --deep, so each
-# signature stays its own. No hardened runtime: it is for notarized builds.
-codesign --force --sign "$identity" "$app/Contents/MacOS/flare-engine"
-codesign --force --sign "$identity" "$app"
+# signature stays its own. The hardened runtime is only for notarized builds.
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
+
+result="not notarized"
+if [ "$notarize" = 1 ]; then
+	zip="$repo/build/Flare.zip"
+	rm -f "$zip"
+	ditto -c -k --keepParent "$app" "$zip"
+	# The credentials stay in the keychain profile; the script never sees them.
+	out="$(xcrun notarytool submit "$zip" --keychain-profile "$profile" --wait 2>&1)" || {
+		echo "$out" >&2
+		echo "error: notarytool submit failed" >&2
+		exit 1
+	}
+	echo "$out"
+	id="$(echo "$out" | sed -n 's/^ *id: *//p' | head -n 1)"
+	status="$(echo "$out" | sed -n 's/^ *status: *//p' | tail -n 1)"
+	if [ "$status" != "Accepted" ]; then
+		echo "error: notarization status is \"$status\", not Accepted" >&2
+		echo "see why: xcrun notarytool log $id --keychain-profile $profile" >&2
+		exit 1
+	fi
+	xcrun stapler staple "$app"
+	xcrun stapler validate "$app"
+	spctl --assess --type execute -vv "$app"
+	# Zip again from the stapled app, so the zip carries the ticket too.
+	rm -f "$zip"
+	ditto -c -k --keepParent "$app" "$zip"
+	result="Accepted and stapled ($zip)"
+fi
 
 echo "bundle: $app"
 echo "version: $version"
 echo "build: $build"
 echo "commit: $commit"
 echo "identity: $label"
+echo "notarization: $result"
