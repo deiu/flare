@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+// The presenter turns scan results into the lists, the icon and the footer of
+// the popover (app stages design, stage 1). Outputs are small JSON strings, so
+// each test shows only the fields that it is about.
+
+private let now = Date(timeIntervalSince1970: 1_793_000_000)
+
+private func thingJSON(_ id: String, place: String = "mac", when: String = "today", tomorrowUntil: String? = nil) -> String {
+    let tomorrow = tomorrowUntil.map { #", "tomorrow_until": "\#($0)""# } ?? ""
+    return """
+        {"id": "\(id)", "place": "\(place)", "kind": "app", "name": "\(id)", "location": "/Applications",
+         "when": "\(when)", "reason": {"code": "may_be_behind", "label": "Behind"}, "not_sure": false,
+         "effort": {"code": "quick", "label": "Quick"}, "action": {"type": "update", "title": "Update"},
+         "flaws": 1, "critical": 0\(tomorrow)}
+        """
+}
+
+private func output(
+    things: [String] = [], feedGenerated: Date? = nil, failedAreas: [String] = [],
+    notChecked: [String] = [], errors: [String] = [], generated: String = "2026-11-04T12:00:00Z"
+) throws -> ScanOutput {
+    let feed = feedGenerated.map { #", "feed_generated": "\#($0.formatted(.iso8601))""# } ?? ""
+    let areas = failedAreas.map { "\"\($0)\"" }.joined(separator: ",")
+    let checked = notChecked.map {
+        #"{"kind": "image", "name": "n", "location": "l", "reason": "\#($0)"}"#
+    }.joined(separator: ",")
+    let errs = errors.map { "\"\($0)\"" }.joined(separator: ",")
+    let json = """
+        {"schema": 3, "generated": "\(generated)", "things": [\(things.joined(separator: ","))],
+         "texts": {"may_be_behind": "It may be behind."}, "failed_areas": [\(areas)],
+         "not_checked": [\(checked)], "errors": [\(errs)]\(feed)}
+        """
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+@MainActor
+private func shown(_ out: ScanOutput) -> Presenter {
+    let presenter = Presenter()
+    presenter.apply(.output(out), now: now)
+    return presenter
+}
+
+private let day: TimeInterval = 86_400
+
+@MainActor
+@Test func beforeTheFirstResultTheStateIsFirstScan() {
+    let presenter = Presenter()
+    #expect(presenter.screen.state == .firstScan)
+    #expect(presenter.screen.icon == .idle)
+}
+
+@MainActor
+@Test func nextUpIsTheFirstTodayThing() throws {
+    let presenter = shown(try output(things: [thingJSON("w", when: "this_week"), thingJSON("a"), thingJSON("b")]))
+    #expect(presenter.screen.state == .things)
+    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.screen.todayMac == ["b"])
+    #expect(presenter.screen.thisWeek == ["w"])
+}
+
+@MainActor
+@Test func nextUpFallsBackToThisWeek() throws {
+    let presenter = shown(try output(things: [thingJSON("l", when: "later"), thingJSON("w1", when: "this_week"), thingJSON("w2", when: "this_week")]))
+    #expect(presenter.screen.nextUp == "w1")
+    #expect(presenter.screen.todayMac.isEmpty)
+    #expect(presenter.screen.icon == .idle)
+}
+
+@MainActor
+@Test func noThingsIsAllClear() throws {
+    let presenter = shown(try output())
+    #expect(presenter.screen.state == .allClear)
+    #expect(presenter.screen.nextUp == nil)
+}
+
+@MainActor
+@Test func todayIsSplitByPlace() throws {
+    let presenter = shown(try output(things: [
+        thingJSON("n"), thingJSON("m1"), thingJSON("c1", place: "code"), thingJSON("m2"), thingJSON("c2", place: "code"),
+    ]))
+    #expect(presenter.screen.nextUp == "n")
+    #expect(presenter.screen.todayMac == ["m1", "m2"])
+    #expect(presenter.screen.todayCode == ["c1", "c2"])
+}
+
+@MainActor
+@Test func theIconCountsTodayThings() throws {
+    let presenter = shown(try output(things: [thingJSON("a"), thingJSON("b", place: "code"), thingJSON("c", when: "later")]))
+    #expect(presenter.screen.icon == .attention(count: 2))
+}
+
+@MainActor
+@Test func aTomorrowThingLeavesToday() throws {
+    let later = (now + 3600).formatted(.iso8601)
+    let past = (now - 3600).formatted(.iso8601)
+    let presenter = shown(try output(things: [
+        thingJSON("hidden", tomorrowUntil: later), thingJSON("due", tomorrowUntil: past), thingJSON("w", when: "this_week", tomorrowUntil: later),
+    ]))
+    #expect(presenter.screen.nextUp == "due")
+    #expect(presenter.screen.icon == .attention(count: 1))
+    #expect(presenter.screen.thisWeek.isEmpty)
+}
+
+@MainActor
+@Test func aThingWithAnUnknownWhenShowsInNoList() throws {
+    let presenter = shown(try output(things: [thingJSON("x", when: "someday")]))
+    let screen = presenter.screen
+    #expect(screen.nextUp == nil)
+    #expect(screen.todayMac.isEmpty && screen.todayCode.isEmpty && screen.thisWeek.isEmpty && screen.later.isEmpty)
+}
+
+@MainActor
+@Test func dockerOffIsTheFirstWarning() throws {
+    let presenter = shown(try output(
+        feedGenerated: now - 10 * day, failedAreas: ["mac"], notChecked: ["docker_not_running"]))
+    #expect(presenter.screen.footerWarning == "Docker was not running: images not checked")
+}
+
+@MainActor
+@Test func oldFeedWarnsAfterThreeDays() throws {
+    let exactly = shown(try output(feedGenerated: now - 3 * day))
+    #expect(exactly.screen.footerWarning == nil)
+    let old = shown(try output(feedGenerated: now - 5.5 * day))
+    #expect(old.screen.footerWarning == "The vulnerability data is 5 days old")
+    let fresh = shown(try output(feedGenerated: now - 3 * day - 1))
+    #expect(fresh.screen.footerWarning != nil)
+}
+
+@MainActor
+@Test func aFailedAreaWarns() throws {
+    let presenter = shown(try output(failedAreas: ["docker"]))
+    #expect(presenter.screen.footerWarning == "Part of the scan failed")
+}
+
+@MainActor
+@Test func errorLinesAloneDoNotWarn() throws {
+    let presenter = shown(try output(errors: ["one source was slow"]))
+    #expect(presenter.screen.footerWarning == nil)
+}
+
+@MainActor
+@Test func aFailureKeepsTheLastResult() throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.apply(.failed("boom"), now: now)
+    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.output != nil)
+    presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
+    #expect(presenter.screen.footerError == nil)
+}
+
+@MainActor
+@Test func aFailureBeforeAnyResultStaysFirstScan() {
+    let presenter = Presenter()
+    presenter.apply(.failed("boom"), now: now)
+    #expect(presenter.screen.state == .firstScan)
+    #expect(presenter.screen.footerError == "boom")
+}
+
+@MainActor
+@Test func lockedSaysAScanRunsElsewhere() throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.apply(.locked, now: now)
+    #expect(presenter.screen.footerError == "A scan is running elsewhere. Flare tries again in 5 minutes.")
+    #expect(presenter.screen.nextUp == "a")
+}
+
+@MainActor
+@Test func anUnknownSchemaNeedsAnUpdate() throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.apply(.failed("boom"), now: now)
+    presenter.apply(.needsUpdate(schema: 4), now: now)
+    #expect(presenter.screen.state == .needsUpdate)
+    #expect(presenter.output == nil)
+    #expect(presenter.screen.footerError == nil)
+    #expect(presenter.screen.nextUp == nil)
+}
+
+@MainActor
+@Test func lookupsReadTheLastOutput() throws {
+    let presenter = shown(try output(things: [thingJSON("a")], generated: "2026-11-04T12:00:00Z"))
+    #expect(presenter.thing("a")?.name == "a")
+    #expect(presenter.thing("zzz") == nil)
+    #expect(presenter.sentence(for: "may_be_behind") == "It may be behind.")
+    #expect(presenter.sentence(for: "nope") == nil)
+    #expect(presenter.screen.lastScan == presenter.output?.generated)
+}
+
+@MainActor
+@Test func theFixtureShowsAScreen() throws {
+    let data = try Data(contentsOf: engineOutputFixture())
+    let presenter = shown(try decodeScanOutput(data))
+    let screen = presenter.screen
+    #expect(screen.state == .things || screen.state == .allClear)
+    if let next = screen.nextUp { #expect(presenter.thing(next) != nil) }
+}
