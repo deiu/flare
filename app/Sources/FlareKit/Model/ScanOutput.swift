@@ -23,12 +23,17 @@ public struct ScanOutput: Decodable, Sendable {
     public let texts: [String: String]
     public let notChecked: [NotCheckedEntry]
     public let errors: [String]
+    /// The one notification of a scan that recorded alerts (`--notify`);
+    /// nil for a scan with no alert and for a dry scan.
+    public let banner: Banner?
+    /// The alerts that the banner stands for; empty for a dry scan.
+    public let notifications: [EngineNotification]
 
     // The JSON names are written out and no key strategy is used, because
     // a key strategy of JSONDecoder may also rewrite the keys of the texts
     // map, which are reason codes such as "may_be_behind".
     enum CodingKeys: String, CodingKey {
-        case schema, generated, things, texts, errors
+        case schema, generated, things, texts, errors, banner, notifications
         case feedGenerated = "feed_generated"
         case failedAreas = "failed_areas"
         case notChecked = "not_checked"
@@ -45,6 +50,9 @@ public struct ScanOutput: Decodable, Sendable {
         texts = try c.decodeIfPresent([String: String].self, forKey: .texts) ?? [:]
         notChecked = try c.decodeIfPresent([NotCheckedEntry].self, forKey: .notChecked) ?? []
         errors = try c.decodeIfPresent([String].self, forKey: .errors) ?? []
+        // The engine leaves the banner out when no alert is due (omitempty).
+        banner = try c.decodeIfPresent(Banner.self, forKey: .banner)
+        notifications = try c.decodeIfPresent([EngineNotification].self, forKey: .notifications) ?? []
         // Things stay required: an output without them would show the
         // all-clear view for a scan that the app cannot read.
         things = try c.decode([Thing].self, forKey: .things)
@@ -95,6 +103,9 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// other thing. Only an http or https link is kept, as for every link
     /// that the app opens (webLink).
     public let dependabotURL: URL?
+    /// The keys of the active findings of the thing. A notification has no
+    /// thing ID, so the app finds its thing by a shared key (ruling R182).
+    public let findingKeys: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, place, kind, name, location, when, reason, detail, effort
@@ -104,6 +115,7 @@ public struct Thing: Decodable, Sendable, Identifiable {
         case tomorrowUntil = "tomorrow_until"
         case notChecked = "not_checked"
         case flawList = "flaw_list"
+        case findingKeys = "finding_keys"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -131,6 +143,8 @@ public struct Thing: Decodable, Sendable, Identifiable {
         self.note = note.isEmpty ? nil : note
         plan = try c.decodeIfPresent([PlanFolder].self, forKey: .plan) ?? []
         dependabotURL = webLink(try c.decodeIfPresent(String.self, forKey: .dependabotURL) ?? "")
+        // An engine older than the alerts leaves the keys out.
+        findingKeys = try c.decodeIfPresent([String].self, forKey: .findingKeys) ?? []
     }
 }
 
@@ -407,7 +421,7 @@ public func decodeScanOutput(_ data: Data) throws -> ScanOutput {
 /// reads both forms and keeps the fraction; ISO8601DateFormatter does not,
 /// because one set of its options reads only one of the two forms.
 @Sendable
-private func decodeEngineDate(_ decoder: any Decoder) throws -> Date {
+func decodeEngineDate(_ decoder: any Decoder) throws -> Date {
     let text = try decoder.singleValueContainer().decode(String.self)
     do {
         return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
