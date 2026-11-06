@@ -35,7 +35,8 @@ struct FlareApp: App {
         Settings {
             SettingsView(
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
-                notificationsButton: model.notificationsButton, timeChanged: model.summaryTimeChanged)
+                folders: model.folders, notificationsButton: model.notificationsButton,
+                timeChanged: model.summaryTimeChanged)
         }
     }
 
@@ -148,6 +149,9 @@ final class AppModel: ObservableObject {
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
     let login = LoginModel(control: MainAppLoginItem())
+    /// The Code folders tab of the Settings window (ruling R191); nil when
+    /// the engine is missing, because then no command can run.
+    let folders: FoldersModel?
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -188,6 +192,7 @@ final class AppModel: ObservableObject {
         // Contents/MacOS. A `swift run` build has no bundle and no engine.
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
             notice = "The engine is missing from the app bundle"
+            folders = nil
             scheduler = nil
             summaries = nil
             return
@@ -227,6 +232,13 @@ final class AppModel: ObservableObject {
             }
         }
         self.scheduler = scheduler
+        // A change of the folders starts a scan through the scheduler, so it
+        // never runs next to the app's own scan (ruling R195). The folder
+        // list comes only from the person's action in the Settings window
+        // and from the engine; see FoldersModel.
+        folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
+            scheduler.scanNow()
+        }
         // The summary reads the time from the app's UserDefaults (ruling
         // R194). The calendar follows the Mac, so a change of the time zone
         // moves the summary to the chosen wall clock time of the new zone.
@@ -333,5 +345,40 @@ final class AppModel: ObservableObject {
     /// time in the UserDefaults that the loop reads (ruling R194).
     func summaryTimeChanged() {
         summaries?.timeChanged()
+    }
+}
+
+/// SheetFolderPicker asks for code folders with the macOS open panel (ruling
+/// R191). The panel is a sheet on the Settings window: it takes the window's
+/// dark look, and it never blocks the popover or the rest of the app as an
+/// app-modal panel would. No test makes one; the tests use a fake.
+@MainActor
+struct SheetFolderPicker: FolderPicking {
+    func pickFolders() async -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
+        panel.prompt = "Add"
+        panel.message = "Choose the folders where you keep your projects."
+        // An app with no Dock icon does not come to the front by itself.
+        NSApp.activate()
+        // The person pressed "Add folder…" in the Settings window, so it is
+        // the key window now. The check for NSPanel keeps the sheet off the
+        // popover's panel of MenuBarExtra, should that panel be key: the
+        // popover closes when the sheet takes the focus, and the sheet would
+        // go with it.
+        if let window = NSApp.keyWindow, !(window is NSPanel) {
+            let response = await panel.beginSheetModal(for: window)
+            return response == .OK ? panel.urls : []
+        }
+        // With no Settings window in front, the panel shows as a window of
+        // its own, still not app-modal.
+        return await withCheckedContinuation { continuation in
+            panel.begin { response in
+                continuation.resume(returning: response == .OK ? panel.urls : [])
+            }
+        }
     }
 }

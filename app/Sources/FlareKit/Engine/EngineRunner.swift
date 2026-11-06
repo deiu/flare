@@ -387,3 +387,124 @@ func durationWords(_ duration: Duration) -> String {
     // Only the tests use a limit under one second.
     return words(attoseconds / 1_000_000_000_000_000, "millisecond")
 }
+
+/// CommandResult is how a command that changes a setting ended (app stages 3
+/// and 4 plan, Task 16).
+public enum CommandResult: Sendable, Equatable {
+    /// The engine exited with 0: the change is stored.
+    case done
+    /// The engine exited with 3: a scan holds the engine lock, and nothing
+    /// changed.
+    case locked
+    /// The engine exited with 5: it could not confirm that the Flare app
+    /// started it (rulings R189 and R236), and nothing changed. The text is
+    /// the engine's reason, such as "this build of Flare is not signed"
+    /// (ruling R235), or its whole last line when the line has no reason in
+    /// the known form.
+    case refused(String)
+    /// Any other end, with the engine's last line or the runner's message.
+    case failed(String)
+}
+
+/// CommandError is why a read of the settings gave no settings.
+public enum CommandError: Error, Sendable, Equatable {
+    /// The engine exited with 3. The settings read takes no lock, so only an
+    /// older engine gives it; it is here so the exit codes read the same on
+    /// every command.
+    case locked
+    /// Any other end, with the engine's last line or the runner's message.
+    case failed(String)
+}
+
+/// SettingsRunning reads and changes the engine's settings. The Settings
+/// window takes this protocol and not the runner, so its tests run no child
+/// process.
+public protocol SettingsRunning: Sendable {
+    /// settings runs `flare-engine settings` and gives what it printed.
+    func settings() async -> Result<EngineSettings, CommandError>
+    /// setFolders stores `folders` as the whole list of code folders, with
+    /// `folders set --app -- <each folder>`.
+    func setFolders(_ folders: [String]) async -> CommandResult
+}
+
+extension EngineRunner: SettingsRunning {
+    /// The arguments of the settings read; JSON is the only format.
+    static let settingsArguments = ["settings", "--format", "json"]
+
+    /// The start of every folder change. `--app` skips the typed yes, and
+    /// only the Flare app can use it (ruling R189); the person's choice in
+    /// the open panel is the confirmation (ruling R191). After `--` each
+    /// argument is one folder, so a comma or a leading dash stays in the
+    /// name, and no argument stores the empty list (rulings R190 and R233).
+    static let setFoldersArguments = ["folders", "set", "--app", "--"]
+
+    /// The settings commands read or write one row and answer in well under
+    /// a second. 30 seconds covers a slow disk and the code signature check
+    /// of `--app`, and a person who waits in the Settings window does not
+    /// wait longer for an engine that hangs.
+    static let settingsTimeout: Duration = .seconds(30)
+
+    /// The exit code of a refused `--app` (exitNotConfirmed in
+    /// cmd/flare-engine/main.go).
+    static let refusedExitCode: Int32 = 5
+
+    public func settings() async -> Result<EngineSettings, CommandError> {
+        switch await run(Self.settingsArguments, timeout: Self.settingsTimeout, what: "settings read") {
+        case .exited(0, let stdout, _):
+            guard let settings = try? decodeSettings(stdout) else {
+                return .failure(.failed("Flare could not read the settings"))
+            }
+            return .success(settings)
+        case .exited(3, _, _):
+            return .failure(.locked)
+        case .exited(let code, _, let stderr):
+            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the settings (exit \(code))"))
+        case .failed(let message):
+            return .failure(.failed(message))
+        }
+    }
+
+    public func setFolders(_ folders: [String]) async -> CommandResult {
+        let end = await run(Self.setFoldersArguments + folders, timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "the folders")
+    }
+
+    /// commandResult reads how a settings change ended. `what` names the
+    /// setting in a message for an engine that said nothing.
+    private func commandResult(_ end: RunEnd, what: String) -> CommandResult {
+        switch end {
+        case .exited(0, _, _):
+            return .done
+        case .exited(3, _, _):
+            return .locked
+        case .exited(Self.refusedExitCode, _, let stderr):
+            return .refused(refusalReason(String(decoding: stderr, as: UTF8.self)))
+        case .exited(let code, _, let stderr):
+            return .failed(lastLine(of: stderr) ?? "Flare could not change \(what) (exit \(code))")
+        case .failed(let message):
+            return .failed(message)
+        }
+    }
+}
+
+/// refusalReason takes the reason out of the engine's refusal of `--app`
+/// (confirmCode in cmd/flare-engine/agent.go): the text after the words of
+/// agent.ErrNotTheApp, up to the closing parenthesis. The refusal starts
+/// with words for a person at a terminal ("run the command without --app"),
+/// which would mislead in the app. A codesign error inside the reason can
+/// take more than one line, so the lines after the words are joined with
+/// "; ". Standard error in another form gives its last line whole, so a new
+/// reason is never lost.
+func refusalReason(_ stderr: String) -> String {
+    let marker = "works only when the Flare app starts the engine: "
+    guard let range = stderr.range(of: marker, options: .backwards) else {
+        return lastLine(of: Data(stderr.utf8)) ?? ""
+    }
+    var reason = stderr[range.upperBound...]
+        .split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .joined(separator: "; ")
+    if reason.hasSuffix(")") { reason.removeLast() }
+    return reason
+}

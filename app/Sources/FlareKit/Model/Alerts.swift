@@ -4,7 +4,9 @@ import Foundation
 // notifications of a scan that records (`flare-engine scan --notify`), and
 // the daily summary (`flare-engine summary --format json`). The app shows
 // only the words of the banner (app stages design, section 2), so it never
-// builds an alert text of its own from these fields.
+// builds an alert text of its own from these fields. The settings of
+// `flare-engine settings` are here too, because they share the engine's date
+// rule and are as small.
 
 /// Banner is the one macOS notification of a scan or of a daily summary, in
 /// the engine's words (internal/finding/banner.go, internal/engine/summary.go).
@@ -104,6 +106,54 @@ public func decodeSummary(_ data: Data) throws -> SummaryOutput {
     decoder.dateDecodingStrategy = .custom(decodeEngineDate)
     do {
         return try decoder.decode(SummaryOutput.self, from: data)
+    } catch {
+        throw OutputError.unreadable
+    }
+}
+
+/// EngineSettings is what `flare-engine settings` prints (ruling R192): the
+/// agent access, the time it was turned on, and the code folders that a
+/// scan given none reads. The Settings window shows them.
+public struct EngineSettings: Decodable, Sendable, Equatable {
+    /// True when a local agent may read Flare's results (engine design 12).
+    public let agentAccess: Bool
+    /// The time that agent access was turned on; nil while it is off.
+    public let agentAccessSince: Date?
+    /// The code folders as the engine stores them: absolute paths, in the
+    /// order that the person added them.
+    public let folders: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case folders
+        case agentAccess = "agent_access"
+        case agentAccessSince = "agent_access_since"
+    }
+}
+
+// The decode is in an extension, so the struct keeps its memberwise init for
+// the fakes of the tests.
+extension EngineSettings {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        agentAccess = try c.decode(Bool.self, forKey: .agentAccess)
+        agentAccessSince = try c.decodeIfPresent(Date.self, forKey: .agentAccessSince)
+        // The engine always writes the list, empty and never null. A missing
+        // list is no answer: the app adds a chosen folder to the list that it
+        // read, so reading "none" here would remove every stored folder at
+        // the next add.
+        folders = try c.decode([String].self, forKey: .folders)
+    }
+}
+
+/// decodeSettings reads the JSON of `flare-engine settings --format json`,
+/// with the date rule of the scan output, because the engine writes the time
+/// of agent access as a Go time.Time. Any output that it cannot read gives
+/// OutputError.unreadable.
+public func decodeSettings(_ data: Data) throws -> EngineSettings {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .custom(decodeEngineDate)
+    do {
+        return try decoder.decode(EngineSettings.self, from: data)
     } catch {
         throw OutputError.unreadable
     }

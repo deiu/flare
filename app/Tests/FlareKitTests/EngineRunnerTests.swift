@@ -263,3 +263,84 @@ func aLockedSummaryIsLockedAndOtherEndsFail(
         }
     }
 }
+
+// The Settings window reads the settings with `flare-engine settings`
+// (Task 12, ruling R192). The arguments are the contract with the engine.
+@Test(.timeLimit(.minutes(1))) func theSettingsAreReadFromTheEngine() async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let outputFile = folder.appending(path: "settings.json")
+    try Data(#"{"agent_access": false, "agent_access_since": null, "folders": ["/Users/me/dev"]}"#.utf8)
+        .write(to: outputFile)
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path, "FAKE_OUTPUT": outputFile.path])
+    let settings = try await runner.settings().get()
+    #expect(settings.folders == ["/Users/me/dev"])
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["settings", "--format", "json"])
+}
+
+// The app sets the whole folder list with `folders set --app --`, one
+// argument per folder (rulings R190 and R233), so a comma or a leading dash
+// stays in the name, and no folder clears the list (plan Review Focus 8).
+// The fake engine writes each argument on its own line, which these folder
+// names never hold.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ["/Users/me/dev", "/Users/me/Documents/a,b", "-rf now"],
+    [],
+])
+func aFolderWithACommaIsPassedWhole(folders: [String]) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path])
+    #expect(await runner.setFolders(folders) == .done)
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["folders", "set", "--app", "--"] + folders)
+}
+
+// The exit codes of a settings change (Task 13): 3 is the engine lock, 5 is
+// the refusal of `--app` with its reason after the engine's own words (ruling
+// R235), and every other code is a failure with the engine's last line.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("done", 0, "", CommandResult.done),
+    ("locked", 3, "flare-engine folders set: engine: locked\n", .locked),
+    ("not signed", 5,
+     "flare-engine folders set: --app is for the Flare app; run the command without --app in a terminal (agent: --app works only when the Flare app starts the engine: this build of Flare is not signed)\n",
+     .refused("this build of Flare is not signed")),
+    ("a reason with a colon", 5,
+     "flare-engine folders set: --app is for the Flare app; run the command without --app in a terminal (agent: --app works only when the Flare app starts the engine: cannot read the parent process: no such process)\n",
+     .refused("cannot read the parent process: no such process")),
+    ("a reason over two lines", 5,
+     "flare-engine folders set: --app is for the Flare app; run the command without --app in a terminal (agent: --app works only when the Flare app starts the engine: the Flare app is not signed by team ABCDE12345: codesign: /Applications/Flare.app: invalid signature\nIn subcomponent: /Applications/Flare.app/Contents/MacOS/flare-engine)\n",
+     .refused("the Flare app is not signed by team ABCDE12345: codesign: /Applications/Flare.app: invalid signature; In subcomponent: /Applications/Flare.app/Contents/MacOS/flare-engine")),
+    ("a refusal in other words", 5, "flare-engine folders set: something new\n", .refused("flare-engine folders set: something new")),
+    ("a usage error", 64, "flare-engine folders set: an empty folder name\n",
+     .failed("flare-engine folders set: an empty folder name")),
+] as [(String, Int, String, CommandResult)])
+func aSettingsChangeEndsByItsExitCode(name: String, code: Int, stderr: String, want: CommandResult) async throws {
+    let runner = try fakeRunner(["FAKE_EXIT": "\(code)", "FAKE_STDERR": stderr])
+    #expect(await runner.setFolders(["/Users/me/dev"]) == want, "\(name)")
+}
+
+// A settings read that gives no settings is a failure with the engine's last
+// line, so the tab can say why it shows no list; an output that is not the
+// settings JSON is a failure too and never an empty list.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("a newer database", 1, "flare-engine settings: open the database: it is newer than this engine\n", nil as String?,
+     CommandError.failed("flare-engine settings: open the database: it is newer than this engine")),
+    ("not JSON", 0, "", "flare-engine: no such folder", .failed("Flare could not read the settings")),
+] as [(String, Int, String, String?, CommandError)])
+func aSettingsReadWithoutSettingsFails(name: String, code: Int, stderr: String, stdout: String?, want: CommandError) async throws {
+    let folder = try scratchFolder()
+    var environment = ["FAKE_EXIT": "\(code)", "FAKE_STDERR": stderr]
+    if let stdout {
+        let outputFile = folder.appending(path: "output")
+        try Data(stdout.utf8).write(to: outputFile)
+        environment["FAKE_OUTPUT"] = outputFile.path
+    }
+    let result = try await fakeRunner(environment).settings()
+    guard case .failure(let error) = result else {
+        Issue.record("\(name): settings were read")
+        return
+    }
+    #expect(error == want, "\(name)")
+}

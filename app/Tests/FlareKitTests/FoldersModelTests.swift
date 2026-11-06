@@ -1,0 +1,370 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import FlareKit
+
+// The code folders of the Settings window (app stages 3 and 4 plan, Task 16;
+// rulings R191, R195 and R199). No test opens a real open panel: the panel
+// sits behind FolderPicking, and the engine behind SettingsRunning, so these
+// tests run no child process. The runner's own tests in
+// EngineRunnerTests.swift check the arguments that reach the engine.
+
+/// FakeSettingsRunner stands in for the engine's settings commands. It keeps
+/// the folder list as the engine database would: a change that ends `done`
+/// stores the list it was given.
+final class FakeSettingsRunner: SettingsRunning {
+    private struct State {
+        var stored: [String]
+        var setResult: CommandResult = .done
+        var readError: CommandError?
+        var sets: [[String]] = []
+        var reads = 0
+        var readGate: Gate?
+        var readErrorAfterChange: CommandError?
+    }
+
+    private let state: Mutex<State>
+    /// When set, each change waits for this gate, so a test can act while
+    /// the engine runs.
+    let gate: Gate?
+
+    init(stored: [String], gate: Gate? = nil) {
+        state = Mutex(State(stored: stored))
+        self.gate = gate
+    }
+
+    /// The list that the engine holds now. A test sets it to stand in for a
+    /// change made in a terminal.
+    var stored: [String] {
+        get { state.withLock { $0.stored } }
+        set { state.withLock { $0.stored = newValue } }
+    }
+
+    /// How a change ends; a change ends `done` until a test sets another.
+    var setResult: CommandResult {
+        get { state.withLock { $0.setResult } }
+        set { state.withLock { $0.setResult = newValue } }
+    }
+
+    /// When set, a settings read fails with this error.
+    var readError: CommandError? {
+        get { state.withLock { $0.readError } }
+        set { state.withLock { $0.readError = newValue } }
+    }
+
+    /// When set, the next settings read takes the stored list at once and
+    /// gives it only when this gate opens, so a test can end a read after
+    /// a change.
+    var readGate: Gate? {
+        get { state.withLock { $0.readGate } }
+        set { state.withLock { $0.readGate = newValue } }
+    }
+
+    /// When set, a change that ends `done` makes every later read fail
+    /// with this error.
+    var readErrorAfterChange: CommandError? {
+        get { state.withLock { $0.readErrorAfterChange } }
+        set { state.withLock { $0.readErrorAfterChange = newValue } }
+    }
+
+    /// The folder list of each change, in order.
+    var sets: [[String]] { state.withLock { $0.sets } }
+
+    /// The number of settings reads.
+    var reads: Int { state.withLock { $0.reads } }
+
+    func settings() async -> Result<EngineSettings, CommandError> {
+        let (result, gate) = state.withLock { s in
+            s.reads += 1
+            defer { s.readGate = nil }
+            if let error = s.readError { return (Result<EngineSettings, CommandError>.failure(error), s.readGate) }
+            return (.success(EngineSettings(agentAccess: false, agentAccessSince: nil, folders: s.stored)), s.readGate)
+        }
+        if let gate { await gate.wait() }
+        return result
+    }
+
+    func setFolders(_ folders: [String]) async -> CommandResult {
+        if let gate { await gate.wait() }
+        return state.withLock { s in
+            s.sets.append(folders)
+            if s.setResult == .done {
+                s.stored = folders
+                if let error = s.readErrorAfterChange { s.readError = error }
+            }
+            return s.setResult
+        }
+    }
+}
+
+/// FakeFolderPicker stands in for the open panel: it gives the folders that
+/// the test chose, or none for a cancel.
+@MainActor
+final class FakeFolderPicker: FolderPicking {
+    var choice: [URL]
+
+    init(_ choice: [URL] = []) {
+        self.choice = choice
+    }
+
+    func pickFolders() async -> [URL] { choice }
+}
+
+/// folderURL makes the URL of a folder as the open panel gives it: a
+/// directory URL, which ends in a slash.
+private func folderURL(_ path: String) -> URL {
+    URL(filePath: path, directoryHint: .isDirectory)
+}
+
+/// The scans that a model started.
+@MainActor
+private final class ScanCount {
+    var count = 0
+}
+
+@MainActor
+@Test func theTabShowsTheStoredFolders() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"])
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    await model.load()
+    #expect(model.folders == ["/Users/me/dev", "/Users/me/work"])
+    #expect(model.problem == nil)
+    #expect(runner.sets.isEmpty)
+}
+
+// The new list is the stored list and the chosen folders, in the order
+// shown, and a change of the folders starts a scan (ruling R195).
+@MainActor
+@Test func addingAFolderSetsTheWholeListAndScans() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let scans = ScanCount()
+    let picker = FakeFolderPicker([folderURL("/Users/me/work"), folderURL("/Users/me/play")])
+    let model = FoldersModel(runner: runner, picker: picker) { scans.count += 1 }
+    await model.load()
+    await model.add()
+    #expect(runner.sets == [["/Users/me/dev", "/Users/me/work", "/Users/me/play"]])
+    #expect(model.folders == ["/Users/me/dev", "/Users/me/work", "/Users/me/play"])
+    #expect(scans.count == 1)
+    #expect(model.problem == nil)
+}
+
+// The panel gives directory URLs, which end in a slash, and the engine
+// stores the path without it; the same folder twice is one folder. When
+// nothing is new, the engine is not called and no scan starts.
+@MainActor
+@Test(arguments: [
+    ("one new", ["/Users/me/dev/", "/Users/me/new", "/Users/me/new/"], [["/Users/me/dev", "/Users/me/new"]], 1),
+    ("none new", ["/Users/me/dev/"], [], 0),
+] as [(String, [String], [[String]], Int)])
+func aChosenFolderThatIsAlreadyThereIsNotAddedTwice(name: String, chosen: [String], wantSets: [[String]], wantScans: Int) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(chosen.map(folderURL))) { scans.count += 1 }
+    await model.load()
+    await model.add()
+    #expect(runner.sets == wantSets, "\(name)")
+    #expect(scans.count == wantScans, "\(name)")
+    #expect(model.folders == runner.stored, "\(name)")
+}
+
+// Removing needs no dialog (ruling R191). Removing the last folder sends no
+// folder, which the engine stores as the empty list (ruling R233).
+@MainActor
+@Test(arguments: [
+    (["/Users/me/dev", "/Users/me/work"], "/Users/me/dev", ["/Users/me/work"]),
+    (["/Users/me/dev"], "/Users/me/dev", []),
+])
+func removingAFolderSetsTheRest(stored: [String], removed: String, rest: [String]) async {
+    let runner = FakeSettingsRunner(stored: stored)
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker()) { scans.count += 1 }
+    await model.load()
+    await model.remove(removed)
+    #expect(runner.sets == [rest])
+    #expect(model.folders == rest)
+    #expect(scans.count == 1)
+}
+
+// A scan holds the engine lock, so a change fails; the list stays as it is
+// stored and no scan starts.
+@MainActor
+@Test func aLockedEngineChangesNothingAndSaysSo() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .locked
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker([folderURL("/Users/me/work")])) {
+        scans.count += 1
+    }
+    await model.load()
+    await model.add()
+    #expect(model.folders == ["/Users/me/dev"])
+    #expect(model.problem == .locked)
+    #expect(scans.count == 0)
+}
+
+// The engine refuses `--app` when it cannot confirm that the Flare app
+// started it (rulings R189 and R235). The tab then gives the reason and the
+// terminal command that makes the same change after a typed yes. The
+// terminal form splits its one argument at commas and trims spaces, so a
+// list that it cannot carry gets no command.
+@MainActor
+@Test(arguments: [
+    ("a plain list", ["/Users/me/work"],
+     "'/Applications/Flare.app/Contents/MacOS/flare-engine' folders set '/Users/me/dev,/Users/me/work'" as String?),
+    ("a quote in a name", ["/Users/me/it's"],
+     #"'/Applications/Flare.app/Contents/MacOS/flare-engine' folders set '/Users/me/dev,/Users/me/it'\''s'"#),
+    ("a comma in a name", ["/Users/me/a,b"], nil),
+    ("a control character in a name", ["/Users/me/x\u{1B}[201~\u{15}open -a Calculator\rend"], nil),
+] as [(String, [String], String?)])
+func aRefusedChangeSaysSo(name: String, chosen: [String], command: String?) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .refused("this build of Flare is not signed")
+    let scans = ScanCount()
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker(chosen.map(folderURL)),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+    ) { scans.count += 1 }
+    await model.load()
+    await model.add()
+    #expect(model.folders == ["/Users/me/dev"], "\(name)")
+    #expect(model.problem == .refused(reason: "this build of Flare is not signed", command: command), "\(name)")
+    #expect(scans.count == 0, "\(name)")
+}
+
+// A cancel of the open panel is no confirmation, so the engine is never
+// called, not even to read.
+@MainActor
+@Test func cancellingThePanelChangesNothing() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker([])) { scans.count += 1 }
+    await model.load()
+    let readsBefore = runner.reads
+    await model.add()
+    #expect(runner.reads == readsBefore)
+    #expect(runner.sets.isEmpty)
+    #expect(scans.count == 0)
+}
+
+// A change starts from the list that the engine holds at that moment, read
+// after the panel closes, and never from the list that the tab read earlier:
+// a folder set in a terminal meanwhile stays, and a read that fails changes
+// nothing, so the stored folders are never replaced by a partial list.
+@MainActor
+@Test func aChangeStartsFromTheListThatIsStoredNow() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker([folderURL("/Users/me/new")]), scanNow: {})
+    await model.load()
+    runner.stored = ["/Users/me/dev", "/Users/me/terminal"]
+    await model.add()
+    #expect(runner.sets == [["/Users/me/dev", "/Users/me/terminal", "/Users/me/new"]])
+}
+
+@MainActor
+@Test func aFailedReadChangesNothing() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker([folderURL("/Users/me/new")]), scanNow: {})
+    await model.load()
+    runner.readError = .failed("flare-engine settings: open the database: it is newer than this engine")
+    await model.add()
+    await model.remove("/Users/me/dev")
+    #expect(runner.sets.isEmpty)
+    #expect(model.problem == .failed("flare-engine settings: open the database: it is newer than this engine"))
+}
+
+// One change at a time: a second click while the engine runs the first
+// starts no second engine process, which would only meet the lock. The
+// second click runs in a task of its own, so a model that lets it through
+// fails the test at the gate and does not hang it.
+@MainActor
+@Test func aSecondChangeWhileOneRunsDoesNothing() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"], gate: gate)
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    await model.load()
+    let first = Task { await model.remove("/Users/me/dev") }
+    await eventually("the first change runs") { model.busy }
+    let second = Task { await model.remove("/Users/me/work") }
+    await settle()
+    gate.open()
+    await first.value
+    await second.value
+    #expect(runner.sets == [["/Users/me/work"]])
+    #expect(!model.busy)
+}
+
+// The tab reads the folders each time it shows. A read that started before
+// a change and ends after it holds the old list, and must not put it back
+// on screen over the list that the change stored.
+@MainActor
+@Test func aLoadThatEndsAfterAChangeDoesNotUndoIt() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"])
+    runner.readGate = gate
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    let load = Task { await model.load() }
+    await eventually("the load reads") { runner.reads == 1 }
+    await model.remove("/Users/me/dev")
+    gate.open()
+    await load.value
+    #expect(model.folders == ["/Users/me/work"])
+}
+
+// The mirror of the test above: a load that starts while a change runs,
+// and whose read holds the list from before the change, must not put that
+// list back after the change has shown its own.
+@MainActor
+@Test func aLoadDuringAChangeDoesNotUndoIt() async {
+    let setGate = Gate()
+    let readGate = Gate()
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"], gate: setGate)
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    let change = Task { await model.remove("/Users/me/dev") }
+    await eventually("the change reads") { runner.reads == 1 }
+    await settle()
+    runner.readGate = readGate
+    let load = Task { await model.load() }
+    await settle()
+    // A load that read took the gate. A load that did not read leaves it,
+    // and the change's own read after the change must not wait for it.
+    runner.readGate = nil
+    setGate.open()
+    await change.value
+    readGate.open()
+    await load.value
+    #expect(model.folders == ["/Users/me/work"])
+}
+
+// Switching tabs cancels the tab's read, and the runner then stops the
+// engine with a failure; that is no problem for the person.
+@MainActor
+@Test func aCancelledLoadShowsNoProblem() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.readGate = gate
+    runner.readError = .failed("The settings read was stopped")
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    let load = Task { await model.load() }
+    await eventually("the load reads") { runner.reads == 1 }
+    load.cancel()
+    gate.open()
+    await load.value
+    #expect(model.problem == nil)
+}
+
+// A change that the engine stored stays a success when the read after it
+// fails: the tab shows the list that it sent and no problem, and the scan
+// starts.
+@MainActor
+@Test func aFailedReadAfterAChangeKeepsTheChange() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"])
+    runner.readErrorAfterChange = .failed("flare-engine settings: open the database: busy")
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker()) { scans.count += 1 }
+    await model.load()
+    await model.remove("/Users/me/dev")
+    #expect(model.folders == ["/Users/me/work"])
+    #expect(model.problem == nil)
+    #expect(scans.count == 1)
+}

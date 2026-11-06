@@ -14,6 +14,16 @@
 	<string>0</string>
 	<key>CFBundleVersion</key>
 	<string>0</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>

@@ -100,3 +100,42 @@ import Testing
         try decodeSummary(Data("flare-engine summary: locked".utf8))
     }
 }
+
+// The settings of `flare-engine settings` (Task 12, ruling R192), as the Go
+// encoder writes them. The time of agent access is a time.Now() of Go, so it
+// has nanoseconds; null when access is off. A folder name may hold a comma.
+@Test(arguments: [
+    ("access on", #"""
+    {
+      "agent_access": true,
+      "agent_access_since": "2026-11-06T09:30:15.123456789Z",
+      "folders": [
+        "/Users/me/dev",
+        "/Users/me/Documents/a,b"
+      ]
+    }
+    """#, true, Date?.some(Date(timeIntervalSince1970: 1_793_957_415.123)), ["/Users/me/dev", "/Users/me/Documents/a,b"]),
+    ("access off", #"{"agent_access": false, "agent_access_since": null, "folders": []}"#, false, nil, []),
+] as [(String, String, Bool, Date?, [String])])
+func decodesTheSettings(name: String, json: String, access: Bool, since: Date?, folders: [String]) throws {
+    let settings = try decodeSettings(Data(json.utf8))
+    #expect(settings.agentAccess == access, "\(name)")
+    #expect(settings.folders == folders, "\(name)")
+    switch (settings.agentAccessSince, since) {
+    case (nil, nil): break
+    case (let got?, let want?):
+        // The fraction is read to the millisecond at least.
+        #expect(abs(got.timeIntervalSince(want)) < 0.001, "\(name)")
+    default:
+        Issue.record("\(name): since is \(String(describing: settings.agentAccessSince))")
+    }
+}
+
+// A settings output without its folder list must never read as "no
+// folders": the app adds a chosen folder to the list that it read, so an
+// empty list in its place would remove every stored folder at the next add.
+@Test func settingsWithoutTheFolderListAreUnreadable() {
+    #expect(throws: OutputError.unreadable) {
+        try decodeSettings(Data(#"{"agent_access": true}"#.utf8))
+    }
+}

@@ -4,7 +4,8 @@ import SwiftUI
 // SwiftUI Settings scene with one tab per part. The open panel of the code
 // folders and the long error lines of the Health page need a real window,
 // and the popover closes when another window takes the focus. Task 14 builds
-// General; Tasks 16 to 18 add "Code folders", "Agent access" and "Health".
+// General and Task 16 "Code folders"; Tasks 17 and 18 add "Agent access" and
+// "Health".
 
 /// SettingsView is the content of the Settings window.
 public struct SettingsView: View {
@@ -12,6 +13,7 @@ public struct SettingsView: View {
     let store: any ChoiceStore
     let teller: Teller?
     let login: LoginModel
+    let folders: FoldersModel?
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
 
@@ -19,15 +21,19 @@ public struct SettingsView: View {
     /// for the life of the app. The General tab keeps the summary time in
     /// `store` and calls `timeChanged` after each change; `login` is the
     /// start at login setting; `teller` and `notificationsButton` give the
-    /// notification state and its button.
+    /// notification state and its button. `folders` is the Code folders
+    /// tab; nil leaves the tab out, in a build without the engine, where no
+    /// command can run.
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
-        notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void
+        folders: FoldersModel? = nil, notificationsButton: @escaping (NotificationsOff) -> Void,
+        timeChanged: @escaping () -> Void
     ) {
         self.navigation = navigation
         self.store = store
         self.teller = teller
         self.login = login
+        self.folders = folders
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
     }
@@ -40,6 +46,11 @@ public struct SettingsView: View {
             )
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(SettingsTab.general)
+            if let folders {
+                FoldersTab(model: folders)
+                    .tabItem { Label("Code folders", systemImage: "folder") }
+                    .tag(SettingsTab.folders)
+            }
         }
         .frame(width: settingsWidth)
         .background(Theme.surface)

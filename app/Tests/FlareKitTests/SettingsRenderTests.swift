@@ -89,3 +89,30 @@ func theHeaderKeepsCheckedNextToTheGear(age: Double, name: String) throws {
     let size = try renderSettings(view.frame(width: popoverWidth), name: name)
     #expect(size.width == popoverWidth)
 }
+
+// The Code folders tab (Task 16): two folders, no folder with its line, and
+// a change that the engine refused, with the reason and the terminal command
+// (ruling R189). The model reads the fake engine before the draw, so the PNG
+// shows the list and not the state before the read.
+@MainActor
+@Test(arguments: [
+    (["/Users/me/dev", "/Users/me/Documents/Projects"], false, "settings-folders"),
+    ([], false, "settings-folders-none"),
+    (["/Users/me/dev"], true, "settings-folders-refused"),
+] as [([String], Bool, String)])
+func theFoldersTabRenders(stored: [String], refused: Bool, name: String) async throws {
+    let runner = FakeSettingsRunner(stored: stored)
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/work", directoryHint: .isDirectory)]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    await model.load()
+    if refused {
+        runner.setResult = .refused("this build of Flare is not signed")
+        await model.add()
+    }
+    let size = try renderSettings(FoldersTab(model: model), name: name)
+    #expect(size.width == settingsWidth)
+    // The add row, and a row or the line for no folder, each at least 44
+    // points.
+    #expect(size.height >= 2 * 44)
+}

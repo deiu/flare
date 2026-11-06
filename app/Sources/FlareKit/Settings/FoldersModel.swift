@@ -1,0 +1,236 @@
+import Foundation
+
+// The code folders of the Settings window (app stages 3 and 4 plan, Task 16;
+// rulings R191, R195 and R199). The folders decide what the person's and the
+// agent's scans read (engine design 12.5), so the engine changes them only
+// through `folders set --app`, which works only when the signed Flare app
+// starts the engine (ruling R189).
+//
+// An agent can start the real Flare itself, and the engine's parent check
+// then passes for every command that Flare runs. So the folder list that
+// this model sends comes only from an action of the person in this window
+// (the open panel, the remove button) and from the list that the engine
+// stores, never from UserDefaults, launch arguments, the environment or a
+// file, which another program can write.
+
+/// FolderPicking asks the person for folders. The app shows the macOS open
+/// panel; the tests use a fake, because a test must never open a window.
+@MainActor
+public protocol FolderPicking {
+    /// pickFolders gives the folders that the person chose, or none when the
+    /// person cancelled.
+    func pickFolders() async -> [URL]
+}
+
+/// FoldersProblem is why the last action of the tab did not change the
+/// folders, or why the tab cannot show them.
+public enum FoldersProblem: Sendable, Equatable {
+    /// A scan holds the engine lock; nothing changed.
+    case locked
+    /// The engine could not confirm that the Flare app started it (ruling
+    /// R189); nothing changed. `reason` is the engine's own, such as "this
+    /// build of Flare is not signed". `command` makes the same change in a
+    /// terminal after a typed yes, or is nil when the terminal form cannot
+    /// carry the list.
+    case refused(reason: String, command: String?)
+    /// The engine failed, with its last line.
+    case failed(String)
+
+    /// The sentence that the tab shows.
+    public var sentence: String {
+        switch self {
+        case .locked: "A scan is running. Try again in a minute."
+        case .refused(let reason, _):
+            // A reason that ends a sentence of its own gets no second stop.
+            "Flare could not confirm this change: \(reason)" + (reason.hasSuffix(".") ? "" : ".")
+        case .failed(let line): line
+        }
+    }
+}
+
+/// FoldersModel is the Code folders tab: the stored folders, and the add and
+/// remove actions.
+@MainActor
+public final class FoldersModel: ObservableObject {
+    /// The line of a list with no folder.
+    public nonisolated static let noFolders = "Flare checks no code. Add the folders where you keep your projects."
+
+    /// The folders as the engine stores them, in their order.
+    @Published public private(set) var folders: [String] = []
+    /// Why the last action changed nothing, or nil.
+    @Published public private(set) var problem: FoldersProblem?
+    /// True while an action reads or changes the folders. The tab turns its
+    /// buttons off then, and a second action does nothing, so the app never
+    /// runs a second engine process that would only meet the lock.
+    @Published public private(set) var busy = false
+
+    /// The number of actions that started, so a load can tell that an
+    /// action began while it read.
+    private var actions = 0
+
+    private let runner: any SettingsRunning
+    private let picker: any FolderPicking
+    private let engine: URL?
+    private let scanNow: () -> Void
+
+    /// Makes the model. `picker` asks the person for folders; `engine` is
+    /// the engine binary, named in the terminal command of a refused change
+    /// (nil gives no command); `scanNow` starts a scan through the app's
+    /// scheduler after each change (ruling R195), so no second scan runs next
+    /// to the app's own.
+    public init(
+        runner: some SettingsRunning, picker: some FolderPicking, engine: URL? = nil,
+        scanNow: @escaping () -> Void
+    ) {
+        self.runner = runner
+        self.picker = picker
+        self.engine = engine
+        self.scanNow = scanNow
+    }
+
+    /// load reads the stored folders. The tab calls it each time it shows,
+    /// because a terminal or another Flare can change them.
+    public func load() async {
+        // A read changes nothing, so it does not turn the buttons off. An
+        // action reads the list itself when it ends, so a load that starts
+        // while one runs has nothing to add, and its answer could be older
+        // than the action's. For the same reason the answer of a load is
+        // dropped when an action started during the read.
+        guard !busy else { return }
+        let started = actions
+        let result = await runner.settings()
+        // A tab switch cancels the read, and the runner then stops the
+        // engine; that is no problem to show.
+        guard !Task.isCancelled, actions == started, !busy else { return }
+        if show(result) != nil {
+            problem = nil
+        }
+    }
+
+    /// add opens the open panel and adds the chosen folders to the stored
+    /// list. The person's choice in the panel is the confirmation: the panel
+    /// is a system window that only a person drives, so no second dialog
+    /// follows (ruling R191).
+    public func add() async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        defer { busy = false }
+        let chosen = await picker.pickFolders().map(Self.path(of:))
+        // A cancel is no confirmation: the engine is not even read.
+        guard !chosen.isEmpty, let stored = await read() else { return }
+        var list = stored
+        for folder in chosen where !list.contains(folder) {
+            list.append(folder)
+        }
+        // Every chosen folder is there already: the list that the person
+        // asked for is stored, so an older problem no longer holds.
+        guard list != stored else {
+            problem = nil
+            return
+        }
+        await change(to: list)
+    }
+
+    /// remove takes `folder` out of the stored list. It needs no dialog: it
+    /// narrows what Flare reads, and the person can add the folder again
+    /// (ruling R191).
+    public func remove(_ folder: String) async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        defer { busy = false }
+        guard let stored = await read() else { return }
+        let list = stored.filter { $0 != folder }
+        guard list != stored else { return }
+        await change(to: list)
+    }
+
+    /// read gives the folders that the engine stores now and shows them, or
+    /// nil after it shows why it could not. Each change starts from this
+    /// read and not from the list on screen: a terminal may have changed the
+    /// folders since, and a list that the app failed to read must never be
+    /// sent as the whole list.
+    private func read() async -> [String]? {
+        show(await runner.settings())
+    }
+
+    /// show shows the folders of a settings read and gives them, or shows
+    /// why the read gave none and gives nil.
+    private func show(_ result: Result<EngineSettings, CommandError>) -> [String]? {
+        switch result {
+        case .success(let settings):
+            folders = settings.folders
+            return settings.folders
+        case .failure(.locked):
+            problem = .locked
+        case .failure(.failed(let line)):
+            problem = .failed(line)
+        }
+        return nil
+    }
+
+    /// change stores `list` as the whole folder list. After a change the
+    /// engine stores, the model reads the list again, because the engine
+    /// stores absolute paths, and starts a scan, so the lists show the code
+    /// of the new folders (ruling R195).
+    private func change(to list: [String]) async {
+        switch await runner.setFolders(list) {
+        case .done:
+            problem = nil
+            folders = list
+            // The change is stored; a read after it that fails says nothing
+            // about the change, so the tab keeps the list that it sent.
+            if case .success(let settings) = await runner.settings() {
+                folders = settings.folders
+            }
+            scanNow()
+        case .locked:
+            problem = .locked
+        case .refused(let reason):
+            problem = .refused(reason: reason, command: terminalCommand(list))
+        case .failed(let line):
+            problem = .failed(line)
+        }
+    }
+
+    /// terminalCommand gives the command that stores `list` from a terminal,
+    /// where the person types yes. That form takes one argument and splits
+    /// it at commas, without the spaces around each part, so a list with a
+    /// comma in a folder name, or a space at either end of one, gets no
+    /// command.
+    ///
+    /// A path with a control character gets no command either. A terminal
+    /// takes the control characters of a paste as keys: with bracketed
+    /// paste off, or after a name that holds ESC[201~ and so ends the paste
+    /// early, a folder name with Ctrl-U, a command and a carriage return
+    /// would run that command when the person pastes. Quotes do not stop
+    /// this, because the line editor reads the keys before the shell parses
+    /// the line.
+    private func terminalCommand(_ list: [String]) -> String? {
+        guard let engine else { return nil }
+        let enginePath = engine.path(percentEncoded: false)
+        let carried = list.allSatisfy { folder in
+            !folder.contains(",") && folder.trimmingCharacters(in: .whitespacesAndNewlines) == folder
+        }
+        guard carried, !([enginePath] + list).contains(where: Self.hasControl) else { return nil }
+        let quote = Copied.shellQuote
+        return "\(quote(enginePath)) folders set \(quote(list.joined(separator: ",")))"
+    }
+
+    /// hasControl says whether `text` holds a control character (Unicode
+    /// category Cc): newline, carriage return, tab, ESC and the C1 controls.
+    static func hasControl(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    }
+
+    /// path gives the path of a chosen folder as the engine stores it: the
+    /// open panel gives a directory URL, which ends in a slash, and the
+    /// engine stores the absolute path without it. Links are left as they
+    /// are, as the engine leaves them.
+    static func path(of url: URL) -> String {
+        let path = url.standardizedFileURL.path(percentEncoded: false)
+        guard path.count > 1, path.hasSuffix("/") else { return path }
+        return String(path.dropLast())
+    }
+}
