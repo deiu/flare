@@ -33,7 +33,10 @@ sleep | ignore-term)
         # the sleep.
         trap '' TERM
     fi
-    printf '%s' "$$" > "$FAKE_PID_FILE"
+    # The test reads the file as soon as it exists, so the PID goes into a
+    # temporary file first and the rename makes it show complete.
+    printf '%s' "$$" > "$FAKE_PID_FILE.tmp"
+    mv "$FAKE_PID_FILE.tmp" "$FAKE_PID_FILE"
     exec sleep 30
     ;;
 esac

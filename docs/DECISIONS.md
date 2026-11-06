@@ -195,7 +195,6 @@ These come from the pipeline build. The engine plan must include them. They are 
 - App stage 3: the app blind alert (ID `blind`, thread `health`) and the engine blind alert (ID `alert.flare:blind`, thread `alerts`) can both show, one after the other, in one long problem. They have the same title and other day counts (R220).
 - App stage 3: a notification click opens the popover through the status item button of `MenuBarExtra`, so it depends on the window tree of `MenuBarExtra` (R183). The app knows that the popover is open from the class and level of the menu bar panel (a visible `NSPanel` at the `.popUpMenu` level). A macOS update can change either; then a click can close the popover that the person reads, or open nothing (R222).
 - App stage 3: "Turn on" opens a System Settings URL that Apple does not document. A click that opens nothing in System Settings shows nothing in Flare (R227).
-- App stage 3: the test `aCancelledScanStopsTheEngine` can fail at random. `app/Tests/FlareKitTests/Fixtures/fake-engine.sh` writes the PID with `printf > file`, so the test can read an empty file. A fix writes to a temp file and moves it in place.
 
 ## 7. Main pipeline facts
 
