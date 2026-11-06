@@ -37,7 +37,7 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 /// footer still holds the error itself.
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {
-        return ("Flare could not finish its first scan.", "It tries again in 4 hours, or press Scan now.")
+        return ("Flare could not finish its first scan.", "Press Scan now, or Flare tries again later.")
     }
     return ("Flare is checking your Mac for the first time.", nil)
 }

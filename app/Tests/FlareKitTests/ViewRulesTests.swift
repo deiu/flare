@@ -75,7 +75,7 @@ func theFooterSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
 @MainActor
 @Test(arguments: [
     (nil, "Flare is checking your Mac for the first time.", nil),
-    ("boom", "Flare could not finish its first scan.", "It tries again in 4 hours, or press Scan now."),
+    ("boom", "Flare could not finish its first scan.", "Press Scan now, or Flare tries again later."),
 ] as [(String?, String, String?)])
 func theFirstScanMessageSaysWhenTheFirstScanFailed(error: String?, title: String, line: String?) {
     let presenter = Presenter()
