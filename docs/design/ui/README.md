@@ -34,7 +34,7 @@ The model of D:
 2. Time words, not tiers: Today (needs action now), This week, Later. The main view never shows "notify", "top", "list", "hidden", "KEV" or "CVE".
 3. Each thing shows one plain reason, the strongest one: "Used in real attacks", "Reachable from the internet", "Critical flaw", or "May be behind on security fixes" (not sure).
 4. Each thing shows its effort: "Relaunch, 1 min", "Restart, about 20 min", "One command" or "Code change".
-5. Two places to act: "On this Mac" and "In your code". Code has one row per repo.
+5. Two places to act: "Apps on this Mac" and "In your code". Code has one row per repo.
 6. Progress: "1 of 4 done on this Mac". A thing that the next scan does not find is done.
 7. The soft button next to the main button is "Tomorrow". It moves the thing to tomorrow. "Not relevant…" is only in the detail view.
 8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings. The footer shows a warning only when it changes the results.

@@ -18,7 +18,7 @@ import (
 	"github.com/deiu/flare/internal/version"
 )
 
-// Places, as the app shows them: "On this Mac" and "In your code".
+// Places, as the app shows them: "Apps on this Mac" and "In your code".
 const (
 	PlaceMac  = "mac"
 	PlaceCode = "code"
