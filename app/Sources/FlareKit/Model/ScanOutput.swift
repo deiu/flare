@@ -77,13 +77,24 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// (omitempty); "" also reads as nil only as a defense, so an empty code
     /// never shows as a reason.
     public let notChecked: String?
+    /// The flaws of the thing by level, for the detail view; nil from an
+    /// engine older than the stage 1 polish, which wrote only `flaws` and
+    /// `critical`.
+    public let counts: FlawCounts?
+    /// Every flaw of the thing once, the most urgent first. An older engine
+    /// leaves it out, and an older stored thing has null; both read as none.
+    public let flawList: [Flaw]
+    /// Why an update of a host browser may not fix its engine flaws; nil for
+    /// every other thing.
+    public let note: String?
 
     enum CodingKeys: String, CodingKey {
         case id, place, kind, name, location, when, reason, detail, effort
-        case action, actions, flaws, critical
+        case action, actions, flaws, critical, counts, note
         case notSure = "not_sure"
         case tomorrowUntil = "tomorrow_until"
         case notChecked = "not_checked"
+        case flawList = "flaw_list"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -105,6 +116,72 @@ public struct Thing: Decodable, Sendable, Identifiable {
         tomorrowUntil = try c.decodeIfPresent(Date.self, forKey: .tomorrowUntil)
         let code = try c.decodeIfPresent(String.self, forKey: .notChecked) ?? ""
         notChecked = code.isEmpty ? nil : code
+        counts = try c.decodeIfPresent(FlawCounts.self, forKey: .counts)
+        flawList = try c.decodeIfPresent([Flaw].self, forKey: .flawList) ?? []
+        let note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        self.note = note.isEmpty ? nil : note
+    }
+}
+
+/// FlawCounts counts the flaws of a thing (internal/things/flaws.go). The
+/// levels count every flaw once and add up to `flaws`; exploited and likely
+/// are on top of the levels.
+public struct FlawCounts: Decodable, Sendable, Equatable {
+    public let exploited: Int
+    public let likely: Int
+    public let critical: Int
+    public let high: Int
+    public let medium: Int
+    public let low: Int
+    public let unknown: Int
+
+    public init(exploited: Int = 0, likely: Int = 0, critical: Int = 0, high: Int = 0, medium: Int = 0, low: Int = 0, unknown: Int = 0) {
+        self.exploited = exploited
+        self.likely = likely
+        self.critical = critical
+        self.high = high
+        self.medium = medium
+        self.low = low
+        self.unknown = unknown
+    }
+}
+
+/// Flaw is one flaw of a thing, in the words that the engine gives for the
+/// detail view.
+public struct Flaw: Decodable, Sendable, Identifiable {
+    /// The vulnerability ID. Only the flaw rows of the detail view and its
+    /// full list show it (ruling of the stage 1 polish plan).
+    public let id: String
+    public let title: String
+    /// critical, high, medium, low or unknown; a level that a later engine
+    /// adds reads as unknown in the views.
+    public let level: String
+    public let exploited: Bool
+    public let likely: Bool
+    /// The version that fixes the flaw, or "" when none does.
+    public let fixed: String
+    /// The page with the details, or "".
+    public let url: String
+    /// The catalog page of a flaw used in real attacks, or "".
+    public let attackURL: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, level, exploited, likely, fixed, url
+        case attackURL = "attack_url"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        // A row needs only its ID and title; the other fields can be
+        // missing without making the row wrong, so they read as none.
+        level = try c.decodeIfPresent(String.self, forKey: .level) ?? "unknown"
+        exploited = try c.decodeIfPresent(Bool.self, forKey: .exploited) ?? false
+        likely = try c.decodeIfPresent(Bool.self, forKey: .likely) ?? false
+        fixed = try c.decodeIfPresent(String.self, forKey: .fixed) ?? ""
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+        attackURL = try c.decodeIfPresent(String.self, forKey: .attackURL) ?? ""
     }
 }
 

@@ -1,11 +1,14 @@
 import SwiftUI
 
 // The detail view of one thing (app stages design, section 4, stage 1; board
-// D, "Detail: Chrome"). It shows only what the engine gives: the counts, the
-// reason with its plain sentence, the effort, the action with its steps and
-// command, and for a repo the commands of its other actions. It never shows a
-// vulnerability ID. Stage 1 has no "Copy" and no "Not relevant…" button; the
-// command text can be selected and copied by hand.
+// D, "Detail: Chrome"; stage 1 polish plan, Task 3). It shows only what the
+// engine gives: the reason with its plain sentence, the effort, the action
+// with its steps and command, for a repo the commands of its other actions,
+// and what the update fixes, flaw by flaw. Vulnerability IDs show only in
+// the flaw rows. The one button that acts opens the app or System Settings,
+// which is not a fix command (owner, stage 1 polish, point 3). Stage 1 has
+// no "Copy" and no "Not relevant…" button; the command text can be selected
+// and copied by hand.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -13,14 +16,33 @@ public struct DetailView: View {
     let thing: Thing
     let sentence: (String) -> String?
     let back: () -> Void
+    let showFlaws: () -> Void
+    let exists: (String) -> Bool
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
-    /// returns to the list that opened it.
-    public init(thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void) {
+    /// returns to the list that opened it; `showFlaws` opens the list of all
+    /// its flaws.
+    public init(
+        thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
+        showFlaws: @escaping () -> Void = {}
+    ) {
+        self.init(
+            thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
+            exists: { FileManager.default.fileExists(atPath: $0) })
+    }
+
+    // The render tests give the file check, because the apps of their
+    // outputs are not on the Mac that runs them.
+    init(
+        thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
+        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool
+    ) {
         self.thing = thing
         self.sentence = sentence
         self.back = back
+        self.showFlaws = showFlaws
+        self.exists = exists
     }
 
     public var body: some View {
@@ -33,13 +55,21 @@ public struct DetailView: View {
             if thing.kind == "repo", !otherActions.isEmpty {
                 otherFixes
             }
-            // The line closes the view, below every command that it is
-            // about (board D puts it under the command block).
+            // The line sits below every command that it is about (board D
+            // puts it under the command block).
             Text("Flare never runs a command.")
                 .font(Theme.font(11))
                 .foregroundStyle(Theme.quiet)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
+            // The flaws come after the fix, not where the old "Fixes" row
+            // was: three flaw rows and a browser's note are about 400
+            // points, which would push the open button below the 560 point
+            // cap of the popover, and the owner asked to act at once.
+            if thing.flaws > 0 {
+                Rule()
+                FlawsSection(thing: thing, showAll: showFlaws)
+            }
         }
         .background(Theme.surface)
     }
@@ -68,21 +98,10 @@ public struct DetailView: View {
         .padding(.bottom, 10)
     }
 
-    /// The counts, the reason and the effort: why this thing is on the list.
-    /// Flaw counts live here and never in the main view (board D).
+    /// The reason and the effort: why this thing is on the list. The flaw
+    /// counts are in FlawsSection, and never in the main view (board D).
     private var why: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 16) {
-                Text("Fixes")
-                    .font(Theme.font(12))
-                    .foregroundStyle(Theme.quiet)
-                    .frame(width: 36, alignment: .leading)
-                Count(number: thing.flaws, word: thing.flaws == 1 ? "security flaw" : "security flaws", color: Theme.text)
-                if thing.critical > 0 {
-                    Rectangle().fill(Theme.border).frame(width: 1, height: 28)
-                    Count(number: thing.critical, word: "critical", color: Theme.urgent)
-                }
-            }
             reasonLine
             if let code = thing.notChecked {
                 notCheckedLine(code)
@@ -145,6 +164,10 @@ public struct DetailView: View {
             Text("How to fix")
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.quiet)
+            if let target = openTarget(for: thing, exists: exists) {
+                OpenButton(target: target)
+                    .padding(.bottom, 4)
+            }
             ActionBlock(action: thing.action)
         }
         .padding(.horizontal, 16)
@@ -235,27 +258,8 @@ struct ActionBlock: View {
     }
 }
 
-/// Count is one big number with its word under it (board D, "583 security
-/// flaws").
-struct Count: View {
-    let number: Int
-    let word: String
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("\(number)")
-                .font(Theme.font(18, .semibold))
-                .foregroundStyle(color)
-            Text(word)
-                .font(Theme.font(11))
-                .foregroundStyle(Theme.quiet)
-        }
-    }
-}
-
 /// IconLine is a line of the detail view with a small glyph in a 36 point
-/// column, so the text lines up under the "Fixes" counts (board D).
+/// column, so the text of every line starts at one edge (board D).
 struct IconLine<Content: View>: View {
     let symbol: String
     let color: Color
@@ -270,6 +274,32 @@ struct IconLine<Content: View>: View {
             content()
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// OpenButton is the accent button at the top of "How to fix": it opens the
+/// app, or System Settings at Software Update, so the person can act at once
+/// (owner, stage 1 polish). It runs no command.
+struct OpenButton: View {
+    let target: OpenTarget
+
+    var body: some View {
+        Button { target.open() } label: {
+            HStack(spacing: 7) {
+                Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(target.label)
+                    .font(Theme.font(13, .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .foregroundStyle(Theme.ground)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.accent))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

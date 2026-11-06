@@ -73,7 +73,9 @@ private func expectPopoverSized(_ image: CGImage, minHeight: Int) {
 }
 
 /// detailOutput is a small output with one reachable thing and one thing
-/// that Flare did not check. The fixture has neither. The names are generic,
+/// that Flare did not check. The fixture has neither. Neither has counts or
+/// a flaw list, as a thing from an engine older than the stage 1 polish, so
+/// these pictures also show the counts line without them. The names are generic,
 /// because the PNG files go into Git (inventory-stays-on-the-mac).
 private func detailOutput() throws -> ScanOutput {
     let json = """
@@ -155,11 +157,130 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 100)
 }
 
+/// flawJSON is one flaw as the engine writes it in `flaw_list`.
+private func flawJSON(
+    _ id: String, _ title: String, level: String, exploited: Bool = false, likely: Bool = false,
+    fixed: String, url: String = "https://example.com/advisories/1", attack: String = ""
+) -> String {
+    """
+    {"id": "\(id)", "title": "\(title)", "level": "\(level)", "exploited": \(exploited), "likely": \(likely),
+     "fixed": "\(fixed)", "url": "\(url)", "attack_url": "\(attack)"}
+    """
+}
+
+/// flawsOutput has an app with five flaws of every kind of row, and a host
+/// browser like Arc with 60 flaws whose fixes are Chrome versions, the
+/// check_update effort and the engine note. The fixture has neither. The
+/// names are generic, because the PNG files go into Git
+/// (inventory-stays-on-the-mac).
+private func flawsOutput() throws -> ScanOutput {
+    let editorFlaws = [
+        flawJSON(
+            "CVE-2026-21001", "Remote code execution through a crafted workspace file that runs a task when the folder opens",
+            level: "critical", exploited: true, fixed: "3.0.0",
+            attack: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-21001"),
+        flawJSON("CVE-2026-21002", "Prompt injection in the agent lets a web page run terminal commands", level: "high", likely: true, fixed: "3.0.0"),
+        flawJSON("GHSA-x2m4-9fq7-w3hv", "Extension host loads a module from the workspace folder", level: "high", fixed: "2.6.4", url: ""),
+        flawJSON("CVE-2026-21004", "Path traversal in the file preview", level: "medium", fixed: "2.6.4"),
+        flawJSON("CVE-2026-21005", "Open redirect in the sign-in page", level: "low", fixed: ""),
+    ]
+    let browserTitles = [
+        "Use after free in the V8 JavaScript engine lets a crafted page run code",
+        "Heap buffer overflow in WebGPU",
+        "Type confusion in V8",
+        "Out of bounds read in the PDF viewer",
+        "Inappropriate implementation in the Extensions API lets a site read data of another site",
+        "Insufficient validation of untrusted input in Mojo",
+    ]
+    let levels = ["critical", "high", "high", "medium", "high", "medium", "low", "unknown"]
+    var browserFlaws = [
+        flawJSON(
+            "CVE-2026-9001", "Out of bounds memory access in V8", level: "high", exploited: true, fixed: "157.0.8103.38",
+            attack: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-9001"),
+        flawJSON("CVE-2026-9002", "Use after free in Dawn", level: "critical", likely: true, fixed: "156.0.8095.12"),
+    ]
+    browserFlaws += (3...60).map { i in
+        flawJSON(
+            "CVE-2026-9\(String(format: "%03d", i))", browserTitles[i % browserTitles.count],
+            level: levels[i % levels.count], fixed: i % 2 == 0 ? "157.0.8103.38" : "156.0.8095.12")
+    }
+    let note = "Example Browser uses Chromium 155.0.8059.80. Chrome has fixes up to 157.0.8103.38. "
+        + "Example Browser may already have some of these fixes, because Flare compares its Chromium version only. "
+        + "If Example Browser says it is up to date, it has not shipped a newer Chromium yet."
+    let json = """
+        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+          {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
+           "name": "Example Editor", "location": "/Applications/Example Editor.app", "when": "today",
+           "reason": {"code": "exploited", "label": "Used in real attacks"}, "not_sure": false,
+           "effort": {"code": "update", "label": "Update, a few min"},
+           "action": {"type": "update_app", "title": "Update Example Editor to 3.0.0",
+                      "steps": ["Open Example Editor and install the update it offers."]},
+           "flaws": 5, "critical": 1,
+           "counts": {"exploited": 1, "likely": 1, "critical": 1, "high": 2, "medium": 1, "low": 1, "unknown": 0},
+           "flaw_list": [\(editorFlaws.joined(separator: ","))]},
+          {"id": "app|/Applications/Example Browser.app", "place": "mac", "kind": "app",
+           "name": "Example Browser", "location": "/Applications/Example Browser.app", "when": "today",
+           "reason": {"code": "may_be_behind", "label": "May be behind on security fixes"}, "not_sure": true,
+           "effort": {"code": "check_update", "label": "Check for an update"},
+           "action": {"type": "update_app", "title": "Check Example Browser for an update",
+                      "steps": ["Open Example Browser and look for an update."]},
+           "flaws": 60, "critical": 8,
+           "counts": {"exploited": 1, "likely": 1, "critical": 8, "high": 23, "medium": 14, "low": 7, "unknown": 8},
+           "flaw_list": [\(browserFlaws.joined(separator: ","))],
+           "note": "\(note)"}
+        ],
+        "texts": {
+          "exploited": "Attackers use a flaw here now. Update today.",
+          "may_be_behind": "This app ships its own browser engine, and Flare compares only that engine's version. It may already have the fixes."
+        }}
+        """
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+// An app with flaws: the open button at the top of "How to fix", the
+// counts line, the first three flaws and "Show all".
+@MainActor
+@Test func theDetailOfAnAppWithFlawsRenders() throws {
+    let output = try flawsOutput()
+    let image = try render(
+        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "detail-flaws")
+    expectPopoverSized(image, minHeight: 450)
+}
+
+// A host browser like Arc: "Check for an update", the note under the counts
+// and the fixed versions named as Chrome versions.
+@MainActor
+@Test func theDetailOfAHostBrowserRenders() throws {
+    let output = try flawsOutput()
+    let image = try render(
+        DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "detail-browser")
+    expectPopoverSized(image, minHeight: 450)
+}
+
+// The full list of a host browser's 60 flaws is drawn and stops at the cap,
+// as a long list of things does: its rows are lazy, and a lazy stack that
+// never measured its rows would be empty.
+@MainActor
+@Test func theFullFlawListIsCappedAndNotEmpty() async throws {
+    let output = try flawsOutput()
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let id = output.things[1].id
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, now: now, scanNow: {}, opened: [.detail(id), .flaws(id)]), name: "flaw-list")
+    #expect(image.height >= 560 * 2)
+    #expect(image.height <= 720 * 2)
+}
+
 @MainActor
 @Test func theDetailOfAReachableThingRenders() throws {
     let output = try detailOutput()
     let image = try render(
-        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}), name: "detail-reachable")
+        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "detail-reachable")
     expectPopoverSized(image, minHeight: 250)
 }
 

@@ -7,7 +7,7 @@ import SwiftUI
 // "On this Mac" and "In your code", one quiet strip for This week and Later,
 // and the footer, which shows only an error or a warning. A click on a row
 // opens its detail, and a click on a strip half opens its list, inside the
-// popover.
+// popover; a detail opens the list of all the flaws of its thing.
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
 // NavigationStack blank in the render tests.
@@ -85,13 +85,22 @@ public struct PopoverView: View {
             case .detail(let id):
                 if let thing = presenter.thing(id) {
                     CappedScroll(maxHeight: Self.maxScrollHeight) {
-                        DetailView(thing: thing, sentence: presenter.sentence(for:), back: { stack.removeLast() })
+                        DetailView(
+                            thing: thing, sentence: presenter.sentence(for:), back: { stack.removeLast() },
+                            showFlaws: { stack.append(.flaws(id)) })
                     }
                 } else {
-                    // A new scan no longer has this thing: it is done, or
-                    // the scan changed. Back still works.
-                    header(back: true, title: "Flare")
-                    MessageBlock(symbol: "checkmark", title: "The last scan no longer has this thing", line: nil)
+                    gone
+                }
+            case .flaws(let id):
+                if let thing = presenter.thing(id) {
+                    header(back: true, title: "Flaws", count: thing.flawList.count)
+                    Rule()
+                    CappedScroll(maxHeight: Self.maxScrollHeight) {
+                        FlawListView(thing: thing)
+                    }
+                } else {
+                    gone
                 }
             }
             footer
@@ -110,6 +119,13 @@ public struct PopoverView: View {
         .frame(width: popoverWidth)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
+    }
+
+    /// The view of a detail or a flaw list whose thing a new scan no longer
+    /// has: it is done, or the scan changed. Back still works.
+    @ViewBuilder private var gone: some View {
+        header(back: true, title: "Flare")
+        MessageBlock(symbol: "checkmark", title: "The last scan no longer has this thing", line: nil)
     }
 
     // MARK: Main view
@@ -332,6 +348,8 @@ public struct PopoverView: View {
 enum Route: Equatable {
     case list(TimeList)
     case detail(Thing.ID)
+    /// Every flaw of a thing, opened from its detail view.
+    case flaws(Thing.ID)
 }
 
 /// TimeList is a list that the popover can open: a whole Today section, or

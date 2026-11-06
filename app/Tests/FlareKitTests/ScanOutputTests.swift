@@ -86,6 +86,19 @@ func callsBrokenOutputUnreadable(name: String, data: Data) {
     #expect(thing.notChecked == nil)
     #expect(thing.actions.isEmpty)
     #expect(thing.action.steps.isEmpty)
+    #expect(thing.counts == nil)
+    #expect(thing.flawList.isEmpty)
+    #expect(thing.note == nil)
+}
+
+// A thing that the engine stored before the flaw list has `flaw_list: null`
+// (Go writes a nil list as null), and the note is omitempty; both read as
+// none.
+@Test func readsANullFlawListAsNone() throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(extra: #", "flaw_list": null, "note": """#)))
+    let thing = try #require(output.things.first)
+    #expect(thing.flawList.isEmpty)
+    #expect(thing.note == nil)
 }
 
 @Test func keepsAThingOfAnUnknownKind() throws {
@@ -111,7 +124,7 @@ func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) 
          "feed_generated": "2026-11-04T14:00:00+02:00",
          "failed_areas": ["docker"], "errors": ["code: a lock file cannot be read"],
          "texts": {"reachable": "Anyone on the internet can reach it."},
-         "things": [\(thingJSON(extra: #", "detail": "Example opens web pages.", "tomorrow_until": "2026-11-05T09:30:00.5+02:00""#))]}
+         "things": [\(thingJSON(extra: #", "detail": "Example opens web pages.", "tomorrow_until": "2026-11-05T09:30:00.5+02:00""# + flawFields))]}
         """.utf8)
     let output = try decodeScanOutput(data)
     #expect(output.feedGenerated == Date(timeIntervalSince1970: 1_793_793_600))
@@ -123,4 +136,24 @@ func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) 
     // 09:30:00.5 at +02:00 is 07:30:00.5 UTC: the offset and the fraction
     // both count.
     #expect(thing.tomorrowUntil == Date(timeIntervalSince1970: 1_793_863_800.5))
+    #expect(thing.counts == FlawCounts(exploited: 1, likely: 2, critical: 3, high: 4, medium: 5, low: 6, unknown: 7))
+    #expect(thing.note != nil)
+    let flaw = try #require(thing.flawList.first)
+    #expect(flaw.id == "CVE-2026-0001")
+    #expect(flaw.title == "Heap overflow in the image decoder")
+    #expect(flaw.level == "high")
+    #expect(flaw.exploited)
+    #expect(flaw.likely)
+    #expect(flaw.fixed == "3.0.0")
+    #expect(flaw.url == "https://example.com/advisory")
+    #expect(flaw.attackURL == "https://example.com/attack")
 }
+
+/// The flaw fields of a thing, each with a value that no default gives.
+private let flawFields = #"""
+    , "note": "Example uses Chromium 155.",
+    "counts": {"exploited": 1, "likely": 2, "critical": 3, "high": 4, "medium": 5, "low": 6, "unknown": 7},
+    "flaw_list": [{"id": "CVE-2026-0001", "title": "Heap overflow in the image decoder", "level": "high",
+                   "exploited": true, "likely": true, "fixed": "3.0.0", "url": "https://example.com/advisory",
+                   "attack_url": "https://example.com/attack"}]
+    """#
