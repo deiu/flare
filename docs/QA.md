@@ -216,6 +216,7 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 12. Check the text font. If Inter is not installed, the app uses the system font.
 13. Check that no notification came during all of this. The app runs `flare-engine scan --format json --background` with no `--notify`, so its scans never send a notification and never record one (R39).
 14. Open a detail view and press Command-Q. Flare must quit and its icon must leave the menu bar. Open Flare again, and quit it with the power button in the popover header (R132).
+15. First notarized build: run `make notarize`. Watch it end with "Accepted" and the `spctl` line `source=Notarized Developer ID`. Then open the notarized app and check that one scan and the Go call check work (the hardened runtime may block something).
 
 Tell the agent what looks wrong. The views in `docs/design/ui/renders/app-stage-1-*.png` show what the tests draw.
 

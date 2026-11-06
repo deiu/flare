@@ -58,8 +58,13 @@ fixture:
 # A live test downloads a lot (the cvelist one about 650 MB), so it runs for
 # one package only.
 live:
-	@if [ -z "$(PKG)" ]; then \
-		echo "error: say which package, for example: make live PKG=kev" >&2; \
+	@case "$(PKG)" in \
+	"" | */* | *..*) \
+		echo "error: PKG must be one package name, for example: make live PKG=kev" >&2; \
+		exit 1;; \
+	esac; \
+	if [ ! -d "internal/source/$(PKG)" ]; then \
+		echo "error: internal/source/$(PKG) is not a folder" >&2; \
 		exit 1; \
 	fi
 	FLARE_LIVE=1 go test ./internal/source/$(PKG)/
