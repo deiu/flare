@@ -29,8 +29,8 @@ const maxLocalFile = 1 << 20
 // readLocal reads a regular file of at most maxLocalFile bytes. It never
 // follows a link, as the inventory walker does not: Lstat refuses a link that
 // is there now, and O_NOFOLLOW refuses one that replaces the file before the
-// open. Any problem gives false, because a missing line only means that the
-// app shows no "Open at the line".
+// open. Any problem gives false, because a missing file only means that a
+// package row shows no "line N" and the plan has no Dependabot link.
 func readLocal(path string) ([]byte, bool) {
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxLocalFile {
@@ -48,20 +48,13 @@ func readLocal(path string) ([]byte, bool) {
 	return data, true
 }
 
-// ManifestLine returns the manifest next to a lock file and the 1-based line
-// where it lists name as a dependency. lockFile is the absolute path of the
-// lock file; the brief named a folder, but a folder can hold two
-// requirements files, and for pip and Go the lock file is the manifest. The
-// path is "" when the manifest cannot be read, and the line is 0 when the
-// manifest does not list the name in a dependency section.
-func ManifestLine(lockFile, tool, name string) (path string, line int) {
-	path, lines := manifestLines(lockFile, tool)
-	return path, lines[manifestKey(tool, name)]
-}
-
-// manifestLines reads the manifest of a lock file once and gives the line of
-// each name that its dependency sections list, keyed by manifestKey. The plan
-// asks for many names of one manifest, so it keeps this result.
+// manifestLines reads the manifest next to a lock file once and gives its
+// path and the 1-based line of each name that its dependency sections list,
+// keyed by manifestKey. lockFile is the absolute path of the lock file, not
+// its folder, because a folder can hold two requirements files, and for pip
+// and Go the lock file is the manifest. The path is "" when the manifest
+// cannot be read, and a name that no dependency section lists has no line.
+// The plan asks for many names of one manifest, so it keeps this result.
 func manifestLines(lockFile, tool string) (string, map[string]int) {
 	path := manifestPath(lockFile, tool)
 	if path == "" {

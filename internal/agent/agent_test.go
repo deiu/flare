@@ -750,7 +750,7 @@ func TestTheAgentHasNoTomorrowTool(t *testing.T) {
 func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 	const plan = `[{"folder":"/r/app/web","relative":"web","tool":"pnpm","lock_file":"pnpm-lock.yaml",` +
 		`"steps":[{"kind":"update","title":"Update","commands":["pnpm update 'a@1.0.1'"],"notes":[],"packages":[{"name":"a","from":"1.0.0","to":"1.0.1"}]}],` +
-		`"closing":"Then run your tests, commit pnpm-lock.yaml, and press Scan now."}]`
+		`"closing":"Then run your tests, commit package.json and pnpm-lock.yaml, and press Scan now."}]`
 	saved := `[{"id":"repo|/r/app","kind":"repo","name":"app","location":"/r/app","plan":` + plan +
 		`,"dependabot_url":"https://github.com/o/app/security/dependabot"},` +
 		`{"id":"app|/Applications/Zed.app","kind":"app","name":"Zed"}]`

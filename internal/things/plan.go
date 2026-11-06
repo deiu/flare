@@ -195,8 +195,10 @@ func (g *planGroup) add(f finding.Finding) {
 		r = &planRow{c: c}
 		g.byKey[key] = r
 		g.rows = append(g.rows, r)
-		if c.Kind == inventory.KindBaseImage {
-			g.dockerfile = append(g.dockerfile, filepath.Base(c.Location.Path))
+		// A multi-stage Dockerfile has a row for each FROM line, but the
+		// person commits the file once, so the closing line names it once.
+		if base := filepath.Base(c.Location.Path); c.Kind == inventory.KindBaseImage && !slices.Contains(g.dockerfile, base) {
+			g.dockerfile = append(g.dockerfile, base)
 		}
 	}
 	r.fs = append(r.fs, f)
@@ -696,9 +698,9 @@ func renderCommands(tool string, cmds []planCommand) []string {
 
 // staysOldNote is the step for a refreshed package that stays old, once for
 // the packages of a step (once for those with a command and once for those
-// without, in a Yarn step that has both): what finding.FixOfDep says for each package (rulings R148
-// and R150), with the parent named when the step has one, or pointed to on
-// each row when it has several.
+// without, in a Yarn step that has both): what finding.FixOfDep says for
+// each package (rulings R148 and R150), with the parent named when the step
+// has one, or pointed to on each row when it has several.
 func staysOldNote(tool, lock string, vias []string, noCommand bool) string {
 	if lock == "" {
 		lock = "the lock file"
@@ -796,7 +798,10 @@ func releaseURL(tool, name string) string {
 }
 
 // closing is the last line of a folder. go get changes go.sum too, so a Go
-// folder names both files; a Dockerfile folder names its Dockerfiles.
+// folder names both files; a Dockerfile folder names its Dockerfiles. The
+// folder's steps must be set first, because some steps change the manifest
+// too (changesManifest), and a commit of the lock file alone would leave
+// that change out.
 func closing(f PlanFolder, dockerfiles []string) string {
 	if f.Tool == toolDocker {
 		return "Then rebuild and test the image, commit " + strings.Join(dockerfiles, " and ") + ", and press Scan now."
@@ -808,5 +813,27 @@ func closing(f PlanFolder, dockerfiles []string) string {
 	case files == "":
 		files = "the lock file"
 	}
+	if changesManifest(f) {
+		files = filepath.Base(manifestPath(f.LockFile, f.Tool)) + " and " + files
+	}
 	return "Then run your tests, commit " + files + ", and press Scan now."
+}
+
+// changesManifest reports whether a folder has a step that changes the
+// manifest next to its lock file. For npm, pnpm and Yarn, the commands of an
+// update and a major step write the new version into package.json, and a
+// remove step takes the package out of it; for pipenv, pipenv install writes
+// the Pipfile in the same way. A refresh step stays inside the ranges of the
+// manifest, and the uv and poetry commands change only the lock file (their
+// "raise the constraint" is a note, for when the command is not enough).
+// pip and Go have no manifest apart from the file the closing line names.
+func changesManifest(f PlanFolder) bool {
+	switch f.Tool {
+	case finding.ToolNPM, finding.ToolPnpm, finding.ToolYarn, finding.ToolPipenv:
+	default:
+		return false
+	}
+	return slices.ContainsFunc(f.Steps, func(s PlanStep) bool {
+		return s.Kind == StepRemove || s.Kind == StepUpdate || s.Kind == StepMajor
+	})
 }

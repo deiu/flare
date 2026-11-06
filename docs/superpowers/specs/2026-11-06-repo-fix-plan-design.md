@@ -61,7 +61,7 @@ All rules are in Go **(my call)**.
 
 The owner asked: "Can't we find a better solution that doesn't involve keeping track of all possible terminals and editors?" and said "go" to this change **(owner)**. It replaces sections 4.1 to 4.3 below, which stay as the record of the first design:
 
-- **Editor:** no catalog. The menu is the list of apps that macOS says can open the folder (Launch Services), with the app that macOS opens the manifest file with first. Flare remembers the last choice, for each repo and overall. No repo markers, no "last used" dates. A row of a direct package says "line N"; "Open the manifest" opens the file with the chosen app. A line link is not used **(my call)**.
+- **Editor:** no catalog. The menu is the list of apps that macOS says can open the folder (Launch Services), with the app that macOS opens the manifest file with first. That app leads only when it is in the list for the folder; else it is left out, because an app such as TextEdit can open a requirements file but not a folder **(owner, final review)**. Flare remembers the last choice, for each repo and overall. No repo markers, no "last used" dates. A row of a direct package says "line N"; "Open the manifest" opens the file with the chosen app. A line link is not used **(my call)**.
 - **Terminal:** no button and no catalog. "Copy" on a command copies one full line that works in any terminal: `cd '<folder>' && <command>` **(owner)**.
 - **Agent:** no catalog and no reading of agent config files. One "Copy prompt" button copies a prompt that works for every agent: "If you have the Flare tools, read the plan with flare_repo_plan for the thing <id>. If not, here is the plan: <plan as text>." followed by the order and test rules **(owner)**.
 - The anti-goals hold: Flare runs no command and starts no agent.
@@ -70,7 +70,8 @@ The detail view of a repo gets three buttons under the title, and a copy button 
 
 ```
 [folder] Monorepo · ~/dev/monorepo/apps/web (pnpm)
-[ Open in Cursor ▾ ]  [ Terminal here ▾ ]  [ Ask Claude Code ▾ ]
+[ Open in Cursor ▾ ]
+[ Copy prompt ]                    Dependabot ↗
 ```
 
 ### 4.1 Editor

@@ -83,8 +83,8 @@ replace golang.org/x/crypto => ../crypto
 			if err := os.WriteFile(filepath.Join(dir, tt.file), []byte(tt.content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			path, line := ManifestLine(filepath.Join(dir, tt.lock), tt.tool, tt.pkg)
-			if line != tt.want {
+			path, lines := manifestLines(filepath.Join(dir, tt.lock), tt.tool)
+			if line := lines[manifestKey(tt.tool, tt.pkg)]; line != tt.want {
 				t.Errorf("line = %d, want %d", line, tt.want)
 			}
 			if (path == filepath.Join(dir, tt.file)) != tt.wantPath {
@@ -105,8 +105,8 @@ func TestAManifestThatIsALinkIsNotRead(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, "package.json")); err != nil {
 		t.Fatal(err)
 	}
-	if path, line := ManifestLine(filepath.Join(dir, "package-lock.json"), "npm", "react"); path != "" || line != 0 {
-		t.Errorf("ManifestLine through a link = %q, %d; want nothing", path, line)
+	if path, lines := manifestLines(filepath.Join(dir, "package-lock.json"), "npm"); path != "" || len(lines) != 0 {
+		t.Errorf("manifestLines through a link = %q, %v; want nothing", path, lines)
 	}
 }
 

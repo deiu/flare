@@ -322,7 +322,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			// is the fix; pip install alone leaves the file as it was.
 			p.Notes = append(p.Notes, "Change the pin of "+pkg+" in "+d.LockFile+" to "+pkg+"=="+fix+".")
 			if safe {
-				p.Notes = append(p.Notes, PipCheckNote)
+				p.Notes = append(p.Notes, pipCheckNote)
 			}
 		}
 	case direct:
@@ -348,9 +348,9 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	return p
 }
 
-// PipCheckNote says what the pip command is for, because a requirements
+// pipCheckNote says what the pip command is for, because a requirements
 // file is the fix and the command only checks it.
-const PipCheckNote = "The command only installs the fixed version on this Mac, to check that it installs."
+const pipCheckNote = "The command only installs the fixed version on this Mac, to check that it installs."
 
 // npmNameRe is the npm package name rule (an optional @scope/ and a name of
 // URL-safe characters), except that a name may not start with "-", "." or

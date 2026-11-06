@@ -488,3 +488,62 @@ func TestNotesThatDifferOnlyInTheNameAreJoined(t *testing.T) {
 		})
 	}
 }
+
+// TestTheClosingLineNamesEveryFileToCommit checks the last line of a folder:
+// it names each file that the steps change, once. A step that writes the
+// manifest (an npm update, major or remove; pipenv install) adds the
+// manifest to the lock file, and a multi-stage Dockerfile, which has a row
+// for each FROM line, is named once.
+func TestTheClosingLineNamesEveryFileToCommit(t *testing.T) {
+	const repo = "/r/app"
+	rebuild := action(finding.ActionRebuildImage)
+	stage := func(dockerfile, name string) inventory.Component {
+		c := baseImage(repo, dockerfile)
+		c.Name, c.SourceID = name, name+":16"
+		return c
+	}
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want string
+	}{
+		{"an npm update changes package.json", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
+		}, "Then run your tests, commit package.json and package-lock.json, and press Scan now."},
+		{"an npm refresh changes only the lock file", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "b", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.0.1")),
+		}, "Then run your tests, commit package-lock.json, and press Scan now."},
+		{"a Yarn remove step changes package.json", []finding.Finding{
+			fnd(dep(repo, "yarn.lock", "c", "1.0.0", direct), "CVE-3", feed.SeverityHigh, noFix),
+		}, "Then run your tests, commit package.json and yarn.lock, and press Scan now."},
+		{"pipenv install changes the Pipfile", []finding.Finding{
+			fnd(dep(repo, "Pipfile.lock", "d", "1.0.0", direct), "CVE-4", feed.SeverityHigh, bump("1.0.1")),
+		}, "Then run your tests, commit Pipfile and Pipfile.lock, and press Scan now."},
+		{"a uv update changes only the lock file", []finding.Finding{
+			fnd(dep(repo, "uv.lock", "e", "1.0.0", direct), "CVE-5", feed.SeverityHigh, bump("1.0.1")),
+		}, "Then run your tests, commit uv.lock, and press Scan now."},
+		{"go names go.mod and go.sum", []finding.Finding{
+			fnd(dep(repo, "go.mod", "golang.org/x/net", "0.30.0", direct), "GO-1", feed.SeverityHigh, bump("0.38.0")),
+		}, "Then run your tests, commit go.mod and go.sum, and press Scan now."},
+		{"a multi-stage Dockerfile is named once", []finding.Finding{
+			fnd(stage(repo+"/Dockerfile", "golang"), "eol:go:1.16", feed.SeverityUnknown, eol, rebuild),
+			fnd(stage(repo+"/Dockerfile", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
+		}, "Then rebuild and test the image, commit Dockerfile, and press Scan now."},
+		// Two Dockerfiles come in the order of the findings, which is stable.
+		{"two Dockerfiles are both named", []finding.Finding{
+			fnd(stage(repo+"/Dockerfile", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
+			fnd(stage(repo+"/Dockerfile.dev", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
+		}, "Then rebuild and test the image, commit Dockerfile.dev and Dockerfile, and press Scan now."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := planOf(t, tt.fs...)
+			if len(plan) != 1 {
+				t.Fatalf("plan has %d folders, want 1: %+v", len(plan), plan)
+			}
+			if plan[0].Closing != tt.want {
+				t.Errorf("closing = %q\nwant %q", plan[0].Closing, tt.want)
+			}
+		})
+	}
+}
