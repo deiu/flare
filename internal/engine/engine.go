@@ -86,6 +86,12 @@ type areaResult struct {
 	// it stands for (the code area with no folder). The area is then not
 	// clean, so the scan deletes none of its stored findings.
 	notCovered bool
+	// partial is true when the area read only some of its folders: one is
+	// gone or cannot be read (ruling R290). The area is clean for the
+	// folders it read, but it does not know every shard and stored row that
+	// the Mac needs, so the scan prunes and cleans up nothing, as it did
+	// when such a folder failed the whole area.
+	partial bool
 }
 
 // dockerCoverage says which part of the docker area ran with no error:
@@ -147,6 +153,11 @@ type Stats struct {
 // scanEnv is what a scanner gets from the engine besides the options.
 type scanEnv struct {
 	cache *inputCache
+	// folders is the one resolve of the code folders in this scan (ruling
+	// R290). The scanners read it, and coverage judges by it, so that a
+	// volume mounted during the scan does not make the scan cover a folder
+	// that no scanner read.
+	folders inventory.Folders
 }
 
 // Cache returns the input cache for one input kind. Inputs are stored by
@@ -261,8 +272,8 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	// Engine design 12.3: a scan given no folders reads the folders the owner
 	// stored, so a scan that the agent starts covers the same code as the
-	// owner's. The coverage rules below read o.Folders too, so it is set
-	// before anything scans.
+	// owner's. The folders are resolved once, before anything scans, and
+	// that one resolve feeds the scanners and the coverage rules (R290).
 	wholeMac := len(o.Folders) == 0 && coversAllAreas(areas)
 	if len(o.Folders) == 0 {
 		st, err := db.Settings()
@@ -290,9 +301,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	for _, name := range areas {
 		clean[name] = true
 	}
-	// errored holds each area that gave an error. Unlike clean it is not set
-	// by an area that is only not covered (no code folder): that area gave a
-	// complete answer, and a pruning decision needs only that.
+	// errored holds each area that gave an error or read only some of its
+	// folders (partial). Unlike clean it is not set by an area that is only
+	// not covered (no code folder): that area gave a complete answer, and a
+	// pruning decision needs only that.
 	errored := map[string]bool{}
 	// areaFailed is set by an area that could not run at all (its scanner
 	// returned an error). Unlike errored it ignores an error line about one
@@ -310,7 +322,8 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	scanErrs := newScanErrors()
 	var dockerCov dockerCoverage
 	var stats Stats
-	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}}
+	folders := inventory.ResolveFolders(o.Folders)
+	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}, folders: folders}
 	kindArea := map[string]string{}
 	var comps []inventory.Component
 	var inputs []inventory.Input
@@ -336,6 +349,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 		if res.notCovered {
 			clean[a.area], ran[a.area] = false, false
+		}
+		if res.partial {
+			errored[a.area] = true
 		}
 		comps = append(comps, res.Components...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
@@ -464,7 +480,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
-	covered := coverage(o, clean, dockerCov, gaps, missing)
+	covered := coverage(o, folders, clean, dockerCov, gaps, missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -502,8 +518,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	checked := thingChecked(o, ran, dockerCov, gaps, missing, scanErrs, out.NotChecked)
-	list, done, err := thingStep(db, active, marked, checked, settings.Folders, !o.NoNotifyState, out.Generated)
+	checked := thingChecked(o, folders, ran, dockerCov, gaps, missing, scanErrs, out.NotChecked)
+	// The owner's folders are the scan's folders, from the same resolve,
+	// unless the scan was given others.
+	owner := folders
+	if !slices.Equal(settings.Folders, o.Folders) {
+		owner = inventory.ResolveFolders(settings.Folders)
+	}
+	list, done, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -547,7 +569,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Mac has a complete findings list, so only then does a missing key mean
 	// "fixed" (ruling R63).
 	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
-		if err := cleanupStale(db, o.Folders, now()); err != nil {
+		if err := cleanupStale(db, folders, now()); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("stale rows were not removed: %v", err))
 		}
 	}
@@ -890,11 +912,12 @@ func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 			Kind: inventory.KindPackage, Name: "code folders", Reason: inventory.ReasonNoCodeFolders,
 		}}}, nil
 	}
-	res, err := lockfiles.Scan(ctx, o.Folders, env.Cache(lockfiles.KindLockfile))
+	res, err := lockfiles.Scan(ctx, env.folders, env.Cache(lockfiles.KindLockfile))
 	if err != nil {
 		return areaResult{}, err
 	}
-	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs}, nil
+	partial := len(env.folders.Missing)+len(env.folders.Unreadable) > 0
+	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial}, nil
 }
 
 // scanDocker is the docker area: the OS packages of the local images, read
@@ -936,7 +959,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 	// With no folder there are no Dockerfiles to read. Unlike the code area
 	// this is no error, because the images are the main part of the area.
 	if len(o.Folders) > 0 {
-		res, err := docker.ScanDockerfiles(o.Folders)
+		res, err := docker.ScanDockerfiles(env.folders)
 		if err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("dockerfiles: %v", err))
 		} else {
@@ -989,9 +1012,10 @@ func neededShards(comps []inventory.Component) []string {
 const unusedShardAge = 30 * 24 * time.Hour
 
 // mayPruneShards says which shards this scan may drop (ruling R62). Only a
-// scan of the whole Mac that synced, with no error in the Mac and code areas,
-// knows the package shards that the Mac needs; a code area that is only not
-// covered (no folder) gave a complete answer, since no code needs a shard.
+// scan of the whole Mac that synced, with no error in the Mac and code areas
+// and no gone or unreadable code folder (errored), knows the package shards that the Mac
+// needs; a code area that is only not covered (no folder) gave a complete
+// answer, since no code needs a shard.
 // A distro shard is also known only when Docker answered and every image was
 // read, so a stopped Docker never drops one.
 func mayPruneShards(o Options, wholeMac bool, errored map[string]bool, dock dockerCoverage) (packages, distro bool) {
@@ -1017,20 +1041,11 @@ func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time, w
 const StorageLimitBytes = 500 << 20
 
 // cleanupStale deletes the rows that nothing needs any more (ruling R63). The
-// code folders are given as the owner wrote them and with links resolved,
-// because the scanners store resolved paths.
-func cleanupStale(db *edb.DB, folders []string, now time.Time) error {
-	var all []string
-	for _, f := range folders {
-		if abs, err := filepath.Abs(f); err == nil {
-			all = append(all, abs)
-		}
-		if r, err := filepath.EvalSymlinks(f); err == nil {
-			if r, err = filepath.Abs(r); err == nil {
-				all = append(all, r)
-			}
-		}
-	}
+// code folders are given in every form (folders.All): as the owner wrote
+// them, with links resolved, because the scanners store resolved paths, and
+// where the files of a folder that was not read were.
+func cleanupStale(db *edb.DB, folders inventory.Folders, now time.Time) error {
+	all := folders.All()
 	// The notification IDs of the stored findings keep their notified rows
 	// quiet (R28, R59). A finding that cannot be read gives no ID.
 	_, err := db.Cleanup(now, all, func(body []byte) string {
@@ -1114,7 +1129,8 @@ func signalIDs(ms []match.Match) []string {
 
 // coverage returns the places the scan covered, for the stored findings,
 // inputs and matches (ruling R21, amended by R36): an area that gave no
-// error and, for code, a path under a scanned folder. Only there is a stored
+// error and, for code, a path under a folder that the scanners read
+// (folders.Covers, ruling R290). Only there is a stored
 // finding that the scan did not see known to be fixed.
 //
 // The docker area is judged by part. A Dockerfile (an absolute path) is
@@ -1133,26 +1149,13 @@ func signalIDs(ms []match.Match) []string {
 // that one Ubuntu image does not stop every other finding from clearing. A
 // scan with NoSync covers nothing: the engine cannot know whether its stored
 // shards are current. It returns nil when nothing is covered.
-func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
+func coverage(o Options, folders inventory.Folders, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
 	if o.NoSync {
 		return nil
 	}
 	for shard := range stale {
 		if coreShard(shard) || (globalShard(shard) && !slices.Contains(missing, shard)) {
 			return nil
-		}
-	}
-	// The scanner stores paths with links resolved, so the folders are
-	// resolved the same way. A folder that cannot be resolved failed the
-	// code area already.
-	var folders []string
-	for _, f := range o.Folders {
-		r, err := filepath.EvalSymlinks(f)
-		if err != nil {
-			continue
-		}
-		if r, err = filepath.Abs(r); err == nil {
-			folders = append(folders, r)
 		}
 	}
 	return func(area, path string) bool {
@@ -1168,12 +1171,10 @@ func coverage(o Options, clean map[string]bool, dock dockerCoverage, stale map[s
 		} else if area != AreaCode {
 			return true
 		}
-		for _, f := range folders {
-			if path == f || strings.HasPrefix(path, f+string(filepath.Separator)) {
-				return true
-			}
-		}
-		return false
+		// The folders are the ones that the scanners read, from the same
+		// resolve (ruling R290). A folder that is gone or cannot be read
+		// covers nothing, so the stored findings under it stay.
+		return folders.Covers(path)
 	}
 }
 

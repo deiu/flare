@@ -589,7 +589,7 @@ func TestScanDockerfiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := ScanDockerfiles([]string{root})
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,7 +648,7 @@ func TestADockerfileBaseImageCarriesTheRepoOfItsFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "api", "Dockerfile"), []byte("FROM node:16\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := ScanDockerfiles([]string{root})
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
 	if err != nil {
 		t.Fatal(err)
 	}

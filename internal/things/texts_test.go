@@ -36,6 +36,8 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		inventory.ReasonGoCallMemoryLimit,
 		inventory.ReasonGoModulesNotDownloaded,
 		inventory.ReasonNoCodeFolders,
+		inventory.ReasonFolderNotFound,
+		inventory.ReasonFolderNotReadable,
 		inventory.ReasonScanBudget,
 		// Hints that a feed record carries into the reasons of a match.
 		"mapping_not_exact",

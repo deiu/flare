@@ -163,7 +163,8 @@ These come from the pipeline build. The engine plan must include them. They are 
 - An NVD lookup that fails later can overwrite a stored good NVD severity with "unknown".
 - An NVD lookup that fails with an error other than 404 is not recorded, so the next run tries it first again. If 200 or more CVEs fail on every run, they take all places. A rate limit answer (403, 429 or 503) also stops the NVD lookups of the run, so one run can leave the rest of its 200 CVEs for later.
 - When the clock goes back, publish can see a gap in the snapshot age rule (Task 16, Minor 8).
-- A stored code folder that is gone (an unplugged volume, a deleted project) fails the code area of every scan for all folders, and the Dockerfile part of the docker area, until the person removes it (R254). A fix scans the folders that exist and reports the missing one as not checked.
+- A folder deeper inside a chosen code folder that Flare cannot read (no permission) is skipped by the walk with no word, so the stored findings under it can look fixed. R290 checks only the chosen folders themselves. A fix lists such a folder as not checked and keeps its findings.
+- The walk resolves each chosen folder again (`inventory.Walk`). A chosen folder that becomes unreadable between `ResolveFolders` and the walk is skipped with no word, while the coverage still counts it as read, so its stored findings can look fixed in that one scan (R290). One that goes away in that time fails the area.
 - App stage 1: after the app stops the engine at its time limit (SIGKILL), the Go call check child can run on until its own scan ends. A fix gives the child its own process group.
 - App stage 1: the 4 hour scan period moves later by the time of each scan.
 - App stage 1: no command line test checks exit 1 for a newer engine database for `scan` and `sync` (`last` has one).

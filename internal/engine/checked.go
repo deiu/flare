@@ -74,8 +74,9 @@ func (e scanErrors) add(area, line string) {
 //
 // The rules run in a fixed order, so that a thing with two problems always
 // shows the same reason: coverage, then the error lines, then the not
-// checked list, then the stale shards. A specific reason (docker_not_running
-// or a not checked reason) wins over scan_incomplete only inside its own rule.
+// checked list, then the stale shards. A specific reason
+// (docker_not_running, folder_not_found, folder_not_readable or a not
+// checked reason) wins over scan_incomplete only inside its own rule.
 func checkedPlace(covered func(area, path string) bool, stale map[string]string, errs scanErrors, nc []inventory.NotChecked) func(t things.Thing) (ok bool, reason string) {
 	dockerOff := slices.ContainsFunc(nc, func(e inventory.NotChecked) bool {
 		return e.Reason == inventory.ReasonDockerNotRunning
@@ -94,6 +95,14 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 					// can act on.
 					if area == AreaDocker && !filepath.IsAbs(path) && dockerOff {
 						return false, inventory.ReasonDockerNotRunning
+					}
+					// So has a repo in a chosen folder that is gone (an
+					// unplugged volume) or cannot be read: coverage leaves
+					// that folder out (ruling R290).
+					for _, e := range nc {
+						if (e.Reason == inventory.ReasonFolderNotFound || e.Reason == inventory.ReasonFolderNotReadable) && entryCovers(e, path) {
+							return false, e.Reason
+						}
 					}
 					return false, things.NotCheckedScanIncomplete
 				}
@@ -233,6 +242,6 @@ func under(child, parent string) bool {
 //
 // The docker parts are judged by dock as in the store, so one Dockerfile that
 // cannot be read still keeps every Dockerfile thing from being done.
-func thingChecked(o Options, ran map[string]bool, dock dockerCoverage, gaps map[string]string, missing []string, errs scanErrors, nc []inventory.NotChecked) func(things.Thing) (bool, string) {
-	return checkedPlace(coverage(o, ran, dock, gaps, missing), gaps, errs, nc)
+func thingChecked(o Options, folders inventory.Folders, ran map[string]bool, dock dockerCoverage, gaps map[string]string, missing []string, errs scanErrors, nc []inventory.NotChecked) func(things.Thing) (bool, string) {
+	return checkedPlace(coverage(o, folders, ran, dock, gaps, missing), gaps, errs, nc)
 }

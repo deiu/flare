@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -253,31 +252,28 @@ func isDockerfile(base string) bool {
 	return base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")
 }
 
-// ScanDockerfiles finds the Dockerfiles under roots and returns one
-// base_image component for each FROM that maps to an endoflife.date cycle,
-// and a not-checked entry for each other FROM. A component carries the image
-// name in Name ("node"), the tag as written in Version, the reference as
-// written in SourceID, the Dockerfile in Location.Path, its repo in
-// Location.Repo and the endoflife.date product, cycle and flavour in
-// BaseImage, from which finding.BuildEOL builds the end-of-life finding and
-// its rebuild_image target. The repo follows the rule of the lock file scan
-// (inventory.RepoOf), so the packages and the base images of one repo name
-// the same folder and make one thing.
-func ScanDockerfiles(roots []string) (Result, error) {
+// ScanDockerfiles finds the Dockerfiles under the folders that were read and
+// returns one base_image component for each FROM that maps to an
+// endoflife.date cycle, and a not-checked entry for each other FROM. A
+// component carries the image name in Name ("node"), the tag as written in
+// Version, the reference as written in SourceID, the Dockerfile in
+// Location.Path, its repo in Location.Repo and the endoflife.date product,
+// cycle and flavour in BaseImage, from which finding.BuildEOL builds the
+// end-of-life finding and its rebuild_image target. The repo follows the
+// rule of the lock file scan (inventory.RepoOf), so the packages and the
+// base images of one repo name the same folder and make one thing.
+func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	var res Result
-	resolved := make([]string, 0, len(roots))
-	for _, r := range roots {
-		abs, err := filepath.EvalSymlinks(r)
-		if err != nil {
-			return res, err
-		}
-		// The stored paths must be absolute: the engine decides by folder
-		// which stored Dockerfile findings a scan covered.
-		if abs, err = filepath.Abs(abs); err != nil {
-			return res, err
-		}
-		resolved = append(resolved, abs)
+	// The stored paths are absolute: the engine decides by folder which
+	// stored Dockerfile findings a scan covered. A folder that is gone or
+	// cannot be read is not checked, and the scan reads the others (ruling
+	// R290).
+	if err := folders.Err(); err != nil {
+		return res, err
 	}
+	res.NotChecked = append(res.NotChecked, folders.NotChecked(inventory.KindBaseImage)...)
+	res.Errors = append(res.Errors, folders.Errors...)
+	resolved := folders.Resolved
 	repos := map[string]string{}
 	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
 		if !isDockerfile(d.Name()) {

@@ -20,7 +20,7 @@ func scanFixture(t *testing.T, names ...string) Result {
 	for _, n := range names {
 		roots = append(roots, filepath.Join("testdata", n))
 	}
-	res, err := Scan(context.Background(), roots, nil)
+	res, err := Scan(context.Background(), inventory.ResolveFolders(roots), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestBunLockFilesAreListedAsNotChecked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := Scan(context.Background(), []string{dir}, nil)
+	res, err := Scan(context.Background(), inventory.ResolveFolders([]string{dir}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestCacheHitSkipsExtraction(t *testing.T) {
 		s.formats[i].ex = countingExtractor{s.formats[i].ex, &calls}
 	}
 
-	first, err := s.scan(context.Background(), roots, nil)
+	first, err := s.scan(context.Background(), inventory.ResolveFolders(roots), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestCacheHitSkipsExtraction(t *testing.T) {
 		cache[in.Path+"\x00"+in.Fingerprint] = in
 	}
 	calls = 0
-	second, err := s.scan(context.Background(), roots, cache)
+	second, err := s.scan(context.Background(), inventory.ResolveFolders(roots), cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestChangedManifestChangesFingerprint(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		res, err := Scan(context.Background(), []string{dir}, nil)
+		res, err := Scan(context.Background(), inventory.ResolveFolders([]string{dir}), nil)
 		if err != nil || len(res.Inputs) != 1 {
 			t.Fatalf("scan: %v, %d inputs", err, len(res.Inputs))
 		}
@@ -407,7 +407,7 @@ func TestCacheHitKeepsNotChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.scan(context.Background(), roots, nil)
+	first, err := s.scan(context.Background(), inventory.ResolveFolders(roots), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestCacheHitKeepsNotChecked(t *testing.T) {
 	for _, in := range first.Inputs {
 		cache[in.Path+"\x00"+in.Fingerprint] = in
 	}
-	second, err := s.scan(context.Background(), roots, cache)
+	second, err := s.scan(context.Background(), inventory.ResolveFolders(roots), cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestRepoIsNearestGitFolderAboveRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan := func() Result {
-		res, err := Scan(context.Background(), []string{root}, nil)
+		res, err := Scan(context.Background(), inventory.ResolveFolders([]string{root}), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

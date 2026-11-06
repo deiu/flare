@@ -63,6 +63,8 @@ var sentences = map[string]string{
 	inventory.ReasonGoCallMemoryLimit:      "The check of which flawed functions this code calls needed too much memory. The flaws still count.",
 	inventory.ReasonGoModulesNotDownloaded: "The check of which flawed functions this code calls needs its modules on this Mac. Run go mod download in that folder.",
 	inventory.ReasonNoCodeFolders:          "You have not chosen any code folders, so Flare did not look at your code.",
+	inventory.ReasonFolderNotFound:         "Flare could not find this code folder. Its disk may not be connected, or the folder was moved. Flare keeps its last problems until you remove the folder from Flare's code folders.",
+	inventory.ReasonFolderNotReadable:      "Flare has no permission to read this code folder. Give Flare access in System Settings, Privacy & Security, Files and Folders or Full Disk Access, or check the permissions of the folder. Flare keeps its last problems until it can read the folder.",
 	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
 
 	// Codes that only things use.

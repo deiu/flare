@@ -31,8 +31,11 @@ import (
 //     stayed: an image that got a tag which sorts first (its ID holds the
 //     first tag, its keys the digest) is one thing under a new ID (ruling
 //     R102);
-//   - it is a repo under none of the owner's folders: the owner removed the
-//     folder from Flare's list, so the repo leaves with no word;
+//   - it is a repo whose location and paths are under none of the owner's
+//     folders (placeUnderAny; ownerFolders holds
+//     every form of each, inventory.Folders.All, also where the files of a
+//     gone folder were): the owner removed the folder from Flare's list, so
+//     the repo leaves with no word;
 //   - checked says this scan did not check its place: the row is kept as it
 //     is, and the stored thing stays in the list with the reason, so a thing
 //     that Flare did not look at again never shows as done;
@@ -74,7 +77,6 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		}
 		present[f.Key] = true
 	}
-	folders := resolvedFolders(ownerFolders)
 
 	built := things.Build(active)
 	put := make([]edb.ThingRow, 0, len(built))
@@ -129,7 +131,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		switch {
 		case quiet[id] || slices.ContainsFunc(t.FindingKeys, func(k string) bool { return present[k] }):
 			drop = append(drop, id)
-		case t.Place == things.PlaceCode && !underAny(t.Location, folders):
+		case t.Place == things.PlaceCode && !placeUnderAny(t, ownerFolders):
 			drop = append(drop, id)
 		default:
 			if ok, reason := checked(t); !ok {
@@ -211,22 +213,23 @@ func unionPaths(a, b map[string][]string) map[string][]string {
 	return out
 }
 
-// resolvedFolders resolves the owner's folders as coverage does, because the
-// scanners store paths with links resolved. A folder that cannot be resolved
-// keeps its written form: a repo under it then stays in the list as not
-// checked, which is the safe side, instead of leaving with no word.
-func resolvedFolders(folders []string) []string {
-	out := make([]string, 0, len(folders))
-	for _, f := range folders {
-		if r, err := filepath.EvalSymlinks(f); err == nil {
-			f = r
-		}
-		if a, err := filepath.Abs(f); err == nil {
-			f = a
-		}
-		out = append(out, filepath.Clean(f))
+// placeUnderAny says whether a thing is at one of the folders: its location,
+// or any absolute path of it, is one of them or inside one. A repo whose .git
+// is above the chosen folder (the person chose repo/sub) has its location
+// above the folder and its lock files inside it, so its location alone would
+// make it look removed when repo/sub is gone (ruling R290).
+func placeUnderAny(t things.Thing, folders []string) bool {
+	if underAny(t.Location, folders) {
+		return true
 	}
-	return out
+	for _, ps := range t.Paths {
+		for _, p := range ps {
+			if filepath.IsAbs(p) && underAny(p, folders) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // underAny says whether path is one of the folders or inside one of them.

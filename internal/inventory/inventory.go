@@ -225,6 +225,16 @@ const (
 	// so no lock file was read. It is a normal state for a person who has
 	// not chosen folders yet, not an error, but the code was not checked.
 	ReasonNoCodeFolders = "no_code_folders"
+	// ReasonFolderNotFound marks a chosen code folder that does not exist
+	// now: a volume that is not mounted, or a project folder that was moved
+	// or deleted (ruling R290). The other folders are still read, and the
+	// stored findings under this one stay until the person removes it.
+	ReasonFolderNotFound = "folder_not_found"
+	// ReasonFolderNotReadable marks a chosen code folder that Flare has no
+	// permission to read (ruling R290): its mode, or macOS privacy for a
+	// folder such as Documents or a removable volume. It is kept like a
+	// folder that is gone.
+	ReasonFolderNotReadable = "folder_not_readable"
 	// ReasonScanBudget marks an image that the scan had no time left to read
 	// (ruling R47). A later scan reads it; its stored findings stay.
 	ReasonScanBudget = "scan_budget"

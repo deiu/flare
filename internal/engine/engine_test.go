@@ -180,7 +180,7 @@ func TestRunGoesOnWhenAnAreaOrAnInputFails(t *testing.T) {
 		folders  []string
 		findings int
 	}{
-		{"a folder that is gone fails the code area", []string{filepath.Join(t.TempDir(), "gone")}, 0},
+		{"a scan whose only folder is gone fails the code area", []string{filepath.Join(t.TempDir(), "gone")}, 0},
 		{"a lock file that cannot be parsed leaves the others", []string{broken, good}, 1},
 	}
 	for _, tc := range tests {
@@ -237,7 +237,7 @@ func TestAFailedAreaIsListedAndAnInputErrorIsNot(t *testing.T) {
 		folder string
 		want   []string
 	}{
-		{"a folder that is gone fails the code area", filepath.Join(t.TempDir(), "gone"), []string{AreaCode}},
+		{"a scan whose only folder is gone fails the code area", filepath.Join(t.TempDir(), "gone"), []string{AreaCode}},
 		{"a broken lock file is an input error only", broken, []string{}},
 	}
 	for _, tc := range tests {
@@ -292,6 +292,219 @@ func TestCodeAreaWithNoFoldersIsNotCheckedAndNotAnError(t *testing.T) {
 	}
 	if _, ok := seen[first.Findings[0].Key]; !ok {
 		t.Errorf("the stored lodash finding was deleted by a scan that read no code")
+	}
+}
+
+// writeDockerfile writes a Dockerfile on debian:buster, which the frozen
+// feed's eol data says is out of support.
+func writeDockerfile(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM debian:buster\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// storedKeys reads the keys of the stored findings.
+func storedKeys(t *testing.T, o Options) map[string]time.Time {
+	t.Helper()
+	var seen map[string]time.Time
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		seen, err = db.FindingsFirstSeen()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return seen
+}
+
+// keyUnder returns the key of the one finding whose path is under dir.
+func keyUnder(t *testing.T, fs []finding.Finding, dir string) string {
+	t.Helper()
+	for _, f := range fs {
+		if strings.HasPrefix(f.Component.Location.Path, dir+string(filepath.Separator)) {
+			return f.Key
+		}
+	}
+	t.Fatalf("findings = %v, want one under %s", keysOf(fs), dir)
+	return ""
+}
+
+// TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo checks ruling
+// R290 for the lock files and the Dockerfiles: when one of two chosen
+// folders is gone (an unplugged volume) or cannot be read (no permission),
+// the scan still reads the other, lists that one as not checked with its
+// reason and gives no error line. Flare cannot see that folder, so its
+// stored finding stays and its repo stays in the list as not checked, never
+// done (doubt-means-not-sure).
+func TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo(t *testing.T) {
+	unplug := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.Rename(dir, dir+"-away"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	}
+	tests := []struct {
+		name   string
+		area   string
+		write  func(t *testing.T, dir string)
+		lose   func(t *testing.T, dir string)
+		reason string
+		// inRepo puts the chosen folder at repo/sub, with repo/.git above
+		// it, so the repo thing is at a place above the chosen folder.
+		inRepo bool
+	}{
+		{"a gone folder of lock files", AreaCode, writeLodash, unplug, inventory.ReasonFolderNotFound, false},
+		{"a gone folder of Dockerfiles", AreaDocker, writeDockerfile, unplug, inventory.ReasonFolderNotFound, false},
+		{"an unreadable folder of lock files", AreaCode, writeLodash, lock, inventory.ReasonFolderNotReadable, false},
+		{"an unreadable folder of Dockerfiles", AreaDocker, writeDockerfile, lock, inventory.ReasonFolderNotReadable, false},
+		{"a gone folder inside a repo whose .git is above it", AreaCode, writeLodash, unplug, inventory.ReasonFolderNotFound, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.reason == inventory.ReasonFolderNotReadable && os.Geteuid() == 0 {
+				t.Skip("root reads a folder with no permissions")
+			}
+			root := resolved(t, t.TempDir())
+			here, lost := filepath.Join(root, "here"), filepath.Join(root, "lost")
+			place := lost
+			if tc.inRepo {
+				place = filepath.Join(root, "repo")
+				lost = filepath.Join(place, "sub")
+				if err := os.MkdirAll(filepath.Join(place, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.write(t, here)
+			tc.write(t, lost)
+			o := thingOptions(t, tc.area)
+			saveFolders(t, o, here, lost)
+			first := mustRun(t, at(o, 0))
+			if len(first.Findings) != 2 {
+				t.Fatalf("findings = %v, want one in each folder", keysOf(first.Findings))
+			}
+			lostKey := keyUnder(t, first.Findings, lost)
+
+			tc.lose(t, lost)
+			out := mustRun(t, at(o, 1))
+			if len(out.Errors) != 0 || len(out.FailedAreas) != 0 {
+				t.Fatalf("errors = %q, failed areas = %v, want none", out.Errors, out.FailedAreas)
+			}
+			if len(out.Findings) != 1 || keyUnder(t, out.Findings, here) == "" {
+				t.Errorf("findings = %v, want the one of the folder that was read", keysOf(out.Findings))
+			}
+			if !slices.ContainsFunc(out.NotChecked, func(e inventory.NotChecked) bool {
+				return e.Reason == tc.reason && e.Location == lost
+			}) {
+				t.Errorf("not checked = %+v, want the lost folder with %s", out.NotChecked, tc.reason)
+			}
+			if out.Texts[tc.reason] == "" {
+				t.Errorf("texts = %v, want the sentence of %s", out.Texts, tc.reason)
+			}
+			if _, ok := storedKeys(t, o)[lostKey]; !ok {
+				t.Errorf("the stored finding of the lost folder was deleted")
+			}
+			list, done, _ := outThings(t, out)
+			if len(done) != 0 {
+				t.Errorf("done = %+v, want none: Flare did not look at the lost folder", done)
+			}
+			reason, kept := "", false
+			for _, th := range list {
+				if th.Location == place {
+					reason, kept = th.NotChecked, true
+				}
+			}
+			if !kept || reason != tc.reason {
+				t.Errorf("repo of the lost folder kept = %v with not checked %q, want kept with %s", kept, reason, tc.reason)
+			}
+		})
+	}
+}
+
+// TestAGoneLinkedCodeFolderKeepsItsFindingsAndItsRepo checks ruling R290
+// for a chosen folder that is a link to a volume. Its findings and its repo
+// are stored under the volume path. When the volume is unplugged, the link
+// cannot be resolved; a whole scan must still keep the findings (no cleanup
+// as the findings of a removed folder), and the repo must stay in the list
+// as not checked, not leave it with no word.
+func TestAGoneLinkedCodeFolderKeepsItsFindingsAndItsRepo(t *testing.T) {
+	root := resolved(t, t.TempDir())
+	here, disk := filepath.Join(root, "here"), filepath.Join(root, "disk")
+	code := filepath.Join(disk, "code")
+	writeLodash(t, here)
+	writeLodash(t, code)
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(code, link); err != nil {
+		t.Fatal(err)
+	}
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas, o.NoNotifyState = nil, false
+	saveFolders(t, o, here, link)
+	key := keyUnder(t, mustRun(t, at(o, 0)).Findings, disk)
+
+	if err := os.Rename(disk, filepath.Join(root, "away")); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, at(o, 1))
+	if len(out.Errors) != 0 {
+		t.Fatalf("errors = %q, want none", out.Errors)
+	}
+	if _, ok := storedKeys(t, o)[key]; !ok {
+		t.Error("the finding under the gone link was cleaned up")
+	}
+	list, done, _ := outThings(t, out)
+	reason := ""
+	for _, th := range list {
+		if th.Location == code {
+			reason = th.NotChecked
+		}
+	}
+	if reason != inventory.ReasonFolderNotFound || len(done) != 0 {
+		t.Errorf("repo on the disk not checked = %q, done = %+v, want it kept with %s and nothing done", reason, done, inventory.ReasonFolderNotFound)
+	}
+}
+
+// TestOneResolveOfTheFoldersServesTheWholeScan checks that the scan decides
+// which stored findings it covered from the same resolve of the folders that
+// the scanners read (ruling R290). Here the volume comes back during the
+// scan, after the lock file scan found it gone: a second resolve would see
+// it and delete its finding as fixed, though no scanner read it.
+func TestOneResolveOfTheFoldersServesTheWholeScan(t *testing.T) {
+	root := resolved(t, t.TempDir())
+	here, vol := filepath.Join(root, "here"), filepath.Join(root, "vol")
+	writeLodash(t, here)
+	writeLodash(t, vol)
+	o := thingOptions(t, AreaCode, AreaDocker)
+	saveFolders(t, o, here, vol)
+	key := keyUnder(t, mustRun(t, at(o, 0)).Findings, vol)
+
+	if err := os.Rename(vol, vol+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	// The docker area runs after the code area, and connects to Docker
+	// first: the volume is mounted again at that moment.
+	o.Docker = func(context.Context, string) (docker.API, error) {
+		if err := os.Rename(vol+"-away", vol); err != nil {
+			t.Error(err)
+		}
+		return nil, docker.ErrNotRunning
+	}
+	out := mustRun(t, at(o, 1))
+	if len(out.Errors) != 0 {
+		t.Fatalf("errors = %q, want none", out.Errors)
+	}
+	if _, ok := storedKeys(t, o)[key]; !ok {
+		t.Error("the finding of the folder that no scanner read was deleted")
 	}
 }
 
@@ -592,6 +805,8 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true},
 		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false},
 		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true},
+		// The gone folder may need the shard (ruling R290).
+		{"a gone code folder next to a present one drops nothing", nil, []string{repo, gone}, (&fakeDocker{}).connect, true, true},
 		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true},
 	}
 	for _, tc := range tests {

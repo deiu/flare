@@ -280,7 +280,7 @@ func TestOneBrokenLockFileDoesNotStopAnotherRepoWithTheRealCoverage(t *testing.T
 	ran := map[string]bool{AreaMac: true, AreaCode: true, AreaDocker: true}
 	broken := filepath.Join(dir, "broken", "package-lock.json")
 	errs := errsOf(map[string][]string{AreaCode: {broken + ": cannot parse the lock file: x"}})
-	check := thingChecked(o, ran, dockerCoverage{images: true, dockerfiles: true}, nil, nil, errs, nil)
+	check := thingChecked(o, inventory.ResolveFolders(o.Folders), ran, dockerCoverage{images: true, dockerfiles: true}, nil, nil, errs, nil)
 	checkThing(t, check, thingOf(t, lockPkg(filepath.Join(dir, "good", "package-lock.json"))), checkWant{ok: true})
 	checkThing(t, check, thingOf(t, lockPkg(broken)), checkWant{reason: things.NotCheckedScanIncomplete})
 }
@@ -290,10 +290,10 @@ func TestAMacErrorLineWithNoPathMakesAnAppUncheckedWithTheRealCoverage(t *testin
 	arc := thingOf(t, appComp("/Applications/Arc.app"))
 	// The same scan with no error line checks the app, so the line is what
 	// makes it not checked.
-	check := thingChecked(Options{}, ran, dockerCoverage{}, nil, nil, newScanErrors(), nil)
+	check := thingChecked(Options{}, inventory.Folders{}, ran, dockerCoverage{}, nil, nil, newScanErrors(), nil)
 	checkThing(t, check, arc, checkWant{ok: true})
 	errs := errsOf(map[string][]string{AreaMac: {"apps: x"}})
-	check = thingChecked(Options{}, ran, dockerCoverage{}, nil, nil, errs, nil)
+	check = thingChecked(Options{}, inventory.Folders{}, ran, dockerCoverage{}, nil, nil, errs, nil)
 	checkThing(t, check, arc, checkWant{reason: things.NotCheckedScanIncomplete})
 }
 

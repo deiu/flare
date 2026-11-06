@@ -123,14 +123,15 @@ var unsupportedLockFiles = map[string]bool{
 // that Flare does not read yet. They are listed as not checked too.
 var unreadLockFiles = map[string]bool{"bun.lock": true, "bun.lockb": true}
 
-// Scan finds the lock files under roots and returns their dependencies. A nil
-// cache means no cache.
-func Scan(ctx context.Context, roots []string, cache inventory.Cache) (Result, error) {
+// Scan finds the lock files under the folders that were read and returns
+// their dependencies. A nil cache means no cache. The engine resolves the
+// folders once and gives the same value to its coverage rules (ruling R290).
+func Scan(ctx context.Context, folders inventory.Folders, cache inventory.Cache) (Result, error) {
 	s, err := newScanner()
 	if err != nil {
 		return Result{}, err
 	}
-	return s.scan(ctx, roots, cache)
+	return s.scan(ctx, folders, cache)
 }
 
 type fileAPI struct {
@@ -141,19 +142,17 @@ type fileAPI struct {
 func (f fileAPI) Stat() (fs.FileInfo, error) { return f.info, nil }
 func (f fileAPI) Path() string               { return f.path }
 
-func (s *scanner) scan(ctx context.Context, roots []string, cache inventory.Cache) (Result, error) {
+func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inventory.Cache) (Result, error) {
 	var res Result
-	resolved := make([]string, 0, len(roots))
-	for _, r := range roots {
-		abs, err := filepath.EvalSymlinks(r)
-		if err != nil {
-			return res, err
-		}
-		if abs, err = filepath.Abs(abs); err != nil {
-			return res, err
-		}
-		resolved = append(resolved, abs)
+	if err := folders.Err(); err != nil {
+		return res, err
 	}
+	// A folder that is gone or cannot be read is not checked, and the scan
+	// reads the others (ruling R290). The engine keeps the stored findings
+	// under it, because the folder is not among the folders it covered.
+	res.NotChecked = append(res.NotChecked, folders.NotChecked(inventory.KindPackage)...)
+	res.Errors = append(res.Errors, folders.Errors...)
+	resolved := folders.Resolved
 	repos := map[string]string{}
 
 	err := inventory.Walk(resolved, nil, func(path string, d fs.DirEntry) error {
