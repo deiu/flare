@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -52,6 +53,9 @@ type depInfo struct {
 	// says come from a path or a workspace. foreignPackages finds the other
 	// sources that are not the public registry, for every format.
 	nonRegistry map[string]bool
+	// lockKeys maps "name@version" to the "packages" keys of its copies in an
+	// npm lock file. A lock file with no "packages" map gives none.
+	lockKeys map[string][]string
 }
 
 // modRef is a required Go module.
@@ -140,7 +144,7 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 	d.workspaces = len(pkg.Workspaces) > 0 && string(pkg.Workspaces) != "null" && string(pkg.Workspaces) != "[]"
 	switch id {
 	case fmtNPM:
-		d.chains, d.nonRegistry = npmLockInfo(lock)
+		d.chains, d.nonRegistry, d.lockKeys = npmLockInfo(lock)
 	case fmtPnpm:
 		d.runtime, d.graph = pnpmRuntime(lock)
 		d.workspaces = d.workspaces || pnpmHasWorkspaces(lock)
@@ -180,17 +184,19 @@ type npmLockEntry struct {
 // package, found breadth first by resolving each dependency the way Node does
 // (the nearest node_modules folder up the tree that has it). Second, the
 // packages that are local: a "file:" source or a folder outside node_modules,
-// such as a workspace member. A lock file without a "packages" map
-// (lockfileVersion 1) gives neither.
-func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool) {
+// such as a workspace member. Third, the "packages" keys of the copies of
+// each package. A lock file without a "packages" map (lockfileVersion 1) gives
+// none of them.
+func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool, keys map[string][]string) {
 	var doc struct {
 		Packages map[string]npmLockEntry `json:"packages"`
 	}
 	if json.Unmarshal(lock, &doc) != nil || len(doc.Packages) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	pk := doc.Packages
 	local = map[string]bool{}
+	keys = map[string][]string{}
 	for key, e := range pk {
 		if key == "" || e.Link {
 			continue
@@ -201,11 +207,23 @@ func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool
 				name = nodeName(key)
 			}
 			local[name+"@"+e.Version] = true
+			continue
 		}
+		// An alias has the real name in "name", and the folder of the alias
+		// as its key, so the key is what says where npm put the copy.
+		name := e.Name
+		if name == "" {
+			name = nodeName(key)
+		}
+		id := name + "@" + e.Version
+		keys[id] = append(keys[id], key)
+	}
+	for _, ks := range keys {
+		sort.Strings(ks)
 	}
 	root, ok := pk[""]
 	if !ok {
-		return nil, local
+		return nil, local, keys
 	}
 	chainOf := map[string][]string{}
 	var queue []string
@@ -252,7 +270,7 @@ func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool
 	for id := range atRoot {
 		delete(chains, id)
 	}
-	return chains, local
+	return chains, local, keys
 }
 
 // resolveNode finds the lock entry that a dependency of the package at key

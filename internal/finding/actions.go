@@ -91,15 +91,33 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	switch typ {
 	case ActionRemovePackage:
 		a.Title = "Remove " + name
-		a.Steps = []string{
-			"Remove " + name + " from the project.",
-			"Change to a safe version if one exists.",
-			"Rotate the secrets on this Mac, because install scripts can already have run.",
+		if path, ok := NotInstalled(c); ok {
+			// npm has no copy on disk now, so the steps say only that and
+			// leave out the rotate step (ruling R177). The folder of a lock
+			// file below the repo root is named, because the steps run from
+			// the repo. A malicious record can cover only the hijacked
+			// versions of a real package, so a safe version stays a step.
+			if _, rel := lockFolder(c); rel != "" {
+				path = rel + "/" + path
+			}
+			a.Steps = []string{NotInstalledNote(name, path), notInstalledRemoveStep(c), "Change to a safe version if one exists."}
+		} else {
+			a.Steps = []string{
+				"Remove " + name + " from the project.",
+				"Change to a safe version if one exists.",
+				RotateNote,
+			}
 		}
 	case ActionRemoveOrMitigate:
-		if hasFixed {
+		switch note := NoFixNote(c, name); {
+		case hasFixed:
 			a.Title = "No fix in your major version: upgrade to a supported major, or remove " + name
-		} else {
+		case note != "":
+			// A person cannot remove an indirect package, so the title and
+			// the step name what brings it in (ruling R178).
+			a.Title = "No fix exists: replace what brings in " + name + ", or limit its use"
+			a.Steps = []string{note}
+		default:
 			a.Title = "No fix exists: remove " + name + " or limit its use"
 		}
 	case ActionBrewUpgrade:
@@ -131,6 +149,81 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
 	}
 	return a
+}
+
+// RotateNote is the step of a malicious package that may have run its install
+// script on this Mac.
+const RotateNote = "Rotate the secrets on this Mac, because install scripts can already have run."
+
+// NotInstalled says that the lock file lists a package that npm has not put on
+// disk, and gives the path where npm would have put it, relative to the folder
+// of the lock file. Only a package of an npm lock file has such a folder: pnpm
+// keeps its packages in a store and Yarn Plug'n'Play has no node_modules, so
+// one folder cannot show that they are absent. The engine sets Installed only
+// when the folder is known not to exist; a missing answer is not "absent"
+// (doubt-means-not-sure), so it keeps the steps that assume an install.
+func NotInstalled(c inventory.Component) (path string, ok bool) {
+	if c.Dep == nil || c.Dep.Installed == nil || *c.Dep.Installed || toolOf(c) != ToolNPM {
+		return "", false
+	}
+	if len(c.Dep.LockKeys) == 0 {
+		return "", false
+	}
+	return c.Dep.LockKeys[0], true
+}
+
+// NotInstalledNote says that a package is not on disk now. The sentence stops
+// at the fact: it never says that no install script ran, because Flare sees
+// one folder and nothing of what ran before.
+func NotInstalledNote(name, path string) string {
+	return name + " is not installed in this folder: " + path + " does not exist."
+}
+
+// notInstalledRemoveStep says how to remove a package that is in the lock
+// file only. A package that a parent brings in is removed by changing the
+// parent, and one that is direct or not known to be indirect by changing the
+// manifest.
+func notInstalledRemoveStep(c inventory.Component) string {
+	lock := "package-lock.json"
+	if c.Dep != nil && c.Dep.LockFile != "" {
+		lock = filepath.Base(c.Dep.LockFile)
+	}
+	d := c.Dep
+	switch {
+	case len(d.Chain) > 0:
+		return "Remove the package that brings it in (" + d.Chain[0] + ") from package.json, and update " + lock + "."
+	case d.DirectKnown && !d.Direct:
+		return "Remove the package that brings it in from package.json, and update " + lock + "."
+	}
+	return "Remove it from " + lock + " and package.json."
+}
+
+// NoFixNote is the step for a package with no fix that is not a direct
+// dependency, or "" when the package is direct or not known to be indirect: a
+// person can remove that one, and the old words stay. An indirect package
+// cannot be removed, so the note names what brings it in (ruling R178).
+func NoFixNote(c inventory.Component, name string) string {
+	d := c.Dep
+	if d == nil || !d.DirectKnown || d.Direct || c.Kind != inventory.KindPackage {
+		return ""
+	}
+	if toolOf(c) == ToolGo {
+		note := name + " is an indirect module with no fix. "
+		if module.CheckPath(c.Name) == nil {
+			where := "the folder of go.mod"
+			if _, rel := lockFolder(c); rel != "" {
+				where = rel + ", the folder of go.mod"
+			}
+			note += "To see which module requires it, run go mod why -m '" + c.Name + "' in " + where + ". The command reads the module cache and can download modules. Then "
+		} else {
+			note += "Find the module that requires it. Then "
+		}
+		return note + "update or replace that module, or limit the use of the vulnerable code."
+	}
+	if len(d.Chain) > 0 {
+		return name + " has no fix, and " + d.Chain[0] + " brings it in: update or replace " + d.Chain[0] + ", or limit its use."
+	}
+	return name + " has no fix. Update or replace the package that brings it in, or limit its use."
 }
 
 // hostProduct is the product ID of the app that ships the engine a component

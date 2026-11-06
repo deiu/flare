@@ -53,7 +53,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 16
+const cacheVersion = 17
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -442,6 +442,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// Whether a malicious npm package is on disk is read on every scan, for
+	// the same reason as the ports: the node_modules folder can come and go
+	// while the lock file, and so the cached component, stays the same.
+	applyInstalled(mr.matches)
 	// The Go call check sets GoCalled on the matches before Build reads it,
 	// and needs the signals to know which findings it could lower. The
 	// stored matches hold no component, so they never keep a result.
@@ -719,6 +723,60 @@ func applyPorts(ctx context.Context, o Options, comps []inventory.Component, out
 		return comps
 	}
 	return ports.Apply(comps, ls, execPath, nil)
+}
+
+// applyInstalled sets DepInfo.Installed on the matches of malicious npm
+// packages, because the steps of such a finding depend on it: with no copy on
+// disk, the rotate step is not shown (ruling R177). Only these matches need
+// it, so no other package is looked at on disk. The folders are the lock file
+// keys of the copies under the folder of the lock file. Only "does not
+// exist" for every copy counts as absent; a copy that exists, or any other
+// error, or keys that are not known (a lockfileVersion 1 file keeps nested
+// copies under their parents, so a folder cannot be guessed from the name),
+// leave the answer true or unknown, so the old steps stay
+// (doubt-means-not-sure). The component gets its own DepInfo, because the one
+// it has is shared with the scan cache.
+func applyInstalled(ms []match.Match) {
+	for i := range ms {
+		c := ms[i].Component
+		if ms[i].Record.Kind != feed.KindMalicious || c.Dep == nil || c.Dep.LockFile == "" || c.Location.Path == "" {
+			continue
+		}
+		if base := filepath.Base(c.Location.Path); base != "package-lock.json" && base != "npm-shrinkwrap.json" {
+			continue
+		}
+		dep := *c.Dep
+		dep.Installed = nil
+		if known, installed := nodeModulesState(filepath.Dir(c.Location.Path), dep.LockKeys); known {
+			dep.Installed = &installed
+		}
+		ms[i].Component.Dep = &dep
+	}
+}
+
+// nodeModulesState looks for the copies of a package under folder. It says
+// installed when one exists, not installed when every one is known not to
+// exist, and not known otherwise. A key comes from a lock file that Flare
+// does not control, so one that is not a clean path inside node_modules makes
+// the answer not known, and nothing outside node_modules is looked at.
+func nodeModulesState(folder string, keys []string) (known, installed bool) {
+	if len(keys) == 0 {
+		return false, false
+	}
+	for _, k := range keys {
+		if filepath.Clean(k) != k || !strings.HasPrefix(k, "node_modules/") || strings.Contains(k, "..") {
+			return false, false
+		}
+	}
+	allAbsent := true
+	for _, k := range keys {
+		if _, err := os.Lstat(filepath.Join(folder, filepath.FromSlash(k))); err == nil {
+			return true, true
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			allAbsent = false
+		}
+	}
+	return allAbsent, false
 }
 
 // componentID is the SHA-256 of the component as JSON: every field that a

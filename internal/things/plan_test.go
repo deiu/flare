@@ -628,3 +628,79 @@ func TestTheV0NoteOfSeveralModulesIsOneNote(t *testing.T) {
 		t.Errorf("notes = %q, want %q", s.Notes, []string{want})
 	}
 }
+
+// TestTheRemoveStepRotatesSecretsOnlyForInstalledPackages checks ruling R177
+// in the plan: the rotate note comes only when a malicious package of the
+// step is installed or not known, and a package that npm has no copy of gets
+// its own note.
+func TestTheRemoveStepRotatesSecretsOnlyForInstalledPackages(t *testing.T) {
+	const repo = "/r/app"
+	yes, no := true, false
+	// gone gives the package name the lock key that a top-level copy has.
+	gone := func(name string, d inventory.DepInfo, installed *bool) inventory.DepInfo {
+		d.Installed, d.LockKeys = installed, []string{"node_modules/" + name}
+		return d
+	}
+	tests := []struct {
+		name       string
+		fs         []finding.Finding
+		wantRotate bool
+		want       []string // each must be a note
+	}{
+		{"one installed", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "evil", "1.0.0", gone("evil", direct, &yes)), "MAL-1", feed.SeverityLow, malicious),
+		}, true, nil},
+		{"state not known", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "evil", "1.0.0", direct), "MAL-1", feed.SeverityLow, malicious),
+		}, true, nil},
+		{"none installed", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "evil", "1.0.0", gone("evil", direct, &no)), "MAL-1", feed.SeverityLow, malicious),
+		}, false, []string{"evil is not installed in this folder: node_modules/evil does not exist."}},
+		{"one installed and one not", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "evil", "1.0.0", gone("evil", direct, &yes)), "MAL-1", feed.SeverityLow, malicious),
+			fnd(dep(repo, "package-lock.json", "worse", "1.0.0", gone("worse", direct, &no)), "MAL-2", feed.SeverityLow, malicious),
+		}, true, []string{"worse is not installed in this folder: node_modules/worse does not exist."}},
+		{"a pnpm package is never judged by the folder", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "evil", "1.0.0", gone("evil", direct, &no)), "MAL-1", feed.SeverityLow, malicious),
+		}, true, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := stepOf(t, planOf(t, tt.fs...)[0], StepRemove)
+			if got := slices.Contains(s.Notes, finding.RotateNote); got != tt.wantRotate {
+				t.Errorf("rotate note present = %v, want %v: %q", got, tt.wantRotate, s.Notes)
+			}
+			for _, w := range tt.want {
+				if !slices.Contains(s.Notes, w) {
+					t.Errorf("notes = %q, want the note %q", s.Notes, w)
+				}
+			}
+		})
+	}
+}
+
+// TestTheRemoveStepNamesWhatBringsInAPackageWithNoFix checks ruling R178 in
+// the plan: an indirect package with no fix gets a note that names what
+// brings it in, a direct one keeps the old note, and a package that is only
+// indirect leaves the old note out.
+func TestTheRemoveStepNamesWhatBringsInAPackageWithNoFix(t *testing.T) {
+	const repo = "/r/app"
+	fs := []finding.Finding{
+		fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, noFix),
+		fnd(dep(repo, "package-lock.json", "b", "1.0.0", via("parent", "b")), "CVE-2", feed.SeverityHigh, noFix),
+	}
+	s := stepOf(t, planOf(t, fs...)[0], StepRemove)
+	for _, w := range []string{
+		"For a package with no fix: remove it or limit its use.",
+		"b has no fix, and parent brings it in: update or replace parent, or limit its use.",
+	} {
+		if !slices.Contains(s.Notes, w) {
+			t.Errorf("notes = %q, want the note %q", s.Notes, w)
+		}
+	}
+	// With only an indirect package, the direct note must not stay.
+	s = stepOf(t, planOf(t, fs[1])[0], StepRemove)
+	if slices.Contains(s.Notes, "For a package with no fix: remove it or limit its use.") {
+		t.Errorf("notes = %q, want no note that says to remove an indirect package", s.Notes)
+	}
+}

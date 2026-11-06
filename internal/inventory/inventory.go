@@ -84,6 +84,21 @@ type DepInfo struct {
 	// because the package is needed at runtime. The pipenv command needs the
 	// section, so that it does not add the name to [packages].
 	DevSection bool `json:"dev_section,omitempty"`
+	// LockKeys holds the "packages" keys of the copies of this package in an
+	// npm lock file (node_modules/x, or a nested key such as
+	// node_modules/a/node_modules/x), relative to the folder of the lock file.
+	// It is empty when the keys are not known: a lockfileVersion 1 file has
+	// no keys, and its nested copies sit under their parents, so no folder
+	// can be guessed from the name. It comes from the bytes of the lock file
+	// only, so the scan cache keeps it true.
+	LockKeys []string `json:"lock_keys,omitempty"`
+	// Installed says whether npm has put a copy of this package on disk next
+	// to the lock file. It is nil when it is not known, and for every package
+	// that no finding needs it for. It is not a fact of the lock file: the
+	// engine sets it again on every scan, outside the scanners' cache,
+	// because the node_modules folder can come and go while the lock file
+	// stays the same.
+	Installed *bool `json:"installed,omitempty"`
 }
 
 // The values of DepInfo.Yarn.

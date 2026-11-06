@@ -372,14 +372,40 @@ func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
 	default:
 		s.Title = "Remove or limit the packages with no fix"
 	}
-	if mal {
-		s.Notes = append(s.Notes,
-			"Remove the malicious packages from the project, and change to a safe version if one exists.",
-			"Rotate the secrets on this Mac, because install scripts can already have run.")
+	// A malicious package that npm has no copy of on disk now gets a note that
+	// says only that, and no rotate note (ruling R177). The rotate note comes
+	// when any malicious package of the step is installed or not known.
+	var absent, noFixNotes noteList
+	rotate, plainNoFix := false, false
+	for _, r := range rows {
+		switch path, gone := finding.NotInstalled(r.c); {
+		case r.malicious && gone:
+			absent.add(finding.NotInstalledNote(r.c.Name, path), r.c.Name, "")
+		case r.malicious:
+			rotate = true
+		default:
+			// A direct package keeps the old words; an indirect one is
+			// removed through what brings it in (ruling R178).
+			if note := finding.NoFixNote(r.c, r.c.Name); note != "" {
+				noFixNotes.add(note, r.c.Name, "")
+			} else {
+				plainNoFix = true
+			}
+		}
 	}
-	if noFix {
+	if mal {
+		s.Notes = append(s.Notes, "Remove the malicious packages from the project, and change to a safe version if one exists.")
+	}
+	if rotate {
+		s.Notes = append(s.Notes, finding.RotateNote)
+	}
+	s.Notes = append(s.Notes, absent.render()...)
+	// The old note names no package, so it is added once and as it is; a
+	// package named "fix" must not go through the name matching of noteList.
+	if plainNoFix {
 		s.Notes = append(s.Notes, "For a package with no fix: remove it or limit its use.")
 	}
+	s.Notes = append(s.Notes, noFixNotes.render()...)
 	return s
 }
 

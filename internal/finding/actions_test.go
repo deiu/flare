@@ -271,3 +271,138 @@ func TestOnlyAGoModuleGetsTheV0Note(t *testing.T) {
 		t.Errorf("notes = %q, want the v0 note for a Go module", p.Notes)
 	}
 }
+
+func malMatch(c inventory.Component) match.Match {
+	return match.Match{
+		Component: c, Record: feed.Record{ID: "MAL-2024-1", Kind: feed.KindMalicious},
+		Affected: feed.Affected{}, Version: c.Version, Confidence: match.Certain,
+	}
+}
+
+func noFixMatch(c inventory.Component) match.Match {
+	return match.Match{
+		Component: c, Record: feed.Record{ID: "CVE-2026-0300", Kind: feed.KindVuln, Severity: feed.Severity{Level: feed.SeverityHigh}},
+		Affected: feed.Affected{Action: feed.Action{Type: ActionBumpDependency}},
+		Version:  c.Version, Confidence: match.Certain,
+	}
+}
+
+// TestAMaliciousPackageIsRotatedOnlyWhenItIsInstalled checks ruling R177: with
+// no copy in node_modules now, the rotate step goes.
+// Only an npm lock file has such a folder, and a state that is not known
+// keeps the rotate step (doubt-means-not-sure). The step text is the
+// contract here, because the person reads it as written.
+func TestAMaliciousPackageIsRotatedOnlyWhenItIsInstalled(t *testing.T) {
+	yes, no := true, false
+	comp := func(lock string, d inventory.DepInfo, installed *bool) inventory.Component {
+		c := npmComp("evil-pkg", "1.0.1")
+		d.LockFile, d.Installed, d.DirectKnown = lock, installed, true
+		if d.LockKeys == nil {
+			d.LockKeys = []string{"node_modules/evil-pkg"}
+		}
+		c.Dep = &d
+		return c
+	}
+	tests := []struct {
+		name       string
+		c          inventory.Component
+		wantRotate bool
+		want       []string // each must be a step
+	}{
+		{"installed", comp("package-lock.json", inventory.DepInfo{Direct: true}, &yes), true, nil},
+		{"state not known", comp("package-lock.json", inventory.DepInfo{Direct: true}, nil), true, nil},
+		{"not installed and direct", comp("package-lock.json", inventory.DepInfo{Direct: true}, &no), false, []string{
+			"evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist.",
+			"Remove it from package-lock.json and package.json.",
+			"Change to a safe version if one exists.",
+		}},
+		{"not installed and brought in by a parent", comp("package-lock.json", inventory.DepInfo{Chain: []string{"parent", "evil-pkg"}}, &no), false, []string{
+			"Remove the package that brings it in (parent) from package.json, and update package-lock.json.",
+		}},
+		{"not installed but the lock file gave no keys", comp("package-lock.json", inventory.DepInfo{Direct: true, LockKeys: []string{}}, &no), true, nil},
+		{"not installed, a nested copy", comp("npm-shrinkwrap.json", inventory.DepInfo{Direct: true, LockKeys: []string{"node_modules/a/node_modules/evil-pkg"}}, &no), false, []string{
+			"evil-pkg is not installed in this folder: node_modules/a/node_modules/evil-pkg does not exist.",
+		}},
+		{"a pnpm store cannot be judged by one folder", comp("pnpm-lock.yaml", inventory.DepInfo{Direct: true}, &no), true, nil},
+		{"a Go module has no such folder", func() inventory.Component {
+			c := comp("go.mod", inventory.DepInfo{Direct: true}, &no)
+			c.Ecosystem = "Go"
+			return c
+		}(), true, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := Build([]match.Match{malMatch(tt.c)}, nil, now)[0].Action
+			if a.Type != ActionRemovePackage || a.Title != "Remove evil-pkg" {
+				t.Errorf("action = %q %q, want remove_package, Remove evil-pkg", a.Type, a.Title)
+			}
+			if got := slices.Contains(a.Steps, RotateNote); got != tt.wantRotate {
+				t.Errorf("rotate step present = %v, want %v: %q", got, tt.wantRotate, a.Steps)
+			}
+			for _, w := range tt.want {
+				if !slices.Contains(a.Steps, w) {
+					t.Errorf("steps = %q, want the step %q", a.Steps, w)
+				}
+			}
+		})
+	}
+}
+
+// TestAPackageWithNoFixIsRemovedThroughWhatBringsItIn checks ruling R178: a
+// person cannot remove an indirect package, so the action names what brings
+// it in, and for a Go module the command that finds the requiring module. A
+// direct package keeps the old words.
+func TestAPackageWithNoFixIsRemovedThroughWhatBringsItIn(t *testing.T) {
+	tests := []struct {
+		name      string
+		eco, lock string
+		pkg       string
+		d         inventory.DepInfo
+		wantTitle string
+		wantStep  string // "" for no steps
+	}{
+		{"direct", "npm", "package-lock.json", "x", inventory.DepInfo{Direct: true, DirectKnown: true},
+			"No fix exists: remove x or limit its use", ""},
+		{"directness not known", "npm", "package-lock.json", "x", inventory.DepInfo{},
+			"No fix exists: remove x or limit its use", ""},
+		{"npm indirect with a chain", "npm", "package-lock.json", "x", inventory.DepInfo{DirectKnown: true, Chain: []string{"parent", "mid", "x"}},
+			"No fix exists: replace what brings in x, or limit its use",
+			"x has no fix, and parent brings it in: update or replace parent, or limit its use."},
+		{"indirect with no chain", "PyPI", "uv.lock", "x", inventory.DepInfo{DirectKnown: true},
+			"No fix exists: replace what brings in x, or limit its use",
+			"x has no fix. Update or replace the package that brings it in, or limit its use."},
+		{"Go indirect", "Go", "go.mod", "github.com/docker/distribution", inventory.DepInfo{DirectKnown: true},
+			"No fix exists: replace what brings in github.com/docker/distribution, or limit its use",
+			"github.com/docker/distribution is an indirect module with no fix. To see which module requires it, run go mod why -m 'github.com/docker/distribution' in the folder of go.mod. The command reads the module cache and can download modules. Then update or replace that module, or limit the use of the vulnerable code."},
+		{"Go indirect in a folder below the repo root", "Go", "sub/go.mod", "example.com/m", inventory.DepInfo{DirectKnown: true},
+			"No fix exists: replace what brings in example.com/m, or limit its use",
+			"example.com/m is an indirect module with no fix. To see which module requires it, run go mod why -m 'example.com/m' in sub, the folder of go.mod. The command reads the module cache and can download modules. Then update or replace that module, or limit the use of the vulnerable code."},
+		{"Go indirect with a module path that is not safe in a shell", "Go", "go.mod", "x'; rm -rf ~; '", inventory.DepInfo{DirectKnown: true},
+			"No fix exists: replace what brings in x'; rm -rf ~; ', or limit its use",
+			"x'; rm -rf ~; ' is an indirect module with no fix. Find the module that requires it. Then update or replace that module, or limit the use of the vulnerable code."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := tt.d
+			d.LockFile = tt.lock
+			c := inventory.Component{
+				Kind: inventory.KindPackage, Ecosystem: tt.eco, Name: tt.pkg, Version: "1.0.0",
+				Location: inventory.Location{Path: "/code/app/" + tt.lock, Repo: "/code/app"}, Dep: &d,
+			}
+			a := Build([]match.Match{noFixMatch(c)}, nil, now)[0].Action
+			if a.Type != ActionRemoveOrMitigate || a.Title != tt.wantTitle {
+				t.Errorf("action = %q %q, want remove_or_mitigate %q", a.Type, a.Title, tt.wantTitle)
+			}
+			want := []string{}
+			if tt.wantStep != "" {
+				want = []string{tt.wantStep}
+			}
+			if !slices.Equal(a.Steps, want) {
+				t.Errorf("steps = %q, want %q", a.Steps, want)
+			}
+			if strings.Contains(tt.pkg, "rm -rf") && slices.ContainsFunc(a.Steps, func(s string) bool { return strings.Contains(s, "go mod why") }) {
+				t.Errorf("an unsafe module path must not be in a command: %q", a.Steps)
+			}
+		})
+	}
+}

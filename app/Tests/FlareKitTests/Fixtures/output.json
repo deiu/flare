@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T17:57:13.786924+01:00",
+  "generated": "2026-11-06T18:27:43.371269+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
   "stale": {},
@@ -27,9 +27,9 @@
         "title": "Remove evil-pkg",
         "command": "",
         "steps": [
-          "Remove evil-pkg from the project.",
-          "Change to a safe version if one exists.",
-          "Rotate the secrets on this Mac, because install scripts can already have run."
+          "evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist.",
+          "Remove it from package-lock.json and package.json.",
+          "Change to a safe version if one exists."
         ]
       },
       "tier": "notify",
@@ -156,7 +156,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -188,7 +188,11 @@
           "dev": false,
           "chain": null,
           "go_called": null,
-          "stdlib_build": false
+          "stdlib_build": false,
+          "lock_keys": [
+            "node_modules/evil-pkg"
+          ],
+          "installed": false
         },
         "exposure": {
           "exposed": false,
@@ -225,13 +229,13 @@
         "title": "Remove evil-pkg",
         "command": "",
         "steps": [
-          "Remove evil-pkg from the project.",
-          "Change to a safe version if one exists.",
-          "Rotate the secrets on this Mac, because install scripts can already have run."
+          "evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist.",
+          "Remove it from package-lock.json and package.json.",
+          "Change to a safe version if one exists."
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -310,7 +314,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -389,7 +393,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -465,7 +469,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -497,7 +501,10 @@
           "dev": false,
           "chain": null,
           "go_called": null,
-          "stdlib_build": false
+          "stdlib_build": false,
+          "lock_keys": [
+            "node_modules/lodash"
+          ]
         },
         "exposure": {
           "exposed": false,
@@ -555,7 +562,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -587,7 +594,10 @@
           "dev": true,
           "chain": null,
           "go_called": null,
-          "stdlib_build": false
+          "stdlib_build": false,
+          "lock_keys": [
+            "node_modules/lodash"
+          ]
         },
         "exposure": {
           "exposed": false,
@@ -645,7 +655,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T17:57:13.786924+01:00",
+      "first_seen": "2026-11-06T18:27:43.371269+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -663,7 +673,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 630176,
+    "data_bytes": 621936,
     "limit_bytes": 524288000
   },
   "things": [
@@ -783,9 +793,9 @@
         "title": "Remove evil-pkg",
         "command": "",
         "steps": [
-          "Remove evil-pkg from the project.",
-          "Change to a safe version if one exists.",
-          "Rotate the secrets on this Mac, because install scripts can already have run."
+          "evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist.",
+          "Remove it from package-lock.json and package.json.",
+          "Change to a safe version if one exists."
         ]
       },
       "actions": [
@@ -794,9 +804,9 @@
           "title": "Remove evil-pkg",
           "command": "",
           "steps": [
-            "Remove evil-pkg from the project.",
-            "Change to a safe version if one exists.",
-            "Rotate the secrets on this Mac, because install scripts can already have run."
+            "evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist.",
+            "Remove it from package-lock.json and package.json.",
+            "Change to a safe version if one exists."
           ]
         },
         {
@@ -846,7 +856,7 @@
               "commands": [],
               "notes": [
                 "Remove the malicious packages from the project, and change to a safe version if one exists.",
-                "Rotate the secrets on this Mac, because install scripts can already have run."
+                "evil-pkg is not installed in this folder: node_modules/evil-pkg does not exist."
               ],
               "checks": [],
               "packages": [

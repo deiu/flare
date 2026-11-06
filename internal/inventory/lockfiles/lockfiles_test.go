@@ -533,3 +533,47 @@ func TestScanRecordsWhatTheFixCommandNeeds(t *testing.T) {
 		})
 	}
 }
+
+// TestAPackageKeepsTheFoldersWhereNpmPutsItsCopies checks that the lock file
+// keys reach the component when they say more than node_modules/<name>: a
+// nested copy lives under its parent, and a version that has two copies lives
+// in both. The engine looks at these folders to see whether npm installed a
+// malicious package (ruling R177). The usual top-level copy has its key too,
+// because an empty list means that the keys are not known.
+func TestAPackageKeepsTheFoldersWhereNpmPutsItsCopies(t *testing.T) {
+	res := scanFixture(t, "npmnested")
+	got := map[string][]string{}
+	for _, c := range res.Components {
+		got[c.Name+"@"+c.Version] = c.Dep.LockKeys
+	}
+	want := map[string][]string{
+		"x@1.0.0":       {"node_modules/devtool/node_modules/x"},
+		"x@2.1.0":       {"node_modules/x"},
+		"y@1.0.0":       {"node_modules/devtool/node_modules/y", "node_modules/y"},
+		"devtool@1.0.0": {"node_modules/devtool"},
+	}
+	for id, w := range want {
+		if !reflect.DeepEqual(got[id], w) {
+			t.Errorf("lock keys of %s = %v, want %v", id, got[id], w)
+		}
+	}
+}
+
+// TestALockFileWithNoPackagesMapGivesNoFolders checks doubt-means-not-sure for
+// a lockfileVersion 1 file: its nested copies sit under their parents, so no
+// folder can be guessed from the name, and the engine must read an empty list
+// as "not known". An unreadable lock file gives the same empty list.
+func TestALockFileWithNoPackagesMapGivesNoFolders(t *testing.T) {
+	res := scanFixture(t, "privnpm1")
+	if len(res.Components) == 0 {
+		t.Fatalf("no components from the version 1 lock file: %+v", res.Errors)
+	}
+	for _, c := range res.Components {
+		if len(c.Dep.LockKeys) != 0 {
+			t.Errorf("%s has lock keys %v, want none for a lockfileVersion 1 file", c.Name, c.Dep.LockKeys)
+		}
+	}
+	if _, _, keys := npmLockInfo([]byte("{not json")); len(keys) != 0 {
+		t.Errorf("keys of an unreadable lock file = %v, want none", keys)
+	}
+}
