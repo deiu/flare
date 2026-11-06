@@ -66,12 +66,16 @@ final class AppModel: ObservableObject {
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
     private let scheduler: FlareKit.Scheduler?
+    /// The "Flare cannot see" alert for scans that give no output at all,
+    /// which the engine cannot see (ruling R186).
+    private let blind: BlindWatch
     /// The daily summary at the time that the person chose (ruling R184).
     private let summaries: SummaryLoop?
     /// The observer of the Mac's wake, kept for the life of the app.
     private var wakeObserver: (any NSObjectProtocol)?
 
     init() {
+        blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
         // scripts/build-app.sh puts the engine next to the app binary in
         // Contents/MacOS. A `swift run` build has no bundle and no engine.
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {
@@ -94,12 +98,24 @@ final class AppModel: ObservableObject {
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [presenter, teller] result, recorded in
+        scheduler.onResult = { [presenter, teller, blind] result, recorded in
             presenter.apply(result, now: Date())
             Task {
                 if !(await teller.scanFinished(result, recorded: recorded)) {
                     presenter.notificationFailed()
                 }
+            }
+            // Any output counts as a good scan for the watch; the engine
+            // judges the rest with its own blind alert (ruling R73). A scan
+            // that needs an app update ran to its end in the engine, so it
+            // is neither.
+            switch result {
+            case .output(let output):
+                blind.sawOutput(generated: output.generated)
+            case .failed, .locked:
+                Task { await blind.scanFailed(at: Date()) }
+            case .needsUpdate:
+                break
             }
         }
         self.scheduler = scheduler
@@ -119,8 +135,16 @@ final class AppModel: ObservableObject {
         // The task runs on the main actor, but the engine runs in a child
         // process, so the wait never blocks it.
         scheduler.start()
-        Task { [presenter] in
-            presenter.applySaved(await runner.last(), now: Date())
+        Task { [presenter, blind] in
+            let saved = await runner.last()
+            presenter.applySaved(saved, now: Date())
+            // The saved scan tells a relaunch when the last good scan was,
+            // so a Mac that was off for days does not start from nothing
+            // (plan Review Focus 6). Its banner is never posted (ruling
+            // R188); only its time counts here.
+            if case .output(let output) = saved {
+                blind.sawOutput(generated: output.generated)
+            }
         }
         // The loop checks at launch too. When the summary is due then, it
         // waits for the first scan, which has just started, so the two
