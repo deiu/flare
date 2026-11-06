@@ -18,6 +18,10 @@ public struct ScanOutput: Decodable, Sendable {
     public let feedGenerated: Date?
     /// The areas whose scanner failed as a whole (ruling R73).
     public let failedAreas: [String]
+    /// The feed shards that the sync of this scan could not update, with
+    /// the reason for each. Their records may be old, so the engine counts
+    /// the scan as not complete; the Health page says so.
+    public let stale: [String: String]
     public let things: [Thing]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
@@ -33,7 +37,7 @@ public struct ScanOutput: Decodable, Sendable {
     // a key strategy of JSONDecoder may also rewrite the keys of the texts
     // map, which are reason codes such as "may_be_behind".
     enum CodingKeys: String, CodingKey {
-        case schema, generated, things, texts, errors, banner, notifications
+        case schema, generated, things, texts, errors, banner, notifications, stale
         case feedGenerated = "feed_generated"
         case failedAreas = "failed_areas"
         case notChecked = "not_checked"
@@ -47,6 +51,7 @@ public struct ScanOutput: Decodable, Sendable {
         // as null; both read as "none", so an older output still shows.
         feedGenerated = try c.decodeIfPresent(Date.self, forKey: .feedGenerated)
         failedAreas = try c.decodeIfPresent([String].self, forKey: .failedAreas) ?? []
+        stale = try c.decodeIfPresent([String: String].self, forKey: .stale) ?? [:]
         texts = try c.decodeIfPresent([String: String].self, forKey: .texts) ?? [:]
         notChecked = try c.decodeIfPresent([NotCheckedEntry].self, forKey: .notChecked) ?? []
         errors = try c.decodeIfPresent([String].self, forKey: .errors) ?? []
@@ -377,7 +382,7 @@ public struct Action: Decodable, Sendable {
 
 /// NotCheckedEntry is one input that Flare could not check, with the reason
 /// code (for example `docker_not_running`).
-public struct NotCheckedEntry: Decodable, Sendable {
+public struct NotCheckedEntry: Decodable, Sendable, Equatable {
     public let kind: String
     public let name: String
     public let location: String

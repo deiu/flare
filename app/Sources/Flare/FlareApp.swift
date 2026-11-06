@@ -23,19 +23,21 @@ struct FlareApp: App {
                 PopoverView(
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
                     notice: model.notice, chooser: model.chooser, teller: model.teller,
-                    notificationsButton: model.notificationsButton)
+                    notificationsButton: model.notificationsButton, settings: model.settings)
             }
         } label: {
             Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
                 .accessibilityLabel("Flare")
         }
         .menuBarExtraStyle(.window)
-        // The Settings window opens only from the gear of the popover; a
-        // Settings scene never opens by itself at launch (ruling R193).
+        // The Settings window opens only from the gear of the popover and
+        // from the "Details" link of its footer; a Settings scene never
+        // opens by itself at launch (ruling R193).
         Settings {
             SettingsView(
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
-                folders: model.folders, agent: model.agent, notificationsButton: model.notificationsButton,
+                folders: model.folders, agent: model.agent, presenter: model.presenter,
+                notificationsButton: model.notificationsButton,
                 timeChanged: model.summaryTimeChanged)
         }
     }
@@ -144,7 +146,8 @@ final class AppModel: ObservableObject {
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
     /// The tab of the Settings window, kept for the life of the app, so the
-    /// gear opens the tab that the person last saw.
+    /// gear opens the tab that the person last saw, and the "Details" link
+    /// of the popover footer can open the Health tab.
     let settings = SettingsNavigation()
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.

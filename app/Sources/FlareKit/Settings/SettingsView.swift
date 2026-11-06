@@ -4,7 +4,7 @@ import SwiftUI
 // SwiftUI Settings scene with one tab per part. The open panel of the code
 // folders and the long error lines of the Health page need a real window,
 // and the popover closes when another window takes the focus. Task 14 builds
-// General, Task 16 "Code folders" and Task 17 "Agent access"; Task 18 adds
+// General, Task 16 "Code folders", Task 17 "Agent access" and Task 18
 // "Health".
 
 /// SettingsView is the content of the Settings window.
@@ -15,6 +15,8 @@ public struct SettingsView: View {
     let login: LoginModel
     let folders: FoldersModel?
     let agent: AgentModel?
+    let presenter: Presenter?
+    let now: () -> Date
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
 
@@ -24,10 +26,13 @@ public struct SettingsView: View {
     /// start at login setting; `teller` and `notificationsButton` give the
     /// notification state and its button. `folders` is the Code folders
     /// tab and `agent` the Agent access tab; nil leaves a tab out, in a
-    /// build without the engine, where no command can run.
+    /// build without the engine, where no command can run. `presenter` gives
+    /// the last scan output to the Health tab, which counts ages from `now`;
+    /// nil leaves the tab out.
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
-        folders: FoldersModel? = nil, agent: AgentModel? = nil,
+        folders: FoldersModel? = nil, agent: AgentModel? = nil, presenter: Presenter? = nil,
+        now: @escaping () -> Date = Date.init,
         notificationsButton: @escaping (NotificationsOff) -> Void,
         timeChanged: @escaping () -> Void
     ) {
@@ -37,6 +42,8 @@ public struct SettingsView: View {
         self.login = login
         self.folders = folders
         self.agent = agent
+        self.presenter = presenter
+        self.now = now
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
     }
@@ -58,6 +65,11 @@ public struct SettingsView: View {
                 AgentTab(model: agent)
                     .tabItem { Label("Agent access", systemImage: "sparkles") }
                     .tag(SettingsTab.agent)
+            }
+            if let presenter {
+                HealthTab(presenter: presenter, now: now)
+                    .tabItem { Label("Health", systemImage: "stethoscope") }
+                    .tag(SettingsTab.health)
             }
         }
         .frame(width: settingsWidth)

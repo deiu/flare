@@ -59,6 +59,7 @@ public struct PopoverView: View {
     let chooser: EditorChooser?
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
+    let settings: SettingsNavigation?
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
 
@@ -72,11 +73,14 @@ public struct PopoverView: View {
     /// `teller` is not `allowed`, the main view says that notifications are
     /// off, and its button calls `notificationsButton` with the line that
     /// the person saw. No teller shows no line, for the tests that are not
-    /// about it.
+    /// about it. `settings` is the tab of the Settings window: with it, the
+    /// footer has a "Details" link that opens the Health tab (ruling R193);
+    /// with none, the footer has no link.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
-        notificationsButton: @escaping (NotificationsOff) -> Void = { _ in }
+        notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
+        settings: SettingsNavigation? = nil
     ) {
         self.presenter = presenter
         self.router = router
@@ -86,6 +90,7 @@ public struct PopoverView: View {
         self.chooser = chooser
         self.teller = teller
         self.notificationsButton = notificationsButton
+        self.settings = settings
     }
 
     public var body: some View {
@@ -359,6 +364,15 @@ public struct PopoverView: View {
         openSettings()
     }
 
+    /// showHealth opens the Settings window on the Health tab, for the
+    /// "Details" link of the footer (Task 18). The tab is set first, so the
+    /// window opens on it and not on the tab that the person saw last; then
+    /// the window opens as from the gear.
+    private func showHealth() {
+        settings?.tab = .health
+        showSettings()
+    }
+
     /// quit ends the app and acts on nothing on the Mac. An engine scan
     /// that runs at that moment is not stopped; it ends on its own, as a
     /// scan from the command line does.
@@ -370,15 +384,20 @@ public struct PopoverView: View {
     /// plan changes it): an error of the last scan when there is one,
     /// because it is the newest; else the one warning that changes the
     /// results. With neither it is hidden: the time of the last scan is in
-    /// the header, next to "Scan now".
+    /// the header, next to "Scan now". Next to the line, "Details" opens the
+    /// Health tab, which has the whole story (ruling R193).
     @ViewBuilder private var footer: some View {
         let screen = presenter.screen
         if notice == nil, screen.footerError != nil || screen.footerWarning != nil {
-            Group {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if let error = screen.footerError {
                     FooterNote(symbol: "exclamationmark.circle", color: Theme.urgent, text: error)
                 } else if let warning = screen.footerWarning {
                     FooterNote(symbol: "exclamationmark.triangle", color: Theme.apricot, text: warning)
+                }
+                if settings != nil {
+                    Spacer(minLength: 0)
+                    DetailsLink(action: showHealth)
                 }
             }
             .font(Theme.font(12))
@@ -557,6 +576,24 @@ struct HeaderIconButton: View {
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(label ?? help)
+    }
+}
+
+/// DetailsLink is the quiet link at the end of the footer line that opens
+/// the Health tab of the Settings window.
+struct DetailsLink: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Details")
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.accent)
+                .fixedSize()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open the Health page in Settings")
     }
 }
 

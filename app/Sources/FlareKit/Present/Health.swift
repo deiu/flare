@@ -1,0 +1,160 @@
+import Foundation
+
+// The Health page (app stages 3 and 4 plan, Task 18; ruling R196): what the
+// last scan output says about the scan itself. The popover footer shows one
+// warning at most, and error lines alone give none, because the owner's Mac
+// always has one (R73); this page shows all of it. It holds no view code and
+// never reads the clock, so a test can check it from an output alone.
+
+/// HealthPage is what the Health tab of the Settings window shows.
+public struct HealthPage: Sendable, Equatable {
+    /// Group is the inputs that Flare did not check for one reason.
+    public struct Group: Sendable, Equatable {
+        /// The reason code that the engine gave, as it gave it.
+        public let reason: String
+        /// The plain sentence of the code from the engine's `texts`, or
+        /// `HealthPage.generalSentence` when the engine gave none.
+        public let sentence: String
+        /// True when the sentence is the engine's own. A group with the
+        /// general sentence also shows its code, so the person can look it
+        /// up.
+        public let known: Bool
+        public let items: [NotCheckedEntry]
+    }
+
+    /// Shard is one part of the feed that the sync could not update.
+    public struct Shard: Sendable, Equatable {
+        /// The shard as the engine names it, such as "npm".
+        public let name: String
+        /// Why the sync could not update it, in the engine's words.
+        public let reason: String
+    }
+
+    /// The time of the scan whose output this page shows; nil before the
+    /// first output.
+    public let lastScan: Date?
+    /// The publish time of the feed that the scan used; nil when the engine
+    /// did not know it.
+    public let feedGenerated: Date?
+    /// The name of each area whose scanner failed as a whole, in the
+    /// engine's order.
+    public let failedAreas: [String]
+    /// The feed shards that the sync could not update, by name. Their
+    /// records may be old, so a finding may be missing (doubt-means-not-sure).
+    public let stale: [Shard]
+    /// Every error line of the scan, as the engine wrote it. The lines name
+    /// the file and the cause, so they are never reworded.
+    public let errors: [String]
+    /// One group per reason code, in the order in which the engine first
+    /// gives each code.
+    public let notChecked: [Group]
+
+    /// True when the scan reported no failed area, no stale shard, no
+    /// error and no input that it could not check. Before the first output
+    /// it is false, because Flare cannot say that it checked everything
+    /// when it checked nothing.
+    public var isClear: Bool {
+        lastScan != nil && failedAreas.isEmpty && stale.isEmpty && errors.isEmpty && notChecked.isEmpty
+    }
+
+    /// The sentence of a reason code that the engine gave no text for, as a
+    /// code that a newer engine adds. The page still lists its items, because
+    /// an input that Flare did not check is never left out without a word
+    /// (doubt-means-not-sure).
+    public static let generalSentence = "Flare could not check these."
+    static let clearWords = "Flare checked everything that it can check."
+    /// The words before an output, when the engine said that no scan has
+    /// finished on this Mac.
+    static let noScanWords = "Flare has not finished a scan yet."
+    /// The words before an output, when Flare does not know whether a scan
+    /// has finished: `last` has not answered, or it failed.
+    static let noResultWords = "Flare has no scan result to show yet."
+    /// The words when the engine output has a schema that this app cannot
+    /// read, as the popover says them.
+    static let updateWords = "Flare needs an update. This app cannot read the results of its engine."
+}
+
+/// healthPage makes the Health page of `output`, or the page before the
+/// first output when it is nil.
+public func healthPage(_ output: ScanOutput?) -> HealthPage {
+    guard let output else {
+        return HealthPage(
+            lastScan: nil, feedGenerated: nil, failedAreas: [], stale: [], errors: [], notChecked: [])
+    }
+    // The groups follow the engine's order and not the order of a
+    // dictionary, so the page shows the same order on every draw.
+    var groups: [HealthPage.Group] = []
+    var index: [String: Int] = [:]
+    var items: [[NotCheckedEntry]] = []
+    for entry in output.notChecked {
+        if let at = index[entry.reason] {
+            items[at].append(entry)
+        } else {
+            index[entry.reason] = items.count
+            items.append([entry])
+        }
+    }
+    for list in items {
+        let reason = list[0].reason
+        let text = output.texts[reason] ?? ""
+        groups.append(
+            HealthPage.Group(
+                reason: reason, sentence: text.isEmpty ? HealthPage.generalSentence : text, known: !text.isEmpty,
+                items: list))
+    }
+    // The engine gives the stale shards as a map; sorted by name, they show
+    // in the same order on every draw.
+    let stale = output.stale.keys.sorted().map { HealthPage.Shard(name: $0, reason: output.stale[$0] ?? "") }
+    return HealthPage(
+        lastScan: output.generated, feedGenerated: output.feedGenerated,
+        failedAreas: output.failedAreas.map(areaName), stale: stale, errors: output.errors, notChecked: groups)
+}
+
+/// showsClearLine tells whether the Health tab may say "Flare checked
+/// everything that it can check." It needs a clean page, and also no news
+/// that the page does not know: a later scan that failed, or a notification
+/// that Flare could not show (the popover's footer error, which "Details"
+/// sits next to), and data old enough for the footer warning. A clean scan
+/// on old data could miss what the new data knows.
+func showsClearLine(page: HealthPage, footerError: String?, now: Date) -> Bool {
+    page.isClear && footerError == nil && !feedAge(page.feedGenerated, now: now).stale
+}
+
+/// noOutputWords says, before an output, only what Flare knows, as the
+/// popover's firstScanMessage does (ruling R170): the engine writes a
+/// schema that this app cannot read, the engine said that no scan has
+/// finished on this Mac, or Flare does not know yet.
+func noOutputWords(_ screen: Screen) -> String {
+    if screen.state == .needsUpdate {
+        return HealthPage.updateWords
+    }
+    return screen.noSavedScan ? HealthPage.noScanWords : HealthPage.noResultWords
+}
+
+/// areaName gives the name of a scan area in the words of the popover. An
+/// area that a later engine adds shows by its code, so a failure is never
+/// hidden for want of a name.
+func areaName(_ area: String) -> String {
+    switch area {
+    case "mac": "Apps and tools"
+    case "code": "Code"
+    case "docker": "Docker"
+    default: area
+    }
+}
+
+/// feedAge gives the age of the vulnerability data in words, and whether
+/// it is old enough for the footer warning. Old data has the footer's words
+/// (Presenter), so the person reads the same sentence in both places.
+func feedAge(_ feed: Date?, now: Date) -> (words: String, stale: Bool) {
+    guard let feed else {
+        return ("Flare does not know the age of the vulnerability data.", false)
+    }
+    let days = max(0, Int(now.timeIntervalSince(feed) / Presenter.secondsPerDay))
+    let stale = now.timeIntervalSince(feed) > Double(Presenter.staleFeedDays) * Presenter.secondsPerDay
+    switch days {
+    case 0: return ("The vulnerability data is less than a day old.", stale)
+    case 1: return ("The vulnerability data is 1 day old.", stale)
+    default: return ("The vulnerability data is \(days) days old.", stale)
+    }
+}

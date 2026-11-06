@@ -175,3 +175,139 @@ private let setupText = """
 
     The agent gets no data until you run: flare-engine agent enable
     """
+
+/// renderMeasured draws `view` as renderSettings does, after the view had
+/// turns to measure itself: CappedScroll sets its height in a second pass,
+/// so one layout would draw it 1 point tall. The hosting view sits in no
+/// window.
+@MainActor
+private func renderMeasured(_ view: some View, name: String) async throws -> CGSize {
+    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+    for _ in 0..<20 {
+        hosting.layoutSubtreeIfNeeded()
+        hosting.frame.size = hosting.fittingSize
+        await Task.yield()
+    }
+    let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds), "\(name) did not render")
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    let url = settingsRenders.appending(path: "\(name).png")
+    try png.write(to: url)
+    print("render: \(url.path)")
+    return hosting.bounds.size
+}
+
+// The Health tab (Task 18; ruling R196):
+// - a clean scan on fresh data, with the clear line;
+// - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
+//   which gives no clear line;
+// - the fixture after a scan that failed as a whole, whose footer error
+//   shows at the top;
+// - a scan with a failed part, a stale shard, error lines, a group of more
+//   than 5 items that folds and a reason code with no sentence;
+// - a scan with 30 error lines and 40 items, whose parts scroll;
+// - the tab before the first output.
+// The paths are made up.
+@MainActor
+@Test(arguments: [
+    ("clean", "settings-health-clear"),
+    ("fixture", "settings-health-old-data"),
+    ("failed", "settings-health-scan-failed"),
+    ("problems", "settings-health-problems"),
+    ("long", "settings-health-long"),
+    ("none", "settings-health-no-scan"),
+])
+func theHealthTabRenders(output: String, name: String) async throws {
+    let presenter = Presenter()
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    var scan: ScanOutput?
+    switch output {
+    case "clean":
+        scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
+    case "fixture", "failed":
+        scan = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    case "problems":
+        scan = try healthProblemsOutput()
+    case "long":
+        scan = try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40)
+    default:
+        break
+    }
+    if let scan {
+        now = scan.generated.addingTimeInterval(2 * 3_600)
+        presenter.apply(.output(scan), now: now)
+    }
+    if output == "failed" {
+        presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
+    }
+    let size = try await renderMeasured(HealthTab(presenter: presenter, now: { now }), name: name)
+    #expect(size.width == settingsWidth)
+    // The last scan part; and the clear line or at least one more part,
+    // except before an output and on old data with nothing else to say.
+    #expect(size.height >= 60 + (output == "none" || output == "fixture" ? 0 : 44))
+    if output == "long" {
+        // The parts scroll at their cap: more than the cap, which a scroll
+        // that never measured its content would not reach, and much less
+        // than 30 lines and 40 rows.
+        #expect(size.height >= 500)
+        #expect(size.height <= 700)
+    }
+}
+
+// The popover footer has "Details" next to its line, also next to a long
+// error that takes two lines (Task 18; ruling R193).
+@MainActor
+@Test func theFooterKeepsDetailsNextToALongError() throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(5 * 60)
+    presenter.apply(.output(output), now: now)
+    presenter.apply(
+        .failed("The engine stopped with exit code 1: the feed signature does not match the key in the app."),
+        now: now)
+    let view = PopoverView(
+        presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, settings: SettingsNavigation())
+    let size = try renderSettings(view.frame(width: popoverWidth), name: "footer-details-long-error")
+    #expect(size.width == popoverWidth)
+}
+
+/// healthOutput is a scan with no things, on the feed time `feed`, with
+/// `errors` error lines and `items` apps that the mapping does not know.
+private func healthOutput(feed: String, errors: Int = 0, items: Int = 0) throws -> ScanOutput {
+    let json: [String: Any] = [
+        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [],
+        "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
+        "not_checked": (0..<items).map {
+            ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+             "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+        },
+        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+/// healthProblemsOutput is a scan with something in every part of the
+/// Health tab. The feed is 5 days old, so the age turns warm.
+private func healthProblemsOutput() throws -> ScanOutput {
+    var notChecked: [[String: String]] = (1...7).map {
+        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+    }
+    notChecked.insert(
+        ["kind": "lockfile", "name": "/Users/me/dev/old", "version": "", "location": "/Users/me/dev/old",
+         "reason": "folder_not_found"], at: 2)
+    let json: [String: Any] = [
+        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-10-30T01:00:00Z",
+        "things": [], "failed_areas": ["docker"], "stale": ["npm": "download failed: connection reset"],
+        "errors": [
+            "code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input",
+            "docker: image \"web:latest\": manifest unknown",
+        ],
+        "not_checked": notChecked,
+        "texts": [
+            "not_in_mapping":
+                "Flare does not know which vulnerability reports apply to this item, so it did not check it."
+        ],
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}

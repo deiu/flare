@@ -1,0 +1,291 @@
+import SwiftUI
+
+// The Health tab of the Settings window (app stages 3 and 4 plan, Task 18;
+// rulings R193 and R196): the time of the last scan and the age of the
+// vulnerability data, the parts of the scan that failed, the feed shards
+// that the sync could not update, every error line as the engine wrote it,
+// and the inputs that Flare did not check, grouped by reason. The page is made by healthPage from the presenter's output;
+// this view only lays it out. Paths show only here, in the app on this Mac.
+
+/// HealthTab is the fourth tab of the Settings window.
+struct HealthTab: View {
+    @ObservedObject var presenter: Presenter
+    /// The time that the ages count from; the app gives the real clock, a
+    /// test a fixed time.
+    let now: () -> Date
+
+    var body: some View {
+        // The ages are words such as "2 min ago", so the tab draws them
+        // again each minute while the window is open.
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            content(page: healthPage(presenter.output), now: now())
+        }
+    }
+
+    private func content(page: HealthPage, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LastScanSection(
+                page: page, footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
+                now: now)
+            if page.lastScan != nil {
+                if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
+                    HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
+                }
+                // The parts below can be long (many error lines, a group
+                // that the person opened), so they scroll, and the window
+                // stays on the screen. CappedScroll is only as tall as its
+                // content, so a short page gives a short window.
+                if !page.isClear {
+                    CappedScroll(maxHeight: Self.maxScrollHeight) {
+                        parts(page)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(width: settingsWidth, alignment: .topLeading)
+        .background(Theme.surface)
+        .foregroundStyle(Theme.text)
+    }
+
+    private func parts(_ page: HealthPage) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !page.failedAreas.isEmpty {
+                HealthSection(title: "Parts that failed") {
+                    ForEach(Array(page.failedAreas.enumerated()), id: \.offset) { _, name in
+                        Text("The \(name) scan did not finish.")
+                            .font(Theme.font(12))
+                            .foregroundStyle(Theme.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if !page.stale.isEmpty {
+                HealthSection(title: "Data not updated") {
+                    Text("Flare could not update this vulnerability data, so it may miss a recent flaw.")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ErrorBlock(lines: page.stale.map { "\($0.name): \($0.reason)" })
+                }
+            }
+            if !page.errors.isEmpty {
+                HealthSection(title: "Errors") {
+                    ErrorBlock(lines: page.errors)
+                }
+            }
+            if !page.notChecked.isEmpty {
+                HealthSection(title: "Not checked") {
+                    ForEach(page.notChecked, id: \.reason) { group in
+                        NotCheckedGroup(group: group)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The most that the parts below the last scan grow before they scroll,
+    /// so the window stays on a 13 inch screen.
+    private static let maxScrollHeight: CGFloat = 500
+}
+
+/// LastScanSection is the top of the tab: when the last scan ran and how
+/// old its data is, in the words of the popover header and footer. It also
+/// shows the footer error of the popover, because the "Details" link next
+/// to that line opens this tab, and a scan that failed as a whole leaves no
+/// line in the output that the rest of the page reads.
+private struct LastScanSection: View {
+    let page: HealthPage
+    let footerError: String?
+    /// What the section says before the first output.
+    let noOutput: String
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Last scan")
+                .font(Theme.font(13, .medium))
+                .foregroundStyle(Theme.text)
+            if let lastScan = page.lastScan {
+                Text("Checked \(checkedAgo(lastScan, now: now))")
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.soft)
+                let age = feedAge(page.feedGenerated, now: now)
+                Text(age.words)
+                    .font(Theme.font(12))
+                    .foregroundStyle(age.stale ? Theme.apricot : Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(noOutput)
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.soft)
+            }
+            if let footerError {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.urgent)
+                    Text(footerError)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+    }
+}
+
+/// HealthLine is one line of the tab with its glyph, as the clear state.
+private struct HealthLine: View {
+    let symbol: String
+    let color: Color
+    let words: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(color)
+            Text(words)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.soft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
+}
+
+/// HealthSection is one part of the tab with its title, under a rule.
+private struct HealthSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(Theme.font(13, .medium))
+                .foregroundStyle(Theme.text)
+            content()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
+}
+
+/// ErrorBlock shows the error lines whole, one per line, in a mono block
+/// that the person can select and copy: the lines name the file and the
+/// cause in the engine's words, and are never reworded (ruling R196). It
+/// folds after 20 lines, as a group of inputs folds after 5.
+private struct ErrorBlock: View {
+    let lines: [String]
+    @State private var open = false
+
+    private static let foldAfter = 20
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let shown = open ? lines : Array(lines.prefix(Self.foldAfter))
+            Text(shown.joined(separator: "\n"))
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.soft)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+            if !open, lines.count > Self.foldAfter {
+                MoreButton(count: lines.count - Self.foldAfter) { open = true }
+            }
+        }
+    }
+}
+
+/// MoreButton opens the rest of a folded list.
+private struct MoreButton: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("\(count) more")
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.accent)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// NotCheckedGroup is the inputs of one reason: the sentence, and the code
+/// in small mono text when the engine gave no sentence for it, so the
+/// person can still look the code up. It folds after 5 items, because the
+/// owner's Mac has many apps that the mapping does not know (ruling R196).
+private struct NotCheckedGroup: View {
+    let group: HealthPage.Group
+    @State private var open = false
+
+    private static let foldAfter = 5
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(group.sentence)
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.soft)
+                .fixedSize(horizontal: false, vertical: true)
+            if !group.known {
+                Text(group.reason)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.quiet)
+                    .textSelection(.enabled)
+            }
+            let shown = open ? group.items : Array(group.items.prefix(Self.foldAfter))
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, item in
+                NotCheckedItem(item: item)
+            }
+            if !open, group.items.count > Self.foldAfter {
+                MoreButton(count: group.items.count - Self.foldAfter) { open = true }
+            }
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+/// NotCheckedItem is one input: its name, and where it is. The home folder
+/// shows as ~, as in the Code folders tab, and the full place is the help
+/// text.
+private struct NotCheckedItem: View {
+    let item: NotCheckedEntry
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(item.name)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            if !item.location.isEmpty, item.location != item.name {
+                Text((item.location as NSString).abbreviatingWithTildeInPath)
+                    .font(Theme.font(11))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(item.location)
+            }
+            Spacer(minLength: 0)
+        }
+        .textSelection(.enabled)
+    }
+}

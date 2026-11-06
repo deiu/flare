@@ -68,8 +68,9 @@ public enum IconState: Sendable, Equatable {
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means the sync is stuck and the findings may be out of date.
-    private static let staleFeedDays = 3
-    private static let secondsPerDay: TimeInterval = 86_400
+    // The Health page (feedAge) uses the same limit, so the two never differ.
+    nonisolated static let staleFeedDays = 3
+    nonisolated static let secondsPerDay: TimeInterval = 86_400
 
     public init() {}
 
