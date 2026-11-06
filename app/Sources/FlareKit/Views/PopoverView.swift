@@ -1,9 +1,10 @@
+import AppKit
 import SwiftUI
 
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
-// board D). Top to bottom: the header with "Scan now", the Next up card, the
-// other Today things split into "On this Mac" and "In your code", one quiet
-// strip for This week and Later, and the footer. A click on a row opens its
+// board D). Top to bottom: the header with "Scan now" and "Quit Flare", the
+// Next up card, the other Today things split into "On this Mac" and "In your
+// code", one quiet strip for This week and Later, and the footer. A click on a row opens its
 // detail, and a click on a strip half opens its list, inside the popover.
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
@@ -91,6 +92,17 @@ public struct PopoverView: View {
                 }
             }
             footer
+        }
+        // Command-Q quits from every view of the popover, also from a
+        // detail view, whose header has no quit button. The button that
+        // holds the shortcut is invisible, because the visible one shows
+        // only in the main header.
+        .background {
+            Button("Quit Flare", action: quit)
+                .keyboardShortcut("q", modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .frame(width: popoverWidth)
         .background(Theme.surface)
@@ -221,8 +233,12 @@ public struct PopoverView: View {
 
     // MARK: Header and footer
 
-    /// The header: the title, and "Scan now", the one button that acts
-    /// (stage 1). A view opened on top has a back button in front.
+    /// The header: the title, and "Scan now", the one button that acts on
+    /// the Mac (stage 1). A view opened on top has a back button in front.
+    /// The main header also has a quiet "Quit Flare" button, in every state,
+    /// also when no scan can run: a menu bar app has no Dock icon and no
+    /// menu, and each stage install must replace the running copy (ruling
+    /// R132).
     private func header(back: Bool, title: String, count: Int? = nil) -> some View {
         HStack(spacing: 8) {
             if back {
@@ -249,10 +265,29 @@ public struct PopoverView: View {
                 }
                 .buttonStyle(.plain)
             }
+            if !back {
+                Button(action: quit) {
+                    Image(systemName: "power")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.quiet)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Quit Flare (⌘Q)")
+                .accessibilityLabel("Quit Flare")
+            }
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(minHeight: 48)
+    }
+
+    /// quit ends the app and acts on nothing on the Mac. An engine scan
+    /// that runs at that moment is not stopped; it ends on its own, as a
+    /// scan from the command line does.
+    private func quit() {
+        NSApplication.shared.terminate(nil)
     }
 
     /// The footer is one piece of news (plan task 6, ruling): an error of
