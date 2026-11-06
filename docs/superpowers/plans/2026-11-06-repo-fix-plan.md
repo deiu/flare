@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give each repo a short fix plan for each project folder, and take the person to the right place with one click: the editor, a terminal, or their coding agent.
+**Goal:** Give each repo a short fix plan for each project folder, and take the person to the right place with one click: their editor, a copied line for any terminal, or a copied prompt for any agent.
 
 **Architecture:** The engine (Go) builds the plan from the findings of a repo thing and adds it to the scan output; a new agent read tool returns it. The app (Swift) shows the plan, finds the person's editors, terminals and agents on the Mac, guesses the right one, remembers the choice, and opens the place with the text on the clipboard.
 
@@ -18,8 +18,8 @@
 - A plan step never tells the person to add a package as a new direct dependency on doubt (`doubt-means-not-sure`). The per-package commands of R148 to R150 are the source of truth; the plan combines them and never invents a new form.
 - No request to a package registry.
 - Output schema stays 3; the plan is an added field. `flare_things` leaves out `plan` as it leaves out `flaw_list` (R147).
-- Reading an agent's MCP config only checks for a Flare entry. Flare never prints, logs or stores the rest of that file.
-- Choices (editor, terminal, agent) live in the app's `UserDefaults`.
+- Flare reads no agent config file (spec section 4.0).
+- The editor choice lives in the app's `UserDefaults`.
 - Never run the engine against `~/Library/Application Support/Flare/` with `--notify`, `summary --record`, `mark` or `tomorrow`. Never launch the app; the owner does.
 - Gate before each commit: `make check`. Commits go to `main`, files added by path, simple English messages, no AI attribution line of any kind.
 
@@ -28,8 +28,8 @@
 1. A monorepo with 24 lock folders: only the most urgent folder is open; the others fold under "N more folders". Test in Task 2 (`aRepoWithManyFoldersOpensOnlyTheFirst`).
 2. The same package in two folders shows in each folder's plan; the folders are never merged. Test in Task 1 (`TestAPackageInTwoFoldersShowsInBoth`).
 3. A manifest line is never wrong: `react` must not match `react-dom`, and a name in a comment or in another section does not count; no line found means no "Open at the line". Test in Task 1 (`TestTheManifestLineMatchesTheWholeName`).
-4. A remembered editor, terminal or agent that is no longer installed falls back to the next guess. Test in Task 3 (`aRememberedAppThatIsGoneFallsBack`).
-5. A folder path or prompt with a space or a single quote (for example `~/dev/bob's app`) gives a copied line that the shell reads as one argument. Test in Task 3 (`theAgentLineQuotesAQuoteInThePath`).
+4. A remembered editor that is no longer installed falls back to the next one. Test in Task 3 (`aRememberedAppThatIsGoneFallsBack`).
+5. A folder path with a space or a single quote (for example `~/dev/bob's app`) gives a copied `cd` line that the shell reads as one argument. Test in Task 3 (`theCommandLineQuotesTheFolder`).
 
 ## Task 1: The plan in the engine
 
@@ -114,87 +114,91 @@ Rules:
 - [ ] **Step 4: Run** `make check`; break each new test once; copy the renders to `docs/design/ui/renders/`.
 - [ ] **Step 5: Commit** "Show the repo fix plan in the detail view".
 
-## Task 3: Finding the person's editor, terminal and agent
+## Task 3: The editor list and the copied lines
+
+The owner changed this task on 2026-11-06 (spec section 4.0): no editor, terminal or agent catalog. Commit 989286e (the catalog design) is replaced.
 
 **Files:**
-- Create: `app/Sources/FlareKit/Places/Places.swift` (the catalog and the guess), `app/Sources/FlareKit/Places/PlaceEnvironment.swift` (the protocol and the real Mac implementation), `app/Sources/FlareKit/Places/Opener.swift` (open and copy), `app/Tests/FlareKitTests/PlacesTests.swift`
-- Modify: nothing else.
+- Replace: `app/Sources/FlareKit/Places/Places.swift`, `app/Sources/FlareKit/Places/PlaceEnvironment.swift`, `app/Sources/FlareKit/Places/Opener.swift`, `app/Tests/FlareKitTests/PlacesTests.swift` (delete what the new design does not use).
 
 **Interfaces:**
 - Produces:
 
 ```swift
-public enum PlaceKind: String, Sendable { case editor, terminal, agent }
-public struct PlaceApp: Sendable, Equatable, Identifiable {
-    public let id: String          // bundle ID, or "cli:claude" for a terminal agent
-    public let name: String        // "Cursor", "Claude Code"
-    public let kind: PlaceKind
-    public let runsInTerminal: Bool // agents only
-    public let hasFlare: Bool       // agents only: Flare is in its MCP config
+public struct EditorApp: Sendable, Equatable, Identifiable {
+    public let id: String      // the bundle ID, else the app path
+    public let name: String    // the app's display name
+    public let url: URL
 }
-public protocol PlaceEnvironment: Sendable {
-    func installedApp(bundleID: String) -> URL?
-    func isRunning(bundleID: String) -> Bool
-    func lastUsed(_ app: URL) -> Date?
-    func fileExists(_ path: String) -> Bool
-    func readSmallFile(_ path: String) -> Data?   // at most 1 MB
-    var home: String { get }
+public protocol EditorEnvironment: Sendable {
+    func appsThatOpen(_ url: URL) -> [URL]       // NSWorkspace.urlsForApplications(toOpen:)
+    func defaultApp(for url: URL) -> URL?        // NSWorkspace.urlForApplication(toOpen:)
+    func displayName(of app: URL) -> String
+    func bundleID(of app: URL) -> String?
 }
-public struct PlaceChooser {
-    public init(environment: PlaceEnvironment, defaults: UserDefaults)
-    public func available(_ kind: PlaceKind) -> [PlaceApp]          // the guess first
-    public func best(_ kind: PlaceKind, repo: String) -> PlaceApp?
-    public func remember(_ app: PlaceApp, repo: String)
+public protocol ChoiceStore: Sendable {          // UserDefaults in the app, a dictionary in tests
+    func string(forKey key: String) -> String?
+    func set(_ value: String?, forKey key: String)
+}
+public struct EditorChooser {
+    public init(environment: EditorEnvironment, store: ChoiceStore)
+    public func editors(folder: String, manifest: String?) -> [EditorApp] // the best first
+    public func remember(_ app: EditorApp, repo: String)
+    public func best(folder: String, manifest: String?, repo: String) -> EditorApp?
+}
+public enum Copied {
+    public static func commandLine(folder: String, command: String) -> String   // "cd '<folder>' && <command>"
+    public static func agentPrompt<F: PromptPlanFolder>(thingID: String, repoName: String, plan: [F]) -> String
+    public static func shellQuote(_ s: String) -> String
 }
 public enum Opener {
-    public static func openFolder(_ folder: String, in app: PlaceApp) -> Bool
-    public static func openFile(_ path: String, line: Int, in app: PlaceApp) -> Bool
-    public static func openTerminal(_ folder: String, in app: PlaceApp, copying text: String) -> Bool
-    public static func agentLine(_ agent: PlaceApp, prompt: String) -> String // "claude '<prompt>'"
-    public static func agentPrompt(thingID: String, folder: String, plan: [PlanFolder], hasFlare: Bool) -> String
+    public static func open(_ path: String, with app: EditorApp) -> Bool
+    public static func copy(_ text: String)
 }
 ```
 
-Rules (spec section 4):
-- Catalog (bundle IDs verified by the builder, each with a source in a comment): editors Cursor, VS Code, VS Code Insiders, Windsurf, Zed, Sublime Text, GoLand, WebStorm, PyCharm, IntelliJ IDEA, Xcode; terminals Terminal, iTerm2, Ghostty, Warp, WezTerm, kitty; agents Claude Code (`claude` in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`, or `~/.claude` present), Codex (`codex` in the same bin folders, or `~/.codex`), Cursor (the app), Gemini CLI (`gemini`), Aider (`aider`), VS Code with Copilot (a `github.copilot-chat*` folder in `~/.vscode/extensions`).
-- `hasFlare`: Claude Code: `~/.claude.json` has a `flare` key under a `mcpServers` object (top level or under any `projects` entry), or `<repo>/.mcp.json` has one; Cursor: `~/.cursor/mcp.json` `mcpServers.flare`; Codex: `~/.codex/config.toml` has a `[mcp_servers.flare]` table. Parse only to find the key; never keep, log or print the rest.
-- Guess order: editor: remembered for the repo, repo marker (`.cursor` Cursor, `.vscode` VS Code, `.idea` the JetBrains IDE that is installed, `.zed` Zed), running now, last used, chosen most often; terminal: remembered for the repo, running now, last used, chosen most often; agent: remembered for the repo, `hasFlare` first, last chosen overall, then catalog order. A remembered app that is not installed is skipped.
-- `openFolder`: `NSWorkspace.shared.open([folderURL], withApplicationAt:configuration:)`. `openFile` with a line: the editor's line link when it has one (`cursor://file/<path>:<line>`, `vscode://file/<path>:<line>`, `zed://file/<path>:<line>`, others verified by the builder), else open the file. `openTerminal`: copy the text, then open the folder with the terminal app; if a terminal does not open a folder that way, use what its docs give, verified, and say so.
-- `agentLine`: the program name and the prompt in single quotes, with a single quote inside written as `'\''`.
-- `agentPrompt` with Flare: "Fix the vulnerable packages that Flare found in <folder>. Read the plan with flare_repo_plan for the thing <id>. Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit." Without Flare: the same first sentence, then the plan as plain text (each step title, its commands and its packages), then the same last three sentences.
+Keep the three `PromptPlan*` protocols of 989286e (`PromptPlanFolder`: `folder`, `steps`; `PromptPlanStep`: `title`, `commands`, `packages`; `PromptPlanPackage`: `name`, `from`, `to`) for Task 2's conformance.
 
-- [ ] **Step 1: Write the failing tests** with a fake `PlaceEnvironment` and a temp `UserDefaults` suite: `theRepoMarkerPicksTheEditor`, `aRunningEditorWinsOverTheLastUsed`, `theRememberedChoiceWins`, `aRememberedAppThatIsGoneFallsBack`, `anAgentWithFlareComesFirst`, `claudeCodeIsFoundFromItsFolder`, `theFlareKeyIsFoundInEachConfig` (the three formats, a config with no Flare, a broken file), `theAgentLineQuotesAQuoteInThePath`, `thePromptWithoutFlareHoldsThePlan`, `theLineLinkOfEachEditor`.
+Rules (spec section 4.0):
+- Editor order: the choice remembered for this repo, then the last choice overall, then the default app of the manifest file, then the default app of the folder, then the rest of the apps that open the folder in name order. Leave out Finder and any app whose bundle ID is `com.apple.finder`. A remembered app that is no longer in the list is skipped. One entry per bundle ID.
+- `commandLine`: the folder in single quotes (a single quote inside written as `'\''`); the command as the engine gives it (already quoted).
+- `agentPrompt`: "Fix the vulnerable packages that Flare found in <repoName> (<folder of the first plan folder>). If you have the Flare tools, read the plan with flare_repo_plan for the thing <thingID>. If not, here is the plan:" then for each folder its relative path and tool, each step title, its commands as `cd`-lines, and its packages ("name from → to"), then "Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit."
+- `open`: `NSWorkspace.shared.open([url], withApplicationAt: app.url, configuration:)`.
+- Unit tests read nothing of this Mac and write nothing to it (fake environment, dictionary store).
+
+- [ ] **Step 1: Write the failing tests:** `theRememberedEditorForTheRepoComesFirst`, `theDefaultAppOfTheManifestComesNext`, `finderIsNeverAnEditor`, `aRememberedAppThatIsGoneFallsBack`, `oneEntryPerBundleID`, `theCommandLineQuotesTheFolder` (a space, a single quote, `$`, a backtick; checked with `/bin/sh -c` as one argument), `thePromptWorksWithAndWithoutFlare` (it names `flare_repo_plan` and holds the plan text).
 - [ ] **Step 2: Run** and see them fail.
-- [ ] **Step 3: Implement.**
+- [ ] **Step 3: Implement**, deleting the catalog code.
 - [ ] **Step 4: Run** `make check`; break each new test once.
-- [ ] **Step 5: Commit** "Find the editors, terminals and agents of the person".
+- [ ] **Step 5: Commit** "Replace the app catalogs with the macOS editor list and copied lines".
 
-## Task 4: The three buttons
+## Task 4: The buttons
 
 **Files:**
-- Modify: `app/Sources/FlareKit/Views/DetailView.swift`, `app/Sources/FlareKit/Views/PlanViews.swift`, `app/Sources/Flare/FlareApp.swift` (pass the real `PlaceChooser`), `app/Tests/FlareKitTests/RenderTests.swift`
-- Create: `app/Sources/FlareKit/Views/PlaceButtons.swift`
+- Modify: `app/Sources/FlareKit/Views/DetailView.swift`, `app/Sources/FlareKit/Views/PlanViews.swift`, `app/Sources/Flare/FlareApp.swift` (pass the real `EditorChooser`), `app/Tests/FlareKitTests/RenderTests.swift`
+- Create: `app/Sources/FlareKit/Views/RepoButtons.swift`
 
 **Interfaces:**
-- Consumes: Task 2 (`Thing.plan`, `copyToClipboard`) and Task 3 (`PlaceChooser`, `Opener`).
+- Consumes: Task 2 (`Thing.plan`, the plan types, `copyToClipboard`) and Task 3 (`EditorChooser`, `Copied`, `Opener`).
 
 Rules:
-- Under the title of a repo thing: "Open in <Editor> ▾", "Terminal here ▾", "Ask <Agent> ▾" as split buttons (a main part and a menu of the other available apps of that kind). A choice in the menu runs the action and is remembered for the repo. A kind with no app found hides its button.
-- "Open in" opens the folder of the open plan folder (the repo when there is no plan). "Terminal here" opens the folder of the open plan folder and copies the first command of its first step that has one; with no command it copies nothing and only opens. "Ask" builds the prompt: a terminal agent copies `agentLine` and opens the chosen terminal in the folder; an editor agent copies the prompt and opens the folder in that editor. After a copy, a short line: "Copied. Paste it and press Return." (terminal) or "Copied. Paste it in the agent panel." (editor agent), for 4 seconds.
-- A package row with `line > 0` gets "Open at the line" (the chosen editor, `openFile`).
-- "Dependabot ↗" next to the buttons when `dependabotURL` is set (opens in the browser).
+- Under the title of a repo thing: "Open in <Editor> ▾" (a split button: the main part opens the folder of the open plan folder, or the repo when there is no plan; the menu lists the other editors; a choice is remembered for the repo) and "Copy prompt" (copies `agentPrompt`; a short line "Copied. Paste it into your agent." for 4 seconds). With no editor found, the editor button hides.
+- Every "Copy" of a plan command copies `commandLine(folder:command:)` of its folder, with the line "Copied. Paste it into a terminal."
+- A package row with a manifest: "Open the manifest" opens it with the chosen editor; the row text has "line N" when `line > 0`.
+- "Dependabot ↗" next to the buttons when `dependabotURL` is set.
+- Compute the editor list once each time the detail view appears, not on each render.
 - The open button of app things (stage 1 polish) does not change.
 
-- [ ] **Step 1: Write the failing tests:** a pure function `placeActions(for: Thing, chooser:)` with a table test (repo with plan, repo without plan, no agents found, a step with no command), and the render `app-stage-1-repo-buttons.png` (with a fake chooser: Cursor, Ghostty, Claude Code).
+- [ ] **Step 1: Write the failing tests:** a pure function `repoActions(for: Thing, editors: [EditorApp])` with a table test (repo with plan, without plan, no editor, a step with no command), and the render `app-stage-1-repo-buttons.png` (fake editors: Cursor, Zed).
 - [ ] **Step 2: Run** and see them fail.
 - [ ] **Step 3: Implement.** Read the render.
 - [ ] **Step 4: Run** `make check`; break each new test once; copy the render.
-- [ ] **Step 5: Commit** "Add the editor, terminal and agent buttons to a repo".
+- [ ] **Step 5: Commit** "Add the editor and prompt buttons to a repo".
 
 ## Task 5: Docs and rulings
 
 - `docs/superpowers/rulings.md`: the rulings of this plan's ledger after the last R number; say "This changes R<N>:" where one changes an earlier ruling (Copy moves from stage 2 to now: spec section 4).
-- `docs/QA.md` section 4b: steps for the fix plan of a pnpm monorepo, a folded folder, Copy, the three buttons with two editors installed, an agent with Flare and one without, "Open at the line", Dependabot, and a check that no command ran by itself.
+- `docs/QA.md` section 4b: steps for the fix plan of a pnpm monorepo, a folded folder, Copy (the `cd` line pasted in a terminal), "Open in" with two editors installed and the remembered choice, "Copy prompt" pasted into an agent with Flare and into one without, "Open the manifest", Dependabot, and a check that no command ran by itself.
 - `docs/DECISIONS.md`: the owner approval of the spec (2026-11-06), and the parked items of the ledger in section 6.
 - `AGENTS.md`: rows for `internal/things` (the plan, the manifest line), `internal/agent` (`flare_repo_plan`), `app/` (Places); fix any other false line. `docs/design/ui/README.md`: the new renders.
 - `make check`; commit "Add the repo fix plan rulings and QA steps".

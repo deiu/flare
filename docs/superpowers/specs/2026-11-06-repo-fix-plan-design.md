@@ -1,6 +1,6 @@
 # Repo fix plan: the right place and the right next steps for code dependencies
 
-Date: 2026-11-06. State: draft for the owner.
+Date: 2026-11-06. State: approved by the owner ("looks good", 2026-11-06); section 4 changed by the owner the same day (section 4.0).
 
 Each decision has a mark that tells who made it: **(owner)**, **(my call)** or **(builder)**.
 
@@ -56,6 +56,15 @@ All rules are in Go **(my call)**.
 - **Done:** a step goes away when a scan no longer finds its packages. The existing "done" rules decide when the repo is done.
 
 ## 4. The places (app)
+
+### 4.0 Change of 2026-11-06 (owner)
+
+The owner asked: "Can't we find a better solution that doesn't involve keeping track of all possible terminals and editors?" and said "go" to this change **(owner)**. It replaces sections 4.1 to 4.3 below, which stay as the record of the first design:
+
+- **Editor:** no catalog. The menu is the list of apps that macOS says can open the folder (Launch Services), with the app that macOS opens the manifest file with first. Flare remembers the last choice, for each repo and overall. No repo markers, no "last used" dates. A row of a direct package says "line N"; "Open the manifest" opens the file with the chosen app. A line link is not used **(my call)**.
+- **Terminal:** no button and no catalog. "Copy" on a command copies one full line that works in any terminal: `cd '<folder>' && <command>` **(owner)**.
+- **Agent:** no catalog and no reading of agent config files. One "Copy prompt" button copies a prompt that works for every agent: "If you have the Flare tools, read the plan with flare_repo_plan for the thing <id>. If not, here is the plan: <plan as text>." followed by the order and test rules **(owner)**.
+- The anti-goals hold: Flare runs no command and starts no agent.
 
 The detail view of a repo gets three buttons under the title, and a copy button on each command **(my call)**. "Copy" was planned for stage 2; it comes now because the plan needs it.
 
