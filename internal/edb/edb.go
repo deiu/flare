@@ -128,8 +128,11 @@ func (d *DB) VacuumErr() error { return d.vacuumErr }
 var ErrNoDatabase = errors.New("edb: no engine database")
 
 // OpenReadOnly opens an existing database for reading only. It runs no
-// migration and no schema statement and creates no file, and every write
-// fails. The MCP server opens the database this way (engine design 12.5):
+// migration and no schema statement and creates no database file, and every
+// write fails. It uses query_only and not mode=ro, so SQLite may still make
+// the -wal and -shm files of the database while it reads; it deletes them at
+// close, and a process killed with SIGKILL leaves them behind, which does no
+// harm. The MCP server opens the database this way (engine design 12.5):
 // the agent may read, and nothing it asks for may change the store except
 // through the engine's locked write paths. A missing file is ErrNoDatabase.
 func OpenReadOnly(path string) (*DB, error) {

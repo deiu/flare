@@ -20,14 +20,17 @@ const (
 	// exitNotConfirmed: a command that acts for the owner had no terminal or
 	// no typed yes (engine design 12.6).
 	exitNotConfirmed = 5
-	exitUsage        = 64 // no subcommand or an unknown one
+	// exitNoScan: `last` found no finished scan to print. It is not a
+	// failure: the app then knows that its first scan is really the first.
+	exitNoScan = 6
+	exitUsage  = 64 // no subcommand or an unknown one
 )
 
-const usage = "usage: flare-engine <sync|scan|mark|tomorrow|summary|agent|folders|mcp> [flags]"
+const usage = "usage: flare-engine <sync|scan|last|mark|tomorrow|summary|agent|folders|mcp> [flags]"
 
 // subcommands has gocall too, which usage does not show: it is the child
 // process of the Go call check, which only the engine starts.
-var subcommands = []string{"sync", "scan", "mark", "tomorrow", "summary", "agent", "folders", "mcp", "gocall"}
+var subcommands = []string{"sync", "scan", "last", "mark", "tomorrow", "summary", "agent", "folders", "mcp", "gocall"}
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -48,6 +51,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return syncCmd(args[1:], stdout, stderr)
 	case "scan":
 		return scanCmd(args[1:], stdout, stderr)
+	case "last":
+		return lastCmd(args[1:], stdout, stderr)
 	case "mark":
 		return markCmd(args[1:], stdout, stderr)
 	case "tomorrow":

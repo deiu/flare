@@ -156,7 +156,7 @@ These come from the pipeline build. The engine plan must include them. They are 
 - When the clock goes back, publish can see a gap in the snapshot age rule (Task 16, Minor 8).
 - App stage 1: after the app stops the engine at its time limit (SIGKILL), the Go call check child can run on until its own scan ends. A fix gives the child its own process group.
 - App stage 1: the 4 hour scan period moves later by the time of each scan.
-- App stage 1: no command line test checks exit 1 for a newer engine database.
+- App stage 1: no command line test checks exit 1 for a newer engine database for `scan` and `sync` (`last` has one).
 - App stage 1: the runner tests for a hung engine and a cancel wait on the real clock (bounded, about 1 second).
 - App stage 1: the list render test waits a fixed 20 turns for the list to measure itself. If its height check ever fails at random, wait until the size stops changing.
 - App stage 1: most exported Swift fields have no doc comment.
