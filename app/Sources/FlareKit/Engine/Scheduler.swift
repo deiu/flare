@@ -14,7 +14,7 @@ public final class Scheduler {
     public var onResult: (ScanResult) -> Void = { _ in }
 
     /// True while a retry after a locked scan waits for its time. Only the
-    /// tests read it: it shows that a locked retry schedules no other retry.
+    /// tests read it: it shows whether a retry follows a result.
     private(set) var retryPending = false
 
     private let runner: any ScanRunning
@@ -27,7 +27,7 @@ public final class Scheduler {
     private var started = false
 
     /// Makes a scheduler that scans with `runner` every `every` on `clock`.
-    /// After a locked scan (exit code 3), it tries again once after
+    /// After each locked scan (exit code 3), it tries again after
     /// `lockedRetry`.
     public init(
         runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = .seconds(4 * 3600),
@@ -47,7 +47,7 @@ public final class Scheduler {
             while true {
                 // A regular scan that falls while another scan runs is left
                 // out: that scan gives a fresh result anyway.
-                if begin() { await perform(isRetry: false) }
+                if begin() { await perform() }
                 do { try await sleep(every) } catch { return }
             }
         }
@@ -58,7 +58,7 @@ public final class Scheduler {
         // The flag is set here, before the task starts, so that two clicks
         // in one turn of the main actor start one scan.
         guard begin() else { return }
-        Task { await perform(isRetry: false) }
+        Task { await perform() }
     }
 
     /// begin marks a scan as running; false when one already runs.
@@ -69,20 +69,22 @@ public final class Scheduler {
     }
 
     /// perform runs the scan that begin marked and gives its result.
-    private func perform(isRetry: Bool) async {
+    private func perform() async {
         let result = await runner.scan()
         scanning = false
-        // Another engine process holds the lock: try again once after
-        // lockedRetry (app stages design, section 3). A retry that is locked
-        // too waits for the next regular scan, so a long scan of the owner
-        // never makes the app start the engine every 5 minutes. A retry that
-        // already waits is not doubled.
-        if case .locked = result, !isRetry, !retryPending {
+        // Another engine process holds the lock: try again after lockedRetry
+        // (app stages design, section 3), after every locked result and with
+        // no cap. The lock is held only while that process runs, and the
+        // footer says "Flare tries again in 5 minutes", which must stay true.
+        // A retry that already waits is not doubled. A result that is not
+        // locked schedules no new retry, so it ends the chain; a retry that
+        // already waits still runs once, which costs one extra scan.
+        if case .locked = result, !retryPending {
             retryPending = true
             Task { [sleep, lockedRetry] in
                 do { try await sleep(lockedRetry) } catch { return }
                 retryPending = false
-                if begin() { await perform(isRetry: true) }
+                if begin() { await perform() }
             }
         }
         // The retry state is set before onResult, so that a reader of the

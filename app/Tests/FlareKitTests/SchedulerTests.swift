@@ -6,8 +6,11 @@ import Testing
 private let fourHours = Duration.seconds(4 * 3600)
 private let fiveMinutes = Duration.seconds(300)
 
+// The first part runs a real child process; the time limit makes a runner
+// that blocks fail the test instead of hanging it.
 @MainActor
-@Test func exitThreeIsLockedAndRetriesOnce() async throws {
+@Test(.timeLimit(.minutes(1)))
+func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     // Exit code 3 means another engine process runs (the owner's terminal or
     // an agent's scan). It is not an error.
     let engine = try EngineRunner(
@@ -15,8 +18,8 @@ private let fiveMinutes = Duration.seconds(300)
         environment: ["FAKE_STDERR": "flare-engine: another scan runs\n", "FAKE_EXIT": "3"])
     #expect(await engine.scan().isLocked)
 
-    // The scheduler tries again once after 5 minutes. When that try is
-    // locked too, it waits for the next regular scan.
+    // The scheduler tries again 5 minutes after each locked result, and the
+    // first result that is not locked ends the retries.
     let clock = TestClock()
     let runner = ScriptedRunner([.locked, .locked], fallback: .output(try smallOutput()))
     let scheduler = Scheduler(runner: runner, clock: clock)
@@ -25,21 +28,25 @@ private let fiveMinutes = Duration.seconds(300)
     scheduler.start()
     await eventually("the first scan") { results.count == 1 }
     #expect(scheduler.retryPending)
-    // The 4 hour schedule and the retry.
-    await clock.waitForSleepers(2)
 
-    clock.advance(by: fiveMinutes - .seconds(1))
+    for retry in 1...2 {
+        // The 4 hour schedule and the retry.
+        await clock.waitForSleepers(2)
+        clock.advance(by: fiveMinutes - .seconds(1))
+        await settle()
+        #expect(runner.calls == retry, "retry \(retry) came early")
+        clock.advance(by: .seconds(1))
+        await eventually("retry \(retry)") { results.count == retry + 1 }
+    }
+    #expect(results.map(\.isLocked) == [true, true, false])
+    #expect(!scheduler.retryPending, "an output must end the retries")
+
+    // Only the regular scan comes next, 4 hours after the start.
+    clock.advance(by: fourHours - fiveMinutes * 2 - .seconds(1))
     await settle()
-    #expect(runner.calls == 1)
-    clock.advance(by: .seconds(1))
-    await eventually("the retry") { results.count == 2 }
-    #expect(results.last?.isLocked == true)
-    #expect(!scheduler.retryPending, "a locked retry must not schedule another retry")
-
-    clock.advance(by: fourHours - fiveMinutes)
-    await eventually("the regular scan") { results.count == 3 }
-    #expect(results.last?.output != nil)
     #expect(runner.calls == 3)
+    clock.advance(by: .seconds(1))
+    await eventually("the regular scan") { results.count == 4 }
 }
 
 @MainActor

@@ -3,6 +3,10 @@ import Testing
 
 @testable import FlareKit
 
+// Every test here runs a real child process. Each has a time limit, so a
+// runner that blocks fails the test instead of hanging the suite; the unit
+// of the limit is whole minutes.
+
 /// A runner of the fake engine, with the default scan arguments. The
 /// environment tells the fake engine what to do (Fixtures/fake-engine.sh).
 private func fakeRunner(
@@ -11,7 +15,7 @@ private func fakeRunner(
     try EngineRunner(executable: fakeEngine(), timeout: timeout, killGrace: killGrace, environment: environment)
 }
 
-@Test(arguments: [0, 2])
+@Test(.timeLimit(.minutes(1)), arguments: [0, 2])
 func exitTwoIsAResult(code: Int) async throws {
     // The owner's Mac always gives exit code 2 with one error line about a
     // single input (R73). That is a result to show, not a failure.
@@ -24,7 +28,7 @@ func exitTwoIsAResult(code: Int) async throws {
     #expect(!output.things.isEmpty)
 }
 
-@Test(arguments: [
+@Test(.timeLimit(.minutes(1)), arguments: [
     ("one line", 1, "flare-engine: open the database: it is newer than this engine\n", "flare-engine: open the database: it is newer than this engine" as String?),
     ("blank lines after the last line", 4, "a first line\nthe last line\n\n  \n", "the last line"),
     ("no error line", 9, "", nil),
@@ -41,7 +45,7 @@ func exitOneIsAFailureWithTheLastErrorLine(name: String, code: Int, stderr: Stri
     }
 }
 
-@Test func theScanArgumentsNeverRecordNotifications() async throws {
+@Test(.timeLimit(.minutes(1))) func theScanArgumentsNeverRecordNotifications() async throws {
     // Until stage 3 shows notifications, a scan must not record any as sent
     // (R39, R69). The arguments are read from what the engine received.
     let folder = try scratchFolder()
@@ -58,7 +62,7 @@ func exitOneIsAFailureWithTheLastErrorLine(name: String, code: Int, stderr: Stri
     #expect(args.dropFirst(format + 1).first == "json")
 }
 
-@Test(arguments: ["sleep", "ignore-term"])
+@Test(.timeLimit(.minutes(1)), arguments: ["sleep", "ignore-term"])
 func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     // A real child process must start and stop, so this test waits for real:
     // 200 ms of timeout and, when the engine ignores SIGTERM, 200 ms more
@@ -80,13 +84,37 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     #expect(kill(pid, 0) == -1 && errno == ESRCH, "\(mode): the engine still runs")
 }
 
-@Test func aLargeErrorOutputDoesNotBlockTheEngine() async throws {
+@Test(.timeLimit(.minutes(1))) func aCancelledScanStopsTheEngine() async throws {
+    // The time limits of these tests end a blocked scan by a cancel, so a
+    // cancel must stop the engine and end the scan.
+    let folder = try scratchFolder()
+    let pidFile = folder.appending(path: "pid")
+    let runner = try fakeRunner(["FAKE_HANG": "sleep", "FAKE_PID_FILE": pidFile.path], timeout: .seconds(60))
+    let scan = Task { await runner.scan() }
+    // The cancel must come after the engine runs. Each wait is 20 ms, within
+    // the 50 ms of unit-tests-do-not-sleep.
+    var pidText: String?
+    for _ in 0..<250 where pidText == nil {
+        try await Task.sleep(for: .milliseconds(20))
+        pidText = try? String(contentsOf: pidFile, encoding: .utf8)
+    }
+    let pid = try #require(pidText.flatMap { Int32($0) })
+    let cancelled = ContinuousClock.now
+    scan.cancel()
+    #expect(await scan.value.failure != nil)
+    // Without the stop, the scan would end only at its 60 second timeout.
+    #expect(ContinuousClock.now - cancelled < .seconds(5))
+    #expect(kill(pid, 0) == -1 && errno == ESRCH, "the engine still runs")
+}
+
+@Test(.timeLimit(.minutes(1))) func aLargeErrorOutputDoesNotBlockTheEngine() async throws {
     // The engine writes 1 MB to standard error before its JSON. A pipe holds
     // about 64 KB, so a runner that reads the pipes only after the exit
     // leaves the engine blocked on a full pipe, and the 10 second timeout
     // gives a failure. A runner that reads standard output to the end before
-    // it starts on standard error blocks too, but before its timeout: this
-    // test then hangs instead of failing.
+    // it starts on standard error blocks before its own timeout; the time
+    // limit then cancels the scan, the cancel stops the engine, and the test
+    // fails instead of hanging.
     let runner = try fakeRunner([
         "FAKE_STDERR_BYTES": "1000000",
         "FAKE_OUTPUT": engineOutputFixture().path,
@@ -95,7 +123,7 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     #expect(await runner.scan().output != nil)
 }
 
-@Test(arguments: [
+@Test(.timeLimit(.minutes(1)), arguments: [
     ("a newer schema", #"{"schema": 4, "things": "changed shape"}"#, 4 as Int?),
     ("not JSON", "flare-engine: no such folder", nil),
 ])
@@ -111,7 +139,7 @@ func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema:
     }
 }
 
-@Test func aMissingEngineIsAFailure() async throws {
+@Test(.timeLimit(.minutes(1))) func aMissingEngineIsAFailure() async throws {
     // The bundle may lack the engine binary; the app must still show a
     // footer error and not crash.
     let folder = try scratchFolder()

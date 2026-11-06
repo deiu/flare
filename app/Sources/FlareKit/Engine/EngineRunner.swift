@@ -16,8 +16,9 @@ public enum ScanResult: Sendable {
     /// The engine exited with 0 or 2, but its output has a schema that this
     /// app does not know: the app shows "Flare needs an update".
     case needsUpdate(schema: Int)
-    /// The scan gave no result: exit code 1, 4 or another code, a timeout,
-    /// an engine that did not start, or an output the app cannot read. The
+    /// The scan gave no result: exit code 1, 4 or another code, a timeout, a
+    /// cancel, an engine that did not start, or an output the app cannot
+    /// read. The
     /// message is for the footer; the app keeps the last good result.
     case failed(String)
 }
@@ -92,6 +93,19 @@ public struct EngineRunner: ScanRunning {
         } catch {
             return .failed("Flare could not start the engine")
         }
+        // A cancelled scan stops the engine in the same way as the timeout,
+        // so that the engine never runs on without a reader, and so that a
+        // test time limit can end a scan that blocks.
+        return await withTaskCancellationHandler {
+            await finish(process, exit: exit, stdout: stdout, stderr: stderr)
+        } onCancel: {
+            Task { await stop(process, exit: exit) }
+        }
+    }
+
+    /// finish reads the pipes of a running engine, waits until it exits or
+    /// the timeout stops it, and gives the result.
+    private func finish(_ process: Process, exit: ExitWatch, stdout: Pipe, stderr: Pipe) async -> ScanResult {
         // Both pipes are read at the same time from the start. A pipe holds
         // about 64 KB; an engine that fills one pipe while the app reads only
         // the other would block and never exit.
@@ -106,15 +120,19 @@ public struct EngineRunner: ScanRunning {
         }
         let out = await outData.value
         let err = await errData.value
+        if Task.isCancelled {
+            return .failed("The scan was stopped")
+        }
         if process.terminationReason == .uncaughtSignal {
             return .failed(lastLine(of: err) ?? "The scan stopped on signal \(process.terminationStatus)")
         }
         return result(exitCode: process.terminationStatus, stdout: out, stderr: err)
     }
 
-    /// stop ends an engine that ran past the timeout. SIGTERM lets the engine
-    /// close its database cleanly; SIGKILL follows for an engine that hangs
-    /// so badly that it does not answer SIGTERM.
+    /// stop ends an engine that ran past the timeout or whose scan was
+    /// cancelled. SIGTERM lets the engine close its database cleanly; SIGKILL
+    /// follows for an engine that hangs so badly that it does not answer
+    /// SIGTERM.
     private func stop(_ process: Process, exit: ExitWatch) async {
         // isRunning guards each signal: the engine may exit just after the
         // timeout, and its pid may then belong to another process.
