@@ -80,6 +80,12 @@ type Thing struct {
 	// Note says why an update of a host browser may not fix its engine
 	// findings. It is empty for every other thing.
 	Note string `json:"note,omitempty"`
+	// Plan is the fix plan of a repo thing, one entry for each project
+	// folder (repo fix plan design, section 3). DependabotURL is the
+	// Dependabot page of a repo with a GitHub remote. Both are empty for
+	// every other thing.
+	Plan          []PlanFolder `json:"plan,omitempty"`
+	DependabotURL string       `json:"dependabot_url,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
 	// component to its paths. A repo can have two areas (code for its lock
 	// files, docker for its Dockerfiles). It is stored, not shown.
@@ -378,7 +384,11 @@ func makeThing(id string, fs []finding.Finding) Thing {
 			t.Actions = append(t.Actions, f.Action)
 		}
 	}
-	e := effort(t.Action, kind, top.Component)
+	if kind == KindRepo {
+		t.Plan = buildPlan(fs)
+		t.DependabotURL = DependabotURL(repoOf(top.Component))
+	}
+	e := effort(t.Action, kind, top.Component, t.Plan)
 	t.Effort = Label{Code: e, Label: effortLabels[e]}
 
 	flaws, critical := map[string]bool{}, map[string]bool{}
@@ -610,10 +620,13 @@ func sameAction(a, b finding.Action) bool {
 // most urgent finding: an image whose most urgent finding has no fix has "No
 // fix yet", not "Rebuild". An update of the engine of a host browser is a
 // check for an update: its type is update_app, so the component of the most
-// urgent finding, top, tells it apart. Otherwise the kind decides: a repo
-// whose most urgent finding is a malicious package keeps "Code change",
-// because the person removes it in the code.
-func effort(a finding.Action, kind string, top inventory.Component) string {
+// urgent finding, top, tells it apart. Otherwise the kind decides. A repo is
+// "One command" when its plan has only update and refresh steps and each has
+// a command, else "Code change" (repo fix plan design, section 3): a remove
+// step, a new major, a step with no command or a Dockerfile asks the person
+// to change code. A repo whose most urgent finding has no fix keeps "No fix
+// yet" from the main action, as before.
+func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder) string {
 	switch a.Type {
 	case finding.ActionRelaunch:
 		return EffortRelaunch
@@ -629,11 +642,30 @@ func effort(a finding.Action, kind string, top inventory.Component) string {
 	case KindHomebrew:
 		return EffortOneCommand
 	case KindRepo:
+		if oneCommand(plan) {
+			return EffortOneCommand
+		}
 		return EffortCodeChange
 	case KindImage:
 		return EffortRebuild
 	}
 	return EffortUpdate
+}
+
+// oneCommand reports whether a plan has only update and refresh steps, each
+// with at least one command.
+func oneCommand(plan []PlanFolder) bool {
+	if len(plan) == 0 {
+		return false
+	}
+	for _, f := range plan {
+		for _, s := range f.Steps {
+			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // tierRank and severityRank copy the orders of package finding, which does
