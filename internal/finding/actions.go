@@ -352,6 +352,11 @@ type DepFix struct {
 	Notes []string
 	// StaysOld is the step for a refreshed package that stays old, else "".
 	StaysOld string
+	// Pinned is set for an npm package that a parent holds at an old version:
+	// the lock file says the range of the parent has no version at or above
+	// the fix, so Command is "" and a note says what to do (ruling R179).
+	// Refresh stays set, because the package is still not known to be direct.
+	Pinned bool
 	// Check is the optional check of a pip package, to run after the pin
 	// change in the folder of the requirements file, else "" (ruling R176).
 	Check string
@@ -448,12 +453,25 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	default:
 		p.Refresh = true
 		p.Command = refreshCommand(tool, d, pkg)
-		if !d.DirectKnown && safe {
+		pin := ""
+		if tool == ToolNPM && safe {
+			pin = npmPinNote(d, pkg, fix, lock)
+		}
+		if pin != "" {
+			// npm update stays inside the range of the parent, so it does
+			// nothing here, and the note says why in place of the generic
+			// "stays old" step.
+			p.Pinned, p.Command = true, ""
+			p.Notes = append(p.Notes, pin)
+		}
+		if !d.DirectKnown && safe && !p.Pinned {
 			if alt := unknownCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
 				p.Notes = append(p.Notes, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
 			}
 		}
-		p.StaysOld = indirectStep(tool, d, pkg, fix, lock, p.Command == "" || !safe)
+		if !p.Pinned {
+			p.StaysOld = indirectStep(tool, d, pkg, fix, lock, p.Command == "" || !safe)
+		}
 	}
 	if !safe {
 		p.Command = ""

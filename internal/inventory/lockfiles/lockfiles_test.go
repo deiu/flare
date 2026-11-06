@@ -66,6 +66,23 @@ func TestPackageLockDevDirectChain(t *testing.T) {
 	}
 }
 
+// TestAnNpmPackageNamesWhoRequiresIt checks the requirers of a package: the
+// owner's evidence is minimist 0.0.8, which only mkdirp 0.5.1 can move,
+// because mkdirp asks for exactly 0.0.8. A top-level package that the root
+// asks for has the root as its requirer.
+func TestAnNpmPackageNamesWhoRequiresIt(t *testing.T) {
+	res := scanFixture(t, "npm")
+	want := map[string][]inventory.Requirer{
+		"minimist": {{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}},
+		"lodash":   {{Range: "^4.17.21", Root: true}},
+	}
+	for name, w := range want {
+		if got := find(t, res, name).Dep.Requirers; !reflect.DeepEqual(got, w) {
+			t.Errorf("requirers of %s = %+v, want %+v", name, got, w)
+		}
+	}
+}
+
 func TestPnpmV9DevFromPackageJSON(t *testing.T) {
 	res := scanFixture(t, "pnpm9")
 	if vitest := find(t, res, "vitest"); !vitest.Dep.Dev || !vitest.Dep.Direct {
@@ -492,6 +509,18 @@ func TestNestedCopyOfADirectNameIsNotDirect(t *testing.T) {
 	if nested.Direct || !nested.DirectKnown || !nested.Dev || !reflect.DeepEqual(nested.Chain, []string{"devtool", "x"}) {
 		t.Errorf("x 1.0.0 comes from devtool, so known indirect, dev, chain [devtool x]: %+v", nested)
 	}
+	// A dependency resolves the way Node finds it: devtool asks for x 1.0.0,
+	// which is its own nested copy, so the root alone asks for x 2.1.0. The
+	// two copies of y have the root and devtool as requirers together.
+	if want := []inventory.Requirer{{Range: "^2.0.0", Root: true}}; !reflect.DeepEqual(root.Requirers, want) {
+		t.Errorf("requirers of x 2.1.0 = %+v, want %+v", root.Requirers, want)
+	}
+	if want := []inventory.Requirer{{Name: "devtool", Version: "1.0.0", Range: "1.0.0"}}; !reflect.DeepEqual(nested.Requirers, want) {
+		t.Errorf("requirers of x 1.0.0 = %+v, want %+v", nested.Requirers, want)
+	}
+	if want := []inventory.Requirer{{Range: "1.0.0", Root: true}, {Name: "devtool", Version: "1.0.0", Range: "1.0.0"}}; !reflect.DeepEqual(got["y@1.0.0"].Requirers, want) {
+		t.Errorf("requirers of y 1.0.0 = %+v, want %+v", got["y@1.0.0"].Requirers, want)
+	}
 	// devtool has its own copy of y 1.0.0, the version the root lists, so
 	// y 1.0.0 is still the root entry.
 	if y := got["y@1.0.0"]; !y.Direct || !y.DirectKnown {
@@ -573,7 +602,7 @@ func TestALockFileWithNoPackagesMapGivesNoFolders(t *testing.T) {
 			t.Errorf("%s has lock keys %v, want none for a lockfileVersion 1 file", c.Name, c.Dep.LockKeys)
 		}
 	}
-	if _, _, keys := npmLockInfo([]byte("{not json")); len(keys) != 0 {
+	if _, _, keys, _ := npmLockInfo([]byte("{not json")); len(keys) != 0 {
 		t.Errorf("keys of an unreadable lock file = %v, want none", keys)
 	}
 }

@@ -660,8 +660,9 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 }
 
 // oneCommand reports whether a plan has only update and refresh steps, each
-// with at least one command, and no pip folder: the fix of a pip folder is an
-// edit of the requirements file, and its pip install -r is only a check.
+// with a command for every package, and no pip folder: the fix of a pip
+// folder is an edit of the requirements file, and its pip install -r is only
+// a check.
 func oneCommand(plan []PlanFolder) bool {
 	if len(plan) == 0 {
 		return false
@@ -671,7 +672,7 @@ func oneCommand(plan []PlanFolder) bool {
 			return false
 		}
 		for _, s := range f.Steps {
-			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 {
+			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 || s.NoCommand {
 				return false
 			}
 		}

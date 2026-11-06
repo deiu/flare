@@ -1,14 +1,17 @@
 package lockfiles
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/deiu/flare/internal/inventory"
 	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
 )
@@ -56,6 +59,9 @@ type depInfo struct {
 	// lockKeys maps "name@version" to the "packages" keys of its copies in an
 	// npm lock file. A lock file with no "packages" map gives none.
 	lockKeys map[string][]string
+	// requirers maps "name@version" to the packages that ask for it in an npm
+	// lock file.
+	requirers map[string][]inventory.Requirer
 }
 
 // modRef is a required Go module.
@@ -144,7 +150,7 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 	d.workspaces = len(pkg.Workspaces) > 0 && string(pkg.Workspaces) != "null" && string(pkg.Workspaces) != "[]"
 	switch id {
 	case fmtNPM:
-		d.chains, d.nonRegistry, d.lockKeys = npmLockInfo(lock)
+		d.chains, d.nonRegistry, d.lockKeys, d.requirers = npmLockInfo(lock)
 	case fmtPnpm:
 		d.runtime, d.graph = pnpmRuntime(lock)
 		d.workspaces = d.workspaces || pnpmHasWorkspaces(lock)
@@ -185,14 +191,14 @@ type npmLockEntry struct {
 // (the nearest node_modules folder up the tree that has it). Second, the
 // packages that are local: a "file:" source or a folder outside node_modules,
 // such as a workspace member. Third, the "packages" keys of the copies of
-// each package. A lock file without a "packages" map (lockfileVersion 1) gives
-// none of them.
-func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool, keys map[string][]string) {
+// each package. Fourth, the packages that ask for each package (requirers). A
+// lock file without a "packages" map (lockfileVersion 1) gives none of them.
+func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool, keys map[string][]string, requirers map[string][]inventory.Requirer) {
 	var doc struct {
 		Packages map[string]npmLockEntry `json:"packages"`
 	}
 	if json.Unmarshal(lock, &doc) != nil || len(doc.Packages) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	pk := doc.Packages
 	local = map[string]bool{}
@@ -221,9 +227,10 @@ func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool
 	for _, ks := range keys {
 		sort.Strings(ks)
 	}
+	requirers = npmRequirers(pk, keys)
 	root, ok := pk[""]
 	if !ok {
-		return nil, local, keys
+		return nil, local, keys, requirers
 	}
 	chainOf := map[string][]string{}
 	var queue []string
@@ -270,7 +277,76 @@ func npmLockInfo(lock []byte) (chains map[string][]string, local map[string]bool
 	for id := range atRoot {
 		delete(chains, id)
 	}
-	return chains, local, keys
+	return chains, local, keys, requirers
+}
+
+// npmRequirers finds, for each package, the entries of the lock file whose
+// "dependencies" or "optionalDependencies" resolve to one of its copies the
+// way Node does (resolveNode, the rule that the chains use too). The project
+// ("" key) counts with its "devDependencies" too, because npm installs them
+// for the project. Three kinds of entries are left out, and each leaves out
+// only a claim, so the fix command stays the refresh command that Flare gave
+// before (doubt-means-not-sure):
+//   - "devDependencies" of a package, which npm does not install;
+//   - "peerDependencies", because a peer range is a claim of compatibility
+//     that a person can set aside (--legacy-peer-deps, or an override), and
+//     npm reports a peer conflict as an error that the person sees, not as
+//     an update that silently does nothing;
+//   - a workspace member or a linked folder, which has no version that a
+//     person updates with a package name.
+func npmRequirers(pk map[string]npmLockEntry, keys map[string][]string) map[string][]inventory.Requirer {
+	// copyOf says which package id each key of a copy has, so that an alias
+	// (a folder with another name than the package) is read right.
+	copyOf := map[string]string{}
+	for id, ks := range keys {
+		for _, k := range ks {
+			copyOf[k] = id
+		}
+	}
+	out := map[string][]inventory.Requirer{}
+	add := func(from string, r inventory.Requirer, deps ...map[string]string) {
+		for _, m := range deps {
+			for name, rng := range m {
+				target, ok := resolveNode(pk, from, name)
+				id, isCopy := copyOf[target]
+				if !ok || !isCopy {
+					continue
+				}
+				r.Range = rng
+				if !slices.Contains(out[id], r) {
+					out[id] = append(out[id], r)
+				}
+			}
+		}
+	}
+	for key, e := range pk {
+		switch {
+		case key == "":
+			add(key, inventory.Requirer{Root: true}, e.Dependencies, e.OptionalDependencies, e.DevDependencies)
+		case e.Link:
+		default:
+			if _, isCopy := copyOf[key]; !isCopy {
+				continue
+			}
+			name := e.Name
+			if name == "" {
+				name = nodeName(key)
+			}
+			add(key, inventory.Requirer{Name: name, Version: e.Version}, e.Dependencies, e.OptionalDependencies)
+		}
+	}
+	for _, rs := range out {
+		slices.SortFunc(rs, func(a, b inventory.Requirer) int {
+			if a.Root != b.Root {
+				if a.Root {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version), strings.Compare(a.Range, b.Range))
+		})
+	}
+	return out
 }
 
 // resolveNode finds the lock entry that a dependency of the package at key

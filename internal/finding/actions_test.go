@@ -79,6 +79,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		workspace     bool
 		devSection    bool
 		noDep, noRepo bool // a component with no DepInfo, or with no repo
+		requirers     []inventory.Requirer
 	}
 	tests := []struct {
 		name      string
@@ -120,6 +121,56 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm update -r 'fast-xml-parser@4.5.4'"}, nil, ""},
 		{"pnpm unknown in a plain repo names the plain command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",
 			"pnpm update 'fast-xml-parser'", []string{"pnpm update 'fast-xml-parser@4.5.4'"}, []string{"-r"}, ""},
+		// A parent that holds the package at an old version stops npm update
+		// (ruling R179). Flare cannot see which version of the parent brings
+		// the fix, so the step says what the lock file says and gives no
+		// command; the generic "stays old" step would repeat it.
+		{"npm package held by the exact range of its parent has no command", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"", []string{"mkdirp 0.5.1", "0.0.8", `"overrides" in package.json`}, []string{"still has an older version"}, ""},
+		{"npm package that the range of its parent allows keeps the refresh command", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "1.0.0", Range: "^1.0.0"}}}, "1.2.6",
+			"npm update 'minimist'", []string{"still has an older version"}, []string{"requires"}, ""},
+		// "latest" and a git URL are not version ranges, so nothing is known.
+		{"npm package with a parent range that is not a version range keeps the refresh command", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "1.0.0", Range: "latest"}, {Name: "other", Version: "1.0.0", Range: "github:user/repo#v1"}}}, "1.2.6",
+			"npm update 'minimist'", []string{"still has an older version"}, []string{"requires"}, ""},
+		// npm reads ^0.0.8 as exactly 0.0.8.
+		{"npm caret on a 0.0.x version holds the package at that patch", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "^0.0.8"}}}, "0.0.9",
+			"", []string{"mkdirp 0.5.1"}, nil, ""},
+		{"npm package held by one of several parents has no command", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"a", "minimist"},
+				requirers: []inventory.Requirer{{Name: "a", Version: "1.0.0", Range: "^1.0.0"}, {Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"", []string{"mkdirp 0.5.1"}, []string{"more package"}, ""},
+		{"npm package held by two parents names the first and counts the other", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"a", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}, {Name: "a", Version: "1.0.0", Range: "~1.0.0"}}}, "1.2.6",
+			"", []string{"a 1.0.0", "1 more package"}, nil, ""},
+		// The root entry of the lock file asks for a range of its own.
+		{"npm package held by the root range tells the person to change package.json", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true,
+				requirers: []inventory.Requirer{{Range: "1.0.0", Root: true}}}, "1.2.6",
+			"", []string{"package.json requires", "Change the range"}, []string{"still has an older version"}, ""},
+		// package.json holds the range of a direct parent only.
+		{"npm package held by a deep parent does not point to package.json", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"top", "mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"", []string{"the range that allows mkdirp"}, []string{"range of package.json"}, ""},
+		// The root and another package hold it: package.json alone is not enough,
+		// and a held package needs no "cannot tell" note.
+		{"npm package held by the root and another parent names the override", "npm", "minimist",
+			dep{lock: "package-lock.json", requirers: []inventory.Requirer{{Range: "1.0.0", Root: true}, {Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"", []string{"Other packages hold it too", `"overrides"`}, []string{"cannot tell"}, ""},
+		// The refresh command of another tool is not changed by a range.
+		{"pnpm package keeps its refresh command", "npm", "minimist",
+			dep{lock: "pnpm-lock.yaml", known: true,
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"pnpm update 'minimist'", nil, []string{"requires"}, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
 			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
 		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
@@ -198,6 +249,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 				Dep: &inventory.DepInfo{
 					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,
 					Chain: tt.d.chain, Yarn: tt.d.yarn, Workspace: tt.d.workspace, DevSection: tt.d.devSection,
+					Requirers: tt.d.requirers,
 				},
 			}
 			wantFolder := filepath.Join(repo, filepath.Dir(tt.d.lock))

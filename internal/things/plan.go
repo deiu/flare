@@ -58,6 +58,13 @@ type PlanStep struct {
 	// none. The person runs them in the folder, in this order.
 	Commands []string `json:"commands"`
 	Notes    []string `json:"notes"`
+	// NoCommand is set on an update, refresh or major step when a package of
+	// it has no command (a package held back by its parent, an unsafe name, a
+	// Yarn 1 refresh): its note says what to do instead. Only an update or
+	// refresh step with it stops the repo from being "one command", even when
+	// other packages of the step have commands (ruling R153, and R179 for a
+	// package held by its parent).
+	NoCommand bool `json:"no_command,omitempty"`
 	// Checks are the optional checks of the step, to run in the folder after
 	// the change, empty when there are none. Only a pip step has one: its
 	// fix is the pin change that a note asks for, so it has no command, and
@@ -465,6 +472,10 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	// The refreshed packages with a command and without one: Yarn says
 	// "run yarn install" only for a package that has no command.
 	var withCmd, noCmd []*planRow
+	// The packages that a parent holds at an old version: their note says
+	// why, so the stays-old step does not name them, but the override
+	// snippet does, because an override is the way to move them.
+	var held []*planRow
 	var viasWith, viasNo []string
 	for _, r := range rows {
 		pkg := pkgOf(r)
@@ -480,7 +491,14 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		for _, n := range p.Notes {
 			notes.add(n, r.c.Name, r.to)
 		}
+		if p.Command == "" {
+			s.NoCommand = true
+		}
 		if !p.Refresh {
+			continue
+		}
+		if p.Pinned {
+			held = append(held, r)
 			continue
 		}
 		if p.Command == "" {
@@ -507,8 +525,8 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, vias, len(withCmd) == 0))
 	}
-	if kind == StepRefresh && len(noCmd)+len(withCmd) > 0 {
-		s.Override = overrideSnippet(f.Tool, slices.Concat(withCmd, noCmd))
+	if kind == StepRefresh && len(noCmd)+len(withCmd)+len(held) > 0 {
+		s.Override = overrideSnippet(f.Tool, slices.Concat(withCmd, noCmd, held))
 	}
 	return s
 }

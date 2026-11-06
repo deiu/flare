@@ -92,6 +92,12 @@ type DepInfo struct {
 	// can be guessed from the name. It comes from the bytes of the lock file
 	// only, so the scan cache keeps it true.
 	LockKeys []string `json:"lock_keys,omitempty"`
+	// Requirers are the packages of an npm lock file that ask for this
+	// package, one for each copy that resolves to it the way Node finds it.
+	// They tell finding.FixOfDep whether a range stops the refresh command
+	// (ruling R179). It is empty when they are not known, as for LockKeys,
+	// and it comes from the bytes of the lock file only.
+	Requirers []Requirer `json:"requirers,omitempty"`
 	// Installed says whether npm has put a copy of this package on disk next
 	// to the lock file. It is nil when it is not known, and for every package
 	// that no finding needs it for. It is not a fact of the lock file: the
@@ -99,6 +105,17 @@ type DepInfo struct {
 	// because the node_modules folder can come and go while the lock file
 	// stays the same.
 	Installed *bool `json:"installed,omitempty"`
+}
+
+// Requirer is one package of an npm lock file that asks for another package
+// in its "dependencies" or "optionalDependencies". Range is the string as the
+// lock file has it, and Flare never changes it. Root is set for the project
+// itself (the "" entry), which has no name or version that a person updates.
+type Requirer struct {
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	Range   string `json:"range"`
+	Root    bool   `json:"root,omitempty"`
 }
 
 // The values of DepInfo.Yarn.

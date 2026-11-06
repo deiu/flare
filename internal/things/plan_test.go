@@ -704,3 +704,39 @@ func TestTheRemoveStepNamesWhatBringsInAPackageWithNoFix(t *testing.T) {
 		t.Errorf("notes = %q, want no note that says to remove an indirect package", s.Notes)
 	}
 }
+
+// TestAPackageHeldByItsParentKeepsItsNoteAndItsOverride checks ruling R179 in
+// the plan: npm update cannot move a package that its parent holds at an old
+// version, so the refresh step has a command only for the free package, the
+// note of the held package stays, and both are in the override snippet. A
+// step with a package that has no command is not "One command".
+func TestAPackageHeldByItsParentKeepsItsNoteAndItsOverride(t *testing.T) {
+	const repo = "/r/app"
+	held := via("mkdirp", "minimist")
+	held.Requirers = []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}
+	fs := []finding.Finding{
+		fnd(dep(repo, "package-lock.json", "free", "1.0.0", via("parent", "free")), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
+		fnd(dep(repo, "package-lock.json", "minimist", "0.0.8", held), "CVE-2", feed.SeverityHigh, bump("1.2.6")),
+	}
+	got := Build(fs)
+	if len(got) != 1 || got[0].Effort.Code == EffortOneCommand {
+		t.Fatalf("things %+v, want one repo thing that is not one command", got)
+	}
+	s := stepOf(t, got[0].Plan[0], StepRefresh)
+	if want := []string{"npm update 'free'"}; !slices.Equal(s.Commands, want) {
+		t.Errorf("commands = %q, want %q", s.Commands, want)
+	}
+	if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "mkdirp") && strings.Contains(n, "minimist") }) {
+		t.Errorf("notes = %q, want the note of minimist about mkdirp", s.Notes)
+	}
+	for _, n := range s.Notes {
+		if strings.Contains(n, "(shown on each package)") || strings.Contains(n, "(mkdirp)") {
+			t.Errorf("note %q names the parent of the held package as a command target", n)
+		}
+	}
+	for _, w := range []string{`"free": "1.0.5"`, `"minimist": "1.2.6"`} {
+		if !strings.Contains(s.Override, w) {
+			t.Errorf("override = %q, want %s in it", s.Override, w)
+		}
+	}
+}
