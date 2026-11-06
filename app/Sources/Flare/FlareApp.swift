@@ -56,7 +56,9 @@ final class AppModel: ObservableObject {
         scheduler.onScanStart = { [presenter] in
             presenter.scanStarted()
         }
-        scheduler.onResult = { [presenter] result in
+        // The scheduler gets no gate yet, so every scan stays dry, as in
+        // stage 1, and no scan records.
+        scheduler.onResult = { [presenter] result, _ in
             presenter.apply(result, now: Date())
         }
         self.scheduler = scheduler

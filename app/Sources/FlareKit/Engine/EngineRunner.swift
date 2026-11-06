@@ -1,9 +1,10 @@
 import Foundation
 import Synchronization
 
-// The app runs `flare-engine scan` as a child process and reads its JSON
-// (app stages design, section 3). This file turns one run into a result that
-// the presenter can show: the exit codes, the timeout and the decode.
+// The app runs `flare-engine scan` and `flare-engine summary` as child
+// processes and reads their JSON (app stages design, section 3). This file
+// turns one run into a result that the app can show: the exit codes, the
+// timeout and the decode.
 
 /// ScanResult is what one engine scan gives the app.
 public enum ScanResult: Sendable {
@@ -40,22 +41,62 @@ public enum LastResult: Sendable {
     case failed
 }
 
+/// SummaryResult is what one run of `flare-engine summary` gives the app.
+public enum SummaryResult: Sendable {
+    /// The engine exited with 0 and printed a summary that the app can read.
+    /// It may be not due; the app then shows nothing.
+    case summary(SummaryOutput)
+    /// The engine exited with 3: another engine process holds the lock.
+    case locked
+    /// Any other end: another exit code, a timeout, an engine that did not
+    /// start, or an output that the app cannot read. The message is the last
+    /// error line of the engine, as for a scan.
+    case failed(String)
+}
+
 /// ScanRunning runs one scan. The scheduler takes this protocol and not the
 /// runner, so its tests can give results without a child process.
 public protocol ScanRunning: Sendable {
     /// scan runs one scan and gives its result; it never throws, because
-    /// every failure is a result that the footer shows.
-    func scan() async -> ScanResult
+    /// every failure is a result that the footer shows. With `record` the
+    /// scan records its notifications as sent (`--notify`), so the caller
+    /// passes true only when the person can see them (ruling R180).
+    func scan(record: Bool) async -> ScanResult
 }
 
-/// EngineRunner runs `flare-engine scan` as a child process and reads its
-/// result.
-public struct EngineRunner: ScanRunning {
-    /// The stage 1 scan: JSON on standard output, and `--background` so the
-    /// engine uses 2 workers and the Mac stays fast. It has no `--notify`:
-    /// until stage 3 shows notifications, a scan must not record any as sent
-    /// (R39, R69).
+/// SummaryRunning runs the daily summary. The summary loop takes this
+/// protocol and not the runner, so its tests need no child process.
+public protocol SummaryRunning: Sendable {
+    /// summary runs `flare-engine summary` once and gives its result. With
+    /// `record` a due summary is recorded as shown, so the caller passes true
+    /// only when the person can see it (ruling R180). It never throws, for
+    /// the reason that scan never throws.
+    func summary(record: Bool) async -> SummaryResult
+}
+
+/// EngineRunner runs `flare-engine scan` and `flare-engine summary` as child
+/// processes and reads their results.
+public struct EngineRunner: ScanRunning, SummaryRunning {
+    /// The scan: JSON on standard output, and `--background` so the engine
+    /// uses 2 workers and the Mac stays fast. It has no `--notify`: a scan
+    /// records notifications as sent only when its caller asks for each scan
+    /// (R39, R69, R180), so the flag is added per scan and never here.
     @usableFromInline static let defaultArguments = ["scan", "--format", "json", "--background"]
+
+    /// The flag that makes a scan record its notifications as sent.
+    static let recordScanArgument = "--notify"
+
+    /// The arguments of the daily summary. `--record` is added only when the
+    /// caller asks, for the reason of `--notify`.
+    static let summaryArguments = ["summary", "--format", "json"]
+
+    /// The flag that makes a due summary count as shown.
+    static let recordSummaryArgument = "--record"
+
+    /// The summary reads the saved scan and a few rows, and answers in about
+    /// a second. A minute covers a slow disk; a longer wait would only hold
+    /// up the summary loop behind an engine that hangs.
+    static let summaryTimeout: Duration = .seconds(60)
 
     /// The arguments of `last`, which only reads the saved output.
     static let lastArguments = ["last", "--format", "json"]
@@ -99,10 +140,32 @@ public struct EngineRunner: ScanRunning {
 
     /// scan runs the engine once and waits until it exits or the timeout
     /// stops it.
-    public func scan() async -> ScanResult {
+    public func scan(record: Bool) async -> ScanResult {
+        let arguments = record ? arguments + [Self.recordScanArgument] : arguments
         switch await run(arguments, timeout: timeout) {
         case .exited(let code, let stdout, let stderr):
             return result(exitCode: code, stdout: stdout, stderr: stderr)
+        case .failed(let message):
+            return .failed(message)
+        }
+    }
+
+    /// summary runs `flare-engine summary` once and waits until it exits or
+    /// its timeout stops it.
+    public func summary(record: Bool) async -> SummaryResult {
+        let arguments = record ? Self.summaryArguments + [Self.recordSummaryArgument] : Self.summaryArguments
+        switch await run(arguments, timeout: Self.summaryTimeout, what: "summary") {
+        case .exited(0, let stdout, _):
+            guard let summary = try? decodeSummary(stdout) else {
+                return .failed("Flare could not read the daily summary")
+            }
+            return .summary(summary)
+        case .exited(3, _, _):
+            return .locked
+        case .exited(let code, _, let stderr):
+            // The engine writes its reason as the last line of standard
+            // error, as for a scan.
+            return .failed(lastLine(of: stderr) ?? "The daily summary failed (exit \(code))")
         case .failed(let message):
             return .failed(message)
         }
@@ -124,8 +187,9 @@ public struct EngineRunner: ScanRunning {
     /// run starts the engine with `arguments` and waits until it exits or
     /// `timeout` stops it. A run that ends with no exit code of the engine's
     /// own (the engine did not start, the timeout, a cancel, a signal) is a
-    /// failure, with the message for the footer.
-    private func run(_ arguments: [String], timeout: Duration) async -> RunEnd {
+    /// failure, with the message for the footer; `what` names the run in
+    /// that message ("scan" or "summary").
+    private func run(_ arguments: [String], timeout: Duration, what: String = "scan") async -> RunEnd {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -152,7 +216,7 @@ public struct EngineRunner: ScanRunning {
         // so that the engine never runs on without a reader, and so that a
         // test time limit can end a scan that blocks.
         return await withTaskCancellationHandler {
-            await finish(process, exit: exit, stdout: stdout, stderr: stderr, timeout: timeout)
+            await finish(process, exit: exit, stdout: stdout, stderr: stderr, timeout: timeout, what: what)
         } onCancel: {
             Task { await stop(process, exit: exit) }
         }
@@ -161,7 +225,7 @@ public struct EngineRunner: ScanRunning {
     /// finish reads the pipes of a running engine, waits until it exits or
     /// the timeout stops it, and gives the result.
     private func finish(
-        _ process: Process, exit: ExitWatch, stdout: Pipe, stderr: Pipe, timeout: Duration
+        _ process: Process, exit: ExitWatch, stdout: Pipe, stderr: Pipe, timeout: Duration, what: String
     ) async -> RunEnd {
         // Both pipes are read at the same time from the start. A pipe holds
         // about 64 KB; an engine that fills one pipe while the app reads only
@@ -173,15 +237,15 @@ public struct EngineRunner: ScanRunning {
             await stop(process, exit: exit)
             // The pipes are not read to the end here: a child of the engine
             // may still hold them open, and the result is the timeout anyway.
-            return .failed("The scan took more than \(durationWords(timeout)) and was stopped")
+            return .failed("The \(what) took more than \(durationWords(timeout)) and was stopped")
         }
         let out = await outData.value
         let err = await errData.value
         if Task.isCancelled {
-            return .failed("The scan was stopped")
+            return .failed("The \(what) was stopped")
         }
         if process.terminationReason == .uncaughtSignal {
-            return .failed(lastLine(of: err) ?? "The scan stopped on signal \(process.terminationStatus)")
+            return .failed(lastLine(of: err) ?? "The \(what) stopped on signal \(process.terminationStatus)")
         }
         return .exited(code: process.terminationStatus, stdout: out, stderr: err)
     }

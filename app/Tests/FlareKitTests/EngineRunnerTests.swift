@@ -24,7 +24,7 @@ func exitTwoIsAResult(code: Int) async throws {
         "FAKE_STDERR": "code: a lock file cannot be read\n",
         "FAKE_EXIT": "\(code)",
     ])
-    let output = try #require(await runner.scan().output, "exit \(code)")
+    let output = try #require(await runner.scan(record: false).output, "exit \(code)")
     #expect(!output.things.isEmpty)
 }
 
@@ -35,7 +35,7 @@ func exitTwoIsAResult(code: Int) async throws {
 ])
 func exitOneIsAFailureWithTheLastErrorLine(name: String, code: Int, stderr: String, want: String?) async throws {
     let runner = try fakeRunner(["FAKE_STDERR": stderr, "FAKE_EXIT": "\(code)"])
-    let message = try #require(await runner.scan().failure, "\(name)")
+    let message = try #require(await runner.scan(record: false).failure, "\(name)")
     if let want {
         // The engine's own error line is the contract here: it is what the
         // footer shows.
@@ -45,21 +45,22 @@ func exitOneIsAFailureWithTheLastErrorLine(name: String, code: Int, stderr: Stri
     }
 }
 
-@Test(.timeLimit(.minutes(1))) func theScanArgumentsNeverRecordNotifications() async throws {
-    // Until stage 3 shows notifications, a scan must not record any as sent
-    // (R39, R69). The arguments are read from what the engine received.
+// A scan records notifications as sent only when the app may show them
+// (R39, R180), and the gate gives that answer to each scan as `record`. The
+// arguments are read from what the engine received, because they are the
+// contract with the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aScanRecordsOnlyWhenTheGateSaysYes(record: Bool) async throws {
     let folder = try scratchFolder()
     let argsFile = folder.appending(path: "args")
     let runner = try fakeRunner([
         "FAKE_ARGS_FILE": argsFile.path,
         "FAKE_OUTPUT": engineOutputFixture().path,
     ])
-    #expect(await runner.scan().output != nil)
+    #expect(await runner.scan(record: record).output != nil)
     let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
-    #expect(args.first == "scan")
-    #expect(!args.contains("--notify"))
-    let format = try #require(args.firstIndex(of: "--format"))
-    #expect(args.dropFirst(format + 1).first == "json")
+    let want = ["scan", "--format", "json", "--background"] + (record ? ["--notify"] : [])
+    #expect(args == want, "record: \(record)")
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: ["sleep", "ignore-term"])
@@ -74,7 +75,7 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
         ["FAKE_HANG": mode, "FAKE_PID_FILE": pidFile.path],
         timeout: .milliseconds(200), killGrace: .milliseconds(200))
     let start = ContinuousClock.now
-    let result = await runner.scan()
+    let result = await runner.scan(record: false)
     // The fake engine sleeps for 30 seconds; a runner that waits for it
     // instead of stopping it returns far later than this.
     #expect(ContinuousClock.now - start < .seconds(5), "\(mode)")
@@ -90,7 +91,7 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     let folder = try scratchFolder()
     let pidFile = folder.appending(path: "pid")
     let runner = try fakeRunner(["FAKE_HANG": "sleep", "FAKE_PID_FILE": pidFile.path], timeout: .seconds(60))
-    let scan = Task { await runner.scan() }
+    let scan = Task { await runner.scan(record: false) }
     // The cancel must come after the engine runs. Each wait is 20 ms, within
     // the 50 ms of unit-tests-do-not-sleep.
     var pidText: String?
@@ -120,7 +121,7 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
         "FAKE_OUTPUT": engineOutputFixture().path,
         "FAKE_EXIT": "2",
     ])
-    #expect(await runner.scan().output != nil)
+    #expect(await runner.scan(record: false).output != nil)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [
@@ -131,7 +132,7 @@ func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema:
     let folder = try scratchFolder()
     let outputFile = folder.appending(path: "output")
     try Data(stdout.utf8).write(to: outputFile)
-    let result = try await fakeRunner(["FAKE_OUTPUT": outputFile.path, "FAKE_EXIT": "0"]).scan()
+    let result = try await fakeRunner(["FAKE_OUTPUT": outputFile.path, "FAKE_EXIT": "0"]).scan(record: false)
     if let wantSchema {
         #expect(result.needsUpdateSchema == wantSchema, "\(name)")
     } else {
@@ -180,7 +181,7 @@ func theLastCommandGivesTheSavedScanOrSaysThereIsNone(name: String, code: Int, s
     // footer error and not crash.
     let folder = try scratchFolder()
     let runner = EngineRunner(executable: folder.appending(path: "flare-engine"))
-    #expect(await runner.scan().failure != nil)
+    #expect(await runner.scan(record: false).failure != nil)
 }
 
 // The timeout message says the real limit, in words that stay true after
@@ -196,4 +197,69 @@ func theLastCommandGivesTheSavedScanOrSaysThereIsNone(name: String, code: Int, s
 ])
 func theTimeoutMessageSaysTheLimit(timeout: Duration, want: String) {
     #expect(durationWords(timeout) == want)
+}
+
+/// summaryFile writes a summary as the engine prints it, due and with one
+/// new item, and gives its path.
+private func summaryFile(in folder: URL) throws -> URL {
+    let url = folder.appending(path: "summary.json")
+    try Data(
+        #"""
+        {"due": true, "weekly": false, "open": 1,
+         "new": [{"vuln_id": "GHSA-1", "title": "a title", "action": "an action", "finding_keys": ["k"]}],
+         "banner": {"title": "Daily summary: 1 new problem", "body": "a title", "count": 1}}
+        """#.utf8
+    ).write(to: url)
+    return url
+}
+
+// The app runs `summary --record` only when it may show the notification
+// (R180); otherwise the run must leave the engine's record alone. The
+// arguments are the contract with the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func theSummaryRecordsOnlyWhenAsked(record: Bool) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner([
+        "FAKE_ARGS_FILE": argsFile.path,
+        "FAKE_OUTPUT": summaryFile(in: folder).path,
+    ])
+    let summary = try #require(await runner.summary(record: record).summary, "record: \(record)")
+    #expect(summary.due && summary.banner?.count == 1, "record: \(record)")
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    let want = ["summary", "--format", "json"] + (record ? ["--record"] : [])
+    #expect(args == want, "record: \(record)")
+}
+
+// Exit code 3 means that another engine process holds the lock, which the
+// app tries again later; every other end without a summary is a failure with
+// the engine's last error line, as for a scan. A row with a `wantLine` checks
+// that line exactly, because it is what the footer shows.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("locked", 3, "", nil, "locked", nil),
+    ("a failure", 1, "flare-engine summary: open the database: it is newer\n", nil, "failed",
+     "flare-engine summary: open the database: it is newer"),
+    ("not JSON", 0, "", "flare-engine: no such folder", "failed", nil),
+] as [(String, Int, String, String?, String, String?)])
+func aLockedSummaryIsLockedAndOtherEndsFail(
+    name: String, code: Int, stderr: String, stdout: String?, want: String, wantLine: String?
+) async throws {
+    let folder = try scratchFolder()
+    var environment = ["FAKE_EXIT": "\(code)", "FAKE_STDERR": stderr]
+    if let stdout {
+        let outputFile = folder.appending(path: "output")
+        try Data(stdout.utf8).write(to: outputFile)
+        environment["FAKE_OUTPUT"] = outputFile.path
+    }
+    let result = try await fakeRunner(environment).summary(record: true)
+    switch want {
+    case "locked": #expect(result.isLocked, "\(name)")
+    default:
+        let message = try #require(result.failure, "\(name)")
+        if let wantLine {
+            #expect(message == wantLine, "\(name)")
+        } else {
+            #expect(!message.isEmpty, "\(name)")
+        }
+    }
 }

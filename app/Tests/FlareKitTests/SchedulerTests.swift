@@ -16,7 +16,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let engine = try EngineRunner(
         executable: fakeEngine(), killGrace: .seconds(5),
         environment: ["FAKE_STDERR": "flare-engine: another scan runs\n", "FAKE_EXIT": "3"])
-    #expect(await engine.scan().isLocked)
+    #expect(await engine.scan(record: false).isLocked)
 
     // The scheduler tries again 5 minutes after each locked result, and the
     // first result that is not locked ends the retries.
@@ -25,7 +25,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let scheduler = Scheduler(runner: runner, clock: clock)
     var results: [ScanResult] = []
     var starts = 0
-    scheduler.onResult = { results.append($0) }
+    scheduler.onResult = { result, _ in results.append(result) }
     scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan") { results.count == 1 }
@@ -61,7 +61,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let scheduler = Scheduler(runner: runner, clock: TestClock())
     var results: [ScanResult] = []
     var starts = 0
-    scheduler.onResult = { results.append($0) }
+    scheduler.onResult = { result, _ in results.append(result) }
     scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan to start") { runner.calls == 1 }
@@ -91,7 +91,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
     let scheduler = Scheduler(runner: runner, clock: clock)
     var results: [ScanResult] = []
-    scheduler.onResult = { results.append($0) }
+    scheduler.onResult = { result, _ in results.append(result) }
     scheduler.start()
     await eventually("the scan at start") { results.count == 1 }
     await clock.waitForSleepers(1)
@@ -104,4 +104,58 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     clock.advance(by: .seconds(1))
     await eventually("the scan after 4 hours") { results.count == 2 }
     #expect(runner.calls == 2)
+}
+
+// The person can turn notifications off at any time, so the scheduler asks
+// the gate at the start of every scan and never keeps an answer (R180). The
+// scan at start, the locked retry and "Scan now" each ask; a scan records
+// only with a yes, and onResult says whether it recorded.
+@MainActor
+@Test func theGateIsAskedAtTheStartOfEveryScan() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([.locked], fallback: .output(try smallOutput()))
+    var answers = [true, false, true]
+    let scheduler = Scheduler(runner: runner, clock: clock, mayRecord: { answers.removeFirst() })
+    var recorded: [Bool] = []
+    scheduler.onResult = { _, record in recorded.append(record) }
+    scheduler.start()
+    await eventually("the scan at start") { recorded.count == 1 }
+
+    // The 4 hour schedule and the locked retry.
+    await clock.waitForSleepers(2)
+    clock.advance(by: fiveMinutes)
+    await eventually("the locked retry") { recorded.count == 2 }
+
+    scheduler.scanNow()
+    await eventually("the scan of Scan now") { recorded.count == 3 }
+    #expect(recorded == [true, false, true])
+    #expect(runner.records == [true, false, true])
+}
+
+// The daily summary asks for the result of a scan (Task 6). It must never
+// start a second engine process next to a running scan, so a second waiter
+// gets the result of the scan that runs.
+@MainActor
+@Test func scanResultJoinsTheRunningScan() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner([.failed("the first scan")], fallback: .failed("a second scan"), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: { true })
+    var results: [ScanResult] = []
+    scheduler.onResult = { result, _ in results.append(result) }
+
+    // With no scan running, scanResult starts one, as "Scan now" does.
+    let first = Task { await scheduler.scanResult() }
+    await eventually("the scan to start") { runner.calls == 1 }
+    #expect(scheduler.isScanning)
+    let second = Task { await scheduler.scanResult() }
+    await settle()
+
+    gate.open()
+    #expect(await first.value.failure == "the first scan")
+    #expect(await second.value.failure == "the first scan")
+    // The scan of scanResult asks the gate, as every other scan does.
+    #expect(runner.records == [true])
+    // The scan also goes to onResult, so the popover shows it.
+    #expect(results.count == 1)
+    #expect(!scheduler.isScanning)
 }
