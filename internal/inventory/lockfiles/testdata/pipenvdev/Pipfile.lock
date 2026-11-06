@@ -1,0 +1,17 @@
+{
+    "_meta": {
+        "hash": {"sha256": "0000"},
+        "pipfile-spec": 6,
+        "requires": {"python_version": "3.12"},
+        "sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true}]
+    },
+    "default": {
+        "flask": {"version": "==3.0.0"},
+        "requests": {"version": "==2.32.3"},
+        "werkzeug": {"version": "==3.0.1"}
+    },
+    "develop": {
+        "pytest": {"version": "==8.3.5"},
+        "werkzeug": {"version": "==3.0.1"}
+    }
+}

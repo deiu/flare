@@ -32,6 +32,9 @@ type depInfo struct {
 	// that the root manifest does not list may be a direct dependency of a
 	// member, so it is unknown rather than transitive.
 	workspaces bool
+	// devSection holds the names (normalized) that a Pipfile lists under
+	// [dev-packages] and not under [packages].
+	devSection map[string]bool
 	// localReplaced maps the folder path that the go.mod extractor reports (the
 	// target of a replace directive that points at a local folder) to the
 	// module that was required.
@@ -83,6 +86,11 @@ func (d depInfo) dev(name, version string) bool {
 	return d.graph && !d.runtime[name+"@"+version]
 }
 
+// inDevSection says whether the manifest lists name only in its dev section.
+func (d depInfo) inDevSection(name string) bool {
+	return d.devSection[normalizePyPI(name)]
+}
+
 func (d depInfo) isNonRegistry(name, version string) bool {
 	if d.norm != nil {
 		name = d.norm(name)
@@ -101,7 +109,12 @@ func loadDirect(id, lockName string, lock, manifest []byte) (depInfo, error) {
 		// foreignPackages, which needs no manifest.
 		return loadTOML(manifest, pyprojectNames)
 	case fmtPipfile:
-		return loadTOML(manifest, pipfileNames)
+		d, err := loadTOML(manifest, pipfileNames)
+		if err != nil {
+			return d, err
+		}
+		d.devSection = pipfileDevSection(manifest)
+		return d, nil
 	case fmtGoMod:
 		return loadGoMod(lockName, manifest)
 	}
@@ -539,6 +552,27 @@ func pyprojectNames(doc map[string]any) []string {
 
 func pipfileNames(doc map[string]any) []string {
 	return append(keys(asMap(doc["packages"])), keys(asMap(doc["dev-packages"]))...)
+}
+
+// pipfileDevSection returns the normalized names that a Pipfile lists under
+// [dev-packages] and not under [packages]. loadTOML has already parsed the
+// file, so a parse error here cannot happen.
+func pipfileDevSection(manifest []byte) map[string]bool {
+	var doc map[string]any
+	if _, err := toml.Decode(string(manifest), &doc); err != nil {
+		return nil
+	}
+	runtime := map[string]bool{}
+	for _, n := range keys(asMap(doc["packages"])) {
+		runtime[normalizePyPI(n)] = true
+	}
+	out := map[string]bool{}
+	for _, n := range keys(asMap(doc["dev-packages"])) {
+		if n := normalizePyPI(n); !runtime[n] {
+			out[n] = true
+		}
+	}
+	return out
 }
 
 // loadGoMod reads the requirements and the replace directives. The go.mod

@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    devDependencies:
+      vitest:
+        specifier: 1.0.0
+        version: 1.0.0
+  packages/web:
+    dependencies:
+      left-pad:
+        specifier: 1.3.0
+        version: 1.3.0
+
+packages:
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-aaa}
+  vitest@1.0.0:
+    resolution: {integrity: sha512-bbb}
+
+snapshots:
+  left-pad@1.3.0: {}
+  vitest@1.0.0: {}

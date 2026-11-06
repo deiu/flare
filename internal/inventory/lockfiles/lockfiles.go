@@ -339,6 +339,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			Location:  inventory.Location{Path: path, Repo: repo},
 			Dep: &inventory.DepInfo{
 				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain, Yarn: yarn,
+				Workspace: di.workspaces, DevSection: di.inDevSection(pkg.Name),
 			},
 		})
 	}

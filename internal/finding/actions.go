@@ -258,8 +258,9 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 		steps = append(steps, "Run this in "+rel+".")
 	}
 	if !safe {
-		// The step does not repeat the name, so that no text of the action
-		// holds the characters that made the command unsafe.
+		// The commands and this step leave out the name. The title and the
+		// other steps still name the package, but they are text to read, not
+		// commands to paste.
 		steps = append(steps, "Flare gives no command, because the name or the version of this package has characters that are not safe to paste in a shell.")
 	}
 	lock := "the lock file"
@@ -287,7 +288,7 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 			steps = append(steps, "If "+lock+" still has an older version, raise the constraint of "+pkg+" in pyproject.toml to >="+fix+".")
 		}
 	default:
-		command = refreshCommand(tool, d.Yarn, pkg)
+		command = refreshCommand(tool, d, pkg)
 		if !d.DirectKnown && safe {
 			if alt := unknownCommand(tool, d, pkg, fix); alt != "" && alt != command {
 				steps = append(steps, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
@@ -356,7 +357,8 @@ func safeForShell(tool, pkg, fix string) bool {
 //     modify pyproject.toml)
 //   - pipenv: https://pipenv.pypa.io/en/latest/commands.html
 //     (pipenv install "requests>=2.20.0"; pipenv install pytest --dev).
-//     Pipfile.lock records the develop section, so Dev is reliable here.
+//     The option follows the Pipfile section (DevSection), not Dev: a dev
+//     package that a runtime package needs is in "default" of Pipfile.lock.
 //   - go: https://go.dev/ref/mod#go-get (go get golang.org/x/text@v0.3.2)
 func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 	switch tool {
@@ -377,7 +379,7 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 	case toolPoetry:
 		return "poetry update '" + pkg + "'"
 	case toolPipenv:
-		if d.Dev {
+		if d.DevSection {
 			return "pipenv install --dev '" + pkg + ">=" + fix + "'"
 		}
 		return "pipenv install '" + pkg + ">=" + fix + "'"
@@ -395,7 +397,7 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 // every member (https://pnpm.io/cli/update: "pnpm --recursive update
 // typescript@latest").
 func unknownCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
-	if tool == toolPnpm {
+	if tool == toolPnpm && d.Workspace {
 		return "pnpm update -r '" + pkg + "@" + fix + "'"
 	}
 	return directCommand(tool, d, pkg, fix)
@@ -410,21 +412,27 @@ func unknownCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 //     does not change package.json by default)
 //   - pnpm: https://pnpm.io/cli/update (a name with no version; --depth is
 //     Infinity by default, so indirect packages are updated too; -r runs it
-//     in every workspace member, where a package without a root entry may be)
+//     in every workspace member, where a package without a root entry may be.
+//     -r "runs update in all subdirectories with a package.json", so it is
+//     used only in a workspace: in a plain repo it would also update nested
+//     projects of their own.)
 //   - Yarn 2 and later: https://yarnpkg.com/cli/up (-R resolves the ranges
 //     again and does not touch the manifests)
 //   - uv: https://docs.astral.sh/uv/concepts/projects/sync/
 //     (uv lock --upgrade-package <package>)
 //   - poetry: https://python-poetry.org/docs/cli/ (poetry update does not
 //     modify pyproject.toml)
-func refreshCommand(tool, yarn, pkg string) string {
+func refreshCommand(tool string, d inventory.DepInfo, pkg string) string {
 	switch tool {
 	case toolNPM:
 		return "npm update '" + pkg + "'"
 	case toolPnpm:
-		return "pnpm update -r '" + pkg + "'"
+		if d.Workspace {
+			return "pnpm update -r '" + pkg + "'"
+		}
+		return "pnpm update '" + pkg + "'"
 	case toolYarn:
-		if yarn == inventory.YarnBerry {
+		if d.Yarn == inventory.YarnBerry {
 			return "yarn up -R '" + pkg + "'"
 		}
 	case toolUV:

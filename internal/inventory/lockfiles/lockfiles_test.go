@@ -498,3 +498,38 @@ func TestNestedCopyOfADirectNameIsNotDirect(t *testing.T) {
 		t.Errorf("y 1.0.0 is a root entry even with a nested copy: %+v", y)
 	}
 }
+
+// TestScanRecordsWhatTheFixCommandNeeds checks the two facts that pick a fix
+// command and that only the scan can see. A pnpm lock file with more than
+// one importer is a workspace, so its fix runs in every member, and a plain
+// one is not. A Pipfile name that is only under [dev-packages] is in its dev
+// section, even when a runtime package needs it: werkzeug comes with flask,
+// so Pipfile.lock has it in "default" and Dev stays false, yet pipenv must
+// keep it under [dev-packages].
+func TestScanRecordsWhatTheFixCommandNeeds(t *testing.T) {
+	tests := []struct {
+		fixture, pkg              string
+		wantWorkspace, wantDevSec bool
+		wantDev                   bool
+	}{
+		{"pnpmworkspace", "left-pad", true, false, false},
+		{"pnpm9", "left-pad", false, false, false},
+		{"pipenvdev", "werkzeug", false, true, false},
+		{"pipenvdev", "pytest", false, true, true},
+		{"pipenvdev", "flask", false, false, false},
+		{"pipenvdev", "requests", false, false, false}, // in both sections
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture+" "+tt.pkg, func(t *testing.T) {
+			res := scanFixture(t, tt.fixture)
+			if len(res.Errors) != 0 {
+				t.Fatalf("errors: %v", res.Errors)
+			}
+			d := find(t, res, tt.pkg).Dep
+			if d.Workspace != tt.wantWorkspace || d.DevSection != tt.wantDevSec || d.Dev != tt.wantDev {
+				t.Errorf("workspace %v, dev section %v, dev %v; want %v, %v, %v",
+					d.Workspace, d.DevSection, d.Dev, tt.wantWorkspace, tt.wantDevSec, tt.wantDev)
+			}
+		})
+	}
+}

@@ -72,6 +72,18 @@ type DepInfo struct {
 	// package, and only the lock file scan has the bytes that tell them
 	// apart. It is "" for every other lock file, and when it is not known.
 	Yarn string `json:"yarn,omitempty"`
+	// Workspace is set when the lock file belongs to a workspace with
+	// members (package.json "workspaces", more than one pnpm importer, or a
+	// uv workspace). A pnpm fix then runs in every member, and only then:
+	// pnpm update -r at the root of a plain repo would also update nested
+	// projects that are not part of it.
+	Workspace bool `json:"workspace,omitempty"`
+	// DevSection is set when the Pipfile lists the name only under
+	// [dev-packages]. Dev cannot say it: Pipfile.lock puts a dev package that
+	// a runtime package needs in "default" only, and Dev stays false there
+	// because the package is needed at runtime. The pipenv command needs the
+	// section, so that it does not add the name to [packages].
+	DevSection bool `json:"dev_section,omitempty"`
 }
 
 // The values of DepInfo.Yarn.

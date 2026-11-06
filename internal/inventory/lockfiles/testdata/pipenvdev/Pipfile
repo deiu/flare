@@ -1,0 +1,8 @@
+[packages]
+flask = "*"
+requests = "*"
+
+[dev-packages]
+Werkzeug = "*"
+pytest = "*"
+requests = "*"

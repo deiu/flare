@@ -76,6 +76,8 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		dev           bool
 		chain         []string
 		yarn          string
+		workspace     bool
+		devSection    bool
 		noDep, noRepo bool // a component with no DepInfo, or with no repo
 	}
 	tests := []struct {
@@ -110,10 +112,14 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"", []string{"not safe"}, nil, ""},
 		{"pnpm direct", "npm", "next", dep{lock: "pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
 			"pnpm update 'next@15.5.24'", nil, nil, ""},
-		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
+		{"pnpm indirect in a plain repo stays in its project", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
+			"pnpm update 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
+		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true, workspace: true}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
-		{"pnpm unknown names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",
+		{"pnpm unknown in a workspace names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", workspace: true}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm update -r 'fast-xml-parser@4.5.4'"}, nil, ""},
+		{"pnpm unknown in a plain repo names the plain command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",
+			"pnpm update 'fast-xml-parser'", []string{"pnpm update 'fast-xml-parser@4.5.4'"}, []string{"-r"}, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
 			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
 		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
@@ -140,8 +146,10 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"poetry update 'markupsafe'", nil, nil, ""},
 		{"pipenv direct", "PyPI", "jinja2", dep{lock: "Pipfile.lock", direct: true, known: true}, "3.1.6",
 			"pipenv install 'jinja2>=3.1.6'", nil, nil, ""},
-		{"pipenv direct in the develop section", "PyPI", "pytest", dep{lock: "Pipfile.lock", direct: true, known: true, dev: true}, "8.3.5",
+		{"pipenv direct in the develop section", "PyPI", "pytest", dep{lock: "Pipfile.lock", direct: true, known: true, dev: true, devSection: true}, "8.3.5",
 			"pipenv install --dev 'pytest>=8.3.5'", nil, nil, ""},
+		{"pipenv dev package that a runtime package needs keeps its section", "PyPI", "werkzeug", dep{lock: "Pipfile.lock", direct: true, known: true, devSection: true}, "3.0.6",
+			"pipenv install --dev 'werkzeug>=3.0.6'", nil, nil, ""},
 		{"pipenv indirect has no command and relocks", "PyPI", "markupsafe", dep{lock: "Pipfile.lock", known: true}, "2.1.5",
 			"", []string{"pipenv lock"}, []string{"pipenv update"}, ""},
 		{"requirements file pin is changed in the file", "PyPI", "jinja2", dep{lock: "requirements-dev.txt", direct: true, known: true}, "3.1.6",
@@ -168,7 +176,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 				Location: inventory.Location{Path: filepath.Join(repo, tt.d.lock), Repo: repo},
 				Dep: &inventory.DepInfo{
 					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,
-					Chain: tt.d.chain, Yarn: tt.d.yarn,
+					Chain: tt.d.chain, Yarn: tt.d.yarn, Workspace: tt.d.workspace, DevSection: tt.d.devSection,
 				},
 			}
 			wantFolder := filepath.Join(repo, filepath.Dir(tt.d.lock))
