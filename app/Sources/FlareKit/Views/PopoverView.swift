@@ -56,7 +56,7 @@ public struct PopoverView: View {
     /// removes the last one.
     @State private var stack: [Route] = []
 
-    /// Makes the popover. `now` is the time that the footer counts the age
+    /// Makes the popover. `now` is the time that the header counts the age
     /// of the last scan from; the app gives the real time, a test a fixed
     /// one. `scanNow` starts a scan. With a `notice`, the popover shows only
     /// that sentence and no "Scan now", because no scan can run (for example

@@ -110,6 +110,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - The alert rules (ruling R69). This changes the approved rule "Notify for KEV or critical exposed tools", the critical rules for code and images, and R66. Flare interrupts the person only for a proven threat: a certain finding that is malicious, or that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) and that has a fix. Everything else that is due goes into one daily summary at a time that the person chooses. The first scan never interrupts. An open alert gives one reminder after 3 days. Flare alerts once when it has had no new feed or no finished scan (ruling R73) for 3 days. The plan is `docs/superpowers/plans/2026-11-05-alert-rules.md`. The owner approved the matching text of the convention `doubt-means-not-sure` on 2026-11-05.
 - The engine data for design D ("things", spec `docs/superpowers/specs/2026-11-05-things-design.md`), approved "for now"; the owner checks it in the live QA of the app. A thing is one unit that the person fixes in one sitting (one app, macOS, Homebrew, one runtime, one extension, one repo). "Tomorrow" puts a thing aside until the next daily summary; then it shows again with the same urgency, and an alert alerts again. A thing is done only when Flare looked again and did not find it. Two more reason labels: "Out of support" and "Security fix".
 - The app is built in stages. Each stage is a working app that the owner can install and test, so the owner does not wait for the final version (owner, 2026-11-05). The owner approved the four stages and the stage 1 plan on 2026-11-06 (spec `docs/superpowers/specs/2026-11-05-app-stages-design.md`, plan `docs/superpowers/plans/2026-11-05-app-stage-1.md`).
+- 2026-11-06 (owner feedback on stage 1; this changes the approved stage 1 spec): (1) the time of the last scan sits next to "Scan now" in the header (R141, which changes R115); (2) the popover shows the scan state, a spinner and "Scanning…", while a scan runs; (3) the detail view has a button that opens the app, or Software Update (R142); (4) the detail view lists the flaws that the update fixes, with a link to the details of each and its ID (R137, R139); (5) the same list shows all flaws on its own page. The rulings are R137 to R147.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
@@ -155,6 +156,11 @@ These come from the pipeline build. The engine plan must include them. They are 
 - App stage 1: the runner tests for a hung engine and a cancel wait on the real clock (bounded, about 1 second).
 - App stage 1: the list render test waits a fixed 20 turns for the list to measure itself. If its height check ever fails at random, wait until the size stops changing.
 - App stage 1: most exported Swift fields have no doc comment.
+- App stage 1 polish: the notification titles and the reminder still use the mapping ID (for example `arc`). `groupName` is part of `NotifyID`, so only the words may change, in stage 3. Casks keep the mapping ID in titles.
+- App stage 1 polish: merged proof links are text sorted, so in rare cases the link is not the best one (R139).
+- App stage 1 polish: the high severity square reads grey-brown next to medium.
+- App stage 1 polish: a failed app open shows no message.
+- App stage 1 polish: a thing stored before this change shows no flaw list and no browser name until a scan checks it again.
 
 ## 7. Main pipeline facts
 

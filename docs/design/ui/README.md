@@ -7,7 +7,7 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | Path | What |
 |---|---|
 | `renders/*.png` | One picture per board. Open these first. |
-| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state, the state with only Later things, the This week list, five detail views (one not sure, one app with its flaws and its open button, one host browser like Arc), the full list of the flaws of a thing and the menu bar icon. |
+| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state (`all-clear`), the state with only Later things (`later-only`), the This week list (`list-this-week`), six detail views (`detail-not-sure`, `detail-not-checked`, `detail-reachable`, `detail-flaws` for an app with its open button and its flaws, `detail-browser` for a host browser like Arc), the header while a scan runs (`header-scanning`), the header with a warm time after a missed scan (`header-overdue`), the full list of the flaws of a thing (`flaw-list`) and the menu bar icons (`icon-idle`, `icon-attention`). |
 | `boards/*.dc.html` | The boards. They are written for the claude.ai design canvas. The canvas runtime (`support.js`) is not in the repo, so a browser does not show a board as it is. |
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |
