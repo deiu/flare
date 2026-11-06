@@ -7,7 +7,7 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | Path | What |
 |---|---|
 | `renders/*.png` | One picture per board. Open these first. |
-| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state, two detail views and the menu bar icon. |
+| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state, the state with only Later things, the This week list, three detail views (one not sure) and the menu bar icon. |
 | `boards/*.dc.html` | The boards. They are written for the claude.ai design canvas. The canvas runtime (`support.js`) is not in the repo, so a browser does not show a board as it is. |
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |

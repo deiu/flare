@@ -44,6 +44,7 @@ func eachKindGetsItsGlyph(kind: String, name: String, want: Glyph) {
     ("code-malicious", "Remove evil-pkg", "code-malicious"),
     ("Homebrew", "Upgrade Homebrew packages", nil),
     ("app", "Update the dependencies of App", nil),
+    ("web", "Update website", "web"),
 ] as [(String, String, String?)])
 func theRowNamesTheThingOnlyWhenTheTitleDoesNot(name: String, title: String, lead: String?) throws {
     let parts = rowTitle(try thing(name: name, title: title))

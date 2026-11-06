@@ -8,12 +8,30 @@ import SwiftUI
 /// shows "photo-tool · Upgrade Pillow to 13.0.0" for a repo and "Update
 /// Chrome to …" for an app; an engine title such as "Upgrade to a supported
 /// major (3.12.6)" would not say which runtime it is about without the name.
+/// The name must be a whole word of the title: a repo "web" with the title
+/// "Update website" still needs its name.
 func rowTitle(_ thing: Thing) -> (lead: String?, title: String) {
     let title = thing.action.title
-    if title.range(of: thing.name, options: .caseInsensitive) != nil || thing.name.isEmpty {
+    if thing.name.isEmpty || containsWord(title, thing.name) {
         return (nil, title)
     }
     return (thing.name, title)
+}
+
+/// containsWord reports whether `word` is in `text`, ignoring case, with no
+/// letter or digit right before or after it.
+private func containsWord(_ text: String, _ word: String) -> Bool {
+    var searchRange = text.startIndex..<text.endIndex
+    while let found = text.range(of: word, options: .caseInsensitive, range: searchRange) {
+        let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+        let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+        let isWordChar: (Character?) -> Bool = { $0.map { $0.isLetter || $0.isNumber } ?? false }
+        if !isWordChar(before) && !isWordChar(after) {
+            return true
+        }
+        searchRange = text.index(after: found.lowerBound)..<text.endIndex
+    }
+    return false
 }
 
 /// RowTitleText is the title of a row or of the Next up card. When the name

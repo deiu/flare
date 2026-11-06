@@ -223,8 +223,11 @@ struct ActionBlock: View {
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                    // The padding keeps a command that wraps off the border;
+                    // with one line, the block is 44 points, as on board D.
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
             }

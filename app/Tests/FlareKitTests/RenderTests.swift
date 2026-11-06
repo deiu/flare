@@ -37,6 +37,34 @@ private func render(_ view: some View, name: String) throws -> CGImage {
     return image
 }
 
+/// renderInWindow draws `view` through an NSHostingView in a window that is
+/// never shown. ImageRenderer draws nothing for a view that holds a
+/// ScrollView, because AppKit draws the scroll view; a hosting view lets
+/// AppKit draw it. The window size follows the view, after the view had
+/// turns to measure itself (CappedScroll sets its height in a second pass).
+@MainActor
+private func renderInWindow(_ view: some View, name: String) async throws -> CGImage {
+    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+    hosting.sizingOptions = [.intrinsicContentSize]
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 100), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.contentView = hosting
+    for _ in 0..<20 {
+        hosting.layoutSubtreeIfNeeded()
+        window.setContentSize(hosting.fittingSize)
+        await Task.yield()
+    }
+    let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    let image = try #require(rep.cgImage)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    let url = renderedFolder.appending(path: "\(name).png")
+    try png.write(to: url)
+    print("render: \(url.path)")
+    return image
+}
+
 /// expectPopoverSized checks that a picture is as wide as the popover at
 /// scale 2 and tall enough to hold more than a header.
 private func expectPopoverSized(_ image: CGImage, minHeight: Int) {
@@ -114,18 +142,78 @@ private func detailOutput() throws -> ScanOutput {
 }
 
 @MainActor
-@Test func theMenuIconRendersBothStates() throws {
-    for (state, name) in [(IconState.idle, "icon-idle"), (.attention(count: 4), "icon-attention")] {
-        let renderer = ImageRenderer(content: MenuIcon(state: state).padding(2).background(Color.white))
-        renderer.scale = 8
-        let image = try #require(renderer.cgImage, "\(name) did not render")
-        let rep = NSBitmapImageRep(cgImage: image)
-        let png = try #require(rep.representation(using: .png, properties: [:]))
-        let url = renderedFolder.appending(path: "\(name).png")
-        try png.write(to: url)
-        print("render: \(url.path)")
-        // The icon sits in the 22 point menu bar, so it is at most that tall.
-        #expect(image.height <= 22 * 8 + 4 * 8)
-        #expect(image.width >= 16 * 8)
+@Test(arguments: [(IconState.idle, "icon-idle"), (.attention(count: 4), "icon-attention")])
+func theMenuIconRenders(state: IconState, name: String) throws {
+    let renderer = ImageRenderer(content: MenuIcon(state: state).padding(2).background(Color.white))
+    renderer.scale = 8
+    let image = try #require(renderer.cgImage, "\(name) did not render")
+    let rep = NSBitmapImageRep(cgImage: image)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    let url = renderedFolder.appending(path: "\(name).png")
+    try png.write(to: url)
+    print("render: \(url.path)")
+    // The icon sits in the 22 point menu bar, so it is at most that tall.
+    #expect(image.height <= 22 * 8 + 4 * 8)
+    #expect(image.width >= 16 * 8)
+}
+
+// The fixture's python 3.9 is not sure: its tile has the dashed square and
+// its reason the dashed pill (board D, the Arc row).
+@MainActor
+@Test func theDetailOfANotSureThingRenders() throws {
+    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    let thing = try #require(output.things.first { $0.notSure })
+    let image = try render(
+        DetailView(thing: thing, sentence: { output.texts[$0] }, back: {}), name: "detail-not-sure")
+    expectPopoverSized(image, minHeight: 200)
+}
+
+/// manyThingsOutput has one Today thing, `count` This week things (every
+/// third one not sure) and one Later thing, so the This week list is longer
+/// than the scroll cap and the main view has rows of both kinds.
+private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws -> ScanOutput {
+    func thing(_ i: Int, when: String, notSure: Bool) -> String {
+        """
+        {"id": "app|/Applications/App \(i).app", "place": "mac", "kind": "app", "name": "App \(i)",
+         "location": "/Applications/App \(i).app", "when": "\(when)",
+         "reason": {"code": "\(notSure ? "may_be_behind" : "critical")",
+                    "label": "\(notSure ? "May be behind on security fixes" : "Critical flaw")"},
+         "not_sure": \(notSure), "effort": {"code": "relaunch", "label": "Relaunch, 1 min"},
+         "action": {"type": "update_app", "title": "Update App \(i) to 2.0"}, "flaws": 1, "critical": 0}
+        """
     }
+    var things = today ? [thing(0, when: "today", notSure: false)] : []
+    things += (1...max(count, 1)).prefix(count).map { thing($0, when: "this_week", notSure: $0 % 3 == 0) }
+    things.append(thing(99, when: "later", notSure: false))
+    let json = #"{"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [\#(things.joined(separator: ","))]}"#
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+// With only Later things there is no Next up card; board D's calm block
+// takes its place above the strip.
+@MainActor
+@Test func thePopoverWithOnlyLaterThingsRenders() throws {
+    let output = try manyThingsOutput(thisWeek: 0, today: false)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    #expect(presenter.screen.nextUp == nil)
+    let image = try render(PopoverView(presenter: presenter, now: now, scanNow: {}), name: "later-only")
+    expectPopoverSized(image, minHeight: 180)
+}
+
+// A list longer than the cap must be drawn, and stop at the cap: a
+// CappedScroll that never measured its content would be 1 point tall.
+@MainActor
+@Test func aLongListIsCappedAndNotEmpty() async throws {
+    let output = try manyThingsOutput(thisWeek: 20)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, now: now, scanNow: {}, opened: [.list(.thisWeek)]), name: "list-this-week")
+    // The header, the capped list and the footer: more than the cap, and
+    // much less than 20 rows of 48 points.
+    #expect(image.height >= 560 * 2)
+    #expect(image.height <= 720 * 2)
 }

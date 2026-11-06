@@ -46,10 +46,17 @@ public struct PopoverView: View {
     /// that sentence and no "Scan now", because no scan can run (for example
     /// when the engine is missing from the app bundle).
     public init(presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil) {
+        self.init(presenter: presenter, now: now, scanNow: scanNow, notice: notice, opened: [])
+    }
+
+    // The render tests open a list on top of the main view, because a click
+    // cannot reach the popover in ImageRenderer.
+    init(presenter: Presenter, now: Date, scanNow: @escaping () -> Void, notice: String? = nil, opened: [Route]) {
         self.presenter = presenter
         self.now = now
         self.scanNow = scanNow
         self.notice = notice
+        _stack = State(initialValue: opened)
     }
 
     public var body: some View {
@@ -104,6 +111,11 @@ public struct PopoverView: View {
         let screen = presenter.screen
         if let id = screen.nextUp, let thing = presenter.thing(id) {
             NextUpCard(thing: thing) { stack.append(.detail(id)) }
+        } else {
+            // No Next up means no Today and no This week thing: only Later
+            // has things. Board D shows its calm block for that day, so the
+            // popover is not only a header and a strip.
+            MessageBlock(symbol: "checkmark", title: "Nothing urgent today", line: "The things below can wait.")
         }
         if !screen.todayMac.isEmpty {
             SectionLabel(title: "On this Mac")

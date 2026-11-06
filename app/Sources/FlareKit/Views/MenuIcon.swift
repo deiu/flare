@@ -41,6 +41,9 @@ struct ArcSpark: Shape {
 public struct MenuIcon: View {
     let state: IconState
 
+    /// Makes the icon for `state`. The app gives the icon state of the
+    /// presenter and nothing else, so the icon always agrees with the Today
+    /// count of the popover.
     public init(state: IconState) {
         self.state = state
     }
