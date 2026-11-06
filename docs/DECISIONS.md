@@ -114,6 +114,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - 2026-11-06 (owner): the spec of the repo fix plan, a short plan for each project folder of a repo with the right place to open and the right next steps (`docs/superpowers/specs/2026-11-06-repo-fix-plan-design.md`), "looks good".
 - 2026-11-06 (owner, "go"; this changes the first design of section 4 of that spec, and moves "Copy" from stage 2 to now): no catalog of editors, terminals or agents. The editor list comes from macOS; "Copy" on a command gives one line with `cd`; one "Copy prompt" works for every agent (ruling R151, others R152 to R165). The owner's steps are in `docs/QA.md`, section 4b.
 - 2026-11-06 (owner): the "On this Mac" section of the popover is now "Apps and tools", because it also holds macOS, Safari, Homebrew, runtimes, extensions and Docker images. This changes the approved board D words.
+- 2026-11-06 (owner, "it's too big now"): the "How to fix" button of the Next up card is as wide as its words and 28 pt high, under the title, in place of the full-width 44 pt button of board D.
 
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 

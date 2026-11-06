@@ -29,18 +29,23 @@ struct NextUpCard: View {
                     EffortLine(effort: thing.effort)
                 }
             }
+            // The button is as wide as its words and starts under the title,
+            // because a full-width button was louder than the card's title
+            // (owner, 2026-11-06: "it's too big now").
             Button(action: open) {
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     Image(systemName: "arrow.right.circle")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("How to fix").font(Theme.font(13, .semibold))
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("How to fix").font(Theme.font(12, .semibold))
                 }
                 .foregroundStyle(Theme.ground)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 52)
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
