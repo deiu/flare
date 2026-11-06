@@ -66,12 +66,20 @@ type Thing struct {
 	Flaws       int              `json:"flaws"`
 	Critical    int              `json:"critical"`
 	FindingKeys []string         `json:"finding_keys"`
+	// Counts and FlawList are the flaws of the thing for the detail view:
+	// every vulnerability ID once, so their numbers agree with Flaws and
+	// Critical.
+	Counts   FlawCounts `json:"counts"`
+	FlawList []Flaw     `json:"flaw_list"`
 	// TomorrowUntil and NotChecked are set by the engine, not by Build.
 	TomorrowUntil *time.Time `json:"tomorrow_until,omitempty"`
 	NotChecked    string     `json:"not_checked,omitempty"`
 	// Detail says why a reachable thing is reachable, with the name of the
 	// thing. It is empty for every other reason.
 	Detail string `json:"detail,omitempty"`
+	// Note says why an update of a host browser may not fix its engine
+	// findings. It is empty for every other thing.
+	Note string `json:"note,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
 	// component to its paths. A repo can have two areas (code for its lock
 	// files, docker for its Dockerfiles). It is stored, not shown.
@@ -392,6 +400,8 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		paths[area][p] = true
 	}
 	t.Flaws, t.Critical = len(flaws), len(critical)
+	t.FlawList, t.Counts = flawList(fs, t.Name)
+	t.Note = engineNote(t.Name, fs)
 	sort.Strings(t.FindingKeys)
 	for area, set := range paths {
 		list := make([]string, 0, len(set))
