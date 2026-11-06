@@ -66,6 +66,9 @@ func eachThingGetsItsOpenButton(
     ("one flaw", 1, 0, #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 1, "unknown": 0}"#,
      "1 flaw", [CountsPart(words: "1 low", urgent: false)]),
     ("an older engine with no counts", 583, 64, "", "583 flaws", [CountsPart(words: "64 critical", urgent: false)]),
+    ("a kept old thing with all-zero counts", 583, 64,
+     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,
+     "583 flaws", [CountsPart(words: "64 critical", urgent: false)]),
 ] as [(String, Int, Int, String, String, [CountsPart])])
 func theCountsLineNamesTheCountsThatAreNotZero(
     name: String, flaws: Int, critical: Int, extra: String, total: String, parts: [CountsPart]

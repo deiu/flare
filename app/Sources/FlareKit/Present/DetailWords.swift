@@ -77,7 +77,11 @@ struct CountsPart: Equatable {
 /// so the line says that much and nothing it does not know. Flaws with no
 /// level are named too, so the parts of the levels add up to the total.
 func countsLine(_ thing: Thing) -> (total: String, parts: [CountsPart]) {
-    let c = thing.counts ?? FlawCounts(critical: thing.critical)
+    // A thing kept from before the counts existed decodes with every count
+    // at zero (the engine writes the counts with no omitempty), so all-zero
+    // counts on flaws that exist mean "no counts", not "no flaws".
+    let fallback = FlawCounts(critical: thing.critical)
+    let c = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 } ?? fallback
     let total = thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws"
     let parts: [(Int, String, Bool)] = [
         (c.exploited, "used in real attacks", true),

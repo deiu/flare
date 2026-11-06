@@ -144,6 +144,12 @@ public struct FlawCounts: Decodable, Sendable, Equatable {
         self.low = low
         self.unknown = unknown
     }
+
+    /// True when every count is zero, as for a thing stored before the
+    /// counts existed.
+    public var isEmpty: Bool {
+        exploited == 0 && likely == 0 && critical == 0 && high == 0 && medium == 0 && low == 0 && unknown == 0
+    }
 }
 
 /// Flaw is one flaw of a thing, in the words that the engine gives for the
