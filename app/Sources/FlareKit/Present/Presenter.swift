@@ -127,7 +127,7 @@ public enum IconState: Sendable, Equatable {
         var screen = Screen.initial
         screen.state = nextUp == nil && later.isEmpty ? .allClear : .things
         screen.nextUp = nextUp?.id
-        // A place that this app does not know goes to "Apps on this Mac", for the
+        // A place that this app does not know goes to "Apps and tools", for the
         // same reason as an unknown time word (ruling R131).
         screen.todayMac = todayRest.filter { $0.place != "code" }.map(\.id)
         screen.todayCode = todayRest.filter { $0.place == "code" }.map(\.id)

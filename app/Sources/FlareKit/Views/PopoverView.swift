@@ -4,7 +4,7 @@ import SwiftUI
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
 // board D). Top to bottom: the header with the time of the last scan, "Scan
 // now" and "Quit Flare", the Next up card, the other Today things split into
-// "Apps on this Mac" and "In your code", one quiet strip for This week and Later,
+// "Apps and tools" and "In your code", one quiet strip for This week and Later,
 // and the footer, which shows only an error or a warning. A click on a row
 // opens its detail, and a click on a strip half opens its list, inside the
 // popover; a detail opens the list of all the flaws of its thing.
@@ -171,7 +171,7 @@ public struct PopoverView: View {
             MessageBlock(symbol: "checkmark", title: "Nothing urgent today", line: "The things below can wait.")
         }
         if !screen.todayMac.isEmpty {
-            SectionLabel(title: "Apps on this Mac")
+            SectionLabel(title: "Apps and tools")
             rows(screen.todayMac, more: .todayMac, moreWord: "more")
         }
         if !screen.todayCode.isEmpty {
@@ -368,7 +368,7 @@ enum TimeList: Equatable {
 
     var title: String {
         switch self {
-        case .todayMac: "Apps on this Mac"
+        case .todayMac: "Apps and tools"
         case .todayCode: "In your code"
         case .thisWeek: "This week"
         case .later: "Later"
