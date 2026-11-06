@@ -53,6 +53,12 @@ type Flaw struct {
 	URL string `json:"url"`
 	// AttackURL is the CISA catalog page of a flaw in the KEV list, else "".
 	AttackURL string `json:"attack_url"`
+	// FixedIn names the browser whose version Fixed is, for an engine flaw
+	// of a host browser: "Chrome" for Chromium, "Firefox" for Gecko. It is
+	// empty for every other flaw, whose Fixed is a version of the thing
+	// itself. A host browser thing holds both kinds (ruling R60), so the
+	// app cannot tell them apart without it.
+	FixedIn string `json:"fixed_in,omitempty"`
 }
 
 // likelyEPSS is the EPSS from which a flaw is likely to be used soon: a 10%
@@ -92,10 +98,11 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 		e, ok := byID[f.VulnID]
 		if !ok {
 			e = &entry{flaw: Flaw{
-				ID:    f.VulnID,
-				Title: flawTitle(f.Summary, namesOf(f.Component, thingName)),
-				Level: feed.SeverityUnknown,
-				Fixed: f.Fix.Version,
+				ID:      f.VulnID,
+				Title:   flawTitle(f.Summary, namesOf(f.Component, thingName)),
+				Level:   feed.SeverityUnknown,
+				Fixed:   f.Fix.Version,
+				FixedIn: fixedIn(f.Component),
 			}}
 			byID[f.VulnID] = e
 			all = append(all, e)
@@ -158,6 +165,15 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 		}
 	}
 	return list, c
+}
+
+// fixedIn returns the upstream browser of an engine component of a host
+// browser, whose fixes are versions of that browser, else "".
+func fixedIn(c inventory.Component) string {
+	if c.App == nil || c.App.HostProduct == "" {
+		return ""
+	}
+	return engineNames[c.Name].upstream
 }
 
 // firstIf turns "a comes first" into the -1 or 1 of a sort function.

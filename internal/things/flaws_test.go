@@ -286,3 +286,46 @@ func TestTheNoteOfAHostBrowserNamesItsEngineAndTheHighestUpstreamFix(t *testing.
 		})
 	}
 }
+
+// TestAnEngineFlawNamesTheBrowserOfItsFix checks that a host browser thing,
+// which holds the app's own flaws next to its engine flaws (ruling R60),
+// names the browser of each engine fix and nothing for its own fixes, so the
+// app does not call an Arc version a Chrome version.
+func TestAnEngineFlawNamesTheBrowserOfItsFix(t *testing.T) {
+	arcEngine := engineOf("/Applications/Arc.app", "arc")
+	zenEngine := engineOf("/Applications/Zen.app", "zen")
+	zenEngine.Name = "firefox"
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want map[string]string
+	}{
+		{"Arc with its own flaw and a Chromium flaw", []finding.Finding{
+			fnd(arcEngine, "CVE-2026-5001", feed.SeverityHigh, notSure, fix("157.0.8103.38")),
+			fnd(app("/Applications/Arc.app", "1.169.0"), "CVE-2026-5002", feed.SeverityHigh, fix("1.170.0")),
+		}, map[string]string{"CVE-2026-5001": "Chrome", "CVE-2026-5002": ""}},
+		{"Zen with a Gecko flaw", []finding.Finding{
+			fnd(zenEngine, "CVE-2026-5003", feed.SeverityHigh, notSure, fix("141.0")),
+		}, map[string]string{"CVE-2026-5003": "Firefox"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			for _, f := range got[0].FlawList {
+				want, ok := tt.want[f.ID]
+				if !ok {
+					t.Errorf("unexpected flaw %s", f.ID)
+				}
+				if f.FixedIn != want {
+					t.Errorf("%s fixed_in = %q, want %q", f.ID, f.FixedIn, want)
+				}
+			}
+			if len(got[0].FlawList) != len(tt.want) {
+				t.Errorf("flaws = %q, want %d", flawIDs(got[0].FlawList), len(tt.want))
+			}
+		})
+	}
+}
