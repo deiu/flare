@@ -168,6 +168,22 @@ private func flawJSON(
     """
 }
 
+/// countsJSON gives the `counts` of a flaw list as the engine counts them
+/// (internal/things/flaws.go): every level once, and likely only for a flaw
+/// not already used in real attacks. The render data takes its counts from
+/// its rows, so the counts line and the rows never disagree.
+private func countsJSON(_ rows: [String]) throws -> (json: String, critical: Int) {
+    let flaws = try JSONDecoder().decode([Flaw].self, from: Data("[\(rows.joined(separator: ","))]".utf8))
+    let level = { (name: String) in flaws.filter { $0.level == name }.count }
+    let known = ["critical", "high", "medium", "low"]
+    let json = """
+        {"exploited": \(flaws.filter(\.exploited).count), "likely": \(flaws.filter { $0.likely && !$0.exploited }.count),
+         "critical": \(level("critical")), "high": \(level("high")), "medium": \(level("medium")), "low": \(level("low")),
+         "unknown": \(flaws.filter { !known.contains($0.level) }.count)}
+        """
+    return (json, level("critical"))
+}
+
 /// flawsOutput has an app with five flaws of every kind of row, and a host
 /// browser like Arc with 60 flaws: engine flaws fixed in Chrome versions,
 /// one flaw of its own fixed in its own version, the check_update effort
@@ -212,6 +228,8 @@ private func flawsOutput() throws -> ScanOutput {
     let note = "Example Browser uses Chromium 155.0.8059.80. Chrome has fixes up to 157.0.8103.38. "
         + "Example Browser may already have some of these fixes, because Flare compares its Chromium version only. "
         + "If Example Browser says it is up to date, it has not shipped a newer Chromium yet."
+    let editorCounts = try countsJSON(editorFlaws)
+    let browserCounts = try countsJSON(browserFlaws)
     let json = """
         {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
@@ -220,8 +238,7 @@ private func flawsOutput() throws -> ScanOutput {
            "effort": {"code": "update", "label": "Update, a few min"},
            "action": {"type": "update_app", "title": "Update Example Editor to 3.0.0",
                       "steps": ["Open Example Editor and install the update it offers."]},
-           "flaws": 5, "critical": 1,
-           "counts": {"exploited": 1, "likely": 1, "critical": 1, "high": 2, "medium": 1, "low": 1, "unknown": 0},
+           "flaws": \(editorFlaws.count), "critical": \(editorCounts.critical), "counts": \(editorCounts.json),
            "flaw_list": [\(editorFlaws.joined(separator: ","))]},
           {"id": "app|/Applications/Example Browser.app", "place": "mac", "kind": "app",
            "name": "Example Browser", "location": "/Applications/Example Browser.app", "when": "today",
@@ -229,8 +246,7 @@ private func flawsOutput() throws -> ScanOutput {
            "effort": {"code": "check_update", "label": "Check for an update"},
            "action": {"type": "update_app", "title": "Check Example Browser for an update",
                       "steps": ["Open Example Browser and look for an update."]},
-           "flaws": 60, "critical": 8,
-           "counts": {"exploited": 1, "likely": 1, "critical": 8, "high": 23, "medium": 14, "low": 7, "unknown": 8},
+           "flaws": \(browserFlaws.count), "critical": \(browserCounts.critical), "counts": \(browserCounts.json),
            "flaw_list": [\(browserFlaws.joined(separator: ","))],
            "note": "\(note)"}
         ],

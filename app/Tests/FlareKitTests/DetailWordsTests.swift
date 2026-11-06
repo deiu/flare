@@ -41,6 +41,7 @@ private func thing(
     ("a repo", "repo", "/tmp/web", "code_change", true, nil),
     ("Homebrew", "homebrew", "", "one_command", true, nil),
     ("a runtime", "runtime", "/usr/local/bin/node", "update", true, nil),
+    ("an extension", "extension", "/tmp/home/.vscode/extensions/example.thing-1.0.0", "update", true, nil),
 ] as [(String, String, String, String, Bool, OpenTarget?)])
 func eachThingGetsItsOpenButton(
     name: String, kind: String, location: String, effort: String, exists: Bool, want: OpenTarget?

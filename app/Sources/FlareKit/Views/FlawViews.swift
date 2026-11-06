@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The flaws of a thing: the "What the update fixes" part of the detail view
+// The flaws of a thing: the "What this fixes" part of the detail view
 // and the full list that its "Show all" opens (stage 1 polish plan, Task 3).
 // The owner found the two bare numbers of the old "Fixes" row of little use,
 // so each flaw now says what it is, how serious, whether attackers use it,
@@ -8,16 +8,17 @@ import SwiftUI
 // mono text under the title, because a developer searches by it (ruling of
 // the stage 1 polish plan); the main view still never shows one.
 
-/// FlawsSection is the part of the detail view under "What the update
-/// fixes": the counts line, the note of a host browser, the first flaws and
-/// a button that opens all of them.
+/// FlawsSection is the part of the detail view under "What this fixes": the
+/// counts line, the note of a host browser, the first flaws and a button
+/// that opens all of them. The heading names no update, because the action
+/// can also be to remove a package.
 struct FlawsSection: View {
     let thing: Thing
     let showAll: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("What the update fixes")
+            Text("What this fixes")
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.quiet)
             CountsText(thing: thing)
