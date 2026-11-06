@@ -3,9 +3,9 @@ import Testing
 
 @testable import FlareKit
 
-// Every test here runs a real child process. Each has a time limit, so a
-// runner that blocks fails the test instead of hanging the suite; the unit
-// of the limit is whole minutes.
+// Every test here that runs a scan runs a real child process. Each has a
+// time limit, so a runner that blocks fails the test instead of hanging the
+// suite; the unit of the limit is whole minutes.
 
 /// A runner of the fake engine, with the default scan arguments. The
 /// environment tells the fake engine what to do (Fixtures/fake-engine.sh).
@@ -145,4 +145,19 @@ func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema:
     let folder = try scratchFolder()
     let runner = EngineRunner(executable: folder.appending(path: "flare-engine"))
     #expect(await runner.scan().failure != nil)
+}
+
+// The timeout message says the real limit, in words that stay true after
+// "more than": a limit that is not a whole number of minutes or seconds is
+// rounded down.
+@Test(arguments: [
+    (Duration.seconds(600), "10 minutes"),
+    (.seconds(60), "1 minute"),
+    (.seconds(90), "1 minute"),
+    (.seconds(30), "30 seconds"),
+    (.seconds(1), "1 second"),
+    (.milliseconds(200), "200 milliseconds"),
+])
+func theTimeoutMessageSaysTheLimit(timeout: Duration, want: String) {
+    #expect(durationWords(timeout) == want)
 }

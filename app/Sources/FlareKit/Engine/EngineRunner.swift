@@ -116,7 +116,7 @@ public struct EngineRunner: ScanRunning {
             await stop(process, exit: exit)
             // The pipes are not read to the end here: a child of the engine
             // may still hold them open, and the result is the timeout anyway.
-            return .failed("The scan took more than 10 minutes and was stopped")
+            return .failed("The scan took more than \(durationWords(timeout)) and was stopped")
         }
         let out = await outData.value
         let err = await errData.value
@@ -243,4 +243,19 @@ private final class Answer: Sendable {
         }
         first?.resume(returning: value)
     }
+}
+
+/// durationWords says a time limit in words for the footer ("10 minutes").
+/// It rounds down, so the timeout message "took more than ..." stays true
+/// for any limit, and it reads the limit given to the runner, so the words
+/// never go stale when the limit changes.
+func durationWords(_ duration: Duration) -> String {
+    func words(_ count: Int64, _ unit: String) -> String {
+        count == 1 ? "1 \(unit)" : "\(count) \(unit)s"
+    }
+    let (seconds, attoseconds) = duration.components
+    if seconds >= 60 { return words(seconds / 60, "minute") }
+    if seconds >= 1 { return words(seconds, "second") }
+    // Only the tests use a limit under one second.
+    return words(attoseconds / 1_000_000_000_000_000, "millisecond")
 }
