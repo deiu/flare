@@ -1,82 +1,68 @@
 import AppKit
-import CoreServices
 import Foundation
 
-// The reads that the guess of a place makes on the Mac: the installed and
-// running apps, the last used date of an app, and small files. They sit
-// behind a protocol, so the guess is plain logic and its tests give a fake
-// Mac instead of reading this one.
+// The reads that the editor list makes of the Mac: which apps macOS says can
+// open a folder, which app opens a file by default, and the name and bundle
+// ID of an app. They sit behind a protocol, so the order of the list is plain
+// logic and its tests give a fake Mac instead of reading this one. Flare
+// keeps no list of editors, and it reads no config file of any app (repo fix
+// plan design, section 4.0).
 
-/// PlaceEnvironment is what PlaceChooser reads of the Mac.
-public protocol PlaceEnvironment: Sendable {
-    /// installedApp gives the URL of the app with this bundle ID, or nil
-    /// when the Mac does not have it.
-    func installedApp(bundleID: String) -> URL?
-    /// isRunning says whether the app with this bundle ID runs now.
-    func isRunning(bundleID: String) -> Bool
-    /// lastUsed gives the date when the person last opened the app, or nil
-    /// when the Mac keeps none.
-    func lastUsed(_ app: URL) -> Date?
-    /// fileExists says whether a file or folder is at `path`.
-    func fileExists(_ path: String) -> Bool
-    /// readSmallFile gives the bytes of a regular file of at most 1 MB, or
-    /// nil for a bigger, missing or unreadable file.
-    func readSmallFile(_ path: String) -> Data?
-    /// home is the person's home folder, with no slash at the end.
-    var home: String { get }
+/// EditorEnvironment is what EditorChooser reads of the Mac.
+public protocol EditorEnvironment: Sendable {
+    /// appsThatOpen gives the apps that macOS says can open `url`
+    /// (Launch Services).
+    func appsThatOpen(_ url: URL) -> [URL]
+    /// defaultApp gives the app that macOS opens `url` with, or nil.
+    func defaultApp(for url: URL) -> URL?
+    /// displayName gives the name of the app that a person sees.
+    func displayName(of app: URL) -> String
+    /// bundleID gives the bundle ID of the app, or nil for a bundle with none.
+    func bundleID(of app: URL) -> String?
 }
 
-/// smallFileLimit is the most that readSmallFile reads. An MCP config is a
-/// few KB; the limit keeps a strange file from filling the app's memory.
-let smallFileLimit = 1 << 20
-
-/// MacPlaceEnvironment reads the real Mac.
-public struct MacPlaceEnvironment: PlaceEnvironment {
+/// MacEditorEnvironment asks the real Mac.
+public struct MacEditorEnvironment: EditorEnvironment {
     public init() {}
 
-    public var home: String {
-        NSHomeDirectory()
+    public func appsThatOpen(_ url: URL) -> [URL] {
+        NSWorkspace.shared.urlsForApplications(toOpen: url)
     }
 
-    public func installedApp(bundleID: String) -> URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    public func defaultApp(for url: URL) -> URL? {
+        NSWorkspace.shared.urlForApplication(toOpen: url)
     }
 
-    public func isRunning(bundleID: String) -> Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    public func displayName(of app: URL) -> String {
+        let name = FileManager.default.displayName(atPath: app.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
-    /// lastUsed reads the date that Spotlight keeps for each app
-    /// (kMDItemLastUsedDate), the same one that Finder shows as "Last
-    /// opened". It is a local metadata read; no program is run.
-    public func lastUsed(_ app: URL) -> Date? {
-        guard let item = MDItemCreateWithURL(nil, app as CFURL) else {
-            return nil
-        }
-        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+    public func bundleID(of app: URL) -> String? {
+        Bundle(url: app)?.bundleIdentifier
+    }
+}
+
+/// ChoiceStore keeps the choices of the person: UserDefaults in the app, a
+/// dictionary in tests.
+public protocol ChoiceStore: Sendable {
+    func string(forKey key: String) -> String?
+    func set(_ value: String?, forKey key: String)
+}
+
+/// DefaultsChoiceStore keeps the choices in UserDefaults.
+public struct DefaultsChoiceStore: ChoiceStore, @unchecked Sendable {
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
     }
 
-    public func fileExists(_ path: String) -> Bool {
-        FileManager.default.fileExists(atPath: path)
+    public func string(forKey key: String) -> String? {
+        defaults.string(forKey: key)
     }
 
-    /// readSmallFile reads only a regular file, so a pipe or a device at a
-    /// config path cannot block the app. It follows a link, because people
-    /// often keep their dotfiles as links into a repo.
-    public func readSmallFile(_ path: String) -> Data? {
-        let url = URL(fileURLWithPath: path, isDirectory: false)
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-            values.isRegularFile == true, let size = values.fileSize, size <= smallFileLimit,
-            let handle = try? FileHandle(forReadingFrom: url)
-        else {
-            return nil
-        }
-        defer { try? handle.close() }
-        // The file can grow between the size check and the read, so the
-        // read has its own limit.
-        guard let data = try? handle.read(upToCount: smallFileLimit + 1), data.count <= smallFileLimit else {
-            return nil
-        }
-        return data
+    public func set(_ value: String?, forKey key: String) {
+        defaults.set(value, forKey: key)
     }
 }
