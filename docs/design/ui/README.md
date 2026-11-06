@@ -1,6 +1,6 @@
 # Flare app UI design
 
-This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (step 3 of `docs/DECISIONS.md`). The design is not final. The owner approved the direction and the details below "for now". The app is built in stages in `app/` (`docs/superpowers/specs/2026-11-05-app-stages-design.md`). Stages 1 and 3 are built; stage 2 waits and stage 4 is next.
+This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (step 3 of `docs/DECISIONS.md`). The design is not final. The owner approved the direction and the details below "for now". The app is built in stages in `app/` (`docs/superpowers/specs/2026-11-05-app-stages-design.md`). Stages 1, 3 and 4 are built; stage 2 waits.
 
 ## What is here
 
@@ -37,7 +37,7 @@ The model of D:
 5. Two places to act: "Apps and tools" and "In your code". Code has one row per repo.
 6. Progress: "1 of 4 done on this Mac". A thing that the next scan does not find is done.
 7. The soft button next to the main button is "Tomorrow". It moves the thing to tomorrow. "Not relevant…" is only in the detail view.
-8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings. The footer shows a warning only when it changes the results.
+8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings (built in stage 4 as a tab of the Settings window, R193). The footer shows a warning only when it changes the results.
 9. Notifications (owner, ruling R69): Flare interrupts only for a proven threat: a flaw that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) with a fix, or a malicious package. The rest come in one daily summary at a time the user chooses.
 
 The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#f7867a`) for urgent, soft pastel reason labels, a pastel icon tile for each thing, and a filled square (certain) or a dashed square (not sure) so that severity reads without color.
@@ -68,4 +68,6 @@ The plan `docs/superpowers/plans/2026-11-05-things.md` built all of these in the
 - The scan output lists the things done since the last daily summary.
 - A "Tomorrow" mark puts one thing aside until a time (a snooze). The time is at most 48 hours ahead.
 
-The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). Their app work is built in stage 3 (plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`): the banner of each scan that records, the daily summary at 9:00 (the person chooses the time in stage 4), the app's own "Flare cannot see" alert, and the line "Notifications are off" in the popover. `app/Tests/FlareKitTests/TellRenderTests.swift` draws that line to the temporary folder; no stage 3 render is in `renders/`.
+The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). Their app work is built in stage 3 (plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`): the banner of each scan that records, the daily summary at 9:00 (the person chooses the time in the General tab of the Settings window, R194), the app's own "Flare cannot see" alert, and the line "Notifications are off" in the popover. `app/Tests/FlareKitTests/TellRenderTests.swift` draws that line to the temporary folder; no stage 3 render is in `renders/`.
+
+Stage 4 is built in the same plan: the Settings window, opened from the gear in the popover header, with the tabs General (the summary time, the notification state, start at login), Code folders, Agent access and Health. `app/Tests/FlareKitTests/SettingsRenderTests.swift` draws the tabs to the temporary folder; no stage 4 render is in `renders/`.
