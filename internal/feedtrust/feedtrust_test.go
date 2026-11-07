@@ -65,8 +65,15 @@ func TestABadKeyInTrustIsAnError(t *testing.T) {
 	}
 }
 
-func TestTheEmbeddedTrustParses(t *testing.T) {
-	if _, err := Keys(); err != nil {
+// The committed trust.json must parse and name at least one key: a build
+// with no trusted key could verify no feed, and URL falls back silently on a
+// broken file, so this test is the guard that such a file never ships.
+func TestTheCommittedTrustHasAKey(t *testing.T) {
+	keys, err := Keys()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(keys) == 0 {
+		t.Fatal("trust.json names no key")
 	}
 }

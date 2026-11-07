@@ -65,7 +65,7 @@ func Keys() ([]ed25519.PublicKey, error) {
 // URL returns the feed URL of the build: buildURL, else feed_url of
 // trust.json, else FallbackURL(home). fallback is true only in the last case.
 // A parse error of trust.json is not reported here: URL falls back silently.
-// Keys reports it, and TestTheEmbeddedTrustParses makes a broken trust.json
+// Keys reports it, and TestTheCommittedTrustHasAKey makes a broken trust.json
 // fail the tests.
 func URL(home string) (u string, fallback bool) {
 	if buildURL != "" {
