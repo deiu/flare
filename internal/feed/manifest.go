@@ -21,6 +21,19 @@ type Manifest struct {
 	Generated time.Time            `json:"generated"`
 	Seq       int64                `json:"seq"`
 	Shards    map[string]ShardInfo `json:"shards"`
+
+	// The next three fields are inside the signed body, never in the
+	// envelope, so a host or a proxy cannot change them (feed hosting spec
+	// 5.1 to 5.3). A manifest from before them reads as the zero values,
+	// which mean: no expiry, no key change and no move.
+
+	// Expires is the time after which the engine treats the feed as expired.
+	Expires time.Time `json:"expires,omitzero"`
+	// NextKey is a base64 Ed25519 public key that the engine stores so the
+	// signing key can change without a new app build.
+	NextKey string `json:"next_key,omitempty"`
+	// MovedTo is the absolute base URL where the feed now lives.
+	MovedTo string `json:"moved_to,omitempty"`
 }
 
 // ShardInfo describes one shard.
@@ -75,23 +88,40 @@ func SignManifest(m Manifest, key ed25519.PrivateKey) ([]byte, error) {
 
 // VerifyManifest checks the envelope signature and returns the manifest.
 func VerifyManifest(env []byte, pub ed25519.PublicKey) (Manifest, error) {
+	m, _, err := VerifyManifestWith(env, []ed25519.PublicKey{pub})
+	return m, err
+}
+
+// VerifyManifestWith checks the envelope against each key in order and
+// returns the manifest and the key that signed it, so the caller can tell a
+// feed signed by a built-in key from one signed by a key that the feed
+// announced. It returns ErrBadSignature when no key verifies, and when the
+// list is empty.
+func VerifyManifestWith(env []byte, keys []ed25519.PublicKey) (Manifest, ed25519.PublicKey, error) {
 	var e envelope
 	if err := json.Unmarshal(env, &e); err != nil {
-		return Manifest{}, ErrBadSignature
+		return Manifest{}, nil, ErrBadSignature
 	}
 	body, err := base64.StdEncoding.DecodeString(e.Body)
 	if err != nil {
-		return Manifest{}, ErrBadSignature
+		return Manifest{}, nil, ErrBadSignature
 	}
 	sig, err := base64.StdEncoding.DecodeString(e.Sig)
-	if err != nil || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, body, sig) {
-		return Manifest{}, ErrBadSignature
+	if err != nil {
+		return Manifest{}, nil, ErrBadSignature
 	}
-	var m Manifest
-	if err := json.Unmarshal(body, &m); err != nil {
-		return Manifest{}, fmt.Errorf("feed: decode manifest: %w", err)
+	for _, pub := range keys {
+		// ed25519.Verify panics on a key of the wrong size, so skip it.
+		if len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, body, sig) {
+			continue
+		}
+		var m Manifest
+		if err := json.Unmarshal(body, &m); err != nil {
+			return Manifest{}, nil, fmt.Errorf("feed: decode manifest: %w", err)
+		}
+		return m, pub, nil
 	}
-	return m, nil
+	return Manifest{}, nil, ErrBadSignature
 }
 
 // GenerateKeyFiles writes a new Ed25519 key pair as base64 text. The private

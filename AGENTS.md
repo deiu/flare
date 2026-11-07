@@ -38,7 +38,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | Path | What |
 |---|---|
 | `cmd/flare-pipeline/` | Pipeline CLI: `run` (`--accept-drops` accepts a refused shard drop, R68; the summary has the duration, bytes and requests of each source and a total line), `runs` (the run history of `pipeline.db`: `--limit`, `--sources`; read-only, no lock, never makes the file), `serve`, `keygen`, `mapping-candidates` |
-| `internal/feed/` | The feed format shared by the pipeline and the engine: records, shards, zstd codec, signed manifest |
+| `internal/feed/` | The feed format shared by the pipeline and the engine: records, shards, zstd codec, signed manifest (its signed body also holds `expires`, `next_key` and `moved_to`; `VerifyManifestWith` checks a set of keys and says which one signed) |
 | `internal/store/` | Pipeline SQLite state: records, change log, CVE facts, publish state, and the run history (`runs` and `run_sources`: times, result, seq, and per source the duration, downloads and rate limit waits; 90 days; `ReadRuns` reads it read-only) |
 | `internal/source/` | One package per source (`osv`, `cvelist`, `homebrew`, `nodejs`, `sofa`, `kev`, `epss`, `nvd`, `eol`, `chromerel`, `signals`, `mappingsrc`), plus `gitsync` for the two Git sources |
 | `internal/publish/` | Snapshots, deltas, retention, the signed manifest and the shard drop check (exit code 4, R68) |
