@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/store"
 )
 
 // The engine's own test fakes are not exported, so the round trip has its
@@ -322,5 +325,113 @@ func TestTheEngineSyncsAFeedWithAMoveAndANextKey(t *testing.T) {
 	}
 	if out.FeedSeq != rep.Seq || len(out.Stale) != 0 || len(out.Errors) != 0 {
 		t.Errorf("scan: feed seq %d (want %d), stale %v, errors %q", out.FeedSeq, rep.Seq, out.Stale, out.Errors)
+	}
+}
+
+// TestTheSignalsReachTheEngineThroughTheThreeShards checks the split of the
+// signals shard from end to end: one CVE gets a KEV entry, an Apple note, a
+// Google note, an EPSS score and a known severity in the pipeline, and the
+// engine, which reads only kev, epss and severity, must put all of them on
+// the finding. A field that one shard drops, or a join that skips a part,
+// shows here and in no unit test of one side.
+func TestTheSignalsReachTheEngineThroughTheThreeShards(t *testing.T) {
+	ctx := context.Background()
+	day := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	w := newWorld(t)
+
+	// The KEV and EPSS fixtures name kevCVE and no fixture record has that
+	// CVE, so an npm record takes it as an alias. The record has no severity
+	// of its own, so the finding's level can only come from the severity shard.
+	rec := strings.Replace(string(npmRecord("GHSA-test-1", t0, "1.0.0")),
+		`"summary"`, `"aliases":["`+kevCVE+`"],"summary"`, 1)
+	// The world's server already runs, so the write takes its lock, as
+	// setNPM does.
+	w.mu.Lock()
+	w.npm["GHSA-test-1"] = []byte(rec)
+	w.mu.Unlock()
+
+	// The SOFA Safari fixture says Apple saw CVE-2026-112626 exploited. A
+	// server of its own says the same of kevCVE, because the source replaces
+	// the Apple set on every run, so a fact written into the store would be
+	// cleared.
+	safari := strings.ReplaceAll(string(fixture(t, "sofa/testdata/safari.json")), "CVE-2026-112626", kevCVE)
+	sofa := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Write([]byte(safari))
+	}))
+	t.Cleanup(sofa.Close)
+	w.cfg.Sources.SOFASafari = sofa.URL
+
+	// The world has no Chrome post that names kevCVE and no CVE List record
+	// for it, so the Google note and the CNA severity go into the store
+	// before the run. Neither source clears them: the Google set only grows,
+	// and the CVE List writes the CNA severity only of CVEs it reads. With a
+	// CNA level, the NVD source does not look kevCVE up, so the level is the
+	// "high" of the store and not the "critical" of the NVD stub.
+	st, err := store.Open(w.cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGoogleExploited([]string{kevCVE}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetCVESeverities([]store.CVESeverity{{CVE: kevCVE, CNA: feed.Severity{Level: feed.SeverityHigh, Source: "cna"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := w.runAt(t, day.Add(10*time.Hour))
+	m := w.manifest(t)
+	for _, name := range []string{feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardSignals} {
+		if _, ok := m.Shards[name]; !ok {
+			t.Errorf("the manifest lists no %s shard", name)
+		}
+	}
+
+	code := t.TempDir()
+	writeTree(t, code, map[string]string{
+		"package.json": `{"name":"app","dependencies":{"pkg-GHSA-test-1":"0.9.0"}}`,
+		"package-lock.json": `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+			"":{"name":"app","dependencies":{"pkg-GHSA-test-1":"0.9.0"}},
+			"node_modules/pkg-GHSA-test-1":{"version":"0.9.0"}}}`,
+	})
+	out, _, err := engine.Run(ctx, engine.Options{
+		DataDir:       t.TempDir(),
+		FeedURL:       w.cfg.OutDir,
+		PubKeyPath:    w.cfg.SigningKey + ".pub",
+		Folders:       []string{code},
+		Areas:         []string{engine.AreaCode},
+		Workers:       1,
+		Home:          t.TempDir(),
+		Root:          t.TempDir(),
+		Now:           func() time.Time { return day.Add(10*time.Hour + 30*time.Minute) },
+		NoNotifyState: true,
+		Procs:         noProcesses{},
+		Ports:         noListeners{},
+		Docker:        dockerNotRunning,
+		LocalGos:      func() []engine.LocalGo { return nil },
+	})
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if out.FeedSeq != rep.Seq || len(out.Stale) != 0 || len(out.Missing) != 0 || len(out.Errors) != 0 {
+		t.Fatalf("scan: feed seq %d (want %d), stale %v, missing %v, errors %q",
+			out.FeedSeq, rep.Seq, out.Stale, out.Missing, out.Errors)
+	}
+	// The finding names the CVE alias as its vulnerability.
+	f, ok := findingFor(out.Findings, kevCVE, isPkg1)
+	if !ok {
+		t.Fatalf("no %s finding in %v", kevCVE, findingKeys(out.Findings))
+	}
+	if f.KEV == nil || !f.AppleExploited || !f.GoogleExploited {
+		t.Errorf("exploitation: kev %v, apple %v, google %v; want all three", f.KEV, f.AppleExploited, f.GoogleExploited)
+	}
+	// 0.5 and 0.9 are the row that epssFixture adds for kevCVE.
+	if f.EPSS != 0.5 || f.Percentile != 0.9 {
+		t.Errorf("epss %v, percentile %v; want 0.5 and 0.9", f.EPSS, f.Percentile)
+	}
+	if f.Severity.Level != feed.SeverityHigh {
+		t.Errorf("severity %q, want %q", f.Severity.Level, feed.SeverityHigh)
 	}
 }
