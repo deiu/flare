@@ -112,7 +112,7 @@ func BuildFeed(outDir string, seqDirs ...string) (feed.Manifest, error) {
 		if err := applyDir(st, dir, seq); err != nil {
 			return feed.Manifest{}, err
 		}
-		m, err = publish.Publish(st, outDir, seq, key, retention, epoch.Add(time.Duration(seq)*time.Hour), false)
+		m, err = publish.Publish(st, outDir, seq, key, retention, epoch.Add(time.Duration(seq)*time.Hour), false, publish.Fields{})
 		if err != nil {
 			return feed.Manifest{}, fmt.Errorf("publish seq %d of %s: %w", seq, dir, err)
 		}

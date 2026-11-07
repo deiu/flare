@@ -85,7 +85,7 @@ func (e *env) del(shard, id string, seq int64) {
 
 func (e *env) publish(seq int64, retention time.Duration, now time.Time) feed.Manifest {
 	e.t.Helper()
-	m, err := Publish(e.st, e.out, seq, e.key, retention, now, false)
+	m, err := Publish(e.st, e.out, seq, e.key, retention, now, false, Fields{})
 	if err != nil {
 		e.t.Fatalf("publish seq %d: %v", seq, err)
 	}
@@ -485,7 +485,7 @@ func TestPublishCrashKeepsOldManifest(t *testing.T) {
 	e.del("b", "B-1", s2)
 	boom := errors.New("boom")
 	beforeManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(2*time.Hour), false); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(2*time.Hour), false, Fields{}); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want boom", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
@@ -741,7 +741,7 @@ func TestPublishFailAfterManifest(t *testing.T) {
 	e.put("a", "A-0", "changed", s2)
 	boom := errors.New("state fail")
 	afterManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, Fields{}); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want state fail", err)
 	}
 	afterManifest = nil
@@ -763,7 +763,7 @@ func TestPublishFailAfterManifest(t *testing.T) {
 	s3 := e.begin()
 	e.put("b", "B-2", "new", s3)
 	beforeManifest = func() error { return boom }
-	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute), false); !errors.Is(err, boom) {
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute), false, Fields{}); !errors.Is(err, boom) {
 		t.Fatalf("publish err = %v, want boom", err)
 	}
 	beforeManifest = nil
@@ -803,7 +803,7 @@ func TestPublishReusesExistingSnapshot(t *testing.T) {
 	// state is not saved.
 	s3 := e.begin()
 	afterManifest = func() error { return errors.New("state fail") }
-	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(61*time.Minute), false); err == nil {
+	if _, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(61*time.Minute), false, Fields{}); err == nil {
 		t.Fatal("want error")
 	}
 	afterManifest = nil
@@ -902,7 +902,7 @@ func TestPublishRejectsOldSeq(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, seq := range []int64{s1, s2} {
-		if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0.Add(time.Minute), false); err == nil {
+		if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0.Add(time.Minute), false, Fields{}); err == nil {
 			t.Fatalf("publish at seq %d after %d: want error", seq, s2)
 		}
 	}
@@ -938,7 +938,7 @@ func TestPublishCleanupError(t *testing.T) {
 
 	s2 := e.begin()
 	e.put("a", "A-1", "changed", s2)
-	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false)
+	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, Fields{})
 	if !errors.Is(err, ErrCleanup) {
 		t.Fatalf("err = %v, want ErrCleanup", err)
 	}
@@ -977,7 +977,7 @@ func TestPublishRefusesSeqNotAfterFeed(t *testing.T) {
 		if err != nil || seq != want {
 			t.Fatalf("seq %d err %v", seq, err)
 		}
-		_, err = Publish(fresh, e.out, seq, e.key, time.Hour, t0, false)
+		_, err = Publish(fresh, e.out, seq, e.key, time.Hour, t0, false, Fields{})
 		if !errors.Is(err, ErrSeqBehindFeed) || !strings.Contains(err.Error(), "seq 3") {
 			t.Fatalf("seq %d: err = %v, want ErrSeqBehindFeed", seq, err)
 		}
@@ -1003,7 +1003,7 @@ func TestPublishRefusesUnreadableManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.out, "manifest.json"), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Publish(e.st, e.out, s, e.key, time.Hour, t0, false); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+	if _, err := Publish(e.st, e.out, s, e.key, time.Hour, t0, false, Fields{}); err == nil || !strings.Contains(err.Error(), "manifest.json") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, ok, err := FeedSeq(t.TempDir()); ok || err != nil {
@@ -1131,7 +1131,7 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 				}
 			}
 
-			m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), c.accept)
+			m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), c.accept, Fields{})
 
 			if c.want != nil {
 				var de *DropError
@@ -1166,5 +1166,30 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPublishSetsExpiresNextKeyAndMovedTo(t *testing.T) {
+	e := newEnv(t)
+	seq := e.begin()
+	e.put("npm", "GHSA-1", "one", seq)
+	f := Fields{ValidFor: 48 * time.Hour, NextKey: "bmV4dA==", MovedTo: "https://feed.example.test/flare/"}
+	if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0, false, f); err != nil {
+		t.Fatal(err)
+	}
+	// readManifest verifies the signature, so the fields are signed.
+	m := e.readManifest()
+	if !m.Expires.Equal(t0.Add(48*time.Hour)) || m.NextKey != f.NextKey || m.MovedTo != f.MovedTo {
+		t.Errorf("manifest fields = %v, %q, %q; want %v, %q, %q", m.Expires, m.NextKey, m.MovedTo, t0.Add(48*time.Hour), f.NextKey, f.MovedTo)
+	}
+}
+
+func TestPublishWithNoFieldsKeepsTheOldManifest(t *testing.T) {
+	e := newEnv(t)
+	seq := e.begin()
+	e.put("npm", "GHSA-1", "one", seq)
+	m := e.publish(seq, time.Hour, t0)
+	if !m.Expires.IsZero() || m.NextKey != "" || m.MovedTo != "" {
+		t.Errorf("manifest fields = %v, %q, %q; want none", m.Expires, m.NextKey, m.MovedTo)
 	}
 }

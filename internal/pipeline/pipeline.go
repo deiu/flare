@@ -3,7 +3,10 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -181,6 +184,12 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	if err != nil {
 		return rep, fmt.Errorf("load signing key: %w", err)
 	}
+	// The next key is read with the signing key, so a bad file fails before
+	// any download.
+	fields, err := feedFields(cfg, key)
+	if err != nil {
+		return rep, err
+	}
 	m, err := loadMapping(cfg.MappingFile)
 	if err != nil {
 		return rep, err
@@ -295,7 +304,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	}
 
 	pstart := h.now()
-	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, pstart.UTC(), o.AcceptDrops)
+	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, pstart.UTC(), o.AcceptDrops, fields)
 	rep.PublishDuration = h.now().Sub(pstart)
 	if de := (*publish.DropError)(nil); errors.As(err, &de) {
 		// The sources kept what they stored; the next run publishes it once
@@ -393,4 +402,41 @@ func sourceLogAttrs(sr store.SourceRun) []any {
 		a = append(a, "rate_limit_stop", true, "skipped", sr.Skipped)
 	}
 	return a
+}
+
+// feedFields reads the signed manifest fields from cfg. The next key must be
+// a public key that differs from the signing key: announcing the key that
+// already signs would be a rotation that changes nothing.
+func feedFields(cfg config.Config, signing ed25519.PrivateKey) (publish.Fields, error) {
+	f := publish.Fields{ValidFor: cfg.ManifestValidFor, MovedTo: cfg.MovedTo}
+	if cfg.NextKey == "" {
+		return f, nil
+	}
+	// A public key file is world readable (keygen writes 0644) and a private
+	// one is not (0600). A private key file reads as a valid 32 byte key, so
+	// these two checks keep the seed of the next key out of the manifest.
+	info, err := os.Stat(cfg.NextKey)
+	if err != nil {
+		return publish.Fields{}, fmt.Errorf("%w: load next_key: %w", config.ErrFeedField, err)
+	}
+	if info.Mode().Perm()&0o044 == 0 {
+		return publish.Fields{}, fmt.Errorf("%w: next_key is not readable by group or other, so it looks like a private key file", config.ErrFeedField)
+	}
+	if _, err := os.Stat(cfg.NextKey + ".pub"); err == nil {
+		return publish.Fields{}, fmt.Errorf("%w: next_key has a .pub file beside it, so it looks like a private key file", config.ErrFeedField)
+	}
+	next, err := feed.LoadPublicKey(cfg.NextKey)
+	if err != nil {
+		return publish.Fields{}, fmt.Errorf("%w: load next_key: %w", config.ErrFeedField, err)
+	}
+	if next.Equal(signing.Public()) {
+		return publish.Fields{}, fmt.Errorf("%w: next_key is the public key of the signing key", config.ErrFeedField)
+	}
+	// A private key file also reads as 32 bytes. Announcing the seed of the
+	// signing key would publish the secret, so refuse that file by name.
+	if bytes.Equal(next, signing.Seed()) {
+		return publish.Fields{}, fmt.Errorf("%w: next_key is the private key file of the signing key", config.ErrFeedField)
+	}
+	f.NextKey = base64.StdEncoding.EncodeToString(next)
+	return f, nil
 }

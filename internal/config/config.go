@@ -2,7 +2,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +13,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
+
+// ErrFeedField marks a refused manifest_valid_for, next_key or moved_to.
+var ErrFeedField = errors.New("invalid feed field")
 
 // NVDConfig controls NVD lookups.
 type NVDConfig struct {
@@ -48,7 +53,15 @@ type Config struct {
 	HTTPConcurrency int           `yaml:"http_concurrency"`
 	NVD             NVDConfig     `yaml:"nvd"`
 	DeltaRetention  time.Duration `yaml:"delta_retention"`
-	Sources         SourceURLs    `yaml:"sources"`
+	// ManifestValidFor is how long a manifest says the feed is valid: the
+	// signed expires is the publish time plus this (ruling R315).
+	ManifestValidFor time.Duration `yaml:"manifest_valid_for"`
+	// NextKey is the path of a public key file that the manifest announces
+	// as the next signing key. Empty means no announcement.
+	NextKey string `yaml:"next_key"`
+	// MovedTo is the base URL where the feed now lives. Empty means no move.
+	MovedTo string     `yaml:"moved_to"`
+	Sources SourceURLs `yaml:"sources"`
 }
 
 // DefaultWorkers returns max(1, min(4, numCPU/2)).
@@ -67,6 +80,9 @@ func defaults() Config {
 		HTTPConcurrency: 8,
 		NVD:             NVDConfig{Enabled: true, APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200},
 		DeltaRetention:  168 * time.Hour,
+		// An hourly pipeline may be off for a day and a night, so the
+		// default leaves room before the feed counts as expired.
+		ManifestValidFor: 48 * time.Hour,
 		Sources: SourceURLs{
 			OSV:                "https://storage.googleapis.com/osv-vulnerabilities",
 			CVEListReleasesAPI: "https://api.github.com/repos/CVEProject/cvelistV5/releases",
@@ -107,7 +123,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("find home folder: %w", err)
 	}
-	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile} {
+	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile, &cfg.NextKey} {
 		*p = expandHome(*p, home)
 	}
 	return cfg, nil
@@ -124,6 +140,31 @@ func (c Config) validate() error {
 		return fmt.Errorf("workers must be 0 (the default) or more, not %d", c.Workers)
 	case c.NVD.MaxLookupsPerRun < 0:
 		return fmt.Errorf("nvd max_lookups_per_run must be 0 or more, not %d", c.NVD.MaxLookupsPerRun)
+	case c.ManifestValidFor <= 0:
+		return fmt.Errorf("%w: manifest_valid_for must be greater than 0, not %v", ErrFeedField, c.ManifestValidFor)
+	}
+	return checkMovedTo(c.MovedTo)
+}
+
+// checkMovedTo accepts an empty value or an absolute http or https URL with
+// a host and no user, query or fragment. The engine refuses any other
+// target, so the pipeline refuses to sign one.
+func checkMovedTo(s string) error {
+	if s == "" {
+		return nil
+	}
+	u, err := url.Parse(s)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: moved_to is not a URL: %v", ErrFeedField, err)
+	case u.Scheme != "http" && u.Scheme != "https":
+		return fmt.Errorf("%w: moved_to must start with http:// or https://", ErrFeedField)
+	case u.Host == "" || u.Hostname() == "":
+		return fmt.Errorf("%w: moved_to has no host", ErrFeedField)
+	case u.User != nil:
+		return fmt.Errorf("%w: moved_to must not hold a user name", ErrFeedField)
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(s, "#"):
+		return fmt.Errorf("%w: moved_to must not hold a query or a fragment", ErrFeedField)
 	}
 	return nil
 }

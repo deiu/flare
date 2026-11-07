@@ -118,6 +118,23 @@ bin/flare-pipeline run --config pipeline.local.yaml --accept-drops
 
 Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source. After you fix an OSV or CVE List source, run once with `bin/flare-pipeline run --config pipeline.local.yaml --full` (`make feed FULL=1`, without `--accept-drops`): only a `--full` run deletes the missing records and gets all records again, because an hourly run is incremental. That run publishes your real feed.
 
+## Rotate the key or move the feed
+
+Three keys of `pipeline.yaml` put signed words in the manifest. Each run signs them again, so they stay in the feed as long as the key is set.
+
+- `manifest_valid_for` (default `48h`): the manifest says it is valid until the publish time plus this value (`expires`). An engine shows the feed as expired after that time. Keep it longer than the longest time that the pipeline Mac may be off.
+- `next_key`: the path of a public key file. The manifest announces this key. An engine that reads it stores the key and accepts it later, so the signing key can change with no new app build. The run refuses a `next_key` that is the public key or the private key file of `signing_key`, and a file that looks like a private key: one that group and other cannot read, or one with a `.pub` file beside it. Give it the `.pub` file, never the private file.
+- `moved_to`: the new base URL of the feed (`http://` or `https://`, no user name, no query, no fragment). An engine that reads it reads the feed from that address from then on. Serve the same feed at the new address before you set it. A move reaches every app that reads the old address, so set it only when you mean it.
+
+A run with a bad `next_key` or `moved_to` fails before it downloads anything. Keep `moved_to` set until nobody reads the old address any more.
+
+To rotate the signing key:
+
+1. Make the next key. `flare-pipeline keygen` writes to the `signing_key` path and never overwrites a file, so use a second config file with another `signing_key` path (for example `signing_key: ~/Library/Application Support/flare-pipeline/next.key`) and run `flare-pipeline keygen --config <that file>`. It writes `next.key` (private) and `next.key.pub` (public). Keep `next.key` safe and out of the repo.
+2. Set `next_key` in `pipeline.yaml` to the path of `next.key.pub`. Each run now announces it.
+3. In the next app build, add the new public key to `internal/feedtrust/trust.json` (spec 5.1). Do this before the switch, so a Mac that is updated later still trusts the new key.
+4. After at least 90 days, set `signing_key` to the new private key and remove `next_key`. Every Mac that saw the announcement, or that runs a build with the new key, accepts the feed.
+
 ## Look at the feed
 
 ```sh

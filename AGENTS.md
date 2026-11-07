@@ -41,7 +41,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `internal/feed/` | The feed format shared by the pipeline and the engine: records, shards, zstd codec, signed manifest (its signed body also holds `expires`, `next_key` and `moved_to`; `VerifyManifestWith` checks a set of keys and says which one signed) |
 | `internal/store/` | Pipeline SQLite state: records, change log, CVE facts, publish state, and the run history (`runs` and `run_sources`: times, result, seq, and per source the duration, downloads and rate limit waits; 90 days; `ReadRuns` reads it read-only) |
 | `internal/source/` | One package per source (`osv`, `cvelist`, `homebrew`, `nodejs`, `sofa`, `kev`, `epss`, `nvd`, `eol`, `chromerel`, `signals`, `mappingsrc`), plus `gitsync` for the two Git sources |
-| `internal/publish/` | Snapshots, deltas, retention, the signed manifest and the shard drop check (exit code 4, R68) |
+| `internal/publish/` | Snapshots, deltas, retention, the signed manifest (`Fields` sets its `expires`, `next_key` and `moved_to`, from the `manifest_valid_for`, `next_key` and `moved_to` keys of `pipeline.yaml`, R315) and the shard drop check (exit code 4, R68) |
 | `internal/pipeline/` | Run order, error handling, the run report |
 | `internal/mapping/`, `mapping/products.yaml`, `mapping/embed.go` | The product mapping that connects Mac apps and runtimes to CVE records; `mapping/embed.go` builds the file into the binary |
 | `internal/osvjson/`, `internal/severity/`, `internal/actions/` | OSV parsing, CVSS to severity, fix action rules |

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,6 +59,9 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.DeltaRetention != 168*time.Hour {
 		t.Errorf("DeltaRetention = %v", cfg.DeltaRetention)
+	}
+	if cfg.ManifestValidFor != 48*time.Hour || cfg.NextKey != "" || cfg.MovedTo != "" {
+		t.Errorf("feed fields = %v, %q, %q; want 48h and no key and no move", cfg.ManifestValidFor, cfg.NextKey, cfg.MovedTo)
 	}
 	wantEco := []string{"npm", "PyPI", "Go", "crates.io", "Maven", "RubyGems", "Packagist", "VSCode", "Debian", "Ubuntu", "Alpine"}
 	if !reflect.DeepEqual(cfg.OSVEcosystems, wantEco) {
@@ -152,5 +156,48 @@ func TestLoadAcceptsBounds(t *testing.T) {
 		if _, err := Load(writeYAML(t, body)); err != nil {
 			t.Errorf("%q: %v", body, err)
 		}
+	}
+}
+
+func TestConfigChecksTheFeedFields(t *testing.T) {
+	cases := []struct {
+		name, body string
+		ok         bool
+	}{
+		{"valid for zero", "manifest_valid_for: 0s\n", false},
+		{"valid for negative", "manifest_valid_for: -1h\n", false},
+		{"valid for one hour", "manifest_valid_for: 1h\n", true},
+		{"moved to https", "moved_to: https://feed.example.test/flare/\n", true},
+		{"moved to http with a port", "moved_to: http://127.0.0.1:8788/\n", true},
+		{"moved to empty", "moved_to: \"\"\n", true},
+		{"moved to a path", "moved_to: /var/feed\n", false},
+		{"moved to a file URL", "moved_to: file:///var/feed\n", false},
+		{"moved to a relative URL", "moved_to: feed.example.test/flare\n", false},
+		{"moved to no host", "moved_to: https:///flare\n", false},
+		{"moved to a user", "moved_to: https://user:pw@feed.example.test/\n", false},
+		{"moved to a query", "moved_to: https://feed.example.test/?a=1\n", false},
+		{"moved to an empty query", "moved_to: https://feed.example.test/?\n", false},
+		{"moved to a fragment", "moved_to: https://feed.example.test/#x\n", false},
+		{"moved to an empty fragment", "moved_to: https://feed.example.test/#\n", false},
+	}
+	for _, c := range cases {
+		_, err := Load(writeYAML(t, c.body))
+		switch {
+		case c.ok && err != nil:
+			t.Errorf("%s: %v, want it accepted", c.name, err)
+		case !c.ok && !errors.Is(err, ErrFeedField):
+			t.Errorf("%s: err = %v, want ErrFeedField", c.name, err)
+		}
+	}
+}
+
+func TestNextKeyPathExpandsTilde(t *testing.T) {
+	cfg, err := Load(writeYAML(t, "next_key: ~/keys/next.pub\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	if cfg.NextKey != filepath.Join(home, "keys", "next.pub") {
+		t.Errorf("NextKey = %q", cfg.NextKey)
 	}
 }

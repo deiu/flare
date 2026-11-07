@@ -2,12 +2,16 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
@@ -189,5 +193,134 @@ func TestThePipelineFeedIsReadByTheEngine(t *testing.T) {
 	}
 	if _, ok := findingFor(out.Findings, "CVE-2024-7971", isChrome); !ok {
 		t.Errorf("second scan: the Chrome finding is gone from %v", findingKeys(out.Findings))
+	}
+}
+
+// nextKeyFile writes the public key of a new key pair and returns its path
+// and its base64 text.
+func nextKeyFile(t *testing.T) (path, text string) {
+	t.Helper()
+	dir := t.TempDir()
+	path = filepath.Join(dir, "next.pub")
+	if err := feed.GenerateKeyFiles(filepath.Join(dir, "next.key"), path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, strings.TrimSpace(string(b))
+}
+
+func TestRunSignsTheFeedFields(t *testing.T) {
+	w := newWorld(t)
+	w.cfg.NextKey, _ = nextKeyFile(t)
+	w.cfg.MovedTo = "https://feed.example.test/flare/"
+	at := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
+	w.runAt(t, at)
+	m := w.manifest(t)
+	b, err := os.ReadFile(w.cfg.NextKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Expires.Equal(at.Add(48*time.Hour)) || m.NextKey != strings.TrimSpace(string(b)) || m.MovedTo != w.cfg.MovedTo {
+		t.Errorf("manifest fields = %v, %q, %q", m.Expires, m.NextKey, m.MovedTo)
+	}
+}
+
+func TestRunRefusesABadNextKeyBeforeAnyDownload(t *testing.T) {
+	cases := map[string]func(w *world) string{
+		"a missing file":                     func(w *world) string { return filepath.Join(t.TempDir(), "none.pub") },
+		"the signing key":                    func(w *world) string { return w.cfg.SigningKey + ".pub" },
+		"the private key of the signing key": func(w *world) string { return w.cfg.SigningKey },
+		// Mode 0644 hides the permission check, so the seed check is the
+		// only guard of this row.
+		"a readable copy of the signing seed": func(w *world) string {
+			b, err := os.ReadFile(w.cfg.SigningKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := filepath.Join(t.TempDir(), "copy.pub")
+			if err := os.WriteFile(p, b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		},
+		"the private file of the next key": func(w *world) string {
+			dir := t.TempDir()
+			priv := filepath.Join(dir, "next.key")
+			if err := feed.GenerateKeyFiles(priv, priv+".pub"); err != nil {
+				t.Fatal(err)
+			}
+			return priv
+		},
+		// No .pub file sits beside it, so only the permission check can
+		// refuse this row.
+		"a file that only its owner can read": func(w *world) string {
+			dir := t.TempDir()
+			priv := filepath.Join(dir, "next.key")
+			if err := feed.GenerateKeyFiles(priv, filepath.Join(dir, "other.pub")); err != nil {
+				t.Fatal(err)
+			}
+			return priv
+		},
+		// Mode 0644 hides the permission check, so only the sibling check
+		// can refuse this row.
+		"a sibling dot pub file": func(w *world) string {
+			dir := t.TempDir()
+			priv := filepath.Join(dir, "next.key")
+			if err := feed.GenerateKeyFiles(priv, priv+".pub"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(priv, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return priv
+		},
+	}
+	for name, path := range cases {
+		w := newWorld(t)
+		w.cfg.NextKey = path(w)
+		_, err := run(context.Background(), w.cfg, Options{}, testHooks())
+		if !errors.Is(err, config.ErrFeedField) {
+			t.Errorf("%s: err = %v, want ErrFeedField", name, err)
+		}
+		if n := w.hits.Load(); n != 0 {
+			t.Errorf("%s: %d requests before the next key check", name, n)
+		}
+		if _, err := os.Stat(w.cfg.DBPath); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: store file: %v, want it not created", name, err)
+		}
+	}
+}
+
+// TestTheEngineSyncsAFeedWithAMoveAndANextKey checks that the new signed
+// fields do not break a reader: the engine verifies the signature and syncs.
+func TestTheEngineSyncsAFeedWithAMoveAndANextKey(t *testing.T) {
+	day := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
+	w := newWorld(t)
+	w.cfg.NextKey, _ = nextKeyFile(t)
+	w.cfg.MovedTo = "https://feed.example.test/flare/"
+	rep := w.runAt(t, day.Add(10*time.Hour))
+	out, _, err := engine.Run(context.Background(), engine.Options{
+		DataDir:       t.TempDir(),
+		FeedURL:       w.cfg.OutDir,
+		PubKeyPath:    w.cfg.SigningKey + ".pub",
+		Areas:         []string{engine.AreaMac},
+		Workers:       1,
+		Home:          t.TempDir(),
+		Root:          t.TempDir(),
+		Now:           func() time.Time { return day.Add(10*time.Hour + 30*time.Minute) },
+		NoNotifyState: true,
+		Procs:         noProcesses{},
+		Ports:         noListeners{},
+		Docker:        dockerNotRunning,
+		LocalGos:      func() []engine.LocalGo { return nil },
+	})
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if out.FeedSeq != rep.Seq || len(out.Stale) != 0 || len(out.Errors) != 0 {
+		t.Errorf("scan: feed seq %d (want %d), stale %v, errors %q", out.FeedSeq, rep.Seq, out.Stale, out.Errors)
 	}
 }

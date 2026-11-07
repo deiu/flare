@@ -10,6 +10,16 @@ eol_products: [nodejs, python, go, debian, ubuntu, alpine]
 workers: 0            # 0 means max(1, min(4, NumCPU/2))
 http_concurrency: 8
 delta_retention: 168h
+# How long a manifest says the feed is valid. The signed "expires" is the
+# publish time plus this. An app shows the feed as expired after that time.
+manifest_valid_for: 48h
+# The path of a public key file. The manifest announces it as the next
+# signing key, so an app learns it with no new build. Empty means none.
+next_key: ""
+# The base URL where the feed now lives (http:// or https://, no user, no
+# query). The manifest tells every app to read the feed there. Empty means
+# no move.
+moved_to: ""
 nvd:
   enabled: true
   api_key_env: FLARE_NVD_API_KEY

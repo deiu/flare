@@ -85,6 +85,18 @@ const (
 	tmpMarker    = ".tmp-"
 )
 
+// Fields are the signed manifest fields that the operator sets (feed hosting
+// spec 5.1 to 5.3). The zero value gives a manifest in the old form: no
+// expiry, no key announcement and no move.
+type Fields struct {
+	// ValidFor sets expires to now plus ValidFor. Zero or less sets none.
+	ValidFor time.Duration
+	// NextKey is the base64 public key that the manifest announces.
+	NextKey string
+	// MovedTo is the base URL that the manifest points to.
+	MovedTo string
+}
+
 // Publish writes the files for run seq to outDir and returns the new manifest.
 // A shard with no snapshot gets one at seq. A shard with changes since its last
 // publish gets one delta to seq. A shard gets a new snapshot when its deltas
@@ -107,7 +119,9 @@ const (
 // Each listed shard carries its record count. When a shard holds far fewer
 // records than the manifest in outDir says it had (see Drop), Publish returns
 // a *DropError and writes nothing, unless acceptDrops is set (ruling R68).
-func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool) (feed.Manifest, error) {
+//
+// fields sets the expires, next_key and moved_to of the manifest.
+func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool, fields Fields) (feed.Manifest, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return feed.Manifest{}, errors.New("publish: invalid private key")
 	}
@@ -148,7 +162,11 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
 	}
-	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards))}
+	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards)),
+		NextKey: fields.NextKey, MovedTo: fields.MovedTo}
+	if fields.ValidFor > 0 {
+		m.Expires = now.Add(fields.ValidFor)
+	}
 	for _, shard := range shards {
 		p, err := publishShard(st, outDir, shard, states[shard], seq, retention, now)
 		if err != nil {

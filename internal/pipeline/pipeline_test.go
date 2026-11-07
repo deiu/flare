@@ -219,16 +219,17 @@ func newWorld(t *testing.T) *world {
 
 	dir := t.TempDir()
 	w.cfg = config.Config{
-		CacheDir:        filepath.Join(dir, "cache"),
-		OutDir:          filepath.Join(dir, "feed"),
-		DBPath:          filepath.Join(dir, "pipeline.db"),
-		SigningKey:      filepath.Join(dir, "feed.key"),
-		OSVEcosystems:   []string{"npm"},
-		EOLProducts:     []string{"nodejs"},
-		Workers:         2,
-		HTTPConcurrency: 4,
-		NVD:             config.NVDConfig{Enabled: true, APIKeyEnv: "FLARE_TEST_NVD_KEY_NOT_SET", MaxLookupsPerRun: 50},
-		DeltaRetention:  168 * time.Hour,
+		CacheDir:         filepath.Join(dir, "cache"),
+		OutDir:           filepath.Join(dir, "feed"),
+		DBPath:           filepath.Join(dir, "pipeline.db"),
+		SigningKey:       filepath.Join(dir, "feed.key"),
+		OSVEcosystems:    []string{"npm"},
+		EOLProducts:      []string{"nodejs"},
+		Workers:          2,
+		HTTPConcurrency:  4,
+		NVD:              config.NVDConfig{Enabled: true, APIKeyEnv: "FLARE_TEST_NVD_KEY_NOT_SET", MaxLookupsPerRun: 50},
+		DeltaRetention:   168 * time.Hour,
+		ManifestValidFor: 48 * time.Hour,
 		Sources: config.SourceURLs{
 			OSV:                w.srv.URL + "/osv",
 			CVEListReleasesAPI: w.srv.URL + "/cve/releases",
