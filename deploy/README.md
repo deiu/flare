@@ -31,7 +31,7 @@ Edit the copy if you need other values. The defaults are correct for most users.
 flare-pipeline keygen --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
 ```
 
-This writes the private key to the `signing_key` path and the public key to the same path with `.pub` added. Keep the private key secret. Give the public key to the engine. The command does not overwrite a key that exists.
+This writes the private key to the `signing_key` path and the public key to the same path with `.pub` added. Keep the private key secret. The engine reads the public key file only when you give it with `--pubkey`: an app build trusts only the public keys in `internal/feedtrust/trust.json`, so a new key needs its public key there and a new app build, or a key rotation ("Rotate the key or move the feed" below). The command does not overwrite a key that exists.
 
 ## 4. Install the job
 
@@ -126,7 +126,7 @@ Three keys of `pipeline.yaml` put signed words in the manifest. Each run signs t
 - `next_key`: the path of a public key file. The manifest announces this key. An engine that reads it stores the key and accepts it later, so the signing key can change with no new app build. The run refuses a `next_key` that is the public key or the private key file of `signing_key`, and a file that looks like a private key: one that group and other cannot read, or one with a `.pub` file beside it. Give it the `.pub` file, never the private file.
 - `moved_to`: the new base URL of the feed (`http://` or `https://`, no user name, no query, no fragment). An engine that reads it reads the feed from that address from then on. Serve the same feed at the new address before you set it. A move reaches every app that reads the old address, so set it only when you mean it.
 
-A run with a bad `next_key` or `moved_to` fails before it downloads anything. Keep `moved_to` set until nobody reads the old address any more.
+A run with a bad `next_key` or `moved_to` fails before it downloads anything. Keep `moved_to` set until nobody reads the old address any more. An engine keeps a move until `flare-engine sync --reset`, and it refuses a move back to an address that it left, so a move back needs that reset on each Mac.
 
 To rotate the signing key:
 

@@ -30,8 +30,9 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 - `docs/design/ui/README.md`: the UI design talk for the app: the chosen
   direction, the boards and their renders.
 - `docs/QA.md`: the live QA plans (the engine, Task 23, the app stage 1
-  check in section 4b and the app stages 3 and 4 check in section 4c), the
-  owner's "please verify" lists and the decisions that wait for the owner.
+  check in section 4b, the app stages 3 and 4 check in section 4c and the
+  feed decoupling check in section 4d), the owner's "please verify" lists
+  and the decisions that wait for the owner.
 
 ## Repo map
 
