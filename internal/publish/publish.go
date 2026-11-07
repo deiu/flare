@@ -95,6 +95,11 @@ type Fields struct {
 	NextKey string
 	// MovedTo is the base URL that the manifest points to.
 	MovedTo string
+	// Retired lists shards that leave the feed. Publish does not list them,
+	// skips them in the R68 drop check, drops their store rows with
+	// DropShard after the manifest is in place, and removeUnlisted deletes
+	// their files (spec 5.7, R383).
+	Retired []string
 }
 
 // Publish writes the files for run seq to outDir and returns the new manifest.
@@ -105,11 +110,13 @@ type Fields struct {
 // snapshot has passed them.
 //
 // The manifest lists every shard with records or changes, and every shard
-// published before, so an emptied shard stays listed. seq must be greater than
-// every saved LastPublishedSeq.
+// published before, so an emptied shard stays listed, except a retired shard
+// (fields.Retired), which is never listed. seq must be greater than every
+// saved LastPublishedSeq.
 //
-// After manifest.json is in place, Publish saves the publish state, prunes the
-// change log up to seq and deletes unlisted snapshot and delta files. If the
+// After manifest.json is in place, Publish saves the publish state, drops the
+// store rows of the retired shards, prunes the change log up to seq and
+// deletes unlisted snapshot and delta files. If the
 // deletion fails, Publish returns the manifest and an error that wraps
 // ErrCleanup; the publish is complete.
 //
@@ -131,7 +138,11 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	} else if hasPrev && seq <= prev.Seq {
 		return feed.Manifest{}, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev.Seq, outDir)
 	}
-	shards, err := listShards(st)
+	retired := make(map[string]bool, len(fields.Retired))
+	for _, sh := range fields.Retired {
+		retired[sh] = true
+	}
+	shards, err := listShards(st, retired)
 	if err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: list shards: %w", err)
 	}
@@ -155,7 +166,7 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	}
 	// The check comes before the first folder or file, so a refused publish
 	// leaves the feed folder exactly as the last publish left it.
-	if drops := findDrops(prev, counts); len(drops) > 0 && !acceptDrops {
+	if drops := findDrops(prev, counts, retired); len(drops) > 0 && !acceptDrops {
 		return feed.Manifest{}, &DropError{Drops: drops}
 	}
 	root := filepath.Join(outDir, shardsDir)
@@ -206,11 +217,19 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 			return feed.Manifest{}, fmt.Errorf("publish: save state of %s: %w", shard, err)
 		}
 	}
+	// The manifest no longer names a retired shard, so its rows can go. A
+	// crash before this point leaves them, and the next publish drops them
+	// again; they never reach a reader, because listShards skips them.
+	for _, sh := range fields.Retired {
+		if err := st.DropShard(sh); err != nil {
+			return feed.Manifest{}, fmt.Errorf("publish: drop retired shard %s: %w", sh, err)
+		}
+	}
 	// Every change up to seq is now in a listed snapshot or delta.
 	if err := st.PruneChanges(seq); err != nil {
 		return feed.Manifest{}, fmt.Errorf("publish: prune changes: %w", err)
 	}
-	if err := removeUnlisted(outDir, m); err != nil {
+	if err := removeUnlisted(outDir, m, retired); err != nil {
 		return m, fmt.Errorf("%w: %w", ErrCleanup, err)
 	}
 	return m, nil
@@ -254,13 +273,14 @@ func readManifest(outDir string) (m feed.Manifest, ok bool, err error) {
 }
 
 // findDrops compares the counts of the last manifest with the store counts
-// now and returns the drops sorted by shard. A shard with no count in prev
-// (a new shard, or a manifest from before the count) is never a drop,
-// because there is nothing to compare with.
-func findDrops(prev feed.Manifest, counts map[string]int64) []Drop {
+// now and returns the drops sorted by shard. A retired shard is skipped. A
+// shard with no count in prev (a new shard, or a manifest from before the
+// count) is never a drop, because there is nothing to compare with.
+func findDrops(prev feed.Manifest, counts map[string]int64, retired map[string]bool) []Drop {
 	var drops []Drop
 	for shard, si := range prev.Shards {
-		if si.Records <= 0 {
+		// A retired shard leaves on purpose, so its loss is no drop.
+		if si.Records <= 0 || retired[shard] {
 			continue
 		}
 		lost := si.Records - counts[shard]
@@ -274,8 +294,9 @@ func findDrops(prev feed.Manifest, counts map[string]int64) []Drop {
 
 // listShards returns the shards with records or changes, and the shards
 // published before. An emptied shard stays listed, so readers learn of its
-// deletes and its files stay valid if it gets records again.
-func listShards(st *store.Store) ([]string, error) {
+// deletes and its files stay valid if it gets records again. A retired shard
+// is the exception: it is left out even when it has rows or a publish state.
+func listShards(st *store.Store, retired map[string]bool) ([]string, error) {
 	live, err := st.Shards()
 	if err != nil {
 		return nil, err
@@ -287,7 +308,7 @@ func listShards(st *store.Store) ([]string, error) {
 	seen := make(map[string]bool, len(live)+len(published))
 	var out []string
 	for _, sh := range append(live, published...) {
-		if !seen[sh] {
+		if !seen[sh] && !retired[sh] {
 			seen[sh] = true
 			out = append(out, sh)
 		}
@@ -518,8 +539,9 @@ func ownFile(name string) bool {
 }
 
 // removeUnlisted deletes snapshot, delta and stale temp files under
-// outDir/shards that m does not list, and stale manifest temp files.
-func removeUnlisted(outDir string, m feed.Manifest) error {
+// outDir/shards that m does not list, the empty folders of retired shards,
+// and stale manifest temp files.
+func removeUnlisted(outDir string, m feed.Manifest, retired map[string]bool) error {
 	listed := make(map[string]bool)
 	for _, si := range m.Shards {
 		listed[si.Snapshot.Path] = true
@@ -549,6 +571,16 @@ func removeUnlisted(outDir string, m feed.Manifest) error {
 			}
 			if err := os.Remove(filepath.Join(root, d.Name(), f.Name())); err != nil {
 				errs = append(errs, err)
+			}
+		}
+		// A retired shard has no files left and no reason for a folder. Only
+		// a retired shard's folder goes, and only when it is empty, so a
+		// foreign file in it is never lost and never an error.
+		if retired[d.Name()] {
+			if left, err := os.ReadDir(filepath.Join(root, d.Name())); err == nil && len(left) == 0 {
+				if err := os.Remove(filepath.Join(root, d.Name())); err != nil {
+					errs = append(errs, err)
+				}
 			}
 		}
 	}

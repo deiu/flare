@@ -631,3 +631,82 @@ func TestReadRunsMakesNoFileAndAddsNoTableToAnOldDatabase(t *testing.T) {
 		t.Fatalf("ReadRuns beside an open writer = %+v, %v", got, err)
 	}
 }
+
+func TestDropShardLeavesNoChangeLog(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	// "gone" holds records, a pending change and a publish state; "kept"
+	// must come through untouched.
+	if _, err := s.Put("osv", "gone", vuln("G-1", m, "x", "CVE-2026-0001"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("osv", "gone", vuln("G-2", m, "x"), 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("osv", "kept", vuln("K-1", m, "x", "CVE-2026-0002"), 2); err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range []string{"gone", "kept"} {
+		if err := s.SetPublishState(sh, PublishState{LastPublishedSeq: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DropShard("gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := collectChanges(t, s, "gone", 0, 10); len(got) != 0 {
+		t.Fatalf("changes of a dropped shard = %+v", got)
+	}
+	n := 0
+	if err := s.All("gone", func(feed.Entry) error { n++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("records of a dropped shard = %d", n)
+	}
+	shards, _ := s.Shards()
+	published, _ := s.PublishedShards()
+	if len(shards) != 1 || shards[0] != "kept" || len(published) != 1 || published[0] != "kept" {
+		t.Fatalf("Shards = %v, PublishedShards = %v", shards, published)
+	}
+	if got := collectChanges(t, s, "kept", 0, 10); len(got) != 1 {
+		t.Fatalf("changes of the kept shard = %+v", got)
+	}
+	var aliases int
+	if err := s.db.QueryRow(`SELECT count(*) FROM aliases WHERE shard='gone'`).Scan(&aliases); err != nil || aliases != 0 {
+		t.Fatalf("aliases of a dropped shard = %d, %v", aliases, err)
+	}
+	if err := s.DropShard("never-existed"); err != nil {
+		t.Fatalf("a shard with no rows is a no-op: %v", err)
+	}
+}
+
+func TestDropShardFindsAShardThatHasOnlyChangesOrOnlyAPublishState(t *testing.T) {
+	m := time.Unix(1, 0).UTC()
+	tests := []struct {
+		name  string
+		setup func(s *Store)
+	}{
+		{"only a publish state", func(s *Store) {
+			s.SetPublishState("gone", PublishState{LastPublishedSeq: 1})
+		}},
+		{"only pending changes", func(s *Store) {
+			s.Put("osv", "gone", vuln("G-1", m, "x"), 1)
+			s.Delete("osv", "gone", "G-1", 2)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := openTemp(t)
+			tt.setup(s)
+			if err := s.DropShard("gone"); err != nil {
+				t.Fatal(err)
+			}
+			shards, _ := s.Shards()
+			published, _ := s.PublishedShards()
+			if len(shards) != 0 || len(published) != 0 {
+				t.Fatalf("Shards = %v, PublishedShards = %v", shards, published)
+			}
+		})
+	}
+}

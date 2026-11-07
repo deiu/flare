@@ -1193,3 +1193,124 @@ func TestPublishWithNoFieldsKeepsTheOldManifest(t *testing.T) {
 		t.Errorf("manifest fields = %v, %q, %q; want none", m.Expires, m.NextKey, m.MovedTo)
 	}
 }
+
+// retiredEnv publishes the shards "old" (300 records, so that dropping it
+// would be a drop) and "a" at seq 1.
+func retiredEnv(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t)
+	s1 := e.begin()
+	for i := 0; i < 300; i++ {
+		e.put("old", fmt.Sprintf("O-%d", i), "x", s1)
+	}
+	e.put("a", "A-1", "x", s1)
+	e.publish(s1, time.Hour, t0)
+	return e
+}
+
+func TestARetiredShardLeavesTheManifestWithoutADropRefusal(t *testing.T) {
+	e := retiredEnv(t)
+	before := e.readManifest()
+	s2 := e.begin()
+	e.put("a", "A-2", "y", s2)
+	// The source of the retired shard stops and its records go: without the
+	// skip this is a drop of 300 to 0, which R68 refuses.
+	for i := 0; i < 300; i++ {
+		e.del("old", fmt.Sprintf("O-%d", i), s2)
+	}
+	m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, Fields{Retired: []string{"old"}})
+	if err != nil {
+		t.Fatalf("publish with a retired shard: %v", err)
+	}
+	if _, listed := m.Shards["old"]; listed {
+		t.Fatal("the manifest lists the retired shard")
+	}
+	if _, listed := e.readManifest().Shards["old"]; listed {
+		t.Fatal("the manifest on disk lists the retired shard")
+	}
+	if _, err := os.Stat(filepath.Join(e.out, "shards", "old")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("folder of the retired shard: %v", err)
+	}
+	counts, err := e.st.ShardCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["old"] != 0 {
+		t.Fatalf("store rows of the retired shard = %d", counts["old"])
+	}
+	published, _ := e.st.PublishedShards()
+	if !reflect.DeepEqual(published, []string{"a"}) {
+		t.Fatalf("PublishedShards = %v", published)
+	}
+	if len(before.Shards) != 2 {
+		t.Fatalf("setup: the first manifest lists %d shards, want 2", len(before.Shards))
+	}
+	if m.Shards["a"].Seq != s2 || m.Shards["a"].Records != 2 {
+		t.Fatalf("the other shard is wrong: %+v", m.Shards["a"])
+	}
+	if got := e.replay(m.Shards["a"]); !reflect.DeepEqual(got, e.current("a")) {
+		t.Fatal("the content of the other shard differs from the store")
+	}
+	e.checkDisk(m)
+}
+
+func TestARetiredShardStaysOutAfterACrashBeforeDropShard(t *testing.T) {
+	t.Cleanup(func() { afterManifest = nil })
+	e := retiredEnv(t)
+	retired := Fields{Retired: []string{"old"}}
+	s2 := e.begin()
+	boom := errors.New("crash")
+	afterManifest = func() error { return boom }
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, retired); !errors.Is(err, boom) {
+		t.Fatalf("publish err = %v, want the crash", err)
+	}
+	afterManifest = nil
+	// The crash came after the manifest rename, so the new manifest is
+	// already without the shard, while the store still holds its rows.
+	if _, listed := e.readManifest().Shards["old"]; listed {
+		t.Fatal("the manifest lists the retired shard")
+	}
+	counts, err := e.st.ShardCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["old"] == 0 {
+		t.Fatal("the rows went before the crash point")
+	}
+	s3 := e.begin()
+	m, err := Publish(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute), false, retired)
+	if err != nil {
+		t.Fatalf("publish after the crash: %v", err)
+	}
+	if _, listed := m.Shards["old"]; listed {
+		t.Fatal("the next manifest lists the retired shard")
+	}
+	counts, err = e.st.ShardCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["old"] != 0 {
+		t.Fatalf("store rows after the next publish = %d", counts["old"])
+	}
+	if _, err := os.Stat(filepath.Join(e.out, "shards", "old")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("folder of the retired shard: %v", err)
+	}
+}
+
+func TestAForeignFileInARetiredShardFolderStaysAndIsNoError(t *testing.T) {
+	e := retiredEnv(t)
+	foreign := filepath.Join(e.out, "shards", "old", "notes.txt")
+	if err := os.WriteFile(foreign, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s2 := e.begin()
+	if _, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, Fields{Retired: []string{"old"}}); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if _, err := os.Stat(foreign); err != nil {
+		t.Fatalf("the foreign file is gone: %v", err)
+	}
+	if files := shardFiles(t, e.out, "old"); len(files) != 1 {
+		t.Fatalf("files left in the retired folder = %v, want only the foreign file", files)
+	}
+}

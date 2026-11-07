@@ -422,6 +422,44 @@ func (s *Store) PruneChanges(upTo int64) error {
 	return err
 }
 
+// DropShard deletes every records, aliases and changes row of shard and its
+// publish_state row, in one transaction, with no change log: the shard is
+// retired, so no reader gets its deletes (spec 5.7, R383). A shard with no
+// rows is a no-op.
+//
+// A retired shard stays retired, so Publish calls this on every run. The
+// aliases table has no index on shard, and its delete would scan the whole
+// table each hour. The check below uses the indexes of the other three tables
+// (aliases only has rows for a shard that has records), so a shard that is
+// already gone costs three index lookups. A crash before the drop leaves the
+// rows or the publish state, so the next call still finds something to drop.
+func (s *Store) DropShard(shard string) error {
+	var any int
+	err := s.db.QueryRow(`SELECT 1 FROM (
+		SELECT 1 FROM records WHERE shard=?1
+		UNION ALL SELECT 1 FROM changes WHERE shard=?1
+		UNION ALL SELECT 1 FROM publish_state WHERE shard=?1) LIMIT 1`, shard).Scan(&any)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.tx(func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`DELETE FROM records WHERE shard=?`,
+			`DELETE FROM aliases WHERE shard=?`,
+			`DELETE FROM changes WHERE shard=?`,
+			`DELETE FROM publish_state WHERE shard=?`,
+		} {
+			if _, err := tx.Exec(q, shard); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // All calls fn with every current record of the shard, ordered by ID.
 func (s *Store) All(shard string, fn func(feed.Entry) error) error {
 	return s.each(`SELECT id, 'put', body FROM records WHERE shard=? ORDER BY id`, []any{shard}, fn)
