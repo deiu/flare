@@ -293,6 +293,8 @@ These rules come from the pipeline build. The engine must follow them. **(pipeli
 8. Set a memory limit on the zstd decoder.
 9. Check every file against the signed manifest (Ed25519 key in `feed.key.pub`).
 
+Note (2026-11-07, owner): from feed hosting phase 3, a lower seq of the same feed is not newer; see feed hosting design 5.11.
+
 How the engine applies two of these rules **(my call)**:
 
 - Rule 5 also covers inputs that the feed does not cover: a lock file of an ecosystem that is not in the feed (for example Cargo, Ruby or Maven, while the pipeline has only npm, PyPI and Go), and an image whose distro or release is not in the feed (for example Ubuntu). They go in the "not checked" list, with the reason. They are never skipped without a word.

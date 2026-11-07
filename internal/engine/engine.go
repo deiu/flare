@@ -1029,7 +1029,8 @@ type feedSync struct {
 	stale   map[string]string
 	missing []string
 	// notes are the lines about a move that the feed asked for and Flare did
-	// not follow; they go to the output errors. info is the line that only a
+	// not follow, and the line of an older manifest of the stored feed; they
+	// go to the output errors. info is the line that only a
 	// person at a terminal needs.
 	notes, info []string
 }

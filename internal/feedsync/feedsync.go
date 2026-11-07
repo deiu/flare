@@ -40,10 +40,31 @@ const (
 // It wraps feed.ErrBadSignature.
 var ErrBadSignature = fmt.Errorf("feedsync: %w", feed.ErrBadSignature)
 
-// ErrSeqBackward means the feed is older than the one the database holds, or
-// is signed by another key than the one the database was built from. Either
-// way the feed is refused and nothing changes; a reset is the only way in.
-var ErrSeqBackward = errors.New("feedsync: the feed is older than the stored feed or has another key")
+// ErrSeqBackward means the manifest is signed by a key that the stored feed
+// does not accept, so it is another feed. It is refused and nothing changes;
+// a reset is the only way in. A lower seq of the same feed is no error: it is
+// "not newer" (Result.NotNewer, R394).
+var ErrSeqBackward = errors.New("feedsync: the feed has another key than the stored feed")
+
+// staleOlderFeed is the reason of a needed shard that the database does not
+// hold when the host served an older manifest of the feed (R394).
+const staleOlderFeed = "the feed host served an older feed"
+
+// ErrMoveTargetOlder means the address that a signed move names serves an
+// older manifest than the one that named the move, or than the stored feed.
+// The move is not followed (R351); it is no "not newer" case, because only
+// the host being read may be a cache that has not caught up.
+var ErrMoveTargetOlder = errors.New("feedsync: the move target serves an older feed")
+
+// notNewerError is checkSameFeed's answer for a manifest of the stored feed
+// with a lower seq. It is unexported so that no caller can mistake it for a
+// refusal: syncFrom turns it into a result, and a move target turns it into
+// ErrMoveTargetOlder.
+type notNewerError struct{ stored, got int64 }
+
+func (e notNewerError) Error() string {
+	return fmt.Sprintf("feedsync: the manifest has seq %d, the stored feed has seq %d", e.got, e.stored)
+}
 
 // ErrNotModifiedWithoutManifest means a host answered 304 where the sync has
 // no manifest to reuse: none is stored for this location, or no condition was
@@ -69,8 +90,14 @@ type Result struct {
 	URL string
 	// Moved is true when this run stored a signed move to a new address.
 	Moved bool
+	// NotNewer is true when the host served a manifest of the stored feed
+	// with a lower seq (a cache that has not caught up, feed hosting design
+	// 5.11, R394). The sync applied nothing and stored nothing from it, so
+	// Seq is the stored seq.
+	NotNewer bool
 	// Notes are the lines about a move that the feed asked for and that this
-	// run did not follow, for the output errors (feed hosting design 5.2).
+	// run did not follow, and the line of an older manifest of the stored
+	// feed, for the output errors (feed hosting design 5.2 and 5.11).
 	Notes []string
 	// Info is the line that only a person at a terminal needs: the feed
 	// names a move, but --feed was given.
@@ -181,8 +208,9 @@ type keyState struct {
 	announcer ed25519.PublicKey // the key that announced it
 }
 
-// checkSameFeed refuses a verified manifest that is not the stored feed or is
-// older than it. The feed is the same when the stored hash belongs to the
+// checkSameFeed refuses a verified manifest that is not the stored feed
+// (ErrSeqBackward) and reports one of the stored feed with a lower seq as a
+// notNewerError. The feed is the same when the stored hash belongs to the
 // signer, to any key that this sync trusts (a build that embeds the old and
 // the new key follows a switch with no reset), or to the announcer of the
 // accepted key that signed. With Exact the list holds only the given key.
@@ -196,8 +224,11 @@ func checkSameFeed(db *edb.DB, ks keyState, m feed.Manifest, signer ed25519.Publ
 	}
 	same := storedHash == keyHash(signer) || slices.ContainsFunc(ks.keys, func(k ed25519.PublicKey) bool { return keyHash(k) == storedHash }) ||
 		(ks.accepted != nil && signer.Equal(ks.accepted) && storedHash == keyHash(ks.announcer))
-	if !same || m.Seq < storedSeq {
+	if !same {
 		return ErrSeqBackward
+	}
+	if m.Seq < storedSeq {
+		return notNewerError{stored: storedSeq, got: m.Seq}
 	}
 	return nil
 }
@@ -214,7 +245,11 @@ func syncFrom(ctx context.Context, db *edb.DB, src Source, trust Trust, need []s
 		return Result{}, err
 	}
 	if err := checkSameFeed(db, ks, m, signer); err != nil {
-		return Result{}, err
+		var nn notNewerError
+		if !errors.As(err, &nn) {
+			return Result{}, err
+		}
+		return notNewer(db, nn, need, at)
 	}
 	// Only a manifest that passed every check may move the feed, so a move
 	// that a refused or unverified manifest names is never looked at.
@@ -320,6 +355,42 @@ func syncFrom(ctx context.Context, db *edb.DB, src Source, trust Trust, need []s
 		}
 	}
 	return res, ctx.Err()
+}
+
+// notNewer is the result of a sync whose manifest is of the stored feed but
+// older (a cache that has not caught up, design 5.11, R394). It applies
+// nothing and follows no move or next_key of that manifest, and it keeps the
+// stored envelope, validators, seq, generated time and expiry. The host did
+// answer with a manifest that this feed signed, so the needed shards are still
+// marked and the check time still moves, as after a 304.
+//
+// The stored data is the data of the last scan, so a scan goes on and covers
+// as after a 304. A needed shard that the database does not hold, though, has
+// no data to match with and the older manifest is no plan for it, so it is
+// stale with the reason (the coverage rules then keep what they cannot judge,
+// and the components are not told that no data exists for their kind).
+func notNewer(db *edb.DB, nn notNewerError, need []string, at time.Time) (Result, error) {
+	res := Result{
+		Seq: nn.stored, NotNewer: true, Stale: map[string]string{},
+		Notes:   []string{fmt.Sprintf("The feed host served an older feed (seq %d); Flare kept the data of seq %d.", nn.got, nn.stored)},
+		Changes: edb.Changes{Packages: map[edb.PkgKey]bool{}, CVEs: map[string]bool{}},
+	}
+	for _, shard := range slices.Compact(slices.Sorted(slices.Values(need))) {
+		_, has, err := db.ShardSeq(shard)
+		if err != nil {
+			return res, err
+		}
+		if !has {
+			res.Stale[shard] = staleOlderFeed
+		}
+	}
+	if at.IsZero() {
+		return res, nil
+	}
+	if err := db.MarkShardsNeeded(need, at); err != nil {
+		return res, err
+	}
+	return res, db.SetFeedChecked(at)
 }
 
 // keysToTry returns the keys that may have signed the manifest: the keys of

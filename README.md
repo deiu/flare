@@ -205,7 +205,7 @@ flare-engine settings      # agent access and code folders
 flare-engine summary       # the daily summary of the last scan
 ```
 
-`flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed is older than the stored feed or has another key, or to undo a move of the feed.
+`flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed has another key than the stored feed, or to undo a move of the feed. A feed host that serves an older seq of the same feed needs no reset: Flare keeps the stored data and the scan says so.
 
 ## 5. Develop
 

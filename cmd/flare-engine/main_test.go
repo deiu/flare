@@ -64,6 +64,25 @@ func TestSyncCommandExitCodes(t *testing.T) {
 			t.Errorf("exit code = %d, want %d", code, exitFeedRefused)
 		}
 	})
+	t.Run("sync of an older feed exits 0 and prints the note", func(t *testing.T) {
+		newer := t.TempDir()
+		testfeed.Build(t, newer, filepath.Join(testfeed.Root(), "seq1"), filepath.Join(testfeed.Root(), "seq2"))
+		data := t.TempDir()
+		if code := runSyncCmd(t, newer, data); code != exitOK {
+			t.Fatalf("sync of the newer feed: exit code = %d", code)
+		}
+		var stdout, stderr bytes.Buffer
+		args := []string{"sync", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data}
+		if code := dispatch(args, &stdout, &stderr); code != exitOK {
+			t.Errorf("exit code = %d, want %d; stderr %q", code, exitOK, stderr.String())
+		}
+		if want := "The feed host served an older feed (seq 1); Flare kept the data of seq 2."; !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout = %q, want the line %q", stdout.String(), want)
+		}
+		if strings.Contains(stderr.String(), "--reset") {
+			t.Errorf("stderr = %q, want no --reset hint for a feed that is only older", stderr.String())
+		}
+	})
 	t.Run("a running engine locks the data folder", func(t *testing.T) {
 		data := t.TempDir()
 		release, err := lock.Acquire(filepath.Join(data, "engine.lock"))
@@ -225,21 +244,56 @@ func TestSyncCommandDoesNotKeepAnUnusedShardFromThePrune(t *testing.T) {
 	}
 }
 
-func TestSyncCommandResetAcceptsAnOlderFeed(t *testing.T) {
-	seq1 := filepath.Join(testfeed.Root(), "seq1")
-	older, newer := t.TempDir(), t.TempDir()
-	testfeed.Build(t, older, seq1)
-	testfeed.Build(t, newer, seq1, filepath.Join(testfeed.Root(), "seq2"))
+func TestSyncCommandResetAcceptsAFeedOfAnotherKey(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
 	data := t.TempDir()
+	if code := runSyncCmd(t, feedDir, data); code != exitOK {
+		t.Fatalf("sync of the feed: exit code = %d", code)
+	}
 
-	if code := runSyncCmd(t, newer, data); code != exitOK {
-		t.Fatalf("sync of the newer feed: exit code = %d", code)
+	// The same feed, signed again by a key that the stored feed does not
+	// accept: a lower seq of the same feed is only "not newer" (R394), so the
+	// refusal and its --reset hint are for another key.
+	dir := t.TempDir()
+	privPath, pubPath := filepath.Join(dir, "k"), filepath.Join(dir, "k.pub")
+	if err := feed.GenerateKeyFiles(privPath, pubPath); err != nil {
+		t.Fatal(err)
 	}
-	if code := runSyncCmd(t, older, data); code != exitFeedRefused {
-		t.Errorf("older feed: exit code = %d, want %d", code, exitFeedRefused)
+	priv, err := feed.LoadPrivateKey(privPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code := runSyncCmd(t, older, data, "--reset"); code != exitOK {
-		t.Errorf("older feed with --reset: exit code = %d, want %d", code, exitOK)
+	env, err := os.ReadFile(filepath.Join(feedDir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := feed.VerifyManifest(env, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resigned, err := feed.SignManifest(m, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(feedDir, "manifest.json"), resigned, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(extra ...string) (int, string) {
+		var stderr bytes.Buffer
+		args := append([]string{"sync", "--feed", feedDir, "--pubkey", pubPath, "--data", data}, extra...)
+		return dispatch(args, &bytes.Buffer{}, &stderr), stderr.String()
+	}
+	if code, stderr := run(); code != exitFeedRefused || !strings.Contains(stderr, "--reset") {
+		t.Errorf("feed of another key: exit code = %d, stderr %q, want %d and the --reset hint", code, stderr, exitFeedRefused)
+	}
+	if code, _ := run("--reset"); code != exitOK {
+		t.Errorf("feed of another key with --reset: exit code = %d, want %d", code, exitOK)
 	}
 }
 

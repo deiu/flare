@@ -134,8 +134,11 @@ func TestTheSyncTrustsTheRightKeys(t *testing.T) {
 		if err := syncWith(t, db, publishAs(t, ownerPriv, 3, nil), trustOf(owner)); err != nil {
 			t.Errorf("the old key after the switch: %v", err)
 		}
-		if err := syncWith(t, db, publishAs(t, ownerPriv, 1, nil), trustOf(owner)); !errors.Is(err, ErrSeqBackward) {
-			t.Errorf("a lower seq after the switch: err = %v, want ErrSeqBackward", err)
+		if err := syncWith(t, db, publishAs(t, ownerPriv, 1, nil), trustOf(owner)); err != nil {
+			t.Errorf("a lower seq after the switch: err = %v, want none (not newer)", err)
+		}
+		if _, seq, _ := db.FeedState(); seq != 3 {
+			t.Errorf("stored seq = %d, want 3 after a lower seq", seq)
 		}
 	})
 	t.Run("a build that embeds both keys follows the switch", func(t *testing.T) {
@@ -147,8 +150,11 @@ func TestTheSyncTrustsTheRightKeys(t *testing.T) {
 		if err := syncWith(t, db, publishAs(t, nextPriv, 2, nil), both); err != nil {
 			t.Fatalf("the switch needed a reset: %v", err)
 		}
-		if err := syncWith(t, db, publishAs(t, nextPriv, 1, nil), both); !errors.Is(err, ErrSeqBackward) {
-			t.Errorf("a lower seq: err = %v, want ErrSeqBackward", err)
+		if err := syncWith(t, db, publishAs(t, nextPriv, 1, nil), both); err != nil {
+			t.Errorf("a lower seq: err = %v, want none (not newer)", err)
+		}
+		if _, seq, _ := db.FeedState(); seq != 2 {
+			t.Errorf("stored seq = %d, want 2 after a lower seq", seq)
 		}
 	})
 	t.Run("an app that missed the announce time recovers with a build of both keys", func(t *testing.T) {
@@ -169,19 +175,25 @@ func TestTheSyncTrustsTheRightKeys(t *testing.T) {
 			t.Fatalf("err = %v, want ErrSeqBackward", err)
 		}
 	})
-	t.Run("a lower seq from the next key is refused", func(t *testing.T) {
+	t.Run("a lower seq from the next key is not newer", func(t *testing.T) {
 		db := rotated(t)
-		if err := syncWith(t, db, publishAs(t, nextPriv, 0, nil), trustOf(owner)); !errors.Is(err, ErrSeqBackward) {
-			t.Fatalf("err = %v, want ErrSeqBackward", err)
+		if err := syncWith(t, db, publishAs(t, nextPriv, 0, nil), trustOf(owner)); err != nil {
+			t.Fatalf("err = %v, want none (not newer)", err)
+		}
+		if _, seq, _ := db.FeedState(); seq != 1 {
+			t.Errorf("stored seq = %d, want 1", seq)
 		}
 	})
-	t.Run("a lower seq from the same key is refused", func(t *testing.T) {
+	t.Run("a lower seq from the same key is not newer", func(t *testing.T) {
 		db := openDB(t)
 		if err := syncWith(t, db, publishAs(t, ownerPriv, 5, nil), trustOf(owner)); err != nil {
 			t.Fatal(err)
 		}
-		if err := syncWith(t, db, publishAs(t, ownerPriv, 4, nil), trustOf(owner)); !errors.Is(err, ErrSeqBackward) {
-			t.Fatalf("err = %v, want ErrSeqBackward", err)
+		if err := syncWith(t, db, publishAs(t, ownerPriv, 4, nil), trustOf(owner)); err != nil {
+			t.Fatalf("err = %v, want none (not newer)", err)
+		}
+		if _, seq, _ := db.FeedState(); seq != 5 {
+			t.Errorf("stored seq = %d, want 5", seq)
 		}
 	})
 	t.Run("a next_key with exact trust is not stored", func(t *testing.T) {

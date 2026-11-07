@@ -161,6 +161,11 @@ func TestASignedMoveIsFollowedOnce(t *testing.T) {
 			if wantNotes := map[bool]int{false: 0, true: 1}[tc.wantNote]; len(res.Notes) != wantNotes {
 				t.Errorf("Notes = %q, want %d", res.Notes, wantNotes)
 			}
+			// A target with a lower seq is refused, not "not newer": only the
+			// host being read may be an older cache copy (R394).
+			if tc.bSeq != 0 && !strings.Contains(strings.Join(res.Notes, "\n"), ErrMoveTargetOlder.Error()) {
+				t.Errorf("Notes = %q, want the refusal %q for a lower seq at the target", res.Notes, ErrMoveTargetOlder)
+			}
 			if tc.wantInfo != (len(res.Info) == 1 && strings.Contains(res.Info[0], "--feed")) || (!tc.wantInfo && len(res.Info) != 0) {
 				t.Errorf("Info = %q, want a --feed line: %v", res.Info, tc.wantInfo)
 			}

@@ -33,7 +33,7 @@ func syncCmd(args []string, stdout, stderr io.Writer) int {
 	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
 	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
-	reset := set.Bool("reset", false, "delete the stored feed data first, to accept an older feed or a new key")
+	reset := set.Bool("reset", false, "delete the stored feed data first, to accept a feed of another key or to undo a move")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	} else if err != nil {

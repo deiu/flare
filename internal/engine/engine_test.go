@@ -146,12 +146,42 @@ func TestRunRefusesAFeedThatFailsVerification(t *testing.T) {
 		cause error
 	}{
 		{"a manifest signed by another key", func(t *testing.T, o *Options) { o.PubKeyPath = other }, feedsync.ErrBadSignature},
-		{"a feed older than the stored one", func(t *testing.T, o *Options) {
-			newer := *o
-			newer.FeedURL = builtFeed(t, "seq1", "seq2")
-			if _, _, err := Run(context.Background(), newer); err != nil {
-				t.Fatalf("scan with the newer feed: %v", err)
+		{"a manifest of another key than the stored feed", func(t *testing.T, o *Options) {
+			if _, _, err := Run(context.Background(), *o); err != nil {
+				t.Fatalf("first scan: %v", err)
 			}
+			// The same feed signed again by a key that the stored feed does not
+			// accept, trusted alone with --pubkey.
+			dir := t.TempDir()
+			priv, pub := filepath.Join(dir, "k"), filepath.Join(dir, "k.pub")
+			if err := feed.GenerateKeyFiles(priv, pub); err != nil {
+				t.Fatal(err)
+			}
+			key, err := feed.LoadPrivateKey(priv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pubKey, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			env, err := os.ReadFile(filepath.Join(seq1, "manifest.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := feed.VerifyManifest(env, pubKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resigned := builtFeed(t, "seq1")
+			signed, err := feed.SignManifest(m, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(resigned, "manifest.json"), signed, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			o.FeedURL, o.PubKeyPath = resigned, pub
 		}, feedsync.ErrSeqBackward},
 	}
 	for _, tc := range tests {
@@ -1610,5 +1640,56 @@ func TestFeedNeitherFollowsNorStoresAMove(t *testing.T) {
 	}
 	if got, ok := w.movedURL(t); ok {
 		t.Errorf("--feed stored %q", got)
+	}
+}
+
+// TestANotNewerScanCoversAsAfterA304 scans a feed of seq 2 and then a host
+// that serves seq 1 of the same feed. The stored data is the data of the last
+// scan, so the scan covers as it does after a 304: a lock file that is gone
+// clears its finding. The older manifest is one line of the errors (R394).
+func TestANotNewerScanCoversAsAfterA304(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	current := builtFeed(t, "seq1", "seq2")
+	o := codeOptions(t, current, repo)
+	scan := func(feedDir string) finding.Output {
+		t.Helper()
+		o.FeedURL = feedDir
+		out, _, err := Run(context.Background(), o)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return out
+	}
+	// stored is how many findings the engine database holds, seen or not.
+	stored := func() int {
+		t.Helper()
+		db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		m, err := db.FindingsFirstSeen()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(m)
+	}
+	if out := scan(current); len(out.Findings) != 1 || stored() != 1 {
+		t.Fatalf("first scan findings = %v, stored %d, want the lodash finding", keysOf(out.Findings), stored())
+	}
+	if err := os.Remove(filepath.Join(repo, "package-lock.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	out := scan(builtFeed(t, "seq1"))
+	if n := stored(); n != 0 {
+		t.Errorf("a not newer scan left %d stored findings, want 0: it covered the repo and the lock file is gone", n)
+	}
+	if out.FeedSeq != 2 {
+		t.Errorf("FeedSeq = %d, want the stored 2", out.FeedSeq)
+	}
+	if len(out.Errors) != 1 {
+		t.Errorf("Errors = %q, want one line for the older feed", out.Errors)
 	}
 }

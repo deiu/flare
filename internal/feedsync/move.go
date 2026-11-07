@@ -3,6 +3,7 @@ package feedsync
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -114,10 +115,16 @@ func (mv *mover) probe(ctx context.Context, db *edb.DB, ks keyState, to string, 
 		return nil, err
 	}
 	if err := checkSameFeed(db, ks, m, signer); err != nil {
+		// A target older than the feed is not followed, although the same
+		// answer from the host being read is only "not newer".
+		var nn notNewerError
+		if errors.As(err, &nn) {
+			return nil, fmt.Errorf("%w (seq %d, the stored feed has seq %d)", ErrMoveTargetOlder, nn.got, nn.stored)
+		}
 		return nil, err
 	}
 	if m.Seq < first {
-		return nil, ErrSeqBackward
+		return nil, fmt.Errorf("%w (seq %d, the manifest that named the move has seq %d)", ErrMoveTargetOlder, m.Seq, first)
 	}
 	return &target{src: src, m: m, signer: signer, env: env, nv: nv}, nil
 }

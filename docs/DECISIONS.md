@@ -202,7 +202,7 @@ These come from the pipeline build. The engine plan must include them. They are 
 - Support the confidence hints `partial_version_range`, `no_version_range`, `mapping_not_exact` and the Homebrew hints. A hint makes the match `not_sure`.
 - Show a "not checked" list of apps that the mapping does not know. No findings does not mean safe.
 - Find the update channel of Firefox (Firefox or ESR) and Chrome (Stable or Extended Stable).
-- Refuse a feed whose seq goes backward (`ErrSeqBehindFeed` on the pipeline side). Reset the local state when that occurs.
+- Refuse a feed signed by a key that the feed does not accept (`ErrSeqBackward`); reset to read it. A lower seq of the same feed is not newer: keep the stored data and say so in the scan (owner, 2026-11-07, feed hosting design 5.11). The pipeline side still refuses a seq that is not after the feed (`ErrSeqBehindFeed`).
 - Set a memory limit on the zstd decoder.
 - Check every file against the signed manifest (Ed25519 keys embedded in the build, `internal/feedtrust`; `--pubkey` replaces them with one key file).
 

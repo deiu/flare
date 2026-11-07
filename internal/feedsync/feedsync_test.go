@@ -402,7 +402,7 @@ func TestSyncMissingShardIsNotAnError(t *testing.T) {
 	}
 }
 
-func TestSyncSeqBackward(t *testing.T) {
+func TestSyncKeepsTheStoredFeedWhenTheHostServesAnOlderOne(t *testing.T) {
 	seq1 := filepath.Join(testfeed.Root(), "seq1")
 	seq2 := filepath.Join(testfeed.Root(), "seq2")
 	newer, older := t.TempDir(), t.TempDir()
@@ -417,24 +417,24 @@ func TestSyncSeqBackward(t *testing.T) {
 	}
 
 	src := &countingSource{Source: folder(t, older)}
-	if _, err := syncFeed(t, db, src, "npm"); !errors.Is(err, ErrSeqBackward) {
-		t.Fatalf("err = %v, want ErrSeqBackward", err)
+	if res, err := syncFeed(t, db, src, "npm"); err != nil || !res.NotNewer {
+		t.Fatalf("res, err = %+v, %v, want NotNewer and no error", res, err)
 	}
 	env2, v2, url2, _, err := db.StoredManifest()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(env, env2) || v != v2 || url != url2 {
-		t.Error("the refused feed replaced the stored manifest")
+		t.Error("the older feed replaced the stored manifest")
 	}
 	if files := src.shardFiles(); len(files) != 0 {
-		t.Errorf("downloaded %v from a refused feed", files)
+		t.Errorf("downloaded %v from an older feed", files)
 	}
 	if _, seq, _ := db.FeedState(); seq != 2 {
 		t.Errorf("stored seq = %d, want 2", seq)
 	}
 	if got := recordIDs(t, db, "npm", "minimist"); len(got) != 0 {
-		t.Errorf("the refused feed changed the data: minimist has %v", got)
+		t.Errorf("the older feed changed the data: minimist has %v", got)
 	}
 
 	// The reset that --reset runs lets the older feed in.
@@ -1177,5 +1177,176 @@ func TestAnUpgradedDatabaseSyncsTheThreeShardsWithoutAReset(t *testing.T) {
 	}
 	if _, ok, _ := db.ShardSeq("signals"); ok {
 		t.Error("the signals shard state survived the upgrade")
+	}
+}
+
+func TestAnOlderManifestOfTheSameFeedIsNotNewer(t *testing.T) {
+	owner, ownerPriv := keyPair(t)
+	next, _ := keyPair(t)
+	other, otherPriv := keyPair(t)
+	later := testAt.Add(31 * 24 * time.Hour)
+	const storedSeq = 5
+
+	for name, tc := range map[string]struct {
+		signWith ed25519.PrivateKey // nil means the key of the feed
+		trust    *Trust             // nil means the key of the feed
+		noTime   bool               // the sync gives no time, as a standalone sync does
+		edit     func(*feed.Manifest)
+		wantErr  error
+	}{
+		"a lower seq with the key of the feed":                        {},
+		"a lower seq with another key is refused":                     {signWith: otherPriv, trust: &Trust{Keys: []ed25519.PublicKey{other}}, wantErr: ErrSeqBackward},
+		"an older manifest that names a move stores no move":          {edit: func(m *feed.Manifest) { m.MovedTo = "https://elsewhere.example/feed" }},
+		"an older manifest that announces a key stores no key":        {edit: announce(next)},
+		"a sync with no time marks no shard and stores no check time": {noTime: true},
+		"an older manifest does not move the generated time or the expiry": {
+			edit: func(m *feed.Manifest) {
+				m.Generated = m.Generated.Add(-48 * time.Hour)
+				m.Expires = m.Expires.Add(-48 * time.Hour)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t)
+			stored := publishAs(t, ownerPriv, storedSeq, func(m *feed.Manifest) {
+				m.Generated = testAt
+				m.Expires = testAt.Add(72 * time.Hour)
+			})
+			// npm and pypi are applied and marked at testAt.
+			if _, err := Sync(context.Background(), db, folder(t, stored), trustOf(owner), []string{"npm", "pypi"}, t.TempDir(), testAt); err != nil {
+				t.Fatal(err)
+			}
+			env, v, url, _, err := db.StoredManifest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			gen, _, _ := db.FeedGenerated()
+			exp, _, _ := db.FeedExpires()
+
+			priv := tc.signWith
+			if priv == nil {
+				priv = ownerPriv
+			}
+			older := publishAs(t, priv, storedSeq-2, tc.edit)
+			src := &countingSource{Source: folder(t, older)}
+			tr := trustOf(owner)
+			if tc.trust != nil {
+				tr = *tc.trust
+			}
+			at, wantChecked, wantPruned := later, later, []string{"pypi"}
+			if tc.noTime {
+				// Nothing is marked, so both shards are as old as the first sync.
+				at, wantChecked, wantPruned = time.Time{}, testAt, []string{"npm", "pypi"}
+			}
+			res, err := Sync(context.Background(), db, src, tr, []string{"npm"}, t.TempDir(), at)
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if !res.NotNewer || res.Seq != storedSeq || len(res.Applied) != 0 || res.Moved {
+				t.Errorf("Result = %+v, want NotNewer at the stored seq and nothing applied", res)
+			}
+			if want := "The feed host served an older feed (seq 3); Flare kept the data of seq 5."; !slices.Equal(res.Notes, []string{want}) {
+				t.Errorf("Notes = %q, want %q", res.Notes, want)
+			}
+			if files := src.shardFiles(); len(files) != 0 {
+				t.Errorf("downloaded %v from an older feed", files)
+			}
+			env2, v2, url2, _, err := db.StoredManifest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(env, env2) || v != v2 || url != url2 {
+				t.Error("the older manifest replaced the stored envelope, validators or address")
+			}
+			if _, seq, _ := db.FeedState(); seq != storedSeq {
+				t.Errorf("stored seq = %d, want %d", seq, storedSeq)
+			}
+			if g, _, _ := db.FeedGenerated(); !g.Equal(gen) {
+				t.Errorf("generated = %v, want %v", g, gen)
+			}
+			if e, _, _ := db.FeedExpires(); !e.Equal(exp) {
+				t.Errorf("expires = %v, want %v", e, exp)
+			}
+			if u, ok, _ := db.MovedURL(); ok {
+				t.Errorf("stored move %q from an older manifest", u)
+			}
+			if _, _, ok, _ := db.AcceptedKey(); ok {
+				t.Error("stored a next_key from an older manifest")
+			}
+			// The host did answer with a signed manifest of this feed, so the
+			// check time and the shard marks move: npm is kept, pypi is old.
+			if got, ok, _ := db.FeedChecked(); !ok || !got.Equal(wantChecked) {
+				t.Errorf("feed_checked = %v, want %v", got, wantChecked)
+			}
+			gone, err := db.PruneShards(nil, later, 30*24*time.Hour, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(gone, wantPruned) {
+				t.Errorf("pruned %v, want %v", gone, wantPruned)
+			}
+		})
+	}
+}
+
+func TestANotNewerSyncMakesANeededShardThatTheDatabaseLacksStale(t *testing.T) {
+	owner, ownerPriv := keyPair(t)
+	db := openDB(t)
+	if _, err := Sync(context.Background(), db, folder(t, publishAs(t, ownerPriv, 5, nil)), trustOf(owner), []string{"npm"}, t.TempDir(), testAt); err != nil {
+		t.Fatal(err)
+	}
+	// pypi is needed for the first time, and the host serves seq 4.
+	res, err := Sync(context.Background(), db, folder(t, publishAs(t, ownerPriv, 4, nil)), trustOf(owner), []string{"npm", "pypi"}, t.TempDir(), testAt)
+	if err != nil || !res.NotNewer {
+		t.Fatalf("res, err = %+v, %v, want NotNewer", res, err)
+	}
+	if want := map[string]string{"pypi": staleOlderFeed}; !reflect.DeepEqual(res.Stale, want) {
+		t.Errorf("Stale = %v, want %v: only the shard that the database lacks", res.Stale, want)
+	}
+	if len(res.Missing) != 0 {
+		t.Errorf("Missing = %v, want none: the feed lists pypi, so it is not an ecosystem that the feed lacks", res.Missing)
+	}
+}
+
+func TestAnOlderManifestAfterANotModifiedAnswerIsStillNotNewer(t *testing.T) {
+	owner, ownerPriv := keyPair(t)
+	dir := t.TempDir()
+	feedAt(t, dir, ownerPriv, 5, nil)
+	host := newManifestHost(t, dir)
+	host.etag = `"v5"`
+	db := openDB(t)
+	do := func() Result {
+		t.Helper()
+		res, err := Sync(context.Background(), db, openHTTP(t, host.srv.URL), trustOf(owner), []string{"npm"}, t.TempDir(), testAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	do()
+	if res := do(); res.NotNewer || res.Seq != 5 {
+		t.Fatalf("a 304 gave %+v, want the stored feed, not NotNewer", res)
+	}
+	if reqs := host.requests(); reqs[len(reqs)-1].status != 304 {
+		t.Fatalf("second request answered %d, want 304", reqs[len(reqs)-1].status)
+	}
+	// A cache now serves seq 4 with another ETag.
+	env, err := os.ReadFile(filepath.Join(publishAs(t, ownerPriv, 4, nil), "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.override, host.etag = env, `"v4"`
+	if res := do(); !res.NotNewer || res.Seq != 5 {
+		t.Fatalf("an older manifest gave %+v, want NotNewer at seq 5", res)
+	}
+	if _, v, _, _, _ := db.StoredManifest(); v.ETag != `"v5"` {
+		t.Errorf("stored ETag = %q, want the one of seq 5", v.ETag)
 	}
 }
