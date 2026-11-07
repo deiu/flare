@@ -8,12 +8,31 @@ name: flare
 
 x-config: &config
   type: bind
-  # A copy of deploy/docker/pipeline.yaml with only osv_ecosystems and the upload block changed
-  # can replace the container config without a new build. Never use
-  # pipeline.local.yaml or pipeline.example.yaml: their Mac paths fall
-  # outside the /data volume in the container.
-  source: ${FLARE_PIPELINE_CONFIG:-./deploy/docker/pipeline.yaml}
-  target: /etc/flare-pipeline/pipeline.yaml
+  # The mount is the folder that holds pipeline.yaml, not the file. A file
+  # mount keeps the old file: git and many editors write a changed file as a
+  # new file in its place, and the container then has no pipeline.yaml until
+  # it is made again. A folder mount finds the file by its name at each run.
+  # The folder replaces the image's /etc/flare-pipeline, which holds only
+  # pipeline.yaml, so the commands in the container still need no --config.
+  # The other files of deploy/docker (the scripts and the README) are visible
+  # in the container too, read-only; nothing reads them there. A change in
+  # pipeline.yaml needs no new build and no new container: the next run reads
+  # it, and "docker compose restart pipeline" applies it at once.
+  #
+  # The comments in deploy/docker/pipeline.yaml still name the older
+  # FLARE_PIPELINE_CONFIG and a file mount. The file stays as it was on
+  # purpose: a service of an older build mounts that file, and a commit that
+  # changes it would break every run of that service (R419). Follow
+  # deploy/docker/README.md instead.
+  #
+  # FLARE_PIPELINE_CONFIG_DIR names a folder of your own whose pipeline.yaml
+  # is a copy of deploy/docker/pipeline.yaml with only osv_ecosystems and the
+  # upload block changed. Never use a folder that holds feed.key or
+  # r2.credentials (both services would see them), and never a folder whose
+  # pipeline.yaml has Mac paths, such as the launchd config: they fall outside
+  # the /data volume in the container.
+  source: ${FLARE_PIPELINE_CONFIG_DIR:-./deploy/docker}
+  target: /etc/flare-pipeline
   read_only: true
 
 services:

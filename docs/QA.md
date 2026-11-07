@@ -343,6 +343,26 @@ The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/
 8. After a few minutes, run `make docker-rebuild`. It builds the image with `--pull` and makes new containers; the next run continues at the next seq. The app: build with `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, run `make install`, and press "Scan now". The scan needs no `flare-engine sync --reset`. The Health tab says "Feed: 127.0.0.1:8787".
 9. Rename the old database on the Mac as in `deploy/docker/README.md`, step 4. Then `make feed` stops at once with exit code 1 and "this run would be seq N", and downloads nothing.
 10. Restart the Mac, with Docker Desktop set to start at login. After the login, `docker compose ps` shows both services running, and `launchctl print gui/$(id -u)/com.flare.pipeline` says that the job is not loaded.
+11. The config folder (R419). After the `git pull` that brings this change, run `make docker-rebuild` at once (the running service still has the old file mount). Compose now mounts the folder of the config, not the file, so a new file in its place reaches the container. Replace the config file with a new file with the same content, as `git pull` does. Use the file that the service reads. For `deploy/docker/pipeline.yaml` in the repo:
+
+    ```sh
+    ls -i deploy/docker/pipeline.yaml
+    cp deploy/docker/pipeline.yaml deploy/docker/pipeline.yaml.new && mv deploy/docker/pipeline.yaml.new deploy/docker/pipeline.yaml
+    ls -i deploy/docker/pipeline.yaml
+    docker compose exec pipeline flare-pipeline runs --limit 1
+    ```
+
+    For a copy in your `FLARE_PIPELINE_CONFIG_DIR` (change the path when your folder is another one):
+
+    ```sh
+    f="$HOME/Library/Application Support/flare-pipeline/docker/pipeline.yaml"
+    ls -i "$f"
+    cp "$f" "$f.new" && mv "$f.new" "$f"
+    ls -i "$f"
+    docker compose exec pipeline flare-pipeline runs --limit 1
+    ```
+
+    The two `ls -i` lines show two different numbers: the file is a new file. For the file in the repo, `git status` shows no change. `runs` prints your last run, not `read config: open /etc/flare-pipeline/pipeline.yaml: no such file or directory`. If the first `runs` fails, run it again after a few seconds. The next hourly run ends with no `read config` error.
 
 Tell the agent what looks wrong.
 
@@ -422,8 +442,8 @@ These steps need your Cloudflare account. Do them in this order, after part A. T
    `ls` shows `-rw-------`. Keep the file out of the repo, and never paste its values into a chat with an agent.
 8. **Config of the Docker service:** follow `deploy/docker/README.md`, "Upload to Cloudflare R2", "Turn the upload on". These are the main points:
    - Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml` to `.env`.
-   - Make a copy of `deploy/docker/pipeline.yaml` outside the repo. In the copy, set the `upload` block: `enabled: true`, `account_id`, `bucket: flare-feed`, `public_url: https://feed.<your domain>/` and `credentials_file: /run/secrets/r2_credentials`.
-   - Set `FLARE_PIPELINE_CONFIG` in `.env` to the full path of that copy. `.env` does not expand `~`.
+   - Make a folder of its own outside the repo, for example `~/Library/Application Support/flare-pipeline/docker`, and copy `deploy/docker/pipeline.yaml` into it with the name `pipeline.yaml`. Keep no other file in that folder (both services can read it), and never use `~/Library/Application Support/flare-pipeline` itself (it holds `feed.key` and `r2.credentials`). In the copy, set the `upload` block: `enabled: true`, `account_id`, `bucket: flare-feed`, `public_url: https://feed.<your domain>/` and `credentials_file: /run/secrets/r2_credentials`.
+   - Set `FLARE_PIPELINE_CONFIG_DIR` in `.env` to the full path of that folder. `.env` does not expand `~`. The older `FLARE_PIPELINE_CONFIG` (a file) is gone; the guard of `make docker-rebuild` refuses while it is set (R419).
    - Set `FLARE_R2_CREDENTIALS` in `.env` only when the credentials file is not at the path of step 7.
    - Do not add the block to `pipeline.local.yaml` (R389): `make feed` must not upload.
 
@@ -480,7 +500,7 @@ Tests could not settle these. Look at them during part B:
 
 - Docker Desktop shows the mounted secret `/run/secrets/r2_credentials` to the container with mode 600. If it shows a wider mode, every run exits 1 with `upload: the credentials file may be read by other users`. The fix is in `deploy/docker/README.md`, "Upload to Cloudflare R2", step 1.
 - A missing credentials file stops `docker compose up` and the one-off container of the guard (`make docker-rebuild` then stops with "could not look into the volume"). The agent checked only `docker compose config`, and `config --quiet` exits 0 when the file is missing. To check it, rename `r2.credentials` for a moment and run `make docker-rebuild`: it must stop before it makes new containers. Rename the file back and run `make docker-rebuild` again.
-- Compose reads `COMPOSE_FILE` and a path with spaces without quotes from `.env`. `docker compose config | grep -E 'source:|file:'` reads the files and starts nothing. It must show the full path of your config copy and of `r2.credentials`.
+- Compose reads `COMPOSE_FILE` and a path with spaces without quotes from `.env`. `docker compose config | grep -E 'source:|file:'` reads the files and starts nothing. It must show the full path of the folder of your config copy and of `r2.credentials`.
 - The number of files with no `x-amz-meta-sha256` that `upload --check` prints (step 9). Tell the agent.
 
 Tell the agent what looks wrong.

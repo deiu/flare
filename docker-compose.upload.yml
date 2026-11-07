@@ -10,7 +10,7 @@
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml
 #
 # The upload itself starts only with "upload.enabled: true" in the container
-# config.
+# config (the pipeline.yaml in the folder FLARE_PIPELINE_CONFIG_DIR).
 
 services:
   pipeline:

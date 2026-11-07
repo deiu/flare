@@ -9,6 +9,9 @@
 # It refuses (exit 1) in these cases:
 #   - The project name is empty or has a character outside a-z, 0-9, _ and -.
 #     Compose would refuse it too, but the name also goes into commands here.
+#   - FLARE_PIPELINE_CONFIG is set in the shell or in .env. Compose no longer
+#     reads it (R419), so the service would start with the default config of
+#     the repo, without the owner's ecosystems and upload, and say nothing.
 #   - Docker does not answer. Without Docker, the volume cannot be checked,
 #     and "the volume is empty" would be a false message.
 #   - The launchd job is loaded, or launchd does not give a clear answer. The
@@ -19,7 +22,12 @@
 #     argument is not 1. The service would then start a new feed at seq 1,
 #     which every app that read the old feed refuses until
 #     "flare-engine sync --reset". The one-time import keeps the old feed.
-#   - The look into the volume fails (for example a missing key file).
+#   - The config folder has no pipeline.yaml, holds feed.key, r2.credentials
+#     or pipeline.db, or its pipeline.yaml has an out_dir other than
+#     /data/feed. The one-off container checks it, so this
+#     check runs only when the volume exists and the third argument is not 1.
+#   - The look into the volume fails (for example a missing key file or a
+#     missing config folder).
 #
 # LAUNCHD_DOMAIN replaces the launchd domain "gui/<uid>", only so that a test
 # can see the refusal when launchd gives no clear answer.
@@ -36,6 +44,26 @@ case "$project" in
 	exit 1
 	;;
 esac
+
+# Make does not read .env; only compose does. So the guard looks at the shell
+# and at the .env of this folder (the folder of make and of compose). It only
+# looks for the name and never prints a value of .env.
+old_config=""
+if [ -n "${FLARE_PIPELINE_CONFIG:-}" ]; then
+	old_config="the shell"
+elif [ -f .env ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?FLARE_PIPELINE_CONFIG[[:space:]]*[=:]' .env; then
+	old_config=".env"
+fi
+if [ -n "$old_config" ]; then
+	cat >&2 <<EOF
+error: FLARE_PIPELINE_CONFIG is set in $old_config, but compose no longer reads it.
+Compose now mounts a folder, not a file. Put your config copy in a folder of
+its own as pipeline.yaml, set FLARE_PIPELINE_CONFIG_DIR to that folder (full
+path), and remove FLARE_PIPELINE_CONFIG. deploy/docker/README.md, section 3,
+has the steps.
+EOF
+	exit 1
+fi
 
 if ! docker info >/dev/null 2>&1; then
 	echo "error: Docker does not answer; start Docker Desktop" >&2
@@ -81,16 +109,37 @@ if docker volume inspect "$volume" >/dev/null 2>&1; then
 		docker compose -p "$project" build pipeline || exit 1
 	fi
 	log=$(mktemp)
+	# The same container also looks at the config folder (R419), as the
+	# service mounts it, so the guard reads no file of the Mac and no value
+	# of .env. A folder with no pipeline.yaml makes every run fail, and a
+	# folder with a key, credentials or a database gives them to every
+	# service that mounts it. Every config must keep out_dir: /data/feed,
+	# the folder that the feed service serves.
 	docker compose -p "$project" run --rm --no-deps --entrypoint sh pipeline \
-		-c 'if [ -e /data/pipeline.db ] || [ -e /data/feed ]; then exit 0; fi; exit 10' >"$log" 2>&1
+		-c 'd=/etc/flare-pipeline; [ -f "$d/pipeline.yaml" ] || exit 11; grep -Eq "^out_dir:[[:space:]]*\"?/data/feed/?\"?[[:space:]]*(#.*)?\$" "$d/pipeline.yaml" || exit 13; for n in feed.key r2.credentials pipeline.db; do [ -e "$d/$n" ] && exit 12; done; if [ -e /data/pipeline.db ] || [ -e /data/feed ]; then exit 0; fi; exit 10' >"$log" 2>&1
 	code=$?
 	case "$code" in
 	0) has_data=yes ;;
 	10) ;;
+	11)
+		rm -f "$log"
+		echo "error: the config folder (FLARE_PIPELINE_CONFIG_DIR) has no file named pipeline.yaml" >&2
+		exit 1
+		;;
+	12)
+		rm -f "$log"
+		echo "error: the config folder (FLARE_PIPELINE_CONFIG_DIR) holds a key, credentials or a database; use a folder that holds only pipeline.yaml" >&2
+		exit 1
+		;;
+	13)
+		rm -f "$log"
+		echo "error: the config folder's pipeline.yaml (FLARE_PIPELINE_CONFIG_DIR) must keep out_dir: /data/feed" >&2
+		exit 1
+		;;
 	*)
 		cat "$log" >&2
 		rm -f "$log"
-		echo "error: could not look into the volume $volume (exit code $code)" >&2
+		echo "error: could not look into the volume $volume or mount the config folder (exit code $code)" >&2
 		exit 1
 		;;
 	esac

@@ -45,7 +45,24 @@ When you have no key yet, make one as in the main `README.md`, section 1 (`flare
 
 ## 3. The configuration
 
-The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. To use a file of your own (for example with a short `osv_ecosystems` list), copy `deploy/docker/pipeline.yaml`, change only `osv_ecosystems` and, for the upload, the `upload` block ("Upload to Cloudflare R2" below), and set `FLARE_PIPELINE_CONFIG` to the path of the copy. Never point it at `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. After a change, run `docker compose up -d --force-recreate`. This stops a run that goes (exit code 1, no publish), and the new container starts a run at once.
+The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. Compose mounts the folder `deploy/docker` read-only at `/etc/flare-pipeline` in both services, and the pipeline reads `pipeline.yaml` in it. It mounts the folder, not the file, so the container always sees the current file, also after `git pull` or an editor writes a new file.
+
+To use a config of your own (for example with a short `osv_ecosystems` list), make a folder of its own, copy `deploy/docker/pipeline.yaml` into it with the name `pipeline.yaml`, and change only `osv_ecosystems` and, for the upload, the `upload` block ("Upload to Cloudflare R2" below):
+
+```sh
+mkdir -p ~/Library/Application\ Support/flare-pipeline/docker
+cp deploy/docker/pipeline.yaml ~/Library/Application\ Support/flare-pipeline/docker/pipeline.yaml
+```
+
+Then set `FLARE_PIPELINE_CONFIG_DIR` in `.env` (below) to the full path of the folder (`.env` does not expand `~`), and run `make docker-rebuild`:
+
+```sh
+FLARE_PIPELINE_CONFIG_DIR=/Users/YOU/Library/Application Support/flare-pipeline/docker
+```
+
+Both services can read every file in that folder, so keep only `pipeline.yaml` there. Keep `out_dir: /data/feed` in the copy: the `feed` service serves that folder, and the guard refuses another value. Never use the folder `~/Library/Application Support/flare-pipeline` itself: it holds `feed.key`, `r2.credentials` and the `pipeline.yaml` of the launchd job. The `pipeline.yaml` must never be a copy of `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. The older variable `FLARE_PIPELINE_CONFIG` (a file) is gone, and `scripts/docker-guard.sh` refuses to start while it is set in the shell or in `.env`. The comments in `deploy/docker/pipeline.yaml` still name `FLARE_PIPELINE_CONFIG` and a file mount: that file stays unchanged, because a service of an older build mounts it, and a new file in its place breaks every run of that service. This section is the current text.
+
+After a change in the file, the next hourly run reads it; no new container is needed. To use it at once, run `docker compose restart pipeline`. This stops a run that goes (exit code 1, no publish), and the container starts a run at once. A new value of `FLARE_PIPELINE_CONFIG_DIR` needs new containers: run `make docker-rebuild`.
 
 For the NVD lookups, `FLARE_NVD_API_KEY` goes into the `pipeline` service when it is set in the shell where you run `docker compose up`, or in a file `.env` next to `docker-compose.yml` (Git ignores it):
 
@@ -53,7 +70,7 @@ For the NVD lookups, `FLARE_NVD_API_KEY` goes into the `pipeline` service when i
 FLARE_NVD_API_KEY=your-key
 ```
 
-The same `.env` file can also set `FLARE_SIGNING_KEY`, `FLARE_PIPELINE_CONFIG` and `FLARE_FEED_PORT` (the port on the Mac, default 8787), and for the upload `COMPOSE_FILE` and `FLARE_R2_CREDENTIALS` ("Upload to Cloudflare R2" below). A `flare-pipeline serve` that still runs from the launchd setup holds port 8787 too: stop it, or set another port.
+The same `.env` file can also set `FLARE_SIGNING_KEY`, `FLARE_PIPELINE_CONFIG_DIR` and `FLARE_FEED_PORT` (the port on the Mac, default 8787), and for the upload `COMPOSE_FILE` and `FLARE_R2_CREDENTIALS` ("Upload to Cloudflare R2" below). A `flare-pipeline serve` that still runs from the launchd setup holds port 8787 too: stop it, or set another port.
 
 ## 4. The first run: keep your feed or start a new one
 
@@ -95,10 +112,12 @@ make docker-start
 
 It runs `docker compose up -d` (which builds the image when it is missing) after the checks of `scripts/docker-guard.sh`. When a check refuses, the guard exits 1, and make shows `Error 1` and exits 2. It refuses:
 
+- while `FLARE_PIPELINE_CONFIG` is set in the shell or in `.env`. Compose no longer reads it; use `FLARE_PIPELINE_CONFIG_DIR` (section 3);
 - when Docker does not answer. Start Docker Desktop;
 - while the launchd job is loaded, or when launchd gives no clear answer. It prints the `bootout` and `disable` commands;
 - while the volume holds no `pipeline.db` and no feed folder, or does not exist. It prints the import command of step 4. Only `make docker-start NEW_FEED=1` starts a new feed on such a volume;
-- when it cannot look into the volume (for example, the key file is missing, or `COMPOSE_FILE` names `docker-compose.upload.yml` and the credentials file is missing, also with `enabled: false`).
+- when the config folder has no file named `pipeline.yaml`, holds `feed.key`, `r2.credentials` or `pipeline.db`, or its `pipeline.yaml` has an `out_dir` other than `/data/feed`. The one-off container of the next item checks this, so the check runs only when the volume exists and `NEW_FEED` is not 1;
+- when it cannot look into the volume or mount the config folder (for example, the key file is missing, the config folder is missing, or `COMPOSE_FILE` names `docker-compose.upload.yml` and the credentials file is missing, also with `enabled: false`).
 
 The checks start no service. To look into the volume, they run one one-off container, which builds the image first (you see the build) when it is missing, and makes the network of the project. A plain `docker compose up -d` has no checks.
 
@@ -177,10 +196,11 @@ The access key ID and the secret of the token go into a credentials file on the 
 
    Every `docker compose` command in the repo folder then reads both files, also the commands of the make targets and of `scripts/docker-guard.sh`.
 
-3. Turn the upload on in your copy of the container config, never in `deploy/docker/pipeline.yaml` (it is in Git) and never in `pipeline.local.yaml` (`make feed` must not upload). When `FLARE_PIPELINE_CONFIG` already names a copy, change that copy. Else make one outside the repo:
+3. Turn the upload on in your copy of the container config, never in `deploy/docker/pipeline.yaml` (it is in Git) and never in `pipeline.local.yaml` (`make feed` must not upload). When `FLARE_PIPELINE_CONFIG_DIR` already names a folder, change the `pipeline.yaml` in it. Else make a folder of its own outside the repo, with a copy (section 3 says why the folder must hold nothing else):
 
    ```sh
-   cp deploy/docker/pipeline.yaml ~/Library/Application\ Support/flare-pipeline/docker-pipeline.yaml
+   mkdir -p ~/Library/Application\ Support/flare-pipeline/docker
+   cp deploy/docker/pipeline.yaml ~/Library/Application\ Support/flare-pipeline/docker/pipeline.yaml
    ```
 
    In the copy, set the `upload` block:
@@ -196,10 +216,10 @@ The access key ID and the secret of the token go into a credentials file on the 
      delete_grace: 48h
    ```
 
-   Use the name of your bucket. An empty `endpoint` means `https://<account_id>.r2.cloudflarestorage.com`. `credentials_file` is the path in the container, not on the Mac. Then name the copy in `.env`, with your full home folder (`.env` does not expand `~`):
+   Use the name of your bucket. An empty `endpoint` means `https://<account_id>.r2.cloudflarestorage.com`. `credentials_file` is the path in the container, not on the Mac. Then name the folder of the copy in `.env`, with your full home folder (`.env` does not expand `~`):
 
    ```sh
-   FLARE_PIPELINE_CONFIG=/Users/YOU/Library/Application Support/flare-pipeline/docker-pipeline.yaml
+   FLARE_PIPELINE_CONFIG_DIR=/Users/YOU/Library/Application Support/flare-pipeline/docker
    ```
 
 4. Make new containers with the secret and the new config:
@@ -208,7 +228,7 @@ The access key ID and the secret of the token go into a credentials file on the 
    make docker-rebuild
    ```
 
-   Use `make docker-rebuild`, not `make docker-start`: it makes new containers for both services, so they read the new config file and the new secret, and it runs the checks of the guard first. `make docker-start` makes no new container for a change in the config file. The checks run a one-off container with the same secrets, so a missing credentials file stops them with "could not look into the volume". The run that starts after the rebuild uploads the feed. The first upload sends every file that the manifest names.
+   Use `make docker-rebuild`, not `make docker-start`: it makes new containers for both services, so they get the new secret and a new config folder, and it runs the checks of the guard first. The checks run a one-off container with the same secrets, so a missing credentials file stops them with "could not look into the volume". The run that starts after the rebuild uploads the feed. The first upload sends every file that the manifest names.
 
 5. Look at the first upload:
 
@@ -249,3 +269,19 @@ When the upload fails, the run still publishes the feed in the volume, and the `
 - Remove the containers: `docker compose down`. The volume and the feed stay.
 
 `docker compose down --volumes` deletes the volume with the database and the feed. Do not run it unless you want to start a new feed.
+
+## Troubleshooting
+
+### Each run fails with "read config: open /etc/flare-pipeline/pipeline.yaml: no such file or directory"
+
+The log shows `flare-pipeline: read config: open /etc/flare-pipeline/pipeline.yaml: no such file or directory`, and each run ends with exit code 1.
+
+With the current build, the folder in `FLARE_PIPELINE_CONFIG_DIR` has no file named `pipeline.yaml`. Rename your copy in that folder to `pipeline.yaml`; the next run reads it. When the folder itself was moved, deleted or made again, the container keeps the old folder: put the folder back in its place, then run `make docker-rebuild`.
+
+On a container of an older build, the cause is another one. That build mounted the config file and not its folder. A `git pull` or a commit that changed `deploy/docker/pipeline.yaml`, or an editor that saved your copy as a new file, put a new file in place of the old one, and Docker Desktop kept the mount on the old, deleted file. To fix it, make the container again with the current build:
+
+```sh
+make docker-rebuild
+```
+
+`docker compose restart pipeline` also fixes it, but only until the next such change, as long as the container has the older file mount.
