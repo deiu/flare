@@ -80,7 +80,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 | `harness/` | Layer 2 files in Git: `layer2/targets.yaml` (public repos and images, pinned by commit and digest) and `layer2/reviews.json` (reviews with public names only; the clone folder is written as `$LAYER2`). Layer 3 reviews are marks in the real engine database |
 | `testdata/golden/` | The golden set: the frozen test feed, its test key and the layer 1 cases in `layer1/<case>/` (`TestGolden` runs them; a case commits a `.git` folder as `dot-git`), and the conversion cases in `pipeline/osv/<case>/` and `pipeline/cvelist/<case>/` (an upstream `input.json`, the converter's `want.json` and a `why.txt`; the tests in `internal/osvjson` and `internal/source/cvelist` run them, `-update` rewrites every `want.json`, and a `known-bug.txt` skips a case) |
 | `deploy/launchd/` | The launchd job for the pipeline |
-| `Dockerfile`, `.dockerignore`, `docker-compose.yml` | The feed service in Docker (the pipeline only): the image (Go build, then Alpine with `git`, the CA certificates and `tzdata`, user `flare` uid 10001, working folder `/etc/flare-pipeline` so `--config` can be left out); compose runs `pipeline` (`flare-hourly`, a run every hour) and `feed` (`serve` on `127.0.0.1:8787`, volume read-only) on the volume `flare_feed-data`, with the signing key as the secret `/run/secrets/feed_key` from `FLARE_SIGNING_KEY` (default the owner's `feed.key`) |
+| `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `docker-compose.upload.yml` | The feed service in Docker (the pipeline only): the image (Go build, then Alpine with `git`, the CA certificates and `tzdata`, user `flare` uid 10001, working folder `/etc/flare-pipeline` so `--config` can be left out); compose runs `pipeline` (`flare-hourly`, a run every hour) and `feed` (`serve` on `127.0.0.1:8787`, volume read-only) on the volume `flare_feed-data`, with the signing key as the secret `/run/secrets/feed_key` from `FLARE_SIGNING_KEY` (default the owner's `feed.key`); the override `docker-compose.upload.yml` (on with `COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml` in `.env`) adds the R2 credentials file as the secret `/run/secrets/r2_credentials` of `pipeline` only, from `FLARE_R2_CREDENTIALS` (default the owner's `r2.credentials`), and stays out of `docker-compose.yml` because a missing `file:` secret stops `up` (R396) |
 | `deploy/docker/` | The container files: `pipeline.yaml` (the container config, every path under `/data`), `hourly.sh` (`flare-hourly`: one run each hour, start to start, logs each exit code, passes a stop signal to the run) and `import.sh` (`flare-import`: copies `pipeline.db` and the feed folder of a launchd install into an empty volume), and the owner's steps (`deploy/docker/README.md`) |
 | `app/` | The Swift package of the menu bar app: the library `FlareKit` (the model of the engine JSON output, the engine runner and its schedule, the presenter and the SwiftUI views: the header with the scan state and the time of the last scan, the detail view with its open button and flaw list, the fix plan of a repo and the repo buttons: editor menu, "Copy prompt", "Dependabot", "Open the manifest"; `Places/` holds `EditorChooser` (the apps that macOS says can open both the folder and plain text, ordered by the remembered choices and then by last use), `Copied` (the `cd` line and the agent prompt) and `Opener` (open and copy; the app runs no command); `Present/PopoverRouter` (what a notification click opens); `Tell/` (stage 3): `Notifier`, `SystemNotifier` (made only in an app bundle), `AlertContent`, `Teller` (the permission gate), `SummaryTime`, `SummaryLoop` (the daily summary), `BlindWatch` (the app's "Flare cannot see" alert) and `NotificationsOff`); `Settings/` (stage 4, the Settings window of the gear): `SettingsView` and `SettingsNavigation` (the tabs, and which one shows), `GeneralTab` (summary time, notification state), `LoginItem` (start at login), `FoldersModel` and `FoldersTab` (code folders), `AgentModel` and `AgentTab` (agent access) and `HealthTab`, whose page `Present/Health` builds from the output; the models read `flare-engine settings` and `agent setup` and change the settings with `folders set --app`, `agent enable --app` and `agent disable`), the executable `Flare` (the menu bar entry point), the executable `FlareIcon` (draws the app icon files for `scripts/make-app-icon.sh`; it is not in the bundle), the committed app icon `Resources/AppIcon.icns`, and the tests `FlareKitTests` (Swift Testing) with the fixture `Fixtures/output.json`; `RenderTests`, `TellRenderTests` and `SettingsRenderTests` draw the views to PNG files in the temporary folder |
 | `Makefile` | Short names for builds and tests: `make help` lists them (`help`, `engine`, `pipeline`, `feed`, `docker-build`, `docker-start`, `docker-stop`, `docker-rebuild`, `harness`, `app`, `notarize`, `install`, `test-go`, `test-swift`, `docs`, `test`, `check`, `fixture`, `live PKG=<package>`, `clean`); `make feed` runs the pipeline once (it publishes the real feed; `FULL=1` adds `--full`); `docker-start` and `docker-rebuild` start the Docker services (they publish the real feed; `FLARE_PROJECT` sets the compose project, default `flare`, and stops make when it has a character outside a-z, 0-9, _ and -, and only `NEW_FEED=1` starts on an empty volume) after `scripts/docker-guard.sh`, `docker-stop` stops them, and `docker-build` only builds the image; `install` quits Flare, replaces `/Applications/Flare.app` with `build/Flare.app` (it stops first when the build is missing) and opens it, does not build, and only the owner runs it; no other target runs the launchd job or the app, and no other target installs anything |
@@ -104,18 +104,29 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   a test key in the scratchpad. Remove those containers and volumes after
   (`docker compose -p flare-test down --volumes`), and the
   `flare-test-pipeline` and `flare-test-feed` images with `docker rmi`.
+- **`.env` in the repo folder applies to every compose command there**, also
+  to a `-p flare-test` test. It may set `COMPOSE_FILE` (with the upload
+  override), `FLARE_PIPELINE_CONFIG` (upload on) and `FLARE_R2_CREDENTIALS`,
+  so a test container could upload a test feed to the owner's public bucket.
+  A test sets in its shell (the shell wins over `.env`)
+  `COMPOSE_FILE=docker-compose.yml` (plus its own override files),
+  `FLARE_PIPELINE_CONFIG` to a test config with the upload off, and, only
+  when it needs the upload override, `FLARE_R2_CREDENTIALS` to a fake file
+  in the scratchpad. Or it runs in a worktree, which has no `.env`.
 - **`make docker-start` and `make docker-rebuild` publish the real feed**
   with the owner's key. Agents never run them with the default project, and
   run `make docker-stop` only when the owner asks. A test uses its own
   project name (`FLARE_PROJECT`), a test `FLARE_SIGNING_KEY`, a
   `FLARE_FEED_PORT` other than the owner's (8787 by default; `.env` may set
-  another), and a `COMPOSE_FILE` override that limits the run (else it is a
-  full run of every source). Set `LAUNCHD_JOB` to another label only to see
+  another), the shell values of the `.env` bullet above, and a `COMPOSE_FILE`
+  that adds an override that limits the run (else it is a full run of every
+  source). Set `LAUNCHD_JOB` to another label only to see
   the refusal. A volume made with `docker volume create` is not removed by
   `down --volumes`; remove it with `docker volume rm`.
 - **Secrets**: `feed.key` in `~/Library/Application Support/flare-pipeline/`
-  signs the feed. Never commit it, never print it, never copy it into the
-  repo. `testdata/golden/feed/test.key` is a committed test key; it must never
+  signs the feed, and `r2.credentials` there writes the public bucket. Never
+  commit them, never print them, never copy them into the repo, and never
+  mount them into a test container. `testdata/golden/feed/test.key` is a committed test key; it must never
   sign a real feed.
 - **Local data is per Mac.** `pipeline.db`, the feed folder and the cache are
   made by the first `run --full`. Never copy `pipeline.db` or the feed folder

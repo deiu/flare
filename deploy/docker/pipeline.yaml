@@ -57,7 +57,8 @@ sources:
 # compose override file docker-compose.upload.yml adds (see "Upload to
 # Cloudflare R2" in deploy/docker/README.md): with "credentials_file" as
 # below, the file is at /run/secrets/r2_credentials. Do not turn this on
-# before that file is in place.
+# before that file is in place. Turn it on in your copy of this file (named
+# by FLARE_PIPELINE_CONFIG), never in this file, which is in Git.
 upload:
   enabled: false
   # The Cloudflare account ID. Needed unless "endpoint" is set.

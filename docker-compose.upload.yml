@@ -1,0 +1,25 @@
+# The upload of the feed to Cloudflare R2 from the Docker feed service
+# (deploy/docker/README.md, "Upload to Cloudflare R2"). This file only adds
+# the R2 credentials to the pipeline service, as the secret r2_credentials.
+#
+# It is a separate file because "docker compose up" stops when the file of a
+# "file:" secret is missing. docker-compose.yml alone must start with no
+# credentials file, so an owner without R2 needs nothing new. Turn this file
+# on with this line in .env next to docker-compose.yml:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml
+#
+# The upload itself starts only with "upload.enabled: true" in the container
+# config.
+
+services:
+  pipeline:
+    secrets:
+      - r2_credentials
+
+secrets:
+  r2_credentials:
+    # The file with the lines access_key_id=<id> and secret_access_key=<secret>
+    # stays on the Mac, with mode 600. Compose mounts it read-only at
+    # /run/secrets/r2_credentials in the pipeline service only.
+    file: ${FLARE_R2_CREDENTIALS:-${HOME}/Library/Application Support/flare-pipeline/r2.credentials}

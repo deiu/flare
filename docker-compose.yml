@@ -8,7 +8,7 @@ name: flare
 
 x-config: &config
   type: bind
-  # A copy of deploy/docker/pipeline.yaml with only osv_ecosystems changed
+  # A copy of deploy/docker/pipeline.yaml with only osv_ecosystems and the upload block changed
   # can replace the container config without a new build. Never use
   # pipeline.local.yaml or pipeline.example.yaml: their Mac paths fall
   # outside the /data volume in the container.

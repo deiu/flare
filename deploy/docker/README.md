@@ -45,7 +45,7 @@ When you have no key yet, make one as in the main `README.md`, section 1 (`flare
 
 ## 3. The configuration
 
-The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. To use a file of your own (for example with a short `osv_ecosystems` list), copy `deploy/docker/pipeline.yaml`, change only `osv_ecosystems`, and set `FLARE_PIPELINE_CONFIG` to the path of the copy. Never point it at `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. After a change, run `docker compose up -d --force-recreate`. This stops a run that goes (exit code 1, no publish), and the new container starts a run at once.
+The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. To use a file of your own (for example with a short `osv_ecosystems` list), copy `deploy/docker/pipeline.yaml`, change only `osv_ecosystems` and, for the upload, the `upload` block ("Upload to Cloudflare R2" below), and set `FLARE_PIPELINE_CONFIG` to the path of the copy. Never point it at `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. After a change, run `docker compose up -d --force-recreate`. This stops a run that goes (exit code 1, no publish), and the new container starts a run at once.
 
 For the NVD lookups, `FLARE_NVD_API_KEY` goes into the `pipeline` service when it is set in the shell where you run `docker compose up`, or in a file `.env` next to `docker-compose.yml` (Git ignores it):
 
@@ -53,7 +53,7 @@ For the NVD lookups, `FLARE_NVD_API_KEY` goes into the `pipeline` service when i
 FLARE_NVD_API_KEY=your-key
 ```
 
-The same `.env` file can also set `FLARE_SIGNING_KEY`, `FLARE_PIPELINE_CONFIG` and `FLARE_FEED_PORT` (the port on the Mac, default 8787). A `flare-pipeline serve` that still runs from the launchd setup holds port 8787 too: stop it, or set another port.
+The same `.env` file can also set `FLARE_SIGNING_KEY`, `FLARE_PIPELINE_CONFIG` and `FLARE_FEED_PORT` (the port on the Mac, default 8787), and for the upload `COMPOSE_FILE` and `FLARE_R2_CREDENTIALS` ("Upload to Cloudflare R2" below). A `flare-pipeline serve` that still runs from the launchd setup holds port 8787 too: stop it, or set another port.
 
 ## 4. The first run: keep your feed or start a new one
 
@@ -98,7 +98,7 @@ It runs `docker compose up -d` (which builds the image when it is missing) after
 - when Docker does not answer. Start Docker Desktop;
 - while the launchd job is loaded, or when launchd gives no clear answer. It prints the `bootout` and `disable` commands;
 - while the volume holds no `pipeline.db` and no feed folder, or does not exist. It prints the import command of step 4. Only `make docker-start NEW_FEED=1` starts a new feed on such a volume;
-- when it cannot look into the volume (for example, the key file is missing).
+- when it cannot look into the volume (for example, the key file is missing, or `COMPOSE_FILE` names `docker-compose.upload.yml` and the credentials file is missing, also with `enabled: false`).
 
 The checks start no service. To look into the volume, they run one one-off container, which builds the image first (you see the build) when it is missing, and makes the network of the project. A plain `docker compose up -d` has no checks.
 
@@ -150,6 +150,96 @@ FLARE_FEED_URL=http://127.0.0.1:8787/ make app
 ```
 
 You can also put the address on the first line of `feed-url.local` in the repo folder. A build with no address reads the folder `~/Library/Application Support/flare-pipeline/feed` on the Mac, and the Docker volume does not update that folder. When you imported your feed in step 4, the app continues with the same feed. `make notarize` needs an `https://` address, so a notarized app cannot read this local address.
+
+## Upload to Cloudflare R2
+
+After each publish, the pipeline can copy the feed to a Cloudflare R2 bucket. Apps can then read the feed from the public address of the bucket: an app build with that address (step 7, `FLARE_FEED_URL`, or `feed_url` of `internal/feedtrust/trust.json`), or a signed `moved_to` in the config (`deploy/README.md`, "Rotate the key or move the feed"). The upload is off by default. `deploy/README.md`, "Upload the feed to Cloudflare R2", says more about the `upload` block. You need the bucket, its public address and an R2 API token with "Object Read & Write" on that bucket only.
+
+The access key ID and the secret of the token go into a credentials file on the Mac. They never go into the config, the image or the volume. Compose gives the file to the `pipeline` service only, as the secret `r2_credentials`, mounted read-only at `/run/secrets/r2_credentials`. This secret is in its own compose file, `docker-compose.upload.yml`, because `docker compose up` stops when the file of a secret is missing. So without the override file, `make docker-start` needs no credentials file.
+
+### Turn the upload on
+
+1. Make the credentials file with mode 600:
+
+   ```sh
+   cd ~/Library/Application\ Support/flare-pipeline
+   (umask 077; printf 'access_key_id=%s\nsecret_access_key=%s\n' '<id>' '<secret>' > r2.credentials)
+   ls -l r2.credentials
+   ```
+
+   `ls` shows `-rw-------`. The pipeline refuses the file when group or other may read it, with the error `upload: the credentials file may be read by other users`. Keep the file out of the repo, and never paste its values into a chat with an agent. Compose reads the file from `~/Library/Application Support/flare-pipeline/r2.credentials`. To use another file, set `FLARE_R2_CREDENTIALS` in `.env` to its full path. Docker Desktop lets the `flare` user read the file, also with mode 600. If the first run in the container still shows that error, Docker Desktop shows the secret with a wider mode: run `chmod 600` on the file on the Mac, then `make docker-rebuild`, and tell the agent when the error stays. On Linux, a `file:` secret keeps the owner and the mode of the host file, so there the file must be owned by uid 10001, with mode 600.
+
+2. Add this line to `.env` next to `docker-compose.yml`:
+
+   ```sh
+   COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml
+   ```
+
+   Every `docker compose` command in the repo folder then reads both files, also the commands of the make targets and of `scripts/docker-guard.sh`.
+
+3. Turn the upload on in your copy of the container config, never in `deploy/docker/pipeline.yaml` (it is in Git) and never in `pipeline.local.yaml` (`make feed` must not upload). When `FLARE_PIPELINE_CONFIG` already names a copy, change that copy. Else make one outside the repo:
+
+   ```sh
+   cp deploy/docker/pipeline.yaml ~/Library/Application\ Support/flare-pipeline/docker-pipeline.yaml
+   ```
+
+   In the copy, set the `upload` block:
+
+   ```yaml
+   upload:
+     enabled: true
+     account_id: "<your Cloudflare account ID>"
+     bucket: flare-feed
+     endpoint: ""
+     public_url: https://feed.<your domain>/
+     credentials_file: /run/secrets/r2_credentials
+     delete_grace: 48h
+   ```
+
+   Use the name of your bucket. An empty `endpoint` means `https://<account_id>.r2.cloudflarestorage.com`. `credentials_file` is the path in the container, not on the Mac. Then name the copy in `.env`, with your full home folder (`.env` does not expand `~`):
+
+   ```sh
+   FLARE_PIPELINE_CONFIG=/Users/YOU/Library/Application Support/flare-pipeline/docker-pipeline.yaml
+   ```
+
+4. Make new containers with the secret and the new config:
+
+   ```sh
+   make docker-rebuild
+   ```
+
+   Use `make docker-rebuild`, not `make docker-start`: it makes new containers for both services, so they read the new config file and the new secret, and it runs the checks of the guard first. `make docker-start` makes no new container for a change in the config file. The checks run a one-off container with the same secrets, so a missing credentials file stops them with "could not look into the volume". The run that starts after the rebuild uploads the feed. The first upload sends every file that the manifest names.
+
+5. Look at the first upload:
+
+   ```sh
+   docker compose logs -f pipeline
+   ```
+
+   The run summary has a line `upload files=<n> bytes=<b> deleted=<d> duration=<t>` after the manifest seq, and the run ends with `flare-hourly: run ended with exit code 0`. Then check the bucket:
+
+   ```sh
+   docker compose exec pipeline flare-pipeline upload --check
+   ```
+
+   It reads the manifest of the bucket through the S3 API and sends a HEAD for each file that it names. It prints one `missing:` line for each missing file and one `wrong bytes:` line for each file whose `x-amz-meta-sha256` is not the SHA-256 in the manifest, then a line `checked manifest seq=<n> files=<n> missing=<n> wrong_bytes=<n>`. It exits 1 when a file is missing or wrong, or when the bucket cannot be read, else 0. It also prints how many files have no `x-amz-meta-sha256`, which tells you whether R2 keeps that metadata. When `public_url` is set, it ends with three `curl` lines for you to run by hand. The pipeline sends no request to `public_url`. The check only reads and takes no lock.
+
+### Upload without a run
+
+```sh
+docker compose exec pipeline flare-pipeline upload
+```
+
+It uploads the feed of the volume as it is, with no new run, and records no run in `runs`. It takes the run lock: when the hourly run goes at the same time, it stops with exit code 3 and changes nothing, so run it again after that run ends. While the upload holds the lock, an hourly run that starts stops with exit code 3, and the next run is one hour later. It exits 0 when the bucket has the feed, 1 for a setup error, a stop signal or the timeout, 4 when the drop check against the bucket refused the upload, and 5 when the upload failed. For exit 4 and `--accept-drops`, see `deploy/README.md`, "refused: shard X has N records". `--timeout` (default 1 hour, 0 means no limit) stops a stalled upload. A failed upload of `changes.atom` alone is only a warning and exits 0. `deploy/README.md`, "Upload the feed to Cloudflare R2", has the details. When the service is stopped, use `docker compose run --rm --no-deps --entrypoint flare-pipeline pipeline upload` (or `upload --check`).
+
+### A failed upload
+
+When the upload fails, the run still publishes the feed in the volume, and the `feed` service serves it on `127.0.0.1`. The run summary has a line `upload error: ...`, and the log says `flare-hourly: run ended with exit code 5 (the feed was published in the local folder, but the upload failed)`. `flare-pipeline runs` shows the result `not_uploaded`. For a network or bucket error, you need not do anything: the next hourly run uploads all that is missing. When each run ends with exit code 5, look at the error line (for example a wrong bucket name or a token that was deleted). Two errors need you, and a new run does not fix them: `upload: the bucket holds a newer feed than this Mac` and `upload: a file in the bucket has other bytes at the same path`. The log has a hint line after each. `deploy/README.md`, "Exit codes", code 5, says what to do.
+
+### Turn the upload off
+
+1. In your config copy, set `enabled: false` in the `upload` block. Then run `make docker-rebuild`. This alone turns the upload off.
+2. After that, you can remove the `COMPOSE_FILE` line from `.env`, and run `make docker-rebuild` again. Do not remove the line first: with `enabled: true` and no secret, each run stops with exit code 1 before it downloads anything, and publishes nothing.
 
 ## Stop, update and remove
 
