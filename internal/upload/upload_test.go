@@ -714,6 +714,34 @@ func TestAFailedChangelogPutStillRunsTheCleanup(t *testing.T) {
 	}
 }
 
+// When the changelog PUT fails and a store step fails after it, the store
+// error is the one that comes back: ErrChangelogUpload alone means "the feed
+// is up", and the caller would then hide the store error.
+func TestAStoreErrorAfterAFailedChangelogPutIsNotAChangelogError(t *testing.T) {
+	e := newFeedEnv(t, "k1")
+	e.publish(map[string]int{"npm": 3})
+	f := newFakeS3(t)
+	f.OnPut = func(key string) int {
+		if key != atomKey {
+			return 0
+		}
+		// The store fails for every step after the changelog PUT.
+		if err := e.st.Close(); err != nil {
+			t.Error(err)
+		}
+		return http.StatusInternalServerError
+	}
+
+	_, err := e.upload(f, tBase)
+
+	if err == nil || errors.Is(err, ErrChangelogUpload) {
+		t.Fatalf("err = %v, want the store error and not ErrChangelogUpload", err)
+	}
+	if _, ok := f.Object("manifest.json"); !ok {
+		t.Fatal("the manifest is not up")
+	}
+}
+
 func TestAManifestPathOutsideTheFolderIsRefused(t *testing.T) {
 	for _, bad := range []string{"/etc/passwd", "../outside", "shards/../x", "shards//x", ""} {
 		t.Run(bad, func(t *testing.T) {

@@ -240,10 +240,22 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 		listed[f.Path] = true
 	}
 	if err := st.SetUnlisted(listed, now); err != nil {
-		return stats, errors.Join(atomErr, err)
+		// A store error is the real failure; the changelog error is only
+		// logged, so the caller does not read the result as a mere
+		// changelog failure (R385).
+		if atomErr != nil {
+			slog.Warn("upload: the changelog did not go up either", "error", atomErr)
+		}
+		return stats, err
 	}
 	if err := deleteOld(ctx, st, c, o.Grace, now, &stats); err != nil {
-		return stats, errors.Join(atomErr, err)
+		// A store error is the real failure; the changelog error is only
+		// logged, so the caller does not read the result as a mere
+		// changelog failure (R385).
+		if atomErr != nil {
+			slog.Warn("upload: the changelog did not go up either", "error", atomErr)
+		}
+		return stats, err
 	}
 	return stats, atomErr
 }

@@ -2,9 +2,9 @@
 name: inventory-stays-on-the-mac
 subject: Network requests, logs and files written by the pipeline, the engine and the harness.
 requirement: >
-  The pipeline sends requests only to the source URLs in its configuration,
-  with nothing about the Mac; its HTTP requests carry the `flare-pipeline`
-  User-Agent. The engine
+  The pipeline sends requests only to the source URLs and the upload endpoint
+  in its configuration, with nothing about the Mac; it uploads only the feed
+  files. Its HTTP requests carry the `flare-pipeline` User-Agent. The engine
   sends requests only to the feed URL of its build or of `--feed`, or to the
   address that a manifest signed by a trusted key moves the feed to, and never
   sends what it found on the Mac. The one exception is agent access (engine design 12):

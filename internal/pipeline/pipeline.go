@@ -34,6 +34,7 @@ import (
 	"github.com/deiu/flare/internal/source/signals"
 	"github.com/deiu/flare/internal/source/sofa"
 	"github.com/deiu/flare/internal/store"
+	"github.com/deiu/flare/internal/upload"
 	mappingdata "github.com/deiu/flare/mapping"
 )
 
@@ -45,6 +46,11 @@ const signalsName = "signals"
 // gitOnlySources are the sources whose data comes only through Git, which
 // does not use the fetch client, so their download counts are unknown (R298).
 var gitOnlySources = map[string]bool{"homebrew": true}
+
+// ErrBucketUnreadable means a new store, with no run and no feed folder, could
+// not read the seq of the bucket. Such a store must know it, or its first
+// seq could be one that the bucket already holds.
+var ErrBucketUnreadable = errors.New("the bucket could not be read")
 
 // ErrUnknownSource means Options.Only names a source that is not in the run.
 var ErrUnknownSource = errors.New("unknown source")
@@ -72,7 +78,9 @@ type Report struct {
 	CompactNote string
 	CompactErr  error
 	// Drops lists the shards that lost many records when the publish was
-	// refused for them; Run then also returns the *publish.DropError.
+	// refused for them, or when the upload was refused for them by the drop
+	// check against the bucket (the local feed is then published); Run
+	// returns the *publish.DropError in both cases.
 	Drops []publish.Drop
 	// Start and End are the times of the run on the injected clock. They are
 	// set on every return, also when the run failed or stopped.
@@ -82,6 +90,14 @@ type Report struct {
 	// the times of those two steps; both are zero when the step did not run.
 	Sources                          map[string]store.SourceRun
 	PublishDuration, CompactDuration time.Duration
+	// Upload, UploadDuration and UploadErr are the upload of the published
+	// feed to the bucket. They stay zero when upload.enabled is false or the
+	// run did not publish. An upload error does not stop the run, because
+	// the local feed is published; the result is then not_uploaded. A failed
+	// changes.atom is not an upload error (R385).
+	Upload         upload.Stats
+	UploadDuration time.Duration
+	UploadErr      error
 }
 
 // hooks holds what tests replace.
@@ -91,11 +107,15 @@ type hooks struct {
 	now     func() time.Time
 	sources func(config.Config) []source.Source
 	compact func(st *store.Store, full bool) (string, error)
+	// upload sends the published feed to the bucket. Tests point the client
+	// at a fake S3 server through upload.endpoint, so the default is used.
+	upload func(ctx context.Context, st *store.Store, c *upload.Client, o upload.Options, now time.Time) (upload.Stats, error)
 }
 
 func defaultHooks() hooks {
 	return hooks{log: slog.Default(), now: time.Now, sources: allSources,
-		compact: func(st *store.Store, full bool) (string, error) { return st.Compact(full) }}
+		compact: func(st *store.Store, full bool) (string, error) { return st.Compact(full) },
+		upload:  upload.Upload}
 }
 
 // allSources returns every source in run order.
@@ -162,6 +182,15 @@ func loadMapping(path string) (*mapping.Mapping, error) {
 // is only logged. A publish refused because shards lost many records sets
 // Report.Drops and returns the error (ruling R68).
 //
+// The upload runs after a publish that worked and before the compaction. An
+// upload error does not stop the run: it is in Report.UploadErr, the result is
+// not_uploaded and the compaction still runs, because the local feed is
+// published. An upload that the drop check against the bucket refuses sets
+// Report.Drops and returns the *publish.DropError, after the compaction. A
+// changes.atom that did not go up is only logged (R385). A bad credentials
+// file, a bucket that is ahead of the store and, for a new store, a bucket
+// that cannot be read fail the run before any source runs.
+//
 // The caller must hold the run lock.
 func Run(ctx context.Context, cfg config.Config, o Options) (Report, error) {
 	return run(ctx, cfg, o, defaultHooks())
@@ -195,6 +224,18 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	if err != nil {
 		return rep, err
 	}
+	// With the upload off there is no client and no credentials file: the
+	// run sends no request to the upload endpoint (spec 5.13). With it on,
+	// a bad credentials file fails here, before any download.
+	var uc *upload.Client
+	if cfg.Upload.Enabled {
+		creds, err := upload.LoadCredentials(cfg.Upload.CredentialsFile)
+		if err != nil {
+			return rep, err
+		}
+		uc = upload.NewClient(cfg.Upload.UploadEndpoint(), cfg.Upload.Bucket, creds,
+			fetch.New(fetch.Options{Concurrency: cfg.HTTPConcurrency, Retries: h.retries}), h.now)
+	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return rep, fmt.Errorf("open store: %w", err)
@@ -211,6 +252,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	// closed.
 	var tried int64           // the seq this run tried, 0 while unknown
 	var ran []store.SourceRun // the sources that ran, in run order
+	var upRan bool            // the upload step ran, so the history gets its fields
 	defer func() {
 		// A panic outside a source (publish, compaction) is recorded as a
 		// failed run, then goes on up: the history must not lose the run, and
@@ -221,6 +263,13 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 			Start: rep.Start, End: rep.End, Full: o.Full, Seq: tried,
 			Result: resultOf(ctx, rep, err), Publish: rep.PublishDuration, Compact: rep.CompactDuration,
 			Sources: ran,
+		}
+		if upRan {
+			rec.Upload = store.UploadRun{Duration: rep.UploadDuration, Files: rep.Upload.Files,
+				Bytes: rep.Upload.Bytes, Deleted: rep.Upload.Deleted}
+			if rep.UploadErr != nil {
+				rec.Upload.Error = rep.UploadErr.Error()
+			}
 		}
 		if err != nil {
 			rec.Error = err.Error()
@@ -244,13 +293,41 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	if err != nil {
 		return rep, fmt.Errorf("read the run seq: %w", err)
 	}
-	if fseq, ok, ferr := publish.FeedSeq(cfg.OutDir); ferr != nil {
+	fseq, feedUp, ferr := publish.FeedSeq(cfg.OutDir)
+	if ferr != nil {
 		return rep, fmt.Errorf("read the published feed: %w", ferr)
-	} else if tried = last + 1; ok && tried <= fseq {
+	} else if tried = last + 1; feedUp && tried <= fseq {
 		return rep, fmt.Errorf("%w: the feed in %s is at seq %d but this run would be seq %d; "+
 			"pipeline.db at %s is older than the feed (deleted or restored?). Restore the newer pipeline.db, "+
 			"or move the feed folder away to start a new feed (engines must then be reset)",
 			publish.ErrSeqBehindFeed, cfg.OutDir, fseq, last+1, cfg.DBPath)
+	}
+	// The bucket is read before BeginRun for the same reason. A bucket that
+	// cannot be read is only a warning: Upload reads it again before its
+	// first PUT and stops there if it is ahead.
+	if uc != nil {
+		bseq, bok, berr := upload.BucketSeq(ctx, uc)
+		switch {
+		case berr != nil:
+			if last == 0 && !feedUp {
+				// A new store cannot publish a seq that the bucket may
+				// already hold: it would be refused for ever after.
+				return rep, fmt.Errorf("%w: the first run of a new store needs the seq of the bucket: %w", ErrBucketUnreadable, berr)
+			}
+			h.log.Warn("could not read the manifest of the bucket; the upload checks again", "error", berr)
+		case bok && last == 0 && !feedUp:
+			// A new store with no feed folder (a new Mac) goes on after the
+			// bucket, so its first seq is above every seq that went out.
+			if err := st.StartAfter(bseq); err != nil {
+				return rep, fmt.Errorf("start after the seq of the bucket: %w", err)
+			}
+			tried = bseq + 1
+		case bok && tried <= bseq:
+			return rep, fmt.Errorf("%w: the bucket is at seq %d but this run would be seq %d; "+
+				"pipeline.db at %s is older than the bucket (deleted or restored?). "+
+				"Move pipeline.db and the feed folder away, so that the next run starts after the bucket",
+				upload.ErrBucketAhead, bseq, tried, cfg.DBPath)
+		}
 	}
 	seq, err := st.BeginRun()
 	if err != nil {
@@ -335,6 +412,38 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	// has its own line.
 	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors),
 		"duration", h.now().Sub(start), "publish_duration", rep.PublishDuration)
+	// The upload comes after the publish and before the compaction. The
+	// local feed is complete here, so an upload error is recorded and the
+	// compaction still runs.
+	var uploadDrop error
+	if uc != nil {
+		upRan = true
+		ustart := h.now()
+		pub, _ := key.Public().(ed25519.PublicKey)
+		rep.Upload, rep.UploadErr = h.upload(ctx, st, uc, upload.Options{
+			OutDir: cfg.OutDir, Pub: pub, Grace: cfg.Upload.DeleteGrace,
+			AcceptDrops: o.AcceptDrops, Retired: retiredShards(cfg),
+		}, h.now())
+		rep.UploadDuration = h.now().Sub(ustart)
+		switch uerr := rep.UploadErr; {
+		case uerr == nil:
+			h.log.Info("uploaded", "files", rep.Upload.Files, "bytes", rep.Upload.Bytes,
+				"deleted", rep.Upload.Deleted, "upload_duration", rep.UploadDuration)
+		case errors.Is(uerr, upload.ErrChangelogUpload):
+			// Like ErrChangelog: the manifest and every file are up.
+			h.log.Warn("changes.atom not uploaded; the next run tries again", "error", uerr)
+			rep.UploadErr = nil
+		case errors.Is(uerr, publish.ErrShardDrop):
+			var de *publish.DropError
+			if errors.As(uerr, &de) {
+				rep.Drops = de.Drops
+			}
+			uploadDrop = uerr
+			h.log.Error("upload refused: shards of the bucket lost many records", "error", uerr)
+		default:
+			h.log.Error("upload failed; the next run tries again", "error", uerr, "upload_duration", rep.UploadDuration)
+		}
+	}
 	// The feed is out, so a compaction problem is only reported: the next
 	// run tries again.
 	cstart := h.now()
@@ -347,7 +456,9 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	if rep.CompactErr != nil {
 		h.log.Warn("could not compact the store", "error", rep.CompactErr)
 	}
-	return rep, nil
+	// A refused upload returns its error after the compaction, so the
+	// command exits as for a refused publish (R68).
+	return rep, uploadDrop
 }
 
 // syncSource runs one source and turns a panic in its Sync into a
@@ -363,7 +474,9 @@ func syncSource(ctx context.Context, s source.Source, env *source.Env) (stats so
 
 // resultOf names the outcome of a run for the history. It follows the exit
 // code of the command: published is 0, partial is 2, refused is 4, and
-// stopped and failed are 1.
+// stopped and failed are 1. not_uploaded (the feed is published locally but
+// the upload failed) is exit code 5 and comes before partial, so a failed
+// source never hides a failed upload.
 func resultOf(ctx context.Context, rep Report, err error) string {
 	switch {
 	case errors.Is(err, publish.ErrShardDrop):
@@ -372,6 +485,8 @@ func resultOf(ctx context.Context, rep Report, err error) string {
 		return store.ResultStopped
 	case err != nil:
 		return store.ResultFailed
+	case rep.UploadErr != nil:
+		return store.ResultNotUploaded
 	case len(rep.Errors) > 0:
 		return store.ResultPartial
 	default:
