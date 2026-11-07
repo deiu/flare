@@ -102,20 +102,35 @@ func Open(path string) (*Store, error) {
 	return &Store{db: db, rd: rd, path: path, freeBytes: freeDiskBytes}, nil
 }
 
+// addedColumns lists the columns that a later build added to a table that
+// the schema only creates when it is missing.
+var addedColumns = []struct{ table, column, definition string }{
+	{"cve_facts", "google", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "upload_ms", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "upload_files", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "upload_bytes", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "upload_deleted", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "upload_error", "TEXT NOT NULL DEFAULT ''"},
+}
+
 // addMissingColumns brings a database made by an older build up to the
 // current schema. The schema only creates missing tables, so a column added
 // later needs this step; the launchd job opens the owner's old file and must
-// not fail on it.
+// not fail on it. The names come from addedColumns, never from input.
 func addMissingColumns(db *sql.DB) error {
-	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('cve_facts') WHERE name='google'`).Scan(&n); err != nil {
-		return err
+	for _, c := range addedColumns {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.definition); err != nil {
+			return err
+		}
 	}
-	if n > 0 {
-		return nil
-	}
-	_, err := db.Exec(`ALTER TABLE cve_facts ADD COLUMN google INTEGER NOT NULL DEFAULT 0`)
-	return err
+	return nil
 }
 
 // settleNewDatabase puts a database that has no table yet into incremental
@@ -172,6 +187,30 @@ func (s *Store) BeginRun() (int64, error) {
 	err := s.db.QueryRow(`INSERT INTO run_seq (id, seq) VALUES (1, 1)
 		ON CONFLICT(id) DO UPDATE SET seq = seq + 1 RETURNING seq`).Scan(&seq)
 	return seq, err
+}
+
+// ErrStoreHasRuns means StartAfter found a seq that a run already used.
+var ErrStoreHasRuns = errors.New("store: the store has runs, so its seq cannot move")
+
+// StartAfter makes the next BeginRun return seq+1 when the store has no run
+// yet. It refuses a store that has used a seq, because a seq that went out must
+// never be used again (spec 5.11, R392).
+func (s *Store) StartAfter(seq int64) error {
+	return s.tx(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM run_seq`).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrStoreHasRuns
+		}
+		// seq 0 needs no row: BeginRun starts at 1 by itself.
+		if seq <= 0 {
+			return nil
+		}
+		_, err := tx.Exec(`INSERT INTO run_seq (id, seq) VALUES (1, ?)`, seq)
+		return err
+	})
 }
 
 func (s *Store) tx(fn func(*sql.Tx) error) error {

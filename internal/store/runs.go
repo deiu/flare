@@ -16,6 +16,10 @@ const (
 	ResultRefused   = "refused"   // the shard drop check refused the publish (R68)
 	ResultStopped   = "stopped"   // the context ended: a signal or --timeout
 	ResultFailed    = "failed"    // any other fatal error
+
+	// ResultNotUploaded: the feed is published in the local folder, but the
+	// upload to the bucket failed (R392).
+	ResultNotUploaded = "not_uploaded"
 )
 
 // RunRetention is how long a run stays in the history. An hourly job keeps
@@ -55,6 +59,16 @@ func nullable(n int64) any {
 	return n
 }
 
+// UploadRun is the upload of a run. The zero value means that no upload ran,
+// which is also what a run of an older build reads as.
+type UploadRun struct {
+	Duration time.Duration
+	Files    int   // objects put
+	Bytes    int64 // bytes put
+	Deleted  int   // objects deleted after the grace time
+	Error    string
+}
+
 // RunRecord is one recorded pipeline run. Times keep a millisecond.
 type RunRecord struct {
 	Start, End time.Time
@@ -64,6 +78,7 @@ type RunRecord struct {
 	Error      string // the fatal error, empty when there was none
 	Publish    time.Duration
 	Compact    time.Duration
+	Upload     UploadRun
 	Sources    []SourceRun // in run order
 }
 
@@ -75,10 +90,12 @@ func (s *Store) RecordRun(r RunRecord) error {
 		return fmt.Errorf("store: record run: %w", err)
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO runs (start_ms, end_ms, full, seq, result, error, publish_ms, compact_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := tx.Exec(`INSERT INTO runs (start_ms, end_ms, full, seq, result, error, publish_ms, compact_ms,
+			upload_ms, upload_files, upload_bytes, upload_deleted, upload_error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Start.UnixMilli(), r.End.UnixMilli(), r.Full, r.Seq, r.Result, r.Error,
-		r.Publish.Milliseconds(), r.Compact.Milliseconds())
+		r.Publish.Milliseconds(), r.Compact.Milliseconds(),
+		r.Upload.Duration.Milliseconds(), r.Upload.Files, r.Upload.Bytes, r.Upload.Deleted, r.Upload.Error)
 	if err != nil {
 		return fmt.Errorf("store: record run: %w", err)
 	}
@@ -136,7 +153,17 @@ func ReadRuns(path string, limit int) ([]RunRecord, error) {
 }
 
 func listRuns(db *sql.DB, limit int) ([]RunRecord, error) {
-	rows, err := db.Query(`SELECT id, start_ms, end_ms, full, seq, result, error, publish_ms, compact_ms
+	// ReadRuns never migrates, so a database of an older build may lack the
+	// upload columns; then the query reads constants in their place.
+	var upCols int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('runs') WHERE name IN ('upload_ms', 'upload_files', 'upload_bytes', 'upload_deleted', 'upload_error')`).Scan(&upCols); err != nil {
+		return nil, fmt.Errorf("store: list runs: %w", err)
+	}
+	upload := `0, 0, 0, 0, ''`
+	if upCols == 5 {
+		upload = `upload_ms, upload_files, upload_bytes, upload_deleted, upload_error`
+	}
+	rows, err := db.Query(`SELECT id, start_ms, end_ms, full, seq, result, error, publish_ms, compact_ms, `+upload+`
 		FROM runs ORDER BY start_ms DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list runs: %w", err)
@@ -146,14 +173,16 @@ func listRuns(db *sql.DB, limit int) ([]RunRecord, error) {
 	var ids []int64
 	for rows.Next() {
 		var (
-			id, start, end, pub, comp int64
-			r                         RunRecord
+			id, start, end, pub, comp, upMs int64
+			r                               RunRecord
 		)
-		if err := rows.Scan(&id, &start, &end, &r.Full, &r.Seq, &r.Result, &r.Error, &pub, &comp); err != nil {
+		if err := rows.Scan(&id, &start, &end, &r.Full, &r.Seq, &r.Result, &r.Error, &pub, &comp,
+			&upMs, &r.Upload.Files, &r.Upload.Bytes, &r.Upload.Deleted, &r.Upload.Error); err != nil {
 			return nil, fmt.Errorf("store: list runs: %w", err)
 		}
 		r.Start, r.End = time.UnixMilli(start).UTC(), time.UnixMilli(end).UTC()
 		r.Publish, r.Compact = time.Duration(pub)*time.Millisecond, time.Duration(comp)*time.Millisecond
+		r.Upload.Duration = time.Duration(upMs) * time.Millisecond
 		out = append(out, r)
 		ids = append(ids, id)
 	}

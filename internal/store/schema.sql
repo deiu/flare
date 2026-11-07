@@ -67,7 +67,12 @@ CREATE TABLE IF NOT EXISTS runs (
     result     TEXT NOT NULL,
     error      TEXT NOT NULL DEFAULT '',
     publish_ms INTEGER NOT NULL DEFAULT 0,
-    compact_ms INTEGER NOT NULL DEFAULT 0
+    compact_ms INTEGER NOT NULL DEFAULT 0,
+    upload_ms      INTEGER NOT NULL DEFAULT 0,
+    upload_files   INTEGER NOT NULL DEFAULT 0,
+    upload_bytes   INTEGER NOT NULL DEFAULT 0,
+    upload_deleted INTEGER NOT NULL DEFAULT 0,
+    upload_error   TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS runs_start ON runs (start_ms);
 
@@ -109,3 +114,22 @@ CREATE TABLE IF NOT EXISTS kev_entered (
     cve TEXT NOT NULL,
     PRIMARY KEY (seq, cve)
 ) WITHOUT ROWID;
+
+-- What the bucket holds, as far as this pipeline knows (spec 5.9, 5.10). A row
+-- goes in only after the PUT returned 200. Times are Unix milliseconds.
+CREATE TABLE IF NOT EXISTS uploaded_files (
+    path        TEXT PRIMARY KEY,
+    sha256      TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    uploaded_at INTEGER NOT NULL,
+    unlisted_at INTEGER NOT NULL DEFAULT 0 -- 0 while the uploaded manifest names the file
+) WITHOUT ROWID;
+
+-- The last manifest and changelog that went up: one row.
+CREATE TABLE IF NOT EXISTS upload_state (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    manifest_seq    INTEGER NOT NULL,
+    manifest_sha256 TEXT NOT NULL,
+    atom_sha256     TEXT NOT NULL DEFAULT '',
+    uploaded_at     INTEGER NOT NULL
+);

@@ -710,3 +710,118 @@ func TestDropShardFindsAShardThatHasOnlyChangesOrOnlyAPublishState(t *testing.T)
 		})
 	}
 }
+
+// createOldRuns makes a pipeline.db as a build before the upload columns
+// left it: the run history tables with no upload column.
+func createOldRuns(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE runs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+		full INTEGER NOT NULL, seq INTEGER NOT NULL, result TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+		publish_ms INTEGER NOT NULL DEFAULT 0, compact_ms INTEGER NOT NULL DEFAULT 0);
+		CREATE TABLE run_sources (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+		name TEXT NOT NULL, duration_ms INTEGER NOT NULL, puts INTEGER NOT NULL, deletes INTEGER NOT NULL,
+		warnings INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', requests INTEGER, bytes INTEGER,
+		limiter_wait_ms INTEGER NOT NULL DEFAULT 0, limiter_blocked INTEGER NOT NULL DEFAULT 0,
+		backoff_ms INTEGER NOT NULL DEFAULT 0, rate_limit_stop INTEGER NOT NULL DEFAULT 0,
+		skipped INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO runs (start_ms, end_ms, full, seq, result) VALUES (1794042000000, 1794042060000, 0, 4, 'published')`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnOldStoreGetsTheUploadColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	createOldRuns(t, path)
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open of an older store: %v", err)
+	}
+	defer s.Close()
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	want := UploadRun{Duration: 1500 * time.Millisecond, Files: 3, Bytes: 4096, Deleted: 2, Error: "put refused"}
+	if err := s.RecordRun(RunRecord{Start: start, End: start.Add(time.Minute), Seq: 5, Result: ResultNotUploaded, Upload: want}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListRuns(10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("ListRuns = %d runs, %v; want 2", len(got), err)
+	}
+	if got[0].Upload != want || got[0].Result != ResultNotUploaded {
+		t.Fatalf("new run = %+v, want the upload fields back", got[0])
+	}
+	if got[1].Upload != (UploadRun{}) {
+		t.Fatalf("old run upload = %+v, want zero values", got[1].Upload)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("second Open must not add the columns again: %v", err)
+	}
+	s2.Close()
+}
+
+func TestReadRunsReadsADatabaseFromBeforeTheUploadColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	createOldRuns(t, path)
+	got, err := ReadRuns(path, 5)
+	if err != nil || len(got) != 1 || got[0].Seq != 4 || got[0].Upload != (UploadRun{}) {
+		t.Fatalf("ReadRuns = %+v, %v; want the old run with zero upload fields", got, err)
+	}
+	// Read-only: the columns must still be missing.
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('runs') WHERE name LIKE 'upload%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("upload columns after ReadRuns: %d, %v; want 0 (no migration)", n, err)
+	}
+}
+
+func TestStartAfterMovesOnlyANewStore(t *testing.T) {
+	tests := []struct {
+		name    string
+		used    bool // a run has already taken a seq
+		after   int64
+		want    int64
+		wantErr bool
+	}{
+		{"a new store starts at seq+1", false, 41, 42, false},
+		{"a new store may start after 0", false, 0, 1, false},
+		{"a store with a run is refused", true, 41, 0, true},
+		{"a store with a run is refused also for seq 0", true, 0, 0, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openTemp(t)
+			if tc.used {
+				if _, err := s.BeginRun(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := s.StartAfter(tc.after)
+			if tc.wantErr {
+				if !errors.Is(err, ErrStoreHasRuns) {
+					t.Fatalf("StartAfter = %v, want ErrStoreHasRuns", err)
+				}
+				if seq, _ := s.BeginRun(); seq != 2 {
+					t.Fatalf("a refused StartAfter moved the seq: next = %d, want 2", seq)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("StartAfter = %v, want no error", err)
+			}
+			if seq, err := s.BeginRun(); err != nil || seq != tc.want {
+				t.Fatalf("BeginRun = %d, %v; want %d", seq, err, tc.want)
+			}
+		})
+	}
+}
