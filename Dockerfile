@@ -33,9 +33,10 @@ RUN apk add --no-cache git ca-certificates tzdata \
 COPY --from=build /out/flare-pipeline /usr/local/bin/flare-pipeline
 COPY deploy/docker/hourly.sh /usr/local/bin/flare-hourly
 COPY deploy/docker/import.sh /usr/local/bin/flare-import
-# Compose mounts a config folder over /etc/flare-pipeline, so nothing else
-# that a run needs may go into this folder; the copy here is only for a
-# container that has no mount.
+# Compose mounts a config folder over /etc/flare-pipeline in the pipeline
+# service, so nothing else that a run needs may go into this folder. The
+# copy here is for the feed service, which has no mount and reads only
+# out_dir (R421), and for any other container with no mount.
 COPY deploy/docker/pipeline.yaml /etc/flare-pipeline/pipeline.yaml
 # config.Load needs a home folder even when every path is absolute.
 ENV HOME=/home/flare

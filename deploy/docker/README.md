@@ -45,7 +45,7 @@ When you have no key yet, make one as in the main `README.md`, section 1 (`flare
 
 ## 3. The configuration
 
-The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. Compose mounts the folder `deploy/docker` read-only at `/etc/flare-pipeline` in both services, and the pipeline reads `pipeline.yaml` in it. It mounts the folder, not the file, so the container always sees the current file, also after `git pull` or an editor writes a new file.
+The container reads `deploy/docker/pipeline.yaml`. It has the defaults of `pipeline.example.yaml`, with every path under `/data` and the key at `/run/secrets/feed_key`. Compose mounts the folder `deploy/docker` read-only at `/etc/flare-pipeline` in the `pipeline` service only, and the pipeline reads `pipeline.yaml` in it. It mounts the folder, not the file, so the container always sees the current file, also after `git pull` or an editor writes a new file. The `feed` service gets no config folder: it reads the copy of `deploy/docker/pipeline.yaml` in the image, which needs only `out_dir` (`/data/feed`), so the only service with a port cannot read the folder.
 
 To use a config of your own (for example with a short `osv_ecosystems` list), make a folder of its own, copy `deploy/docker/pipeline.yaml` into it with the name `pipeline.yaml`, and change only `osv_ecosystems` and, for the upload, the `upload` block ("Upload to Cloudflare R2" below):
 
@@ -60,7 +60,7 @@ Then set `FLARE_PIPELINE_CONFIG_DIR` in `.env` (below) to the full path of the f
 FLARE_PIPELINE_CONFIG_DIR=/Users/YOU/Library/Application Support/flare-pipeline/docker
 ```
 
-Both services can read every file in that folder, so keep only `pipeline.yaml` there. Keep `out_dir: /data/feed` in the copy: the `feed` service serves that folder, and the guard refuses another value. Never use the folder `~/Library/Application Support/flare-pipeline` itself: it holds `feed.key`, `r2.credentials` and the `pipeline.yaml` of the launchd job. The `pipeline.yaml` must never be a copy of `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. The older variable `FLARE_PIPELINE_CONFIG` (a file) is gone, and `scripts/docker-guard.sh` refuses to start while it is set in the shell or in `.env`. The comments in `deploy/docker/pipeline.yaml` still name `FLARE_PIPELINE_CONFIG` and a file mount: that file stays unchanged, because a service of an older build mounts it, and a new file in its place breaks every run of that service. This section is the current text.
+The `pipeline` service can read every file in that folder, so keep only `pipeline.yaml` there. Keep `out_dir: /data/feed` in the copy: the `feed` service serves that folder, and the guard refuses another value. Never use the folder `~/Library/Application Support/flare-pipeline` itself: it holds `feed.key`, `r2.credentials` and the `pipeline.yaml` of the launchd job. The `pipeline.yaml` must never be a copy of `pipeline.local.yaml` or `pipeline.example.yaml`: their paths are Mac paths, which fall under `/home/flare` in the container, outside the volume, so the data would be lost with the container. The older variable `FLARE_PIPELINE_CONFIG` (a file) is gone, and `scripts/docker-guard.sh` refuses to start while it is set in the shell or in `.env`. The comments in `deploy/docker/pipeline.yaml` still name `FLARE_PIPELINE_CONFIG` and a file mount: that file stays unchanged, because a service of an older build mounts it, and a new file in its place breaks every run of that service. This section is the current text.
 
 After a change in the file, the next hourly run reads it; no new container is needed. To use it at once, run `docker compose restart pipeline`. This stops a run that goes (exit code 1, no publish), and the container starts a run at once. A new value of `FLARE_PIPELINE_CONFIG_DIR` needs new containers: run `make docker-rebuild`.
 
@@ -228,7 +228,7 @@ The access key ID and the secret of the token go into a credentials file on the 
    make docker-rebuild
    ```
 
-   Use `make docker-rebuild`, not `make docker-start`: it makes new containers for both services, so they get the new secret and a new config folder, and it runs the checks of the guard first. The checks run a one-off container with the same secrets, so a missing credentials file stops them with "could not look into the volume". The run that starts after the rebuild uploads the feed. The first upload sends every file that the manifest names.
+   Use `make docker-rebuild`, not `make docker-start`: it makes new containers for both services, so `pipeline` gets the new secret and a new config folder, and it runs the checks of the guard first. The checks run a one-off container with the same secrets, so a missing credentials file stops them with "could not look into the volume". The run that starts after the rebuild uploads the feed. The first upload sends every file that the manifest names.
 
 5. Look at the first upload:
 

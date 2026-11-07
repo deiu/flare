@@ -363,6 +363,14 @@ The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/
     ```
 
     The two `ls -i` lines show two different numbers: the file is a new file. For the file in the repo, `git status` shows no change. `runs` prints your last run, not `read config: open /etc/flare-pipeline/pipeline.yaml: no such file or directory`. If the first `runs` fails, run it again after a few seconds. The next hourly run ends with no `read config` error.
+12. The `feed` service has no config folder (R421). Use your port (8787 unless `.env` sets `FLARE_FEED_PORT`):
+
+    ```sh
+    docker compose exec feed ls /etc/flare-pipeline
+    curl -sI http://127.0.0.1:8787/manifest.json
+    ```
+
+    `ls` shows only `pipeline.yaml` (the copy in the image), not `hourly.sh`, `import.sh` or `README.md`. `curl` gives `200`.
 
 Tell the agent what looks wrong.
 
@@ -442,7 +450,7 @@ These steps need your Cloudflare account. Do them in this order, after part A. T
    `ls` shows `-rw-------`. Keep the file out of the repo, and never paste its values into a chat with an agent.
 8. **Config of the Docker service:** follow `deploy/docker/README.md`, "Upload to Cloudflare R2", "Turn the upload on". These are the main points:
    - Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml` to `.env`.
-   - Make a folder of its own outside the repo, for example `~/Library/Application Support/flare-pipeline/docker`, and copy `deploy/docker/pipeline.yaml` into it with the name `pipeline.yaml`. Keep no other file in that folder (both services can read it), and never use `~/Library/Application Support/flare-pipeline` itself (it holds `feed.key` and `r2.credentials`). In the copy, set the `upload` block: `enabled: true`, `account_id`, `bucket: flare-feed`, `public_url: https://feed.<your domain>/` and `credentials_file: /run/secrets/r2_credentials`.
+   - Make a folder of its own outside the repo, for example `~/Library/Application Support/flare-pipeline/docker`, and copy `deploy/docker/pipeline.yaml` into it with the name `pipeline.yaml`. Keep no other file in that folder (the `pipeline` service can read it), and never use `~/Library/Application Support/flare-pipeline` itself (it holds `feed.key` and `r2.credentials`). In the copy, set the `upload` block: `enabled: true`, `account_id`, `bucket: flare-feed`, `public_url: https://feed.<your domain>/` and `credentials_file: /run/secrets/r2_credentials`.
    - Set `FLARE_PIPELINE_CONFIG_DIR` in `.env` to the full path of that folder. `.env` does not expand `~`. The older `FLARE_PIPELINE_CONFIG` (a file) is gone; the guard of `make docker-rebuild` refuses while it is set (R419).
    - Set `FLARE_R2_CREDENTIALS` in `.env` only when the credentials file is not at the path of step 7.
    - Do not add the block to `pipeline.local.yaml` (R389): `make feed` must not upload.

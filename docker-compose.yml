@@ -28,9 +28,10 @@ x-config: &config
   # FLARE_PIPELINE_CONFIG_DIR names a folder of your own whose pipeline.yaml
   # is a copy of deploy/docker/pipeline.yaml with only osv_ecosystems and the
   # upload block changed. Never use a folder that holds feed.key or
-  # r2.credentials (both services would see them), and never a folder whose
-  # pipeline.yaml has Mac paths, such as the launchd config: they fall outside
-  # the /data volume in the container.
+  # r2.credentials (the pipeline service would see them as plain files), and
+  # never a folder whose pipeline.yaml has Mac paths, such as the launchd
+  # config: they fall outside the /data volume in the container. The copy must
+  # keep out_dir: /data/feed, the folder that the feed service serves.
   source: ${FLARE_PIPELINE_CONFIG_DIR:-./deploy/docker}
   target: /etc/flare-pipeline
   read_only: true
@@ -68,9 +69,15 @@ services:
     # other machines.
     ports:
       - "127.0.0.1:${FLARE_FEED_PORT:-8787}:8787"
+    # No config folder: serve reads only out_dir, and the image's own copy of
+    # deploy/docker/pipeline.yaml has /data/feed. So the only service with a
+    # port cannot read the config folder or any other file in it (R421). A
+    # config copy with another out_dir would make the pipeline publish there,
+    # while this service kept serving the old /data/feed, frozen and healthy,
+    # until its expires; the guard refuses such a copy (when the volume
+    # exists and NEW_FEED is not 1).
     volumes:
       - feed-data:/data:ro
-      - *config
     # The service is unhealthy until the first run writes manifest.json.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/manifest.json"]
