@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS signals (
     json TEXT NOT NULL
 ) WITHOUT ROWID;
 
+-- One row per CVE and signal shard, with only the fields of that shard
+-- (feed.SignalPart). Signals joins the rows of a CVE into one feed.Signal.
+CREATE TABLE IF NOT EXISTS signal_parts (
+    cve   TEXT NOT NULL,
+    shard TEXT NOT NULL,
+    json  TEXT NOT NULL,
+    PRIMARY KEY (cve, shard)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS eol (
     id      TEXT PRIMARY KEY,
     product TEXT NOT NULL,

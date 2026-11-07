@@ -202,6 +202,7 @@ func TestSignalsAndProducts(t *testing.T) {
 func TestResetFeedDeletesEverything(t *testing.T) {
 	d := openTemp(t)
 	apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")))
+	apply(t, d, feed.ShardKEV, true, 1, partPut("CVE-1", feed.Signal{KEV: &feed.KEVInfo{DateAdded: "2025-01-01"}}))
 	if err := d.SetFeed("hash1", 9); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +223,9 @@ func TestResetFeedDeletesEverything(t *testing.T) {
 	}
 	if eco, _ := d.Ecosystems(); len(eco) != 0 {
 		t.Errorf("ecosystems survived a reset: %v", eco)
+	}
+	if got, _ := d.Signals([]string{"CVE-1"}); len(got) != 0 {
+		t.Errorf("signal parts survived a reset: %+v", got)
 	}
 }
 

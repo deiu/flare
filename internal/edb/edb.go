@@ -58,7 +58,8 @@ type PkgKey struct {
 // For a record, both its old and its new affected packages are in Packages.
 // A snapshot replaces a whole shard, so it sets All and also lists every
 // package it removed or wrote; that tells a consumer which ecosystems the
-// snapshot covers. CVEs holds the CVE of each signals entry.
+// snapshot covers. CVEs holds the CVE of each entry of a signals, kev, epss or
+// severity shard, and of each row that a snapshot of one of them removes.
 type Changes struct {
 	Packages map[PkgKey]bool
 	CVEs     map[string]bool
@@ -411,7 +412,7 @@ func (d *DB) ResetFeed() error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signals", "eol", "products", "matches"} {
+	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signals", "signal_parts", "eol", "products", "matches"} {
 		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
 			return err
 		}
@@ -547,9 +548,10 @@ func (d *DB) ShardSeq(shard string) (int64, bool, error) {
 // A put inserts or replaces, a del removes. If entries or any write fails,
 // nothing changes.
 //
-// The shard name tells the kind of its entries: signals, eol and mapping are
-// fixed names; any other shard holds vulnerability records. Entries are
-// handled as they arrive, so a shard never has to fit in memory.
+// The shard name tells the kind of its entries: signals, kev, epss, severity,
+// eol and mapping are fixed names; any other shard holds vulnerability
+// records. Entries are handled as they arrive, so a shard never has to fit in
+// memory.
 func (d *DB) ApplyShard(shard string, snapshot bool, toSeq int64, entries func(fn func(feed.Entry) error) error) (Changes, error) {
 	ch := Changes{Packages: map[PkgKey]bool{}, CVEs: map[string]bool{}}
 	tx, err := d.db.Begin()
@@ -603,6 +605,26 @@ func clearShard(tx *sql.Tx, shard string, ch *Changes) error {
 		}
 		_, err = tx.Exec(`DELETE FROM signals`)
 		return err
+	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
+		// Only the rows of this shard go: the other two shards keep their
+		// parts of the same CVEs (spec 5.7).
+		rows, err := tx.Query(`SELECT cve FROM signal_parts WHERE shard = ?`, shard)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var cve string
+			if err := rows.Scan(&cve); err != nil {
+				rows.Close()
+				return err
+			}
+			ch.CVEs[cve] = true
+		}
+		if err := closeRows(rows); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM signal_parts WHERE shard = ?`, shard)
+		return err
 	case feed.ShardEOL:
 		_, err := tx.Exec(`DELETE FROM eol`)
 		return err
@@ -652,6 +674,9 @@ func applyEntry(tx *sql.Tx, shard string, e feed.Entry, ch *Changes) error {
 		ch.CVEs[e.ID] = true
 		return applyJSON(tx, put, e.ID, e.Signal, `DELETE FROM signals WHERE cve = ?`,
 			`INSERT OR REPLACE INTO signals (cve, json) VALUES (?, ?)`)
+	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
+		ch.CVEs[e.ID] = true
+		return applySignalPart(tx, shard, put, e)
 	case feed.ShardEOL:
 		if put && e.EOL == nil {
 			return fmt.Errorf("edb: put %q in shard %s has no eol", e.ID, shard)
@@ -671,6 +696,34 @@ func applyEntry(tx *sql.Tx, shard string, e feed.Entry, ch *Changes) error {
 			`INSERT OR REPLACE INTO products (id, json) VALUES (?, ?)`)
 	}
 	return applyRecord(tx, shard, put, e, ch)
+}
+
+// applySignalPart stores only the fields that belong in the shard, so a
+// pipeline that puts another shard's field into this one cannot change the
+// joined signal (spec 5.7, R382).
+func applySignalPart(tx *sql.Tx, shard string, put bool, e feed.Entry) error {
+	if !put {
+		_, err := tx.Exec(`DELETE FROM signal_parts WHERE cve = ? AND shard = ?`, e.ID, shard)
+		return err
+	}
+	if e.Signal == nil {
+		return fmt.Errorf("edb: put %q in shard %s has no signal", e.ID, shard)
+	}
+	// A put with no data for this shard stores no row and removes an old one:
+	// an empty part would join to a blank severity level instead of unknown
+	// (R382), and a part that lost its data must not leave the old part.
+	part, ok := feed.SignalPart(shard, *e.Signal)
+	if !ok {
+		_, err := tx.Exec(`DELETE FROM signal_parts WHERE cve = ? AND shard = ?`, e.ID, shard)
+		return err
+	}
+	part.CVE = e.ID
+	body, err := json.Marshal(part)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT OR REPLACE INTO signal_parts (cve, shard, json) VALUES (?, ?, ?)`, e.ID, shard, string(body))
+	return err
 }
 
 // applyJSON deletes the row of id, or stores v as JSON under id. A put with a
@@ -783,26 +836,66 @@ func (d *DB) RecordsFor(ecosystem, name string) ([]feed.Record, error) {
 	return out, rows.Err()
 }
 
-// Signals returns the stored signals for the given CVEs. A CVE with no signal
-// is missing from the map.
+// Signals returns the stored signals for the given CVEs, each joined from its
+// signal parts. A CVE with parts and no severity part has the level unknown,
+// so the result equals the legacy signal of that CVE. A CVE with no part falls
+// back to the old signals table; Task 5 of the feed hosting plan removes that
+// fallback with the table. A CVE with no signal is missing from the map.
 func (d *DB) Signals(cves []string) (map[string]feed.Signal, error) {
 	out := map[string]feed.Signal{}
 	for _, cve := range cves {
+		s, ok, err := d.joinedSignal(cve)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out[cve] = s
+			continue
+		}
 		var body string
-		err := d.rd.QueryRow(`SELECT json FROM signals WHERE cve = ?`, cve).Scan(&body)
+		err = d.rd.QueryRow(`SELECT json FROM signals WHERE cve = ?`, cve).Scan(&body)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		var s feed.Signal
-		if err := json.Unmarshal([]byte(body), &s); err != nil {
+		var legacy feed.Signal
+		if err := json.Unmarshal([]byte(body), &legacy); err != nil {
 			return nil, err
 		}
-		out[cve] = s
+		out[cve] = legacy
 	}
 	return out, nil
+}
+
+// joinedSignal joins the stored parts of one CVE. The bool is false when the
+// CVE has no part.
+func (d *DB) joinedSignal(cve string) (feed.Signal, bool, error) {
+	rows, err := d.rd.Query(`SELECT shard, json FROM signal_parts WHERE cve = ?`, cve)
+	if err != nil {
+		return feed.Signal{}, false, err
+	}
+	s := feed.Signal{CVE: cve, Severity: feed.Severity{Level: feed.SeverityUnknown}}
+	found := false
+	for rows.Next() {
+		var shard, body string
+		if err := rows.Scan(&shard, &body); err != nil {
+			rows.Close()
+			return feed.Signal{}, false, err
+		}
+		var part feed.Signal
+		if err := json.Unmarshal([]byte(body), &part); err != nil {
+			rows.Close()
+			return feed.Signal{}, false, err
+		}
+		feed.MergeSignalPart(&s, shard, part)
+		found = true
+	}
+	if err := closeRows(rows); err != nil {
+		return feed.Signal{}, false, err
+	}
+	return s, found, nil
 }
 
 // Products returns the product mapping, ordered by ID.
