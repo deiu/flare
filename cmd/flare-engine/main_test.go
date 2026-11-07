@@ -6,6 +6,9 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +21,7 @@ import (
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/feedsync"
+	"github.com/deiu/flare/internal/feedtrust"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
@@ -105,6 +109,77 @@ func TestACommandWithNoTrustedKeyNamesPubkey(t *testing.T) {
 func runSyncCmdNoKey(t *testing.T, feedDir string) int {
 	t.Helper()
 	return dispatch([]string{"sync", "--feed", feedDir, "--data", t.TempDir()}, &bytes.Buffer{}, &bytes.Buffer{})
+}
+
+// movedFeeds makes the fallback feed of a home folder name a move to an http
+// host that serves the same feed, and returns the home and the host's URL.
+func movedFeeds(t *testing.T) (home, newURL string) {
+	t.Helper()
+	key, err := feed.LoadPrivateKey(filepath.Join(testfeed.Root(), "test.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newDir := t.TempDir()
+	server := httptest.NewServer(http.FileServer(http.Dir(newDir)))
+	t.Cleanup(server.Close)
+	home = t.TempDir()
+	u, err := url.Parse(feedtrust.FallbackURL(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{newDir, u.Path} {
+		m := testfeed.Build(t, dir, filepath.Join(testfeed.Root(), "seq1"))
+		m.MovedTo = server.URL
+		env, err := feed.SignManifest(m, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), env, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, server.URL
+}
+
+func TestSyncResetClearsAStoredMove(t *testing.T) {
+	home, newURL := movedFeeds(t)
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func() ([]ed25519.PublicKey, error) { return []ed25519.PublicKey{pub}, nil }
+	data := t.TempDir()
+	o := engine.Options{DataDir: data, FeedHome: home, BuildKeys: keys}
+	storedMove := func() (string, bool) {
+		db, err := edb.Open(filepath.Join(data, "engine.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		u, ok, err := db.MovedURL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, ok
+	}
+
+	var out bytes.Buffer
+	if err := runSync(context.Background(), o, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if u, ok := storedMove(); !ok || u != newURL {
+		t.Fatalf("stored move = %q, %v, want %q", u, ok, newURL)
+	}
+	// A reset clears the move before the address is chosen, and the build's
+	// host still names it, so the sync reads the address of the build and
+	// moves again. Read from the stored address, the new host would say
+	// "already here" and nothing would be stored again.
+	if err := runSync(context.Background(), o, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if u, ok := storedMove(); !ok || u != newURL {
+		t.Errorf("stored move after a reset = %q, %v, want %q again, from the address of the build", u, ok, newURL)
+	}
 }
 
 func TestSyncCommandDoesNotKeepAnUnusedShardFromThePrune(t *testing.T) {

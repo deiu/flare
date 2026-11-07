@@ -99,15 +99,16 @@ func TestTheFeedURLOrder(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FeedLocation(Options{FeedURL: tc.feed, FeedHome: home}); got != tc.want {
-				t.Errorf("FeedLocation = %q, want %q", got, tc.want)
+			got, err := FeedLocation(Options{FeedURL: tc.feed, FeedHome: home}, nil)
+			if err != nil || got.URL != tc.want || got.Fixed != (tc.feed != "") {
+				t.Errorf("FeedLocation = %+v, %v, want %q, fixed %v", got, err, tc.want, tc.feed != "")
 			}
 		})
 	}
 	// --home changes the scanned home, not the feed.
 	other := t.TempDir()
-	if got := FeedLocation(Options{Home: other, FeedHome: home}); got != build {
-		t.Errorf("FeedLocation with another Home = %q, want %q", got, build)
+	if got, _ := FeedLocation(Options{Home: other, FeedHome: home}, nil); got.URL != build {
+		t.Errorf("FeedLocation with another Home = %q, want %q", got.URL, build)
 	}
 }
 
@@ -228,5 +229,105 @@ func TestPubkeyReplacesTheBuildKeysAndIsExact(t *testing.T) {
 	}
 	if fromBuild.Exact || len(fromBuild.Keys) != 1 {
 		t.Errorf("build trust = %+v, want one key that is not exact", fromBuild)
+	}
+}
+
+// signMovedTo signs the manifest of the feed folder again with the test key
+// and a moved_to, the way the pipeline does for the host that is left.
+func signMovedTo(t *testing.T, dir, movedTo string) {
+	t.Helper()
+	key, err := feed.LoadPrivateKey(filepath.Join(testfeed.Root(), "test.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := testfeed.Build(t, dir, "seq1")
+	m.MovedTo = movedTo
+	env, err := feed.SignManifest(m, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), env, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// movedWorld is a scan of a lock file with no --feed. The feed of the build is
+// the fallback folder under the home, and its manifest names a move to an http
+// host. That host serves the same manifest as the pipeline writes it: with the
+// same moved_to, so the move is "already here" there.
+type movedWorld struct {
+	o        Options
+	fallback string // the fallback feed folder
+	host     string // host and port of the new address
+	newURL   string
+}
+
+func newMovedWorld(t *testing.T, movedTo func(newURL string) string) movedWorld {
+	t.Helper()
+	repo := t.TempDir()
+	writeLodash(t, repo)
+	o := codeOptions(t, "", repo)
+	o.PubKeyPath = ""
+	o.BuildKeys = testKeys(t)
+	o.FeedHome = o.Home
+
+	newDir := t.TempDir()
+	server := httptest.NewServer(http.FileServer(http.Dir(newDir)))
+	t.Cleanup(server.Close)
+	signMovedTo(t, newDir, server.URL)
+
+	u, err := url.Parse(feedtrust.FallbackURL(o.Home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signMovedTo(t, u.Path, movedTo(server.URL))
+	return movedWorld{o: o, fallback: u.Path, host: strings.TrimPrefix(server.URL, "http://"), newURL: server.URL}
+}
+
+func (w movedWorld) movedURL(t *testing.T) (string, bool) {
+	t.Helper()
+	db, err := edb.Open(filepath.Join(w.o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	u, ok, err := db.MovedURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u, ok
+}
+
+func TestResetReturnsToTheBuildURL(t *testing.T) {
+	w := newMovedWorld(t, func(n string) string { return n })
+	if _, _, err := Run(context.Background(), w.o); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := edb.Open(filepath.Join(w.o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := FeedLocation(w.o, db); got.URL != w.newURL || got.Fixed {
+		t.Errorf("location with a stored move = %+v, want %q, not fixed", got, w.newURL)
+	}
+	if err := db.ResetFeed(); err != nil {
+		t.Fatal(err)
+	}
+	build, _ := feedtrust.URL(w.o.FeedHome)
+	if got, _ := FeedLocation(w.o, db); got.URL != build {
+		t.Errorf("location after a reset = %q, want the URL of the build %q", got.URL, build)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The build's host still serves the move, so the next scan moves again.
+	out, _, err := Run(context.Background(), w.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.FeedSource != w.host {
+		t.Errorf("FeedSource = %q, want %q", out.FeedSource, w.host)
 	}
 }

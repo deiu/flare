@@ -221,7 +221,7 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	def := engine.DefaultOptions()
 	set := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	set.SetOutput(stderr)
-	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
+	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address that a signed move stored, else the address of this build")
 	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {

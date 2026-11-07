@@ -41,7 +41,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	notify := set.Bool("notify", false, "record the notifications of this scan as sent (the app passes it)")
 	home := set.String("home", def.Home, "home folder to scan")
 	root := set.String("root", def.Root, "filesystem root to scan")
-	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
+	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address that a signed move stored, else the address of this build")
 	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -123,6 +123,9 @@ func splitList(s string) []string {
 // action, the not checked list and the errors.
 func writeText(w io.Writer, out finding.Output, st engine.Stats) {
 	fmt.Fprintf(w, "feed seq %d\n", out.FeedSeq)
+	if st.FeedInfo != "" {
+		fmt.Fprintln(w, st.FeedInfo)
+	}
 	fmt.Fprintf(w, "inputs: %d, %d from the cache\n", st.InputsRead, st.InputsCached)
 	fmt.Fprintf(w, "components: %d matched, %d reused\n", st.Matched, st.Reused)
 	for _, shard := range slices.Sorted(maps.Keys(out.Stale)) {

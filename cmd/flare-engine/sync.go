@@ -86,10 +86,6 @@ func runSync(ctx context.Context, o engine.Options, reset bool, stdout io.Writer
 	if err != nil {
 		return err
 	}
-	src, err := feedsync.Open(engine.FeedLocation(o))
-	if err != nil {
-		return err
-	}
 	db, err := edb.Open(filepath.Join(dataDir, "engine.db"))
 	if err != nil {
 		return err
@@ -100,10 +96,16 @@ func runSync(ctx context.Context, o engine.Options, reset bool, stdout io.Writer
 	if err := db.VacuumErr(); err != nil {
 		fmt.Fprintf(stdout, "the database file was not compacted: %v\n", err)
 	}
+	// A reset also clears a stored move, so it comes before the address is
+	// chosen: the sync starts again from the address of the build.
 	if reset {
 		if err := db.ResetFeed(); err != nil {
 			return err
 		}
+	}
+	addr, err := engine.FeedLocation(o, db)
+	if err != nil {
+		return err
 	}
 	known, err := db.Ecosystems()
 	if err != nil {
@@ -115,9 +117,15 @@ func runSync(ctx context.Context, o engine.Options, reset bool, stdout io.Writer
 	}
 	// A zero time: this sync is no scan, so it marks no shard as needed and
 	// leaves the prune of ruling R62 to the scans.
-	res, err := feedsync.Sync(ctx, db, src, trust, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
+	res, err := feedsync.SyncFeed(ctx, db, addr, feedsync.Open, trust, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
 	if err != nil {
 		return err
+	}
+	if res.Moved {
+		fmt.Fprintf(stdout, "the feed moved to %s\n", res.URL)
+	}
+	for _, line := range append(slices.Clone(res.Notes), res.Info...) {
+		fmt.Fprintln(stdout, line)
 	}
 	fmt.Fprintf(stdout, "feed seq %d: %d shards updated\n", res.Seq, len(res.Applied))
 	for _, shard := range slices.Sorted(maps.Keys(res.Stale)) {

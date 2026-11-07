@@ -1549,3 +1549,66 @@ func TestRunKeepsTheNotifiedRowOfAnImageThatDockerCouldNotShow(t *testing.T) {
 		t.Error("the notified row went while a stored image finding still has its vuln")
 	}
 }
+
+func TestAStoredMoveComesBeforeTheBuildURL(t *testing.T) {
+	w := newMovedWorld(t, func(n string) string { return n })
+
+	out, _, err := Run(context.Background(), w.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.FeedSource != w.host || len(out.Errors) != 0 {
+		t.Fatalf("FeedSource, Errors = %q, %q, want %q and none", out.FeedSource, out.Errors, w.host)
+	}
+	if got, ok := w.movedURL(t); !ok || got != w.newURL {
+		t.Fatalf("stored move = %q, %v, want %q", got, ok, w.newURL)
+	}
+
+	// The build's address is gone. The next scan reads the stored move first,
+	// and the new host names itself as moved_to, which is no move and no line.
+	if err := os.RemoveAll(w.fallback); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = Run(context.Background(), w.o)
+	if err != nil {
+		t.Fatalf("scan after the build address was removed: %v", err)
+	}
+	if out.FeedSource != w.host || len(out.Errors) != 0 {
+		t.Errorf("FeedSource, Errors = %q, %q, want %q and none", out.FeedSource, out.Errors, w.host)
+	}
+}
+
+func TestAMoveThatIsRefusedIsALineOfTheOutput(t *testing.T) {
+	w := newMovedWorld(t, func(string) string { return "ftp://feed.example.org/f" })
+	out, _, err := Run(context.Background(), w.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Errors) != 1 {
+		t.Errorf("Errors = %q, want one line for the refused move", out.Errors)
+	}
+	if out.FeedSource != "folder" {
+		t.Errorf("FeedSource = %q, want folder: the sync went on from the old feed", out.FeedSource)
+	}
+	if got, ok := w.movedURL(t); ok {
+		t.Errorf("a refused move stored %q", got)
+	}
+}
+
+func TestFeedNeitherFollowsNorStoresAMove(t *testing.T) {
+	w := newMovedWorld(t, func(n string) string { return n })
+	w.o.FeedURL = w.fallback
+	out, st, err := Run(context.Background(), w.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.FeedSource != "folder" || len(out.Errors) != 0 {
+		t.Errorf("FeedSource, Errors = %q, %q, want folder and none: --feed adds no output line", out.FeedSource, out.Errors)
+	}
+	if !strings.Contains(st.FeedInfo, "--feed") || !strings.Contains(st.FeedInfo, w.newURL) {
+		t.Errorf("FeedInfo = %q, want a line that names --feed and the new address", st.FeedInfo)
+	}
+	if got, ok := w.movedURL(t); ok {
+		t.Errorf("--feed stored %q", got)
+	}
+}

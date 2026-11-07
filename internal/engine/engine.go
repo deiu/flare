@@ -157,6 +157,9 @@ type Stats struct {
 	// fingerprint had not changed, so the input was not read again.
 	// InputsCached is never above InputsRead.
 	InputsRead, InputsCached int
+	// FeedInfo is the line that says the feed names a move and --feed was
+	// given. Only `scan --format text` prints it.
+	FeedInfo string
 }
 
 // scanEnv is what a scanner gets from the engine besides the options.
@@ -401,17 +404,21 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.cached(inputs)
 
-	seq, stale, missing, err := syncFeed(ctx, o, db, comps, now())
+	feedRes, err := syncFeed(ctx, o, db, comps, now())
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// A move that the feed asked for and Flare did not follow is a line of the
+	// output; the --feed line is only for a person at a terminal (R348).
+	out.Errors = append(out.Errors, feedRes.notes...)
+	stats.FeedInfo = strings.Join(feedRes.info, "\n")
 	if pkgs, distro := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
 		if err := pruneUnusedShards(db, comps, now(), distro); err != nil {
 			// A failed prune only leaves old shards in the file.
 			out.Errors = append(out.Errors, fmt.Sprintf("unused feed data was not removed: %v", err))
 		}
 	}
-	out.FeedSeq = seq
+	out.FeedSeq = feedRes.seq
 	slices.Sort(out.FailedAreas)
 	if t, ok, err := db.FeedGenerated(); err != nil {
 		return finding.Output{}, Stats{}, err
@@ -431,16 +438,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if out.FeedSource, err = FeedSource(db); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	maps.Copy(out.Stale, stale)
+	maps.Copy(out.Stale, feedRes.stale)
 	// Ruling R46: a missing shard is a known gap of the feed (an ecosystem
 	// the pipeline does not collect), not a broken scan, so it goes to
 	// Missing and not to Stale, and the agent's complete flag ignores it.
 	// The coverage rules still see both (gaps), because neither has the
 	// records that could prove a stored finding fixed (R36, R36b).
-	out.Missing = append(out.Missing, missing...)
+	out.Missing = append(out.Missing, feedRes.missing...)
 	slices.Sort(out.Missing)
 	gaps := maps.Clone(out.Stale)
-	for _, shard := range missing {
+	for _, shard := range feedRes.missing {
 		gaps[shard] = "not in the feed"
 	}
 
@@ -515,7 +522,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
 
-	covered := coverage(o, folders, clean, dockerCov, gaps, missing)
+	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -553,7 +560,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	checked := thingChecked(o, folders, ran, dockerCov, gaps, missing, scanErrs, out.NotChecked)
+	checked := thingChecked(o, folders, ran, dockerCov, gaps, feedRes.missing, scanErrs, out.NotChecked)
 	// The owner's folders are the scan's folders, from the same resolve,
 	// unless the scan was given others.
 	owner := folders
@@ -1016,27 +1023,39 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 	return out, nil
 }
 
+// feedSync is what syncFeed learned.
+type feedSync struct {
+	seq     int64
+	stale   map[string]string
+	missing []string
+	// notes are the lines about a move that the feed asked for and Flare did
+	// not follow; they go to the output errors. info is the line that only a
+	// person at a terminal needs.
+	notes, info []string
+}
+
 // syncFeed brings the shards that the components need up to date and
-// returns the feed seq, the stale shards and the needed shards that the feed
-// does not list. With NoSync it only reads the stored seq.
-func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component, at time.Time) (int64, map[string]string, []string, error) {
+// returns the feed seq, the stale shards, the needed shards that the feed
+// does not list and the lines about a signed move. With NoSync it only reads
+// the stored seq.
+func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component, at time.Time) (feedSync, error) {
 	if o.NoSync {
 		_, seq, err := db.FeedState()
-		return seq, nil, nil, err
+		return feedSync{seq: seq}, err
 	}
 	trust, err := FeedTrust(o)
 	if err != nil {
-		return 0, nil, nil, err
+		return feedSync{}, err
 	}
-	src, err := feedsync.Open(FeedLocation(o))
+	addr, err := FeedLocation(o, db)
 	if err != nil {
-		return 0, nil, nil, err
+		return feedSync{}, err
 	}
-	res, err := feedsync.Sync(ctx, db, src, trust, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
+	res, err := feedsync.SyncFeed(ctx, db, addr, feedsync.Open, trust, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
 	if err != nil {
-		return 0, nil, nil, mapSyncError(err)
+		return feedSync{}, mapSyncError(err)
 	}
-	return res.Seq, res.Stale, res.Missing, nil
+	return feedSync{seq: res.Seq, stale: res.Stale, missing: res.Missing, notes: res.Notes, info: res.Info}, nil
 }
 
 // neededShards returns the shards that the components need.

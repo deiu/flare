@@ -17,16 +17,27 @@ import (
 // --pubkey, so no feed can be verified (feed hosting design 5.1).
 var ErrNoKey = errors.New("this build has no key for the feed; use --pubkey with the public key file of the feed")
 
-// FeedLocation returns where this run reads the feed: --feed, else the URL
-// of the build, else the development fallback (R310, R311, R312; feed hosting
-// design 5.1). The stored move of design 5.2 goes between the first two. The
-// fallback folder is under FeedHome, never under the scanned Home.
-func FeedLocation(o Options) string {
+// FeedLocation returns where this run reads the feed, and whether it is fixed:
+// --feed, else the address that a signed move stored, else the URL of the
+// build, else the development fallback (R310, R311, R312, R347; feed hosting
+// design 5.1 and 5.2). A fixed address is never moved. db may be nil, which
+// means no stored move. The fallback folder is under FeedHome, never under the
+// scanned Home.
+func FeedLocation(o Options, db *edb.DB) (feedsync.FeedAddress, error) {
 	if o.FeedURL != "" {
-		return o.FeedURL
+		return feedsync.FeedAddress{URL: o.FeedURL, Fixed: true}, nil
+	}
+	if db != nil {
+		moved, ok, err := db.MovedURL()
+		if err != nil {
+			return feedsync.FeedAddress{}, err
+		}
+		if ok && moved != "" {
+			return feedsync.FeedAddress{URL: moved}, nil
+		}
 	}
 	u, _ := feedtrust.URL(o.FeedHome)
-	return u
+	return feedsync.FeedAddress{URL: u}, nil
 }
 
 // FeedTrust returns the keys that this run verifies the feed with. A

@@ -5,8 +5,9 @@ requirement: >
   The pipeline sends requests only to the source URLs in its configuration,
   with nothing about the Mac; its HTTP requests carry the `flare-pipeline`
   User-Agent. The engine
-  sends requests only to the configured feed URL and never sends what it
-  found on the Mac. The one exception is agent access (engine design 12):
+  sends requests only to the feed URL of its build or of `--feed`, or to the
+  address that a manifest signed by a trusted key moves the feed to, and never
+  sends what it found on the Mac. The one exception is agent access (engine design 12):
   the MCP server gives the findings to the user's local agent, only after a
   person turns access on in a terminal, or in the Flare app's confirmation
   dialog (R189, R191), and every answer carries the privacy note. Only the

@@ -65,6 +65,16 @@ type Result struct {
 	Changes edb.Changes
 	// Expires is the signed expiry of the manifest; zero when it has none.
 	Expires time.Time
+	// URL is the base URL that the shards came from.
+	URL string
+	// Moved is true when this run stored a signed move to a new address.
+	Moved bool
+	// Notes are the lines about a move that the feed asked for and that this
+	// run did not follow, for the output errors (feed hosting design 5.2).
+	Notes []string
+	// Info is the line that only a person at a terminal needs: the feed
+	// names a move, but --feed was given.
+	Info []string
 }
 
 // ErrNoTrustedKey means the sync has no key to verify with: the build embeds
@@ -159,37 +169,74 @@ func (f *fetched) removeFiles() {
 // shards its inventory needs, and a standalone sync that marked every shard
 // it holds would keep each of them from the prune forever (ruling R62).
 func Sync(ctx context.Context, db *edb.DB, src Source, trust Trust, need []string, tmpDir string, at time.Time) (Result, error) {
+	return syncFrom(ctx, db, src, trust, need, tmpDir, at, nil)
+}
+
+// keyState is what the same-feed check needs about the keys of one sync.
+type keyState struct {
+	keys      []ed25519.PublicKey
+	accepted  ed25519.PublicKey // the stored accepted key; nil when none is used
+	announcer ed25519.PublicKey // the key that announced it
+}
+
+// checkSameFeed refuses a verified manifest that is not the stored feed or is
+// older than it. The feed is the same when the stored hash belongs to the
+// signer, to any key that this sync trusts (a build that embeds the old and
+// the new key follows a switch with no reset), or to the announcer of the
+// accepted key that signed. With Exact the list holds only the given key.
+func checkSameFeed(db *edb.DB, ks keyState, m feed.Manifest, signer ed25519.PublicKey) error {
+	storedHash, storedSeq, err := db.FeedState()
+	if err != nil {
+		return err
+	}
+	if storedHash == "" {
+		return nil
+	}
+	same := storedHash == keyHash(signer) || slices.ContainsFunc(ks.keys, func(k ed25519.PublicKey) bool { return keyHash(k) == storedHash }) ||
+		(ks.accepted != nil && signer.Equal(ks.accepted) && storedHash == keyHash(ks.announcer))
+	if !same || m.Seq < storedSeq {
+		return ErrSeqBackward
+	}
+	return nil
+}
+
+// syncFrom is Sync with the signed move of design 5.2 when mv is not nil.
+func syncFrom(ctx context.Context, db *edb.DB, src Source, trust Trust, need []string, tmpDir string, at time.Time, mv *mover) (Result, error) {
 	keys, accepted, announcer, err := keysToTry(db, trust)
 	if err != nil {
 		return Result{}, err
 	}
+	ks := keyState{keys: keys, accepted: accepted, announcer: announcer}
 	m, signer, env, nv, err := readManifest(ctx, db, src, keys)
 	if err != nil {
 		return Result{}, err
 	}
-	hash := keyHash(signer)
-	storedHash, storedSeq, err := db.FeedState()
-	if err != nil {
+	if err := checkSameFeed(db, ks, m, signer); err != nil {
 		return Result{}, err
 	}
-	if storedHash != "" {
-		// The feed is the same when the stored hash belongs to any key that
-		// this sync trusts (a build that embeds the old and the new key
-		// follows a switch with no reset), or to the announcer of the accepted
-		// key that signed. With Exact the list holds only the given key.
-		same := storedHash == hash || slices.ContainsFunc(keys, func(k ed25519.PublicKey) bool { return keyHash(k) == storedHash }) ||
-			(accepted != nil && signer.Equal(accepted) && storedHash == keyHash(announcer))
-		if !same || m.Seq < storedSeq {
-			return Result{}, ErrSeqBackward
+	// Only a manifest that passed every check may move the feed, so a move
+	// that a refused or unverified manifest names is never looked at.
+	moved := false
+	if mv != nil && m.MovedTo != "" {
+		t, err := mv.follow(ctx, db, src, ks, m)
+		if err != nil {
+			return Result{}, err
+		}
+		if t != nil {
+			src, m, signer, env, nv, moved = t.src, t.m, t.signer, t.env, t.nv, true
 		}
 	}
+	hash := keyHash(signer)
 	if err := storeNextKey(db, trust, m, signer, accepted); err != nil {
 		return Result{}, err
 	}
 
-	res := Result{Seq: m.Seq, Expires: m.Expires, Stale: map[string]string{}, Changes: edb.Changes{
+	res := Result{Seq: m.Seq, Expires: m.Expires, URL: src.Location(), Moved: moved, Stale: map[string]string{}, Changes: edb.Changes{
 		Packages: map[edb.PkgKey]bool{}, CVEs: map[string]bool{},
 	}}
+	if mv != nil {
+		res.Notes, res.Info = mv.notes, mv.info
+	}
 	var jobs []fetched
 	for _, shard := range slices.Compact(slices.Sorted(slices.Values(need))) {
 		info, ok := m.Shards[shard]

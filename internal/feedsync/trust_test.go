@@ -33,6 +33,13 @@ func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 func publishAs(t *testing.T, priv ed25519.PrivateKey, seq int64, edit func(*feed.Manifest)) string {
 	t.Helper()
 	out := t.TempDir()
+	feedAt(t, out, priv, seq, edit)
+	return out
+}
+
+// feedAt is publishAs into a folder that a host may already serve.
+func feedAt(t *testing.T, out string, priv ed25519.PrivateKey, seq int64, edit func(*feed.Manifest)) {
+	t.Helper()
 	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	m.Seq = seq
 	if edit != nil {
@@ -45,7 +52,6 @@ func publishAs(t *testing.T, priv ed25519.PrivateKey, seq int64, edit func(*feed
 	if err := os.WriteFile(filepath.Join(out, "manifest.json"), env, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return out
 }
 
 func announce(next ed25519.PublicKey) func(*feed.Manifest) {

@@ -125,7 +125,7 @@ type httpSource struct {
 // newHTTPClient sets timeouts for connecting and for the response headers; the
 // body has an idle timeout of its own (see idleBody). It refuses a redirect to
 // another host or from https to http: the request path names the user's
-// ecosystems, and the engine sends requests only to the configured feed URL
+// ecosystems, and the engine sends requests only to the feed URL of its build or of --feed, or to the address that a manifest signed by a trusted key moves the feed to
 // (docs/conventions/inventory-stays-on-the-mac.md).
 func newHTTPClient() *http.Client {
 	return &http.Client{
