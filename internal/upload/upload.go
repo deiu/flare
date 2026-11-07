@@ -40,15 +40,24 @@ var (
 	// R385 treats ErrChangelog: a warning, not a failed upload. The next run
 	// sends the changelog again.
 	ErrChangelogUpload = errors.New("upload: the changelog did not go up")
+	// ErrNoticeUpload means the manifest and every file are up and the
+	// cleanup ran, but NOTICE.md did not go up. The caller treats it as
+	// ErrChangelogUpload: a warning, not a failed upload. The next run sends
+	// the notice again (R420).
+	ErrNoticeUpload = errors.New("upload: NOTICE.md did not go up")
 )
 
 const (
 	manifestKey = "manifest.json"
 	atomKey     = "changes.atom"
+	noticeKey   = "NOTICE.md"
 
 	cacheShard    = "public, max-age=31536000, immutable"
 	cacheManifest = "public, max-age=300, stale-if-error=86400"
 	cacheAtom     = "public, max-age=300"
+	cacheNotice   = "public, max-age=300"
+
+	typeNotice = "text/markdown; charset=utf-8"
 )
 
 // defaultParallel is how many shard files go up at one time.
@@ -56,8 +65,8 @@ const defaultParallel = 4
 
 // Options set one upload.
 type Options struct {
-	// OutDir is the feed folder that Publish wrote: manifest.json, changes.atom
-	// and shards/.
+	// OutDir is the feed folder that Publish wrote: manifest.json,
+	// changes.atom, NOTICE.md and shards/.
 	OutDir string
 	Pub    ed25519.PublicKey // the public key of the signing key
 	Grace  time.Duration     // how long an unlisted file stays in the bucket
@@ -102,8 +111,8 @@ func BucketSeq(ctx context.Context, c *Client) (seq int64, ok bool, err error) {
 }
 
 // Upload sends the local feed in o.OutDir to the bucket. The order is the
-// safety: every shard file first, then manifest.json, then changes.atom, then
-// the cleanup. A reader that gets a manifest finds every file that it names,
+// safety: every shard file first, then manifest.json, then changes.atom and
+// NOTICE.md, then the cleanup. A reader that gets a manifest finds every file that it names,
 // and a failure halfway leaves the old manifest with all its files (spec
 // 5.9). It sends no PUT for a feed that is already up.
 func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time.Time) (Stats, error) {
@@ -210,18 +219,27 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 		return stats, err
 	}
 
-	// 6. The changelog. A failure here does not stop the cleanup below: the
-	// manifest is up, and the next run sends the changelog again.
-	var atomErr error
+	// 6. The changelog and the notice of the source licenses (R420). A
+	// failure here does not stop the cleanup below: the manifest is up, and
+	// the next run sends them again.
+	var lateErrs []error
 	if sum, err := putExtra(ctx, c, o.OutDir, atomKey, "application/atom+xml", cacheAtom, state.AtomSHA256, trusted, &stats); err != nil {
-		atomErr = err
+		lateErrs = append(lateErrs, fmt.Errorf("%w: %w", ErrChangelogUpload, err))
 	} else if sum != state.AtomSHA256 {
 		state.AtomSHA256 = sum
-		atomErr = st.SetUploadState(state)
+		if err := st.SetUploadState(state); err != nil {
+			lateErrs = append(lateErrs, fmt.Errorf("%w: %w", ErrChangelogUpload, err))
+		}
 	}
-	if atomErr != nil {
-		atomErr = fmt.Errorf("%w: %w", ErrChangelogUpload, atomErr)
+	if sum, err := putExtra(ctx, c, o.OutDir, noticeKey, typeNotice, cacheNotice, state.NoticeSHA256, trusted, &stats); err != nil {
+		lateErrs = append(lateErrs, fmt.Errorf("%w: %w", ErrNoticeUpload, err))
+	} else if sum != state.NoticeSHA256 {
+		state.NoticeSHA256 = sum
+		if err := st.SetUploadState(state); err != nil {
+			lateErrs = append(lateErrs, fmt.Errorf("%w: %w", ErrNoticeUpload, err))
+		}
 	}
+	lateErr := errors.Join(lateErrs...)
 
 	// 7 and 8. The cleanup. It runs only here, after the manifest of this
 	// run is in the bucket (just sent, or found there with the same bytes in
@@ -233,28 +251,28 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 		listed[f.Path] = true
 	}
 	if err := st.SetUnlisted(listed, now); err != nil {
-		// A store error is the real failure; the changelog error is only
-		// logged, so the caller does not read the result as a mere
-		// changelog failure (R385).
-		if atomErr != nil {
-			slog.Warn("upload: the changelog did not go up either", "error", atomErr)
+		// A store error is the real failure; the changelog and notice
+		// errors are only logged, so the caller does not read the result as
+		// a mere changelog or notice failure (R385, R420).
+		if lateErr != nil {
+			slog.Warn("upload: the changelog or the notice did not go up either", "error", lateErr)
 		}
 		return stats, err
 	}
 	if err := deleteOld(ctx, st, c, o.Grace, now, &stats); err != nil {
-		// A store error is the real failure; the changelog error is only
-		// logged, so the caller does not read the result as a mere
-		// changelog failure (R385).
-		if atomErr != nil {
-			slog.Warn("upload: the changelog did not go up either", "error", atomErr)
+		// A store error is the real failure; the changelog and notice
+		// errors are only logged, so the caller does not read the result as
+		// a mere changelog or notice failure (R385, R420).
+		if lateErr != nil {
+			slog.Warn("upload: the changelog or the notice did not go up either", "error", lateErr)
 		}
 		return stats, err
 	}
-	return stats, atomErr
+	return stats, lateErr
 }
 
 // putExtra sends key, a file of the feed folder that the manifest does not
-// list, when its SHA-256 is not sum, the one that upload_state says is in
+// list (changes.atom or NOTICE.md), when its SHA-256 is not sum, the one that upload_state says is in
 // the bucket. An untrusted bucket gets the file again, because nothing
 // proves that the file that sum names is there. It returns the SHA-256 that
 // the bucket now holds, for the caller to store: the new one after a PUT,

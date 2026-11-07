@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -154,18 +155,18 @@ func TestUploadSendsShardFilesBeforeTheManifest(t *testing.T) {
 
 	keys := putKeys(f)
 	n := len(listedFiles(m))
-	if n != 2 || len(keys) != n+2 {
-		t.Fatalf("PUT keys = %v, want %d shard files, the manifest and the changelog", keys, n)
+	if n != 2 || len(keys) != n+3 {
+		t.Fatalf("PUT keys = %v, want %d shard files, the manifest, the changelog and the notice", keys, n)
 	}
 	for _, k := range keys[:n] {
 		if !strings.HasPrefix(k, "shards/") {
 			t.Fatalf("a PUT of %q comes before the manifest: %v", k, keys)
 		}
 	}
-	if keys[n] != "manifest.json" || keys[n+1] != "changes.atom" {
-		t.Fatalf("the PUTs after the shard files are %v, want manifest.json then changes.atom", keys[n:])
+	if keys[n] != "manifest.json" || keys[n+1] != "changes.atom" || keys[n+2] != "NOTICE.md" {
+		t.Fatalf("the PUTs after the shard files are %v, want manifest.json, changes.atom, then NOTICE.md", keys[n:])
 	}
-	if stats.Files != n+2 || stats.Bytes <= 0 {
+	if stats.Files != n+3 || stats.Bytes <= 0 {
 		t.Fatalf("stats = %+v", stats)
 	}
 	if o, _ := f.Object("manifest.json"); !bytes.Equal(o.Body, e.manifestBytes()) {
@@ -236,7 +237,8 @@ func TestAnUploadCutHalfwayKeepsTheOldManifest(t *testing.T) {
 	putsBefore := f.Count(http.MethodPut)
 	e.mustUpload(f, tBase.Add(2*time.Hour))
 	sent := putKeys(f)[putsBefore:]
-	// Two deltas went up before the cut, so one file is missing now.
+	// Two deltas went up before the cut, so one file is missing now. The
+	// notice did not change since the first upload, so it is not sent.
 	if len(sent) != 3 || sent[1] != "manifest.json" || sent[2] != "changes.atom" || !strings.HasPrefix(sent[0], "shards/") {
 		t.Fatalf("the next upload sent %v, want the one missing file, the manifest and the changelog", sent)
 	}
@@ -425,9 +427,9 @@ func TestAReusedPathIsRefused(t *testing.T) {
 			if err != nil {
 				t.Fatalf("err = %v", err)
 			}
-			if got := putKeys(f); len(got) != 2 || got[0] != "manifest.json" {
-				// Only the manifest and the changelog go up: the file is
-				// the same bytes and gets only its row.
+			if got := putKeys(f); len(got) != 3 || got[0] != "manifest.json" {
+				// Only the manifest, the changelog and the notice go up:
+				// the file is the same bytes and gets only its row.
 				t.Fatalf("PUTs = %v", got)
 			}
 			rows, _ := e.st.UploadedFiles()
@@ -505,6 +507,7 @@ func TestEachFileGetsItsCacheHeaders(t *testing.T) {
 	}{
 		{"the manifest", func(k string) bool { return k == "manifest.json" }, "public, max-age=300, stale-if-error=86400", "application/json"},
 		{"the changelog", func(k string) bool { return k == "changes.atom" }, "public, max-age=300", "application/atom+xml"},
+		{"the notice", func(k string) bool { return k == "NOTICE.md" }, "public, max-age=300", "text/markdown; charset=utf-8"},
 		{"a snapshot", func(k string) bool { return strings.Contains(k, "/snapshot-") }, "public, max-age=31536000, immutable", "application/zstd"},
 		{"a delta", func(k string) bool { return strings.Contains(k, "/delta-") }, "public, max-age=31536000, immutable", "application/zstd"},
 	}
@@ -620,8 +623,10 @@ func TestAnEmptiedBucketGetsEveryFileThatTheManifestNames(t *testing.T) {
 			t.Fatalf("the manifest went up but %s is not in the bucket", ref.Path)
 		}
 	}
-	if _, ok := fresh.Object("changes.atom"); !ok {
-		t.Fatal("the changelog is not in the new bucket")
+	for _, k := range []string{"changes.atom", "NOTICE.md"} {
+		if _, ok := fresh.Object(k); !ok {
+			t.Fatalf("%s is not in the new bucket", k)
+		}
 	}
 }
 
@@ -711,6 +716,59 @@ func TestAFailedChangelogPutStillRunsTheCleanup(t *testing.T) {
 	}
 	if us, _, _ := e.st.UploadState(); us.AtomSHA256 != "" {
 		t.Fatal("the state says the changelog is up")
+	}
+}
+
+// NOTICE.md goes up again only when it did not go up or its bytes changed
+// (R420). A failed PUT of it is ErrNoticeUpload and not a changelog error,
+// and the next upload sends it.
+func TestTheNoticeGoesUpAgainOnlyAfterAFailureOrAChange(t *testing.T) {
+	e := newFeedEnv(t, "k1")
+	e.publish(map[string]int{"npm": 3})
+	f := newFakeS3(t)
+	f.OnPut = func(key string) int {
+		if key == noticeKey {
+			return http.StatusInternalServerError
+		}
+		return 0
+	}
+
+	_, err := e.upload(f, tBase)
+
+	if !errors.Is(err, ErrNoticeUpload) || errors.Is(err, ErrChangelogUpload) {
+		t.Fatalf("err = %v, want ErrNoticeUpload alone", err)
+	}
+	if _, ok := f.Object("manifest.json"); !ok {
+		t.Fatal("the manifest is not up")
+	}
+	if us, _, _ := e.st.UploadState(); us.NoticeSHA256 != "" {
+		t.Fatal("the state says the notice is up")
+	}
+
+	f.OnPut = nil
+	steps := []struct {
+		name   string
+		change func()
+		want   []string
+	}{
+		{"after the failure", func() {}, []string{noticeKey}},
+		{"with no change", func() {}, nil},
+		{"after a change of its bytes", func() {
+			if err := os.WriteFile(filepath.Join(e.out, noticeKey), []byte("# Another notice\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{noticeKey}},
+	}
+	for i, st := range steps {
+		st.change()
+		before := f.Count(http.MethodPut)
+		e.mustUpload(f, tBase.Add(time.Duration(i+1)*time.Hour))
+		if got := putKeys(f)[before:]; !slices.Equal(got, st.want) {
+			t.Fatalf("%s: PUTs = %v, want %v", st.name, got, st.want)
+		}
+	}
+	if o, _ := f.Object(noticeKey); string(o.Body) != "# Another notice\n" {
+		t.Fatal("the bucket does not hold the changed notice")
 	}
 }
 

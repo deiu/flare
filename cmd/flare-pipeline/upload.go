@@ -132,11 +132,12 @@ func uploadExit(stdout, stderr io.Writer, stats upload.Stats, dur time.Duration,
 	case err == nil:
 		printUpload(stdout, true, stats, dur, nil)
 		return exitOK
-	case errors.Is(err, upload.ErrChangelogUpload):
+	case errors.Is(err, upload.ErrChangelogUpload) || errors.Is(err, upload.ErrNoticeUpload):
 		// As in the run: the manifest and every file are up, only the
-		// changelog is late, and the next upload sends it again.
+		// changelog or the notice is late, and the next upload sends it
+		// again.
 		printUpload(stdout, true, stats, dur, nil)
-		fmt.Fprintf(stderr, "flare-pipeline upload: warning: changes.atom did not go up; the next upload tries again: %v\n", err)
+		fmt.Fprintf(stderr, "flare-pipeline upload: warning: changes.atom or NOTICE.md did not go up; the next upload tries again: %v\n", err)
 		return exitOK
 	case errors.Is(err, publish.ErrShardDrop):
 		var de *publish.DropError

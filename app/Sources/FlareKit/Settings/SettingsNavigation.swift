@@ -6,9 +6,10 @@ import Combine
 // popover footer (Task 18) can open the Health tab.
 
 /// SettingsTab is one tab of the Settings window. Task 14 builds General;
-/// Tasks 16 to 18 add the views of the other three.
+/// Tasks 16 to 18 add Code folders, Agent access and Health, and ruling
+/// R420 adds Sources.
 public enum SettingsTab: Hashable, Sendable {
-    case general, folders, agent, health
+    case general, folders, agent, health, sources
 }
 
 /// SettingsNavigation holds the tab that the Settings window shows.

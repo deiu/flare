@@ -111,6 +111,7 @@ var addedColumns = []struct{ table, column, definition string }{
 	{"runs", "upload_bytes", "INTEGER NOT NULL DEFAULT 0"},
 	{"runs", "upload_deleted", "INTEGER NOT NULL DEFAULT 0"},
 	{"runs", "upload_error", "TEXT NOT NULL DEFAULT ''"},
+	{"upload_state", "notice_sha256", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // addMissingColumns brings a database made by an older build up to the

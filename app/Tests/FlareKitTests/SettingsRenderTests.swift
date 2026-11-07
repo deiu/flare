@@ -224,6 +224,18 @@ func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Boo
     #expect(after.height <= 650)
 }
 
+// The Sources tab (ruling R420): the NVD notice, the line about the full
+// notice and the list of sources, which scrolls. A person reads the PNG for
+// the words; the test asserts the size. The list is taller than the tab, so
+// the tab must scroll and stay on the 800 point high screen of a 13 inch Mac
+// with the window's toolbar.
+@MainActor
+@Test func theSourcesTabRenders() throws {
+    let size = try renderSettings(SourcesTab(), name: "settings-sources")
+    #expect(size.width == settingsWidth)
+    #expect(size.height <= 650)
+}
+
 /// renderMeasured draws `view` as renderSettings does, after the view had
 /// turns to measure itself: CappedScroll sets its height in a second pass,
 /// so one layout would draw it 1 point tall. The hosting view sits in no

@@ -162,7 +162,7 @@ The pipeline can copy the published feed to a Cloudflare R2 bucket after each ru
 
 3. The next run uploads the feed, after the publish. A failed upload gives exit code 5 and the result `not_uploaded`. The local feed is published anyway, and the job retries the upload at its next run (see exit code 5 for the two errors that a retry does not fix).
 
-To upload the current local feed with no run, use `flare-pipeline upload [--config ...] [--accept-drops] [--timeout 1h]`. It takes the run lock, so it stops with exit code 3 while a run goes. `--timeout` (default 1 hour, 0 means no limit) stops a stalled upload. It exits 0 (done), 1 (setup error, for example the upload is off, the credentials file is wrong or the local feed is missing or does not match its manifest; also a stop signal or the timeout), 4 (the manifest of the bucket shows a shard that lost many records; see `--accept-drops` above) or 5 (the upload failed). It records no run in the history. A failed upload of `changes.atom` alone is only a warning and exits 0; the next upload sends it again.
+To upload the current local feed with no run, use `flare-pipeline upload [--config ...] [--accept-drops] [--timeout 1h]`. It takes the run lock, so it stops with exit code 3 while a run goes. `--timeout` (default 1 hour, 0 means no limit) stops a stalled upload. It exits 0 (done), 1 (setup error, for example the upload is off, the credentials file is wrong or the local feed is missing or does not match its manifest; also a stop signal or the timeout), 4 (the manifest of the bucket shows a shard that lost many records; see `--accept-drops` above) or 5 (the upload failed). It records no run in the history. A failed upload of `changes.atom` or `NOTICE.md` alone is only a warning and exits 0; the next upload sends it again.
 
 To check the bucket, use `flare-pipeline upload --check`. It reads the manifest of the bucket through the S3 API and sends a HEAD for each file that it names. It prints one `missing:` line for each missing file and one `wrong bytes:` line for each file whose `x-amz-meta-sha256` is not the SHA-256 in the manifest. It exits 1 when a file is missing or wrong, or when the bucket cannot be read, else 0. It takes the same `--timeout`. It also prints how many files have no `x-amz-meta-sha256`, which tells you whether R2 keeps that metadata. When `public_url` is set, it ends with three `curl` lines for you to run by hand. The pipeline sends no request to `public_url`. The check only reads and takes no lock.
 
@@ -174,7 +174,7 @@ flare-pipeline serve --config ~/Library/Application\ Support/flare-pipeline/pipe
 
 This serves the feed folder on `http://127.0.0.1:8787/`. Use `--addr` to change the address. Stop it with Control-C.
 
-`changes.atom` in the feed folder lists the last 100 publishes that changed a record, for people. Flare apps do not read it.
+`changes.atom` in the feed folder lists the last 100 publishes that changed a record, for people. `NOTICE.md` lists the sources of the data, their licenses and the license of each shard. Flare apps read neither file.
 
 ## Run the feed service with Docker
 

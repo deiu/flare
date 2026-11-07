@@ -125,11 +125,13 @@ CREATE TABLE IF NOT EXISTS uploaded_files (
     unlisted_at INTEGER NOT NULL DEFAULT 0 -- 0 while the uploaded manifest names the file
 ) WITHOUT ROWID;
 
--- The last manifest and changelog that went up: one row.
+-- The last manifest, changelog and notice of the source licenses that went
+-- up: one row.
 CREATE TABLE IF NOT EXISTS upload_state (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     manifest_seq    INTEGER NOT NULL,
     manifest_sha256 TEXT NOT NULL,
     atom_sha256     TEXT NOT NULL DEFAULT '',
-    uploaded_at     INTEGER NOT NULL
+    uploaded_at     INTEGER NOT NULL,
+    notice_sha256   TEXT NOT NULL DEFAULT ''
 );

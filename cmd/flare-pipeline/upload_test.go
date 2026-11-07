@@ -320,6 +320,7 @@ func TestUploadExitMapsEachOutcome(t *testing.T) {
 	}{
 		{"uploaded", nil, 0, "upload files=2 bytes=3.0KB deleted=0 duration=2s\n"},
 		{"changelog late is no failure", fmt.Errorf("%w: boom", upload.ErrChangelogUpload), 0, "upload files=2 "},
+		{"notice late is no failure", fmt.Errorf("%w: boom", upload.ErrNoticeUpload), 0, "upload files=2 "},
 		{"drop refusal", drop, 4, "refused: shard npm has 20 records, the last publish had 150;"},
 		{"failed", errors.New("PUT shards/x: status 500"), 5, "upload error: PUT shards/x: status 500\n"},
 		{"a bucket that is ahead is a failed upload", fmt.Errorf("%w: seq 9", upload.ErrBucketAhead), 5, "upload error:"},

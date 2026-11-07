@@ -116,10 +116,11 @@ type Fields struct {
 //
 // After manifest.json is in place, Publish saves the publish state, drops the
 // store rows of the retired shards, prunes the change log up to seq and
-// writes the changelog row of seq and changes.atom (spec 5.8, R385) and
-// deletes unlisted snapshot and delta files. If one of those last two steps
-// fails, Publish returns the manifest and an error that wraps ErrChangelog or
-// ErrCleanup (or both); the publish is complete.
+// writes the changelog row of seq and changes.atom (spec 5.8, R385), writes
+// NOTICE.md with the source licenses (R420) and deletes unlisted snapshot and
+// delta files. If one of those last three steps fails, Publish returns the
+// manifest and an error that wraps ErrChangelog, ErrNotice or ErrCleanup (or
+// more than one); the publish is complete.
 //
 // A reader whose seq has no listed delta that starts at it must download the
 // snapshot.
@@ -243,6 +244,12 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	var errs []error
 	if err := writeChangelog(st, outDir, seq, now, changes, kevFrom, key); err != nil {
 		errs = append(errs, fmt.Errorf("%w: %w", ErrChangelog, err))
+	}
+	// The notice of the source licenses comes after the manifest for the
+	// same reason as the changelog: a failure must leave a complete publish
+	// (R420).
+	if err := writeNotice(outDir); err != nil {
+		errs = append(errs, fmt.Errorf("%w: %w", ErrNotice, err))
 	}
 	if err := removeUnlisted(outDir, m, retired); err != nil {
 		errs = append(errs, fmt.Errorf("%w: %w", ErrCleanup, err))
@@ -599,7 +606,7 @@ func ownFile(name string) bool {
 
 // removeUnlisted deletes snapshot, delta and stale temp files under
 // outDir/shards that m does not list, the empty folders of retired shards,
-// and stale manifest and changes.atom temp files.
+// and stale manifest, changes.atom and NOTICE.md temp files.
 func removeUnlisted(outDir string, m feed.Manifest, retired map[string]bool) error {
 	listed := make(map[string]bool)
 	for _, si := range m.Shards {
@@ -649,7 +656,8 @@ func removeUnlisted(outDir string, m feed.Manifest, retired map[string]bool) err
 	}
 	for _, f := range top {
 		if !f.Type().IsRegular() || !(strings.HasPrefix(f.Name(), "."+manifestName+tmpMarker) ||
-			strings.HasPrefix(f.Name(), "."+atomName+tmpMarker)) {
+			strings.HasPrefix(f.Name(), "."+atomName+tmpMarker) ||
+			strings.HasPrefix(f.Name(), "."+noticeName+tmpMarker)) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(outDir, f.Name())); err != nil {

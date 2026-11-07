@@ -5,7 +5,7 @@ import SwiftUI
 // folders and the long error lines of the Health page need a real window,
 // and the popover closes when another window takes the focus. Task 14 builds
 // General, Task 16 "Code folders", Task 17 "Agent access" and Task 18
-// "Health".
+// "Health". Ruling R420 adds "Sources".
 
 /// SettingsView is the content of the Settings window.
 public struct SettingsView: View {
@@ -71,6 +71,11 @@ public struct SettingsView: View {
                     .tabItem { Label("Health", systemImage: "stethoscope") }
                     .tag(SettingsTab.health)
             }
+            // The sources and their licenses show in every build, also one
+            // without the engine: the list is part of the app (R420).
+            SourcesTab()
+                .tabItem { Label("Sources", systemImage: "books.vertical") }
+                .tag(SettingsTab.sources)
         }
         .frame(width: settingsWidth)
         .background(Theme.surface)

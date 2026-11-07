@@ -18,11 +18,12 @@ type UploadedFile struct {
 	UnlistedAt time.Time
 }
 
-// UploadState is the last manifest and changelog that went up.
+// UploadState is the last manifest, changelog and notice that went up.
 type UploadState struct {
 	ManifestSeq    int64
 	ManifestSHA256 string
 	AtomSHA256     string // empty when no changelog went up
+	NoticeSHA256   string // empty when no NOTICE.md went up (R420)
 	UploadedAt     time.Time
 }
 
@@ -118,8 +119,8 @@ func (s *Store) UploadState() (UploadState, bool, error) {
 		u  UploadState
 		at int64
 	)
-	err := s.rd.QueryRow(`SELECT manifest_seq, manifest_sha256, atom_sha256, uploaded_at
-		FROM upload_state WHERE id = 1`).Scan(&u.ManifestSeq, &u.ManifestSHA256, &u.AtomSHA256, &at)
+	err := s.rd.QueryRow(`SELECT manifest_seq, manifest_sha256, atom_sha256, notice_sha256, uploaded_at
+		FROM upload_state WHERE id = 1`).Scan(&u.ManifestSeq, &u.ManifestSHA256, &u.AtomSHA256, &u.NoticeSHA256, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UploadState{}, false, nil
 	}
@@ -132,12 +133,12 @@ func (s *Store) UploadState() (UploadState, bool, error) {
 
 // SetUploadState replaces the one row.
 func (s *Store) SetUploadState(u UploadState) error {
-	_, err := s.db.Exec(`INSERT INTO upload_state (id, manifest_seq, manifest_sha256, atom_sha256, uploaded_at)
-		VALUES (1, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO upload_state (id, manifest_seq, manifest_sha256, atom_sha256, notice_sha256, uploaded_at)
+		VALUES (1, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET manifest_seq = excluded.manifest_seq,
 			manifest_sha256 = excluded.manifest_sha256, atom_sha256 = excluded.atom_sha256,
-			uploaded_at = excluded.uploaded_at`,
-		u.ManifestSeq, u.ManifestSHA256, u.AtomSHA256, msOrZero(u.UploadedAt))
+			notice_sha256 = excluded.notice_sha256, uploaded_at = excluded.uploaded_at`,
+		u.ManifestSeq, u.ManifestSHA256, u.AtomSHA256, u.NoticeSHA256, msOrZero(u.UploadedAt))
 	if err != nil {
 		return fmt.Errorf("store: set upload state: %w", err)
 	}

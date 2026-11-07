@@ -94,7 +94,7 @@ type Report struct {
 	// feed to the bucket. They stay zero when upload.enabled is false or the
 	// run did not publish. An upload error does not stop the run, because
 	// the local feed is published; the result is then not_uploaded. A failed
-	// changes.atom is not an upload error (R385).
+	// changes.atom or NOTICE.md is not an upload error (R385, R420).
 	Upload         upload.Stats
 	UploadDuration time.Duration
 	UploadErr      error
@@ -190,7 +190,7 @@ func loadMapping(path string) (*mapping.Mapping, error) {
 // not_uploaded and the compaction still runs, because the local feed is
 // published. An upload that the drop check against the bucket refuses sets
 // Report.Drops and returns the *publish.DropError, after the compaction. A
-// changes.atom that did not go up is only logged (R385). A bad credentials
+// changes.atom or NOTICE.md that did not go up is only logged (R385, R420). A bad credentials
 // file, a bucket that is ahead of the store and, for a new store, a bucket
 // that cannot be read fail the run before any source runs.
 //
@@ -392,17 +392,22 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		rep.Drops = de.Drops
 		h.log.Error("publish refused: shards lost many records", "error", err)
 	}
-	// Publish returns one error that can wrap both of these, and the feed is
-	// complete either way. The changelog is for people (R385), so a failure
-	// to write it is only a warning.
+	// Publish returns one error that can wrap all three of these, and the
+	// feed is complete either way. The changelog (R385) and the notice of
+	// the source licenses (R420) are for people, so a failure to write them
+	// is only a warning.
 	cleanup, changelog := errors.Is(err, publish.ErrCleanup), errors.Is(err, publish.ErrChangelog)
+	notice := errors.Is(err, publish.ErrNotice)
 	if changelog {
 		h.log.Warn("changes.atom not written; the next run tries again", "error", err)
+	}
+	if notice {
+		h.log.Warn("NOTICE.md not written; the next run tries again", "error", err)
 	}
 	if cleanup {
 		h.log.Warn("old feed files not deleted; the next run tries again", "error", err)
 	}
-	if cleanup || changelog {
+	if cleanup || changelog || notice {
 		err = nil
 	}
 	if err != nil {
@@ -433,9 +438,10 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		case uerr == nil:
 			h.log.Info("uploaded", "files", rep.Upload.Files, "bytes", rep.Upload.Bytes,
 				"deleted", rep.Upload.Deleted, "upload_duration", rep.UploadDuration)
-		case errors.Is(uerr, upload.ErrChangelogUpload):
-			// Like ErrChangelog: the manifest and every file are up.
-			h.log.Warn("changes.atom not uploaded; the next run tries again", "error", uerr)
+		case errors.Is(uerr, upload.ErrChangelogUpload) || errors.Is(uerr, upload.ErrNoticeUpload):
+			// Like ErrChangelog and ErrNotice: the manifest and every file
+			// are up.
+			h.log.Warn("changes.atom or NOTICE.md not uploaded; the next run tries again", "error", uerr)
 			rep.UploadErr = nil
 		case errors.Is(uerr, publish.ErrShardDrop):
 			var de *publish.DropError

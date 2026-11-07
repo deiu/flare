@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -75,5 +77,39 @@ func TestUploadStateIsOneRowThatIsReplaced(t *testing.T) {
 	got, ok, err := s.UploadState()
 	if err != nil || !ok || !got.UploadedAt.Equal(u2.UploadedAt) || got.ManifestSeq != 4 || got.ManifestSHA256 != "m4" || got.AtomSHA256 != "" {
 		t.Fatalf("UploadState = %+v, %v, %v; want %+v", got, ok, err, u2)
+	}
+}
+
+// A pipeline.db of the build before R420 has an upload_state with no
+// notice_sha256. Open must add the column and keep the row, or the hourly
+// run of the owner's old file fails at its first upload.
+func TestAnOldUploadStateGetsTheNoticeColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE upload_state (
+		id INTEGER PRIMARY KEY CHECK (id = 1), manifest_seq INTEGER NOT NULL,
+		manifest_sha256 TEXT NOT NULL, atom_sha256 TEXT NOT NULL DEFAULT '', uploaded_at INTEGER NOT NULL);
+		INSERT INTO upload_state VALUES (1, 7, 'm7', 'a7', 70)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open of an older store: %v", err)
+	}
+	defer s.Close()
+	got, ok, err := s.UploadState()
+	if err != nil || !ok || got.ManifestSeq != 7 || got.AtomSHA256 != "a7" || got.NoticeSHA256 != "" {
+		t.Fatalf("UploadState = %+v, %v, %v; want the old row with no notice", got, ok, err)
+	}
+	got.NoticeSHA256 = "n7"
+	if err := s.SetUploadState(got); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := s.UploadState(); again.NoticeSHA256 != "n7" {
+		t.Fatalf("notice_sha256 = %q, want n7", again.NoticeSHA256)
 	}
 }

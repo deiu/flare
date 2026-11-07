@@ -235,22 +235,27 @@ func TestAFailedUploadIsNotUploaded(t *testing.T) {
 	}
 }
 
-// A failed changes.atom leaves the manifest and every file up, so it is no
-// failed upload, as a failed local changelog is no failed publish (R385).
-func TestAFailedChangelogUploadIsNotAFailedUpload(t *testing.T) {
-	w := newWorld(t)
-	b := newBucket(t)
-	b.failPut["changes.atom"] = true
-	w.uploadTo(t, b)
-	rep, err := w.runWith(t, testHooks(), Options{})
-	if err != nil || rep.UploadErr != nil {
-		t.Fatalf("run: %v, upload: %v; want both nil", err, rep.UploadErr)
-	}
-	if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
-		t.Error("the manifest is not in the bucket")
-	}
-	if runs := w.history(t); len(runs) != 1 || runs[0].Result != store.ResultPublished || runs[0].Upload.Error != "" {
-		t.Fatalf("history = %+v, want one published run with no upload error", runs)
+// A failed changes.atom or NOTICE.md leaves the manifest and every file up,
+// so it is no failed upload, as a failed local changelog or notice is no
+// failed publish (R385, R420).
+func TestAFailedChangelogOrNoticeUploadIsNotAFailedUpload(t *testing.T) {
+	for _, file := range []string{"changes.atom", "NOTICE.md"} {
+		t.Run(file, func(t *testing.T) {
+			w := newWorld(t)
+			b := newBucket(t)
+			b.failPut[file] = true
+			w.uploadTo(t, b)
+			rep, err := w.runWith(t, testHooks(), Options{})
+			if err != nil || rep.UploadErr != nil {
+				t.Fatalf("run: %v, upload: %v; want both nil", err, rep.UploadErr)
+			}
+			if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
+				t.Error("the manifest is not in the bucket")
+			}
+			if runs := w.history(t); len(runs) != 1 || runs[0].Result != store.ResultPublished || runs[0].Upload.Error != "" {
+				t.Fatalf("history = %+v, want one published run with no upload error", runs)
+			}
+		})
 	}
 }
 
@@ -475,26 +480,30 @@ func TestAFailedUploadComesBeforeAPartialRun(t *testing.T) {
 	}
 }
 
-// A changelog that the publish could not write is no reason to skip the
-// upload: the manifest and the shards are complete (R385).
-func TestTheUploadRunsAfterAFailedLocalChangelog(t *testing.T) {
-	w := newWorld(t)
-	b := newBucket(t)
-	w.uploadTo(t, b)
-	// A folder with a file in it cannot be replaced by the changelog file.
-	dir := filepath.Join(w.cfg.OutDir, "changes.atom")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "x"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rep, err := w.runWith(t, testHooks(), Options{})
-	if err != nil || rep.UploadErr != nil {
-		t.Fatalf("run: %v, upload: %v; want both nil", err, rep.UploadErr)
-	}
-	if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
-		t.Error("the manifest is not in the bucket")
+// A changelog or a notice that the publish could not write is no reason to
+// skip the upload: the manifest and the shards are complete (R385, R420).
+func TestTheUploadRunsAfterAFailedLocalChangelogOrNotice(t *testing.T) {
+	for _, file := range []string{"changes.atom", "NOTICE.md"} {
+		t.Run(file, func(t *testing.T) {
+			w := newWorld(t)
+			b := newBucket(t)
+			w.uploadTo(t, b)
+			// A folder with a file in it cannot be replaced by the file.
+			dir := filepath.Join(w.cfg.OutDir, file)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "x"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := w.runWith(t, testHooks(), Options{})
+			if err != nil || rep.UploadErr != nil {
+				t.Fatalf("run: %v, upload: %v; want both nil", err, rep.UploadErr)
+			}
+			if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
+				t.Error("the manifest is not in the bucket")
+			}
+		})
 	}
 }
 
