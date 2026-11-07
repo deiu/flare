@@ -399,7 +399,10 @@ Tell the agent what looks wrong.
 
 These steps need your Cloudflare account. Do them in this order, after part A. Two commits of the agents come between steps 14 and 15. The Wrangler commands are from the Cloudflare docs of 2026-11-07 (`developers.cloudflare.com/workers/wrangler/commands/r2/`). Run the `docker compose` and `make` commands in the repo folder, as in part A. `<port>` is `FLARE_FEED_PORT` of `.env` (9787 on your Mac; 8787 when `.env` does not set it).
 
-1. **Decide first.** Choose the domain and the host name of the feed (`docs/DECISIONS.md` section 4, item 10). The domain must be a zone in the same Cloudflare account as the bucket. Do the license check of the sources (item 9) before a build that other people use carries the feed URL. Until then, use the bucket only for your own apps; anyone who finds the address can read it.
+1. **Decide first.** Choose the domain and the host name of the feed (`docs/DECISIONS.md` section 4, item 10). The domain must be a zone in the same Cloudflare account as the bucket.
+   - **The feed is public from the first upload.** Step 4 links the bucket to `feed.<your domain>`. That address has no login and no access check. From the first upload (step 9), anyone who finds the address can download the feed. The address is not a secret.
+   - The feed holds data of outside sources (OSV, NVD, KEV, EPSS and others). Decide on the license check of the sources (item 9) before step 4. Or accept that the feed is open to anyone from step 9.
+   - A build that other people use must not carry the feed URL before the license check is done.
 2. **Log in:** `npx wrangler login`, then `npx wrangler whoami`. Note the account ID that it prints.
 3. **Bucket:** `npx wrangler r2 bucket create flare-feed`. An optional location hint (`--location <hint>`) works only when the bucket is first made.
 4. **Custom domain:** in the dashboard, open the zone of your domain and copy its Zone ID from the Overview page. Then run `npx wrangler r2 bucket domain add flare-feed --domain feed.<your domain> --zone-id <zone id> --min-tls 1.2`. It asks you to confirm. `npx wrangler r2 bucket domain list flare-feed` shows the domain; its status goes from Initializing to Active within a few minutes.
