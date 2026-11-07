@@ -5,3 +5,6 @@ pipeline.local.yaml
 harness/layer2/reviews.json.tmp
 app/.build/
 /build/
+
+# Finder writes these in any folder that it shows.
+.DS_Store
