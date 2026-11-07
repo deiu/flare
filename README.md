@@ -126,7 +126,7 @@ make app
 This builds the engine and the app into `build/Flare.app`. It prints the signing identity and the feed address that it built in:
 
 - `feed: development fallback: the local feed folder`: no address was given. The app reads the local feed folder.
-- `feed: <url> (from FLARE_FEED_URL)` or `(from feed-url.local)`: the app reads the feed from that address.
+- `feed: <url> (from FLARE_FEED_URL)`, `(from feed-url.local)` or `(from trust.json)`: the app reads the feed from that address. The script uses `feed_url` of `internal/feedtrust/trust.json` only when the other two give no address.
 
 To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
 

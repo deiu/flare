@@ -19,10 +19,12 @@
 #       --apple-id <apple id> --team-id 9NH9RD9DM5
 # FLARE_NOTARY_PROFILE names another profile (default flare-notary).
 #
-# The feed URL of the engine (feed hosting design 5.1, rulings R310 and R311)
-# comes from FLARE_FEED_URL, else from the first line of the git-ignored file
-# feed-url.local at the repo root. An empty URL embeds nothing, and the engine
-# uses the local feed folder of the pipeline (the development fallback).
+# The feed URL of the engine (feed hosting design 5.1, rulings R310, R311 and
+# R397) comes from FLARE_FEED_URL, else from the first line of the git-ignored
+# file feed-url.local at the repo root, else from feed_url of the committed
+# internal/feedtrust/trust.json. The first two are embedded in the engine; the
+# engine reads trust.json itself. With no URL in any of them, the engine uses
+# the local feed folder of the pipeline (the development fallback).
 # --notarize needs an https:// URL.
 set -euo pipefail
 
@@ -49,11 +51,12 @@ repo="$PWD"
 app="$repo/build/Flare.app"
 
 # resolve_feed_url sets feed_url, engine_flags (the go build flags that embed
-# it) and feed_line (the "feed:" line that the script prints). The URL goes in with -ldflags
-# and not in trust.json, so the owner can point one build at a host without a
-# commit. The summary names where the URL came from, because two places can
-# hold one (R310). A set but empty FLARE_FEED_URL wins over the file, so it
-# builds with the fallback even when feed-url.local exists.
+# it) and feed_line (the "feed:" line that the script prints). A URL of
+# FLARE_FEED_URL or feed-url.local goes in with -ldflags, so the owner can
+# point one build at a host without a commit. The summary names where the URL
+# came from, because three places can hold one (R310, R397). A set but empty
+# FLARE_FEED_URL wins over the file (R338), so it builds without the URL of
+# feed-url.local even when that file exists.
 resolve_feed_url() {
 	feed_url=""
 	feed_from=""
@@ -67,6 +70,22 @@ resolve_feed_url() {
 		feed_url="$(head -n 1 feed-url.local | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 		feed_from="feed-url.local"
 	fi
+	# With no URL from the two overrides, the engine reads feed_url of
+	# trust.json (feedtrust.URL). The script reads it too, only so that the
+	# "feed:" line and the --notarize check tell the truth about the build
+	# (R340, R397); a set but empty FLARE_FEED_URL also gets here, because no
+	# flag of the build can hide trust.json from the engine. plutil reads JSON
+	# on macOS. Without -expect string it prints a number or a boolean too,
+	# which the engine does not take as a URL. With it, plutil exits 1 when the
+	# key is missing, null or not a string, and prints nothing for an empty
+	# string; each of these counts as no URL, as it does in the engine.
+	if [ -z "$feed_url" ]; then
+		trust_url="$(plutil -extract feed_url raw -expect string -o - internal/feedtrust/trust.json 2>/dev/null)" || trust_url=""
+		if [ -n "$trust_url" ]; then
+			feed_url="$trust_url"
+			feed_from="trust.json"
+		fi
+	fi
 	# go build splits the -ldflags value at whitespace, so a space in the URL
 	# would break the link or add a linker flag of its own (for example a
 	# second -X). A URL never has whitespace, so refuse it before any build.
@@ -79,24 +98,27 @@ resolve_feed_url() {
 	# A notarized build is for other people. The fallback would read a
 	# folder that exists only on the pipeline Mac, and plain http lets anyone
 	# on the network see and hold back the feed. The check runs before the
-	# identity search and the builds, so a missing URL costs nothing.
-	# Phase 3 must also accept the feed_url of trust.json here, because a
-	# notarized build may then rely on it with no FLARE_FEED_URL (R340).
+	# identity search and the builds, so a missing URL costs nothing. A
+	# notarized build may rely on the URL of trust.json with no override
+	# (R340, R397).
 	if [ "$notarize" = 1 ]; then
 		case "$feed_url" in
 		https://?*) ;;
 		*)
-			echo "error: --notarize needs an https:// feed URL in FLARE_FEED_URL or feed-url.local (now: \"$feed_url\")" >&2
+			echo "error: --notarize needs an https:// feed URL in FLARE_FEED_URL, feed-url.local or trust.json (now: \"$feed_url\")" >&2
 			exit 1
 			;;
 		esac
 	fi
 	engine_flags=()
-	if [ -n "$feed_url" ]; then
-		engine_flags=(-ldflags "-X github.com/deiu/flare/internal/feedtrust.buildURL=$feed_url")
-		feed_line="$feed_url (from $feed_from)"
-	else
+	if [ -z "$feed_url" ]; then
 		feed_line="development fallback: the local feed folder"
+	else
+		feed_line="$feed_url (from $feed_from)"
+		# The engine embeds trust.json already, so its URL needs no flag.
+		if [ "$feed_from" != "trust.json" ]; then
+			engine_flags=(-ldflags "-X github.com/deiu/flare/internal/feedtrust.buildURL=$feed_url")
+		fi
 	fi
 }
 resolve_feed_url
