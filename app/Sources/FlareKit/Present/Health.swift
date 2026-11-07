@@ -85,8 +85,10 @@ public struct HealthPage: Sendable, Equatable {
     /// engine gives the word "folder" and never the path.
     static let folderFeedWords = "Feed: a folder on this Mac"
     /// The age line of a feed that has expired before it is old by age
-    /// (ruling R318). The popover footer says the same without the period.
-    static let expiredWords = "The vulnerability data has expired."
+    /// (ruling R318). The words say "outdated", not "expired", by the
+    /// owner's choice (R358). The popover footer says the same without the
+    /// period.
+    static let expiredWords = "The vulnerability data is outdated."
 }
 
 /// dataAgeWords gives the age line of the tab. A feed that expired before
@@ -327,7 +329,7 @@ func dataCauseWords(_ cause: DataCause, now: Date) -> String {
         // signed by the publisher, so a host cannot make old data look new.
         let end = expires.formatted(date: .long, time: .omitted)
         let date = published.formatted(date: .long, time: .omitted)
-        return "This data expired on \(end). The last scan, \(checkedAgo(checked, now: now)), read the feed and "
+        return "This data became outdated on \(end). The last scan, \(checkedAgo(checked, now: now)), read the feed and "
             + "found no newer one. The publisher of the feed has not published since \(date). Until it does, "
             + "Flare keeps using this data."
     case .feedNotRead(let since):

@@ -397,7 +397,7 @@ private func hoursAgo(_ hours: Double) -> TimeInterval {
 // An expired feed is old data (ruling R318): the light is red, the age line
 // warm and the clear line gone, also when the feed is less than 3 days old,
 // so the light, the age line and the causes agree. Before 3 days the age
-// line says that the data has expired, as the popover footer does, because
+// line says that the data is outdated, as the popover footer does, because
 // an age such as "less than a day old" warns about nothing. An expiry still
 // to come changes nothing.
 @Test(arguments: [

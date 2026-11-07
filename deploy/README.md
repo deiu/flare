@@ -124,7 +124,7 @@ Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` a
 
 Three keys of `pipeline.yaml` put signed words in the manifest. Each run signs them again, so they stay in the feed as long as the key is set.
 
-- `manifest_valid_for` (default `48h`): the manifest says it is valid until the publish time plus this value (`expires`). An engine shows the feed as expired after that time. Keep it longer than the longest time that the pipeline Mac may be off.
+- `manifest_valid_for` (default `48h`): the manifest says it is valid until the publish time plus this value (`expires`). After that time, the app says that the vulnerability data is outdated. Keep it longer than the longest time that the pipeline Mac may be off.
 - `next_key`: the path of a public key file. The manifest announces this key. An engine that reads it stores the key and accepts it later, so the signing key can change with no new app build. The run refuses a `next_key` that is the public key or the private key file of `signing_key`, and a file that looks like a private key: one that group and other cannot read, or one with a `.pub` file beside it. Give it the `.pub` file, never the private file.
 - `moved_to`: the new base URL of the feed (`http://` or `https://`, no user name, no query, no fragment). An engine that reads it reads the feed from that address from then on. Serve the same feed at the new address before you set it. A move reaches every app that reads the old address, so set it only when you mean it.
 

@@ -260,8 +260,9 @@ public enum IconState: Sendable, Equatable {
         // Old data is the rule of the Health tab (dataIsOld): older than 3
         // days, or past the signed end of the feed (R318), so the footer and
         // the tab agree (R263). The words are the tab's age line
-        // (dataAgeWords), which says that a feed has expired before it is 3
-        // days old, without the period that the footer lines do not have.
+        // (dataAgeWords), which says that the data is outdated when the feed
+        // has expired before it is 3 days old, without the period that the
+        // footer lines do not have.
         if let feed = output.feedGenerated,
             dataIsOld(feedGenerated: feed, feedExpires: output.feedExpires, now: now)
         {

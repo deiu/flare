@@ -150,14 +150,14 @@ private let day: TimeInterval = 86_400
 
 // An expired feed is old data in the footer too, also before 3 days, so the
 // footer warns at the same rule as the Health tab's light and age line
-// (rulings R263 and R318). Before 3 days the words say that the data has
-// expired, because an age such as "less than a day old" warns about
+// (rulings R263 and R318). Before 3 days the words say that the data is
+// outdated, because an age such as "less than a day old" warns about
 // nothing (a short `manifest_valid_for`, R315). After 3 days the age words
 // stay. An end still to come changes nothing.
 @MainActor
 @Test(arguments: [
-    ("a feed 2 days old that expired an hour ago", 2.0, -1.0, "The vulnerability data has expired"),
-    ("a feed half a day old that expired an hour ago", 0.5, -1.0, "The vulnerability data has expired"),
+    ("a feed 2 days old that expired an hour ago", 2.0, -1.0, "The vulnerability data is outdated"),
+    ("a feed half a day old that expired an hour ago", 0.5, -1.0, "The vulnerability data is outdated"),
     ("a feed 4 days old that expired 2 days ago", 4.0, -48.0, "The vulnerability data is 4 days old"),
     ("a feed 2 days old that expires in an hour", 2.0, 1.0, nil),
 ] as [(String, Double, Double, String?)])
