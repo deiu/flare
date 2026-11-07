@@ -45,6 +45,11 @@ var ErrBadSignature = fmt.Errorf("feedsync: %w", feed.ErrBadSignature)
 // way the feed is refused and nothing changes; a reset is the only way in.
 var ErrSeqBackward = errors.New("feedsync: the feed is older than the stored feed or has another key")
 
+// ErrNotModifiedWithoutManifest means a host answered 304 where the sync has
+// no manifest to reuse: none is stored for this location, or no condition was
+// sent, so the answer is not one to any request of ours.
+var ErrNotModifiedWithoutManifest = errors.New("feedsync: the feed host answered 304 but there is no stored manifest to reuse")
+
 // Result describes one sync.
 type Result struct {
 	Seq int64 // the seq of the verified manifest
@@ -158,7 +163,7 @@ func Sync(ctx context.Context, db *edb.DB, src Source, trust Trust, need []strin
 	if err != nil {
 		return Result{}, err
 	}
-	m, signer, err := readManifest(ctx, src, keys)
+	m, signer, env, nv, err := readManifest(ctx, db, src, keys)
 	if err != nil {
 		return Result{}, err
 	}
@@ -245,6 +250,13 @@ func Sync(ctx context.Context, db *edb.DB, src Source, trust Trust, need []strin
 	if err := db.SetFeed(hash, m.Seq); err != nil {
 		return res, err
 	}
+	// Only a manifest that passed every check above is stored, so a body that
+	// failed the verify or was refused as older leaves the stored one, and its
+	// validators, as they were. After a 304 the same envelope is stored again,
+	// which is harmless.
+	if err := db.SetStoredManifest(env, nv, src.Location()); err != nil {
+		return res, err
+	}
 	if err := db.SetFeedGenerated(m.Generated); err != nil {
 		return res, err
 	}
@@ -307,25 +319,49 @@ func storeNextKey(db *edb.DB, trust Trust, m feed.Manifest, signer, accepted ed2
 }
 
 // readManifest reads manifest.json and verifies it with keys. It returns the
-// key that signed it.
-func readManifest(ctx context.Context, src Source, keys []ed25519.PublicKey) (feed.Manifest, ed25519.PublicKey, error) {
-	rc, err := src.Get(ctx, manifestPath)
+// key that signed it, the verified envelope and its validators.
+//
+// Stored validators are sent only to the location they came from. A 304 is
+// not "nothing to do": the stored envelope is verified again and the caller
+// plans from it as after a 200, so a shard that a scan newly needs, or that
+// was stale, is still fetched. A stored envelope that no longer verifies (the
+// build dropped its key) is not kept alive by 304s: the manifest is read again
+// with no condition.
+func readManifest(ctx context.Context, db *edb.DB, src Source, keys []ed25519.PublicKey) (m feed.Manifest, signer ed25519.PublicKey, env []byte, nv edb.Validators, err error) {
+	stored, sv, storedURL, ok, err := db.StoredManifest()
 	if err != nil {
-		return feed.Manifest{}, nil, fmt.Errorf("feedsync: read manifest: %w", err)
+		return feed.Manifest{}, nil, nil, edb.Validators{}, err
 	}
-	defer rc.Close()
-	env, err := io.ReadAll(io.LimitReader(rc, maxManifestSize+1))
-	if err != nil {
-		return feed.Manifest{}, nil, fmt.Errorf("feedsync: read manifest: %w", err)
+	send := edb.Validators{}
+	if ok && storedURL == src.Location() {
+		send = sv
 	}
-	if len(env) > maxManifestSize {
-		return feed.Manifest{}, nil, errors.New("feedsync: manifest is too large")
+	for {
+		body, got, notModified, err := src.GetManifest(ctx, send)
+		if err != nil {
+			return feed.Manifest{}, nil, nil, edb.Validators{}, fmt.Errorf("feedsync: read manifest: %w", err)
+		}
+		if notModified {
+			// With no condition sent (nothing stored, another location, or the
+			// retry below), a 304 answers no request of ours.
+			if send == (edb.Validators{}) {
+				return feed.Manifest{}, nil, nil, edb.Validators{}, fmt.Errorf("%w: %s answered 304 to a request with no condition", ErrNotModifiedWithoutManifest, src.Location())
+			}
+			body, got = stored, sv
+		}
+		m, signer, err := feed.VerifyManifestWith(body, keys)
+		if errors.Is(err, feed.ErrBadSignature) {
+			if notModified {
+				send = edb.Validators{}
+				continue
+			}
+			return feed.Manifest{}, nil, nil, edb.Validators{}, ErrBadSignature
+		}
+		if err != nil {
+			return feed.Manifest{}, nil, nil, edb.Validators{}, err
+		}
+		return m, signer, body, got, nil
 	}
-	m, signer, err := feed.VerifyManifestWith(env, keys)
-	if errors.Is(err, feed.ErrBadSignature) {
-		return feed.Manifest{}, nil, ErrBadSignature
-	}
-	return m, signer, err
 }
 
 // plan returns the files that bring a shard from its stored seq to the seq of

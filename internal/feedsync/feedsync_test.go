@@ -410,9 +410,21 @@ func TestSyncSeqBackward(t *testing.T) {
 	db := openDB(t)
 	mustSync(t, db, folder(t, newer), "npm")
 
+	env, v, url, _, err := db.StoredManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	src := &countingSource{Source: folder(t, older)}
 	if _, err := syncFeed(t, db, src, "npm"); !errors.Is(err, ErrSeqBackward) {
 		t.Fatalf("err = %v, want ErrSeqBackward", err)
+	}
+	env2, v2, url2, _, err := db.StoredManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(env, env2) || v != v2 || url != url2 {
+		t.Error("the refused feed replaced the stored manifest")
 	}
 	if files := src.shardFiles(); len(files) != 0 {
 		t.Errorf("downloaded %v from a refused feed", files)
@@ -763,5 +775,353 @@ func TestPrunedShardIsSyncedAgainWhenAnImageNeedsIt(t *testing.T) {
 	}
 	if got := recordIDs(t, db, "PyPI", "requests"); !reflect.DeepEqual(got, want) {
 		t.Errorf("records after the second sync = %v, want %v", got, want)
+	}
+}
+
+// manifestHost serves a test feed folder over HTTP and records the condition
+// headers of every manifest request and the status it answered.
+type manifestHost struct {
+	srv *httptest.Server
+
+	mu       sync.Mutex
+	etag     string // sent as the ETag of the manifest, and honoured by If-None-Match
+	override []byte // when set, served as the manifest body with status 200
+	reqs     []manifestReq
+}
+
+type manifestReq struct {
+	ifNoneMatch, ifModifiedSince string
+	status                       int
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func newManifestHost(t *testing.T, dir string) *manifestHost {
+	t.Helper()
+	h := &manifestHost{}
+	files := http.FileServer(http.Dir(dir))
+	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/manifest.json" {
+			files.ServeHTTP(w, r)
+			return
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		req := manifestReq{ifNoneMatch: r.Header.Get("If-None-Match"), ifModifiedSince: r.Header.Get("If-Modified-Since")}
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		switch {
+		case h.override != nil:
+			if h.etag != "" {
+				w.Header().Set("ETag", h.etag)
+			}
+			w.Write(h.override)
+		case h.etag != "":
+			w.Header().Set("ETag", h.etag)
+			if req.ifNoneMatch == h.etag {
+				sw.WriteHeader(http.StatusNotModified)
+			} else {
+				files.ServeHTTP(sw, r)
+			}
+		default:
+			files.ServeHTTP(sw, r)
+		}
+		req.status = sw.status
+		h.reqs = append(h.reqs, req)
+	}))
+	t.Cleanup(h.srv.Close)
+	return h
+}
+
+func (h *manifestHost) requests() []manifestReq {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.reqs)
+}
+
+func openHTTP(t *testing.T, url string) Source {
+	t.Helper()
+	src, err := Open(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func TestTheManifestRequestIsConditional(t *testing.T) {
+	for name, tc := range map[string]struct {
+		etag             string
+		anotherURL       bool
+		slash            bool
+		wantNoneMatch    string
+		wantModifiedSeen bool
+		wantStatus       int
+	}{
+		"an ETag gives If-None-Match alone":           {etag: `"abc"`, wantNoneMatch: `"abc"`, wantStatus: 304},
+		"a weak ETag goes back as it came":            {etag: `W/"abc"`, wantNoneMatch: `W/"abc"`, wantStatus: 304},
+		"Last-Modified alone gives If-Modified-Since": {wantModifiedSeen: true, wantStatus: 304},
+		"the validators of another URL are not sent":  {etag: `"abc"`, anotherURL: true, wantStatus: 200},
+		"a trailing slash is another location":        {etag: `"abc"`, slash: true, wantStatus: 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := t.TempDir()
+			m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+			host := newManifestHost(t, out)
+			host.etag = tc.etag
+			db := openDB(t)
+			mustSync(t, db, openHTTP(t, host.srv.URL), allShards(m)...)
+
+			second := host.srv.URL
+			if tc.anotherURL {
+				// A second server, on another port, is another location.
+				other := newManifestHost(t, out)
+				other.etag = tc.etag
+				host, second = other, other.srv.URL
+			}
+			if tc.slash {
+				second += "/"
+			}
+			mustSync(t, db, openHTTP(t, second), allShards(m)...)
+
+			reqs := host.requests()
+			got := reqs[len(reqs)-1]
+			if tc.anotherURL && len(reqs) != 1 {
+				t.Fatalf("the other host saw %d requests, want 1", len(reqs))
+			}
+			if got.ifNoneMatch != tc.wantNoneMatch {
+				t.Errorf("If-None-Match = %q, want %q", got.ifNoneMatch, tc.wantNoneMatch)
+			}
+			if (got.ifModifiedSince != "") != tc.wantModifiedSeen {
+				t.Errorf("If-Modified-Since = %q, want it set: %v", got.ifModifiedSince, tc.wantModifiedSeen)
+			}
+			if got.status != tc.wantStatus {
+				t.Errorf("status = %d, want %d", got.status, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestA304StillAppliesANewlyNeededShard(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	host := newManifestHost(t, out)
+	host.etag = `"v1"`
+	db := openDB(t)
+	src := openHTTP(t, host.srv.URL)
+	mustSyncAt(t, db, src, testAt, "npm", "pypi", "signals", "mapping")
+	if _, ok, _ := db.ShardSeq("go"); ok {
+		t.Fatal("go is applied before a scan needs it")
+	}
+
+	later := testAt.Add(31 * 24 * time.Hour)
+	res := mustSyncAt(t, db, src, later, "npm", "go", "signals", "mapping")
+
+	if reqs := host.requests(); reqs[len(reqs)-1].status != 304 {
+		t.Fatalf("the second manifest request answered %d, want 304", reqs[len(reqs)-1].status)
+	}
+	if !slices.Contains(res.Applied, "go") {
+		t.Errorf("Applied = %v, want go: a 304 must not skip a newly needed shard", res.Applied)
+	}
+	// The marks moved on the 304: npm and go are needed today, pypi 31 days ago.
+	gone, err := db.PruneShards([]string{"npm", "go"}, later, 30*24*time.Hour, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gone, []string{"pypi"}) {
+		t.Errorf("pruned %v, want [pypi]: a 304 must still mark the needed shards", gone)
+	}
+	if got, ok, _ := db.FeedChecked(); !ok || !got.Equal(later) {
+		t.Errorf("feed_checked = %v, want %v after a 304", got, later)
+	}
+}
+
+func TestA304RetriesAStaleShardFromTheStoredManifest(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	host := newManifestHost(t, out)
+	host.etag = `"v1"`
+	db := openDB(t)
+	src := openHTTP(t, host.srv.URL)
+
+	path := filepath.Join(out, m.Shards["npm"].Snapshot.Path)
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if res := mustSync(t, db, src, "npm", "signals"); res.Stale["npm"] == "" {
+		t.Fatalf("Stale = %v, want npm", res.Stale)
+	}
+	if err := os.WriteFile(path, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := mustSync(t, db, src, "npm", "signals")
+
+	if reqs := host.requests(); reqs[len(reqs)-1].status != 304 {
+		t.Fatalf("the second manifest request answered %d, want 304", reqs[len(reqs)-1].status)
+	}
+	if !slices.Contains(res.Applied, "npm") || len(res.Stale) != 0 {
+		t.Errorf("Applied = %v, Stale = %v, want npm applied after a 304", res.Applied, res.Stale)
+	}
+}
+
+func TestA200WithABadSignatureKeepsTheStoredManifest(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	host := newManifestHost(t, out)
+	host.etag = `"v1"`
+	db := openDB(t)
+	src := openHTTP(t, host.srv.URL)
+	mustSync(t, db, src, allShards(m)...)
+	env, v, url, ok, err := db.StoredManifest()
+	if err != nil || !ok {
+		t.Fatalf("StoredManifest = %v, %v", ok, err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := bytes.Index(raw, []byte(`"body":"`)) + len(`"body":"`) + 10
+	raw[i] ^= 1 // still a base64 letter, but another one
+	host.mu.Lock()
+	host.override, host.etag = raw, `"v2"`
+	host.mu.Unlock()
+
+	if _, err := syncFeed(t, db, src, allShards(m)...); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("err = %v, want ErrBadSignature", err)
+	}
+
+	env2, v2, url2, ok, err := db.StoredManifest()
+	if err != nil || !ok {
+		t.Fatalf("StoredManifest = %v, %v", ok, err)
+	}
+	if !bytes.Equal(env, env2) || v != v2 || url != url2 {
+		t.Errorf("the stored manifest changed: validators %v -> %v", v, v2)
+	}
+}
+
+func TestA304WhoseStoredManifestNoLongerVerifiesAsksAgainWithNoCondition(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	host := newManifestHost(t, out)
+	host.etag = `"v1"`
+	db := openDB(t)
+	src := openHTTP(t, host.srv.URL)
+	mustSync(t, db, src, allShards(m)...)
+
+	// The trust of the second sync does not hold the key that signed.
+	otherPub := filepath.Join(t.TempDir(), "other.key.pub")
+	if err := feed.GenerateKeyFiles(filepath.Join(t.TempDir(), "other.key"), otherPub); err != nil {
+		t.Fatal(err)
+	}
+	other, err := feed.LoadPublicKey(otherPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Sync(context.Background(), db, src, exact(other), allShards(m), t.TempDir(), testAt)
+	if !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("err = %v, want ErrBadSignature", err)
+	}
+	reqs := host.requests()
+	if len(reqs) != 3 || reqs[1].status != 304 || reqs[2].ifNoneMatch != "" {
+		t.Errorf("requests = %+v, want a 304 and then a request with no condition", reqs)
+	}
+}
+
+// notModifiedSource answers every manifest request with a 304.
+type notModifiedSource struct{ Source }
+
+func (notModifiedSource) GetManifest(context.Context, edb.Validators) ([]byte, edb.Validators, bool, error) {
+	return nil, edb.Validators{}, true, nil
+}
+
+func (notModifiedSource) Location() string { return "https://feed.example.org/f" }
+
+func TestA304WithNoStoredManifestIsAnErrorThatNamesTheHost(t *testing.T) {
+	_, err := Sync(context.Background(), openDB(t), notModifiedSource{}, exact(testKey(t)), []string{"npm"}, t.TempDir(), testAt)
+	if !errors.Is(err, ErrNotModifiedWithoutManifest) || !strings.Contains(err.Error(), "feed.example.org") {
+		t.Fatalf("err = %v, want ErrNotModifiedWithoutManifest that names the host", err)
+	}
+}
+
+// alwaysNotModified answers every manifest request with a 304 and counts them.
+// A call cap makes a loop fail the test instead of hanging it.
+type alwaysNotModified struct {
+	Source
+	url   string
+	calls int
+}
+
+func (a *alwaysNotModified) GetManifest(context.Context, edb.Validators) ([]byte, edb.Validators, bool, error) {
+	a.calls++
+	if a.calls > 5 {
+		return nil, edb.Validators{}, false, errors.New("test: too many manifest requests")
+	}
+	return nil, edb.Validators{}, true, nil
+}
+
+func (a *alwaysNotModified) Location() string { return a.url }
+
+func TestA304ToARequestWithNoConditionIsRefusedAfterOneRetry(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	db := openDB(t)
+	src := &alwaysNotModified{Source: folder(t, out), url: "https://feed.example.org/f"}
+	env, err := os.ReadFile(filepath.Join(out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetStoredManifest(env, edb.Validators{ETag: `"v1"`}, src.url); err != nil {
+		t.Fatal(err)
+	}
+	// The trust does not hold the key that signed the stored manifest.
+	otherPub := filepath.Join(t.TempDir(), "other.key.pub")
+	if err := feed.GenerateKeyFiles(filepath.Join(t.TempDir(), "other.key"), otherPub); err != nil {
+		t.Fatal(err)
+	}
+	other, err := feed.LoadPublicKey(otherPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = Sync(context.Background(), db, src, exact(other), allShards(m), t.TempDir(), testAt)
+
+	if !errors.Is(err, ErrNotModifiedWithoutManifest) {
+		t.Fatalf("err = %v, want ErrNotModifiedWithoutManifest", err)
+	}
+	if src.calls != 2 {
+		t.Errorf("manifest requests = %d, want 2: the request, then one with no condition", src.calls)
+	}
+}
+
+// TestFlarePipelineServeAnswers304 uses the handler of `flare-pipeline serve`,
+// http.FileServer, which sends Last-Modified and no ETag.
+func TestFlarePipelineServeAnswers304(t *testing.T) {
+	out := t.TempDir()
+	m := testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	host := newManifestHost(t, out) // no ETag: the FileServer answers alone
+	db := openDB(t)
+	src := openHTTP(t, host.srv.URL)
+
+	mustSync(t, db, src, allShards(m)...)
+	res := mustSync(t, db, src, allShards(m)...)
+
+	reqs := host.requests()
+	if len(reqs) != 2 || reqs[0].status != 200 || reqs[1].status != 304 {
+		t.Fatalf("manifest requests = %+v, want 200 then 304", reqs)
+	}
+	if res.Seq != m.Seq || len(res.Applied) != 0 {
+		t.Errorf("Seq = %d, Applied = %v, want the stored manifest planned and nothing to apply", res.Seq, res.Applied)
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/deiu/flare/internal/edb"
 )
 
 // Source reads files of a feed by their path relative to the feed root, for
@@ -22,6 +24,14 @@ import (
 // closes the reader.
 type Source interface {
 	Get(ctx context.Context, relPath string) (io.ReadCloser, error)
+	// GetManifest reads manifest.json. With validators from an earlier read,
+	// an HTTP source asks the host whether it changed; notModified is true on
+	// a 304 and body is then nil. A folder source always reads the file.
+	GetManifest(ctx context.Context, v edb.Validators) (body []byte, nv edb.Validators, notModified bool, err error)
+	// Location names where the feed is read from: the base URL of an HTTP
+	// source. The stored validators belong to one location, so Sync sends them
+	// only to the location they came from.
+	Location() string
 }
 
 const userAgent = "flare-engine/0.1"
@@ -75,6 +85,32 @@ func (s folderSource) Get(ctx context.Context, rel string) (io.ReadCloser, error
 	return os.Open(filepath.Join(string(s), filepath.FromSlash(rel)))
 }
 
+func (s folderSource) Location() string { return string(s) }
+
+func (s folderSource) GetManifest(ctx context.Context, _ edb.Validators) ([]byte, edb.Validators, bool, error) {
+	rc, err := s.Get(ctx, manifestPath)
+	if err != nil {
+		return nil, edb.Validators{}, false, err
+	}
+	defer rc.Close()
+	body, err := readManifestBody(rc)
+	return body, edb.Validators{}, false, err
+}
+
+// readManifestBody reads one byte more than the limit, so a host that sends
+// more cannot fill memory and the overrun is told from a manifest of exactly
+// the limit.
+func readManifestBody(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxManifestSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxManifestSize {
+		return nil, errors.New("feedsync: manifest is too large")
+	}
+	return body, nil
+}
+
 // idleTimeout is how long a download may go without receiving a byte. A host
 // that stalls after the headers must not keep the engine, and its lock,
 // waiting for ever.
@@ -113,31 +149,71 @@ func newHTTPClient() *http.Client {
 	}
 }
 
+func (s *httpSource) Location() string { return s.base.String() }
+
 func (s *httpSource) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
+	rc, _, err := s.get(ctx, rel, edb.Validators{})
+	return rc, err
+}
+
+// GetManifest sends If-None-Match with the stored ETag as it came (a weak one
+// too), else If-Modified-Since with the stored Last-Modified. It sends nothing
+// else about the Mac.
+func (s *httpSource) GetManifest(ctx context.Context, v edb.Validators) ([]byte, edb.Validators, bool, error) {
+	rc, h, err := s.get(ctx, manifestPath, v)
+	if errors.Is(err, errNotModified) {
+		return nil, v, true, nil
+	}
+	if err != nil {
+		return nil, edb.Validators{}, false, err
+	}
+	defer rc.Close()
+	body, err := readManifestBody(rc)
+	if err != nil {
+		return nil, edb.Validators{}, false, err
+	}
+	return body, edb.Validators{ETag: h.Get("ETag"), LastModified: h.Get("Last-Modified")}, false, nil
+}
+
+// errNotModified is the 304 answer to a conditional request.
+var errNotModified = errors.New("feedsync: not modified")
+
+func (s *httpSource) get(ctx context.Context, rel string, v edb.Validators) (io.ReadCloser, http.Header, error) {
 	if err := checkPath(rel); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	u := s.base.JoinPath(strings.Split(rel, "/")...)
 	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", userAgent)
+	switch {
+	case v.ETag != "":
+		req.Header.Set("If-None-Match", v.ETag)
+	case v.LastModified != "":
+		req.Header.Set("If-Modified-Since", v.LastModified)
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
+	}
+	if resp.StatusCode == http.StatusNotModified && (v.ETag != "" || v.LastModified != "") {
+		resp.Body.Close()
+		cancel()
+		return nil, nil, errNotModified
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
 		cancel()
-		return nil, fmt.Errorf("feedsync: get %s: %s", rel, resp.Status)
+		return nil, nil, fmt.Errorf("feedsync: get %s: %s", rel, resp.Status)
 	}
 	b := &idleBody{rc: resp.Body, cancel: cancel, idle: s.idle}
 	b.timer = time.AfterFunc(s.idle, b.expire)
-	return b, nil
+	return b, resp.Header, nil
 }
 
 // errIdle is the error of a body that stopped sending.
