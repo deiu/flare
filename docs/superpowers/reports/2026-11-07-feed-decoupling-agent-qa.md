@@ -34,7 +34,7 @@ None.
 
 ## Observation
 
-`serve` (Go's file server) sends `Last-Modified` with whole seconds and no `ETag`. When the pipeline publishes twice in the same second, and the engine read the first manifest in that second, the engine gets a 304 for the second manifest and keeps the first until the next publish. The agent saw this only because its scratch publisher published within one second; a real run publishes once an hour. Phase 3 (R2 sends an `ETag`) removes it. No change.
+`serve` (Go's file server) sends `Last-Modified` with whole seconds and no `ETag`. When the pipeline publishes twice in the same second, and the engine read the first manifest in that second, the engine gets a 304 for the second manifest and keeps the first until the next publish. The agent saw this only because its scratch publisher published within one second; a real run publishes once an hour. It is why the first try of the key C row (seq 9, published in the same second as seq 8) gave exit 0 with no error: the engine got a 304 and never read the manifest of key C. The same check one second later (seq 10) read it and refused it with exit 4, as the table shows. Phase 3 (R2 sends an `ETag`) removes it. No change.
 
 ## Still for the owner
 
