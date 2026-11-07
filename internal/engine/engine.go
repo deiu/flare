@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -1018,7 +1019,7 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	res, err := feedsync.Sync(ctx, db, src, pub, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
+	res, err := feedsync.Sync(ctx, db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
 	if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
 		return 0, nil, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -115,7 +116,7 @@ func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset boo
 	}
 	// A zero time: this sync is no scan, so it marks no shard as needed and
 	// leaves the prune of ruling R62 to the scans.
-	res, err := feedsync.Sync(ctx, db, src, pub, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
+	res, err := feedsync.Sync(ctx, db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
 	if err != nil {
 		return err
 	}

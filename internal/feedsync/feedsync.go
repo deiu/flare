@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -57,6 +58,25 @@ type Result struct {
 	Missing []string
 	// Changes merges what every applied shard changed.
 	Changes edb.Changes
+	// Expires is the signed expiry of the manifest; zero when it has none.
+	Expires time.Time
+}
+
+// ErrNoTrustedKey means the sync has no key to verify with: the build embeds
+// none and no key was given. It is not a bad signature, so a caller can tell
+// "this build cannot sync" from "this feed is not signed by a key I trust".
+var ErrNoTrustedKey = errors.New("feedsync: no trusted key to verify the feed with")
+
+// Trust is the set of keys a sync may accept. Exact is true for --pubkey:
+// then the stored accepted key is neither used nor stored (ruling R312), so a
+// test or the harness verifies with exactly the key it gave.
+type Trust struct {
+	Keys  []ed25519.PublicKey
+	Exact bool
+}
+
+func (t Trust) has(k ed25519.PublicKey) bool {
+	return slices.ContainsFunc(t.Keys, func(o ed25519.PublicKey) bool { return o.Equal(k) })
 }
 
 // NeededShards returns the sorted shard names a scan needs: the shards that
@@ -109,6 +129,14 @@ func (f *fetched) removeFiles() {
 
 // Sync brings the shards in need up to the manifest of src.
 //
+// The manifest must be signed by a key of trust or, unless trust is Exact, by
+// the key that an earlier trusted manifest announced as next_key. A stored
+// announced key is dropped first when neither it nor its announcer is in
+// trust, so a build that no longer embeds a stolen key also drops what the
+// thief announced (ruling R313). The feed identity is the hash of the key that
+// signed the stored manifest; the accepted key, announced by the stored key,
+// is the same feed, so a planned rotation needs no reset.
+//
 // A shard whose stored seq equals the manifest seq of the shard is skipped.
 // If listed deltas lead from the stored seq to the shard seq, they are
 // applied in order. Otherwise the snapshot is applied, followed by the deltas
@@ -125,21 +153,36 @@ func (f *fetched) removeFiles() {
 // needs no real clock. A zero at marks nothing: only a scan knows which
 // shards its inventory needs, and a standalone sync that marked every shard
 // it holds would keep each of them from the prune forever (ruling R62).
-func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, need []string, tmpDir string, at time.Time) (Result, error) {
-	m, err := readManifest(ctx, src, pub)
+func Sync(ctx context.Context, db *edb.DB, src Source, trust Trust, need []string, tmpDir string, at time.Time) (Result, error) {
+	keys, accepted, announcer, err := keysToTry(db, trust)
 	if err != nil {
 		return Result{}, err
 	}
-	hash := keyHash(pub)
+	m, signer, err := readManifest(ctx, src, keys)
+	if err != nil {
+		return Result{}, err
+	}
+	hash := keyHash(signer)
 	storedHash, storedSeq, err := db.FeedState()
 	if err != nil {
 		return Result{}, err
 	}
-	if storedHash != "" && (storedHash != hash || m.Seq < storedSeq) {
-		return Result{}, ErrSeqBackward
+	if storedHash != "" {
+		// The feed is the same when the stored hash belongs to any key that
+		// this sync trusts (a build that embeds the old and the new key
+		// follows a switch with no reset), or to the announcer of the accepted
+		// key that signed. With Exact the list holds only the given key.
+		same := storedHash == hash || slices.ContainsFunc(keys, func(k ed25519.PublicKey) bool { return keyHash(k) == storedHash }) ||
+			(accepted != nil && signer.Equal(accepted) && storedHash == keyHash(announcer))
+		if !same || m.Seq < storedSeq {
+			return Result{}, ErrSeqBackward
+		}
+	}
+	if err := storeNextKey(db, trust, m, signer, accepted); err != nil {
+		return Result{}, err
 	}
 
-	res := Result{Seq: m.Seq, Stale: map[string]string{}, Changes: edb.Changes{
+	res := Result{Seq: m.Seq, Expires: m.Expires, Stale: map[string]string{}, Changes: edb.Changes{
 		Packages: map[edb.PkgKey]bool{}, CVEs: map[string]bool{},
 	}}
 	var jobs []fetched
@@ -205,28 +248,84 @@ func Sync(ctx context.Context, db *edb.DB, src Source, pub ed25519.PublicKey, ne
 	if err := db.SetFeedGenerated(m.Generated); err != nil {
 		return res, err
 	}
+	if err := db.SetFeedExpires(m.Expires); err != nil {
+		return res, err
+	}
+	// Like the shard marks, only a caller that gives a time wants the check
+	// time stored.
+	if !at.IsZero() {
+		if err := db.SetFeedChecked(at); err != nil {
+			return res, err
+		}
+	}
 	return res, ctx.Err()
 }
 
-// readManifest reads and verifies manifest.json.
-func readManifest(ctx context.Context, src Source, pub ed25519.PublicKey) (feed.Manifest, error) {
+// keysToTry returns the keys that may have signed the manifest: the keys of
+// trust, then the stored accepted key. It drops a stored accepted key that the
+// build no longer vouches for. The accepted key and its announcer are nil when
+// none is used.
+func keysToTry(db *edb.DB, trust Trust) (keys []ed25519.PublicKey, accepted, announcer ed25519.PublicKey, err error) {
+	keys = slices.Clone(trust.Keys)
+	if !trust.Exact {
+		storedKey, storedBy, ok, aerr := db.AcceptedKey()
+		switch {
+		case aerr != nil:
+			return nil, nil, nil, aerr
+		case ok && !trust.has(storedKey) && !trust.has(storedBy):
+			if err := db.ClearAcceptedKey(); err != nil {
+				return nil, nil, nil, err
+			}
+		case ok:
+			return append(keys, storedKey), storedKey, storedBy, nil
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil, nil, ErrNoTrustedKey
+	}
+	return keys, nil, nil, nil
+}
+
+// storeNextKey stores the next_key of a verified manifest as the accepted key.
+// Only a key of the build may announce, because an accepted key lives only
+// while the build embeds it or its announcer, so a key announced by an
+// announced key would be dropped at the next sync. A next_key that cannot be
+// read is ignored: the manifest is signed, and the feed itself is still good.
+func storeNextKey(db *edb.DB, trust Trust, m feed.Manifest, signer, accepted ed25519.PublicKey) error {
+	if trust.Exact || m.NextKey == "" || !trust.has(signer) {
+		return nil
+	}
+	b, err := base64.StdEncoding.DecodeString(m.NextKey)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return nil
+	}
+	next := ed25519.PublicKey(b)
+	if trust.has(next) || next.Equal(accepted) {
+		return nil
+	}
+	return db.SetAcceptedKey(next, signer)
+}
+
+// readManifest reads manifest.json and verifies it with keys. It returns the
+// key that signed it.
+func readManifest(ctx context.Context, src Source, keys []ed25519.PublicKey) (feed.Manifest, ed25519.PublicKey, error) {
 	rc, err := src.Get(ctx, manifestPath)
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("feedsync: read manifest: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("feedsync: read manifest: %w", err)
 	}
 	defer rc.Close()
 	env, err := io.ReadAll(io.LimitReader(rc, maxManifestSize+1))
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("feedsync: read manifest: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("feedsync: read manifest: %w", err)
 	}
 	if len(env) > maxManifestSize {
-		return feed.Manifest{}, errors.New("feedsync: manifest is too large")
+		return feed.Manifest{}, nil, errors.New("feedsync: manifest is too large")
 	}
-	m, err := feed.VerifyManifest(env, pub)
+	m, signer, err := feed.VerifyManifestWith(env, keys)
 	if errors.Is(err, feed.ErrBadSignature) {
-		return feed.Manifest{}, ErrBadSignature
+		return feed.Manifest{}, nil, ErrBadSignature
 	}
-	return m, err
+	return m, signer, err
 }
 
 // plan returns the files that bring a shard from its stored seq to the seq of

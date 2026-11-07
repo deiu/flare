@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"os"
@@ -135,7 +136,7 @@ func syncOnly(t *testing.T, o Options, feedDir string) {
 		t.Fatal(err)
 	}
 	need := feedsync.NeededShards([]string{"npm"})
-	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, filepath.Join(o.DataDir, "tmp"), testNow); err != nil {
+	if _, err := feedsync.Sync(context.Background(), db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, need, filepath.Join(o.DataDir, "tmp"), testNow); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -94,7 +95,7 @@ func TestSyncCommandDoesNotKeepAnUnusedShardFromThePrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := feedsync.Sync(context.Background(), db, src, pub, []string{"npm"}, t.TempDir(), time.Now().Add(-40*24*time.Hour)); err != nil {
+	if _, err := feedsync.Sync(context.Background(), db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, []string{"npm"}, t.TempDir(), time.Now().Add(-40*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

@@ -2,6 +2,7 @@ package match
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -36,7 +37,7 @@ func syncedDB(t *testing.T) *edb.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	need := feedsync.NeededShards([]string{"npm", "PyPI", "Go"})
-	if _, err := feedsync.Sync(context.Background(), db, src, pub, need, t.TempDir(), time.Now()); err != nil {
+	if _, err := feedsync.Sync(context.Background(), db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, need, t.TempDir(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return db
