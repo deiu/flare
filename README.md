@@ -132,7 +132,13 @@ To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`,
 
 ### Install
 
-Quit Flare first: press the power button in the popover header, or run `killall Flare`. Then put the app in place with new files:
+```sh
+make install
+```
+
+This quits Flare (`killall Flare`) and waits about 5 seconds until it exits. Then it removes `/Applications/Flare.app`, copies `build/Flare.app` there with new files and opens it. It does not build: run `make app` (or `make notarize`) first. When `build/Flare.app` is missing or is not a valid signed build, it stops before it quits Flare or removes anything. When Flare does not quit, it stops and changes nothing.
+
+The same steps by hand: quit Flare (press the power button in the popover header, or run `killall Flare`), then run:
 
 ```sh
 rm -rf /Applications/Flare.app
@@ -140,7 +146,7 @@ ditto build/Flare.app /Applications/Flare.app
 open /Applications/Flare.app
 ```
 
-Do not copy the new app over the old one with `cp -R`. macOS keeps the code signature of each file in memory, and a new binary in an old file makes macOS stop the engine with "Code Signature Invalid" (the app then says that the scan stopped on signal 9). If this happens, quit Flare and run the three commands above. A restart of the Mac also clears it.
+Do not copy the new app over the old one with `cp -R`. macOS keeps the code signature of each file in memory, and a new binary in an old file makes macOS stop the engine with "Code Signature Invalid" (the app then says that the scan stopped on signal 9). If this happens, run `make install`, or quit Flare and run the three commands above. A restart of the Mac also clears it.
 
 If macOS blocks the app, open it from System Settings, Privacy & Security.
 

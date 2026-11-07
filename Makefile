@@ -1,13 +1,15 @@
 # Build and test targets. Run `make` for the list.
 # `feed`, `docker-start` and `docker-rebuild` run the pipeline and publish the
-# owner's real feed; only the owner runs them. No other target runs `serve`,
-# the launchd job, the Docker services, the app or the engine against real
-# data, and no target installs anything.
+# owner's real feed; only the owner runs them. `install` replaces
+# /Applications/Flare.app with build/Flare.app and opens it, so the app scans
+# the owner's real data; only the owner runs it, and it never builds. No other
+# target runs `serve`, the launchd job, the Docker services, the app or the
+# engine against real data, and no other target installs anything.
 
 .DEFAULT_GOAL := help
 
 .PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
-	harness app notarize test-go test-swift docs test check fixture live clean
+	harness app notarize install test-go test-swift docs test check fixture live clean
 
 help:
 	@echo "make engine          build bin/flare-engine"
@@ -20,6 +22,7 @@ help:
 	@echo "make harness         build bin/flare-harness"
 	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc)"
 	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
+	@echo "make install         quit Flare, replace /Applications/Flare.app with build/Flare.app and open it (does not build)"
 	@echo "make test-go         go vet and go test -race"
 	@echo "make test-swift      swift test in app/"
 	@echo "make docs            the docs gate"
@@ -102,6 +105,42 @@ app:
 
 notarize:
 	scripts/build-app.sh --notarize
+
+# A copy over the old app makes macOS stop the engine with SIGKILL "Code
+# Signature Invalid" (README.md, section 2, "Install"), because macOS keeps
+# the signature of each file in memory. So the old app goes first and ditto
+# writes new files. The checks of build/Flare.app come before killall and
+# rm, so that a missing build, or a part build that scripts/build-app.sh left
+# when a step after its rm failed, never replaces a working app. The target
+# does not depend on `app`: the owner picks the build (make app or make
+# notarize, with or without FLARE_FEED_URL), and a build here could replace
+# it with another one. The wait gives Flare about 5 seconds to exit, because
+# `open` of the same app ID only brings an old Flare that still runs to the
+# front, and the new build would not start; when it is still there after
+# that, the target stops and changes nothing. The wait looks only at the
+# processes of this user, as killall does. A scan that the old Flare started
+# can still run for a while; the new Flare then meets the scan lock once and
+# scans at its next time.
+install:
+	@if [ ! -d build/Flare.app ]; then \
+		echo "error: build/Flare.app is missing; run make app first" >&2; \
+		exit 1; \
+	fi
+	@if ! codesign --verify --deep --strict build/Flare.app 2>/dev/null; then \
+		echo "error: build/Flare.app is not a valid signed build; run make app again" >&2; \
+		exit 1; \
+	fi
+	killall Flare 2>/dev/null || true
+	@i=0; while pgrep -x -U "$$(id -u)" Flare >/dev/null; do \
+		if [ $$i -ge 50 ]; then \
+			echo "error: Flare did not quit within about 5 seconds; quit it and run make install again" >&2; \
+			exit 1; \
+		fi; \
+		sleep 0.1; i=$$((i + 1)); \
+	done
+	rm -rf /Applications/Flare.app
+	ditto build/Flare.app /Applications/Flare.app
+	open /Applications/Flare.app
 
 test-go:
 	go vet ./... && go test -race ./...
