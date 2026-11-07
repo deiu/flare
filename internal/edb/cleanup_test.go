@@ -44,7 +44,7 @@ func notifyIDOf(body []byte) string {
 
 func mustCleanup(t *testing.T, d *DB, now time.Time, folders ...string) CleanupStats {
 	t.Helper()
-	st, err := d.Cleanup(now, folders, notifyIDOf)
+	st, err := d.Cleanup(now, folders, nil, notifyIDOf)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -100,6 +100,33 @@ func (d *DB) SaveInputs(ins []inventory.Input, covered func(kind, path string) b
 	return tx.Commit()
 }
 
+// InputEcosystems returns the ecosystems of the components of every stored
+// input, sorted, with no empty one. The shard prune needs them (ruling
+// R294): a stored input that a scan did not cover (a lock file in a folder
+// that the scan could not read) stays for a later scan, and so must the
+// shards that its components need. SQLite reads the JSON, so that no
+// component is decoded in Go on every scan. A row that is not valid JSON is
+// read as no components, as Input reads it as a miss: the row is only saved
+// work, so it must never fail a scan.
+func (d *DB) InputEcosystems() ([]string, error) {
+	rows, err := d.rd.Query(`SELECT DISTINCT json_extract(c.value, '$.ecosystem') AS eco
+		FROM inputs, json_each(CASE WHEN json_valid(inputs.json) THEN inputs.json ELSE '{}' END, '$.components') AS c
+		WHERE eco IS NOT NULL AND eco != '' ORDER BY eco`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var eco string
+		if err := rows.Scan(&eco); err != nil {
+			return nil, err
+		}
+		out = append(out, eco)
+	}
+	return out, rows.Err()
+}
+
 // StoredMatches is one row of the matches table: the matches of one
 // component. Component is the identity of the component as the engine
 // matched it, so a component that changed in any way has no row. Ecosystem

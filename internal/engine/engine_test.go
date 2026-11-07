@@ -20,6 +20,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
+	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 	_ "modernc.org/sqlite" // the driver that edb registers, for a raw read in a test
@@ -1057,6 +1058,9 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writeLodash(t, repo)
 	gone := filepath.Join(t.TempDir(), "gone")
+	// A code folder that the person removed from the settings, with its
+	// lock file still on the disk.
+	removed := resolved(t, t.TempDir())
 	// A code folder with a repo inside that cannot be listed.
 	shut := resolved(t, t.TempDir())
 	writeLodash(t, filepath.Join(shut, "open"))
@@ -1073,16 +1077,27 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 		wantPkg    bool // the old package shard is kept
 		wantDistro bool // the old distro shard is kept
 		perms      bool // the row needs a user that permissions stop
+		// stored, when set, is the path of a lock file that an earlier scan
+		// read, stored as an input with a component of the package shard.
+		stored string
 	}{
-		{"a whole scan with Docker answering drops both", nil, []string{repo}, (&fakeDocker{}).connect, false, false, false},
-		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true, false},
-		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false, false},
-		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true, false},
-		// The gone folder may need the shard (ruling R290).
-		{"a gone code folder next to a present one drops nothing", nil, []string{repo, gone}, (&fakeDocker{}).connect, true, true, false},
-		// So may the folder inside it that cannot be listed (ruling R292).
-		{"a folder inside a code folder that cannot be listed drops nothing", nil, []string{shut}, (&fakeDocker{}).connect, true, true, true},
-		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true, false},
+		{"a whole scan with Docker answering drops both", nil, []string{repo}, (&fakeDocker{}).connect, false, false, false, ""},
+		{"Docker stopped drops the package shard only", nil, []string{repo}, dockerStopped, false, true, false, ""},
+		{"no code folder still drops the package shard", nil, nil, (&fakeDocker{}).connect, false, false, false, ""},
+		{"a code area error drops nothing", nil, []string{gone}, (&fakeDocker{}).connect, true, true, false, ""},
+		// A folder that no scan read has no stored input, so nothing in it
+		// needs a shard yet; the scan that reads it syncs the shards before
+		// the match (ruling R294).
+		{"a gone code folder that no scan read drops both", nil, []string{repo, gone}, (&fakeDocker{}).connect, false, false, false, ""},
+		{"a folder inside a code folder that no scan listed drops both", nil, []string{shut}, (&fakeDocker{}).connect, false, false, true, ""},
+		// The inputs of a folder that was read before and is not read now
+		// stay stored, and keep the shards they need (ruling R294).
+		{"a stored input in a gone code folder keeps its shard", nil, []string{repo, gone}, (&fakeDocker{}).connect, true, false, false, filepath.Join(gone, "pom.xml")},
+		{"a stored input in a folder that cannot be listed keeps its shard", nil, []string{shut}, (&fakeDocker{}).connect, true, false, true, filepath.Join(shut, "private", "pom.xml")},
+		// The cleanup deletes the input of a removed folder, so it keeps
+		// no shard (ruling R294).
+		{"a stored input in a removed code folder keeps no shard", nil, []string{repo}, (&fakeDocker{}).connect, false, false, false, filepath.Join(removed, "pom.xml")},
+		{"a scan of one area drops nothing", []string{AreaCode}, []string{repo}, (&fakeDocker{}).connect, true, true, false, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1094,6 +1109,18 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 			if err := withDB(o, func(db *edb.DB) error {
 				if err := db.SaveSettings(edb.Settings{Folders: tc.folders}); err != nil {
 					return err
+				}
+				if tc.stored != "" {
+					// A scan clears the inputs of another cache version.
+					if err := db.UseCacheVersion(cacheVersion); err != nil {
+						return err
+					}
+					in := inventory.Input{Kind: lockfiles.KindLockfile, Path: tc.stored, Fingerprint: "1", Components: []inventory.Component{
+						{Kind: inventory.KindPackage, Ecosystem: "Maven", Name: "log4j", Version: "2.14.0"},
+					}}
+					if err := db.SaveInputs([]inventory.Input{in}, nil); err != nil {
+						return err
+					}
 				}
 				old := testNow.Add(-40 * 24 * time.Hour)
 				for shard, e := range map[string]feed.Entry{
@@ -1111,12 +1138,25 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			// The prune runs before the cleanup, so a shard that only a
+			// stored input which the cleanup deletes needed goes at the
+			// second scan.
+			mustRun(t, o)
 			mustRun(t, o)
 			kept := func(shard string) (ok bool) {
 				if err := withDB(o, func(db *edb.DB) (err error) { _, ok, err = db.ShardSeq(shard); return }); err != nil {
 					t.Fatal(err)
 				}
 				return
+			}
+			if tc.stored != "" {
+				var stored bool
+				if err := withDB(o, func(db *edb.DB) (err error) { _, stored, err = db.Input(lockfiles.KindLockfile, tc.stored); return }); err != nil {
+					t.Fatal(err)
+				}
+				if stored != tc.wantPkg {
+					t.Errorf("stored input kept = %v, want %v", stored, tc.wantPkg)
+				}
 			}
 			if got := kept("maven"); got != tc.wantPkg {
 				t.Errorf("package shard kept = %v, want %v", got, tc.wantPkg)
@@ -1224,6 +1264,100 @@ func TestRunCleansUpOnlyAfterAScanThatSawTheWholeMac(t *testing.T) {
 			}
 			if len(out.Findings) == 0 || !live {
 				t.Errorf("the live finding of the stored folder is gone (findings %d, stored %v)", len(out.Findings), live)
+			}
+		})
+	}
+}
+
+// TestRunCleansUpUnlessAChosenCodeFolderIsNotRead covers ruling R294. A
+// folder inside a chosen folder that the walk cannot list (macOS privacy on
+// Documents when the person chose the home folder) does not stop the
+// cleanup: an old done row goes, and the stored finding under that folder
+// stays. A chosen folder that is gone does stop it, because its last known
+// path can be wrong: here it is a link inside a volume that is gone, so the
+// stored finding is under a path that no form of the chosen folder holds,
+// and a cleanup would delete it as the finding of a removed folder.
+func TestRunCleansUpUnlessAChosenCodeFolderIsNotRead(t *testing.T) {
+	tests := []struct {
+		name string
+		// setup writes the code under root and returns the chosen folders
+		// and the folder whose stored finding must stay.
+		setup func(t *testing.T, root string) (folders []string, kept string)
+		lose  func(t *testing.T, root string)
+		clean bool
+		perms bool // the row needs a user that permissions stop
+	}{
+		{
+			name: "a folder inside a code folder that cannot be listed cleans up",
+			setup: func(t *testing.T, root string) ([]string, string) {
+				writeLodash(t, filepath.Join(root, "open"))
+				writeLodash(t, filepath.Join(root, "work", "shut"))
+				return []string{root}, filepath.Join(root, "work", "shut")
+			},
+			lose: func(t *testing.T, root string) {
+				shut := filepath.Join(root, "work", "shut")
+				if err := os.Chmod(shut, 0); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(shut, 0o755) })
+			},
+			clean: true,
+			perms: true,
+		},
+		{
+			name: "a chosen folder through a link in a gone volume cleans up nothing",
+			setup: func(t *testing.T, root string) ([]string, string) {
+				writeLodash(t, filepath.Join(root, "here"))
+				real := filepath.Join(root, "disk", "real")
+				writeLodash(t, real)
+				if err := os.Symlink(real, filepath.Join(root, "disk", "link")); err != nil {
+					t.Fatal(err)
+				}
+				return []string{filepath.Join(root, "here"), filepath.Join(root, "disk", "link")}, real
+			},
+			lose: func(t *testing.T, root string) {
+				if err := os.Rename(filepath.Join(root, "disk"), filepath.Join(root, "away")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			clean: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.perms && os.Geteuid() == 0 {
+				t.Skip("root lists a folder with no permissions")
+			}
+			root := resolved(t, t.TempDir())
+			folders, kept := tc.setup(t, root)
+			o := thingOptions(t)
+			saveFolders(t, o, folders...)
+			key := keyUnder(t, mustRun(t, at(o, 0)).Findings, kept)
+
+			tc.lose(t, root)
+			// A done row older than the 7 days that Cleanup keeps it.
+			if err := withDB(o, func(db *edb.DB) error {
+				return db.SaveThings(nil, nil, []edb.DoneRow{{ID: "old", Body: []byte(`{}`), When: "today", DoneAt: testNow.Add(-8 * 24 * time.Hour)}})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			out := mustRun(t, at(o, 1))
+			if len(out.Errors) != 0 || len(out.FailedAreas) != 0 {
+				t.Fatalf("errors = %q, failed areas = %v, want none", out.Errors, out.FailedAreas)
+			}
+			var oldKept bool
+			if err := withDB(o, func(db *edb.DB) error {
+				rows, err := db.DoneSince(time.Time{})
+				oldKept = slices.ContainsFunc(rows, func(r edb.DoneRow) bool { return r.ID == "old" })
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if oldKept == tc.clean {
+				t.Errorf("old done row kept = %v, want %v", oldKept, !tc.clean)
+			}
+			if _, ok := storedKeys(t, o)[key]; !ok {
+				t.Error("the stored finding of the folder that was not read was deleted")
 			}
 		})
 	}

@@ -3,6 +3,7 @@ package edb
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/deiu/flare/internal/inventory"
@@ -206,5 +207,29 @@ func TestDamagedInputRowIsAMiss(t *testing.T) {
 	}
 	if _, ok, err := d.Input("lockfile", "/a"); err != nil || ok {
 		t.Errorf("Input of a damaged row = %v, %v, want a miss with no error", ok, err)
+	}
+}
+
+// TestInputEcosystemsSkipsADamagedRow checks that the ecosystems of the
+// stored inputs come back once each, and that a row that is not valid JSON
+// gives none and does not fail the shard prune that reads them (ruling R294).
+func TestInputEcosystemsSkipsADamagedRow(t *testing.T) {
+	d := openTemp(t)
+	pkg := func(eco string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindPackage, Ecosystem: eco, Name: "x"}
+	}
+	if err := d.SaveInputs([]inventory.Input{
+		{Kind: "lockfile", Path: "/a", Fingerprint: "1", Components: []inventory.Component{pkg("npm"), pkg("Maven"), pkg("")}},
+		{Kind: "lockfile", Path: "/b", Fingerprint: "2", Components: []inventory.Component{pkg("npm")}},
+		{Kind: "lockfile", Path: "/c", Fingerprint: "3", Components: []inventory.Component{pkg("PyPI")}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.db.Exec(`UPDATE inputs SET json = '{' WHERE path = '/c'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.InputEcosystems()
+	if err != nil || !slices.Equal(got, []string{"Maven", "npm"}) {
+		t.Errorf("InputEcosystems = %v, %v, want [Maven npm]", got, err)
 	}
 }

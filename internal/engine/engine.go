@@ -86,12 +86,16 @@ type areaResult struct {
 	// it stands for (the code area with no folder). The area is then not
 	// clean, so the scan deletes none of its stored findings.
 	notCovered bool
-	// partial is true when the area read only some of its folders: one is
-	// gone or cannot be read (ruling R290), or the walk could not list a
-	// folder inside one (ruling R292). The area is clean for the
-	// folders it read, but it does not know every shard and stored row that
-	// the Mac needs, so the scan prunes and cleans up nothing, as it did
-	// when such a folder failed the whole area.
+	// partial is true when a chosen folder of the area is gone or cannot
+	// be read (ruling R290). The area is clean for the folders it read. The
+	// last known path of such a folder can be wrong (a link inside a volume
+	// that is gone), so the cleanup could take its stored findings for
+	// those of a removed folder, and the scan cleans up nothing (ruling
+	// R294). A folder that only the walk could not list (unread) does not
+	// set it: its path is the one the walk met, a true path. That is a
+	// folder inside a chosen folder that was read, or a chosen folder that
+	// changed after the resolve (access taken away, deleted), which is then
+	// itself the unread entry at its resolved path.
 	partial bool
 	// unread holds the folders inside the chosen folders that the walk of
 	// the area could not list (ruling R292). Run adds them to its folders
@@ -306,11 +310,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	for _, name := range areas {
 		clean[name] = true
 	}
-	// errored holds each area that gave an error or read only some of its
-	// folders (partial). Unlike clean it is not set by an area that is only
-	// not covered (no code folder): that area gave a complete answer, and a
-	// pruning decision needs only that.
+	// errored holds each area that gave an error. Unlike clean it is not
+	// set by an area that is only not covered (no code folder) or that did
+	// not read some folders (partial): that area gave a complete answer
+	// for what it read, the stored inputs stand for the rest (ruling
+	// R294), and a pruning decision needs only that.
 	errored := map[string]bool{}
+	// partialChosen is set when a chosen code folder is gone or cannot be
+	// read, which stops the cleanup (areaResult.partial, ruling R294).
+	partialChosen := false
 	// areaFailed is set by an area that could not run at all (its scanner
 	// returned an error). Unlike errored it ignores an error line about one
 	// input, because the blind alert asks whether the scan finished, and one
@@ -359,7 +367,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			clean[a.area], ran[a.area] = false, false
 		}
 		if res.partial {
-			errored[a.area] = true
+			partialChosen = true
 		}
 		// A folder that a walk could not list is not read, like a chosen
 		// folder that is gone, so the scan covers no path in it (ruling
@@ -580,8 +588,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	out.Actions = finding.Group(active)
 	// The same condition as the shard prune: only a scan that saw the whole
 	// Mac has a complete findings list, so only then does a missing key mean
-	// "fixed" (ruling R63).
-	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs {
+	// "fixed" (ruling R63). A folder that the scan did not read keeps its
+	// stored findings, inputs and things, and the rows that Cleanup judges
+	// depend on those, so it does not stop the cleanup, except a chosen
+	// folder that is gone or cannot be read (partialChosen, ruling R294).
+	if pkgs, _ := mayPruneShards(o, wholeMac, errored, dockerCov); pkgs && !partialChosen {
 		if err := cleanupStale(db, folders, now()); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("stale rows were not removed: %v", err))
 		}
@@ -929,7 +940,7 @@ func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	if err != nil {
 		return areaResult{}, err
 	}
-	partial := notAllRead(env.folders) || notAllRead(res.Unread)
+	partial := notAllRead(env.folders)
 	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial, unread: res.Unread}, nil
 }
 
@@ -1034,9 +1045,11 @@ const unusedShardAge = 30 * 24 * time.Hour
 
 // mayPruneShards says which shards this scan may drop (ruling R62). Only a
 // scan of the whole Mac that synced, with no error in the Mac and code areas
-// and no gone or unreadable code folder (errored), knows the package shards that the Mac
-// needs; a code area that is only not covered (no folder) gave a complete
-// answer, since no code needs a shard.
+// (errored), knows the package shards that the Mac needs; a code area that
+// is only not covered (no folder) gave a complete answer, since no code
+// needs a shard. A code folder that was not read does not stop the prune:
+// the stored inputs of its lock files keep their shards (pruneUnusedShards,
+// ruling R294).
 // A distro shard is also known only when Docker answered and every image was
 // read, so a stopped Docker never drops one.
 func mayPruneShards(o Options, wholeMac bool, errored map[string]bool, dock dockerCoverage) (packages, distro bool) {
@@ -1049,8 +1062,28 @@ func mayPruneShards(o Options, wholeMac bool, errored map[string]bool, dock dock
 // pruneUnusedShards drops the shards that no scan needed for unusedShardAge,
 // then gives the freed pages back to the disk. Distro shards are dropped
 // only when withDistro is set.
+//
+// The shards of the stored inputs are kept too (ruling R294). The inputs of
+// a folder that the scan did not read stay stored, and the next scan that
+// reads the folder may take its components from them, so their shards must
+// stay. They are not synced: no finding of such a folder changes until a
+// scan reads it, and that scan syncs them before the match. So their
+// last_needed time keeps its age, and only this list keeps them. The prune
+// runs before this scan stores its inputs, so the list also holds the
+// inputs that the store then deletes as gone; their shards go one scan
+// later.
 func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time, withDistro bool) error {
-	gone, err := db.PruneShards(neededShards(comps), now, unusedShardAge, withDistro)
+	stored, err := db.InputEcosystems()
+	if err != nil {
+		return err
+	}
+	needed := neededShards(comps)
+	for _, s := range feedsync.NeededShards(stored) {
+		if !slices.Contains(needed, s) {
+			needed = append(needed, s)
+		}
+	}
+	gone, err := db.PruneShards(needed, now, unusedShardAge, withDistro)
 	if err != nil || len(gone) == 0 {
 		return err
 	}
@@ -1061,6 +1094,11 @@ func pruneUnusedShards(db *edb.DB, comps []inventory.Component, now time.Time, w
 // design 11.1). A scan above it says so; it never fails because of it.
 const StorageLimitBytes = 500 << 20
 
+// codeWalkKinds are the input kinds that the walk of the code folders
+// finds. The cleanup deletes such an input when its path is under no code
+// folder, as it deletes the code findings there (ruling R294).
+var codeWalkKinds = []string{lockfiles.KindLockfile, docker.KindDockerfile}
+
 // cleanupStale deletes the rows that nothing needs any more (ruling R63). The
 // code folders are given in every form (folders.All): as the owner wrote
 // them, with links resolved, because the scanners store resolved paths, and
@@ -1069,7 +1107,7 @@ func cleanupStale(db *edb.DB, folders inventory.Folders, now time.Time) error {
 	all := folders.All()
 	// The notification IDs of the stored findings keep their notified rows
 	// quiet (R28, R59). A finding that cannot be read gives no ID.
-	_, err := db.Cleanup(now, all, func(body []byte) string {
+	_, err := db.Cleanup(now, all, codeWalkKinds, func(body []byte) string {
 		var f finding.Finding
 		if json.Unmarshal(body, &f) != nil {
 			return ""

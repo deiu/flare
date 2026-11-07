@@ -25,6 +25,7 @@ const thingsKeptFor = 7 * 24 * time.Hour
 // it gave back to the disk.
 type CleanupStats struct {
 	Notified, GoCalls, Marks, Findings int
+	Inputs                             int
 	DoneThings, Tomorrows              int
 	FreedBytes                         int64
 }
@@ -39,7 +40,13 @@ type CleanupStats struct {
 //     vuln or group quiet (rulings R28, R59, R61). notified.gone_since is set
 //     when a cleanup first sees the row not live and cleared when it is live
 //     again; the date of the notification is not used;
-//   - gocalls rows of a module that is no stored input;
+//   - inputs of codeKinds (the kinds that the walk of the code folders
+//     finds) whose path is under none of codeFolders. SaveInputs deletes
+//     an input only where the scan covered it, so without this the input of
+//     a folder that the person removed would stay, and keep its shards
+//     (ruling R294);
+//   - gocalls rows of a module that is no stored input, after the inputs
+//     above are gone;
 //   - irrelevant marks of scope key whose finding has been gone for 90 days
 //     (marks.gone_since: set when a cleanup first sees the key without a
 //     finding, cleared when the finding is back);
@@ -64,12 +71,18 @@ type CleanupStats struct {
 // so a removed folder does not keep notified rows live, and one row at a
 // time, so that a long list of findings is never in memory at once.
 //
-// Only a scan with a complete findings list may call this: a scan that did
-// not see the whole Mac must not, because a finding it did not cover would
-// look fixed. codeFolders should list each folder as it was given and with
-// links resolved, because the scanner stores resolved paths. When the free
-// pages are then more than 10% of the file, it runs an incremental vacuum.
-func (d *DB) Cleanup(now time.Time, codeFolders []string, notifyIDOf func(findingJSON []byte) string) (CleanupStats, error) {
+// Only a scan of the whole Mac may call this: a scan of one area or of
+// other folders would make a finding that it did not cover look fixed. A
+// folder that the scan did not read is no reason to skip it, because the
+// scan keeps the stored findings, inputs and things there, and those stand
+// for what it did not read. The caller skips it only when the path of a
+// chosen folder may be wrong (a chosen folder that is gone or unreadable,
+// ruling R294), because the rule of codeFolders would then delete the rows
+// of that folder. codeFolders should list each folder as it was given and
+// with links resolved, because the scanner stores resolved paths. When the
+// free pages are then more than 10% of the file, it runs an incremental
+// vacuum.
+func (d *DB) Cleanup(now time.Time, codeFolders, codeKinds []string, notifyIDOf func(findingJSON []byte) string) (CleanupStats, error) {
 	var st CleanupStats
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -85,6 +98,9 @@ func (d *DB) Cleanup(now time.Time, codeFolders []string, notifyIDOf func(findin
 		return st, err
 	}
 	if st.Notified, err = expireNotified(tx, now, live); err != nil {
+		return st, err
+	}
+	if st.Inputs, err = deleteInputsOutside(tx, codeKinds, codeFolders); err != nil {
 		return st, err
 	}
 	res, err := tx.Exec(`DELETE FROM gocalls WHERE module NOT IN (SELECT path FROM inputs)`)
@@ -138,6 +154,38 @@ func deleteFindingsOutside(tx *sql.Tx, folders []string) (int, error) {
 	}
 	for _, key := range drop {
 		if _, err := tx.Exec(`DELETE FROM findings WHERE key = ?`, key); err != nil {
+			return 0, err
+		}
+	}
+	return len(drop), nil
+}
+
+// deleteInputsOutside deletes the inputs of the kinds whose path is under
+// none of the folders, by the rule of deleteFindingsOutside.
+func deleteInputsOutside(tx *sql.Tx, kinds, folders []string) (int, error) {
+	type key struct{ kind, path string }
+	var drop []key
+	for _, kind := range kinds {
+		rows, err := tx.Query(`SELECT path FROM inputs WHERE kind = ?`, kind)
+		if err != nil {
+			return 0, err
+		}
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			if !underAny(path, folders) {
+				drop = append(drop, key{kind, path})
+			}
+		}
+		if err := closeRows(rows); err != nil {
+			return 0, err
+		}
+	}
+	for _, k := range drop {
+		if _, err := tx.Exec(`DELETE FROM inputs WHERE kind = ? AND path = ?`, k.kind, k.path); err != nil {
 			return 0, err
 		}
 	}
