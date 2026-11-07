@@ -50,3 +50,29 @@ sources:
   eol: https://endoflife.date/api/v1/products
   nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
   chrome_releases: https://chromereleases.googleblog.com/feeds/posts/default?max-results=100
+# Copy the published feed to a Cloudflare R2 bucket after each run (off by
+# default). The block is checked only when "enabled" is true. Never put a key
+# here: the keys are in the credentials file, and this file holds its path.
+# The upload from the container needs the secret r2_credentials that the
+# compose override file docker-compose.upload.yml adds (see "Upload to
+# Cloudflare R2" in deploy/docker/README.md): with "credentials_file" as
+# below, the file is at /run/secrets/r2_credentials. Do not turn this on
+# before that file is in place.
+upload:
+  enabled: false
+  # The Cloudflare account ID. Needed unless "endpoint" is set.
+  account_id: ""
+  # The bucket name: 3 to 63 characters of a-z, 0-9 and "-".
+  bucket: ""
+  # The S3 address. Empty means https://<account_id>.r2.cloudflarestorage.com.
+  # http:// is allowed only for 127.0.0.1, ::1 and localhost (for tests).
+  endpoint: ""
+  # The public address of the feed (https://). "upload --check" prints
+  # curl lines for it. The pipeline never requests it.
+  public_url: ""
+  # A file with the lines access_key_id=<id> and secret_access_key=<secret>
+  # and mode 600.
+  credentials_file: /run/secrets/r2_credentials
+  # How long a file stays in the bucket after the manifest stops naming it.
+  # At least 25h: readers may still hold an older manifest.
+  delete_grace: 48h

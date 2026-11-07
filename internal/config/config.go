@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -17,12 +18,55 @@ import (
 // ErrFeedField marks a refused manifest_valid_for, next_key or moved_to.
 var ErrFeedField = errors.New("invalid feed field")
 
+// ErrUploadField marks a refused key of the upload block.
+var ErrUploadField = errors.New("invalid upload field")
+
+// accountLabel is one DNS label, because the account ID becomes part of the
+// host of the R2 address.
+var accountLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 // NVDConfig controls NVD lookups.
 type NVDConfig struct {
 	Enabled          bool   `yaml:"enabled"`
 	APIKeyEnv        string `yaml:"api_key_env"`
 	MaxLookupsPerRun int    `yaml:"max_lookups_per_run"`
 }
+
+// UploadConfig is the R2 upload (spec 5.13). It holds only the path of the
+// credentials file, never a key (R389).
+type UploadConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	AccountID string `yaml:"account_id"`
+	Bucket    string `yaml:"bucket"`
+	// Endpoint is empty for https://<account_id>.r2.cloudflarestorage.com.
+	// The tests point it at a fake S3 server on a loopback address.
+	Endpoint string `yaml:"endpoint"`
+	// PublicURL is printed by "upload --check" and never requested, so the
+	// upload sends requests only to the endpoint.
+	PublicURL       string `yaml:"public_url"`
+	CredentialsFile string `yaml:"credentials_file"`
+	// DeleteGrace is how long a file stays in the bucket after the uploaded
+	// manifest stops naming it (spec 5.10).
+	DeleteGrace time.Duration `yaml:"delete_grace"`
+}
+
+// UploadEndpoint returns Endpoint without a trailing slash, or the R2 address
+// of AccountID. The client builds <endpoint>/<bucket>/<key>, so a slash here
+// would give a double slash in the signed path.
+func (c UploadConfig) UploadEndpoint() string {
+	if c.Endpoint != "" {
+		return strings.TrimSuffix(c.Endpoint, "/")
+	}
+	return "https://" + c.AccountID + ".r2.cloudflarestorage.com"
+}
+
+// minDeleteGrace must cover the manifest cache time, the one day of
+// stale-if-error and the longest engine sync (spec 5.10).
+const minDeleteGrace = 25 * time.Hour
+
+// bucketName is the S3 rule: 3 to 63 of a-z, 0-9 and "-", with a letter or
+// digit at both ends.
+var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // SourceURLs holds every outbound source the pipeline may contact.
 type SourceURLs struct {
@@ -66,6 +110,8 @@ type Config struct {
 	// (spec 5.7, R383). False retires it.
 	LegacySignals bool       `yaml:"legacy_signals"`
 	Sources       SourceURLs `yaml:"sources"`
+	// Upload copies the published feed to a bucket. It is off by default.
+	Upload UploadConfig `yaml:"upload"`
 }
 
 // DefaultWorkers returns max(1, min(4, numCPU/2)).
@@ -87,6 +133,10 @@ func defaults() Config {
 		// A config file without the key keeps the old shard, so an app of an
 		// older build keeps its KEV data.
 		LegacySignals: true,
+		Upload: UploadConfig{
+			CredentialsFile: "~/Library/Application Support/flare-pipeline/r2.credentials",
+			DeleteGrace:     48 * time.Hour,
+		},
 		// An hourly pipeline may be off for a day and a night, so the
 		// default leaves room before the feed counts as expired.
 		ManifestValidFor: 48 * time.Hour,
@@ -130,7 +180,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("find home folder: %w", err)
 	}
-	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile, &cfg.NextKey} {
+	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile, &cfg.NextKey, &cfg.Upload.CredentialsFile} {
 		*p = expandHome(*p, home)
 	}
 	return cfg, nil
@@ -150,7 +200,82 @@ func (c Config) validate() error {
 	case c.ManifestValidFor <= 0:
 		return fmt.Errorf("%w: manifest_valid_for must be greater than 0, not %v", ErrFeedField, c.ManifestValidFor)
 	}
-	return checkMovedTo(c.MovedTo)
+	if err := checkMovedTo(c.MovedTo); err != nil {
+		return err
+	}
+	return c.Upload.validate()
+}
+
+// validate checks the block only when it is on, so a config that has no
+// upload (or a half written one that is off) loads as before (R389). No
+// error holds the value of endpoint or public_url, because a URL may carry a
+// password.
+func (u UploadConfig) validate() error {
+	if !u.Enabled {
+		return nil
+	}
+	switch {
+	case !bucketName.MatchString(u.Bucket):
+		return fmt.Errorf("%w: bucket must be 3 to 63 characters of a-z, 0-9 and -, starting and ending with a letter or digit, not %q", ErrUploadField, u.Bucket)
+	case u.AccountID == "" && u.Endpoint == "":
+		return fmt.Errorf("%w: account_id must be set unless endpoint is set", ErrUploadField)
+	// UploadEndpoint puts the account ID into the host, so a value such as
+	// "abc@evil.example/x" would send the signed requests to another host.
+	case u.Endpoint == "" && !accountLabel.MatchString(u.AccountID):
+		return fmt.Errorf("%w: account_id must be one DNS label of a-z, 0-9 and -", ErrUploadField)
+	case u.CredentialsFile == "":
+		return fmt.Errorf("%w: credentials_file must be set", ErrUploadField)
+	case u.DeleteGrace < minDeleteGrace:
+		return fmt.Errorf("%w: delete_grace must be at least %v, not %v", ErrUploadField, minDeleteGrace, u.DeleteGrace)
+	}
+	if u.Endpoint != "" {
+		if err := checkEndpoint(u.Endpoint); err != nil {
+			return err
+		}
+	}
+	if u.PublicURL != "" {
+		pu, err := url.Parse(u.PublicURL)
+		switch {
+		case err != nil || pu.Scheme != "https" || pu.Hostname() == "":
+			return fmt.Errorf("%w: public_url must be https:// with a host", ErrUploadField)
+		case hasExtras(pu, u.PublicURL):
+			return fmt.Errorf("%w: public_url must not hold a user name, a query or a fragment", ErrUploadField)
+		}
+	}
+	return nil
+}
+
+// hasExtras reports a user name (a password there would be a key in the
+// config file, and url.String prints it), a query or a fragment, as
+// checkMovedTo refuses them.
+func hasExtras(u *url.URL, raw string) bool {
+	return u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#")
+}
+
+// checkEndpoint allows https, and plain http only to a loopback host: the
+// signed requests carry the bucket's data, and the fake S3 server of the
+// tests needs http (R389). The client builds <endpoint>/<bucket>/<key>, so
+// the endpoint has no path of its own.
+func checkEndpoint(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("%w: endpoint must be an https:// address with a host", ErrUploadField)
+	}
+	switch {
+	case hasExtras(u, s):
+		return fmt.Errorf("%w: endpoint must not hold a user name, a query or a fragment", ErrUploadField)
+	case u.Path != "" && u.Path != "/":
+		return fmt.Errorf("%w: endpoint must not hold a path", ErrUploadField)
+	case u.Scheme == "https":
+		return nil
+	case u.Scheme != "http":
+		return fmt.Errorf("%w: endpoint must start with https://", ErrUploadField)
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return nil
+	}
+	return fmt.Errorf("%w: endpoint may use http:// only for 127.0.0.1, ::1 or localhost", ErrUploadField)
 }
 
 // checkMovedTo accepts an empty value or an absolute http or https URL with
