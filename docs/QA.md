@@ -494,7 +494,7 @@ Tell the agent what looks wrong.
    - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
 3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
 4. **The older open items** in `docs/DECISIONS.md` section 4 (weekly full sync, size target, EPSS rounding, UI design talk).
-5. **The feed hosting questions** in `docs/DECISIONS.md` section 4, items 9 to 11: who checks the licenses of the sources before the feed is public (a build that other people use carries the feed URL), the domain and host name of the feed, and when the `signals` overlap ends (`legacy_signals: false`).
+5. **The feed hosting questions** in `docs/DECISIONS.md` section 4, items 9 to 11: who checks the licenses of the sources (decide before section 4f, part B, step 4: from the first upload anyone who finds the address can download the feed), the domain and host name of the feed, and when the `signals` overlap ends (`legacy_signals: false`).
 
 ## 6. How to resume with an agent
 
