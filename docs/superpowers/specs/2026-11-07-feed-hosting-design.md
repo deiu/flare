@@ -344,8 +344,8 @@ These need the owner's Cloudflare account. No step here is done by an agent.
 
 Phase 1 needs these:
 
-1. **Which key does the build embed?** `docs/DECISIONS.md` section 2 says that the second Mac made its own feed key on 2026-11-04. A build trusts only the keys in `trust.json`, so an app built on one Mac cannot read the local feed of the other. Recommendation: embed the public keys of both Macs in phase 1 (the list allows it), and choose one pipeline Mac before phase 3 drops the other key. Or say which Mac is the pipeline Mac now.
-2. **The engine sentence of `inventory-stays-on-the-mac`** (section 5.15). With `moved_to`, the engine can send requests to an address that the signed feed names. Do you approve the proposed text?
+1. **Which key does the build embed?** Answered (owner, 2026-11-07): only the public key of the Mac that runs the pipeline now. The key that the other Mac made on 2026-11-04 is not trusted.
+2. **The engine sentence of `inventory-stays-on-the-mac`** (section 5.15). Approved as proposed (owner, 2026-11-07).
 
 These wait for their phase:
 

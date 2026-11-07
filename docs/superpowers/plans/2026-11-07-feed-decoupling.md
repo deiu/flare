@@ -153,9 +153,9 @@ Rules (spec 5.1):
 **Files:**
 - Modify: `internal/feedtrust/trust.json`
 
-This task is the controller's, not a builder's. It waits for the owner's answer to open question 1 of the spec (which key or keys).
+This task is the controller's, not a builder's. The owner chose this Mac's key only (2026-11-07).
 
-- [ ] **Step 1:** The controller fills the key from `feed.key.pub` (the public key file only) into the `keys` list of `trust.json`. When the owner chooses both Macs, the controller adds the second Mac's public key from the owner.
+- [ ] **Step 1:** The controller fills the key from `feed.key.pub` (the public key file only) into the `keys` list of `trust.json`. The owner chose this Mac's key only, so the list has one key.
 - [ ] **Step 2:** Add a test row to `internal/feedtrust/feedtrust_test.go`: `TestTheCommittedTrustHasAKey` (the list is not empty and every key parses).
 - [ ] **Step 3: Run** `NODE_OPTIONS= make check`.
 - [ ] **Step 4: Commit** "Embed the owner's feed public key".
@@ -350,7 +350,7 @@ Rules (spec 5.2), each a row of one table test:
 - [ ] **Step 2: Run** and see them fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the tests. Break each row once and restore. Run `NODE_OPTIONS= make check`.
-- [ ] **Step 5: Docs:** the `cmd/flare-engine/` row of `AGENTS.md` (`sync --reset` also clears a stored move). If the owner approved the engine text of spec section 5.15 (open question 2), write it into `docs/conventions/inventory-stays-on-the-mac.md` in this commit; else leave the convention and tell the controller.
+- [ ] **Step 5: Docs:** the `cmd/flare-engine/` row of `AGENTS.md` (`sync --reset` also clears a stored move). The owner approved the engine text of spec section 5.15 on 2026-11-07: write it into `docs/conventions/inventory-stays-on-the-mac.md` in this commit.
 - [ ] **Step 6: Commit** "Follow a signed move of the feed to a new address".
 
 ### Task 10: The feed URL of the app build
@@ -432,12 +432,14 @@ Task 12 copies this list into `docs/QA.md`. Do it after all tasks are on `main`.
 
 ## Open questions for the owner
 
-1. **Which key does the build embed?** (spec section 10, question 1). Task 3 waits for it. Recommendation: both Macs' public keys for now.
-2. **The engine sentence of `inventory-stays-on-the-mac`** (spec section 10, question 2). Task 9 writes it only after the owner approves it.
+Both are answered (owner, 2026-11-07):
+
+1. **Which key does the build embed?** This Mac's key only. Task 3 embeds the `feed.key.pub` of the Mac that runs the pipeline now; the other Mac's key is not trusted.
+2. **The engine sentence of `inventory-stays-on-the-mac`.** Approved as proposed in spec section 5.15. Task 9 writes it.
 
 ## Execution notes
 
-- Tasks 1, 2 and 4 start together. Task 3 is the controller's, after Task 2 and the owner's answer to question 1.
+- Tasks 1, 2 and 4 start together. Task 3 is the controller's, after Task 2.
 - Tasks 5 and 10 can run next to Tasks 6 and 7, because they touch other packages. Tasks 6, 7, 8 and 9 run in this order.
 - Task 11 can run next to Task 9 and Task 10, after Task 8.
 - Each task ends with the full gate: `NODE_OPTIONS= make check`.
