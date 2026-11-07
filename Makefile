@@ -1,28 +1,29 @@
 # Build and test targets. Run `make` for the list.
 # Only `feed` runs the pipeline (it publishes the owner's real feed). No target
-# runs `serve`, the launchd job, the app or the engine against real data, and no
-# target installs anything.
+# runs `serve`, the launchd job, the Docker services, the app or the engine
+# against real data, and no target installs anything.
 
 .DEFAULT_GOAL := help
 
-.PHONY: help engine pipeline feed harness app notarize test-go test-swift docs \
-	test check fixture live clean
+.PHONY: help engine pipeline feed docker-build harness app notarize test-go test-swift \
+	docs test check fixture live clean
 
 help:
-	@echo "make engine      build bin/flare-engine"
-	@echo "make pipeline    build bin/flare-pipeline"
-	@echo "make feed        run the pipeline once and publish the real feed (FULL=1 adds --full)"
-	@echo "make harness     build bin/flare-harness"
-	@echo "make app         build build/Flare.app (Apple Development identity, else ad hoc)"
-	@echo "make notarize    build, notarize and staple build/Flare.app (uploads it to Apple)"
-	@echo "make test-go     go vet and go test -race"
-	@echo "make test-swift  swift test in app/"
-	@echo "make docs        the docs gate"
-	@echo "make test        test-go and test-swift"
-	@echo "make check       test-go, test-swift and docs (the full gate)"
-	@echo "make fixture     write the app fixture from a scan of golden inputs"
-	@echo "make live PKG=x  live test of one source package (downloads a lot)"
-	@echo "make clean       remove build/ and app/.build/"
+	@echo "make engine        build bin/flare-engine"
+	@echo "make pipeline      build bin/flare-pipeline"
+	@echo "make feed          run the pipeline once and publish the real feed (FULL=1 adds --full)"
+	@echo "make docker-build  build the feed service image (docker compose build; starts nothing)"
+	@echo "make harness       build bin/flare-harness"
+	@echo "make app           build build/Flare.app (Apple Development identity, else ad hoc)"
+	@echo "make notarize      build, notarize and staple build/Flare.app (uploads it to Apple)"
+	@echo "make test-go       go vet and go test -race"
+	@echo "make test-swift    swift test in app/"
+	@echo "make docs          the docs gate"
+	@echo "make test          test-go and test-swift"
+	@echo "make check         test-go, test-swift and docs (the full gate)"
+	@echo "make fixture       write the app fixture from a scan of golden inputs"
+	@echo "make live PKG=x    live test of one source package (downloads a lot)"
+	@echo "make clean         remove build/ and app/.build/"
 
 engine:
 	go build -o bin/flare-engine ./cmd/flare-engine
@@ -41,6 +42,12 @@ feed: pipeline
 		exit 1; \
 	fi
 	bin/flare-pipeline run --config pipeline.local.yaml $(if $(filter 1,$(FULL)),--full)
+
+# Builds the image of the docker-compose.yml services. It starts no container:
+# `docker compose up` with the owner's key publishes the real feed, so only the
+# owner starts it (deploy/docker/README.md).
+docker-build:
+	docker compose build
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness

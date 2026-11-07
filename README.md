@@ -4,7 +4,7 @@ Flare tells a developer on macOS which known vulnerabilities affect the tools on
 
 It has three parts:
 
-- **The pipeline** (`flare-pipeline`, Go) downloads the vulnerability sources and publishes a signed feed of static files.
+- **The pipeline** (`flare-pipeline`, Go) downloads the vulnerability sources and publishes a signed feed of static files. It runs in Docker, as a launchd job, or by hand.
 - **The engine** (`flare-engine`, Go) downloads the feed, scans the Mac and matches what it finds. It runs inside the app, and you can also run it in a terminal.
 - **The app** (`Flare.app`, Swift) is the menu bar app. It runs the engine and shows the results.
 
@@ -17,6 +17,7 @@ The app reads the feed from an address that is built into it. The address comes 
 - Go 1.26.3 or later.
 - Xcode 26 or its Command Line Tools, with Swift 6.2 (`swift --version`).
 - Node, only for the docs check (`make docs`).
+- Docker Desktop, to run the feed service in Docker.
 - An "Apple Development" signing identity in your keychain. Without one, the app is signed ad hoc, and the app cannot turn on agent access or set the code folders by itself. Then use `flare-engine agent enable` and `flare-engine folders set <folder>` in a terminal (each asks you to type `yes`).
 
 `make help` lists every short command.
@@ -53,9 +54,45 @@ make feed FULL=1     # downloads every source again
 
 Run `make feed FULL=1` the first time. It takes about 25 minutes. NVD lookups take about 20 minutes of each run until the severity gap is filled. The run publishes a feed of about 40 MB; the database and the download cache need more disk space (about 1 GB each after some days of runs). `bin/flare-pipeline runs --config pipeline.local.yaml` shows the time, the bytes and the result of the recent runs.
 
-### Publish the feed every hour
+### Publish the feed every hour with Docker
 
-Install the pipeline as a launchd job. The steps are in `deploy/README.md`, sections 1 to 5. In short:
+`docker-compose.yml` runs two services on one persistent volume (`flare_feed-data`), which holds the database, the feed and the download cache:
+
+- `pipeline` runs the pipeline once an hour. A failed run does not stop it.
+- `feed` serves the feed on `http://127.0.0.1:8787/`, on this Mac only.
+
+The signing key stays on the Mac. Compose gives it to `pipeline` as a secret, from `~/Library/Application Support/flare-pipeline/feed.key` (set `FLARE_SIGNING_KEY` to use another file). It is never in the image.
+
+```sh
+docker compose build                                   # or: make docker-build
+launchctl bootout gui/$(id -u)/com.flare.pipeline      # stop the launchd job, if it runs
+launchctl disable gui/$(id -u)/com.flare.pipeline      # and keep it off after a restart
+```
+
+Then, one time only, copy your existing database and feed into the volume. This keeps the feed that your apps already read. Without it, the volume starts a new feed at seq 1, and each Mac that read the old feed refuses it until `flare-engine sync --reset`.
+
+```sh
+docker compose run --rm --no-deps \
+  -v "$HOME/Library/Application Support/flare-pipeline:/import:ro" \
+  --entrypoint flare-import pipeline
+```
+
+Start the services and look at them:
+
+```sh
+docker compose up -d
+docker compose logs -f pipeline                 # the run log
+docker compose exec pipeline flare-pipeline runs   # the recent runs
+curl -I http://127.0.0.1:8787/manifest.json
+```
+
+Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the folder on the Mac, which the volume does not update.
+
+Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to stop, update and change the port, the sources and the NVD key (`.env`).
+
+### Publish the feed every hour with launchd
+
+Or install the pipeline as a launchd job. The steps are in `deploy/README.md`, sections 1 to 5. In short:
 
 ```sh
 sudo mkdir -p /usr/local/bin
@@ -68,7 +105,7 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline   # first run now
 
 The log is `~/Library/Logs/flare-pipeline.log`. To stop the job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`.
 
-### Serve the feed over HTTP (optional)
+### Serve the feed over HTTP without Docker (optional)
 
 ```sh
 bin/flare-pipeline serve --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml

@@ -1,0 +1,13 @@
+# The image builds only flare-pipeline. Send only what that build reads:
+# the module files, the Go code (the go:embed files are in internal/ and
+# mapping/) and the container files. This keeps .git, app/, build/, bin/,
+# testdata/ and any local key or config out of the build context.
+*
+!go.mod
+!go.sum
+!cmd/flare-pipeline
+!internal
+!mapping
+!deploy/docker/hourly.sh
+!deploy/docker/import.sh
+!deploy/docker/pipeline.yaml

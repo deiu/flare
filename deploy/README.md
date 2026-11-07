@@ -2,6 +2,8 @@
 
 These steps install the pipeline as a launchd job for your user. The job runs once every hour.
 
+To run the pipeline in Docker instead, see "Run the feed service with Docker" at the end.
+
 In every command and file below, replace `YOU` with your macOS user name. launchd does not expand `~` in a plist, so the plist must have full paths.
 
 ## 1. Build and install the binary
@@ -142,3 +144,16 @@ flare-pipeline serve --config ~/Library/Application\ Support/flare-pipeline/pipe
 ```
 
 This serves the feed folder on `http://127.0.0.1:8787/`. Use `--addr` to change the address. Stop it with Control-C.
+
+## Run the feed service with Docker
+
+`docker-compose.yml` runs the same pipeline once an hour in Docker Desktop, with the database, the feed and the cache in a Docker volume, and serves the feed on `http://127.0.0.1:8787/`. The steps are in `deploy/docker/README.md`: build, the key, the one-time import of your `pipeline.db` and feed folder, start, logs, stop and update.
+
+Run the launchd job OR the Docker service, never both, and do not run `make feed` while the Docker service runs. Each one has its own `pipeline.db`, and the run lock works only for one database, so two writers make two feeds that grow apart, with no warning. Before you start the Docker service, stop the job and disable it:
+
+```sh
+launchctl bootout gui/$(id -u)/com.flare.pipeline
+launchctl disable gui/$(id -u)/com.flare.pipeline
+```
+
+`bootout` alone is not enough: launchd loads the plist again at the next login. To use the job again, run `launchctl enable gui/$(id -u)/com.flare.pipeline`, then the `launchctl bootstrap` command of step 5. `deploy/docker/README.md` also says how to rename the old `pipeline.db`, so that a run of the job or of `make feed` stops before it publishes.

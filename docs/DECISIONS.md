@@ -32,6 +32,7 @@ Documents:
 - Engine live QA report: `docs/superpowers/reports/2026-11-engine-first-run.md`
 - Every ruling made during the build: `docs/superpowers/rulings.md`
 - How to run the pipeline with launchd: `deploy/README.md`
+- How to run the pipeline with Docker instead (an hourly service, the feed in a Docker volume, served on `127.0.0.1:8787`): `deploy/docker/README.md`
 - UI design (the chosen direction, the boards and their renders): `docs/design/ui/README.md`
 - Feed hosting design (the feed decoupled from the pipeline Mac, then hosted on Cloudflare R2, in three phases): `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`
 - Feed decoupling plan (phase 1 of the feed hosting; Tasks 1 to 12 done): `docs/superpowers/plans/2026-11-07-feed-decoupling.md`
@@ -56,7 +57,7 @@ Documents:
 
 The store (`pipeline.db`), the feed and the cache are local data. They are not in Git. A new computer makes them again with the first full run. Do not copy a `pipeline.db` without its feed folder (see "this run would be seq N" in `deploy/README.md`).
 
-Do not start the launchd job as part of the work. The owner installs and starts it (steps in `deploy/README.md`).
+Do not start the launchd job or the Docker services (`docker compose up`) as part of the work. The owner installs and starts them (steps in `deploy/README.md` and `deploy/docker/README.md`).
 
 ## 3. Owner decisions
 

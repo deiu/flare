@@ -1,0 +1,48 @@
+# flare-pipeline configuration for the container (Dockerfile and
+# docker-compose.yml). The keys and defaults are the same as in
+# pipeline.example.yaml. Only the paths differ: the data is in the /data
+# volume, and compose mounts the signing key at /run/secrets/feed_key.
+# The image has this file at /etc/flare-pipeline/pipeline.yaml. Compose mounts
+# this file (or the file in FLARE_PIPELINE_CONFIG) over it, so a change needs
+# no new build: run "docker compose up -d --force-recreate".
+cache_dir: /data/cache
+out_dir: /data/feed
+db_path: /data/pipeline.db
+signing_key: /run/secrets/feed_key
+mapping_file: ""
+# You can cut this list down, as in pipeline.local.yaml, for example to
+# [npm, PyPI, Go, Debian, Alpine]. Fewer ecosystems make a smaller feed.
+osv_ecosystems: [npm, PyPI, Go, crates.io, Maven, RubyGems, Packagist, VSCode, Debian, Ubuntu, Alpine]
+eol_products: [nodejs, python, go, debian, ubuntu, alpine]
+workers: 0            # 0 means max(1, min(4, NumCPU/2))
+http_concurrency: 8
+delta_retention: 168h
+# How long a manifest says the feed is valid. The signed "expires" is the
+# publish time plus this. An app shows the feed as expired after that time.
+manifest_valid_for: 48h
+# The path of a public key file. The manifest announces it as the next
+# signing key, so an app learns it with no new build. Empty means none.
+# In the container, the file must be there too: copy it into the volume with
+# "docker compose cp", or bind-mount it in a compose override file.
+next_key: ""
+# The base URL where the feed now lives (http:// or https://, no user, no
+# query). The manifest tells every app to read the feed there. Empty means
+# no move.
+moved_to: ""
+nvd:
+  enabled: true
+  api_key_env: FLARE_NVD_API_KEY
+  max_lookups_per_run: 200
+sources:
+  osv: https://storage.googleapis.com/osv-vulnerabilities
+  cve_list_releases_api: https://api.github.com/repos/CVEProject/cvelistV5/releases
+  kev: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  epss: https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+  sofa_macos: https://sofafeed.macadmins.io/v2/macos_data_feed.json
+  sofa_safari: https://sofafeed.macadmins.io/v2/safari_data_feed.json
+  homebrew_git: https://github.com/Homebrew/advisory-database.git
+  node_security_git: https://github.com/nodejs/security-wg.git
+  node_dist_index: https://nodejs.org/dist/index.json
+  eol: https://endoflife.date/api/v1/products
+  nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
+  chrome_releases: https://chromereleases.googleblog.com/feeds/posts/default?max-results=100

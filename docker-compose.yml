@@ -1,0 +1,71 @@
+# The feed service in Docker: "pipeline" publishes the signed feed once an
+# hour into the feed-data volume, and "feed" serves it on
+# http://127.0.0.1:8787/. deploy/docker/README.md has the steps.
+#
+# "docker compose up" with your real signing key publishes your real feed.
+# Run this OR the launchd job, never both.
+name: flare
+
+x-config: &config
+  type: bind
+  # A copy of deploy/docker/pipeline.yaml with only osv_ecosystems changed
+  # can replace the container config without a new build. Never use
+  # pipeline.local.yaml or pipeline.example.yaml: their Mac paths fall
+  # outside the /data volume in the container.
+  source: ${FLARE_PIPELINE_CONFIG:-./deploy/docker/pipeline.yaml}
+  target: /etc/flare-pipeline/pipeline.yaml
+  read_only: true
+
+services:
+  pipeline:
+    build: .
+    # flare-hourly runs "flare-pipeline run" once an hour and logs each exit
+    # code; a failed run never stops the service.
+    entrypoint: ["flare-hourly"]
+    command: ["--config", "/etc/flare-pipeline/pipeline.yaml"]
+    init: true
+    restart: unless-stopped
+    # A stop signal makes the run stop without a publish; give it time to
+    # close the database.
+    stop_grace_period: 2m
+    environment:
+      # Passed only when it is set in the shell (or in .env) of
+      # "docker compose up".
+      - FLARE_NVD_API_KEY
+    secrets:
+      - feed_key
+    volumes:
+      - feed-data:/data
+      - *config
+
+  feed:
+    build: .
+    command: ["serve", "--config", "/etc/flare-pipeline/pipeline.yaml", "--addr", "0.0.0.0:8787"]
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - pipeline
+    # Only this Mac can read the feed. Change the host part to serve it to
+    # other machines.
+    ports:
+      - "127.0.0.1:${FLARE_FEED_PORT:-8787}:8787"
+    volumes:
+      - feed-data:/data:ro
+      - *config
+    # The service is unhealthy until the first run writes manifest.json.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/manifest.json"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+secrets:
+  feed_key:
+    # The private signing key stays on the Mac. Compose mounts it read-only
+    # at /run/secrets/feed_key in the pipeline service only.
+    file: ${FLARE_SIGNING_KEY:-${HOME}/Library/Application Support/flare-pipeline/feed.key}
+
+volumes:
+  # The database, the feed folder and the cache. The name is flare_feed-data.
+  feed-data:

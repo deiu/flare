@@ -321,6 +321,23 @@ Steps:
 
 Tell the agent what looks wrong.
 
+## 4e. Docker feed service, please verify
+
+The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/docker/` (rulings R361 to R373). An agent built the image and tested it with a test key and test volumes only. It never ran it with your key or your data. Do these steps **(owner)**. The commands are in `deploy/docker/README.md`.
+
+1. Build: `make docker-build`. It ends with no error.
+2. Stop and disable the launchd job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`, then `launchctl disable gui/$(id -u)/com.flare.pipeline`. Make sure that no `make feed` runs.
+3. Import: run the `flare-import` command of `deploy/docker/README.md`, step 4. It prints `flare-import: copied pipeline.db and the feed folder into /data` and your last run, with its seq.
+4. Start: `docker compose up -d`. The first Docker run starts at once.
+5. The first run after the import: `docker compose logs -f pipeline` shows one line per source with no `error:`, a `manifest seq=` one higher than the seq of step 3, and `flare-hourly: run ended with exit code 0`. The cache was not imported, so `sofa` and `cvelist` download again in this run; they must still end with no error.
+6. `docker compose exec pipeline flare-pipeline runs` shows this run as `published`, on top of your imported runs.
+7. `curl -I http://127.0.0.1:8787/manifest.json` gives `200`. The same request with `-H "If-Modified-Since: <the Last-Modified value>"` gives `304`. `docker compose ps` shows `feed` as healthy.
+8. The app: build with `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, install it, and press "Scan now". The scan needs no `flare-engine sync --reset`. The Health tab says "Feed: 127.0.0.1:8787".
+9. Rename the old database on the Mac as in `deploy/docker/README.md`, step 4. Then `make feed` stops at once with exit code 1 and "this run would be seq N", and downloads nothing.
+10. Restart the Mac, with Docker Desktop set to start at login. After the login, `docker compose ps` shows both services running, and `launchctl print gui/$(id -u)/com.flare.pipeline` says that the job is not loaded.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
