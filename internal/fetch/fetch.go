@@ -115,10 +115,10 @@ type Client struct {
 	// noRedirect shares the transport of http but returns a 3xx answer as it
 	// is. Send uses it so that a signed request never goes to another host.
 	noRedirect *http.Client
-	sem       chan struct{}
-	limiters  map[string]*window
-	retries   int
-	baseDelay time.Duration
+	sem        chan struct{}
+	limiters   map[string]*window
+	retries    int
+	baseDelay  time.Duration
 
 	// now and sleep are the clock of the limiter, of the backoff and of the
 	// wait counts; tests replace them. sleep returns early with the error of

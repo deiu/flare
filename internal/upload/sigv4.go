@@ -89,7 +89,7 @@ func authorization(method string, u *url.URL, h http.Header, payloadSHA256 strin
 // lowercase hex SHA-256 of the body (of no bytes for GET, HEAD and DELETE).
 func sign(method string, u *url.URL, h http.Header, payloadSHA256 string, c Credentials, region string, at time.Time) {
 	h.Del("Authorization")
-	h.Set("X-Amz-Date",at.UTC().Format("20060102T150405Z"))
+	h.Set("X-Amz-Date", at.UTC().Format("20060102T150405Z"))
 	h.Set("X-Amz-Content-Sha256", payloadSHA256)
 	_, _, authz := authorization(method, u, h, payloadSHA256, c, region, "s3", at)
 	h.Set("Authorization", authz)
