@@ -344,7 +344,9 @@ Tell the agent what looks wrong.
 
 ## 4f. Feed hosting phases 2 and 3, please verify
 
-Phase 2 of the feed hosting splits the `signals` shard into `kev`, `epss` and `severity`, and writes an Atom changelog, `changes.atom`, next to the manifest (spec `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.7 and 5.8; plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`, Tasks 1 to 8; rulings R381 to R386 and R398 to R406). The pipeline still publishes the old `signals` shard for apps of an older build while `legacy_signals` is true (the default). The new engine reads only the three new shards, and its database goes to schema 6. Phase 3 uploads the feed to Cloudflare R2. An agent built phase 2 and cannot run the app or your Docker feed service. Do these steps **(owner)**.
+Phase 2 of the feed hosting splits the `signals` shard into `kev`, `epss` and `severity`, and writes an Atom changelog, `changes.atom`, next to the manifest (spec `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.7 and 5.8; plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`, Tasks 1 to 8; rulings R381 to R386 and R398 to R406). The pipeline still publishes the old `signals` shard for apps of an older build while `legacy_signals` is true (the default). The new engine reads only the three new shards, and its database goes to schema 6. Phase 3 uploads the feed to Cloudflare R2 after each publish, when `upload.enabled` is true, and the engine treats an older manifest of the same feed as "not newer" (spec sections 5.9 to 5.15; plan Tasks 9 to 20; rulings R387 to R397 and R407 to R417). An agent built both phases with tests only. It cannot run the app, your Docker feed service, Wrangler or a real upload. Do these steps **(owner)**.
+
+State (2026-11-07): you have not run part A yet. Part B needs part A first, because the bucket gets the feed that part A checks.
 
 ### Part A: the signals split and the changelog (phase 2)
 
@@ -389,11 +391,92 @@ For steps 8 to 10, use the same terminal, or set `eng` and `db` again as in step
 8. The database was upgraded and kept its marks: `sqlite3 -readonly "$db" "pragma user_version"` prints 6, and `sqlite3 -readonly "$db" "select count(*) from marks"` gives the number of step 1.
 9. `"$eng" last | jq '{missing, stale, errors}'` shows no `kev`, `epss`, `severity` or `signals`.
 10. Run the command of step 5 again into `~/flare-new-app.json`, and `diff ~/flare-old-app.json ~/flare-new-app.json`. Look at `feed_seq` first. When it is the same in both files, both scans used the same feed, and there is no difference: the split changed no finding. When it is not the same, a publish came between the two scans, and a changed record or signal can explain a difference. Tell the agent about any difference that you cannot explain from the feed.
-11. Your other Mac: when it runs a Flare app, update that app too. Build it with the address of the feed that this Mac reads, as in step 7, and only after the pipeline of that feed has the split (steps 2 to 4). The new app reads only the three new shards, so an app that reads the feed of an old pipeline gets no KEV data until that pipeline has the split (R386). Then answer item 3 of "Open questions for the owner" in the plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`: when does the `signals` overlap end (`legacy_signals: false` in your configs)?
+11. Your other Mac: when it runs a Flare app, update that app too. Build it with the address of the feed that this Mac reads, as in step 7, and only after the pipeline of that feed has the split (steps 2 to 4). The new app reads only the three new shards, so an app that reads the feed of an old pipeline gets no KEV data until that pipeline has the split (R386). Then answer item 3 of "Open questions for the owner" in the plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md` (also `docs/DECISIONS.md` section 4, item 11): when does the `signals` overlap end (`legacy_signals: false` in your configs)?
 
 Tell the agent what looks wrong.
 
-Part B (phase 3) comes with Task 20.
+### Part B: Cloudflare R2 (phase 3)
+
+These steps need your Cloudflare account. Do them in this order, after part A. Two commits of the agents come between steps 14 and 15. The Wrangler commands are from the Cloudflare docs of 2026-11-07 (`developers.cloudflare.com/workers/wrangler/commands/r2/`). Run the `docker compose` and `make` commands in the repo folder, as in part A. `<port>` is `FLARE_FEED_PORT` of `.env` (9787 on your Mac; 8787 when `.env` does not set it).
+
+1. **Decide first.** Choose the domain and the host name of the feed (`docs/DECISIONS.md` section 4, item 10). The domain must be a zone in the same Cloudflare account as the bucket. Do the license check of the sources (item 9) before a build that other people use carries the feed URL. Until then, use the bucket only for your own apps; anyone who finds the address can read it.
+2. **Log in:** `npx wrangler login`, then `npx wrangler whoami`. Note the account ID that it prints.
+3. **Bucket:** `npx wrangler r2 bucket create flare-feed`. An optional location hint (`--location <hint>`) works only when the bucket is first made.
+4. **Custom domain:** in the dashboard, open the zone of your domain and copy its Zone ID from the Overview page. Then run `npx wrangler r2 bucket domain add flare-feed --domain feed.<your domain> --zone-id <zone id> --min-tls 1.2`. It asks you to confirm. `npx wrangler r2 bucket domain list flare-feed` shows the domain; its status goes from Initializing to Active within a few minutes.
+5. **No r2.dev address:** `npx wrangler r2 bucket dev-url get flare-feed` says that the r2.dev URL is disabled. If it is enabled, run `npx wrangler r2 bucket dev-url disable flare-feed` (it asks you to confirm).
+6. **Cache Rule** (dashboard, the zone of the domain, Caching, Cache Rules, Create rule): the field Hostname equals `feed.<your domain>`; Cache eligibility "Eligible for cache"; Edge TTL "Use cache-control header if present, use default Cloudflare caching behavior if not". Without this rule, the CDN does not cache `.json` and `.atom` (it caches `.zst` by extension), so every manifest request reaches R2 (spec 5.14).
+7. **Token** (dashboard, R2 object storage, API Tokens, Manage, Create Account API token): permission "Object Read & Write", for the bucket `flare-feed` only. Copy the Access Key ID and the Secret Access Key; the dashboard shows the secret only once. Write them into the credentials file:
+
+   ```sh
+   cd ~/Library/Application\ Support/flare-pipeline
+   (umask 077; printf 'access_key_id=%s\nsecret_access_key=%s\n' '<id>' '<secret>' > r2.credentials)
+   ls -l r2.credentials
+   ```
+
+   `ls` shows `-rw-------`. Keep the file out of the repo, and never paste its values into a chat with an agent.
+8. **Config of the Docker service:** follow `deploy/docker/README.md`, "Upload to Cloudflare R2", "Turn the upload on". These are the main points:
+   - Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.upload.yml` to `.env`.
+   - Make a copy of `deploy/docker/pipeline.yaml` outside the repo. In the copy, set the `upload` block: `enabled: true`, `account_id`, `bucket: flare-feed`, `public_url: https://feed.<your domain>/` and `credentials_file: /run/secrets/r2_credentials`.
+   - Set `FLARE_PIPELINE_CONFIG` in `.env` to the full path of that copy. `.env` does not expand `~`.
+   - Set `FLARE_R2_CREDENTIALS` in `.env` only when the credentials file is not at the path of step 7.
+   - Do not add the block to `pipeline.local.yaml` (R389): `make feed` must not upload.
+
+   Then run `make docker-rebuild`. The first run after the rebuild uploads the feed.
+9. **The first upload:** `docker compose logs -f pipeline` shows the run. After `manifest seq=<n>` comes the line `upload files=<n> bytes=<b> deleted=0 duration=<t>`. The log then has the line `flare-hourly: run ended with exit code 0 (the run is complete); next run at <time>`. Exit code 2 means that a source failed; the feed was still published and uploaded. Exit code 5 means that the upload failed: read the `upload error:` line, and the hint line under it when there is one. Then check the bucket:
+
+   ```sh
+   docker compose exec pipeline flare-pipeline upload --check; echo "exit $?"
+   ```
+
+   It prints these lines and `exit 0`:
+
+   ```text
+   checked manifest seq=<n> files=<n> missing=0 wrong_bytes=0
+   files with no x-amz-meta-sha256: <n>
+   curl -sI https://feed.<your domain>/manifest.json
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'If-None-Match: <etag from the first call>' https://feed.<your domain>/manifest.json
+   curl -sI https://feed.<your domain>/shards/mapping/snapshot-<seq>.jsonl.zst
+   ```
+
+   A missing file gives a `missing: <path>` line and a file with other bytes a `wrong bytes: <path>` line, both before the `checked` line, and then the exit code is 1. Tell the agent the number on the line `files with no x-amz-meta-sha256:`. 0 means that R2 keeps the metadata. When the number equals `files=`, R2 drops it, and the upload compares the ETag with the MD5 of the bytes instead (R390).
+10. **Check with curl.** Run the three `curl` lines that step 9 printed. In the second line, put the `etag` value of the first answer, with its quotes, in place of `<etag from the first call>`.
+    - The first line: `200`, `cache-control: public, max-age=300, stale-if-error=86400`, an `etag` and a `cf-cache-status` line.
+    - The second line prints `304`.
+    - The third line (a snapshot of the `mapping` shard, or of the first shard by name when the bucket has no `mapping` snapshot): `cache-control: public, max-age=31536000, immutable`, `content-type: application/zstd`, and no `content-encoding` line. Run it a second time: it shows `cf-cache-status: HIT`.
+11. **Engine check with a temporary data folder** (never the real engine database): `make engine`, then `bin/flare-engine sync --feed https://feed.<your domain>/ --data "$(mktemp -d)"`. `make engine` builds in the keys of `internal/feedtrust/trust.json`, so no `--pubkey` is needed. It prints `feed seq <n>: <k> shards updated`, where `<n>` is the seq of step 9, with no error.
+12. **The hourly run uploads.** After the next run, `docker compose exec pipeline flare-pipeline runs --limit 1` shows the run as `published` (or `partial`, when a source failed), with `upload_files=<n> upload_bytes=<size, for example 1.2MB> upload_deleted=<n>` at the end of the line. Then `curl -s https://feed.<your domain>/manifest.json | jq -r .body | base64 -d | jq .seq` shows the new seq within 5 minutes.
+13. **A failed upload:** set `bucket: flare-feed-wrong` in your config copy and run `make docker-rebuild`. The log of the run that starts may show a warning that the manifest of the bucket could not be read before the sources run. The run publishes, then shows an `upload error:` line, and the hint line under it when there is one. The log then has the line `flare-hourly: run ended with exit code 5 (the feed was published in the local folder, but the upload failed); next run at <time>`. `docker compose exec pipeline flare-pipeline runs --limit 1 --sources` shows `not_uploaded` and an `upload error:` line. `curl -s "http://127.0.0.1:<port>/manifest.json" | jq -r .body | base64 -d | jq .seq` shows the new seq: the local feed was published. The CDN still serves the seq of step 12. The failed run records no uploaded file, so the records of `flare-feed` stay as they were. Set the bucket back to `flare-feed` and run `make docker-rebuild`. That run finds its last manifest in `flare-feed` and uploads only what is missing: `upload files=` counts the files of the new seqs, not every file of the feed. `upload --check` (step 9) then exits 0.
+14. **Cleanup after 48 hours:** at least 50 hours after the first upload, `docker compose exec pipeline flare-pipeline runs --limit 30` shows runs with `upload_deleted=` above 0, and `upload --check` still exits 0.
+Between steps 14 and 15, the agents do two commits:
+
+- An agent commits "Keep the tests off the feed URL of trust.json". Today a URL in `trust.json` would make the tests read the CDN. This commit stops that.
+- Then tell the agent the feed URL. The controller commits "Embed the feed URL of the CDN" (plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`, "Execution notes"). It is a data change of `internal/feedtrust/trust.json` (`feed_url`) and of the doc lines below. `make check` must pass with the URL in place.
+
+After the embed commit, a build with no `FLARE_FEED_URL` reads the CDN, and so does `bin/flare-engine`. These lines then become false, and the embed commit fixes them:
+
+- Section 2.3 of this file: `bin/flare-engine` reads the local feed.
+- Section 4b, step 1: the fallback line.
+- Section 4d, steps 1, 10 and 11: the "development fallback" line, "until phase 3", and the command `FLARE_FEED_URL= scripts/build-app.sh --notarize`, which then builds the app and uploads it to Apple.
+- `deploy/docker/README.md`, section 7, and `README.md`: "a build with no address reads the folder".
+
+A build that reads the local folder then needs `FLARE_FEED_URL=file:///Users/<you>/Library/Application%20Support/flare-pipeline/feed`. The script refuses a space in the URL (R339).
+
+15. **Embed the address:** do this after the embed commit.
+    1. Remove `feed-url.local` from the repo folder. It exists on your Mac on 2026-11-07.
+    2. Run `make app` with no `FLARE_FEED_URL`. The script prints `feed: https://feed.<your domain>/ (from trust.json)`.
+    3. Run `make install` and press "Scan now". The Health tab says "Feed: feed.<your domain>". The change of address needs no reset, because it is the same feed with the same key.
+    4. Another way, for an app that still reads `127.0.0.1:<port>`: set `moved_to: https://feed.<your domain>/` in your config copy and run `make docker-rebuild`. That app moves at its next scan. Keep `moved_to` set until no app reads the old address (`deploy/README.md`, "Rotate the key or move the feed").
+16. **An older seq is not newer.** This needs the app of step 15, which reads the CDN. Press "Scan now" twice within 5 minutes after a publish. No scan fails with an error about the feed. When the CDN serves the manifest before the last one, the Health tab shows one error line: "The feed host served an older feed (seq X); Flare kept the data of seq Y." That scan is not a failure: the engine exits 2, and the app reads that output as normal (R348, R394). The things do not show "scan incomplete", and the light does not change for this line, as in section 4d, step 7.2. The next scan that gets the new manifest has no such line. A CDN may never serve an older manifest; then no line shows, and that is correct too. If a scan fails with "the feed has another key than the stored feed", tell the agent.
+17. **Cost:** after a week, compare the R2 usage page (Class A and Class B operations, storage) with spec 5.14. Check the R2 prices of that day.
+
+Tests could not settle these. Look at them during part B:
+
+- Docker Desktop shows the mounted secret `/run/secrets/r2_credentials` to the container with mode 600. If it shows a wider mode, every run exits 1 with `upload: the credentials file may be read by other users`. The fix is in `deploy/docker/README.md`, "Upload to Cloudflare R2", step 1.
+- A missing credentials file stops `docker compose up` and the one-off container of the guard (`make docker-rebuild` then stops with "could not look into the volume"). The agent checked only `docker compose config`, and `config --quiet` exits 0 when the file is missing. To check it, rename `r2.credentials` for a moment and run `make docker-rebuild`: it must stop before it makes new containers. Rename the file back and run `make docker-rebuild` again.
+- Compose reads `COMPOSE_FILE` and a path with spaces without quotes from `.env`. `docker compose config | grep -E 'source:|file:'` reads the files and starts nothing. It must show the full path of your config copy and of `r2.credentials`.
+- The number of files with no `x-amz-meta-sha256` that `upload --check` prints (step 9). Tell the agent.
+
+Tell the agent what looks wrong.
 
 ## 5. Decisions that wait for the owner
 
@@ -408,6 +491,7 @@ Part B (phase 3) comes with Task 20.
    - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
 3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
 4. **The older open items** in `docs/DECISIONS.md` section 4 (weekly full sync, size target, EPSS rounding, UI design talk).
+5. **The feed hosting questions** in `docs/DECISIONS.md` section 4, items 9 to 11: who checks the licenses of the sources before the feed is public (a build that other people use carries the feed URL), the domain and host name of the feed, and when the `signals` overlap ends (`legacy_signals: false`).
 
 ## 6. How to resume with an agent
 

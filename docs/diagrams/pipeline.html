@@ -33,11 +33,11 @@
   <div class="frame">
     <p class="eyebrow">Data flow · Flare pipeline</p>
     <h1>From sources to a signed feed</h1>
-    <p class="sub">A launchd job, or the Docker service of docker-compose.yml, runs the pipeline once an hour. It stores the records, then signs and publishes the feed. The signed manifest also says until when it is valid, and can announce the next key or move the feed. The signal shards are kev, epss and severity; the old signals shard stays for apps of an older build while legacy_signals is true. Next to the manifest, an unsigned changes.atom lists the last 100 publishes that changed a record, for people.</p>
+    <p class="sub">A launchd job, or the Docker service of docker-compose.yml, runs the pipeline once an hour. It stores the records, then signs and publishes the feed. The signed manifest also says until when it is valid, and can announce the next key or move the feed. The signal shards are kev, epss and severity; the old signals shard stays for apps of an older build while legacy_signals is true. Next to the manifest, an unsigned changes.atom lists the last 100 publishes that changed a record, for people. With the upload on (off by default), the run then copies the feed to a Cloudflare R2 bucket behind its CDN, in a safe order. Every run compacts pipeline.db last, also with the upload off. flare-pipeline upload does the same upload with no run.</p>
     <div class="diagram-container">
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pipeline-title pipeline-desc">
+<svg viewBox="0 0 1280 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pipeline-title pipeline-desc">
 <title id="pipeline-title">Flare pipeline data flow</title>
-<desc id="pipeline-desc">A launchd job (or the Docker service) starts the pipeline run, which reads four source groups, stores them in pipeline.db, publishes zstd shards (the signal shards kev, epss and severity, and the legacy signals shard while legacy_signals is true), signs the manifest with Ed25519 (with its expires time, and a next_key or moved_to when the config sets them) and writes the feed folder, with an unsigned changes.atom next to the manifest.</desc>
+<desc id="pipeline-desc">A launchd job (or the Docker service) starts the pipeline run, which reads four source groups, stores them in pipeline.db, publishes zstd shards (the signal shards kev, epss and severity, and the legacy signals shard while legacy_signals is true), signs the manifest with Ed25519 (with its expires time, and a next_key or moved_to when the config sets them) and writes the feed folder, with an unsigned changes.atom next to the manifest. With the upload on, the run then uploads the feed folder to an R2 bucket through the S3 API (the shard files, then the manifest, then changes.atom, tracked in the tables uploaded_files and upload_state of pipeline.db; flare-pipeline upload does the same with no run). Every run compacts pipeline.db last, also with the upload off. The Cloudflare CDN serves the bucket, and Flare apps read the CDN once trust.json has its URL.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -103,6 +103,7 @@
 <text x="616.0" y="290.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">pipeline.db · SQLite</text>
 <text x="616.0" y="304.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">records · change log</text>
 <text x="616.0" y="318.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">CVE facts · state</text>
+<text x="616.0" y="332.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">upload tables</text>
 <rect x="776" y="248" width="160" height="108" rx="6" fill="#f5f5f5"/>
 <rect x="776" y="248" width="160" height="108" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <rect x="784" y="256" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
@@ -128,20 +129,70 @@
 <text x="1116.0" y="448.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">changes.atom (unsigned)</text>
 <text x="1116.0" y="462.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">serve: optional HTTP</text>
 
-<line x1="40" y1="624" x2="1240" y2="624" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-<text x="40" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
-<rect x="40" y="656" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
-<text x="60" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Trigger</text>
-<rect x="160" y="656" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-<text x="180" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Source or step</text>
-<rect x="320" y="656" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-<text x="340" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Store</text>
-<rect x="420" y="656" width="14" height="10" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
-<text x="440" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Signing step</text>
-<line x1="560" y1="661" x2="588" y2="661" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-<text x="596" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Data flow</text>
-<line x1="700" y1="661" x2="728" y2="661" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-<text x="736" y="664" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Signed output</text>
+<!-- Phase 3: the upload after the publish and before the compaction, the R2 bucket and its CDN. -->
+<path d="M 1116,480 V 512" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 1016,528 H 984 Q 976,528 976,520 V 440 Q 976,432 968,432 H 936" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 1016,568 H 936" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 776,568 H 696" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 536,568 H 456" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<!-- With the upload off, the compaction follows the publish. -->
+<path d="M 856,356 V 400" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+<rect x="864" y="372" width="60" height="12" rx="2" fill="#f5f5f5"/>
+<text x="894" y="381" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UPLOAD OFF</text>
+
+<rect x="776" y="400" width="160" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="776" y="400" width="160" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="784" y="408" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+<text x="796.0" y="417" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+<text x="856.0" y="436.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Compact</text>
+<text x="856.0" y="452.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">pipeline.db, last step</text>
+<rect x="1016" y="512" width="200" height="104" rx="6" fill="#f5f5f5"/>
+<rect x="1016" y="512" width="200" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="1024" y="520" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="1036.0" y="529" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UP</text>
+<text x="1116.0" y="546.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Upload (when on)</text>
+<text x="1116.0" y="562.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">shards, manifest, changes.atom</text>
+<text x="1116.0" y="576.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">S3 API · own SigV4 signer</text>
+<text x="1116.0" y="590.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">uploaded_files · upload_state</text>
+<text x="1116.0" y="604.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">also: flare-pipeline upload</text>
+<rect x="776" y="528" width="160" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="776" y="528" width="160" height="80" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="784" y="536" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+<text x="796.0" y="545" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">R2</text>
+<text x="856.0" y="562.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">R2 bucket</text>
+<text x="856.0" y="578.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">flare-feed · S3 API</text>
+<text x="856.0" y="592.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">old files go after 48 h</text>
+<rect x="536" y="528" width="160" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="536" y="528" width="160" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="544" y="536" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="558.0" y="545" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CDN</text>
+<text x="616.0" y="562.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Cloudflare CDN</text>
+<text x="616.0" y="578.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">feed.&lt;your domain&gt;</text>
+<text x="616.0" y="592.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">cache: 5 min · 1 year</text>
+<rect x="256" y="528" width="200" height="80" rx="6" fill="#f5f5f5"/>
+<rect x="256" y="528" width="200" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="264" y="536" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="278.0" y="545" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
+<text x="356.0" y="562.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Flare apps</text>
+<text x="356.0" y="578.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">read the CDN once</text>
+<text x="356.0" y="592.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">trust.json has its URL</text>
+
+<line x1="40" y1="656" x2="1240" y2="656" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="40" y="672" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="40" y="688" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
+<text x="60" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Trigger</text>
+<rect x="160" y="688" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<text x="180" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Source, step or reader</text>
+<rect x="320" y="688" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<text x="340" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Store</text>
+<rect x="420" y="688" width="14" height="10" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
+<text x="440" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Signing step</text>
+<line x1="560" y1="693" x2="588" y2="693" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="596" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Data flow</text>
+<line x1="700" y1="693" x2="728" y2="693" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<text x="736" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Signed output</text>
+<line x1="840" y1="693" x2="868" y2="693" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+<text x="876" y="696" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Flow when the upload is off</text>
 </svg>
     </div>
   </div>

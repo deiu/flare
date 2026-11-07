@@ -69,7 +69,7 @@ launchctl bootout gui/$(id -u)/com.flare.pipeline      # stop the launchd job, i
 launchctl disable gui/$(id -u)/com.flare.pipeline      # and keep it off after a restart
 ```
 
-Then, one time only, copy your existing database and feed into the volume. This keeps the feed that your apps already read. Without it, the volume starts a new feed at seq 1, and each Mac that read the old feed refuses it until `flare-engine sync --reset`.
+Then, one time only, copy your existing database and feed into the volume. This keeps the feed that your apps already read. Without it, the volume starts a new feed at seq 1. An app that read the old feed then keeps its old data, and each scan shows "The feed host served an older feed (seq X); Flare kept the data of seq Y.", until you run `flare-engine sync --reset` on that Mac.
 
 ```sh
 docker compose run --rm --no-deps \
@@ -209,7 +209,7 @@ flare-engine settings      # agent access and code folders
 flare-engine summary       # the daily summary of the last scan
 ```
 
-`flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed has another key than the stored feed, or to undo a move of the feed. A feed host that serves an older seq of the same feed needs no reset: Flare keeps the stored data and the scan says so.
+`flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed has another key than the stored feed, or to undo a move of the feed. A feed host that serves an older seq of the same feed for a short time, such as a CDN cache, needs no reset: Flare keeps the stored data and the scan says so. When the publisher starts the feed again at a lower seq, each scan says so until you run `flare-engine sync --reset`.
 
 ## 5. Develop
 

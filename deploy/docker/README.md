@@ -57,7 +57,7 @@ The same `.env` file can also set `FLARE_SIGNING_KEY`, `FLARE_PIPELINE_CONFIG` a
 
 ## 4. The first run: keep your feed or start a new one
 
-A new empty volume starts a new feed at seq 1. An app that read your old feed refuses a lower seq until you run `flare-engine sync --reset` on each Mac. To keep the feed that your apps already read, copy the data of the launchd install into the volume one time, before the first `docker compose up`:
+A new empty volume starts a new feed at seq 1. An app that read your old feed then keeps its old data, and each scan shows "The feed host served an older feed (seq X); Flare kept the data of seq Y.", until you run `flare-engine sync --reset` on each Mac. To keep the feed that your apps already read, copy the data of the launchd install into the volume one time, before the first `docker compose up`:
 
 1. Stop and disable the launchd job (above). Make sure that no `make feed` and no other run goes.
 2. Copy the data:
@@ -85,7 +85,7 @@ mv pipeline.db-shm pipeline.db.in-docker-shm   # only when the file is there
 
 Without this, a launchd run or a `make feed` would continue the old feed next to the Docker feed, with no warning. With it, such a run makes a new empty `pipeline.db`, finds the feed folder at a higher seq, and stops with exit code 1 ("this run would be seq N") before it downloads anything.
 
-To undo it, delete the empty `pipeline.db`, `pipeline.db-wal` and `pipeline.db-shm` that a refused run made, if any, and rename the three files back. The old database is behind the Docker feed, so an app that read the Docker feed refuses its lower seq until `flare-engine sync --reset`.
+To undo it, delete the empty `pipeline.db`, `pipeline.db-wal` and `pipeline.db-shm` that a refused run made, if any, and rename the three files back. The old database is behind the Docker feed. An app that read the Docker feed then keeps its data, and each scan shows "The feed host served an older feed (seq X); Flare kept the data of seq Y.", until `flare-engine sync --reset` on that Mac.
 
 ## 5. Start the service
 

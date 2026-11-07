@@ -90,7 +90,7 @@ It prints one line per run, newest first. When the run uploaded the feed (see "U
 Exit codes:
 
 - 0: the run is complete.
-- 1: a fatal error (store, signing key, config, mapping or publish), the run deadline (`--timeout`) passed, or the run got a stop signal (Control-C or `launchctl bootout`). Look at the log for the cause. After a stop signal, a second Control-C ends the process at once.
+- 1: a fatal error (store, signing key, config, mapping or publish), the run deadline (`--timeout`) passed, or the run got a stop signal (Control-C or `launchctl bootout`). Look at the log for the cause. After a stop signal, a second Control-C ends the process at once. With the upload on, three more causes stop the run before it downloads anything: a credentials file that is bad or that group or other may read; a new store that cannot read the bucket (`the bucket could not be read`); and a store that is behind the bucket (`upload: the bucket holds a newer feed than this Mac`, with "this run would be seq" in the message; see "this run would be seq N" below).
 - 2: one or more sources failed. The run still published the feed; a failed source keeps its data from earlier runs.
 - 3: another run holds the lock. This run did nothing.
 - 4: the run refused to publish, because one or more shards lost many records since the last publish. See "refused: shard ... has ... records" below. The upload to the bucket gives 4 too, when the manifest of the bucket shows such a loss.
@@ -102,7 +102,9 @@ Exit codes:
 The run refuses to start when the feed folder holds a newer feed than `pipeline.db` knows. This occurs when `pipeline.db` was deleted, or restored from an older backup, and the feed folder stayed. The refused run changes nothing. To recover, do one of these:
 
 1. Put back the newer `pipeline.db` (and its `-wal` file, if there is one).
-2. Start a new feed: stop the job, move the feed folder (`out_dir`) away, and run `flare-pipeline run --full`. The new feed starts again at a lower seq, so every engine that used the old feed must be reset.
+2. Start a new feed: stop the job, move the feed folder (`out_dir`) away, and run `flare-pipeline run --full`. The new feed starts again at a lower seq. An app that read the old feed then keeps its old data, and each scan shows "The feed host served an older feed (seq X); Flare kept the data of seq Y.", until you run `flare-engine sync --reset` on each Mac.
+
+When the message names the bucket ("the bucket is at seq N but this run would be seq M"), the store is behind the R2 bucket (`upload: the bucket holds a newer feed than this Mac`). Move both `pipeline.db` (with its `-wal` and `-shm` files) and the feed folder away; the hint line says so too. The next run then starts after the seq of the bucket.
 
 ### "refused: shard X has N records" (exit 4)
 

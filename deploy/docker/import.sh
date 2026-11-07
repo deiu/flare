@@ -3,7 +3,8 @@
 # volume, one time: pipeline.db with its -wal and -shm files, and the feed
 # folder. The volume then continues the same feed at the next seq, so the
 # apps that read the old feed keep working. A new empty volume would start a
-# new feed at seq 1, which those apps refuse until "flare-engine sync --reset".
+# new feed at seq 1: those apps would keep their old data and say on each scan
+# that the feed host served an older feed, until "flare-engine sync --reset".
 #
 # The source folder is the first argument, else /import. The cache is not
 # copied: each source fills it again in its next run.
