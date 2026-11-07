@@ -25,27 +25,34 @@ struct HealthTab: View {
     }
 
     private func content(page: HealthPage, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            LastScanSection(
-                page: page, footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
-                now: now, scanning: presenter.screen.scanning,
-                laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
-            if page.lastScan != nil {
-                if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
-                    HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
-                }
-                // The parts below can be long (many error lines, a group
-                // that the person opened), so they scroll, and the window
-                // stays on the screen. CappedScroll is only as tall as its
-                // content, so a short page gives a short window.
-                if !page.isClear {
-                    CappedScroll(maxHeight: Self.maxScrollHeight) {
+        // The whole tab is one scroll, as tall as its content up to its
+        // cap, so a short page gives a short window. The Settings window
+        // takes the height of the tab when the tab shows and does not grow
+        // later (ruling R296), and a scan can then add lines anywhere in the
+        // tab: the feed line, the causes of old data, "Scan now", the
+        // footer error. The scroll then takes the height of the window and
+        // scrolls, so no line is cut or drawn over (R380). One scroll for
+        // the whole tab, not one for the parts below the last scan: a clear
+        // page has no parts, and a growth taller than the parts would still
+        // run past the bottom.
+        CappedScroll(maxHeight: lastScanHeight + 16 + Self.maxPartsHeight, shrinks: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                LastScanSection(
+                    page: page, footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
+                    now: now, scanning: presenter.screen.scanning,
+                    laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lastScanHeight = $0 }
+                if page.lastScan != nil {
+                    if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
+                        HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
+                    }
+                    if !page.isClear {
                         parts(page)
                     }
                 }
             }
+            .padding(.vertical, 8)
         }
-        .padding(.vertical, 8)
         .frame(width: settingsWidth, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
@@ -87,9 +94,16 @@ struct HealthTab: View {
         }
     }
 
-    /// The most that the parts below the last scan grow before they scroll,
-    /// so the window stays on a 13 inch screen.
-    private static let maxScrollHeight: CGFloat = 500
+    /// The most that the parts below the last scan add to the height of
+    /// the tab before the tab scrolls, so the window stays on a 13 inch
+    /// screen. The cap of the scroll counts the last scan section and the
+    /// padding as well, so the first size of the window is the one it had
+    /// when only these parts scrolled (R380).
+    private static let maxPartsHeight: CGFloat = 500
+
+    /// The height of the last scan section, measured, so that the cap
+    /// follows the section and the first size stays as it was.
+    @State private var lastScanHeight: CGFloat = 0
 }
 
 /// LastScanSection is the top of the tab: when the last scan ran and how

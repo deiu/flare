@@ -614,17 +614,30 @@ struct FooterNote: View {
 /// CappedScroll is as tall as its content up to `maxHeight`, and scrolls
 /// beyond it. A plain ScrollView in a MenuBarExtra window does not size to
 /// its content, so the height is measured and set here.
+///
+/// With `shrinks`, it also takes less height when its container has less,
+/// and scrolls in that height. The Health tab needs this: the Settings
+/// window takes the height of a tab when the tab shows and does not grow
+/// later (ruling R296), so when the tab grows, the tab must give up height,
+/// and only a scroll can do so without hiding words (R380).
+/// The popover keeps the fixed height: its window sizes to its content, a
+/// fixed height is what the owner checked there, and a height that gives
+/// way could let that window stay short.
 struct CappedScroll<Content: View>: View {
     let maxHeight: CGFloat
+    var shrinks = false
     @ViewBuilder let content: () -> Content
 
     @State private var height: CGFloat = 0
 
     var body: some View {
+        let capped = min(max(height, 1), maxHeight)
         ScrollView {
             content()
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .frame(height: min(max(height, 1), maxHeight))
+        // The ideal height is the measured height, so a window that sizes
+        // to the content gets the same height with or without `shrinks`.
+        .frame(minHeight: shrinks ? 1 : capped, idealHeight: capped, maxHeight: capped)
     }
 }

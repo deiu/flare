@@ -254,7 +254,7 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 //   shows at the top, and which no longer blames the publisher (R297);
 // - a scan with a failed part, a stale shard, error lines, a group of more
 //   than 5 items that folds and a reason code with no sentence;
-// - a scan with 30 error lines and 40 items, whose parts scroll;
+// - a scan with 30 error lines and 40 items, which scrolls (R380);
 // - the tab before the first output.
 // And the causes of old data (R297), with the app's "Scan now" set:
 // - a feed 6 days old after a scan 2 hours ago: the publisher;
@@ -297,9 +297,10 @@ func theHealthTabRenders(output: String, name: String) async throws {
     // except before an output and on old data with nothing else to say.
     #expect(size.height >= 60 + (output == "none" || output == "fixture" ? 0 : 44))
     if output == "long" {
-        // The parts scroll at their cap: more than the cap, which a scroll
-        // that never measured its content would not reach, and much less
-        // than 30 lines and 40 rows.
+        // The tab scrolls at its cap, where the parts below the last scan
+        // add 500 points (R380): more than 500, which a scroll that never
+        // measured its content would not reach, and much less than 30
+        // lines and 40 rows.
         #expect(size.height >= 500)
         #expect(size.height <= 700)
     }
@@ -438,4 +439,120 @@ private func healthProblemsOutput() throws -> ScanOutput {
         ],
     ]
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+// The Settings window takes the height of the Health tab when the tab
+// shows, and does not grow when the tab grows later (ruling R296). For
+// example, the app first shows the saved output (`flare-engine last`), and
+// an older engine saved it without the feed source, so the tab has no feed
+// line (R317). A scan then gives an output with the feed source while the
+// tab shows, which adds the feed line to the Last scan section (owner
+// report: the feed line was cut in half, and the rule of "Not checked" ran
+// through it). Each row draws the tab once in a view of its own size, then
+// changes the presenter and draws the tab again in a view of the same size,
+// as the window does:
+// - a tab with parts below the last scan, which gets the feed line;
+// - a clear tab, which has no parts that can give up height, and gets the
+//   feed line;
+// - a tab with one part on old data, after a scan that failed in the sync
+//   with a long error, which adds the footer error, a longer cause and "Scan
+//   now": more height than the part has.
+// The whole tab must scroll in the window (R380). The window shows the top
+// of the tab as the same tab with all the room it needs draws it, so no
+// line is squeezed or drawn over, and a scroll view ends at the bottom of
+// the window, so the lines below can be reached.
+@MainActor
+@Test(arguments: [
+    ("feed line", "settings-health-grows-feed-line"),
+    ("clear", "settings-health-grows-clear"),
+    ("failed scan", "settings-health-grows-failed-scan"),
+])
+func theHealthTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(change: String, name: String) async throws {
+    let presenter = Presenter()
+    let feed = change == "failed scan" ? "2026-10-29T06:00:00Z" : "2026-11-04T09:00:00Z"
+    let items = change == "clear" ? 0 : change == "failed scan" ? 1 : 12
+    let saved = try healthOutput(feed: feed, items: items)
+    let now = saved.generated.addingTimeInterval(change == "failed scan" ? 120 * 3_600 : 5 * 60)
+    presenter.apply(.output(saved), now: now)
+    func tab() -> some View {
+        HealthTab(presenter: presenter, now: { now })
+            .environment(\.scanNow, ScanNowAction {})
+            .environment(\.colorScheme, .dark)
+    }
+    let window = NSHostingView(rootView: tab())
+    for _ in 0..<20 {
+        window.layoutSubtreeIfNeeded()
+        window.frame.size = window.fittingSize
+        await Task.yield()
+    }
+
+    if change == "failed scan" {
+        presenter.apply(
+            .failed(
+                "feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory; "
+                    + "read shard npm: open /Volumes/feed/shards/npm/0001.zst: no such file or directory; "
+                    + "read shard PyPI: open /Volumes/feed/shards/PyPI/0001.zst: no such file or directory; "
+                    + "read shard Go: open /Volumes/feed/shards/Go/0001.zst: no such file or directory"),
+            now: now)
+    } else {
+        let scanned = try healthOutput(feed: feed, items: items, source: "127.0.0.1:9787")
+        presenter.apply(.output(scanned), now: now)
+    }
+    for _ in 0..<20 {
+        window.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    let shown = try bitmap(of: window, name: name)
+
+    // The same tab with all the room it needs.
+    let roomy = NSHostingView(rootView: tab())
+    for _ in 0..<20 {
+        roomy.layoutSubtreeIfNeeded()
+        roomy.frame.size = roomy.fittingSize
+        await Task.yield()
+    }
+    #expect(roomy.bounds.height > window.bounds.height, "\(name): the tab did not grow")
+    // The window shows the top of the whole tab, as the roomy tab draws it,
+    // so no line was squeezed or drawn over.
+    let whole = try bitmap(of: roomy, name: "\(name)-roomy")
+    #expect(differentRows(shown, whole) == 0, "\(name): the window does not show the top of the tab")
+    // The rest can be reached: a scroll view ends at the bottom of the
+    // window, where the tab is cut.
+    let scroll = try #require(firstScroll(in: window), "\(name): nothing scrolls")
+    let frame = window.convert(scroll.bounds, from: scroll)
+    let bottom = window.isFlipped ? window.bounds.maxY - frame.maxY : frame.minY - window.bounds.minY
+    #expect(abs(bottom) <= 0.5, "\(name): the scroll ends \(bottom) points above the bottom")
+}
+
+/// bitmap draws `view` at its size, writes it to `name`.png and gives the
+/// drawing.
+@MainActor
+private func bitmap(of view: NSView, name: String) throws -> NSBitmapImageRep {
+    let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds), "\(name) did not render")
+    view.cacheDisplay(in: view.bounds, to: rep)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    let url = settingsRenders.appending(path: "\(name).png")
+    try png.write(to: url)
+    print("render: \(url.path)")
+    return rep
+}
+
+/// differentRows counts the rows of pixels of `top` that differ from the
+/// same rows at the top of `whole`. Row 0 is the top in both. A channel
+/// that differs by a few steps is the same: the edge of the "Scan now"
+/// button is drawn one step apart in two hosting views.
+private func differentRows(_ top: NSBitmapImageRep, _ whole: NSBitmapImageRep) -> Int {
+    guard top.pixelsWide == whole.pixelsWide, top.bytesPerRow == whole.bytesPerRow,
+          top.pixelsHigh <= whole.pixelsHigh, let a = top.bitmapData, let b = whole.bitmapData
+    else { return Int.max }
+    return (0..<top.pixelsHigh).filter { row in
+        (0..<top.bytesPerRow).contains { abs(Int(a[row * top.bytesPerRow + $0]) - Int(b[row * whole.bytesPerRow + $0])) > 4 }
+    }.count
+}
+
+/// firstScroll gives the first scroll view in `view`.
+@MainActor
+private func firstScroll(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView { return scroll }
+    return view.subviews.lazy.compactMap { firstScroll(in: $0) }.first
 }
