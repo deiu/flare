@@ -95,6 +95,11 @@ plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
 
+# The icon goes in before the signing, because the signature seals every
+# file under Resources; scripts/make-app-icon.sh makes the committed file.
+mkdir -p "$app/Contents/Resources"
+cp app/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+
 # Sign the inner engine first, then the bundle. No --deep, so each
 # signature stays its own.
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"

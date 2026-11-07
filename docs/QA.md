@@ -279,6 +279,10 @@ Stage 4:
 28. During steps 20 to 27, check that no notification came, no scan ran and no setting changed that you did not start. The exceptions are the scan after each folder change (R195), the summary of step 21, the scans of the app's schedule (at launch and every 4 hours), and the notifications that these scans and the summary give. If something else happened, tell the agent what and when.
 29. Code folders and cloud folders: if you choose your home folder as a code folder, a scan must not show macOS privacy prompts for the data of other apps (R293). Each cloud folder that you did not choose (iCloud Drive, a folder in `~/Library/CloudStorage`) shows once on the Health page with the sentence "This is a cloud folder. ..." (R293). A folder that Flare may not read (Documents, Desktop, Downloads without access) shows with the access sentence (R290, R292). If a privacy prompt shows when Flare looks for iCloud Drive or lists CloudStorage, tell the agent.
 
+App icon:
+
+30. After `make app` and the copy to `/Applications`, look for the app icon (R295). It is the lavender arc flare on a dark rounded square. It must show in Finder, in the title bar of the Settings window, in System Settings, General, Login Items, and in the Flare notification banners. If the old generic app icon shows, macOS may keep an old icon in its cache: run `killall Dock`, or log out and log in, and look again. macOS 26 can show an icon of the older `.icns` kind inside a gray rounded square or with a glass effect. That is macOS and not a bad file; if you do not like it, tell the agent, because an Icon Composer `.icon` file is the native fix.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
