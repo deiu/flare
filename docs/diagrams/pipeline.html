@@ -33,11 +33,11 @@
   <div class="frame">
     <p class="eyebrow">Data flow · Flare pipeline</p>
     <h1>From sources to a signed feed</h1>
-    <p class="sub">A launchd job, or the Docker service of docker-compose.yml, runs the pipeline once an hour. It stores the records, then signs and publishes the feed. The signed manifest also says until when it is valid, and can announce the next key or move the feed.</p>
+    <p class="sub">A launchd job, or the Docker service of docker-compose.yml, runs the pipeline once an hour. It stores the records, then signs and publishes the feed. The signed manifest also says until when it is valid, and can announce the next key or move the feed. The signal shards are kev, epss and severity; the old signals shard stays for apps of an older build while legacy_signals is true. Next to the manifest, an unsigned changes.atom lists the last 100 publishes that changed a record, for people.</p>
     <div class="diagram-container">
 <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pipeline-title pipeline-desc">
 <title id="pipeline-title">Flare pipeline data flow</title>
-<desc id="pipeline-desc">A launchd job (or the Docker service) starts the pipeline run, which reads four source groups, stores them in pipeline.db, publishes zstd shards, signs the manifest with Ed25519 (with its expires time, and a next_key or moved_to when the config sets them) and writes the feed folder.</desc>
+<desc id="pipeline-desc">A launchd job (or the Docker service) starts the pipeline run, which reads four source groups, stores them in pipeline.db, publishes zstd shards (the signal shards kev, epss and severity, and the legacy signals shard while legacy_signals is true), signs the manifest with Ed25519 (with its expires time, and a next_key or moved_to when the config sets them) and writes the feed folder, with an unsigned changes.atom next to the manifest.</desc>
 <defs>
 <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/></pattern>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -103,13 +103,15 @@
 <text x="616.0" y="290.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">pipeline.db · SQLite</text>
 <text x="616.0" y="304.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">records · change log</text>
 <text x="616.0" y="318.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">CVE facts · state</text>
-<rect x="776" y="248" width="160" height="80" rx="6" fill="#f5f5f5"/>
-<rect x="776" y="248" width="160" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="776" y="248" width="160" height="108" rx="6" fill="#f5f5f5"/>
+<rect x="776" y="248" width="160" height="108" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
 <rect x="784" y="256" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
 <text x="798.0" y="265" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PUB</text>
 <text x="856.0" y="282.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Publish</text>
 <text x="856.0" y="298.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">zstd shards, snapshots</text>
 <text x="856.0" y="312.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">deltas, retention</text>
+<text x="856.0" y="326.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">kev · epss · severity</text>
+<text x="856.0" y="340.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">+ legacy signals</text>
 <rect x="1016" y="248" width="200" height="80" rx="6" fill="#f5f5f5"/>
 <rect x="1016" y="248" width="200" height="80" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
 <rect x="1024" y="256" width="32" height="12" rx="2" fill="transparent" stroke="rgba(235,108,54,0.50)" stroke-width="0.8"/>
@@ -117,13 +119,14 @@
 <text x="1116.0" y="282.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Sign manifest</text>
 <text x="1116.0" y="298.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Ed25519 · feed.key stays here</text>
 <text x="1116.0" y="312.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">expires · next_key · moved_to</text>
-<rect x="1016" y="384" width="200" height="80" rx="6" fill="#f5f5f5"/>
-<rect x="1016" y="384" width="200" height="80" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+<rect x="1016" y="384" width="200" height="96" rx="6" fill="#f5f5f5"/>
+<rect x="1016" y="384" width="200" height="96" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
 <rect x="1024" y="392" width="32" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
 <text x="1040.0" y="401" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FEED</text>
 <text x="1116.0" y="418.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Feed folder</text>
 <text x="1116.0" y="434.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">signed manifest + shards</text>
-<text x="1116.0" y="448.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">serve: optional HTTP</text>
+<text x="1116.0" y="448.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">changes.atom (unsigned)</text>
+<text x="1116.0" y="462.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">serve: optional HTTP</text>
 
 <line x1="40" y1="624" x2="1240" y2="624" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
 <text x="40" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>

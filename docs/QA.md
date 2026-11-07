@@ -1,6 +1,6 @@
 # Flare: QA plans
 
-This file holds the live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app, section 4c is the check of app stages 3 and 4, and section 4d is the check of phase 1 of the feed hosting (the feed decoupling).
+This file holds the live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app, section 4c is the check of app stages 3 and 4, section 4d is the check of phase 1 of the feed hosting (the feed decoupling), section 4e is the check of the Docker feed service, and section 4f is the check of phases 2 and 3 of the feed hosting.
 
 The engine check is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.
 
@@ -339,6 +339,59 @@ The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/
 10. Restart the Mac, with Docker Desktop set to start at login. After the login, `docker compose ps` shows both services running, and `launchctl print gui/$(id -u)/com.flare.pipeline` says that the job is not loaded.
 
 Tell the agent what looks wrong.
+
+## 4f. Feed hosting phases 2 and 3, please verify
+
+Phase 2 of the feed hosting splits the `signals` shard into `kev`, `epss` and `severity`, and writes an Atom changelog, `changes.atom`, next to the manifest (spec `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.7 and 5.8; plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`, Tasks 1 to 8; rulings R381 to R386 and R398 to R406). The pipeline still publishes the old `signals` shard for apps of an older build while `legacy_signals` is true (the default). The new engine reads only the three new shards, and its database goes to schema 6. Phase 3 uploads the feed to Cloudflare R2. An agent built phase 2 and cannot run the app or your Docker feed service. Do these steps **(owner)**.
+
+### Part A: the signals split and the changelog (phase 2)
+
+Spec 5.7 sets the order: the pipeline with the split runs first, and keeps `signals`; then the new app is built. The steps are for the Docker feed service, which runs the owner's feed (2026-11-07). Run them in the repo folder. `<port>` is `FLARE_FEED_PORT` of `.env` (9787 on the owner's Mac; 8787 when `.env` does not set it).
+
+Use one terminal for all the steps. The commands of step 1 set `eng`, `db` and `port`, and the later steps use them.
+
+1. Before the update, save what the installed app sees, the number of marks, and the signal shards of the manifest. Put your port in place of `<port>`:
+
+   ```sh
+   eng=/Applications/Flare.app/Contents/MacOS/flare-engine
+   db=~/Library/Application\ Support/Flare/engine/engine.db
+   port=<port>
+   "$eng" last | jq -S '{feed_seq, findings: ([.findings[], .marked[] | {key, severity: .severity.level, kev: (.kev != null), apple_exploited, google_exploited, epss, percentile, tier}] | sort_by(.key))}' > ~/flare-before.json
+   sqlite3 -readonly "$db" "select count(*) from marks"
+   curl -s "http://127.0.0.1:$port/manifest.json" | jq -r .body | base64 -d | jq '{seq, shards: (.shards | with_entries(select(.key == "kev" or .key == "epss" or .key == "severity" or .key == "signals")) | map_values(.records))}' > ~/flare-shards-before.json
+   cat ~/flare-shards-before.json
+   ```
+
+   The last command shows only `signals`. On 2026-11-07, the Docker feed had 107,283 records in `signals` at seq 14. `~/flare-before.json` is only for reference: the update brings new data, for example new EPSS scores, so step 10 compares two other files.
+2. Update the pipeline first: `git pull`, then `make docker-rebuild`. It builds the image with the new code and makes new containers; the first run starts at once. Follow it with `docker compose logs -f pipeline` until the line `flare-hourly: run ended with exit code`. Exit code 0 means that every source worked. When one source fails, the run ends with exit code 2 and the feed is still published; that is not a failure of this check.
+3. `docker compose exec pipeline flare-pipeline runs --limit 1` shows that run as `published`, or as `partial` after exit code 2 (the feed was published). The first run with the split adds the three new shards; that is not a drop.
+4. The manifest lists the three new shards and the old one. Run the `curl` command of step 1 again into `~/flare-shards-after.json`, then compare the two files:
+
+   ```sh
+   curl -s "http://127.0.0.1:$port/manifest.json" | jq -r .body | base64 -d | jq '{seq, shards: (.shards | with_entries(select(.key == "kev" or .key == "epss" or .key == "severity" or .key == "signals")) | map_values(.records))}' > ~/flare-shards-after.json
+   diff ~/flare-shards-before.json ~/flare-shards-after.json
+   ```
+
+   The seq is higher. `signals` has about as many records as in `~/flare-shards-before.json`; a small change comes from new data. `kev` has about the number of CVEs with a KEV entry, an Apple note or a Google note (about 1,800 in the store of the Docker feed on 2026-11-07). `epss` and `severity` each have fewer records than `signals`.
+5. The old app still works. Press "Scan now" with the installed app, before you build the new one. The Health tab shows no missing shard. When the scan is done, save what the old app sees of the new feed:
+
+   ```sh
+   "$eng" last | jq -S '{feed_seq, findings: ([.findings[], .marked[] | {key, severity: .severity.level, kev: (.kev != null), apple_exploited, google_exploited, epss, percentile, tier}] | sort_by(.key))}' > ~/flare-old-app.json
+   ```
+
+6. `curl -s "http://127.0.0.1:$port/changes.atom" | xmllint --noout -` prints nothing. `curl -s "http://127.0.0.1:$port/changes.atom" | head -40`: the newest entry names the seq of step 3 and has the lines "kev: new snapshot, … records", "epss: new snapshot, …" and "severity: new snapshot, …".
+7. Build the new app with the address of the Docker feed: `FLARE_FEED_URL="http://127.0.0.1:$port/" make app`, then `make install`. Press "Scan now" once. Do not run `flare-engine sync --reset`. The scan finishes with no error about the feed.
+
+For steps 8 to 10, use the same terminal, or set `eng` and `db` again as in step 1.
+
+8. The database was upgraded and kept its marks: `sqlite3 -readonly "$db" "pragma user_version"` prints 6, and `sqlite3 -readonly "$db" "select count(*) from marks"` gives the number of step 1.
+9. `"$eng" last | jq '{missing, stale, errors}'` shows no `kev`, `epss`, `severity` or `signals`.
+10. Run the command of step 5 again into `~/flare-new-app.json`, and `diff ~/flare-old-app.json ~/flare-new-app.json`. Look at `feed_seq` first. When it is the same in both files, both scans used the same feed, and there is no difference: the split changed no finding. When it is not the same, a publish came between the two scans, and a changed record or signal can explain a difference. Tell the agent about any difference that you cannot explain from the feed.
+11. Your other Mac: when it runs a Flare app, update that app too. Build it with the address of the feed that this Mac reads, as in step 7, and only after the pipeline of that feed has the split (steps 2 to 4). The new app reads only the three new shards, so an app that reads the feed of an old pipeline gets no KEV data until that pipeline has the split (R386). Then answer item 3 of "Open questions for the owner" in the plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`: when does the `signals` overlap end (`legacy_signals: false` in your configs)?
+
+Tell the agent what looks wrong.
+
+Part B (phase 3) comes with Task 20.
 
 ## 5. Decisions that wait for the owner
 

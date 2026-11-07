@@ -35,8 +35,9 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   direction, the boards and their renders.
 - `docs/QA.md`: the live QA plans (the engine, Task 23, the app stage 1
   check in section 4b, the app stages 3 and 4 check in section 4c, the
-  feed decoupling check in section 4d and the Docker feed service check in
-  section 4e), the owner's "please verify" lists
+  feed decoupling check in section 4d, the Docker feed service check in
+  section 4e and the feed hosting phases 2 and 3 check in section 4f), the
+  owner's "please verify" lists
   and the decisions that wait for the owner.
 
 ## Repo map
