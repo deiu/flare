@@ -17,6 +17,7 @@ import (
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
 	"github.com/deiu/flare/internal/store"
+	"github.com/deiu/flare/internal/upload"
 )
 
 // deadURL is a local address where nothing listens, so no test can reach
@@ -197,11 +198,26 @@ func TestRunPartialFailureExitCode(t *testing.T) {
 		{"fatal", partial, errors.New("open store: disk full"), 1},
 		{"unknown source", pipeline.Report{}, pipeline.ErrUnknownSource, 64},
 		{"shard drop", partial, &publish.DropError{Drops: []publish.Drop{{Shard: "npm", Was: 150, Now: 20}}}, 4},
+		{"upload failed", pipeline.Report{UploadErr: errors.New("PUT: status 500")}, nil, 5},
+		{"upload failed and a source failed gives 5", pipeline.Report{Errors: partial.Errors, UploadErr: errors.New("PUT: status 500")}, nil, 5},
+		{"upload drop refusal gives 4", pipeline.Report{UploadErr: &publish.DropError{}}, &publish.DropError{}, 4},
+		{"fatal error beats a failed upload", pipeline.Report{UploadErr: errors.New("PUT: status 500")}, errors.New("disk full"), 1},
 	}
 	for _, c := range cases {
 		if got := exitCode(c.rep, c.err); got != c.want {
 			t.Errorf("%s: exitCode = %d, want %d", c.name, got, c.want)
 		}
+	}
+}
+
+func TestUploadFlagDefaults(t *testing.T) {
+	var f cmdFlags
+	set := newFlagSet("upload", &f, &bytes.Buffer{})
+	if err := set.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.timeout != time.Hour || f.acceptDrops || f.check {
+		t.Fatalf("flags = %+v, want a 1h timeout and no other flag", f)
 	}
 }
 
@@ -373,5 +389,98 @@ func TestRunsListsARunMadeByRun(t *testing.T) {
 	out.Reset()
 	if code := dispatch([]string{"runs", "--config", cfg}, &out, &errw); code != 0 || strings.Count(out.String(), "\n") != 1 {
 		t.Fatalf("runs = %d, output:\n%s", code, out.String())
+	}
+}
+
+func TestPrintSummaryShowsTheUploadLine(t *testing.T) {
+	st := upload.Stats{Files: 4, Bytes: 12_300_000, Deleted: 1}
+	base := pipeline.Report{Stats: map[string]source.Stats{}, Upload: st, UploadDuration: 3 * time.Second, UploadRan: true}
+	base.Manifest.Seq = 7
+
+	var out bytes.Buffer
+	printSummary(&out, nil, base)
+	if want := "manifest seq=7\nupload files=4 bytes=12.3MB deleted=1 duration=3s\n"; out.String() != want {
+		t.Errorf("summary %q, want %q", out.String(), want)
+	}
+
+	failed := base
+	failed.UploadErr = errors.New("PUT manifest.json: status 500")
+	out.Reset()
+	printSummary(&out, nil, failed)
+	if want := "manifest seq=7\nupload error: PUT manifest.json: status 500\n"; out.String() != want {
+		t.Errorf("summary %q, want %q", out.String(), want)
+	}
+
+	refused := base
+	refused.UploadErr = &publish.DropError{}
+	refused.Drops = []publish.Drop{{Shard: "npm", Was: 150, Now: 20}}
+	out.Reset()
+	printSummary(&out, nil, refused)
+	if strings.Contains(out.String(), "upload") || !strings.Contains(out.String(), "refused: shard npm has 20 records") {
+		t.Errorf("summary %q: want the refused line and no upload line", out.String())
+	}
+
+	out.Reset()
+	printSummary(&out, nil, pipeline.Report{Stats: map[string]source.Stats{}})
+	if out.Len() != 0 {
+		t.Errorf("summary %q: want nothing when the upload did not run", out.String())
+	}
+}
+
+func TestRunsShowsTheUploadFields(t *testing.T) {
+	cfg, dir := writeConfig(t)
+	db := filepath.Join(dir, "state", "pipeline.db")
+	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	rec := func(result string, up store.UploadRun, offset time.Duration) store.RunRecord {
+		return store.RunRecord{Start: start.Add(offset), End: start.Add(offset + time.Minute), Seq: 1, Result: result, Upload: up}
+	}
+	for _, r := range []store.RunRecord{
+		rec(store.ResultPublished, store.UploadRun{}, 0), // a run of an older build
+		rec(store.ResultPublished, store.UploadRun{Duration: time.Second, Files: 4, Bytes: 12_300_000, Deleted: 2}, time.Hour),
+		rec(store.ResultNotUploaded, store.UploadRun{Duration: time.Second, Error: "PUT manifest.json: status 500"}, 2*time.Hour),
+	} {
+		if r.Result == store.ResultNotUploaded {
+			// A source failed too: the run still counts it.
+			r.Sources = []store.SourceRun{{Name: "kev", Error: "status 500"}}
+		}
+		if err := st.RecordRun(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"runs", "--config", cfg, "--sources"}, &out, &errw); code != 0 {
+		t.Fatalf("exit code %d; stderr %q", code, errw.String())
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	// Newest first: not_uploaded, its upload error line and source line,
+	// published with an upload, published by an older build.
+	if len(lines) != 5 {
+		t.Fatalf("output:\n%s\nwant 5 lines", out.String())
+	}
+	if fieldsOf(lines[0])["failed_sources"] != "1" {
+		t.Errorf("line %q: want the failed source counted", lines[0])
+	}
+	if !strings.Contains(lines[0], " not_uploaded ") || strings.Contains(lines[0], "upload_files=") == false {
+		t.Errorf("line %q: want not_uploaded with upload fields", lines[0])
+	}
+	if lines[1] != "  upload error: PUT manifest.json: status 500" {
+		t.Errorf("line %q: want the upload error", lines[1])
+	}
+	f := fieldsOf(lines[3])
+	if f["upload_files"] != "4" || f["upload_bytes"] != "12.3MB" || f["upload_deleted"] != "2" {
+		t.Errorf("line %q: want the upload counts", lines[3])
+	}
+	if strings.Contains(lines[4], "upload_") {
+		t.Errorf("line %q: a run of an older build shows no upload fields", lines[4])
 	}
 }

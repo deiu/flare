@@ -25,6 +25,7 @@ import (
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source/cvelist"
 	"github.com/deiu/flare/internal/store"
+	"github.com/deiu/flare/internal/upload"
 )
 
 // Exit codes.
@@ -33,7 +34,8 @@ const (
 	exitFatal         = 1  // store, signing key, config, mapping or publish error
 	exitSourceFailed  = 2  // the run published, but one or more sources failed
 	exitLocked        = 3  // another run holds the lock
-	exitShardDrop     = 4  // the publish was refused because shards lost many records
+	exitShardDrop     = 4  // the publish or the upload was refused because shards lost many records
+	exitNotUploaded   = 5  // the run published the feed in the local folder, but the upload failed
 	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
 	defaultServeAddr  = "127.0.0.1:8787"
 	defaultRunsLimit  = 20
@@ -43,9 +45,9 @@ const (
 	defaultTimeout = 3 * time.Hour
 )
 
-const usage = "usage: flare-pipeline <run|runs|serve|keygen|mapping-candidates> [flags]"
+const usage = "usage: flare-pipeline <run|runs|upload|serve|keygen|mapping-candidates> [flags]"
 
-var subcommands = []string{"run", "runs", "serve", "keygen", "mapping-candidates"}
+var subcommands = []string{"run", "runs", "upload", "serve", "keygen", "mapping-candidates"}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
@@ -54,10 +56,10 @@ func main() {
 
 // cmdFlags holds the parsed flags of one subcommand.
 type cmdFlags struct {
-	config, query, addr, only  string
-	full, acceptDrops, sources bool
-	nice, limit                int
-	timeout                    time.Duration
+	config, query, addr, only         string
+	full, acceptDrops, sources, check bool
+	nice, limit                       int
+	timeout                           time.Duration
 }
 
 // newFlagSet returns the flag set of subcommand name, bound to f.
@@ -75,6 +77,10 @@ func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
 	case "runs":
 		set.IntVar(&f.limit, "limit", defaultRunsLimit, "how many of the newest runs to show")
 		set.BoolVar(&f.sources, "sources", false, "also show one line for each source of each run")
+	case "upload":
+		set.BoolVar(&f.acceptDrops, "accept-drops", false, "upload even when shards of the bucket lost many records (this upload only)")
+		set.DurationVar(&f.timeout, "timeout", defaultUploadTimeout, "stop the upload or the check after this time (0 means no limit)")
+		set.BoolVar(&f.check, "check", false, "only check that every file of the manifest of the bucket is there, and print the curl lines for public_url")
 	case "serve":
 		set.StringVar(&f.addr, "addr", defaultServeAddr, "address to serve the feed folder on")
 	case "mapping-candidates":
@@ -109,6 +115,11 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return runCmd(f, stdout, stderr)
 	case "runs":
 		return runsCmd(f, stdout, stderr)
+	case "upload":
+		if f.check {
+			return uploadCheckCmd(f.config, f.timeout, stdout, stderr)
+		}
+		return uploadCmd(f, stdout, stderr)
 	case "serve":
 		return serveCmd(f.config, f.addr, stderr)
 	case "keygen":
@@ -181,6 +192,11 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
 	}
+	for _, e := range []error{err, rep.UploadErr} {
+		if h := hintFor(e); h != "" {
+			fmt.Fprintln(stderr, h)
+		}
+	}
 	return exitCode(rep, err)
 }
 
@@ -206,16 +222,14 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	if rep.Manifest.Seq != 0 {
 		fmt.Fprintf(w, "manifest seq=%d\n", rep.Manifest.Seq)
 	}
+	printUpload(w, rep.UploadRan, rep.Upload, rep.UploadDuration, rep.UploadErr)
 	if rep.CompactNote != "" {
 		fmt.Fprintln(w, rep.CompactNote)
 	}
 	if rep.CompactErr != nil {
 		fmt.Fprintf(w, "compact error: %v\n", rep.CompactErr)
 	}
-	for _, d := range rep.Drops {
-		fmt.Fprintf(w, "refused: shard %s has %d records, the last publish had %d; check the source, or run again with --accept-drops\n",
-			d.Shard, d.Now, d.Was)
-	}
+	printDrops(w, rep.Drops)
 	if !rep.End.IsZero() {
 		var runs []store.SourceRun
 		for _, n := range names {
@@ -231,6 +245,29 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 			line += " compact_duration=" + roundDuration(rep.CompactDuration)
 		}
 		fmt.Fprintln(w, line+totalFields(runs))
+	}
+}
+
+// printDrops prints one line per shard that refused a publish or an upload,
+// with what the owner can do about it.
+func printDrops(w io.Writer, drops []publish.Drop) {
+	for _, d := range drops {
+		fmt.Fprintf(w, "refused: shard %s has %d records, the last publish had %d; check the source, or run again with --accept-drops\n",
+			d.Shard, d.Now, d.Was)
+	}
+}
+
+// printUpload prints the line of an upload that ran: its counts and duration,
+// or its error. It prints nothing when the upload did not run. A refused
+// upload has its own "refused:" lines, so it gets no error line here.
+func printUpload(w io.Writer, ran bool, st upload.Stats, d time.Duration, err error) {
+	switch {
+	case !ran:
+	case errors.Is(err, publish.ErrShardDrop):
+	case err != nil:
+		fmt.Fprintf(w, "upload error: %v\n", err)
+	default:
+		fmt.Fprintf(w, "upload files=%d bytes=%s deleted=%d duration=%s\n", st.Files, humanBytes(st.Bytes), st.Deleted, roundDuration(d))
 	}
 }
 
@@ -339,21 +376,30 @@ func runsCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		failed := 0
 		// A source that was cut short by a stop or a store failure is not a
 		// failed source, as in the exit code of the run.
-		if r.Result == store.ResultPublished || r.Result == store.ResultPartial || r.Result == store.ResultRefused {
+		if r.Result == store.ResultPublished || r.Result == store.ResultPartial || r.Result == store.ResultRefused || r.Result == store.ResultNotUploaded {
 			for _, sr := range r.Sources {
 				if sr.Error != "" {
 					failed++
 				}
 			}
 		}
-		fmt.Fprintf(stdout, "%s duration=%s %s %s seq=%d failed_sources=%d%s\n",
+		upRan := r.Upload != (store.UploadRun{})
+		upFields := ""
+		if upRan {
+			upFields = fmt.Sprintf(" upload_files=%d upload_bytes=%s upload_deleted=%d",
+				r.Upload.Files, humanBytes(r.Upload.Bytes), r.Upload.Deleted)
+		}
+		fmt.Fprintf(stdout, "%s duration=%s %s %s seq=%d failed_sources=%d%s%s\n",
 			r.Start.Local().Format("2006-01-02 15:04:05"), roundDuration(r.End.Sub(r.Start)),
-			kind, r.Result, r.Seq, failed, totalFields(r.Sources))
+			kind, r.Result, r.Seq, failed, totalFields(r.Sources), upFields)
 		if !f.sources {
 			continue
 		}
 		if r.Error != "" {
 			fmt.Fprintf(stdout, "  error: %s\n", r.Error)
+		}
+		if r.Upload.Error != "" {
+			fmt.Fprintf(stdout, "  upload error: %s\n", r.Upload.Error)
 		}
 		for _, sr := range r.Sources {
 			line := fmt.Sprintf("  %s puts=%d deletes=%d warnings=%d%s", sr.Name, sr.Puts, sr.Deletes, sr.Warnings, sourceFields(sr))
@@ -377,6 +423,10 @@ func exitCode(rep pipeline.Report, err error) int {
 		return exitShardDrop
 	case err != nil:
 		return exitFatal
+	// Before the failed sources: a stuck public feed must show in the log
+	// even when a source failed too (R392).
+	case rep.UploadErr != nil:
+		return exitNotUploaded
 	case len(rep.Errors) > 0:
 		return exitSourceFailed
 	default:

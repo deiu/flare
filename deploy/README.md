@@ -77,15 +77,15 @@ launchctl bootout gui/$(id -u)/com.flare.pipeline
 
 ## Logs
 
-The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Each run prints one line per source and the manifest sequence number. A refused publish prints one `refused:` line per shard instead of the sequence number.
+The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Each run prints one line per source and the manifest sequence number. With the upload on, a line `upload files=... bytes=... deleted=... duration=...` or `upload error: ...` follows it. A refused publish prints one `refused:` line per shard instead of the sequence number. A refused upload (the drop check against the bucket) prints `manifest seq=` first, because the local feed was published, then the `refused:` lines.
 
 Each source line also has `duration=`, `bytes=` (the bytes that the HTTP client read from the network for the source: the compressed size on the wire, headers and TLS overhead included) and `requests=` (the HTTP requests, each retry counted). A Git source (`homebrew`) shows `unknown` for both, because it does not download through the HTTP client; `nodejs` shows only its HTTP part. When a source waited for the rate limit, its line adds `limiter_wait=` (time in the limiter), `limiter_waits=` (how many requests waited) and `rate_limit_backoff=` (the retry wait after a 429 or 503 answer). When the NVD lookups stop early because of a rate limit answer, the `nvd` line adds `rate_limit_stop` and `skipped=` (how many CVEs were not looked up). The last line is `run duration=` with the total time, the publish and compaction times, and the sums of the downloads and waits. The log has the same numbers in the `source done`, `published` and `compaction done` lines.
 
-Every run that reached the database is also stored in `pipeline.db` for 90 days: the times, the result (`published`, `partial`, `refused`, `stopped` or `failed`), the seq and one row per source. To see the newest runs, also those of `make feed`, use:
+Every run that reached the database is also stored in `pipeline.db` for 90 days: the times, the result (`published`, `partial`, `not_uploaded`, `refused`, `stopped` or `failed`), the seq and one row per source. To see the newest runs, also those of `make feed`, use:
 
     bin/flare-pipeline runs [--config pipeline.local.yaml] [--limit 20] [--sources]
 
-It prints one line per run, newest first. `--sources` adds one line for each source and the run error. The command only reads, takes no lock and works while a run is going. It never makes the database file; SQLite may leave empty `-wal` and `-shm` files next to an existing database. When there is no database yet, or no run was stored yet, it prints `no runs recorded yet`.
+It prints one line per run, newest first. When the run uploaded the feed (see "Upload the feed to Cloudflare R2"), the line also has `upload_files=`, `upload_bytes=` and `upload_deleted=`. `--sources` adds one line for each source, the run error and the `upload error:` of a failed upload. The command only reads, takes no lock and works while a run is going. It never makes the database file; SQLite may leave empty `-wal` and `-shm` files next to an existing database. When there is no database yet, or no run was stored yet, it prints `no runs recorded yet`.
 
 Exit codes:
 
@@ -93,7 +93,8 @@ Exit codes:
 - 1: a fatal error (store, signing key, config, mapping or publish), the run deadline (`--timeout`) passed, or the run got a stop signal (Control-C or `launchctl bootout`). Look at the log for the cause. After a stop signal, a second Control-C ends the process at once.
 - 2: one or more sources failed. The run still published the feed; a failed source keeps its data from earlier runs.
 - 3: another run holds the lock. This run did nothing.
-- 4: the run refused to publish, because one or more shards lost many records since the last publish. See "refused: shard ... has ... records" below.
+- 4: the run refused to publish, because one or more shards lost many records since the last publish. See "refused: shard ... has ... records" below. The upload to the bucket gives 4 too, when the manifest of the bucket shows such a loss.
+- 5: the run published the feed in the local folder, but the upload to the bucket failed. The next run uploads what is missing, which fixes a network or bucket error. Two errors need you, and a new run does not fix them: `upload: the bucket holds a newer feed than this Mac` (restore the newer `pipeline.db` and feed folder, or move both away) and `upload: a file in the bucket has other bytes at the same path` (find the file with `upload --check` and delete that object in the bucket). The run prints a hint for each on stderr. This code wins over 2: a failed upload and a failed source together give 5. A stop signal or `--timeout` during the upload is exit 1, as for any stopped run.
 - 64: a usage error.
 
 ### "this run would be seq N" (exit 1)
@@ -106,6 +107,8 @@ The run refuses to start when the feed folder holds a newer feed than `pipeline.
 ### "refused: shard X has N records" (exit 4)
 
 The run refuses to publish when a shard lost more than 100 records and more than 10% of its records since the last publish. A source that changes its format can give far fewer records with no error, and this check stops such a loss before it reaches the engines. The feed stays as it was. The run summary in the log has one line per shard, for example `refused: shard npm has 20 records, the last publish had 150`. The sources kept the new data in `pipeline.db`, so each next run is refused too, until the counts come back or you accept the loss. For an OSV or CVE List source, the counts come back only after a `--full` run (see below).
+
+The upload has the same check against the manifest of the bucket (exit 4 too). Then the local feed was already published, and the summary prints `manifest seq=` and the `refused:` lines. No new run is needed: `flare-pipeline upload --accept-drops` uploads the current local feed and accepts the loss for that upload. Without it, each next run is refused at the upload too.
 
 To find the cause:
 
@@ -136,6 +139,30 @@ To rotate the signing key:
 2. Set `next_key` in `pipeline.yaml` to the path of `next.key.pub`. Each run now announces it.
 3. In the next app build, add the new public key to `internal/feedtrust/trust.json` (spec 5.1). Do this before the switch, so a Mac that is updated later still trusts the new key.
 4. After at least 90 days, set `signing_key` to the new private key and remove `next_key`. Every Mac that saw the announcement, or that runs a build with the new key, accepts the feed.
+
+## Upload the feed to Cloudflare R2
+
+The pipeline can copy the published feed to a Cloudflare R2 bucket after each run. It is off by default. The design is in `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.9 to 5.13.
+
+1. Make an R2 bucket and an API token with "Object Read & Write" on that bucket only. Write the two values in a file, for example `~/Library/Application Support/flare-pipeline/r2.credentials`, with these lines, and give it mode 600 (`chmod 600`). The pipeline refuses a file that group or other can read.
+
+       access_key_id=<the access key ID>
+       secret_access_key=<the secret access key>
+
+2. Add the `upload` block to the `pipeline.yaml` of the job (the block with its comments is in `pipeline.example.yaml`). Never add it to `pipeline.local.yaml`: `make feed` would then upload.
+
+       upload:
+         enabled: true
+         account_id: <the Cloudflare account ID>
+         bucket: <the bucket name>
+         public_url: https://feed.example.com/
+         credentials_file: ~/Library/Application Support/flare-pipeline/r2.credentials
+
+3. The next run uploads the feed, after the publish. A failed upload gives exit code 5 and the result `not_uploaded`. The local feed is published anyway, and the job retries the upload at its next run (see exit code 5 for the two errors that a retry does not fix).
+
+To upload the current local feed with no run, use `flare-pipeline upload [--config ...] [--accept-drops] [--timeout 1h]`. It takes the run lock, so it stops with exit code 3 while a run goes. `--timeout` (default 1 hour, 0 means no limit) stops a stalled upload. It exits 0 (done), 1 (setup error, for example the upload is off, the credentials file is wrong or the local feed is missing or does not match its manifest; also a stop signal or the timeout), 4 (the manifest of the bucket shows a shard that lost many records; see `--accept-drops` above) or 5 (the upload failed). It records no run in the history. A failed upload of `changes.atom` alone is only a warning and exits 0; the next upload sends it again.
+
+To check the bucket, use `flare-pipeline upload --check`. It reads the manifest of the bucket through the S3 API and sends a HEAD for each file that it names. It prints one `missing:` line for each missing file and one `wrong bytes:` line for each file whose `x-amz-meta-sha256` is not the SHA-256 in the manifest. It exits 1 when a file is missing or wrong, or when the bucket cannot be read, else 0. It takes the same `--timeout`. It also prints how many files have no `x-amz-meta-sha256`, which tells you whether R2 keeps that metadata. When `public_url` is set, it ends with three `curl` lines for you to run by hand. The pipeline sends no request to `public_url`. The check only reads and takes no lock.
 
 ## Look at the feed
 

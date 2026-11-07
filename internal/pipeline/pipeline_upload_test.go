@@ -497,3 +497,29 @@ func TestTheUploadRunsAfterAFailedLocalChangelog(t *testing.T) {
 		t.Error("the manifest is not in the bucket")
 	}
 }
+
+// A stop during the upload is a stopped run: an error, the result stopped,
+// and no compaction (exit code 1, not 5).
+func TestAStopDuringTheUploadIsAStoppedRun(t *testing.T) {
+	w := newWorld(t)
+	b := newBucket(t)
+	w.uploadTo(t, b)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	h := testHooks()
+	h.upload = func(ctx context.Context, st *store.Store, c *upload.Client, o upload.Options, now time.Time) (upload.Stats, error) {
+		cancel(errors.New("stop signal"))
+		return upload.Stats{}, context.Cause(ctx)
+	}
+	compacted := false
+	h.compact = func(st *store.Store, full bool) (string, error) { compacted = true; return "", nil }
+	_, err := run(ctx, w.cfg, Options{}, h)
+	if err == nil || !strings.Contains(err.Error(), "stopped during the upload") {
+		t.Fatalf("err = %v, want a stop during the upload", err)
+	}
+	if compacted {
+		t.Error("the compaction ran after a stop")
+	}
+	if runs := w.history(t); len(runs) != 1 || runs[0].Result != store.ResultStopped {
+		t.Fatalf("history = %+v, want one stopped run", runs)
+	}
+}

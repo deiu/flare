@@ -98,6 +98,9 @@ type Report struct {
 	Upload         upload.Stats
 	UploadDuration time.Duration
 	UploadErr      error
+	// UploadRan is true when the upload step ran, also for one that did
+	// nothing because the bucket was current.
+	UploadRan bool
 }
 
 // hooks holds what tests replace.
@@ -229,12 +232,10 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	// a bad credentials file fails here, before any download.
 	var uc *upload.Client
 	if cfg.Upload.Enabled {
-		creds, err := upload.LoadCredentials(cfg.Upload.CredentialsFile)
+		uc, err = NewUploadClient(cfg, h.retries, h.now)
 		if err != nil {
 			return rep, err
 		}
-		uc = upload.NewClient(cfg.Upload.UploadEndpoint(), cfg.Upload.Bucket, creds,
-			fetch.New(fetch.Options{Concurrency: cfg.HTTPConcurrency, Retries: h.retries}), h.now)
 	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
@@ -417,14 +418,17 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	// compaction still runs.
 	var uploadDrop error
 	if uc != nil {
-		upRan = true
+		upRan, rep.UploadRan = true, true
 		ustart := h.now()
-		pub, _ := key.Public().(ed25519.PublicKey)
-		rep.Upload, rep.UploadErr = h.upload(ctx, st, uc, upload.Options{
-			OutDir: cfg.OutDir, Pub: pub, Grace: cfg.Upload.DeleteGrace,
-			AcceptDrops: o.AcceptDrops, Retired: retiredShards(cfg),
-		}, h.now())
+		rep.Upload, rep.UploadErr = h.upload(ctx, st, uc, UploadOptions(cfg, key, o.AcceptDrops), h.now())
 		rep.UploadDuration = h.now().Sub(ustart)
+		// A stop signal or the deadline during the upload is a stopped run
+		// (exit 1), not a failed upload (exit 5): the owner stopped it, and
+		// the compaction must not start after a stop.
+		if rep.UploadErr != nil && ctx.Err() != nil {
+			h.log.Warn("the run stopped during the upload", "error", rep.UploadErr)
+			return rep, fmt.Errorf("run stopped during the upload: %w", context.Cause(ctx))
+		}
 		switch uerr := rep.UploadErr; {
 		case uerr == nil:
 			h.log.Info("uploaded", "files", rep.Upload.Files, "bytes", rep.Upload.Bytes,
@@ -527,6 +531,28 @@ func sourceLogAttrs(sr store.SourceRun) []any {
 		a = append(a, "rate_limit_stop", true, "skipped", sr.Skipped)
 	}
 	return a
+}
+
+// NewUploadClient returns the client of the bucket in cfg, with the
+// credentials read from the file that cfg names. The run and the command
+// "flare-pipeline upload" both use it, so the two build the client the same
+// way. retries is fetch.Options.Retries; now gives the time of each
+// signature.
+func NewUploadClient(cfg config.Config, retries int, now func() time.Time) (*upload.Client, error) {
+	creds, err := upload.LoadCredentials(cfg.Upload.CredentialsFile)
+	if err != nil {
+		return nil, err
+	}
+	return upload.NewClient(cfg.Upload.UploadEndpoint(), cfg.Upload.Bucket, creds,
+		fetch.New(fetch.Options{Concurrency: cfg.HTTPConcurrency, Retries: retries}), now), nil
+}
+
+// UploadOptions returns the options of one upload of the feed in cfg.OutDir,
+// which key signed.
+func UploadOptions(cfg config.Config, key ed25519.PrivateKey, acceptDrops bool) upload.Options {
+	pub, _ := key.Public().(ed25519.PublicKey)
+	return upload.Options{OutDir: cfg.OutDir, Pub: pub, Grace: cfg.Upload.DeleteGrace,
+		AcceptDrops: acceptDrops, Retired: retiredShards(cfg)}
 }
 
 // retiredShards returns the shards that publish retires for cfg: signals

@@ -107,6 +107,10 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline   # first run now
 
 The log is `~/Library/Logs/flare-pipeline.log`. To stop the job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`.
 
+### Upload the feed to Cloudflare R2 (optional)
+
+The pipeline can copy the feed to an R2 bucket after each run, so that a CDN can serve it. It is off by default. A failed upload gives exit code 5 and the next run tries again; two errors (a bucket that is ahead, and a file with other bytes) need you, and the run says so. `deploy/README.md`, "Upload the feed to Cloudflare R2", has the config, the credentials file, and the commands `flare-pipeline upload` and `flare-pipeline upload --check`.
+
 ### Serve the feed over HTTP without Docker (optional)
 
 ```sh

@@ -26,7 +26,8 @@ child=""
 
 # The shell waits on its child in the background, so a stop signal reaches
 # this trap at once. The trap passes the signal to the run, which stops
-# cleanly without a publish (exit code 1), and waits for it. Without this,
+# cleanly (exit code 1; a stop during the upload comes after the publish, so
+# the local feed is published), and waits for it. Without this,
 # "docker compose stop" would kill the run in the middle.
 stop() {
 	if [ -n "$child" ]; then
@@ -45,7 +46,8 @@ meaning() {
 	1) echo "fatal error, deadline or stop; see the lines above" ;;
 	2) echo "one or more sources failed; the feed was published" ;;
 	3) echo "another run holds the lock; this run did nothing" ;;
-	4) echo "the publish was refused because shards lost many records" ;;
+	4) echo "the publish or the upload was refused because shards lost many records" ;;
+	5) echo "the feed was published in the local folder, but the upload failed" ;;
 	64) echo "usage error" ;;
 	*) echo "unknown exit code" ;;
 	esac
