@@ -32,11 +32,6 @@ CREATE TABLE IF NOT EXISTS affected (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS affected_record ON affected (shard, record_id);
 
-CREATE TABLE IF NOT EXISTS signals (
-    cve  TEXT PRIMARY KEY,
-    json TEXT NOT NULL
-) WITHOUT ROWID;
-
 -- One row per CVE and signal shard, with only the fields of that shard
 -- (feed.SignalPart). Signals joins the rows of a CVE into one feed.Signal.
 CREATE TABLE IF NOT EXISTS signal_parts (

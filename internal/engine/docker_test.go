@@ -227,7 +227,9 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 	}{
 		{"a stale npm shard keeps only npm findings", map[string]string{"npm": "hash"}, nil, false, false, true},
 		{"a missing Ubuntu shard keeps nothing else", map[string]string{"ubuntu-24.04": "not in the feed"}, []string{"ubuntu-24.04"}, false, true, true},
-		{"a stale signals shard covers nothing", map[string]string{"signals": "hash"}, nil, true, false, false},
+		{"a missing kev shard covers nothing", map[string]string{"kev": "not in the feed"}, []string{"kev"}, true, false, false},
+		{"a missing severity shard covers nothing", map[string]string{"severity": "not in the feed"}, []string{"severity"}, true, false, false},
+		{"a stale epss shard covers nothing", map[string]string{"epss": "hash"}, nil, true, false, false},
 		{"a stale flare shard covers nothing", map[string]string{"flare-macapp": "hash"}, nil, true, false, false},
 		// Without the eol data every end-of-life finding would read as fixed
 		// (ruling R36b).

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -203,7 +204,7 @@ func TestSyncFirstRun(t *testing.T) {
 	db := openDB(t)
 	src := &countingSource{Source: folder(t, out)}
 
-	res := mustSync(t, db, src, "npm", "signals", "mapping")
+	res := mustSync(t, db, src, "npm", "kev", "epss", "severity", "mapping")
 
 	if got := recordIDs(t, db, "npm", "lodash"); len(got) == 0 {
 		t.Error("npm lodash has no record after the sync")
@@ -212,11 +213,11 @@ func TestSyncFirstRun(t *testing.T) {
 		t.Errorf("pypi rows exist although pypi was not needed: %v", got)
 	}
 	for _, p := range src.shardFiles() {
-		if !slices.Contains([]string{"npm", "signals", "mapping"}, strings.Split(p, "/")[1]) {
+		if !slices.Contains([]string{"npm", "kev", "epss", "severity", "mapping"}, strings.Split(p, "/")[1]) {
 			t.Errorf("downloaded %s, which was not needed", p)
 		}
 	}
-	if want := []string{"mapping", "npm", "signals"}; !reflect.DeepEqual(res.Applied, want) {
+	if want := []string{"epss", "kev", "mapping", "npm", "severity"}; !reflect.DeepEqual(res.Applied, want) {
 		t.Errorf("Applied = %v, want %v", res.Applied, want)
 	}
 	if res.Seq != 1 || len(res.Stale) != 0 || len(res.Missing) != 0 {
@@ -362,7 +363,7 @@ func TestSyncMissingFile(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	res, err := Sync(context.Background(), db, folder(t, out), exact(testKey(t)), []string{"npm", "pypi", "go", "signals"}, tmp, testAt)
+	res, err := Sync(context.Background(), db, folder(t, out), exact(testKey(t)), []string{"npm", "pypi", "go", "kev", "epss", "severity"}, tmp, testAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestSyncMissingFile(t *testing.T) {
 			t.Errorf("%s moved to seq %d although it was not applied", shard, seq)
 		}
 	}
-	if want := []string{"npm", "signals"}; !reflect.DeepEqual(res.Applied, want) {
+	if want := []string{"epss", "kev", "npm", "severity"}; !reflect.DeepEqual(res.Applied, want) {
 		t.Errorf("Applied = %v, want %v", res.Applied, want)
 	}
 	if got := recordIDs(t, db, "npm", "lodash"); len(got) == 0 {
@@ -588,7 +589,7 @@ func TestSyncStopsWhenCancelled(t *testing.T) {
 }
 
 func TestNeededShards(t *testing.T) {
-	always := []string{"eol", "flare-apple-os", "flare-macapp", "flare-runtime", "homebrew", "mapping", "signals"}
+	always := []string{"eol", "epss", "flare-apple-os", "flare-macapp", "flare-runtime", "homebrew", "kev", "mapping", "severity"}
 	for name, tc := range map[string]struct {
 		in   []string
 		want []string
@@ -737,10 +738,10 @@ func TestSyncMarksNeededShardsSoAnUnusedOneCanBePrunedLater(t *testing.T) {
 	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	db := openDB(t)
 	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	mustSyncAt(t, db, folder(t, out), start, "npm", "pypi", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), start, "npm", "pypi", "kev", "epss", "severity", "mapping")
 	// A later scan needs npm only, 31 days on.
 	later := start.Add(31 * 24 * time.Hour)
-	mustSyncAt(t, db, folder(t, out), later, "npm", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), later, "npm", "kev", "epss", "severity", "mapping")
 
 	gone, err := db.PruneShards([]string{"npm"}, later, 30*24*time.Hour, true)
 	if err != nil {
@@ -756,7 +757,7 @@ func TestPrunedShardIsSyncedAgainWhenAnImageNeedsIt(t *testing.T) {
 	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
 	db := openDB(t)
 	start := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	mustSyncAt(t, db, folder(t, out), start, "pypi", "signals", "mapping")
+	mustSyncAt(t, db, folder(t, out), start, "pypi", "kev", "epss", "severity", "mapping")
 	want := recordIDs(t, db, "PyPI", "requests")
 	if len(want) == 0 {
 		t.Fatal("the test feed has no PyPI requests record")
@@ -768,7 +769,7 @@ func TestPrunedShardIsSyncedAgainWhenAnImageNeedsIt(t *testing.T) {
 		t.Fatalf("records stay after the prune: %v", got)
 	}
 
-	res := mustSync(t, db, folder(t, out), "pypi", "signals", "mapping")
+	res := mustSync(t, db, folder(t, out), "pypi", "kev", "epss", "severity", "mapping")
 
 	if !slices.Contains(res.Applied, "pypi") {
 		t.Errorf("Applied = %v, want the snapshot of pypi again", res.Applied)
@@ -915,13 +916,13 @@ func TestA304StillAppliesANewlyNeededShard(t *testing.T) {
 	host.etag = `"v1"`
 	db := openDB(t)
 	src := openHTTP(t, host.srv.URL)
-	mustSyncAt(t, db, src, testAt, "npm", "pypi", "signals", "mapping")
+	mustSyncAt(t, db, src, testAt, "npm", "pypi", "kev", "epss", "severity", "mapping")
 	if _, ok, _ := db.ShardSeq("go"); ok {
 		t.Fatal("go is applied before a scan needs it")
 	}
 
 	later := testAt.Add(31 * 24 * time.Hour)
-	res := mustSyncAt(t, db, src, later, "npm", "go", "signals", "mapping")
+	res := mustSyncAt(t, db, src, later, "npm", "go", "kev", "epss", "severity", "mapping")
 
 	if reqs := host.requests(); reqs[len(reqs)-1].status != 304 {
 		t.Fatalf("the second manifest request answered %d, want 304", reqs[len(reqs)-1].status)
@@ -958,14 +959,14 @@ func TestA304RetriesAStaleShardFromTheStoredManifest(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if res := mustSync(t, db, src, "npm", "signals"); res.Stale["npm"] == "" {
+	if res := mustSync(t, db, src, "npm", "kev", "epss", "severity"); res.Stale["npm"] == "" {
 		t.Fatalf("Stale = %v, want npm", res.Stale)
 	}
 	if err := os.WriteFile(path, good, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res := mustSync(t, db, src, "npm", "signals")
+	res := mustSync(t, db, src, "npm", "kev", "epss", "severity")
 
 	if reqs := host.requests(); reqs[len(reqs)-1].status != 304 {
 		t.Fatalf("the second manifest request answered %d, want 304", reqs[len(reqs)-1].status)
@@ -1123,5 +1124,58 @@ func TestFlarePipelineServeAnswers304(t *testing.T) {
 	}
 	if res.Seq != m.Seq || len(res.Applied) != 0 {
 		t.Errorf("Seq = %d, Applied = %v, want the stored manifest planned and nothing to apply", res.Seq, res.Applied)
+	}
+}
+
+// TestAnUpgradedDatabaseSyncsTheThreeShardsWithoutAReset builds the state of
+// a schema 5 database with SQL, because no code since schema 6 can sync a
+// signals shard. The stored key hash and seq must still name the same feed,
+// so the owner needs no sync --reset and keeps the marks that live in the file.
+func TestAnUpgradedDatabaseSyncsTheThreeShardsWithoutAReset(t *testing.T) {
+	out := t.TempDir()
+	testfeed.Build(t, out, filepath.Join(testfeed.Root(), "seq1"))
+	path := filepath.Join(t.TempDir(), "engine.db")
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`CREATE TABLE feed_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
+		`CREATE TABLE shard_state (shard TEXT PRIMARY KEY, seq INTEGER NOT NULL, last_needed TEXT) WITHOUT ROWID`,
+		`CREATE TABLE signals (cve TEXT PRIMARY KEY, json TEXT NOT NULL) WITHOUT ROWID`,
+		`INSERT INTO feed_meta VALUES ('pubkey_hash','` + keyHash(testKey(t)) + `'), ('seq','1')`,
+		`INSERT INTO shard_state (shard, seq) VALUES ('signals', 1)`,
+		`INSERT INTO signals VALUES ('CVE-2023-4863','{"cve":"CVE-2023-4863"}')`,
+		`PRAGMA user_version = 5`,
+	} {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatalf("%.60s: %v", s, err)
+		}
+	}
+	raw.Close()
+	db, err := edb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	res, err := syncFeed(t, db, folder(t, out), "kev", "epss", "severity")
+	if err != nil {
+		t.Fatalf("Sync: %v (a reset would be needed)", err)
+	}
+
+	if want := []string{"epss", "kev", "severity"}; !reflect.DeepEqual(res.Applied, want) {
+		t.Errorf("Applied = %v, want %v", res.Applied, want)
+	}
+	got, err := db.Signals([]string{"CVE-2023-4863"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got["CVE-2023-4863"]
+	if s.KEV == nil || s.EPSS != 0.94 || s.Severity.Level != feed.SeverityHigh {
+		t.Errorf("the joined signal = %+v, want kev, epss and severity from the three shards", s)
+	}
+	if _, ok, _ := db.ShardSeq("signals"); ok {
+		t.Error("the signals shard state survived the upgrade")
 	}
 }

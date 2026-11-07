@@ -1228,11 +1228,11 @@ func signalIDs(ms []match.Match) []string {
 // only when Docker answered and every image was read, so that a scan while
 // Docker is stopped keeps the image findings.
 //
-// A stale shard whose data every finding uses (signals, mapping, eol, and
-// the flare-* shards) covers nothing, because its old data may be why a
+// A stale shard whose data every finding uses (kev, epss, severity, mapping,
+// eol, and the flare-* shards) covers nothing, because its old data may be why a
 // finding is gone; findingCoverage handles a stale package shard. A missing
 // shard (one the feed does not list) turns coverage off only when it is
-// signals, mapping or eol (ruling R36b): without it every finding that
+// kev, epss, severity, mapping or eol (ruling R36b): without it every finding that
 // depends on it would read as fixed. A missing package shard, flare-*
 // included, keeps only the findings of its ecosystem (findingCoverage), so
 // that one Ubuntu image does not stop every other finding from clearing. A
@@ -1281,11 +1281,14 @@ func areaOf(k inventory.Kind) string {
 }
 
 // coreShard says whether a shard holds data outside any one ecosystem: the
-// signals give severity and KEV, the mapping resolves the products, and the
-// eol data gives the end-of-life findings.
+// kev, epss and severity shards give the severity, KEV and EPSS data of a
+// finding, the mapping resolves the products, and the eol data gives the
+// end-of-life findings. A missing or stale one of the three signal shards
+// turns coverage off. Ruling R36b applies to each of them as it did to the
+// legacy signals shard (R386): every finding depends on them.
 func coreShard(shard string) bool {
 	switch shard {
-	case feed.ShardSignals, feed.ShardMapping, feed.ShardEOL:
+	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL:
 		return true
 	}
 	return false

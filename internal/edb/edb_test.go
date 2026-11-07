@@ -167,16 +167,17 @@ func TestNormalizeName(t *testing.T) {
 
 func TestSignalsAndProducts(t *testing.T) {
 	d := openTemp(t)
-	sig := feed.Signal{CVE: "CVE-2024-1", Severity: feed.Severity{Level: feed.SeverityHigh}, EPSS: 0.5, KEV: &feed.KEVInfo{DateAdded: "2024-01-01"}}
-	ch := apply(t, d, feed.ShardSignals, false, 2, feed.Entry{Op: feed.OpPut, ID: sig.CVE, Signal: &sig})
+	kev := &feed.KEVInfo{DateAdded: "2024-01-01"}
+	want := feed.Signal{CVE: "CVE-2024-1", Severity: feed.Severity{Level: feed.SeverityUnknown}, KEV: kev}
+	ch := apply(t, d, feed.ShardKEV, false, 2, partPut("CVE-2024-1", feed.Signal{KEV: kev}))
 	if !ch.CVEs["CVE-2024-1"] {
-		t.Errorf("a signals entry must add its CVE: %+v", ch)
+		t.Errorf("a kev entry must add its CVE: %+v", ch)
 	}
 	got, err := d.Signals([]string{"CVE-2024-1", "CVE-none"})
-	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["CVE-2024-1"], sig) {
+	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["CVE-2024-1"], want) {
 		t.Errorf("Signals = %+v, %v", got, err)
 	}
-	ch = apply(t, d, feed.ShardSignals, false, 3, del("CVE-2024-1"))
+	ch = apply(t, d, feed.ShardKEV, false, 3, del("CVE-2024-1"))
 	if got, _ := d.Signals([]string{"CVE-2024-1"}); len(got) != 0 || !ch.CVEs["CVE-2024-1"] {
 		t.Errorf("signal not deleted or delete not reported: %v %+v", got, ch)
 	}

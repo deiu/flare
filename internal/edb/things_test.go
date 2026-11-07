@@ -142,7 +142,7 @@ func TestTomorrowRoundTripAndDelete(t *testing.T) {
 	}
 }
 
-func TestAV4DatabaseMigratesToV5WithItsRows(t *testing.T) {
+func TestAV4DatabaseMigratesToTheCurrentVersionWithItsRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "engine.db")
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -165,8 +165,8 @@ func TestAV4DatabaseMigratesToV5WithItsRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if v := pragmaInt(t, d, "user_version"); v != 5 {
-		t.Errorf("user_version = %d, want 5", v)
+	if v := pragmaInt(t, d, "user_version"); v != schemaVersion {
+		t.Errorf("user_version = %d, want %d", v, schemaVersion)
 	}
 	if n, err := d.Notified(); err != nil || len(n) != 1 || n["k1"].Channel != "summary" {
 		t.Errorf("Notified = %+v, %v, want k1 kept with its channel", n, err)

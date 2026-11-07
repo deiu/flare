@@ -58,7 +58,7 @@ type PkgKey struct {
 // For a record, both its old and its new affected packages are in Packages.
 // A snapshot replaces a whole shard, so it sets All and also lists every
 // package it removed or wrote; that tells a consumer which ecosystems the
-// snapshot covers. CVEs holds the CVE of each entry of a signals, kev, epss or
+// snapshot covers. CVEs holds the CVE of each entry of a kev, epss or
 // severity shard, and of each row that a snapshot of one of them removes.
 type Changes struct {
 	Packages map[PkgKey]bool
@@ -168,8 +168,10 @@ func checkFileNotNewer(path string) error {
 // to. It is stored in PRAGMA user_version. Version 2 stores records as
 // compressed blobs and keeps when a shard was last needed. Version 3 adds
 // marks.gone_since and notified.gone_since. Version 4 adds notified.channel. Version 5 adds the three tables of the
-// things (things, things_done, things_tomorrow).
-const schemaVersion = 5
+// things (things, things_done, things_tomorrow). Version 6 drops the legacy
+// signals table: the engine reads the kev, epss and severity parts of
+// signal_parts (spec 5.7).
+const schemaVersion = 6
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
 // EXISTS cannot change, before the schema runs.
@@ -182,7 +184,10 @@ const schemaVersion = 5
 // not touched: they cannot be made again. Version 3 adds one column to marks
 // and one to notified, and version 4 adds one to notified and may store the
 // first scan date; neither drops anything. Version 5 only adds tables, which the schema makes,
-// so its step has no statement. A database of version 1 or 0 goes
+// so its step has no statement. Version 6 drops the signals table and the
+// state row of the signals shard, and nothing else: the stored key hash and
+// seq stay, so the next sync sees the same feed and downloads the three new
+// signal shards without a reset. A database of version 1 or 0 goes
 // through the steps in one transaction, in order. A failure before the
 // commit leaves the database as it was.
 func migrate(db *sql.DB) error {
@@ -253,6 +258,22 @@ func migrate(db *sql.DB) error {
 				ON CONFLICT(key) DO NOTHING`, alertFirstScan, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 				return err
 			}
+		}
+	}
+	// Version 6: the rows of the legacy table cannot be joined with the new
+	// parts, and a state row without its table would make a sync believe that
+	// the shard is applied. A database from before shard_state existed has no
+	// row to delete, and a DELETE on a missing table would fail.
+	if _, err := tx.Exec(`DROP TABLE IF EXISTS signals`); err != nil {
+		return err
+	}
+	var hasState int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'shard_state'`).Scan(&hasState); err != nil {
+		return err
+	}
+	if hasState > 0 {
+		if _, err := tx.Exec(`DELETE FROM shard_state WHERE shard = 'signals'`); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
@@ -412,7 +433,7 @@ func (d *DB) ResetFeed() error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signals", "signal_parts", "eol", "products", "matches"} {
+	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signal_parts", "eol", "products", "matches"} {
 		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
 			return err
 		}
@@ -439,11 +460,11 @@ func (d *DB) MarkShardsNeeded(shards []string, at time.Time) error {
 }
 
 // prunable says whether PruneShards may drop a shard: only the package and
-// distro shards. Signals, mapping, eol and the flare-* shards serve every
-// finding, so they are never dropped.
+// distro shards. The kev, epss and severity shards, mapping, eol and the
+// flare-* shards serve every finding, so they are never dropped.
 func prunable(shard string) bool {
 	switch shard {
-	case feed.ShardSignals, feed.ShardMapping, feed.ShardEOL:
+	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL:
 		return false
 	}
 	return !strings.HasPrefix(shard, "flare-")
@@ -548,7 +569,7 @@ func (d *DB) ShardSeq(shard string) (int64, bool, error) {
 // A put inserts or replaces, a del removes. If entries or any write fails,
 // nothing changes.
 //
-// The shard name tells the kind of its entries: signals, kev, epss, severity,
+// The shard name tells the kind of its entries: kev, epss, severity,
 // eol and mapping are fixed names; any other shard holds vulnerability
 // records. Entries are handled as they arrive, so a shard never has to fit in
 // memory.
@@ -587,24 +608,6 @@ func (d *DB) ApplyShard(shard string, snapshot bool, toSeq int64, entries func(f
 // CVEs it removes, because a snapshot may drop a package that no entry names.
 func clearShard(tx *sql.Tx, shard string, ch *Changes) error {
 	switch shard {
-	case feed.ShardSignals:
-		rows, err := tx.Query(`SELECT cve FROM signals`)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var cve string
-			if err := rows.Scan(&cve); err != nil {
-				rows.Close()
-				return err
-			}
-			ch.CVEs[cve] = true
-		}
-		if err := closeRows(rows); err != nil {
-			return err
-		}
-		_, err = tx.Exec(`DELETE FROM signals`)
-		return err
 	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
 		// Only the rows of this shard go: the other two shards keep their
 		// parts of the same CVEs (spec 5.7).
@@ -670,10 +673,6 @@ func applyEntry(tx *sql.Tx, shard string, e feed.Entry, ch *Changes) error {
 	}
 	put := e.Op == feed.OpPut
 	switch shard {
-	case feed.ShardSignals:
-		ch.CVEs[e.ID] = true
-		return applyJSON(tx, put, e.ID, e.Signal, `DELETE FROM signals WHERE cve = ?`,
-			`INSERT OR REPLACE INTO signals (cve, json) VALUES (?, ?)`)
 	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
 		ch.CVEs[e.ID] = true
 		return applySignalPart(tx, shard, put, e)
@@ -837,10 +836,8 @@ func (d *DB) RecordsFor(ecosystem, name string) ([]feed.Record, error) {
 }
 
 // Signals returns the stored signals for the given CVEs, each joined from its
-// signal parts. A CVE with parts and no severity part has the level unknown,
-// so the result equals the legacy signal of that CVE. A CVE with no part falls
-// back to the old signals table; Task 5 of the feed hosting plan removes that
-// fallback with the table. A CVE with no signal is missing from the map.
+// signal parts. A CVE with parts and no severity part has the level unknown.
+// A CVE with no part is missing from the map.
 func (d *DB) Signals(cves []string) (map[string]feed.Signal, error) {
 	out := map[string]feed.Signal{}
 	for _, cve := range cves {
@@ -850,21 +847,7 @@ func (d *DB) Signals(cves []string) (map[string]feed.Signal, error) {
 		}
 		if ok {
 			out[cve] = s
-			continue
 		}
-		var body string
-		err = d.rd.QueryRow(`SELECT json FROM signals WHERE cve = ?`, cve).Scan(&body)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		var legacy feed.Signal
-		if err := json.Unmarshal([]byte(body), &legacy); err != nil {
-			return nil, err
-		}
-		out[cve] = legacy
 	}
 	return out, nil
 }

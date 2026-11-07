@@ -98,7 +98,9 @@ func (t Trust) has(k ed25519.PublicKey) bool {
 // every scan reads, plus the shard of each inventory ecosystem.
 func NeededShards(ecosystems []string) []string {
 	set := map[string]bool{
-		feed.ShardSignals:             true,
+		feed.ShardKEV:                 true,
+		feed.ShardEPSS:                true,
+		feed.ShardSeverity:            true,
 		feed.ShardMapping:             true,
 		feed.ShardEOL:                 true,
 		feed.ShardID(feed.EcoMacApp):  true,

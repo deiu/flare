@@ -16,9 +16,12 @@ repo.
 ## Layout
 
 - `seq1/` holds the first publish. One file per shard, named with the shard ID
-  (`npm.jsonl`, `flare-macapp.jsonl`, `signals.jsonl`, and so on).
+  (`npm.jsonl`, `flare-macapp.jsonl`, `kev.jsonl`, `epss.jsonl`,
+  `severity.jsonl`, and so on).
 - Each line is one feed entry: `{"op":"put","id":...}` with a `vuln`, `signal`,
-  `eol` or `product` body, or `{"op":"del","id":...}`.
+  `eol` or `product` body (a `signal` is a part: `kev.jsonl`, `epss.jsonl` and
+  `severity.jsonl` each hold only their own fields, as `feed.SignalPart`
+  writes them), or `{"op":"del","id":...}`.
 - `seq2/` holds only the changes of the second publish (today one delete in
   `npm.jsonl`).
 

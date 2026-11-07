@@ -1,0 +1,3 @@
+{"op":"put","id":"CVE-2023-4863","signal":{"cve":"CVE-2023-4863","kev":{"date_added":"2023-09-13","required_action":"Apply updates per vendor instructions."}}}
+{"op":"put","id":"CVE-2025-99101","signal":{"cve":"CVE-2025-99101","kev":{"date_added":"2025-08-01","required_action":"Apply updates per vendor instructions."},"apple_exploited":true}}
+{"op":"put","id":"CVE-2024-99302","signal":{"cve":"CVE-2024-99302","kev":{"date_added":"2024-09-02","required_action":"Apply updates per vendor instructions."}}}

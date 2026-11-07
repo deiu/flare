@@ -106,7 +106,7 @@ func dumpTable(t *testing.T, db *sql.DB, table string) []string {
 // keptTables are the tables that the upgrade must never change. They hold
 // what cannot be made again: the owner's marks, the notified findings and
 // the settings.
-var keptTables = []string{"marks", "notified", "settings", "findings", "feed_meta", "last_output", "cache_meta", "signals", "eol", "products"}
+var keptTables = []string{"marks", "notified", "settings", "findings", "feed_meta", "last_output", "cache_meta", "eol", "products"}
 
 // oldDatabase makes a schema 1 database with rows in every table.
 func oldDatabase(t *testing.T) string {
@@ -290,11 +290,13 @@ func TestPruneShardsKeepsNeededShardsCoreShardsAndShardsNeverMarkedNeeded(t *tes
 	apply(t, d, "npm", true, 1, put(rec("N-1", "npm", "lodash", "0", "1")))
 	apply(t, d, "flare-macapp", true, 1, put(rec("F-1", "Flare:macapp", "chrome", "0", "1")))
 	apply(t, d, "pypi", true, 1, put(rec("P-1", "PyPI", "django", "0", "1")))
-	apply(t, d, feed.ShardSignals, true, 1)
+	for _, s := range feed.SignalShards {
+		apply(t, d, s, true, 1)
+	}
 	apply(t, d, feed.ShardEOL, true, 1)
 	apply(t, d, feed.ShardMapping, true, 1)
 	// pypi was never marked: its last_needed is NULL.
-	mustMark(t, d, []string{"debian-12", "npm", "flare-macapp", feed.ShardSignals, feed.ShardEOL, feed.ShardMapping}, old)
+	mustMark(t, d, slices.Concat([]string{"debian-12", "npm", "flare-macapp", feed.ShardEOL, feed.ShardMapping}, feed.SignalShards), old)
 
 	gone, err := d.PruneShards([]string{"debian-12"}, now, 30*24*time.Hour, true)
 	if err != nil {
@@ -303,7 +305,7 @@ func TestPruneShardsKeepsNeededShardsCoreShardsAndShardsNeverMarkedNeeded(t *tes
 	if !reflect.DeepEqual(gone, []string{"npm"}) {
 		t.Errorf("pruned %v, want only [npm]", gone)
 	}
-	for _, s := range []string{"debian-12", "pypi", "flare-macapp", feed.ShardSignals, feed.ShardEOL, feed.ShardMapping} {
+	for _, s := range slices.Concat([]string{"debian-12", "pypi", "flare-macapp", feed.ShardEOL, feed.ShardMapping}, feed.SignalShards) {
 		if _, ok, _ := d.ShardSeq(s); !ok {
 			t.Errorf("shard %s was pruned", s)
 		}

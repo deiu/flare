@@ -54,7 +54,7 @@ func seqFolder(t *testing.T, shard, body string) string {
 const lodashFixedLater = `{"op":"put","id":"GHSA-35jh-r3h4-6jhm","vuln":{"id":"GHSA-35jh-r3h4-6jhm","aliases":["CVE-2021-23337"],"modified":"2024-04-01T00:00:00Z","kind":"vuln","summary":"Command injection in lodash","severity":{"level":"high","vector":"CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H","source":"osv"},"affected":[{"ecosystem":"npm","package":"lodash","ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"4.17.22"}]}],"action":{"type":"bump_dependency","fixed_versions":["4.17.22"]}}],"refs":["https://github.com/advisories/GHSA-35jh-r3h4-6jhm"]}}`
 
 // lodashInKEV adds the lodash CVE to the KEV list and changes nothing else.
-const lodashInKEV = `{"op":"put","id":"CVE-2021-23337","signal":{"cve":"CVE-2021-23337","severity":{"level":"critical","source":"nvd"},"kev":{"date_added":"2026-11-01","required_action":"Apply updates per vendor instructions."},"epss":0.012,"percentile":0.78}}`
+const lodashInKEV = `{"op":"put","id":"CVE-2021-23337","signal":{"cve":"CVE-2021-23337","kev":{"date_added":"2026-11-01","required_action":"Apply updates per vendor instructions."}}}`
 
 // twoRepos returns two folders with the project of writeProject, so the
 // output holds findings that count two places.
@@ -232,7 +232,7 @@ func TestSignalChangeUpdatesTier(t *testing.T) {
 		}
 	}
 
-	seq2 := builtFeed(t, "seq1", seqFolder(t, feed.ShardSignals, lodashInKEV))
+	seq2 := builtFeed(t, "seq1", seqFolder(t, feed.ShardKEV, lodashInKEV))
 	o.FeedURL = seq2
 	out, st, got := runJSON(t, o)
 	if st.Matched != 0 {

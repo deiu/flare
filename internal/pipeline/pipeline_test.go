@@ -3,6 +3,7 @@ package pipeline
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -41,10 +43,36 @@ const (
 
 var t0 = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-// wantShards are the shards the fixtures must give. The epss shard is not
-// here: the EPSS fixture names no CVE that a fixture record references, so
-// the signals source has no CVE to put in it.
-var wantShards = []string{"npm", "flare-macapp", "flare-apple-os", "flare-runtime", "homebrew", "signals", "kev", "severity", "eol", "mapping"}
+// wantShards are the shards the fixtures must give.
+var wantShards = []string{"npm", "flare-macapp", "flare-apple-os", "flare-runtime", "homebrew", "signals", "kev", "epss", "severity", "eol", "mapping"}
+
+// epssFixture is the EPSS fixture with one more row, for kevCVE. The fixture
+// names no CVE that a fixture record references, so without the row the
+// signals source has no CVE to put in the epss shard, the feed has no such
+// shard, and the engine reports it as missing and covers nothing.
+func epssFixture(t *testing.T) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(fixture(t, "epss/testdata/epss.csv.gz")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(zw, "%s,0.5,0.9\n", kevCVE); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
 
 func fixture(t *testing.T, rel string) []byte {
 	t.Helper()
@@ -153,7 +181,7 @@ func newWorld(t *testing.T) *world {
 	w.delta = zipOf(t, map[string][]byte{"deltaCves/CVE-2024-7971.json": chrome})
 
 	static := map[string][]byte{
-		"/epss.csv.gz":       fixture(t, "epss/testdata/epss.csv.gz"),
+		"/epss.csv.gz":       epssFixture(t),
 		"/sofa/macos.json":   fixture(t, "sofa/testdata/macos.json"),
 		"/sofa/safari.json":  fixture(t, "sofa/testdata/safari.json"),
 		"/chromerel.xml":     fixture(t, "chromerel/testdata/wild-march.xml"),
