@@ -213,18 +213,11 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 	// 6. The changelog. A failure here does not stop the cleanup below: the
 	// manifest is up, and the next run sends the changelog again.
 	var atomErr error
-	if atom, err := os.ReadFile(filepath.Join(o.OutDir, atomKey)); err == nil {
-		// An untrusted bucket gets the changelog again: nothing proves that
-		// the one that atom_sha256 names is there.
-		if sum := sumHex(atom); sum != state.AtomSHA256 || !trusted {
-			atomErr = put(ctx, c, atomKey, atom, "application/atom+xml", cacheAtom, &stats)
-			if atomErr == nil {
-				state.AtomSHA256 = sum
-				atomErr = st.SetUploadState(state)
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		atomErr = fmt.Errorf("upload: read %s: %w", atomKey, err)
+	if sum, err := putExtra(ctx, c, o.OutDir, atomKey, "application/atom+xml", cacheAtom, state.AtomSHA256, trusted, &stats); err != nil {
+		atomErr = err
+	} else if sum != state.AtomSHA256 {
+		state.AtomSHA256 = sum
+		atomErr = st.SetUploadState(state)
 	}
 	if atomErr != nil {
 		atomErr = fmt.Errorf("%w: %w", ErrChangelogUpload, atomErr)
@@ -258,6 +251,31 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 		return stats, err
 	}
 	return stats, atomErr
+}
+
+// putExtra sends key, a file of the feed folder that the manifest does not
+// list, when its SHA-256 is not sum, the one that upload_state says is in
+// the bucket. An untrusted bucket gets the file again, because nothing
+// proves that the file that sum names is there. It returns the SHA-256 that
+// the bucket now holds, for the caller to store: the new one after a PUT,
+// else sum. A missing file is no error and sends nothing: an older publish
+// wrote none.
+func putExtra(ctx context.Context, c *Client, outDir, key, contentType, cache, sum string, trusted bool, stats *Stats) (string, error) {
+	body, err := os.ReadFile(filepath.Join(outDir, key))
+	if errors.Is(err, os.ErrNotExist) {
+		return sum, nil
+	}
+	if err != nil {
+		return sum, fmt.Errorf("upload: read %s: %w", key, err)
+	}
+	got := sumHex(body)
+	if got == sum && trusted {
+		return sum, nil
+	}
+	if err := put(ctx, c, key, body, contentType, cache, stats); err != nil {
+		return sum, err
+	}
+	return got, nil
 }
 
 // listedFiles returns every snapshot and delta that m names, by path.
