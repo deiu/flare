@@ -4,6 +4,7 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -107,7 +108,10 @@ func (m Metrics) Sub(o Metrics) Metrics {
 
 // Client is safe for concurrent use.
 type Client struct {
-	http      *http.Client
+	http *http.Client
+	// noRedirect shares the transport of http but returns a 3xx answer as it
+	// is. Send uses it so that a signed request never goes to another host.
+	noRedirect *http.Client
 	sem       chan struct{}
 	limiters  map[string]*window
 	retries   int
@@ -197,6 +201,10 @@ func New(o Options) *Client {
 		limiters[hostKey(host)] = &window{n: l.Requests, per: l.Per, c: c}
 	}
 	c.http = &http.Client{Transport: tr}
+	c.noRedirect = &http.Client{
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	c.sem = make(chan struct{}, conc)
 	c.limiters = limiters
 	c.retries = retries
@@ -226,7 +234,9 @@ func (c *Client) Get(ctx context.Context, rawURL string, cond Conditional, hdr h
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
-	resp, release, err := c.getWithRetry(ctx, u, cond, hdr)
+	resp, release, err := c.withRetry(ctx, u, true, func() (*http.Response, error) {
+		return c.do(ctx, u, cond, hdr)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -244,9 +254,11 @@ func (c *Client) Get(ctx context.Context, rawURL string, cond Conditional, hdr h
 	return out, nil
 }
 
-// getWithRetry returns a response together with the release func for the
-// concurrency slot it holds.
-func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, func(), error) {
+// withRetry runs send until it gets a 2xx answer (or 304, when ok304), or
+// fails for good, and returns the response together with the release func for
+// the concurrency slot it holds. Get and Send share it so that both retry,
+// back off and count in the same way.
+func (c *Client) withRetry(ctx context.Context, u *url.URL, ok304 bool, send func() (*http.Response, error)) (*http.Response, func(), error) {
 	delay := c.baseDelay
 	lim := c.limiterFor(u)
 	for attempt := 0; ; attempt++ {
@@ -262,7 +274,7 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 		}
 		release := func() { <-c.sem }
 
-		resp, err := c.do(ctx, u, cond, hdr)
+		resp, err := send()
 		var wait time.Duration
 		var retryable, rateLimited bool
 		switch {
@@ -273,7 +285,7 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			}
 			err = fmt.Errorf("fetch %s: %w", u, err)
 			retryable = true
-		case resp.StatusCode == http.StatusNotModified || (resp.StatusCode >= 200 && resp.StatusCode < 300):
+		case (ok304 && resp.StatusCode == http.StatusNotModified) || (resp.StatusCode >= 200 && resp.StatusCode < 300):
 			return resp, release, nil
 		default:
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -303,6 +315,49 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			return nil, nil, serr
 		}
 	}
+}
+
+// Send sends one request with any method and an optional body, for the
+// upload (spec 5.12). It holds a concurrency slot, sets the flare-pipeline
+// User-Agent, counts the request in Metrics, and retries a 429 or a 5xx
+// answer with the same body, as Get does. It never follows a redirect: a 3xx
+// answer is a *StatusError, so a signed request never goes to another host
+// (R387). A 2xx answer returns its body; any other answer is a *StatusError,
+// so a caller tells a 404 of HEAD from a failure with errors.As.
+// Metrics.Bytes stays the bytes read; the caller counts the bytes it sends.
+func (c *Client) Send(ctx context.Context, method, rawURL string, body []byte, hdr http.Header) (*Response, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
+	}
+	resp, release, err := c.withRetry(ctx, u, false, func() (*http.Response, error) {
+		// A fresh reader for each attempt, so a retry sends the whole body.
+		var r io.Reader
+		if len(body) > 0 {
+			r = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, u.String(), r)
+		if err != nil {
+			return nil, err
+		}
+		for k, vs := range hdr {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
+		}
+		req.Header.Set("User-Agent", userAgent)
+		c.requests.Add(1)
+		return c.noRedirect.Do(req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Response{
+		Status:       resp.StatusCode,
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+		Body:         &slotBody{ReadCloser: resp.Body, release: release},
+	}, nil
 }
 
 func (c *Client) do(ctx context.Context, u *url.URL, cond Conditional, hdr http.Header) (*http.Response, error) {

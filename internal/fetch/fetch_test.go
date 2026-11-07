@@ -585,3 +585,107 @@ func TestMetricsCountTheBackoffThatTheContextEndsEarly(t *testing.T) {
 		t.Fatalf("RateLimitBackoff = %v, want 3s", got)
 	}
 }
+
+func TestSendRetriesWithTheSameBody(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, r.Method+" "+string(b))
+		n := len(bodies)
+		mu.Unlock()
+		if n == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("stored"))
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	resp, err := c.Send(context.Background(), http.MethodPut, srv.URL+"/a", []byte("payload"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	if string(got) != "stored" || resp.Status != 200 {
+		t.Fatalf("status %d, body %q", resp.Status, got)
+	}
+	if len(bodies) != 2 || bodies[0] != "PUT payload" || bodies[1] != "PUT payload" {
+		t.Fatalf("the server saw %q", bodies)
+	}
+	if m := c.Metrics(); m.Requests != 2 {
+		t.Fatalf("requests = %d, want 2", m.Requests)
+	}
+}
+
+func TestSendDoesNotFollowARedirect(t *testing.T) {
+	var second atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		second.Add(1)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	_, err := c.Send(context.Background(), http.MethodPut, srv.URL, []byte("x"), nil)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("err = %v, want a StatusError with code 307", err)
+	}
+	if second.Load() != 0 {
+		t.Fatal("the redirect target got a request")
+	}
+}
+
+func TestGetStillFollowsARedirect(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("there"))
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	getAll(t, New(Options{}), srv.URL)
+}
+
+func TestSendDoesNotRetryA403(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	_, err := c.Send(context.Background(), http.MethodPut, srv.URL, []byte("x"), nil)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusForbidden {
+		t.Fatalf("err = %v, want a StatusError with code 403", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+}
+
+func TestSendCarriesTheUserAgentAndTheHeaders(t *testing.T) {
+	var ua, custom, method string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua, custom, method = r.Header.Get("User-Agent"), r.Header.Get("X-Test"), r.Method
+	}))
+	defer srv.Close()
+	resp, err := New(Options{}).Send(context.Background(), http.MethodHead, srv.URL, nil, http.Header{"X-Test": {"1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if ua != "flare-pipeline/0.1" || custom != "1" || method != http.MethodHead {
+		t.Fatalf("User-Agent %q, X-Test %q, method %q", ua, custom, method)
+	}
+}
