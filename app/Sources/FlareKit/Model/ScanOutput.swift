@@ -16,6 +16,19 @@ public struct ScanOutput: Decodable, Sendable {
     /// The publish time of the feed that the scan used; nil when the engine
     /// does not know it, or is older than this field.
     public let feedGenerated: Date?
+    /// The signed time until which the feed's publisher vouches for the
+    /// feed (feed hosting design, section 5.3); nil for a feed without it,
+    /// such as the frozen test feed, or an engine older than this field.
+    public let feedExpires: Date?
+    /// The time of the last sync that read a valid manifest from the feed's
+    /// host. A scan with `--no-sync` keeps the older time, so this is when
+    /// Flare last read the feed, not when it last scanned. Nil from an
+    /// engine older than this field.
+    public let feedChecked: Date?
+    /// Where the feed comes from: the host, with its port, of an `http(s)`
+    /// feed, or the word "folder" for a folder on this Mac (ruling R317).
+    /// It is never a path. Nil from an engine older than this field.
+    public let feedSource: String?
     /// The areas whose scanner failed as a whole (ruling R73).
     public let failedAreas: [String]
     /// The feed shards that the sync of this scan could not update, with
@@ -39,6 +52,9 @@ public struct ScanOutput: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schema, generated, things, texts, errors, banner, notifications, stale
         case feedGenerated = "feed_generated"
+        case feedExpires = "feed_expires"
+        case feedChecked = "feed_checked"
+        case feedSource = "feed_source"
         case failedAreas = "failed_areas"
         case notChecked = "not_checked"
     }
@@ -50,6 +66,13 @@ public struct ScanOutput: Decodable, Sendable {
         // An older engine leaves these out, and Go writes a nil list or map
         // as null; both read as "none", so an older output still shows.
         feedGenerated = try c.decodeIfPresent(Date.self, forKey: .feedGenerated)
+        feedExpires = try c.decodeIfPresent(Date.self, forKey: .feedExpires)
+        feedChecked = try c.decodeIfPresent(Date.self, forKey: .feedChecked)
+        // The engine leaves the source out when it does not know it
+        // (omitempty); "" also reads as nil, so the Health tab never shows
+        // "Feed:" with no name after it.
+        let source = try c.decodeIfPresent(String.self, forKey: .feedSource)
+        feedSource = source?.isEmpty == false ? source : nil
         failedAreas = try c.decodeIfPresent([String].self, forKey: .failedAreas) ?? []
         stale = try c.decodeIfPresent([String: String].self, forKey: .stale) ?? [:]
         texts = try c.decodeIfPresent([String: String].self, forKey: .texts) ?? [:]

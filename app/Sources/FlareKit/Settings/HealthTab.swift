@@ -2,8 +2,9 @@ import SwiftUI
 
 // The Health tab of the Settings window (app stages 3 and 4 plan, Task 18;
 // rulings R193 and R196): the time of the last scan with the freshness
-// light (R309) and the age of the vulnerability data, with the causes of
-// old data and "Scan now" when a scan can help (R297), the parts of the scan that failed, the feed shards
+// light (R309), the age of the vulnerability data and where the feed comes
+// from (R317), with the causes of old data, an expired feed among them, and
+// "Scan now" when a scan can help (R297, R318), the parts of the scan that failed, the feed shards
 // that the sync could not update, every error line as the engine wrote it,
 // and the inputs that Flare did not check, grouped by reason. The page is made by healthPage from the presenter's output;
 // this view only lays it out. Paths show only here, in the app on this Mac.
@@ -133,11 +134,23 @@ private struct LastScanSection: View {
                 Text("Checked \(checkedAgo(lastScan, now: now))")
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.soft)
-                let age = feedAge(page.feedGenerated, now: now)
-                Text(age.words)
+                // The age line is warm for old data, which includes an
+                // expired feed before 3 days, so it agrees with the light
+                // and the causes (R318).
+                Text(dataAgeWords(page, now: now))
                     .font(Theme.font(12))
-                    .foregroundStyle(age.stale ? Theme.apricot : Theme.muted)
+                    .foregroundStyle(dataIsOld(page, now: now) ? Theme.apricot : Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                // Where the data comes from, a host or a folder on this
+                // Mac (R317); an older engine does not say, and the line
+                // does not show.
+                if let feed = feedLine(page) {
+                    Text(feed)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
                 // Old data says why it is old, so the person knows whether
                 // a scan can help or only the feed's publisher can (R297).
                 let causes = dataCauses(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)

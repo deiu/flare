@@ -21,9 +21,11 @@ private func thingJSON(_ id: String, place: String = "mac", when: String = "toda
 
 private func output(
     things: [String] = [], feedGenerated: Date? = nil, failedAreas: [String] = [],
-    notChecked: [String] = [], errors: [String] = [], generated: String = "2026-11-04T12:00:00Z"
+    notChecked: [String] = [], errors: [String] = [], generated: String = "2026-11-04T12:00:00Z",
+    feedExpires: Date? = nil
 ) throws -> ScanOutput {
-    let feed = feedGenerated.map { #", "feed_generated": "\#($0.formatted(.iso8601))""# } ?? ""
+    let feed = (feedGenerated.map { #", "feed_generated": "\#($0.formatted(.iso8601))""# } ?? "")
+        + (feedExpires.map { #", "feed_expires": "\#($0.formatted(.iso8601))""# } ?? "")
     let areas = failedAreas.map { "\"\($0)\"" }.joined(separator: ",")
     let checked = notChecked.map {
         #"{"kind": "image", "name": "n", "location": "l", "reason": "\#($0)"}"#
@@ -144,6 +146,25 @@ private let day: TimeInterval = 86_400
     #expect(old.screen.footerWarning == "The vulnerability data is 5 days old")
     let justOver = shown(try output(feedGenerated: now - 3 * day - 1))
     #expect(justOver.screen.footerWarning == "The vulnerability data is 3 days old")
+}
+
+// An expired feed is old data in the footer too, also before 3 days, so the
+// footer warns at the same rule as the Health tab's light and age line
+// (rulings R263 and R318). Before 3 days the words say that the data has
+// expired, because an age such as "less than a day old" warns about
+// nothing (a short `manifest_valid_for`, R315). After 3 days the age words
+// stay. An end still to come changes nothing.
+@MainActor
+@Test(arguments: [
+    ("a feed 2 days old that expired an hour ago", 2.0, -1.0, "The vulnerability data has expired"),
+    ("a feed half a day old that expired an hour ago", 0.5, -1.0, "The vulnerability data has expired"),
+    ("a feed 4 days old that expired 2 days ago", 4.0, -48.0, "The vulnerability data is 4 days old"),
+    ("a feed 2 days old that expires in an hour", 2.0, 1.0, nil),
+] as [(String, Double, Double, String?)])
+func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Double, warning: String?) throws {
+    let presenter = shown(
+        try output(feedGenerated: now - feedDays * day, feedExpires: now + expiresIn * 3_600))
+    #expect(presenter.screen.footerWarning == warning, "\(name)")
 }
 
 @MainActor

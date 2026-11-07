@@ -261,6 +261,13 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 // - the same with a stale shard, which adds "Scan now";
 // - a last scan 5 days ago, and a later scan that failed in the sync;
 // - the same while a scan runs.
+// And the feed times of a newer engine (R317, R318), with the feed line
+// under the age line:
+// - a feed 2 days old from a host that expired 2 hours ago, read by a scan
+//   2 hours ago: red, a warm age line and no "Scan now";
+// - a feed 6 days old that no sync has read for 5 days, in an output that a
+//   scan without a sync saved 2 hours ago, with "Scan now".
+// The fixture renders show "Feed: a folder on this Mac".
 // The freshness light next to "Last scan" (R309) is green in the clean and
 // long renders, yellow in a render on data 2 days old, and red in the other
 // renders with an output.
@@ -278,6 +285,8 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
     ("publisher and parts", "settings-health-feed-and-parts"),
     ("no scan", "settings-health-no-recent-scan"),
     ("scanning", "settings-health-no-recent-scan-scanning"),
+    ("expired", "settings-health-feed-expired"),
+    ("not read", "settings-health-feed-not-read"),
 ])
 func theHealthTabRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter(output)
@@ -297,9 +306,12 @@ func theHealthTabRenders(output: String, name: String) async throws {
     // Each cause of old data has its words, and "Scan now" its button. The
     // floors sit between the tab with them and the same tab without them
     // (90, 187 and 128 points), and above the tab with the words and no
-    // button.
+    // button. The two feed rows also have the feed line: their floors sit
+    // above the same tab without that line (139 and 145 points of 158 and
+    // 164).
     let floors: [String: CGFloat] = [
-        "publisher": 120, "publisher and parts": 280, "no scan": 180, "scanning": 180,
+        "publisher": 120, "publisher and parts": 280, "no scan": 180, "scanning": 180, "expired": 150,
+        "not read": 155,
     ]
     if let floor = floors[output] {
         #expect(size.height >= floor, "\(name): \(size.height)")
@@ -326,6 +338,15 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         scan = try healthProblemsOutput()
     case "long":
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40)
+    case "expired":
+        // Expired 2 hours before the draw, at 48 hours after the feed (the
+        // default of R315), and read by the scan of the output.
+        scan = try healthOutput(
+            feed: "2026-11-02T12:00:00Z", expires: "2026-11-04T12:00:00Z", checked: "2026-11-04T12:00:00Z",
+            source: "127.0.0.1:8787")
+    case "not read":
+        scan = try healthOutput(
+            feed: "2026-10-29T06:00:00Z", checked: "2026-10-30T14:00:00Z", source: "feed.example.org")
     case "publisher", "publisher and parts", "no scan", "scanning":
         let stale = output == "publisher and parts" ? ["npm": "download failed: connection reset"] : [:]
         scan = try healthOutput(feed: "2026-10-29T06:00:00Z", stale: stale)
@@ -368,12 +389,14 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
 }
 
 /// healthOutput is a scan with no things, on the feed time `feed`, with
-/// `errors` error lines, `items` apps that the mapping does not know and the
-/// stale shards `stale`.
+/// `errors` error lines, `items` apps that the mapping does not know, the
+/// stale shards `stale` and, when given, the end of the feed, its last read
+/// and its source.
 private func healthOutput(
-    feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:]
+    feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:], expires: String? = nil,
+    checked: String? = nil, source: String? = nil
 ) throws -> ScanOutput {
-    let json: [String: Any] = [
+    var json: [String: Any] = [
         "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
         "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
         "not_checked": (0..<items).map {
@@ -382,6 +405,12 @@ private func healthOutput(
         },
         "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
     ]
+    // The engine leaves each of these out when it does not know it.
+    for (key, value) in ["feed_expires": expires, "feed_checked": checked, "feed_source": source] {
+        if let value {
+            json[key] = value
+        }
+    }
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
 }
 

@@ -14,15 +14,24 @@ import Testing
 /// path with spaces reaches the decode as the engine would write it.
 private func healthOutput(
     failedAreas: [String] = [], errors: [String] = [], notChecked: [[String: String]] = [],
-    texts: [String: String] = [:], feedGenerated: String? = nil, stale: [String: String] = [:]
+    texts: [String: String] = [:], feedGenerated: String? = nil, stale: [String: String] = [:],
+    feedExpires: String? = nil, feedChecked: String? = nil, feedSource: String? = nil
 ) throws -> ScanOutput {
     var json: [String: Any] = [
         "schema": 3, "generated": "2026-11-04T12:00:00Z", "things": [],
         "failed_areas": failedAreas, "errors": errors, "not_checked": notChecked, "texts": texts,
         "stale": stale,
     ]
-    if let feedGenerated {
-        json["feed_generated"] = feedGenerated
+    // The engine leaves each feed field out when it does not know it
+    // (omitempty), so a nil leaves the key out of the JSON.
+    let feed = [
+        "feed_generated": feedGenerated, "feed_expires": feedExpires, "feed_checked": feedChecked,
+        "feed_source": feedSource,
+    ]
+    for (key, value) in feed {
+        if let value {
+            json[key] = value
+        }
     }
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
 }
@@ -305,4 +314,149 @@ func theLightSaysHowFreshTheDataIs(
         page = healthPage(nil)
     }
     #expect(freshness(page: page, laterScanGaveNoOutput: laterNoOutput, now: now) == light, "\(name)")
+}
+
+// The feed times of a newer engine (feed hosting design, section 5.3;
+// ruling R318) replace the guess of R297 with what the engine knows:
+// `feed_checked` is when a sync last read a valid manifest, and
+// `feed_expires` is the signed end of the feed. Causes still show only for
+// old data, and an expired feed is old data, also before 3 days. A read
+// that is past the scan interval says when Flare last read the feed, also
+// when a later scan saved an output without a sync. A later scan that
+// gave no output keeps the words of R297, because it may have missed a
+// newer feed. The rows of oldDataSaysWhyItIsOld are the outputs without
+// these fields, and they keep the causes of R297. Hours count back from the
+// time of the draw, with -1 and 1 as in hoursAgo; the expiry counts forward.
+@Test(arguments: [
+    ("an expired feed read 2 hours ago", 2.0, -1.0, 2.0, 2.0, false, false, "expired"),
+    ("an expired feed read just inside the scan interval", 2.0, -1.0, -1.0, -1.0, false, false, "expired"),
+    ("an expired feed and a stale shard", 2.0, -1.0, 2.0, 2.0, true, false, "expired and parts"),
+    ("an expired feed with no read time", 2.0, -1.0, nil, 2.0, false, false, "expired"),
+    ("an expired feed read an hour before a scan without a sync", 2.0, -1.0, 3.0, 2.0, false, false, "expired"),
+    ("an expired feed not read just past the scan interval", 2.0, -1.0, 1.0, 1.0, false, false, "not read"),
+    ("an expired feed not read for 5 days and a stale shard", 6.0, -48.0, 120.0, 120.0, true, false, "not read"),
+    ("an old feed that a scan without a sync saved", 6.0, nil, 120.0, 2.0, false, false, "not read"),
+    ("an expired feed and a later scan that gave no output", 2.0, -1.0, 2.0, 2.0, false, true, "no scan"),
+    ("an old feed that has not expired, read 2 hours ago", 6.0, 24.0, 2.0, 2.0, false, false, "publisher"),
+    ("a feed 2 days old that has not expired", 2.0, 1.0, 2.0, 2.0, false, false, "none"),
+    ("fresh data not read for a day", 1.2, 20.0, 26.0, 26.0, false, false, "none"),
+] as [(String, Double, Double?, Double?, Double, Bool, Bool, String)])
+func theFeedTimesSayWhyTheDataIsOld(
+    name: String, feedDays: Double, expiresIn: Double?, readHours: Double?, scanHours: Double, stale: Bool,
+    laterNoOutput: Bool, expect: String
+) throws {
+    let generated = try healthOutput().generated
+    let now = generated.addingTimeInterval(hoursAgo(scanHours))
+    let iso = { (date: Date) in ISO8601DateFormatter().string(from: date) }
+    let page = healthPage(
+        try healthOutput(
+            feedGenerated: iso(now.addingTimeInterval(-feedDays * Presenter.secondsPerDay)),
+            stale: stale ? ["npm": "download failed"] : [:],
+            feedExpires: expiresIn.map { iso(now.addingTimeInterval($0 * 3_600)) },
+            feedChecked: readHours.map { iso(now.addingTimeInterval(-hoursAgo($0))) }))
+    let causes = dataCauses(page: page, laterScanGaveNoOutput: laterNoOutput, now: now)
+    let published = try #require(page.feedGenerated)
+    // The words name the read, or the scan that saved the output when it
+    // came first: the engine reads the feed after the inventory, seconds to
+    // minutes after the scan starts. Without a read time, that scan read the feed, as in R297.
+    let read = min(page.feedChecked ?? generated, generated)
+    switch expect {
+    case "expired":
+        let expires = try #require(page.feedExpires)
+        #expect(causes == [.feedExpired(expires: expires, published: published, checked: read)], "\(name)")
+    case "expired and parts":
+        let expires = try #require(page.feedExpires)
+        #expect(
+            causes == [.feedExpired(expires: expires, published: published, checked: read), .partsNotUpdated],
+            "\(name)")
+    case "not read":
+        #expect(causes == [.feedNotRead(since: try #require(page.feedChecked))], "\(name)")
+    case "no scan":
+        #expect(causes == [.notScannedSince(generated)], "\(name)")
+    case "publisher":
+        #expect(causes == [.feedNotPublished(published: published, checked: read)], "\(name)")
+    default:
+        #expect(causes == [], "\(name)")
+    }
+    // A scan finds the same expired feed, so "Scan now" shows only for a
+    // read that failed, a later scan with no output or a stale shard.
+    #expect(offersScanNow(causes) == ["not read", "no scan", "expired and parts"].contains(expect), "\(name)")
+}
+
+/// hoursAgo turns the hours of a row into seconds; -1 and 1 stand for one
+/// minute inside and one minute past the overdue limit of the header, so
+/// the rows follow that limit.
+private func hoursAgo(_ hours: Double) -> TimeInterval {
+    switch hours {
+    case -1: Screen.overdueAfter - 60
+    case 1: Screen.overdueAfter + 60
+    default: hours * 3_600
+    }
+}
+
+// An expired feed is old data (ruling R318): the light is red, the age line
+// warm and the clear line gone, also when the feed is less than 3 days old,
+// so the light, the age line and the causes agree. Before 3 days the age
+// line says that the data has expired, as the popover footer does, because
+// an age such as "less than a day old" warns about nothing. An expiry still
+// to come changes nothing.
+@Test(arguments: [
+    ("a feed 1.5 days old that expired an hour ago", 1.5, -1.0, Freshness.stale, true),
+    ("a feed half a day old that expired an hour ago", 0.5, -1.0, .stale, true),
+    ("a feed 4 days old that expired 2 days ago", 4.0, -48.0, .stale, true),
+    ("a feed 2 days old that expires in an hour", 2.0, 1.0, .aging, false),
+    ("a feed half a day old that expires in 40 hours", 0.5, 40.0, .fresh, false),
+] as [(String, Double, Double, Freshness, Bool)])
+func anExpiredFeedIsOldData(name: String, feedDays: Double, expiresIn: Double, light: Freshness, old: Bool) throws {
+    let generated = try healthOutput().generated
+    let now = generated.addingTimeInterval(2 * 3_600)
+    let iso = { (date: Date) in ISO8601DateFormatter().string(from: date) }
+    let page = healthPage(
+        try healthOutput(
+            feedGenerated: iso(now.addingTimeInterval(-feedDays * Presenter.secondsPerDay)),
+            feedExpires: iso(now.addingTimeInterval(expiresIn * 3_600)), feedChecked: iso(generated)))
+    #expect(freshness(page: page, laterScanGaveNoOutput: false, now: now) == light, "\(name)")
+    #expect(dataIsOld(page, now: now) == old, "\(name)")
+    #expect(showsClearLine(page: page, footerError: nil, now: now) == !old, "\(name)")
+    // The age words name the expiry only when the age alone is not old.
+    let age = feedAge(page.feedGenerated, now: now)
+    let expiredWords = old && !age.stale
+    #expect((dataAgeWords(page, now: now) == HealthPage.expiredWords) == expiredWords, "\(name)")
+    if !expiredWords {
+        #expect(dataAgeWords(page, now: now) == age.words, "\(name)")
+    }
+}
+
+// The light turns yellow when the last read of the feed is overdue, also
+// when a later scan without a sync saved the output, so the light agrees
+// with feedNotRead before the data is old. -1 and 1 are as in hoursAgo.
+@Test(arguments: [
+    ("a read just inside the scan interval", -1.0, Freshness.fresh),
+    ("a read just past the scan interval", 1.0, .aging),
+    ("no read time", nil, .fresh),
+] as [(String, Double?, Freshness)])
+func aLateReadOfTheFeedTurnsTheLightYellow(name: String, readHours: Double?, light: Freshness) throws {
+    let generated = try healthOutput().generated
+    let now = generated.addingTimeInterval(2 * 3_600)
+    let iso = { (date: Date) in ISO8601DateFormatter().string(from: date) }
+    let page = healthPage(
+        try healthOutput(
+            feedGenerated: iso(now.addingTimeInterval(-0.5 * Presenter.secondsPerDay)),
+            feedChecked: readHours.map { iso(now.addingTimeInterval(-hoursAgo($0))) }))
+    #expect(freshness(page: page, laterScanGaveNoOutput: false, now: now) == light, "\(name)")
+}
+
+// The line under the age line says where the data comes from (ruling
+// R317): the host of a feed on the network, or a folder on this Mac, never
+// a path. An output without the field, from an older engine, has no line.
+@Test(arguments: [
+    ("a host with a port", "127.0.0.1:8787", "Feed: 127.0.0.1:8787"),
+    ("a host", "feed.example.org", "Feed: feed.example.org"),
+    ("a folder", "folder", HealthPage.folderFeedWords),
+    ("an empty source", "", nil),
+    ("no source", nil, nil),
+] as [(String, String?, String?)])
+func theFeedLineNamesTheHostOrAFolder(name: String, source: String?, line: String?) throws {
+    let page = healthPage(try healthOutput(feedGenerated: "2026-11-04T01:00:00Z", feedSource: source))
+    #expect(feedLine(page) == line, "\(name)")
 }

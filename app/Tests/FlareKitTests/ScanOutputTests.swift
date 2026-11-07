@@ -59,6 +59,12 @@ private func outputJSON(things: String) -> Data {
     // The engine writes "generated" with fractional seconds and the test
     // feed time without them, so both date forms are read here.
     #expect(output.feedGenerated != nil)
+    // The fixture reads the feed from a folder, and the frozen test feed
+    // has no expiry (feed hosting design, section 5.3), so the engine
+    // leaves feed_expires out.
+    #expect(output.feedChecked != nil)
+    #expect(output.feedSource == "folder")
+    #expect(output.feedExpires == nil)
 }
 
 @Test func refusesAnUnknownSchema() {
@@ -82,6 +88,9 @@ func callsBrokenOutputUnreadable(name: String, data: Data) {
 @Test func decodesAnOutputWithoutTheNewFields() throws {
     let output = try decodeScanOutput(outputJSON(things: thingJSON()))
     #expect(output.feedGenerated == nil)
+    #expect(output.feedExpires == nil)
+    #expect(output.feedChecked == nil)
+    #expect(output.feedSource == nil)
     #expect(output.failedAreas.isEmpty)
     #expect(output.texts.isEmpty)
     #expect(output.errors.isEmpty)

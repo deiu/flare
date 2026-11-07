@@ -78,7 +78,8 @@ public enum IconState: Sendable, Equatable {
     // this old means that the sync is stuck or that the publisher has not
     // published, and the findings may be out of date. The Health tab says
     // which (dataCauses, ruling R297).
-    // The Health page (feedAge) uses the same limit, so the two never differ.
+    // The Health page (feedAge) uses the same limit, and both places also
+    // count an expired feed as old (dataIsOld), so the two never differ.
     nonisolated static let staleFeedDays = 3
     nonisolated static let secondsPerDay: TimeInterval = 86_400
 
@@ -256,11 +257,16 @@ public enum IconState: Sendable, Equatable {
         if output.notChecked.contains(where: { $0.reason == "docker_not_running" }) {
             return "Docker was not running: images not checked"
         }
-        if let feed = output.feedGenerated {
-            let age = now.timeIntervalSince(feed)
-            if age > Double(staleFeedDays) * secondsPerDay {
-                return "The vulnerability data is \(Int(age / secondsPerDay)) days old"
-            }
+        // Old data is the rule of the Health tab (dataIsOld): older than 3
+        // days, or past the signed end of the feed (R318), so the footer and
+        // the tab agree (R263). The words are the tab's age line
+        // (dataAgeWords), which says that a feed has expired before it is 3
+        // days old, without the period that the footer lines do not have.
+        if let feed = output.feedGenerated,
+            dataIsOld(feedGenerated: feed, feedExpires: output.feedExpires, now: now)
+        {
+            let words = dataAgeWords(feedGenerated: feed, feedExpires: output.feedExpires, now: now)
+            return words.hasSuffix(".") ? String(words.dropLast()) : words
         }
         if !output.failedAreas.isEmpty {
             return "Part of the scan failed"
