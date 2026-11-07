@@ -274,20 +274,43 @@ func readManifest(outDir string) (m feed.Manifest, ok bool, err error) {
 	if err != nil {
 		return m, false, err
 	}
+	m, err = ParseManifest(raw)
+	if err != nil {
+		return feed.Manifest{}, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	return m, true, nil
+}
+
+// ParseManifest reads the body of a manifest envelope without the signature
+// check, for the reasons that FeedSeq gives. readManifest uses it, and so
+// does the upload for the manifest that it reads from the bucket.
+func ParseManifest(raw []byte) (feed.Manifest, error) {
 	var env struct {
 		Body string `json:"body"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return m, false, fmt.Errorf("read %s: %w", path, err)
+		return feed.Manifest{}, err
 	}
 	body, err := base64.StdEncoding.DecodeString(env.Body)
 	if err != nil {
-		return m, false, fmt.Errorf("read %s: %w", path, err)
+		return feed.Manifest{}, err
 	}
+	var m feed.Manifest
 	if err := json.Unmarshal(body, &m); err != nil {
-		return feed.Manifest{}, false, fmt.Errorf("read %s: %w", path, err)
+		return feed.Manifest{}, err
 	}
-	return m, true, nil
+	return m, nil
+}
+
+// FindDrops is findDrops with the shards that a feed retires left out (R68,
+// R383). counts maps a shard to its record count now. The upload calls it
+// with the manifest of the bucket as prev.
+func FindDrops(prev feed.Manifest, counts map[string]int64, retired []string) []Drop {
+	set := make(map[string]bool, len(retired))
+	for _, sh := range retired {
+		set[sh] = true
+	}
+	return findDrops(prev, counts, set)
 }
 
 // findDrops compares the counts of the last manifest with the store counts

@@ -1314,3 +1314,32 @@ func TestAForeignFileInARetiredShardFolderStaysAndIsNoError(t *testing.T) {
 		t.Fatalf("files left in the retired folder = %v, want only the foreign file", files)
 	}
 }
+
+func TestParseManifestReadsAnEnvelopeWithADamagedSignature(t *testing.T) {
+	e := newEnv(t)
+	seq := e.begin()
+	e.put("npm", "A-1", "one", seq)
+	want := e.publish(seq, time.Hour, t0)
+	raw, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+	env["sig"] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 64))
+	damaged, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := feed.VerifyManifest(damaged, e.pub); err == nil {
+		t.Fatal("setup: the damaged envelope still verifies")
+	}
+
+	got, err := ParseManifest(damaged)
+
+	if err != nil || got.Seq != want.Seq || got.Shards["npm"].Records != 1 {
+		t.Fatalf("ParseManifest = %+v, %v", got, err)
+	}
+}

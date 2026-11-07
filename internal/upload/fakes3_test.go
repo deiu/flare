@@ -43,6 +43,12 @@ type fakeRequest struct {
 type fakeS3 struct {
 	srv *httptest.Server
 
+	// OnPut, when set, is called with the key of each PUT before the fake
+	// handles it, without the fake's lock held, so it may block. A status
+	// other than 0 that it returns is the answer, and the PUT stores nothing.
+	// Set before the first request.
+	OnPut func(key string) int
+
 	// DropMeta makes the fake forget every x-amz-meta-* header of a PUT, as
 	// R2 may do.
 	DropMeta bool
@@ -78,6 +84,16 @@ func (f *fakeS3) Object(key string) (fakeObject, bool) {
 	defer f.mu.Unlock()
 	o, ok := f.objects[key]
 	return o, ok
+}
+
+// SetETag replaces the ETag of a stored object, for the tests of an ETag that
+// is not the MD5 of the bytes (a multipart upload) or has other letter case.
+func (f *fakeS3) SetETag(key, etag string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o := f.objects[key]
+	o.ETag = etag
+	f.objects[key] = o
 }
 
 // Seed stores an object without a request, with the headers of a PUT.
@@ -121,18 +137,26 @@ func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	key := strings.TrimPrefix(r.URL.Path, "/"+fakeBucket+"/")
 
+	override := 0
+	if r.Method == http.MethodPut && f.OnPut != nil {
+		override = f.OnPut(key)
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	status := f.answer(w, r, key, body)
+	status := f.answer(w, r, key, body, override)
 	f.requests = append(f.requests, fakeRequest{Method: r.Method, Key: key, Header: r.Header.Clone(), URI: r.RequestURI, Status: status})
 }
 
 // answer writes the response and returns its status. The caller holds f.mu.
-func (f *fakeS3) answer(w http.ResponseWriter, r *http.Request, key string, body []byte) int {
+func (f *fakeS3) answer(w http.ResponseWriter, r *http.Request, key string, body []byte, override int) int {
 	reply := func(status int) int { w.WriteHeader(status); return status }
 
 	if status, ok := f.failures[len(f.requests)+1]; ok {
 		return reply(status)
+	}
+	if override != 0 {
+		return reply(override)
 	}
 	if !strings.HasPrefix(r.URL.Path, "/"+fakeBucket+"/") {
 		return reply(http.StatusNotFound)
