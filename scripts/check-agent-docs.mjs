@@ -30,7 +30,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // rulings, run reports): a plan written on November 3 is supposed to still name
 // the files it planned, so checking it would report history as drift.
 function livingDocs() {
-  const docs = ["AGENTS.md", "CLAUDE.md", join(".claude", "CLAUDE.md"), join("deploy", "README.md")];
+  const docs = ["README.md", "AGENTS.md", "CLAUDE.md", join(".claude", "CLAUDE.md"), join("deploy", "README.md")];
   for (const f of readdirSync(join(ROOT, "docs"))) {
     if (f.endsWith(".md")) docs.push(join("docs", f));
   }

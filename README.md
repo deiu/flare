@@ -1,0 +1,173 @@
+# Flare
+
+Flare tells a developer on macOS which known vulnerabilities affect the tools on the Mac, the dependencies in their code and their Docker images, how urgent each one is, and what to do.
+
+It has three parts:
+
+- **The pipeline** (`flare-pipeline`, Go) downloads the vulnerability sources and publishes a signed feed of static files.
+- **The engine** (`flare-engine`, Go) downloads the feed, scans the Mac and matches what it finds. It runs inside the app, and you can also run it in a terminal.
+- **The app** (`Flare.app`, Swift) is the menu bar app. It runs the engine and shows the results.
+
+The app reads the feed from an address that is built into it. The address comes from `FLARE_FEED_URL`, `feed-url.local` or `feed_url` in `internal/feedtrust/trust.json`. An app with a feed address shares no files with the pipeline. A build without an address reads the local feed folder of the pipeline, `~/Library/Application Support/flare-pipeline/feed`, so the pipeline must run on the same Mac for such a build.
+
+## What you need
+
+- macOS 26.
+- Git, and a clone of this repo (the build reads its commit).
+- Go 1.26.3 or later.
+- Xcode 26 or its Command Line Tools, with Swift 6.2 (`swift --version`).
+- Node, only for the docs check (`make docs`).
+- An "Apple Development" signing identity in your keychain. Without one, the app is signed ad hoc, and the app cannot turn on agent access or set the code folders by itself. Then use `flare-engine agent enable` and `flare-engine folders set <folder>` in a terminal (each asks you to type `yes`).
+
+`make help` lists every short command.
+
+## 1. The feed (pipeline)
+
+### Make the configuration and the signing key
+
+```sh
+make pipeline
+mkdir -p ~/Library/Application\ Support/flare-pipeline
+cp pipeline.example.yaml ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
+```
+
+The signing key signs the feed. The app trusts only the public keys in `internal/feedtrust/trust.json`, which has the owner's key. Choose one:
+
+- **Use the owner's feed on a second Mac:** copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the pipeline Mac through a safe channel. Never put `feed.key` in Git.
+- **Start your own feed:** run `bin/flare-pipeline keygen --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml`, then put the content of `feed.key.pub` in the `keys` list of `internal/feedtrust/trust.json` before you build the app.
+
+For `make feed`, make a file `pipeline.local.yaml` in the repo folder. Git ignores it. It can set only the sources that you want, for example:
+
+```yaml
+osv_ecosystems: [npm, PyPI, Go, Debian, Alpine]
+```
+
+All other keys use the defaults, so it uses the same database, feed folder and key as the job below. Set the same `osv_ecosystems` in `pipeline.local.yaml` and in the job's `pipeline.yaml`, so that both publish the same sources to the one feed.
+
+### Publish the feed one time
+
+```sh
+make feed            # downloads only the changes since the last run
+make feed FULL=1     # downloads every source again
+```
+
+Run `make feed FULL=1` the first time. It takes about 25 minutes. NVD lookups take about 20 minutes of each run until the severity gap is filled. The run publishes a feed of about 40 MB; the database and the download cache need more disk space (about 1 GB each after some days of runs). `bin/flare-pipeline runs --config pipeline.local.yaml` shows the time, the bytes and the result of the recent runs.
+
+### Publish the feed every hour
+
+Install the pipeline as a launchd job. The steps are in `deploy/README.md`, sections 1 to 5. In short:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo install -m 0755 bin/flare-pipeline /usr/local/bin/flare-pipeline
+cp deploy/launchd/com.flare.pipeline.plist ~/Library/LaunchAgents/
+# Replace each /Users/YOU in the plist with your home folder, then:
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.flare.pipeline.plist
+launchctl kickstart gui/$(id -u)/com.flare.pipeline   # first run now
+```
+
+The log is `~/Library/Logs/flare-pipeline.log`. To stop the job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`.
+
+### Serve the feed over HTTP (optional)
+
+```sh
+bin/flare-pipeline serve --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
+```
+
+This serves the feed folder on `http://127.0.0.1:8787/` (`--addr` changes it). Stop it with Control-C. An app built with `FLARE_FEED_URL=http://127.0.0.1:8787/` reads the feed from there.
+
+## 2. The app
+
+### Build
+
+```sh
+make app
+```
+
+This builds the engine and the app into `build/Flare.app`. It prints the signing identity and the feed address that it built in:
+
+- `feed: development fallback: the local feed folder`: no address was given. The app reads the local feed folder.
+- `feed: <url> (from FLARE_FEED_URL)` or `(from feed-url.local)`: the app reads the feed from that address.
+
+To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
+
+### Install
+
+Quit Flare first: press the power button in the popover header, or run `killall Flare`. Then put the app in place with new files:
+
+```sh
+rm -rf /Applications/Flare.app
+ditto build/Flare.app /Applications/Flare.app
+open /Applications/Flare.app
+```
+
+Do not copy the new app over the old one with `cp -R`. macOS keeps the code signature of each file in memory, and a new binary in an old file makes macOS stop the engine with "Code Signature Invalid" (the app then says that the scan stopped on signal 9). If this happens, quit Flare and run the three commands above. A restart of the Mac also clears it.
+
+If macOS blocks the app, open it from System Settings, Privacy & Security.
+
+### First steps in the app
+
+1. Flare is in the menu bar. The first scan starts by itself.
+2. Open the Settings window with the gear in the popover:
+   - **General:** the time of the daily summary, start at login, and the state of notifications.
+   - **Code folders:** the folders that Flare scans for lock files and Dockerfiles.
+   - **Agent access:** turn it on to let your local agent read the results.
+   - **Health:** the last scan, the age of the vulnerability data, the feed (`Feed: ...`) and anything that Flare could not check.
+3. Allow notifications when macOS asks. Flare records a notification as sent only while macOS allows its notifications.
+
+## 3. Agent access (MCP)
+
+Turn on agent access in the Agent access tab of the app, or in a terminal with `/Applications/Flare.app/Contents/MacOS/flare-engine agent enable` (it asks you to type `yes`). Then print the config lines:
+
+```sh
+/Applications/Flare.app/Contents/MacOS/flare-engine agent setup
+```
+
+It prints the lines for Claude Code, Cursor and Codex. For Claude Code:
+
+```sh
+claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
+```
+
+`agent setup` does not print a line for Claude Desktop. For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and open Claude Desktop again:
+
+```json
+{
+  "mcpServers": {
+    "flare": {
+      "command": "/Applications/Flare.app/Contents/MacOS/flare-engine",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Point the agent to the installed app, not to `build/Flare.app`, so that `make clean` does not break it.
+
+## 4. The engine in a terminal
+
+The engine in the app is `/Applications/Flare.app/Contents/MacOS/flare-engine`. It is not on your `PATH`, so first make a short name for it:
+
+```sh
+alias flare-engine=/Applications/Flare.app/Contents/MacOS/flare-engine
+```
+
+Useful read-only commands:
+
+```sh
+flare-engine last          # the last saved scan (JSON), with no new scan
+flare-engine settings      # agent access and code folders
+flare-engine summary       # the daily summary of the last scan
+```
+
+`flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed is older than the stored feed or has another key, or to undo a move of the feed.
+
+## 5. Develop
+
+```sh
+make check        # Go (vet and race tests), Swift tests and the docs check
+make test-go
+make test-swift
+```
+
+`AGENTS.md` is the guide for work on this repo: the repo map, the rules and the checks. `docs/DECISIONS.md` says where the work is and which decisions wait for the owner. `docs/QA.md` has the owner's live checks.

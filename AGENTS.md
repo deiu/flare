@@ -10,6 +10,9 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
 
 ## How instructions are organized
 
+- `README.md`: the getting started guide for people: how to publish the
+  feed (one run, the launchd job, `serve`), build and install the app, and
+  set up agent access. Keep it true when a command or a step changes.
 - This file: the repo map, landmines, verification and working agreements.
 - `docs/conventions/`: the code conventions, one rule per file (`name`,
   `subject`, `requirement`, `purpose`). Read the ones whose subject your change
