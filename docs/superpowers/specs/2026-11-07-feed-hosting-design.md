@@ -350,6 +350,6 @@ Phase 1 needs these:
 These wait for their phase:
 
 3. **Source licenses** (phase 3). Who checks the license of each source before the feed goes public, and must it be done before the first public upload? Recommendation: yes, before a build that other people use carries the feed URL.
-4. **An older feed from the CDN** (phase 3, section 5.11). Do you accept the change to the approved rule "Refuse a feed whose seq goes backward. Reset the local state when that occurs."?
-5. **The pipeline sentence of `inventory-stays-on-the-mac`** (phase 3, section 5.15). Do you approve the proposed text?
+4. **An older feed from the CDN** (phase 3, section 5.11). Do you accept the change to the approved rule "Refuse a feed whose seq goes backward. Reset the local state when that occurs."? Answered (owner, 2026-11-07): accepted.
+5. **The pipeline sentence of `inventory-stays-on-the-mac`** (phase 3, section 5.15). Do you approve the proposed text? Answered (owner, 2026-11-07): approved as proposed.
 6. **Feed host** (phase 3): which domain and host name?
