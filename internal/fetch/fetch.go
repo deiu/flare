@@ -57,6 +57,9 @@ type Response struct {
 	Body         io.ReadCloser
 	ETag         string
 	LastModified string
+	// Header holds every header of the answer. Only Send fills it, for the
+	// upload, which reads the size and the x-amz-meta-* values of a HEAD.
+	Header http.Header
 }
 
 // Result describes a Download.
@@ -356,6 +359,7 @@ func (c *Client) Send(ctx context.Context, method, rawURL string, body []byte, h
 		Status:       resp.StatusCode,
 		ETag:         resp.Header.Get("ETag"),
 		LastModified: resp.Header.Get("Last-Modified"),
+		Header:       resp.Header,
 		Body:         &slotBody{ReadCloser: resp.Body, release: release},
 	}, nil
 }

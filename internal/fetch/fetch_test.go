@@ -592,7 +592,7 @@ func TestSendRetriesWithTheSameBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		bodies = append(bodies, r.Method+" "+string(b))
+		bodies = append(bodies, r.Method+" "+string(b)+" auth="+r.Header.Get("Authorization"))
 		n := len(bodies)
 		mu.Unlock()
 		if n == 1 {
@@ -604,7 +604,7 @@ func TestSendRetriesWithTheSameBody(t *testing.T) {
 	defer srv.Close()
 	c := New(Options{})
 	withFakeClock(c)
-	resp, err := c.Send(context.Background(), http.MethodPut, srv.URL+"/a", []byte("payload"), nil)
+	resp, err := c.Send(context.Background(), http.MethodPut, srv.URL+"/a", []byte("payload"), http.Header{"Authorization": {"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +613,7 @@ func TestSendRetriesWithTheSameBody(t *testing.T) {
 	if string(got) != "stored" || resp.Status != 200 {
 		t.Fatalf("status %d, body %q", resp.Status, got)
 	}
-	if len(bodies) != 2 || bodies[0] != "PUT payload" || bodies[1] != "PUT payload" {
+	if len(bodies) != 2 || bodies[0] != "PUT payload auth=x" || bodies[1] != "PUT payload auth=x" {
 		t.Fatalf("the server saw %q", bodies)
 	}
 	if m := c.Metrics(); m.Requests != 2 {
@@ -653,6 +653,25 @@ func TestGetStillFollowsARedirect(t *testing.T) {
 	}))
 	defer srv.Close()
 	getAll(t, New(Options{}), srv.URL)
+}
+
+func TestSendReturnsTheResponseHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Amz-Meta-Sha256", "abc")
+		w.Header().Set("Content-Length", "7")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	resp, err := c.Send(context.Background(), http.MethodHead, srv.URL, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.Header.Get("X-Amz-Meta-Sha256") != "abc" || resp.Header.Get("Content-Length") != "7" {
+		t.Fatalf("headers: %v", resp.Header)
+	}
 }
 
 func TestSendDoesNotRetryA403(t *testing.T) {
