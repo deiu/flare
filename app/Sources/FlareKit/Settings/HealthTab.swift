@@ -1,9 +1,9 @@
 import SwiftUI
 
 // The Health tab of the Settings window (app stages 3 and 4 plan, Task 18;
-// rulings R193 and R196): the time of the last scan and the age of the
-// vulnerability data, with the causes of old data and "Scan now" when a scan
-// can help (R297), the parts of the scan that failed, the feed shards
+// rulings R193 and R196): the time of the last scan with the freshness
+// light (R309) and the age of the vulnerability data, with the causes of
+// old data and "Scan now" when a scan can help (R297), the parts of the scan that failed, the feed shards
 // that the sync could not update, every error line as the engine wrote it,
 // and the inputs that Flare did not check, grouped by reason. The page is made by healthPage from the presenter's output;
 // this view only lays it out. Paths show only here, in the app on this Mac.
@@ -110,10 +110,25 @@ private struct LastScanSection: View {
     @Environment(\.scanNow) private var scanNow
 
     var body: some View {
+        // The light says at a glance how fresh the data is (R309).
+        let light = freshness(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
         VStack(alignment: .leading, spacing: 4) {
-            Text("Last scan")
-                .font(Theme.font(13, .medium))
-                .foregroundStyle(Theme.text)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let light {
+                    Image(systemName: light.symbol)
+                        .font(.system(size: 12))
+                        .foregroundStyle(light.color)
+                        .help(light.label)
+                }
+                Text("Last scan")
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(Theme.text)
+            }
+            // VoiceOver reads the title and the level as one heading, so
+            // the level is never read apart from what it is about.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(light.map { "Last scan. \($0.label)" } ?? "Last scan")
+            .accessibilityAddTraits(.isHeader)
             if let lastScan = page.lastScan {
                 Text("Checked \(checkedAgo(lastScan, now: now))")
                     .font(Theme.font(12))
@@ -159,6 +174,38 @@ private struct LastScanSection: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+    }
+}
+
+/// The look of each level of the light (ruling R309). Each level has its
+/// own glyph and words as well as its color, so a person who cannot tell
+/// the colors apart, or who uses VoiceOver, still reads the level. The
+/// glyphs are filled, so the light does not look like the outline check of
+/// the clear line below it, and yellow is a triangle, so it does not look
+/// like the circle of the footer error line.
+extension Freshness {
+    fileprivate var symbol: String {
+        switch self {
+        case .fresh: "checkmark.circle.fill"
+        case .aging: "exclamationmark.triangle.fill"
+        case .stale: "xmark.circle.fill"
+        }
+    }
+
+    fileprivate var color: Color {
+        switch self {
+        case .fresh: Theme.fresh
+        case .aging: Theme.aging
+        case .stale: Theme.urgent
+        }
+    }
+
+    fileprivate var label: String {
+        switch self {
+        case .fresh: "Data is up to date"
+        case .aging: "Data is getting old"
+        case .stale: "Data is old"
+        }
     }
 }
 

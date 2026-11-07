@@ -260,3 +260,49 @@ func theScreenRemembersALaterScanWithNoOutput(name: String, results: String, fla
     }
     #expect(presenter.screen.laterScanGaveNoOutput == flag, "\(name)")
 }
+
+// The light next to "Last scan" (ruling R309) says how fresh the data of
+// the shown output is. Red is the old data of R263, which also wins over an
+// overdue scan, so the light never says less than the warm age line.
+// Yellow is data that is a day old, a scan that is overdue or gave no
+// output later, or a shard that the sync could not update. Without an
+// output or a feed time, Flare cannot back a color, so there is no light.
+@Test(arguments: [
+    ("fresh data after a recent scan", 0.5, 2.0, false, false, Freshness.fresh),
+    ("data just under a day old", 0.99, 2.0, false, false, .fresh),
+    ("data 1 day old", 1.0, 2.0, false, false, .aging),
+    ("data 2 days old", 2.0, 2.0, false, false, .aging),
+    ("fresh data and a scan just past the scan interval", 0.5, 1.0, false, false, .aging),
+    ("fresh data and a scan just inside the scan interval", 0.5, -1.0, false, false, .fresh),
+    ("fresh data and a later scan that gave no output", 0.5, 2.0, false, true, .aging),
+    ("fresh data and a stale shard", 0.5, 2.0, true, false, .aging),
+    ("data older than the limit after a recent scan", 6.0, 2.0, false, false, .stale),
+    ("data older than the limit and no scan for 5 days", 6.0, 120.0, true, true, .stale),
+    ("no feed time", nil, 2.0, false, false, nil),
+    ("no output", nil, nil, false, false, nil),
+] as [(String, Double?, Double?, Bool, Bool, Freshness?)])
+func theLightSaysHowFreshTheDataIs(
+    name: String, feedDays: Double?, scanHours: Double?, stale: Bool, laterNoOutput: Bool, light: Freshness?
+) throws {
+    let page: HealthPage
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    if let scanHours {
+        let generated = try healthOutput().generated
+        // -1 and 1 stand for one minute inside and one minute past the
+        // overdue limit of the header, as in oldDataSaysWhyItIsOld.
+        let age: TimeInterval =
+            switch scanHours {
+            case -1: Screen.overdueAfter - 60
+            case 1: Screen.overdueAfter + 60
+            default: scanHours * 3_600
+            }
+        now = generated.addingTimeInterval(age)
+        let feed = feedDays.map {
+            ISO8601DateFormatter().string(from: now.addingTimeInterval(-$0 * Presenter.secondsPerDay))
+        }
+        page = healthPage(try healthOutput(feedGenerated: feed, stale: stale ? ["npm": "download failed"] : [:]))
+    } else {
+        page = healthPage(nil)
+    }
+    #expect(freshness(page: page, laterScanGaveNoOutput: laterNoOutput, now: now) == light, "\(name)")
+}

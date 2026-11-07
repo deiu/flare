@@ -23,6 +23,12 @@ enum Theme {
     static let urgent = Color(hex: 0xF7867A)
     static let apricot = Color(hex: 0xF0C6A0)
     static let notSure = Color(hex: 0xC9A79C)
+    /// The green and the yellow of the freshness light in the Health tab
+    /// (ruling R309); its red is `urgent`. Board D has no green and no clear
+    /// yellow, so these two are as soft as `urgent`, and each is more than
+    /// 9 to 1 on `surface`.
+    static let fresh = Color(hex: 0x86D3A0)
+    static let aging = Color(hex: 0xF2D27A)
     /// The fill of a row under the pointer, as the Chrome row of board D.
     static let hover = Color.white.opacity(0.045)
     /// The ground of the soft buttons and the step numbers.

@@ -233,3 +233,42 @@ func feedAge(_ feed: Date?, now: Date) -> (words: String, stale: Bool) {
     default: return ("The vulnerability data is \(days) days old.", stale)
     }
 }
+
+/// Freshness is the light next to "Last scan" (ruling R309): how far the
+/// person can trust that the shown findings know the recent flaws.
+enum Freshness: Sendable, Equatable {
+    /// The data is less than a day old, the last scan is in time, and it
+    /// updated every shard.
+    case fresh
+    /// The data is not old yet, but something has started to slip: it is a
+    /// day old or more, the last scan is overdue or a later scan gave no
+    /// output, or a shard was not updated.
+    case aging
+    /// The data is older than the footer limit (R263), so the tab shows the
+    /// warm age line and the causes of R297.
+    case stale
+}
+
+/// freshness gives the light of the "Last scan" title, or nil when Flare
+/// cannot back a color: before an output, or when the engine did not know
+/// the age of the data. It uses the limits that the tab already shows, so
+/// the light never disagrees with the words below it: the footer limit of
+/// feedAge for red, which wins over everything else; the one-day line of
+/// the age words, the overdue rule of the header and `laterScanGaveNoOutput`
+/// (as in dataCauses) and the stale shards of the output for yellow.
+func freshness(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> Freshness? {
+    guard let checked = page.lastScan, let published = page.feedGenerated else {
+        return nil
+    }
+    if feedAge(published, now: now).stale {
+        return .stale
+    }
+    // A day is where the age words change from "less than a day old" to
+    // "1 day old", so yellow starts at the same words.
+    let dayOld = now.timeIntervalSince(published) >= Presenter.secondsPerDay
+    let overdue = now.timeIntervalSince(checked) > Screen.overdueAfter
+    if dayOld || overdue || laterScanGaveNoOutput || !page.stale.isEmpty {
+        return .aging
+    }
+    return .fresh
+}

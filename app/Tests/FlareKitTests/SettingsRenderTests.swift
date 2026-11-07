@@ -247,6 +247,7 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 
 // The Health tab (Task 18; ruling R196):
 // - a clean scan on fresh data, with the clear line;
+// - a clean scan on data 2 days old, with the yellow light (R309);
 // - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
 //   which says that the feed's publisher has made no newer feed (R297);
 // - the fixture after a scan that failed as a whole, whose footer error
@@ -260,10 +261,14 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 // - the same with a stale shard, which adds "Scan now";
 // - a last scan 5 days ago, and a later scan that failed in the sync;
 // - the same while a scan runs.
+// The freshness light next to "Last scan" (R309) is green in the clean and
+// long renders, yellow in a render on data 2 days old, and red in the other
+// renders with an output.
 // The paths are made up.
 @MainActor
 @Test(arguments: [
     ("clean", "settings-health-clear"),
+    ("aging", "settings-health-aging"),
     ("fixture", "settings-health-old-data"),
     ("failed", "settings-health-scan-failed"),
     ("problems", "settings-health-problems"),
@@ -311,6 +316,10 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     switch output {
     case "clean":
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
+    case "aging":
+        // Two days old at the time of the draw: not old by R263, so the
+        // light is yellow and the age line is not warm.
+        scan = try healthOutput(feed: "2026-11-02T14:00:00Z")
     case "fixture", "failed":
         scan = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
     case "problems":
