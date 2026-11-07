@@ -91,3 +91,21 @@ CREATE TABLE IF NOT EXISTS run_sources (
     skipped           INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS run_sources_run ON run_sources (run_id);
+
+-- One row per published seq that changed at least one record; the body is
+-- JSON with the counts of each shard and the CVEs that entered kev. Publish
+-- keeps the newest 100 and renders changes.atom from them (R385).
+CREATE TABLE IF NOT EXISTS changelog (
+    seq       INTEGER PRIMARY KEY,
+    generated INTEGER NOT NULL, -- Unix ms
+    body      TEXT NOT NULL
+);
+
+-- The CVEs that got a row in the kev shard in a run (R384). The change log
+-- keeps only the last state of an ID, so it cannot tell a new KEV entry from
+-- a changed one; the signals source records the new ones here.
+CREATE TABLE IF NOT EXISTS kev_entered (
+    seq INTEGER NOT NULL,
+    cve TEXT NOT NULL,
+    PRIMARY KEY (seq, cve)
+) WITHOUT ROWID;

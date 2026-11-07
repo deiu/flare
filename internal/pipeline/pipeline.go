@@ -314,8 +314,17 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		rep.Drops = de.Drops
 		h.log.Error("publish refused: shards lost many records", "error", err)
 	}
-	if errors.Is(err, publish.ErrCleanup) {
+	// Publish returns one error that can wrap both of these, and the feed is
+	// complete either way. The changelog is for people (R385), so a failure
+	// to write it is only a warning.
+	cleanup, changelog := errors.Is(err, publish.ErrCleanup), errors.Is(err, publish.ErrChangelog)
+	if changelog {
+		h.log.Warn("changes.atom not written; the next run tries again", "error", err)
+	}
+	if cleanup {
 		h.log.Warn("old feed files not deleted; the next run tries again", "error", err)
+	}
+	if cleanup || changelog {
 		err = nil
 	}
 	if err != nil {

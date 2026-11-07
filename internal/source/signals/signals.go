@@ -47,8 +47,16 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 	for _, sh := range shards {
 		seen[sh] = map[string]struct{}{}
 	}
+	// The IDs that kev holds before this run, read before the first write, so
+	// that a CVE with no row now and one after it is a new KEV entry (R384).
+	// About 1,500 rows.
+	kevBefore, err := env.Store.IDs(name, feed.ShardKEV)
+	if err != nil {
+		return stats, err
+	}
+	var entered []string
 	cves := 0
-	err := env.Store.CVEFacts(func(f store.CVEFacts) error {
+	err = env.Store.CVEFacts(func(f store.CVEFacts) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -80,9 +88,19 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 			if changed {
 				stats.Puts++
 			}
+			if _, had := kevBefore[f.CVE]; sh == feed.ShardKEV && changed && !had {
+				entered = append(entered, f.CVE)
+			}
 		}
 		return nil
 	})
+	// The entries are stored even when the loop failed, because the kev rows
+	// already written stay and the changelog should name them. A failure here
+	// only costs a line in a file for people, so it does not fail the source
+	// (R385).
+	if aerr := env.Store.AddKEVEntered(env.Seq, entered); aerr != nil {
+		log.Warn("new KEV entries not recorded for the changelog", "source", name, "error", aerr)
+	}
 	if err != nil {
 		return stats, err
 	}

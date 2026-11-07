@@ -145,6 +145,8 @@ flare-pipeline serve --config ~/Library/Application\ Support/flare-pipeline/pipe
 
 This serves the feed folder on `http://127.0.0.1:8787/`. Use `--addr` to change the address. Stop it with Control-C.
 
+`changes.atom` in the feed folder lists the last 100 publishes that changed a record, for people. Flare apps do not read it.
+
 ## Run the feed service with Docker
 
 `docker-compose.yml` runs the same pipeline once an hour in Docker Desktop, with the database, the feed and the cache in a Docker volume, and serves the feed on `http://127.0.0.1:8787/`. The steps are in `deploy/docker/README.md`: build, the key, the one-time import of your `pipeline.db` and feed folder, start, logs, stop and update. The short commands are `make docker-build`, `make docker-start`, `make docker-stop` and `make docker-rebuild`. `make docker-start` and `make docker-rebuild` refuse while this launchd job is loaded.

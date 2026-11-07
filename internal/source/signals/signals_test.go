@@ -259,6 +259,44 @@ func TestACVEThatLosesItsKEVLeavesTheKEVShard(t *testing.T) {
 	}
 }
 
+func TestTheSignalsSourceRecordsTheCVEsThatEnterTheKEVShard(t *testing.T) {
+	env := setup(t)
+	addRecord(t, env, "GHSA-1", "CVE-2026-0001", "CVE-2026-0002")
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2026-0001": {DateAdded: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	first := env.Seq
+	// A changed entry (a new ransomware flag) is not new; CVE-2026-0002 is.
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{
+		"CVE-2026-0001": {DateAdded: "2026-01-01", Ransomware: true},
+		"CVE-2026-0002": {DateAdded: "2026-02-01"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	second := env.Seq
+	run(t, env)
+
+	got := func(after, upTo int64) []string {
+		t.Helper()
+		ids, err := env.Store.KEVEntered(after, upTo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := got(0, first); len(ids) != 1 || ids[0] != "CVE-2026-0001" {
+		t.Fatalf("entered at seq %d = %v, want CVE-2026-0001", first, ids)
+	}
+	if ids := got(first, second); len(ids) != 1 || ids[0] != "CVE-2026-0002" {
+		t.Fatalf("entered at seq %d = %v, want only CVE-2026-0002", second, ids)
+	}
+	if ids := got(second, env.Seq); len(ids) != 0 {
+		t.Fatalf("a run with no new KEV entry recorded %v", ids)
+	}
+}
+
 func TestLegacySignalsDecidesTheOldShard(t *testing.T) {
 	const cve = "CVE-2026-0001"
 	prepare := func(t *testing.T) *source.Env {
