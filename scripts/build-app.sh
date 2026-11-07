@@ -18,6 +18,12 @@
 #   xcrun notarytool store-credentials flare-notary \
 #       --apple-id <apple id> --team-id 9NH9RD9DM5
 # FLARE_NOTARY_PROFILE names another profile (default flare-notary).
+#
+# The feed URL of the engine (feed hosting design 5.1, rulings R310 and R311)
+# comes from FLARE_FEED_URL, else from the first line of the git-ignored file
+# feed-url.local at the repo root. An empty URL embeds nothing, and the engine
+# uses the local feed folder of the pipeline (the development fallback).
+# --notarize needs an https:// URL.
 set -euo pipefail
 
 notarize=0
@@ -41,6 +47,62 @@ fi
 cd "$(dirname "$0")/.."
 repo="$PWD"
 app="$repo/build/Flare.app"
+
+# resolve_feed_url sets feed_url, engine_flags (the go build flags that embed
+# it) and feed_line (the "feed:" line that the script prints). The URL goes in with -ldflags
+# and not in trust.json, so the owner can point one build at a host without a
+# commit. The summary names where the URL came from, because two places can
+# hold one (R310). A set but empty FLARE_FEED_URL wins over the file, so it
+# builds with the fallback even when feed-url.local exists.
+resolve_feed_url() {
+	feed_url=""
+	feed_from=""
+	if [ -n "${FLARE_FEED_URL+set}" ]; then
+		feed_url="$FLARE_FEED_URL"
+		feed_from="FLARE_FEED_URL"
+	elif [ -f feed-url.local ]; then
+		# An editor may leave spaces or a Windows line end around the URL.
+		# Only those at the ends go; a space inside stays, so that the check
+		# below refuses it.
+		feed_url="$(head -n 1 feed-url.local | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+		feed_from="feed-url.local"
+	fi
+	# go build splits the -ldflags value at whitespace, so a space in the URL
+	# would break the link or add a linker flag of its own (for example a
+	# second -X). A URL never has whitespace, so refuse it before any build.
+	case "$feed_url" in
+	*[[:space:]]*)
+		echo "error: the feed URL from $feed_from has whitespace in it: \"$feed_url\"" >&2
+		exit 1
+		;;
+	esac
+	# A notarized build is for other people. The fallback would read a
+	# folder that exists only on the pipeline Mac, and plain http lets anyone
+	# on the network see and hold back the feed. The check runs before the
+	# identity search and the builds, so a missing URL costs nothing.
+	# Phase 3 must also accept the feed_url of trust.json here, because a
+	# notarized build may then rely on it with no FLARE_FEED_URL (R340).
+	if [ "$notarize" = 1 ]; then
+		case "$feed_url" in
+		https://?*) ;;
+		*)
+			echo "error: --notarize needs an https:// feed URL in FLARE_FEED_URL or feed-url.local (now: \"$feed_url\")" >&2
+			exit 1
+			;;
+		esac
+	fi
+	engine_flags=()
+	if [ -n "$feed_url" ]; then
+		engine_flags=(-ldflags "-X github.com/deiu/flare/internal/feedtrust.buildURL=$feed_url")
+		feed_line="$feed_url (from $feed_from)"
+	else
+		feed_line="development fallback: the local feed folder"
+	fi
+}
+resolve_feed_url
+# Print it now as well as in the summary, so a build that fails later still
+# shows which URL it used.
+echo "feed: $feed_line"
 
 # Find the identity first, so a missing one stops before the slow builds.
 # Every build signs with the hardened runtime, so no program can load its
@@ -73,7 +135,7 @@ else
 	fi
 fi
 
-go build -o bin/flare-engine ./cmd/flare-engine
+go build "${engine_flags[@]+"${engine_flags[@]}"}" -o bin/flare-engine ./cmd/flare-engine
 swift build -c release --package-path app
 bin_dir="$(swift build -c release --package-path app --show-bin-path)"
 
@@ -159,4 +221,5 @@ echo "version: $version"
 echo "build: $build"
 echo "commit: $commit"
 echo "identity: $label"
+echo "feed: $feed_line"
 echo "notarization: $result"

@@ -1,5 +1,8 @@
 bin/
 pipeline.local.yaml
+# The owner's feed URL for scripts/build-app.sh, a test host that is not in
+# trust.json.
+/feed-url.local
 .claude/settings.local.json
 .claude/worktrees/
 harness/layer2/reviews.json.tmp
