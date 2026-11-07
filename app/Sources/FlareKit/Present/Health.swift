@@ -143,9 +143,84 @@ func areaName(_ area: String) -> String {
     }
 }
 
+/// DataCause is one reason why the vulnerability data is old (ruling R297).
+/// The output has no flag that says whether its scan synced, and a sync that
+/// fails as a whole fails the scan and leaves no output, so a cause is told
+/// from the times in the output, its stale shards and whether a later scan
+/// gave no output.
+enum DataCause: Sendable, Equatable {
+    /// The scan at `checked` read the feed, and the newest feed then was
+    /// published at `published`. A scan finds the same feed until the
+    /// feed's publisher publishes a new one.
+    case feedNotPublished(published: Date, checked: Date)
+    /// No scan has finished since `since`, or a later scan gave no output,
+    /// so the data may be old. The age of the feed says nothing about its
+    /// publisher then.
+    case notScannedSince(Date)
+    /// The last scan could not update some feed shards; the "Data not
+    /// updated" part of the tab gives each reason.
+    case partsNotUpdated
+}
+
+/// dataCauses gives the causes of old data, or none when the data is not
+/// old or its age is not known. Old means older than the footer limit
+/// (feedAge), so the tab explains exactly the data that the footer warns
+/// about. A scan that finished within the scan interval (Screen's overdue
+/// rule) is taken as one that read the feed: the app never scans without a
+/// sync. `laterScanGaveNoOutput` is Screen's flag: a later scan that failed
+/// or met the lock may have failed in the sync, so Flare does not know then
+/// that only the publisher can help, and "Scan now" may.
+func dataCauses(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> [DataCause] {
+    guard let checked = page.lastScan, let published = page.feedGenerated,
+        feedAge(published, now: now).stale
+    else {
+        return []
+    }
+    if laterScanGaveNoOutput || now.timeIntervalSince(checked) > Screen.overdueAfter {
+        // The stale shards of the shown output are old news then; the next
+        // scan that "Scan now" starts tells them again.
+        return [.notScannedSince(checked)]
+    }
+    var causes: [DataCause] = [.feedNotPublished(published: published, checked: checked)]
+    if !page.stale.isEmpty {
+        causes.append(.partsNotUpdated)
+    }
+    return causes
+}
+
+/// offersScanNow tells whether the tab shows "Scan now" below the causes:
+/// only when a scan can help. A feed that only its publisher can make newer
+/// gets no button, because a scan would find the same feed.
+func offersScanNow(_ causes: [DataCause]) -> Bool {
+    causes.contains { if case .feedNotPublished = $0 { false } else { true } }
+}
+
+/// dataCauseWords gives the words of one cause. The date of the feed is a
+/// date and not an age, so the person can compare it with the publisher's
+/// own record; the time of the scan has the header's words.
+func dataCauseWords(_ cause: DataCause, now: Date) -> String {
+    switch cause {
+    case .feedNotPublished(let published, let checked):
+        let date = published.formatted(date: .long, time: .omitted)
+        return "The feed of this data was published on \(date), and the last scan that finished, "
+            + "\(checkedAgo(checked, now: now)), found no newer feed. The publisher of the feed has to publish "
+            + "a new one; until then a scan finds the same feed."
+    case .notScannedSince(let checked):
+        // A scan that failed may have synced before it failed, and a scan
+        // from the terminal or an agent may have updated the database, so
+        // the words say only that no scan finished here.
+        return "The last scan that finished was \(checkedAgo(checked, now: now)). No scan has finished since then, "
+            + "so this data may be old. Press Scan now to scan again."
+    case .partsNotUpdated:
+        return "Flare could not update some of this data. The reasons are under \u{201C}Data not updated\u{201D}. "
+            + "Press Scan now to try again."
+    }
+}
+
 /// feedAge gives the age of the vulnerability data in words, and whether
 /// it is old enough for the footer warning. Old data has the footer's words
-/// (Presenter), so the person reads the same sentence in both places.
+/// (Presenter), so the person reads the same sentence in both places, and
+/// the tab adds the causes of dataCauses below it.
 func feedAge(_ feed: Date?, now: Date) -> (words: String, stale: Bool) {
     guard let feed else {
         return ("Flare does not know the age of the vulnerability data.", false)

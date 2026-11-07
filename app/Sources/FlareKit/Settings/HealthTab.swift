@@ -2,7 +2,8 @@ import SwiftUI
 
 // The Health tab of the Settings window (app stages 3 and 4 plan, Task 18;
 // rulings R193 and R196): the time of the last scan and the age of the
-// vulnerability data, the parts of the scan that failed, the feed shards
+// vulnerability data, with the causes of old data and "Scan now" when a scan
+// can help (R297), the parts of the scan that failed, the feed shards
 // that the sync could not update, every error line as the engine wrote it,
 // and the inputs that Flare did not check, grouped by reason. The page is made by healthPage from the presenter's output;
 // this view only lays it out. Paths show only here, in the app on this Mac.
@@ -26,7 +27,8 @@ struct HealthTab: View {
         VStack(alignment: .leading, spacing: 0) {
             LastScanSection(
                 page: page, footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
-                now: now)
+                now: now, scanning: presenter.screen.scanning,
+                laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
             if page.lastScan != nil {
                 if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
                     HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
@@ -100,6 +102,12 @@ private struct LastScanSection: View {
     /// What the section says before the first output.
     let noOutput: String
     let now: Date
+    /// True while a scan runs, so "Scan now" shows "Scanning…" as in the
+    /// popover header.
+    let scanning: Bool
+    /// True when a scan after the shown output gave no output (Screen).
+    let laterScanGaveNoOutput: Bool
+    @Environment(\.scanNow) private var scanNow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -115,6 +123,20 @@ private struct LastScanSection: View {
                     .font(Theme.font(12))
                     .foregroundStyle(age.stale ? Theme.apricot : Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                // Old data says why it is old, so the person knows whether
+                // a scan can help or only the feed's publisher can (R297).
+                let causes = dataCauses(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
+                ForEach(Array(causes.enumerated()), id: \.offset) { _, cause in
+                    Text(dataCauseWords(cause, now: now))
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                if let scanNow, offersScanNow(causes) {
+                    ScanNowButton(scanning: scanning) { scanNow() }
+                        .padding(.top, 4)
+                }
             } else {
                 Text(noOutput)
                     .font(Theme.font(12))
@@ -288,4 +310,29 @@ private struct NotCheckedItem: View {
         }
         .textSelection(.enabled)
     }
+}
+
+/// ScanNowAction starts a scan through the app's scheduler, as "Scan now"
+/// in the popover does, so the Health tab never starts a second engine
+/// process. It is a type and not a bare closure, as SwiftUI's own
+/// OpenURLAction is, because the compiler warns that a bare closure in the
+/// environment may draw its readers again on every change.
+public struct ScanNowAction: Sendable {
+    private let run: @MainActor @Sendable () -> Void
+
+    public init(_ run: @escaping @MainActor @Sendable () -> Void) {
+        self.run = run
+    }
+
+    @MainActor func callAsFunction() {
+        run()
+    }
+}
+
+extension EnvironmentValues {
+    /// scanNow is the app's "Scan now". The app sets it on the Settings
+    /// window; nil, in a test or a preview, shows no button. It is
+    /// an environment value so that the window's tabs need no new parameter
+    /// on the way down.
+    @Entry public var scanNow: ScanNowAction? = nil
 }

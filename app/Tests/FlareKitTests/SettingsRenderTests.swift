@@ -248,13 +248,18 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 // The Health tab (Task 18; ruling R196):
 // - a clean scan on fresh data, with the clear line;
 // - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
-//   which gives no clear line;
+//   which says that the feed's publisher has made no newer feed (R297);
 // - the fixture after a scan that failed as a whole, whose footer error
-//   shows at the top;
+//   shows at the top, and which no longer blames the publisher (R297);
 // - a scan with a failed part, a stale shard, error lines, a group of more
 //   than 5 items that folds and a reason code with no sentence;
 // - a scan with 30 error lines and 40 items, whose parts scroll;
 // - the tab before the first output.
+// And the causes of old data (R297), with the app's "Scan now" set:
+// - a feed 6 days old after a scan 2 hours ago: the publisher;
+// - the same with a stale shard, which adds "Scan now";
+// - a last scan 5 days ago, and a later scan that failed in the sync;
+// - the same while a scan runs.
 // The paths are made up.
 @MainActor
 @Test(arguments: [
@@ -264,8 +269,42 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
     ("problems", "settings-health-problems"),
     ("long", "settings-health-long"),
     ("none", "settings-health-no-scan"),
+    ("publisher", "settings-health-feed-not-published"),
+    ("publisher and parts", "settings-health-feed-and-parts"),
+    ("no scan", "settings-health-no-recent-scan"),
+    ("scanning", "settings-health-no-recent-scan-scanning"),
 ])
 func theHealthTabRenders(output: String, name: String) async throws {
+    let (presenter, now) = try healthPresenter(output)
+    let tab = HealthTab(presenter: presenter, now: { now }).environment(\.scanNow, ScanNowAction {})
+    let size = try await renderMeasured(tab, name: name)
+    #expect(size.width == settingsWidth)
+    // The last scan part; and the clear line or at least one more part,
+    // except before an output and on old data with nothing else to say.
+    #expect(size.height >= 60 + (output == "none" || output == "fixture" ? 0 : 44))
+    if output == "long" {
+        // The parts scroll at their cap: more than the cap, which a scroll
+        // that never measured its content would not reach, and much less
+        // than 30 lines and 40 rows.
+        #expect(size.height >= 500)
+        #expect(size.height <= 700)
+    }
+    // Each cause of old data has its words, and "Scan now" its button. The
+    // floors sit between the tab with them and the same tab without them
+    // (90, 187 and 128 points), and above the tab with the words and no
+    // button.
+    let floors: [String: CGFloat] = [
+        "publisher": 120, "publisher and parts": 280, "no scan": 180, "scanning": 180,
+    ]
+    if let floor = floors[output] {
+        #expect(size.height >= floor, "\(name): \(size.height)")
+    }
+}
+
+/// healthPresenter gives a presenter that shows the case `output` of
+/// theHealthTabRenders, and the time to draw it at.
+@MainActor
+private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     let presenter = Presenter()
     var now = Date(timeIntervalSince1970: 1_793_000_000)
     var scan: ScanOutput?
@@ -278,28 +317,28 @@ func theHealthTabRenders(output: String, name: String) async throws {
         scan = try healthProblemsOutput()
     case "long":
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40)
+    case "publisher", "publisher and parts", "no scan", "scanning":
+        let stale = output == "publisher and parts" ? ["npm": "download failed: connection reset"] : [:]
+        scan = try healthOutput(feed: "2026-10-29T06:00:00Z", stale: stale)
     default:
         break
     }
     if let scan {
-        now = scan.generated.addingTimeInterval(2 * 3_600)
+        let hours: Double = output == "no scan" || output == "scanning" ? 120 : 2
+        now = scan.generated.addingTimeInterval(hours * 3_600)
         presenter.apply(.output(scan), now: now)
     }
     if output == "failed" {
         presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
     }
-    let size = try await renderMeasured(HealthTab(presenter: presenter, now: { now }), name: name)
-    #expect(size.width == settingsWidth)
-    // The last scan part; and the clear line or at least one more part,
-    // except before an output and on old data with nothing else to say.
-    #expect(size.height >= 60 + (output == "none" || output == "fixture" ? 0 : 44))
-    if output == "long" {
-        // The parts scroll at their cap: more than the cap, which a scroll
-        // that never measured its content would not reach, and much less
-        // than 30 lines and 40 rows.
-        #expect(size.height >= 500)
-        #expect(size.height <= 700)
+    if output == "no scan" || output == "scanning" {
+        presenter.apply(
+            .failed("feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory"), now: now)
     }
+    if output == "scanning" {
+        presenter.scanStarted()
+    }
+    return (presenter, now)
 }
 
 // The popover footer has "Details" next to its line, also next to a long
@@ -320,10 +359,13 @@ func theHealthTabRenders(output: String, name: String) async throws {
 }
 
 /// healthOutput is a scan with no things, on the feed time `feed`, with
-/// `errors` error lines and `items` apps that the mapping does not know.
-private func healthOutput(feed: String, errors: Int = 0, items: Int = 0) throws -> ScanOutput {
+/// `errors` error lines, `items` apps that the mapping does not know and the
+/// stale shards `stale`.
+private func healthOutput(
+    feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:]
+) throws -> ScanOutput {
     let json: [String: Any] = [
-        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [],
+        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
         "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
         "not_checked": (0..<items).map {
             ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",

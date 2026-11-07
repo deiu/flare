@@ -35,15 +35,23 @@ public struct Screen: Sendable, Equatable {
     /// the main view may say "for the first time"; while `last` has not
     /// answered, or after it failed, Flare does not know (ruling R170).
     public var noSavedScan: Bool
+    /// True when a scan after the shown output gave no output: it failed or
+    /// met the lock. The Health tab then does not blame the feed's
+    /// publisher for old data, because the sync may be what failed (ruling
+    /// R297). An output clears it.
+    public var laterScanGaveNoOutput: Bool
 
     static let initial = Screen(
         state: .firstScan, nextUp: nil, todayMac: [], todayCode: [], thisWeek: [], later: [],
-        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false, noSavedScan: false)
+        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false, noSavedScan: false,
+        laterScanGaveNoOutput: false)
 
     // The app scans every 4 hours. The 30 minutes more cover a scan that
     // runs up to the runner's 10 minute timeout, so a schedule that runs as
     // planned never turns the header time warm; only a missed scan does.
-    private static let overdueAfter = TimeInterval(Scheduler.regularInterval.components.seconds) + 30 * 60
+    // The Health tab (dataCauses) reads it too: a scan in time read the
+    // feed, so its feed time is the publisher's newest.
+    nonisolated static let overdueAfter = TimeInterval(Scheduler.regularInterval.components.seconds) + 30 * 60
 
     /// scanIsOverdue tells whether the last result is more than 4 hours 30
     /// minutes older than `now`, which means that a regular scan was missed
@@ -67,7 +75,9 @@ public enum IconState: Sendable, Equatable {
     @Published public private(set) var output: ScanOutput?
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
-    // this old means the sync is stuck and the findings may be out of date.
+    // this old means that the sync is stuck or that the publisher has not
+    // published, and the findings may be out of date. The Health tab says
+    // which (dataCauses, ruling R297).
     // The Health page (feedAge) uses the same limit, so the two never differ.
     nonisolated static let staleFeedDays = 3
     nonisolated static let secondsPerDay: TimeInterval = 86_400
@@ -95,8 +105,10 @@ public enum IconState: Sendable, Equatable {
             screen = Self.screen(for: new, now: now)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
+            screen.laterScanGaveNoOutput = true
         case .failed(let message):
             screen.footerError = message
+            screen.laterScanGaveNoOutput = true
         case .needsUpdate:
             output = nil
             screen = Screen.initial
@@ -123,6 +135,7 @@ public enum IconState: Sendable, Equatable {
             var next = Self.screen(for: saved, now: now)
             next.scanning = screen.scanning
             next.footerError = screen.footerError
+            next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             screen = next
         case .noSavedScan:
             screen.noSavedScan = true

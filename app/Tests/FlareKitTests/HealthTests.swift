@@ -173,3 +173,90 @@ func withNoOutputTheTabSaysWhatFlareKnows(name: String, state: Screen.State, noS
     screen.noSavedScan = noSavedScan
     #expect(noOutputWords(screen) == words, "\(name)")
 }
+
+// Old data has a cause, and the tab names it (ruling R297). A scan that
+// finished in time read the feed's manifest, so the feed time in its output
+// is the newest feed that its publisher made, and only the publisher can
+// make it newer. A scan that is overdue, or a later scan that gave no output
+// (it failed, or met the lock), says nothing about the publisher: the sync
+// may be what failed. A stale shard means that the sync failed for part of
+// the data. In those cases "Scan now" can help. Fresh data needs no cause,
+// and a stale shard on fresh data has its own part ("Data not updated").
+@Test(arguments: [
+    ("fresh data after a recent scan", 1.0, 2.0, false, false, "none"),
+    ("a stale shard on fresh data", 1.0, 2.0, true, false, "none"),
+    ("fresh data and a later scan that failed", 1.0, 2.0, false, true, "none"),
+    ("no feed time", nil, 2.0, false, false, "none"),
+    ("no output", nil, nil, false, false, "none"),
+    ("an old feed after a recent scan", 6.0, 2.0, false, false, "publisher"),
+    ("an old feed after a scan just inside the scan interval", 6.0, -1.0, false, false, "publisher"),
+    ("an old feed and a stale shard after a recent scan", 6.0, 2.0, true, false, "publisher and parts"),
+    ("an old feed and a later scan that gave no output", 6.0, 2.0, false, true, "no scan"),
+    ("an old feed, a stale shard and a later scan that gave no output", 6.0, 2.0, true, true, "no scan"),
+    ("old data and no scan just past the scan interval", 6.0, 1.0, false, false, "no scan"),
+    ("old data and no scan for 5 days", 6.0, 120.0, false, false, "no scan"),
+    ("old data, no scan for 5 days and a stale shard", 6.0, 120.0, true, false, "no scan"),
+] as [(String, Double?, Double?, Bool, Bool, String)])
+func oldDataSaysWhyItIsOld(
+    name: String, feedDays: Double?, scanHours: Double?, stale: Bool, laterNoOutput: Bool, expect: String
+) throws {
+    let page: HealthPage
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    if let scanHours {
+        let generated = try healthOutput().generated
+        // -1 and 1 stand for one minute inside and one minute past the
+        // overdue limit of the header, so the rows follow that limit.
+        let age: TimeInterval =
+            switch scanHours {
+            case -1: Screen.overdueAfter - 60
+            case 1: Screen.overdueAfter + 60
+            default: scanHours * 3_600
+            }
+        now = generated.addingTimeInterval(age)
+        let feed = feedDays.map {
+            ISO8601DateFormatter().string(from: now.addingTimeInterval(-$0 * Presenter.secondsPerDay))
+        }
+        page = healthPage(try healthOutput(feedGenerated: feed, stale: stale ? ["npm": "download failed"] : [:]))
+    } else {
+        page = healthPage(nil)
+    }
+    let causes = dataCauses(page: page, laterScanGaveNoOutput: laterNoOutput, now: now)
+    switch expect {
+    case "publisher":
+        #expect(causes == [.feedNotPublished(published: try #require(page.feedGenerated), checked: try #require(page.lastScan))], "\(name)")
+    case "publisher and parts":
+        #expect(causes == [.feedNotPublished(published: try #require(page.feedGenerated), checked: try #require(page.lastScan)), .partsNotUpdated], "\(name)")
+    case "no scan":
+        #expect(causes == [.notScannedSince(try #require(page.lastScan))], "\(name)")
+    default:
+        #expect(causes == [], "\(name)")
+    }
+    // "Scan now" shows only when a scan can help: never for a feed that
+    // only its publisher can make newer.
+    #expect(offersScanNow(causes) == (expect == "no scan" || expect == "publisher and parts"), "\(name)")
+}
+
+// The presenter remembers that a scan after the shown output gave no
+// output, because the Health tab must not blame the feed's publisher then
+// (ruling R297). A new output clears it.
+@MainActor
+@Test(arguments: [
+    ("a scan that failed", "failed", true),
+    ("a scan that met the lock", "locked", true),
+    ("a failed scan, then an output", "failed then output", false),
+] as [(String, String, Bool)])
+func theScreenRemembersALaterScanWithNoOutput(name: String, results: String, flag: Bool) throws {
+    let presenter = Presenter()
+    let output = try healthOutput()
+    let now = output.generated.addingTimeInterval(3_600)
+    presenter.apply(.output(output), now: now)
+    #expect(!presenter.screen.laterScanGaveNoOutput, "\(name)")
+    switch results {
+    case "locked": presenter.apply(.locked, now: now)
+    default: presenter.apply(.failed("feedsync: read manifest: offline"), now: now)
+    }
+    if results == "failed then output" {
+        presenter.apply(.output(output), now: now)
+    }
+    #expect(presenter.screen.laterScanGaveNoOutput == flag, "\(name)")
+}

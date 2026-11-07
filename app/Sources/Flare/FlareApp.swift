@@ -38,7 +38,11 @@ struct FlareApp: App {
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
                 folders: model.folders, agent: model.agent, presenter: model.presenter,
                 notificationsButton: model.notificationsButton,
-                timeChanged: model.summaryTimeChanged)
+                timeChanged: model.summaryTimeChanged
+            )
+            // The Health tab's "Scan now" goes through the same scheduler
+            // as the popover's, so one scan runs at a time.
+            .environment(\.scanNow, ScanNowAction { [model] in model.scanNow() })
         }
     }
 
