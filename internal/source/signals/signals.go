@@ -1,10 +1,12 @@
-// Package signals writes one Signal per relevant CVE into the signals shard.
+// Package signals writes the signal shards (kev, epss, severity, and the
+// legacy signals shard while legacy_signals is true) from the CVE facts.
 // It downloads nothing and must run after every other source.
 package signals
 
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/severity"
@@ -16,21 +18,36 @@ const name = "signals"
 
 type signalsSource struct{}
 
-// New returns the signals source. Its name, store source and shard are all
-// "signals".
+// New returns the signals source. Its name and store source are "signals".
+// It writes the shards kev, epss and severity, and the shard signals while
+// legacy_signals is true.
 func New() source.Source { return signalsSource{} }
 
 func (signalsSource) Name() string { return name }
 
-// Sync writes a Signal for each CVE the store knows facts about and deletes
-// the signals of CVEs no longer listed. Stats count only real changes.
+// Sync writes the parts of a Signal for each CVE the store knows facts about
+// into the kev, epss and severity shards, and deletes the parts of CVEs that
+// no longer have data for a shard. While legacy_signals is true it also
+// writes the old signals shard, whole, as before. Stats count only real
+// changes, summed over every shard written.
 func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error) {
 	log := env.Log
 	if log == nil {
 		log = slog.Default()
 	}
 	var stats source.Stats
-	seen := map[string]struct{}{}
+	// With legacy_signals false the source does not touch the signals shard
+	// at all: the pipeline retires it, and a DeleteMissing here would write
+	// 86,000 deletes into a shard that is leaving (R383).
+	shards := slices.Clone(feed.SignalShards)
+	if env.Cfg.LegacySignals {
+		shards = append(shards, feed.ShardSignals)
+	}
+	seen := make(map[string]map[string]struct{}, len(shards))
+	for _, sh := range shards {
+		seen[sh] = map[string]struct{}{}
+	}
+	cves := 0
 	err := env.Store.CVEFacts(func(f store.CVEFacts) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -44,25 +61,38 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 			EPSS:            f.EPSS,
 			Percentile:      f.Percentile,
 		}
-		seen[f.CVE] = struct{}{}
-		changed, err := env.Store.Put(name, feed.ShardSignals,
-			feed.Entry{Op: feed.OpPut, ID: f.CVE, Signal: &sig}, env.Seq)
-		if err != nil {
-			return err
-		}
-		if changed {
-			stats.Puts++
+		cves++
+		for _, sh := range shards {
+			part := sig
+			if sh != feed.ShardSignals {
+				p, ok := feed.SignalPart(sh, sig)
+				if !ok {
+					continue
+				}
+				part = p
+			}
+			seen[sh][f.CVE] = struct{}{}
+			changed, err := env.Store.Put(name, sh,
+				feed.Entry{Op: feed.OpPut, ID: f.CVE, Signal: &part}, env.Seq)
+			if err != nil {
+				return err
+			}
+			if changed {
+				stats.Puts++
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return stats, err
 	}
-	n, err := env.Store.DeleteMissing(name, feed.ShardSignals, seen, env.Seq)
-	stats.Deletes = n
-	if err != nil {
-		return stats, err
+	for _, sh := range shards {
+		n, err := env.Store.DeleteMissing(name, sh, seen[sh], env.Seq)
+		stats.Deletes += n
+		if err != nil {
+			return stats, err
+		}
 	}
-	log.Info("signals sync", "source", name, "cves", len(seen), "puts", stats.Puts, "deletes", stats.Deletes)
+	log.Info("signals sync", "source", name, "cves", cves, "puts", stats.Puts, "deletes", stats.Deletes)
 	return stats, nil
 }

@@ -41,8 +41,10 @@ const (
 
 var t0 = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-// wantShards are the shards the fixtures must give.
-var wantShards = []string{"npm", "flare-macapp", "flare-apple-os", "flare-runtime", "homebrew", "signals", "eol", "mapping"}
+// wantShards are the shards the fixtures must give. The epss shard is not
+// here: the EPSS fixture names no CVE that a fixture record references, so
+// the signals source has no CVE to put in it.
+var wantShards = []string{"npm", "flare-macapp", "flare-apple-os", "flare-runtime", "homebrew", "signals", "kev", "severity", "eol", "mapping"}
 
 func fixture(t *testing.T, rel string) []byte {
 	t.Helper()
@@ -230,6 +232,7 @@ func newWorld(t *testing.T) *world {
 		NVD:              config.NVDConfig{Enabled: true, APIKeyEnv: "FLARE_TEST_NVD_KEY_NOT_SET", MaxLookupsPerRun: 50},
 		DeltaRetention:   168 * time.Hour,
 		ManifestValidFor: 48 * time.Hour,
+		LegacySignals:    true, // the shipped default
 		Sources: config.SourceURLs{
 			OSV:                w.srv.URL + "/osv",
 			CVEListReleasesAPI: w.srv.URL + "/cve/releases",
@@ -419,7 +422,7 @@ func TestRunEndToEnd(t *testing.T) {
 		t.Fatalf("npm delta entries = %+v, want one put of %s", got, changed)
 	}
 	for name, sh := range m2.Shards {
-		if name != "npm" && name != "signals" && len(sh.Deltas) != 0 {
+		if name != "npm" && name != "signals" && !slices.Contains(feed.SignalShards, name) && len(sh.Deltas) != 0 {
 			t.Errorf("shard %s got deltas %+v", name, sh.Deltas)
 		}
 	}
@@ -443,14 +446,21 @@ func kevFacts(t *testing.T, dbPath string) (fact, signal bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = st.All("signals", func(e feed.Entry) error {
-		if e.ID == kevCVE && e.Signal != nil && e.Signal.KEV != nil {
-			signal = true
+	// Both the legacy shard and the kev shard must hold the KEV data, so a
+	// run that loses it from either one shows.
+	signal = true
+	for _, shard := range []string{feed.ShardSignals, feed.ShardKEV} {
+		found := false
+		err = st.All(shard, func(e feed.Entry) error {
+			if e.ID == kevCVE && e.Signal != nil && e.Signal.KEV != nil {
+				found = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+		signal = signal && found
 	}
 	return fact, signal
 }
@@ -938,4 +948,30 @@ func (limited) Name() string { return "limited" }
 
 func (limited) Sync(context.Context, *source.Env) (source.Stats, error) {
 	return source.Stats{Warnings: 1, RateLimitStop: true, Skipped: 7}, nil
+}
+
+func TestFeedFieldsRetireTheSignalsShardOnlyWithoutLegacySignals(t *testing.T) {
+	rows := []struct {
+		name   string
+		legacy bool
+		want   []string
+	}{
+		{"legacy_signals true retires nothing", true, nil},
+		{"legacy_signals false retires the signals shard", false, []string{feed.ShardSignals}},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			cfg := config.Config{ManifestValidFor: time.Hour, LegacySignals: r.legacy}
+			if got := retiredShards(cfg); !slices.Equal(got, r.want) {
+				t.Errorf("retiredShards = %v, want %v", got, r.want)
+			}
+			f, err := feedFields(cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(f.Retired, r.want) {
+				t.Errorf("Fields.Retired = %v, want %v", f.Retired, r.want)
+			}
+		})
+	}
 }

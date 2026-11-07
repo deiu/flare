@@ -31,7 +31,7 @@ func (epssSource) Name() string { return name }
 func round3(x float64) float64 { return math.Round(x*1000) / 1000 }
 
 // round2 is used for the percentile: it moves a little every day for most
-// CVEs, and 3 decimals rewrite about 40% of the signals shard each day.
+// CVEs, and 3 decimals rewrite about 40% of the epss and signals shards each day.
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
 // parse streams the gzip CSV. Rows that do not parse are counted in bad and

@@ -29,6 +29,10 @@ next_key: ""
 # query). The manifest tells every app to read the feed there. Empty means
 # no move.
 moved_to: ""
+# Keep the old "signals" shard next to the "kev", "epss" and "severity"
+# shards. Apps of an older build still read it. Set this to false to end the
+# old shard: those apps then lose their KEV data until they are rebuilt.
+legacy_signals: true
 nvd:
   enabled: true
   api_key_env: FLARE_NVD_API_KEY

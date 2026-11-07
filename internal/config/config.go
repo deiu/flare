@@ -60,8 +60,12 @@ type Config struct {
 	// as the next signing key. Empty means no announcement.
 	NextKey string `yaml:"next_key"`
 	// MovedTo is the base URL where the feed now lives. Empty means no move.
-	MovedTo string     `yaml:"moved_to"`
-	Sources SourceURLs `yaml:"sources"`
+	MovedTo string `yaml:"moved_to"`
+	// LegacySignals keeps the old signals shard next to the kev, epss and
+	// severity shards, for apps of an older build that still ask for it
+	// (spec 5.7, R383). False retires it.
+	LegacySignals bool       `yaml:"legacy_signals"`
+	Sources       SourceURLs `yaml:"sources"`
 }
 
 // DefaultWorkers returns max(1, min(4, numCPU/2)).
@@ -80,6 +84,9 @@ func defaults() Config {
 		HTTPConcurrency: 8,
 		NVD:             NVDConfig{Enabled: true, APIKeyEnv: "FLARE_NVD_API_KEY", MaxLookupsPerRun: 200},
 		DeltaRetention:  168 * time.Hour,
+		// A config file without the key keeps the old shard, so an app of an
+		// older build keeps its KEV data.
+		LegacySignals: true,
 		// An hourly pipeline may be off for a day and a night, so the
 		// default leaves room before the feed counts as expired.
 		ManifestValidFor: 48 * time.Hour,

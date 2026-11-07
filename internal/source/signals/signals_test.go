@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/source"
 	"github.com/deiu/flare/internal/store"
@@ -19,7 +20,8 @@ func setup(t *testing.T) *source.Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return &source.Env{Store: st, Log: slog.New(slog.DiscardHandler)}
+	// The old shard stays on by default, as in the shipped config.
+	return &source.Env{Store: st, Log: slog.New(slog.DiscardHandler), Cfg: config.Config{LegacySignals: true}}
 }
 
 func run(t *testing.T, env *source.Env) source.Stats {
@@ -68,8 +70,8 @@ func TestSignalsOnlyChangedAreLogged(t *testing.T) {
 		{CVE: "CVE-2026-0002", EPSS: 0.2, Percentile: 0.6}}); err != nil {
 		t.Fatal(err)
 	}
-	if s := run(t, env); s.Puts != 2 || s.Deletes != 0 {
-		t.Fatalf("first run = %+v, want 2 puts", s)
+	if s := run(t, env); s.Puts != 4 || s.Deletes != 0 {
+		t.Fatalf("first run = %+v, want 4 puts (epss and signals shards)", s)
 	}
 	if s := run(t, env); s.Puts != 0 || s.Deletes != 0 {
 		t.Fatalf("second run = %+v, want no changes", s)
@@ -78,8 +80,8 @@ func TestSignalsOnlyChangedAreLogged(t *testing.T) {
 		{CVE: "CVE-2026-0002", EPSS: 0.2, Percentile: 0.6}}); err != nil {
 		t.Fatal(err)
 	}
-	if s := run(t, env); s.Puts != 1 || s.Deletes != 0 {
-		t.Fatalf("third run = %+v, want exactly 1 put", s)
+	if s := run(t, env); s.Puts != 2 || s.Deletes != 0 {
+		t.Fatalf("third run = %+v, want exactly 1 put in each of two shards", s)
 	}
 	if got := signalOf(t, env, "CVE-2026-0001"); got == nil || got.EPSS != 0.124 {
 		t.Fatalf("signal = %+v", got)
@@ -128,8 +130,8 @@ func TestSignalsDeleteUnlistedAndKEVAndApple(t *testing.T) {
 	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{}); err != nil {
 		t.Fatal(err)
 	}
-	if s := run(t, env); s.Deletes != 1 {
-		t.Fatalf("stats = %+v, want 1 delete", s)
+	if s := run(t, env); s.Deletes != 2 {
+		t.Fatalf("stats = %+v, want 1 delete in each of the kev and signals shards", s)
 	}
 	if signalOf(t, env, "CVE-2026-0009") != nil {
 		t.Fatal("signal of delisted CVE kept")
@@ -154,4 +156,143 @@ func TestTheSignalCarriesGoogleExploited(t *testing.T) {
 	if s := signalOf(t, env, "CVE-2026-0002"); s == nil || s.GoogleExploited {
 		t.Fatalf("signal of the other CVE = %+v, want no google_exploited", s)
 	}
+}
+
+// shardIDs lists the CVEs that a shard of the store holds, as a set.
+func shardIDs(t *testing.T, env *source.Env, shard string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	if err := env.Store.All(shard, func(e feed.Entry) error {
+		out[e.ID] = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestTheSignalsSourceWritesEachPartToItsShard(t *testing.T) {
+	const cve = "CVE-2026-0001"
+	rows := []struct {
+		name  string
+		setup func(t *testing.T, env *source.Env)
+		want  map[string]bool // shard to whether it holds the CVE
+	}{
+		{"KEV only", func(t *testing.T, env *source.Env) {
+			if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{cve: {DateAdded: "2026-01-01"}}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardKEV: true}},
+		{"Apple only", func(t *testing.T, env *source.Env) {
+			if err := env.Store.ReplaceAppleExploited([]string{cve}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardKEV: true}},
+		{"Google only", func(t *testing.T, env *source.Env) {
+			if err := env.Store.AddGoogleExploited([]string{cve}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardKEV: true}},
+		{"EPSS only", func(t *testing.T, env *source.Env) {
+			if err := env.Store.ReplaceEPSS([]store.EPSSRow{{CVE: cve, EPSS: 0.5, Percentile: 0.9}}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardEPSS: true}},
+		{"known severity", func(t *testing.T, env *source.Env) {
+			if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: cve, CNA: lvl(feed.SeverityHigh)}}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardSeverity: true}},
+		{"unknown severity", func(t *testing.T, env *source.Env) {
+			if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: cve, CNA: feed.Severity{Level: feed.SeverityUnknown}}}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{}},
+		{"all of them", func(t *testing.T, env *source.Env) {
+			if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{cve: {DateAdded: "2026-01-01"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := env.Store.ReplaceEPSS([]store.EPSSRow{{CVE: cve, EPSS: 0.5, Percentile: 0.9}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: cve, CNA: lvl(feed.SeverityHigh)}}); err != nil {
+				t.Fatal(err)
+			}
+		}, map[string]bool{feed.ShardKEV: true, feed.ShardEPSS: true, feed.ShardSeverity: true}},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			env := setup(t)
+			env.Cfg.LegacySignals = true
+			addRecord(t, env, "GHSA-1", cve)
+			r.setup(t, env)
+			run(t, env)
+			for _, shard := range feed.SignalShards {
+				if got := shardIDs(t, env, shard)[cve]; got != r.want[shard] {
+					t.Errorf("shard %s holds the CVE = %v, want %v", shard, got, r.want[shard])
+				}
+			}
+			// The legacy shard keeps every CVE with facts, as before.
+			if !shardIDs(t, env, feed.ShardSignals)[cve] {
+				t.Error("legacy signals shard lost the CVE")
+			}
+		})
+	}
+}
+
+func TestACVEThatLosesItsKEVLeavesTheKEVShard(t *testing.T) {
+	env := setup(t)
+	addRecord(t, env, "GHSA-1", "CVE-2026-0001")
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2026-0001": {DateAdded: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if !shardIDs(t, env, feed.ShardKEV)["CVE-2026-0001"] {
+		t.Fatal("KEV shard does not hold the CVE")
+	}
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if shardIDs(t, env, feed.ShardKEV)["CVE-2026-0001"] {
+		t.Fatal("CVE stayed in the KEV shard after it left the list")
+	}
+}
+
+func TestLegacySignalsDecidesTheOldShard(t *testing.T) {
+	const cve = "CVE-2026-0001"
+	prepare := func(t *testing.T) *source.Env {
+		env := setup(t)
+		addRecord(t, env, "GHSA-1", cve)
+		if err := env.Store.ReplaceAppleExploited([]string{cve}); err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	t.Run("true writes the old shard", func(t *testing.T) {
+		env := prepare(t)
+		env.Cfg.LegacySignals = true
+		run(t, env)
+		if !shardIDs(t, env, feed.ShardSignals)[cve] {
+			t.Error("old shard does not hold the CVE")
+		}
+		if !shardIDs(t, env, feed.ShardKEV)[cve] {
+			t.Error("kev shard does not hold the CVE")
+		}
+	})
+	t.Run("false leaves the old shard alone, with no deletes", func(t *testing.T) {
+		env := prepare(t)
+		env.Cfg.LegacySignals = true
+		run(t, env)
+		// The pipeline retires the shard; the source must not empty it, or
+		// publish would log a delete for every CVE (R383).
+		env.Cfg.LegacySignals = false
+		stats := run(t, env)
+		if !shardIDs(t, env, feed.ShardSignals)[cve] {
+			t.Error("the source emptied the old shard")
+		}
+		if stats.Deletes != 0 {
+			t.Errorf("deletes = %d, want 0", stats.Deletes)
+		}
+	})
 }

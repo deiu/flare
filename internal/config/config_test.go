@@ -201,3 +201,26 @@ func TestNextKeyPathExpandsTilde(t *testing.T) {
 		t.Errorf("NextKey = %q", cfg.NextKey)
 	}
 }
+
+func TestLegacySignalsIsTrueUnlessTheFileSaysFalse(t *testing.T) {
+	rows := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"no key keeps the old shard", "", true},
+		{"true", "legacy_signals: true\n", true},
+		{"false ends the old shard", "legacy_signals: false\n", false},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			cfg, err := Load(writeYAML(t, r.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LegacySignals != r.want {
+				t.Errorf("LegacySignals = %v, want %v", cfg.LegacySignals, r.want)
+			}
+		})
+	}
+}

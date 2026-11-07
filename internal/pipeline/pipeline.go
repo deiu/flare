@@ -37,8 +37,9 @@ import (
 	mappingdata "github.com/deiu/flare/mapping"
 )
 
-// signalsName is the source that always runs: it derives the signals shard
-// from the facts the other sources stored.
+// signalsName is the source that always runs: it derives the kev, epss and
+// severity shards (and the signals shard while legacy_signals is true) from
+// the facts the other sources stored.
 const signalsName = "signals"
 
 // gitOnlySources are the sources whose data comes only through Git, which
@@ -404,11 +405,22 @@ func sourceLogAttrs(sr store.SourceRun) []any {
 	return a
 }
 
-// feedFields reads the signed manifest fields from cfg. The next key must be
+// retiredShards returns the shards that publish retires for cfg: signals
+// when legacy_signals is false, else none. It is the one list to add a
+// shard to when another shard ends its overlap (spec 5.7, R383).
+func retiredShards(cfg config.Config) []string {
+	if cfg.LegacySignals {
+		return nil
+	}
+	return []string{feed.ShardSignals}
+}
+
+// feedFields reads the manifest fields from cfg. Retired is not signed: it
+// only tells publish which shards to leave out. The next key must be
 // a public key that differs from the signing key: announcing the key that
 // already signs would be a rotation that changes nothing.
 func feedFields(cfg config.Config, signing ed25519.PrivateKey) (publish.Fields, error) {
-	f := publish.Fields{ValidFor: cfg.ManifestValidFor, MovedTo: cfg.MovedTo}
+	f := publish.Fields{ValidFor: cfg.ManifestValidFor, MovedTo: cfg.MovedTo, Retired: retiredShards(cfg)}
 	if cfg.NextKey == "" {
 		return f, nil
 	}
