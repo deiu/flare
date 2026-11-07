@@ -48,8 +48,10 @@ products:
   # Firefox ESR installs as Firefox.app with the same bundle ID,
   # org.mozilla.firefox, but has its own CVE product ("Firefox ESR") and
   # version line. The engine must choose between firefox and firefox-esr by
-  # the app's update channel (engine plan). Until it does, both entries are
-  # exact: false, so findings are not_sure instead of certain.
+  # the app's update channel (engine plan). Both entries stay exact: false, so
+  # a Firefox whose channel the engine cannot read is not_sure; the engine
+  # lifts that doubt only for the release and esr channels
+  # (channelPicksFirefox in internal/match/match.go).
   - id: firefox
     kind: macapp
     name: Mozilla Firefox
