@@ -173,6 +173,8 @@ It shows the privacy warning and asks for a typed `yes`. Then ask the agent: "Wh
 
 ## 4. Owner "please verify" list
 
+**Order for every step that builds the app (4b to 4f).** An app built from `main` after 2026-11-07 reads only the `kev`, `epss` and `severity` shards. A feed from an older pipeline does not have them, so the app then has no KEV data and no "attackers use this flaw" alert (R386). Update the pipeline of the feed that the app reads first: do steps 1 to 4 of section 4f, part A (`make docker-rebuild`, one run, the manifest lists `kev`, `epss` and `severity`). Only then run `make app` and `make install`.
+
 These came up in the reviews. Tests cannot settle them; look at them during the QA:
 
 1. The Apple Command Line Tools Python 3.9 gets a `certain` end-of-life finding, with an action the owner cannot do.
