@@ -1,0 +1,6 @@
+kev	{"op":"put","id":"CVE-2025-0001","signal":{"cve":"CVE-2025-0001","kev":{"date_added":"2025-01-02","required_action":"Patch","ransomware":true},"apple_exploited":true,"google_exploited":true}}
+epss	{"op":"put","id":"CVE-2025-0001","signal":{"cve":"CVE-2025-0001","epss":0.5,"percentile":0.9}}
+severity	{"op":"put","id":"CVE-2025-0001","signal":{"cve":"CVE-2025-0001","severity":{"level":"high","vector":"CVSS:3.1/AV:N","source":"cna"}}}
+kev	{"op":"put","id":"CVE-2025-0003","signal":{"cve":"CVE-2025-0003","google_exploited":true}}
+epss	{"op":"put","id":"CVE-2025-0003","signal":{"cve":"CVE-2025-0003","epss":0.02}}
+severity	{"op":"put","id":"CVE-2025-0003","signal":{"cve":"CVE-2025-0003","severity":{"level":"critical","source":"nvd"}}}

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-var update = flag.Bool("update", false, "write the golden manifest file")
+var update = flag.Bool("update", false, "write the golden files of this package")
 
 // withNewFields is a manifest that uses the three signed fields of the feed
 // hosting design.

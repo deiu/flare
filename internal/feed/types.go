@@ -107,8 +107,11 @@ type Severity struct {
 
 // Signal carries exploitation and severity data for one CVE.
 type Signal struct {
-	CVE            string   `json:"cve"`
-	Severity       Severity `json:"severity"`
+	CVE string `json:"cve"`
+	// Severity has omitzero so that a kev or epss entry carries no empty
+	// severity. A legacy signals entry always has a level, so its bytes do
+	// not change.
+	Severity       Severity `json:"severity,omitzero"`
 	KEV            *KEVInfo `json:"kev,omitempty"`
 	AppleExploited bool     `json:"apple_exploited,omitempty"`
 	// GoogleExploited is set when Google's Chrome Releases blog says an
