@@ -59,6 +59,8 @@ launchctl kickstart gui/$(id -u)/com.flare.pipeline
 
 The first run downloads full data sets and can take a long time. Later runs download only changes.
 
+To run the pipeline one time without the job, run `make feed` in the repo folder. It uses `pipeline.local.yaml`, so it publishes your real feed, and `make feed FULL=1` adds `--full`. It builds and runs `bin/flare-pipeline` from your working tree, not the installed binary of the job. When the job runs at the same time, the pipeline stops with exit code 3 (make prints `Error 3`) and changes no data.
+
 The first `run --full` after the build that bounds the store compacts `pipeline.db` once, with a VACUUM. It needs free disk space of twice the size of the database. It starts after the feed is published, so a failure never loses a run. When the disk is too full, the run prints a note, skips the VACUUM and tries again at the next `run --full`. Later runs give free pages back by themselves.
 
 After you update to a version that keeps Go symbols in the feed, run `flare-pipeline run --full` once, so that the `go` shard is filled again with them.
@@ -106,7 +108,7 @@ When the loss is real (for example, a large withdrawal upstream), publish it onc
 bin/flare-pipeline run --config pipeline.local.yaml --accept-drops
 ```
 
-Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source. After you fix an OSV or CVE List source, run once with `bin/flare-pipeline run --config pipeline.local.yaml --full` (without `--accept-drops`): only a `--full` run deletes the missing records and gets all records again, because an hourly run is incremental. That run publishes your real feed.
+Run it from the repo folder. `pipeline.local.yaml` uses the same `pipeline.db` and feed folder as the job, so this publishes your real feed with the new counts, and the hourly job continues from it. The run downloads only changes, unless you also add `--full`. `--accept-drops` applies only to that run. When the loss is not real, do not use `--accept-drops`: fix the source. After you fix an OSV or CVE List source, run once with `bin/flare-pipeline run --config pipeline.local.yaml --full` (`make feed FULL=1`, without `--accept-drops`): only a `--full` run deletes the missing records and gets all records again, because an hourly run is incremental. That run publishes your real feed.
 
 ## Look at the feed
 

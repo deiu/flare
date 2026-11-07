@@ -1,15 +1,17 @@
 # Build and test targets. Run `make` for the list.
-# No target runs the pipeline, `serve`, the launchd job, the app or the engine
-# against real data, and no target installs anything.
+# Only `feed` runs the pipeline (it publishes the owner's real feed). No target
+# runs `serve`, the launchd job, the app or the engine against real data, and no
+# target installs anything.
 
 .DEFAULT_GOAL := help
 
-.PHONY: help engine pipeline harness app notarize test-go test-swift docs \
+.PHONY: help engine pipeline feed harness app notarize test-go test-swift docs \
 	test check fixture live clean
 
 help:
 	@echo "make engine      build bin/flare-engine"
 	@echo "make pipeline    build bin/flare-pipeline"
+	@echo "make feed        run the pipeline once and publish the real feed (FULL=1 adds --full)"
 	@echo "make harness     build bin/flare-harness"
 	@echo "make app         build build/Flare.app (Apple Development identity, else ad hoc)"
 	@echo "make notarize    build, notarize and staple build/Flare.app (uploads it to Apple)"
@@ -27,6 +29,18 @@ engine:
 
 pipeline:
 	go build -o bin/flare-pipeline ./cmd/flare-pipeline
+
+# One pipeline run with the owner's config, the same data and feed folder as the
+# launchd job: it publishes the real feed. FULL=1 downloads every source again
+# (about 25 minutes and 340 MB); use it only when deploy/README.md says to run
+# --full. Only FULL=1 adds it, so FULL=0 cannot start the long run by mistake.
+# The run lock stops it when the launchd job runs.
+feed: pipeline
+	@if [ ! -f pipeline.local.yaml ]; then \
+		echo "error: pipeline.local.yaml is missing (see deploy/README.md)" >&2; \
+		exit 1; \
+	fi
+	bin/flare-pipeline run --config pipeline.local.yaml $(if $(filter 1,$(FULL)),--full)
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness
