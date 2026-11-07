@@ -176,6 +176,54 @@ private let setupText = """
     The agent gets no data until you run: flare-engine agent enable
     """
 
+// The Settings window takes the height of a tab when the tab shows, and does
+// not grow when the tab's content grows later (owner report: the Agent
+// access tab was cut off at the bottom until a second tab switch). The
+// Agent access and Code folders tabs read the engine after they show, and
+// the person's actions add lines to them, so each tab must have the same
+// height before its read as after it and after an action, and stay on a
+// 13 inch screen. Each row draws the tab once before the read, then reads
+// the fake engine, makes the change and draws it again.
+@MainActor
+@Test(arguments: [
+    ("agent", false, "settings-agent-before-load"),
+    ("agent", true, "settings-agent-refused-after-load"),
+    ("folders", false, "settings-folders-before-load"),
+    ("folders", true, "settings-folders-refused-after-load"),
+] as [(String, Bool, String)])
+func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Bool, name: String) async throws {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects", "/Users/me/work/api"])
+    runner.setup = .success(setupText)
+    let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+    let before: CGSize
+    let after: CGSize
+    if tab == "agent" {
+        let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+        before = try renderSettings(AgentTab(model: model), name: name)
+        await model.load()
+        if refused {
+            runner.agentResult = .refused("this build of Flare is not signed")
+            await model.turnOn()
+        }
+        after = try renderSettings(AgentTab(model: model), name: "\(name)-after")
+    } else {
+        let model = FoldersModel(
+            runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)]),
+            engine: engine, scanNow: {})
+        before = try renderSettings(FoldersTab(model: model), name: name)
+        await model.load()
+        if refused {
+            runner.setResult = .refused("this build of Flare is not signed")
+            await model.add()
+        }
+        after = try renderSettings(FoldersTab(model: model), name: "\(name)-after")
+    }
+    #expect(before.height == after.height)
+    // The window with its toolbar must fit the 800 point high screen of a
+    // 13 inch Mac.
+    #expect(after.height <= 650)
+}
+
 /// renderMeasured draws `view` as renderSettings does, after the view had
 /// turns to measure itself: CappedScroll sets its height in a second pass,
 /// so one layout would draw it 1 point tall. The hosting view sits in no

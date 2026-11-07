@@ -31,33 +31,48 @@ struct FoldersTab: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            if model.folders.isEmpty {
-                Text(FoldersModel.noFolders)
-                    .font(Theme.font(12))
-                    .foregroundStyle(Theme.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .overlay(alignment: .top) { Rule() }
-            }
-            ForEach(model.folders, id: \.self) { folder in
-                FolderRow(folder: folder, busy: model.busy) {
-                    Task { await model.remove(folder) }
+            // The Settings window takes the height of a tab when the tab
+            // shows, and does not grow when the tab grows later. The folders
+            // come from the engine after the tab shows, and an add or a
+            // problem line comes after an action, so the tab has one fixed
+            // height, and the list scrolls when it is taller than the rest
+            // of the tab (ruling R296).
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if model.folders.isEmpty {
+                        Text(FoldersModel.noFolders)
+                            .font(Theme.font(12))
+                            .foregroundStyle(Theme.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .overlay(alignment: .top) { Rule() }
+                    }
+                    ForEach(model.folders, id: \.self) { folder in
+                        FolderRow(folder: folder, busy: model.busy) {
+                            Task { await model.remove(folder) }
+                        }
+                    }
+                    if let problem = model.problem {
+                        ProblemLine(problem: problem)
+                    }
                 }
-            }
-            if let problem = model.problem {
-                ProblemLine(problem: problem)
             }
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, alignment: .topLeading)
+        .frame(width: settingsWidth, height: Self.height, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // A terminal or another Flare can change the folders, so the tab
         // reads them each time it shows.
         .task { await model.load() }
     }
+
+    /// The height of the tab in points: the add row, three folders and a
+    /// refused change with its command show whole, or seven folders with no
+    /// problem (ruling R296).
+    static let height: CGFloat = 400
 }
 
 /// FolderRow is one code folder with its remove button. Removing needs no
