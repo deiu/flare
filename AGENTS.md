@@ -114,7 +114,8 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   as the launchd job and publishes a new seq. A full run
   (`bin/flare-pipeline run --config pipeline.local.yaml --full`) also
   downloads from every source and takes about 25 minutes (about 20 of them
-  are NVD lookups) and about 340 MB. `make feed` is such a run. Run one only
+  are NVD lookups), uses about 340 MB of memory and publishes about 40 MB.
+  `make feed` is such a run. Run one only
   when a task asks for a live step.
 - **`pipeline.local.yaml`** is git-ignored and holds the owner's ecosystem
   list (`npm, PyPI, Go, Debian, Alpine`). Do not commit it.

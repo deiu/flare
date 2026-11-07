@@ -33,7 +33,7 @@ pipeline:
 
 # One pipeline run with the owner's config, the same data and feed folder as the
 # launchd job: it publishes the real feed. FULL=1 downloads every source again
-# (about 25 minutes and 340 MB); use it only when deploy/README.md says to run
+# (about 25 minutes and 340 MB of memory); use it only when deploy/README.md says to run
 # --full. Only FULL=1 adds it, so FULL=0 cannot start the long run by mistake.
 # The run lock stops it when the launchd job runs.
 feed: pipeline
