@@ -65,6 +65,7 @@ var sentences = map[string]string{
 	inventory.ReasonNoCodeFolders:          "You have not chosen any code folders, so Flare did not look at your code.",
 	inventory.ReasonFolderNotFound:         "Flare could not find this code folder. Its disk may not be connected, or the folder was moved. Flare keeps its last problems until you remove the folder from Flare's code folders.",
 	inventory.ReasonFolderNotReadable:      "Flare has no permission to read this code folder. Give Flare access in System Settings, Privacy & Security, Files and Folders or Full Disk Access, or check the permissions of the folder. Flare keeps its last problems until it can read the folder.",
+	inventory.ReasonCloudFolderNotWalked:   "This is a cloud folder. Flare does not look inside cloud folders on its own, because that can download files. Add the folders with your code to Flare's code folders to check them.",
 	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
 
 	// Codes that only things use.

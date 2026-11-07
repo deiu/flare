@@ -231,3 +231,244 @@ func removeAll(t *testing.T, p string) {
 		t.Fatal(err)
 	}
 }
+
+// TestTheWalkSkipsTheAppDataAndTheTrashOfTheHome checks ruling R293: a walk
+// that comes to <home>/Library or <home>/.Trash from a chosen folder above
+// them does not enter them, because they hold app data and deleted files,
+// not the person's code. They are skipped before they are opened, so a
+// folder there that macOS privacy protects is never listed as not read. The
+// skip is by exact path: a project folder named Library is read, and so is a
+// folder that the person chose inside <home>/Library, or <home>/Library
+// itself.
+func TestTheWalkSkipsTheAppDataAndTheTrashOfTheHome(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists a folder with no permissions")
+	}
+	// The home is given as the temp folder is written, under the macOS link
+	// /var, while the walk gives resolved paths, so the skip must resolve it.
+	home := t.TempDir()
+	top := resolved(t, home)
+	files := []string{
+		"proj/package-lock.json",
+		"proj/Library/z/package-lock.json",
+		"Library/x/package-lock.json",
+		"Library/Mail/package-lock.json",
+		".Trash/y/package-lock.json",
+	}
+	for _, f := range files {
+		p := filepath.Join(top, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Mail stands for a folder that macOS privacy protects.
+	mail := filepath.Join(top, "Library", "Mail")
+	if err := os.Chmod(mail, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(mail, 0o755) })
+
+	tests := []struct {
+		name   string
+		chosen string
+		want   []string // the files visited, relative to the home
+	}{
+		{"the home skips its Library and its Trash and reads a project Library", home,
+			[]string{"proj/Library/z/package-lock.json", "proj/package-lock.json"}},
+		{"a chosen folder inside the Library is read", filepath.Join(home, "Library", "x"),
+			[]string{"Library/x/package-lock.json"}},
+		{"the Library chosen itself is read", filepath.Join(home, "Library"),
+			[]string{"Library/x/package-lock.json"}},
+		{"the Trash chosen itself is read", filepath.Join(home, ".Trash"),
+			[]string{".Trash/y/package-lock.json"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			unread, err := ResolveFolders([]string{tc.chosen}).SkipHomeData(home).Walk(nil, func(path string, d fs.DirEntry) error {
+				rel, _ := filepath.Rel(top, path)
+				got = append(got, filepath.ToSlash(rel))
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("walk visited %v, want %v", got, tc.want)
+			}
+			// The protected Mail folder is listed only when the person chose
+			// the Library on purpose.
+			wantUnread := []string(nil)
+			if tc.chosen == filepath.Join(home, "Library") {
+				wantUnread = []string{mail}
+			}
+			if !slices.Equal(unread.Unreadable, wantUnread) || len(unread.Missing)+len(unread.Errors) != 0 {
+				t.Errorf("unreadable = %v, missing = %v, errors = %q, want unreadable %v only", unread.Unreadable, unread.Missing, unread.Errors, wantUnread)
+			}
+		})
+	}
+}
+
+// resolved returns dir with its links resolved, as the walk gives paths.
+func resolved(t *testing.T, dir string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestACloudFolderUnderAChosenFolderIsNotWalkedAndNotCovered checks ruling
+// R293 for the cloud folders in <home>/Library: iCloud Drive and each folder
+// of CloudStorage (Dropbox, Google Drive) hold the person's own files, but
+// reading there can download files and make macOS ask for access. So the
+// walk does not enter them from a chosen folder above them, and each one is
+// not checked with its reason and not covered, so its stored findings stay.
+// It is not missing or unreadable, so the area is not partial. A cloud
+// folder that the person chose is read, and a chosen folder inside one is
+// read and covered while the rest of the cloud folder is not.
+func TestACloudFolderUnderAChosenFolderIsNotWalkedAndNotCovered(t *testing.T) {
+	home := t.TempDir()
+	top := resolved(t, home)
+	icloud := filepath.Join(top, "Library", "Mobile Documents", "com~apple~CloudDocs")
+	dropbox := filepath.Join(top, "Library", "CloudStorage", "Dropbox")
+	drive := filepath.Join(top, "Library", "CloudStorage", "GoogleDrive-a")
+	for _, f := range []string{
+		"proj/package-lock.json",
+		"Library/Mobile Documents/com~apple~CloudDocs/proj/package-lock.json",
+		"Library/CloudStorage/Dropbox/proj/package-lock.json",
+		"Library/CloudStorage/Dropbox/other/package-lock.json",
+		"Library/CloudStorage/GoogleDrive-a/proj/package-lock.json",
+		"Library/x/package-lock.json",
+	} {
+		p := filepath.Join(top, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := func(dir string) string { return filepath.Join(dir, "proj", "package-lock.json") }
+
+	tests := []struct {
+		name      string
+		chosen    []string
+		wantCloud []string // the cloud folders that are not checked
+		wantRead  []string // the files visited, relative to the home
+		covered   []string // paths the scan covers
+		notCover  []string // paths the scan does not cover
+	}{
+		{"the home lists each cloud folder", []string{home},
+			[]string{icloud, dropbox, drive},
+			[]string{"proj/package-lock.json"},
+			[]string{filepath.Join(top, "proj", "package-lock.json"), filepath.Join(top, "Library", "x", "package-lock.json")},
+			[]string{lock(icloud), lock(dropbox), lock(drive)}},
+		{"a chosen cloud folder is read", []string{home, dropbox},
+			[]string{icloud, drive},
+			[]string{"Library/CloudStorage/Dropbox/other/package-lock.json", "Library/CloudStorage/Dropbox/proj/package-lock.json", "proj/package-lock.json"},
+			[]string{lock(dropbox)},
+			[]string{lock(icloud), lock(drive)}},
+		{"a chosen folder inside a cloud folder is read and the rest is not", []string{home, filepath.Join(dropbox, "proj")},
+			[]string{icloud, dropbox, drive},
+			[]string{"Library/CloudStorage/Dropbox/proj/package-lock.json", "proj/package-lock.json"},
+			[]string{lock(dropbox)},
+			[]string{filepath.Join(dropbox, "other", "package-lock.json")}},
+		{"the Library chosen itself lists the cloud folders", []string{filepath.Join(home, "Library")},
+			[]string{icloud, dropbox, drive},
+			[]string{"Library/x/package-lock.json"},
+			nil,
+			[]string{lock(icloud), lock(dropbox), lock(drive)}},
+		{"a chosen folder that holds no cloud folder lists none", []string{filepath.Join(home, "proj")},
+			nil,
+			[]string{"proj/package-lock.json"},
+			nil, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ResolveFolders(tc.chosen).SkipHomeData(home)
+			var got []string
+			unread, err := f.Walk(nil, func(path string, d fs.DirEntry) error {
+				rel, _ := filepath.Rel(top, path)
+				got = append(got, filepath.ToSlash(rel))
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.wantRead) {
+				t.Errorf("walk visited %v, want %v", got, tc.wantRead)
+			}
+			f = f.With(unread)
+			var cloud []string
+			for _, e := range f.NotChecked(KindPackage) {
+				if e.Reason != ReasonCloudFolderNotWalked {
+					t.Errorf("not checked %+v, want only cloud folders", e)
+				}
+				cloud = append(cloud, e.Location)
+			}
+			slices.Sort(cloud)
+			want := slices.Sorted(slices.Values(tc.wantCloud))
+			if !slices.Equal(cloud, want) {
+				t.Errorf("cloud folders not checked = %v, want %v", cloud, want)
+			}
+			if len(f.Missing)+len(f.Unreadable)+len(f.Errors) != 0 {
+				t.Errorf("missing = %v, unreadable = %v, errors = %q, want none", f.Missing, f.Unreadable, f.Errors)
+			}
+			for _, p := range tc.covered {
+				if !f.Covers(p) {
+					t.Errorf("%s is not covered, want covered", p)
+				}
+			}
+			for _, p := range tc.notCover {
+				if f.Covers(p) {
+					t.Errorf("%s is covered, want not covered", p)
+				}
+			}
+		})
+	}
+}
+
+// TestTheWalkSkipsTheHomeDataReachedThroughTheDataVolume checks ruling R293
+// for a walk of /: macOS shows the home a second time under the data volume
+// (/System/Volumes/Data/Users/<name>), so the walk skips the app data and
+// the trash there too. The test puts the data volume in a temp folder.
+func TestTheWalkSkipsTheHomeDataReachedThroughTheDataVolume(t *testing.T) {
+	top := resolved(t, t.TempDir())
+	home := filepath.Join(top, "home")
+	data := filepath.Join(top, "data")
+	old := dataVolume
+	dataVolume = data
+	t.Cleanup(func() { dataVolume = old })
+	twin := filepath.Join(data, home)
+	for _, dir := range []string{home, twin} {
+		for _, f := range []string{"proj/package-lock.json", "Library/x/package-lock.json", ".Trash/y/package-lock.json"} {
+			p := filepath.Join(dir, f)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var got []string
+	if _, err := ResolveFolders([]string{top}).SkipHomeData(home).Walk(nil, func(path string, d fs.DirEntry) error {
+		got = append(got, path)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	want := []string{filepath.Join(twin, "proj", "package-lock.json"), filepath.Join(home, "proj", "package-lock.json")}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("walk visited %v, want %v", got, want)
+	}
+}

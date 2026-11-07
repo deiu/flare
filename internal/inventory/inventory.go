@@ -235,6 +235,12 @@ const (
 	// folder such as Documents or a removable volume. It is kept like a
 	// folder that is gone.
 	ReasonFolderNotReadable = "folder_not_readable"
+	// ReasonCloudFolderNotWalked marks a cloud folder in the home (iCloud
+	// Drive, or a folder of ~/Library/CloudStorage such as Dropbox) that the
+	// walk of a chosen folder above it did not enter (ruling R293). Reading
+	// there can download files and make macOS ask for access, so Flare reads
+	// it only when the person chooses it. Its stored findings stay.
+	ReasonCloudFolderNotWalked = "cloud_folder_not_walked"
 	// ReasonScanBudget marks an image that the scan had no time left to read
 	// (ruling R47). A later scan reads it; its stored findings stay.
 	ReasonScanBudget = "scan_budget"

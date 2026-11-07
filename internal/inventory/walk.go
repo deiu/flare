@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -35,6 +36,15 @@ var skipDirs = map[string]bool{
 // data), so nothing in it is installed and it is skipped with no word. When
 // no root could be read, the error is ErrNoFolder, as in ResolveFolders.
 func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
+	return walk(roots, skip, nil, fn)
+}
+
+// walk is Walk that also skips the folders at the exact paths in skipPaths
+// (Folders.SkipHomeData, ruling R293). Like a folder skipped by name, such
+// a folder is skipped only when the walk comes to it from a parent, so a
+// root at one of these paths is read, because the person chose it on
+// purpose; and it is never opened, so it is never listed as not read.
+func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path string, d fs.DirEntry) error) (Folders, error) {
 	var unread Folders
 	anyRead := false
 	for _, root := range roots {
@@ -55,7 +65,7 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 				return fs.SkipDir
 			}
 			if d.IsDir() {
-				if path != root && (skipDirs[d.Name()] || skip[d.Name()]) {
+				if path != root && (skipDirs[d.Name()] || skip[d.Name()] || slices.Contains(skipPaths, path)) {
 					return fs.SkipDir
 				}
 				return nil

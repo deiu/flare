@@ -327,7 +327,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	scanErrs := newScanErrors()
 	var dockerCov dockerCoverage
 	var stats Stats
-	folders := inventory.ResolveFolders(o.Folders)
+	// The walks of the code folders leave the app data and the trash of
+	// the home out (ruling R293). Home comes from the options, so that
+	// tests scan a fake home.
+	folders := inventory.ResolveFolders(o.Folders).SkipHomeData(o.Home)
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}, folders: folders}
 	kindArea := map[string]string{}
 	var comps []inventory.Component

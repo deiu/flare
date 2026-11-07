@@ -532,6 +532,130 @@ func TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo(t 
 	}
 }
 
+// TestAScanOfTheHomeSkipsItsLibraryAndItsTrash checks ruling R293 through
+// the engine: when the person chose the home folder, the lock file scan and
+// the Dockerfile scan both leave <home>/Library and <home>/.Trash out, with
+// no finding and no not checked entry there, even for a folder that macOS
+// privacy protects, while the project next to them is read.
+func TestAScanOfTheHomeSkipsItsLibraryAndItsTrash(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists a folder with no permissions")
+	}
+	tests := []struct {
+		name  string
+		area  string
+		write func(t *testing.T, dir string)
+	}{
+		{"lock files", AreaCode, writeLodash},
+		{"Dockerfiles", AreaDocker, writeDockerfile},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// The home is given as the temp folder is written (under the
+			// macOS link /var), as the engine gets it from the system.
+			home := t.TempDir()
+			top := resolved(t, home)
+			proj := filepath.Join(top, "proj")
+			for _, dir := range []string{proj, filepath.Join(top, "Library", "x"), filepath.Join(top, ".Trash", "y")} {
+				tc.write(t, dir)
+			}
+			mail := filepath.Join(top, "Library", "Mail")
+			if err := os.MkdirAll(mail, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(mail, 0o755) })
+			o := codeOptions(t, builtFeed(t, "seq1"), home)
+			o.Home, o.Areas = home, []string{tc.area}
+
+			out := mustRun(t, o)
+			if len(out.Errors) != 0 {
+				t.Errorf("errors = %q, want none", out.Errors)
+			}
+			// Docker does not run in the tests, which gives an entry with no
+			// path; no entry may name a folder in the home.
+			for _, e := range out.NotChecked {
+				if strings.HasPrefix(e.Location, top) {
+					t.Errorf("not checked %+v, want no entry in the home", e)
+				}
+			}
+			if len(out.Findings) == 0 {
+				t.Fatalf("no finding, want the one of the project")
+			}
+			for _, f := range out.Findings {
+				if p := f.Component.Location.Path; !strings.HasPrefix(p, proj+string(filepath.Separator)) {
+					t.Errorf("finding %s at %s, want findings only under %s", f.Key, p, proj)
+				}
+			}
+		})
+	}
+}
+
+// TestACloudFolderInTheHomeKeepsItsFindingsAndItsRepo checks ruling R293
+// for a cloud folder in <home>/Library (here a Dropbox folder of
+// CloudStorage): when the person chose it, its repo is read; when the person
+// keeps only the home, the walk does not enter it, so its stored finding
+// stays and its repo stays in the list as not checked with the cloud
+// reason, never done, in the lock file area and in the Dockerfile area.
+func TestACloudFolderInTheHomeKeepsItsFindingsAndItsRepo(t *testing.T) {
+	tests := []struct {
+		name  string
+		area  string
+		kind  inventory.Kind
+		write func(t *testing.T, dir string)
+	}{
+		{"lock files", AreaCode, inventory.KindPackage, writeLodash},
+		{"Dockerfiles", AreaDocker, inventory.KindBaseImage, writeDockerfile},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			top := resolved(t, home)
+			dropbox := filepath.Join(top, "Library", "CloudStorage", "Dropbox")
+			repo := filepath.Join(dropbox, "proj")
+			tc.write(t, repo)
+			if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			o := thingOptions(t, tc.area)
+			o.Home = home
+			saveFolders(t, o, home, dropbox)
+			first := mustRun(t, at(o, 0))
+			key := keyUnder(t, first.Findings, repo)
+
+			saveFolders(t, o, home)
+			out := mustRun(t, at(o, 1))
+			if len(out.Errors) != 0 || len(out.FailedAreas) != 0 {
+				t.Fatalf("errors = %q, failed areas = %v, want none", out.Errors, out.FailedAreas)
+			}
+			n := 0
+			for _, e := range out.NotChecked {
+				if e.Kind == tc.kind && e.Reason == inventory.ReasonCloudFolderNotWalked && e.Location == dropbox {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("not checked = %+v, want the Dropbox folder once as %s with %s", out.NotChecked, tc.kind, inventory.ReasonCloudFolderNotWalked)
+			}
+			if _, ok := storedKeys(t, o)[key]; !ok {
+				t.Errorf("the stored finding of the cloud folder was deleted")
+			}
+			list, done, _ := outThings(t, out)
+			reason, kept := "", false
+			for _, th := range list {
+				if th.Location == repo {
+					reason, kept = th.NotChecked, true
+				}
+			}
+			if !kept || reason != inventory.ReasonCloudFolderNotWalked {
+				t.Errorf("repo of the cloud folder kept = %v with not checked %q, want kept with %s", kept, reason, inventory.ReasonCloudFolderNotWalked)
+			}
+			if len(done) != 0 {
+				t.Errorf("done = %+v, want none", done)
+			}
+		})
+	}
+}
+
 // TestAChosenFolderThatCannotBeListedDuringTheScanKeepsItsFindings checks
 // ruling R292 for a chosen folder that the resolve could list but the walk
 // could not: the person took Flare's access away during the scan. The walk

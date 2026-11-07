@@ -97,10 +97,11 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 						return false, inventory.ReasonDockerNotRunning
 					}
 					// So has a repo in a chosen folder that is gone (an
-					// unplugged volume) or cannot be read: coverage leaves
-					// that folder out (ruling R290).
+					// unplugged volume) or cannot be read, and a repo in a
+					// cloud folder that the walk did not enter: coverage
+					// leaves that folder out (rulings R290 and R293).
 					for _, e := range nc {
-						if (e.Reason == inventory.ReasonFolderNotFound || e.Reason == inventory.ReasonFolderNotReadable) && entryCovers(e, path) {
+						if (e.Reason == inventory.ReasonFolderNotFound || e.Reason == inventory.ReasonFolderNotReadable || e.Reason == inventory.ReasonCloudFolderNotWalked) && entryCovers(e, path) {
 							return false, e.Reason
 						}
 					}

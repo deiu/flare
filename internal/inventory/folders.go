@@ -33,6 +33,12 @@ type Folders struct {
 	// permission to read (chmod, or a folder that macOS privacy protects
 	// when Flare has no access to it), resolved like Missing.
 	Unreadable []string
+	// Cloud holds each cloud folder in the home (iCloud Drive, or a folder
+	// of ~/Library/CloudStorage) under a chosen folder that the walk does
+	// not enter (SkipHomeData, ruling R293). Flare did not look inside it,
+	// so the scan covers nothing in it, but it is no problem to fix, so it
+	// does not make the area partial.
+	Cloud []string
 	// Errors holds one "path: message" line for each folder that could not
 	// be opened for another reason. The line names the folder first, so
 	// that the engine ties it to the things under that folder only.
@@ -45,6 +51,9 @@ type Folders struct {
 	notRead []string
 	causes  []error
 	err     error
+	// skipPaths holds the folders that the walk does not enter from a
+	// parent (SkipHomeData, ruling R293).
+	skipPaths []string
 }
 
 // ErrNoFolder says that none of the chosen folders could be read, so the
@@ -95,7 +104,7 @@ func (f Folders) NotChecked(kind Kind) []NotChecked {
 	for _, l := range []struct {
 		paths  []string
 		reason string
-	}{{f.Missing, ReasonFolderNotFound}, {f.Unreadable, ReasonFolderNotReadable}} {
+	}{{f.Missing, ReasonFolderNotFound}, {f.Unreadable, ReasonFolderNotReadable}, {f.Cloud, ReasonCloudFolderNotWalked}} {
 		for _, p := range l.paths {
 			out = append(out, NotChecked{Kind: kind, Name: filepath.Base(p), Location: p, Reason: l.reason})
 		}
@@ -147,6 +156,8 @@ func (f *Folders) notReadAt(where string, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, errCloudFolder):
+		f.Cloud = append(f.Cloud, where)
 	case errors.Is(err, fs.ErrNotExist):
 		f.Missing = append(f.Missing, where)
 	case errors.Is(err, fs.ErrPermission):
@@ -163,7 +174,7 @@ func (f *Folders) notReadAt(where string, err error) {
 // that f already lists as not read (a chosen folder inside another chosen
 // folder) is left out, so that the scan lists it once.
 func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
-	walked, err := Walk(f.Resolved, skip, fn)
+	walked, err := walk(f.Resolved, skip, f.skipPaths, fn)
 	var out Folders
 	for i, p := range walked.notRead {
 		if !slices.Contains(f.notRead, p) {
@@ -173,6 +184,99 @@ func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) 
 	return out, err
 }
 
+// homeData names the folders in the home that hold app data (Library) and
+// deleted files (.Trash), not the person's code.
+var homeData = []string{"Library", ".Trash"}
+
+// dataVolume is where macOS shows the data volume a second time, so that a
+// walk of / comes to the home there too. Tests set it to a temp folder.
+var dataVolume = "/System/Volumes/Data"
+
+// errCloudFolder files a cloud folder that the walk does not enter as
+// Cloud in notReadAt.
+var errCloudFolder = errors.New("cloud folder not walked")
+
+// SkipHomeData returns f with its walk told not to enter home/Library and
+// home/.Trash when it comes to them from a chosen folder above them, such
+// as the home itself (ruling R293). They hold app data and deleted files,
+// not the person's code. Walking them gave one not checked entry for each
+// folder there that macOS privacy protects (Mail, Messages, the containers
+// of other apps), cost walk time, and could make macOS ask the person to
+// let Flare access the data of other apps. The skip is by exact path, so a
+// project folder named Library is read, and a chosen folder inside them is
+// read, because the person chose it on purpose. The same folders under
+// dataVolume are skipped too, because a walk of / reaches the home there.
+//
+// The cloud folders in Library (iCloud Drive and each folder of
+// CloudStorage) hold the person's own files, but the walk does not enter
+// them either, because reading there can download files and make macOS ask
+// for access. Each one under a folder that the scan reads goes to Cloud and
+// to the folders that were not read, so that its stored findings stay
+// (doubt-means-not-sure). A cloud folder that the person chose is read.
+//
+// The home is made absolute and resolved like the chosen folders, because
+// the walk gives resolved paths. The engine gives the home of its options,
+// so that tests use a fake home.
+func (f Folders) SkipHomeData(home string) Folders {
+	if abs, err := filepath.Abs(home); err == nil {
+		home = abs
+	}
+	if r, err := filepath.EvalSymlinks(home); err == nil {
+		home = r
+	} else {
+		home = filepath.Clean(home)
+	}
+	out := f
+	out.skipPaths = nil
+	for _, name := range homeData {
+		out.skipPaths = append(out.skipPaths, filepath.Join(home, name), filepath.Join(dataVolume, home, name))
+	}
+	out.Cloud = slices.Clone(f.Cloud)
+	out.notRead = slices.Clone(f.notRead)
+	out.causes = slices.Clone(f.causes)
+	for _, c := range cloudFolders(home) {
+		out.skipPaths = append(out.skipPaths, c)
+		// A cloud folder that the person chose is a root of the walk and
+		// is read. One that no folder of the scan holds is no concern of
+		// this scan. A chosen folder inside one is read, and Covers lets
+		// that deeper folder win, so the rest of the cloud folder stays
+		// not covered.
+		if slices.Contains(f.Resolved, c) || !underAnyFolder(c, f.Resolved) {
+			continue
+		}
+		out.notReadAt(c, errCloudFolder)
+	}
+	return out
+}
+
+// cloudFolders returns the cloud folders of the home that exist: iCloud
+// Drive and each folder in Library/CloudStorage. It reads no deeper than
+// the list of CloudStorage, so it downloads nothing. When that list cannot
+// be read for a reason other than its absence, CloudStorage itself stands
+// for the folders in it.
+func cloudFolders(home string) []string {
+	var out []string
+	icloud := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+	if _, err := os.Lstat(icloud); !errors.Is(err, fs.ErrNotExist) {
+		out = append(out, icloud)
+	}
+	storage := filepath.Join(home, "Library", "CloudStorage")
+	entries, err := os.ReadDir(storage)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		out = append(out, storage)
+	default:
+		for _, e := range entries {
+			// A link is never walked, so only a folder needs the skip.
+			if e.IsDir() {
+				out = append(out, filepath.Join(storage, e.Name()))
+			}
+		}
+	}
+	return out
+}
+
 // With returns f with the folders that the walks could not list added, so
 // that the coverage rules, the cleanup and the things step treat them like
 // chosen folders that were not read (ruling R292). A folder in both is kept
@@ -180,6 +284,7 @@ func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) 
 func (f Folders) With(walked Folders) Folders {
 	out := f
 	out.Missing = slices.Clone(f.Missing)
+	out.Cloud = slices.Clone(f.Cloud)
 	out.Unreadable = slices.Clone(f.Unreadable)
 	out.Errors = slices.Clone(f.Errors)
 	out.notRead = slices.Clone(f.notRead)
