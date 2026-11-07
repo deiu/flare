@@ -562,6 +562,8 @@ func TestSources(t *testing.T) {
 	}
 }
 
+var errBrokenDisk = errors.New("disk I/O error")
+
 // brokenStore closes the store and fails, as a source whose database went away.
 type brokenStore struct{}
 
@@ -569,7 +571,7 @@ func (brokenStore) Name() string { return "broken" }
 
 func (brokenStore) Sync(_ context.Context, env *source.Env) (source.Stats, error) {
 	env.Store.Close()
-	return source.Stats{}, errors.New("disk I/O error")
+	return source.Stats{}, errBrokenDisk
 }
 
 func TestRunStoreErrorAborts(t *testing.T) {
@@ -711,4 +713,228 @@ func TestRunRefusesAPublishWhenAShardLostManyRecords(t *testing.T) {
 	if len(third.Drops) != 0 {
 		t.Errorf("drops of the accepted run = %+v, want none", third.Drops)
 	}
+}
+
+// steppingClock returns a clock that moves forward by step at every call, so a
+// stretch of work that reads the clock twice lasts exactly one step. It never
+// sleeps.
+func steppingClock(base time.Time, step time.Duration) func() time.Time {
+	var mu sync.Mutex
+	t := base
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		cur := t
+		t = t.Add(step)
+		return cur
+	}
+}
+
+func (w *world) history(t *testing.T) []store.RunRecord {
+	t.Helper()
+	runs, err := store.ReadRuns(w.cfg.DBPath, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runs
+}
+
+func TestRunRecordsHistoryWithTimingAndDownloadCounts(t *testing.T) {
+	w := newWorld(t)
+	base := time.Now().UTC().Truncate(time.Second)
+	h := testHooks()
+	h.now = steppingClock(base, 2*time.Second)
+	rep, err := run(context.Background(), w.cfg, Options{Full: true}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Start.Equal(base) || !rep.End.After(rep.Start) {
+		t.Fatalf("Start %v End %v; want Start from the clock and End after it", rep.Start, rep.End)
+	}
+	if rep.PublishDuration != 2*time.Second || rep.CompactDuration != 2*time.Second {
+		t.Fatalf("publish %v compact %v, want one clock step (2s) each", rep.PublishDuration, rep.CompactDuration)
+	}
+	runs := w.history(t)
+	if len(runs) != 1 {
+		t.Fatalf("%d runs recorded, want 1", len(runs))
+	}
+	r := runs[0]
+	if r.Result != store.ResultPublished || !r.Full || r.Seq != rep.Seq || r.Error != "" {
+		t.Fatalf("run = %+v, want published, full, seq %d", r, rep.Seq)
+	}
+	if !r.Start.Equal(rep.Start) || !r.End.Equal(rep.End) || r.Publish != rep.PublishDuration || r.Compact != rep.CompactDuration {
+		t.Fatalf("history %+v does not match the report %+v", r, rep)
+	}
+	if len(r.Sources) != len(rep.Sources) || len(r.Sources) == 0 {
+		t.Fatalf("%d source rows, report has %d", len(r.Sources), len(rep.Sources))
+	}
+	by := map[string]store.SourceRun{}
+	for _, sr := range r.Sources {
+		by[sr.Name] = sr
+		if sr.Duration != 2*time.Second {
+			t.Errorf("%s duration %v, want one clock step (2s)", sr.Name, sr.Duration)
+		}
+	}
+	if kev := by["kev"]; kev.Requests < 1 || kev.Bytes <= 0 {
+		t.Errorf("kev counts = %d requests, %d bytes; want its download counted", kev.Requests, kev.Bytes)
+	}
+	if hb := by["homebrew"]; hb.Requests != store.Unknown || hb.Bytes != store.Unknown {
+		t.Errorf("homebrew counts = %d, %d; want unknown (Git does not use the fetch client)", hb.Requests, hb.Bytes)
+	}
+}
+
+func TestRunRecordsAPartialRun(t *testing.T) {
+	w := newWorld(t)
+	w.setKEVStatus(http.StatusInternalServerError)
+	h := testHooks()
+	h.now = steppingClock(time.Now().UTC(), time.Second)
+	rep, err := run(context.Background(), w.cfg, Options{}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := w.history(t)
+	if len(runs) != 1 || runs[0].Result != store.ResultPartial || runs[0].Seq != rep.Seq {
+		t.Fatalf("runs = %+v, want one partial run of seq %d", runs, rep.Seq)
+	}
+	var failed []string
+	for _, sr := range runs[0].Sources {
+		if sr.Error != "" {
+			failed = append(failed, sr.Name)
+			if sr.Name == "kev" && sr.Duration != time.Second {
+				t.Errorf("kev duration %v, want 1s from the clock", sr.Duration)
+			}
+		}
+	}
+	if !slices.Equal(failed, []string{"kev"}) {
+		t.Fatalf("sources with an error = %v, want only kev", failed)
+	}
+}
+
+func TestRunRecordsARefusedPublish(t *testing.T) {
+	w := newWorld(t)
+	w.setNPMCount(150)
+	w.run(t, Options{})
+	w.setNPMCount(20)
+	_, err := run(context.Background(), w.cfg, Options{Full: true}, testHooks())
+	if !errors.Is(err, publish.ErrShardDrop) {
+		t.Fatalf("err = %v, want ErrShardDrop", err)
+	}
+	runs := w.history(t)
+	if len(runs) != 2 || runs[0].Result != store.ResultRefused || runs[1].Result != store.ResultPublished {
+		t.Fatalf("runs = %+v, want a refused run after a published one", runs)
+	}
+	if runs[0].Error == "" || runs[0].Compact != 0 {
+		t.Errorf("refused run = %+v, want its error and no compaction", runs[0])
+	}
+}
+
+func TestRunRecordsAStoppedRun(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(errors.New("run deadline passed"))
+	_, err := run(ctx, w.cfg, Options{}, testHooks())
+	if err == nil {
+		t.Fatal("err = nil, want a stopped run")
+	}
+	runs := w.history(t)
+	if len(runs) != 1 || runs[0].Result != store.ResultStopped || runs[0].Error == "" {
+		t.Fatalf("runs = %+v, want one stopped run with its error", runs)
+	}
+	if len(runs[0].Sources) == 0 {
+		t.Error("the source that was running when the run stopped is not in the history")
+	}
+}
+
+func TestRunRecordsAFailedRun(t *testing.T) {
+	w := newWorld(t)
+	w.run(t, Options{})
+	w.run(t, Options{})
+	// Delete the store but keep the feed: the run refuses before any source.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(w.cfg.DBPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := run(context.Background(), w.cfg, Options{}, testHooks()); !errors.Is(err, publish.ErrSeqBehindFeed) {
+		t.Fatalf("err = %v, want ErrSeqBehindFeed", err)
+	}
+	runs := w.history(t)
+	if len(runs) != 1 || runs[0].Result != store.ResultFailed || runs[0].Seq != 1 || len(runs[0].Sources) != 0 {
+		t.Fatalf("runs = %+v, want one failed run that tried seq 1 and ran no source", runs)
+	}
+}
+
+// A store that cannot take the record does not change the outcome of the run.
+func TestRunHistoryFailureOnlyWarns(t *testing.T) {
+	w := newWorld(t)
+	h := testHooks()
+	var warnings []slog.Level
+	h.log = slog.New(&levelRecorder{levels: &warnings})
+	h.sources = func(config.Config) []source.Source { return []source.Source{brokenStore{}, signals.New()} }
+	_, err := run(context.Background(), w.cfg, Options{}, h)
+	if !errors.Is(err, errBrokenDisk) {
+		t.Fatalf("err = %v, want the store error of the source, not a history error", err)
+	}
+	if !slices.Contains(warnings, slog.LevelWarn) {
+		t.Errorf("log levels %v: want a warning for the failed record", warnings)
+	}
+}
+
+// levelRecorder is a log handler that keeps the level of each record.
+type levelRecorder struct{ levels *[]slog.Level }
+
+func (levelRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (r levelRecorder) Handle(_ context.Context, rec slog.Record) error {
+	*r.levels = append(*r.levels, rec.Level)
+	return nil
+}
+func (r levelRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
+func (r levelRecorder) WithGroup(string) slog.Handler      { return r }
+
+// A panic in the publish or compaction step goes on up, and the run is still
+// in the history as failed.
+func TestRunRecordsAPanicAsAFailedRunAndPanicsAgain(t *testing.T) {
+	w := newWorld(t)
+	h := testHooks()
+	boom := errors.New("compaction bug")
+	h.compact = func(*store.Store, bool) (string, error) { panic(boom) }
+	func() {
+		defer func() {
+			if v := recover(); v != boom {
+				t.Fatalf("recovered %v, want the original panic value", v)
+			}
+		}()
+		run(context.Background(), w.cfg, Options{}, h)
+		t.Fatal("run returned, want a panic")
+	}()
+	runs := w.history(t)
+	if len(runs) != 1 || runs[0].Result != store.ResultFailed || runs[0].Error == "" {
+		t.Fatalf("runs = %+v, want one failed run with the panic as its error", runs)
+	}
+}
+
+func TestRunRecordsRateLimitFieldsOfASource(t *testing.T) {
+	w := newWorld(t)
+	h := testHooks()
+	h.sources = func(config.Config) []source.Source { return []source.Source{limited{}, signals.New()} }
+	rep, err := run(context.Background(), w.cfg, Options{}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rep.Sources["limited"]
+	if !got.RateLimitStop || got.Skipped != 7 {
+		t.Fatalf("source row = %+v, want RateLimitStop and 7 skipped", got)
+	}
+	if rows := w.history(t)[0].Sources; !rows[0].RateLimitStop || rows[0].Skipped != 7 {
+		t.Fatalf("history rows = %+v", rows)
+	}
+}
+
+// limited stops early for a rate limit, as the nvd source does.
+type limited struct{}
+
+func (limited) Name() string { return "limited" }
+
+func (limited) Sync(context.Context, *source.Env) (source.Stats, error) {
+	return source.Stats{Warnings: 1, RateLimitStop: true, Skipped: 7}, nil
 }

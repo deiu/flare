@@ -1,7 +1,11 @@
 package fetch
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -427,5 +431,157 @@ func TestRetryAfterParse(t *testing.T) {
 	}
 	if _, ok := parseRetryAfter("junk", now); ok {
 		t.Error("junk parsed")
+	}
+}
+
+// fakeClock is the clock of a Client in a test: sleeping moves the time and
+// takes none.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (f *fakeClock) now() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.t
+}
+
+func (f *fakeClock) sleep(_ context.Context, d time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.t = f.t.Add(d)
+	return nil
+}
+
+func withFakeClock(c *Client) *fakeClock {
+	f := &fakeClock{t: time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC)}
+	c.now, c.sleep = f.now, f.sleep
+	return f
+}
+
+func getAll(t *testing.T, c *Client, u string) {
+	t.Helper()
+	resp, err := c.Get(context.Background(), u, Conditional{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+}
+
+func TestMetricsCountEachAttemptAsARequestAndNoBackoffForA500(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError) // one retry
+			return
+		}
+		_, _ = w.Write([]byte("hello"))
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	before := c.Metrics()
+	getAll(t, c, srv.URL)
+	got := c.Metrics().Sub(before)
+	if got.Requests != 2 {
+		t.Fatalf("metrics = %+v, want 2 requests (the retry counts)", got)
+	}
+	if got.RateLimitBackoff != 0 || got.LimiterBlocked != 0 {
+		t.Fatalf("metrics = %+v, a 500 is no rate limit answer", got)
+	}
+}
+
+// The count is what came over the socket: a gzip body counts as its
+// compressed size, not as the text that Go decodes from it.
+func TestMetricsCountTheCompressedBytesOfAGzipBody(t *testing.T) {
+	plain := bytes.Repeat([]byte("flare "), 20_000) // 120000 bytes, very compressible
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	_, _ = zw.Write(plain)
+	_ = zw.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(packed.Bytes())
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	withFakeClock(c)
+	resp, err := c.Get(context.Background(), srv.URL, Conditional{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if len(decoded) != len(plain) {
+		t.Fatalf("decoded %d bytes, want %d", len(decoded), len(plain))
+	}
+	got := c.Metrics().Bytes
+	// The wire has the compressed body and the headers, never the decoded size.
+	if got < int64(packed.Len()) || got >= int64(len(plain))/2 {
+		t.Fatalf("Bytes = %d; want the compressed size %d plus headers, far under the decoded %d", got, packed.Len(), len(plain))
+	}
+}
+
+func TestMetricsCountTheWaitsOfTheRateLimiter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	c := New(Options{RateLimits: map[string]Limit{u.Host: {Requests: 2, Per: 10 * time.Second}}})
+	withFakeClock(c)
+	for range 3 {
+		getAll(t, c, srv.URL)
+	}
+	got := c.Metrics()
+	if got.LimiterBlocked != 1 || got.LimiterWait != 10*time.Second {
+		t.Fatalf("metrics = %+v, want one blocked request that waited 10s", got)
+	}
+}
+
+func TestMetricsCountTheBackoffAfterA429OrA503Answer(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("Retry-After", "7")
+					w.WriteHeader(status)
+				}
+			}))
+			defer srv.Close()
+			c := New(Options{})
+			withFakeClock(c)
+			getAll(t, c, srv.URL)
+			if got := c.Metrics().RateLimitBackoff; got != 7*time.Second {
+				t.Fatalf("RateLimitBackoff = %v, want 7s", got)
+			}
+		})
+	}
+}
+
+// A backoff that the context ends early still counts the time that passed.
+func TestMetricsCountTheBackoffThatTheContextEndsEarly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := New(Options{})
+	f := withFakeClock(c)
+	c.sleep = func(ctx context.Context, d time.Duration) error {
+		_ = f.sleep(ctx, 3*time.Second) // the context ends 3s into the 7s
+		return context.Canceled
+	}
+	if _, err := c.Get(context.Background(), srv.URL, Conditional{}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if got := c.Metrics().RateLimitBackoff; got != 3*time.Second {
+		t.Fatalf("RateLimitBackoff = %v, want 3s", got)
 	}
 }

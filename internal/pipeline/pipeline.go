@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -37,6 +38,10 @@ import (
 // from the facts the other sources stored.
 const signalsName = "signals"
 
+// gitOnlySources are the sources whose data comes only through Git, which
+// does not use the fetch client, so their download counts are unknown (R298).
+var gitOnlySources = map[string]bool{"homebrew": true}
+
 // ErrUnknownSource means Options.Only names a source that is not in the run.
 var ErrUnknownSource = errors.New("unknown source")
 
@@ -65,6 +70,14 @@ type Report struct {
 	// Drops lists the shards that lost many records when the publish was
 	// refused for them; Run then also returns the *publish.DropError.
 	Drops []publish.Drop
+	// Start and End are the times of the run on the injected clock. They are
+	// set on every return, also when the run failed or stopped.
+	Start, End time.Time
+	// Sources has the timing and the download counts of each source that ran
+	// (the same keys as Stats), and PublishDuration and CompactDuration are
+	// the times of those two steps; both are zero when the step did not run.
+	Sources                          map[string]store.SourceRun
+	PublishDuration, CompactDuration time.Duration
 }
 
 // hooks holds what tests replace.
@@ -151,6 +164,15 @@ func Run(ctx context.Context, cfg config.Config, o Options) (Report, error) {
 }
 
 func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report, err error) {
+	start := h.now()
+	// Every return carries the start and the end, also one before the store
+	// is open. The recording defer below sets End first, for the same value
+	// in the report and in the history.
+	defer func() {
+		if rep.End.IsZero() {
+			rep.Start, rep.End = start, h.now()
+		}
+	}()
 	srcs, err := selectSources(h.sources(cfg), o.Only)
 	if err != nil {
 		return rep, err
@@ -173,6 +195,37 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 			h.log.Warn("could not close the store", "error", cerr)
 		}
 	}()
+	// The run history: one row for every run that got as far as the store,
+	// on every return. A failed record is only a warning, never a change of
+	// the exit code or of the result of the run. It runs before the store is
+	// closed.
+	var tried int64           // the seq this run tried, 0 while unknown
+	var ran []store.SourceRun // the sources that ran, in run order
+	defer func() {
+		// A panic outside a source (publish, compaction) is recorded as a
+		// failed run, then goes on up: the history must not lose the run, and
+		// the panic must not be hidden.
+		pv := recover()
+		rep.Start, rep.End = start, h.now()
+		rec := store.RunRecord{
+			Start: rep.Start, End: rep.End, Full: o.Full, Seq: tried,
+			Result: resultOf(ctx, rep, err), Publish: rep.PublishDuration, Compact: rep.CompactDuration,
+			Sources: ran,
+		}
+		if err != nil {
+			rec.Error = err.Error()
+		}
+		if pv != nil {
+			rec.Result, rec.Error = store.ResultFailed, fmt.Sprintf("panic: %v", pv)
+			h.log.Error("the run panicked", "panic", pv, "stack", string(debug.Stack()))
+		}
+		if rerr := st.RecordRun(rec); rerr != nil {
+			h.log.Warn("could not record the run in the history", "error", rerr)
+		}
+		if pv != nil {
+			panic(pv)
+		}
+	}()
 	// Publish refuses a seq that is not after the feed; check it before the
 	// sources, so a store that is behind the feed does not cost a whole run.
 	// Check before BeginRun: a refused run must not use up a seq, or enough
@@ -183,7 +236,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	}
 	if fseq, ok, ferr := publish.FeedSeq(cfg.OutDir); ferr != nil {
 		return rep, fmt.Errorf("read the published feed: %w", ferr)
-	} else if ok && last+1 <= fseq {
+	} else if tried = last + 1; ok && tried <= fseq {
 		return rep, fmt.Errorf("%w: the feed in %s is at seq %d but this run would be seq %d; "+
 			"pipeline.db at %s is older than the feed (deleted or restored?). Restore the newer pipeline.db, "+
 			"or move the feed folder away to start a new feed (engines must then be reset)",
@@ -193,7 +246,8 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	if err != nil {
 		return rep, fmt.Errorf("begin run: %w", err)
 	}
-	rep = Report{Seq: seq, Stats: map[string]source.Stats{}, Errors: map[string]error{}}
+	tried = seq
+	rep = Report{Seq: seq, Stats: map[string]source.Stats{}, Errors: map[string]error{}, Sources: map[string]store.SourceRun{}}
 
 	withKey := cfg.NVD.APIKeyEnv != "" && os.Getenv(cfg.NVD.APIKeyEnv) != ""
 	env := &source.Env{
@@ -213,12 +267,16 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	h.log.Info("run started", "seq", seq, "full", o.Full, "sources", len(srcs))
 	for _, s := range srcs {
 		name := s.Name()
-		start := time.Now()
+		sstart := h.now()
+		before := env.Fetch.Metrics()
 		stats, serr := syncSource(ctx, s, env)
+		sr := sourceRun(name, h.now().Sub(sstart), stats, env.Fetch.Metrics().Sub(before), serr)
 		rep.Stats[name] = stats
+		rep.Sources[name] = sr
+		ran = append(ran, sr)
 		if serr == nil {
-			h.log.Info("source done", "source", name, "puts", stats.Puts, "deletes", stats.Deletes,
-				"warnings", stats.Warnings, "duration", time.Since(start))
+			h.log.Info("source done", append([]any{"source", name, "puts", stats.Puts, "deletes", stats.Deletes,
+				"warnings", stats.Warnings, "duration", sr.Duration}, sourceLogAttrs(sr)...)...)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -228,14 +286,17 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 			return rep, fmt.Errorf("store failed during %s: %w", name, errors.Join(serr, perr))
 		}
 		rep.Errors[name] = serr
-		h.log.Error("source failed", "source", name, "error", serr, "duration", time.Since(start))
+		h.log.Error("source failed", append([]any{"source", name, "error", serr, "duration", sr.Duration},
+			sourceLogAttrs(sr)...)...)
 		var pe *source.PanicError
 		if errors.As(serr, &pe) {
 			h.log.Error("source panic stack", "source", name, "stack", string(pe.Stack))
 		}
 	}
 
-	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, h.now().UTC(), o.AcceptDrops)
+	pstart := h.now()
+	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, pstart.UTC(), o.AcceptDrops)
+	rep.PublishDuration = h.now().Sub(pstart)
 	if de := (*publish.DropError)(nil); errors.As(err, &de) {
 		// The sources kept what they stored; the next run publishes it once
 		// the counts are back, or with AcceptDrops. There is no compaction,
@@ -251,10 +312,16 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		return rep, err
 	}
 	rep.Manifest = man
-	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors))
+	// The duration is the run so far; the compaction below comes after it and
+	// has its own line.
+	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors),
+		"duration", h.now().Sub(start), "publish_duration", rep.PublishDuration)
 	// The feed is out, so a compaction problem is only reported: the next
 	// run tries again.
+	cstart := h.now()
 	rep.CompactNote, rep.CompactErr = h.compact(st, o.Full)
+	rep.CompactDuration = h.now().Sub(cstart)
+	h.log.Info("compaction done", "compact_duration", rep.CompactDuration)
 	if rep.CompactNote != "" {
 		h.log.Warn(rep.CompactNote)
 	}
@@ -273,4 +340,57 @@ func syncSource(ctx context.Context, s source.Source, env *source.Env) (stats so
 		}
 	}()
 	return s.Sync(ctx, env)
+}
+
+// resultOf names the outcome of a run for the history. It follows the exit
+// code of the command: published is 0, partial is 2, refused is 4, and
+// stopped and failed are 1.
+func resultOf(ctx context.Context, rep Report, err error) string {
+	switch {
+	case errors.Is(err, publish.ErrShardDrop):
+		return store.ResultRefused
+	case err != nil && ctx.Err() != nil:
+		return store.ResultStopped
+	case err != nil:
+		return store.ResultFailed
+	case len(rep.Errors) > 0:
+		return store.ResultPartial
+	default:
+		return store.ResultPublished
+	}
+}
+
+// sourceRun builds the history row of one source from its timing, its stats
+// and what the fetch client counted during it.
+func sourceRun(name string, d time.Duration, stats source.Stats, m fetch.Metrics, serr error) store.SourceRun {
+	sr := store.SourceRun{
+		Name: name, Duration: d, Puts: stats.Puts, Deletes: stats.Deletes, Warnings: stats.Warnings,
+		Requests: m.Requests, Bytes: m.Bytes,
+		LimiterWait: m.LimiterWait, LimiterBlocked: m.LimiterBlocked, RateLimitBackoff: m.RateLimitBackoff,
+		RateLimitStop: stats.RateLimitStop, Skipped: stats.Skipped,
+	}
+	if gitOnlySources[name] {
+		sr.Requests, sr.Bytes = store.Unknown, store.Unknown
+	}
+	if serr != nil {
+		sr.Error = serr.Error()
+	}
+	return sr
+}
+
+// sourceLogAttrs are the log fields for the download counts and the rate
+// limit waits of a source. The wait fields show only when something waited.
+func sourceLogAttrs(sr store.SourceRun) []any {
+	var a []any
+	if sr.Bytes != store.Unknown {
+		a = append(a, "requests", sr.Requests, "bytes", sr.Bytes)
+	}
+	if sr.LimiterBlocked > 0 || sr.RateLimitBackoff > 0 {
+		a = append(a, "limiter_wait", sr.LimiterWait, "limiter_waits", sr.LimiterBlocked,
+			"rate_limit_backoff", sr.RateLimitBackoff)
+	}
+	if sr.RateLimitStop {
+		a = append(a, "rate_limit_stop", true, "skipped", sr.Skipped)
+	}
+	return a
 }

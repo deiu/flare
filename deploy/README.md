@@ -77,6 +77,14 @@ launchctl bootout gui/$(id -u)/com.flare.pipeline
 
 The job writes its output and its log to `~/Library/Logs/flare-pipeline.log`. Each run prints one line per source and the manifest sequence number. A refused publish prints one `refused:` line per shard instead of the sequence number.
 
+Each source line also has `duration=`, `bytes=` (the bytes that the HTTP client read from the network for the source: the compressed size on the wire, headers and TLS overhead included) and `requests=` (the HTTP requests, each retry counted). A Git source (`homebrew`) shows `unknown` for both, because it does not download through the HTTP client; `nodejs` shows only its HTTP part. When a source waited for the rate limit, its line adds `limiter_wait=` (time in the limiter), `limiter_waits=` (how many requests waited) and `rate_limit_backoff=` (the retry wait after a 429 or 503 answer). When the NVD lookups stop early because of a rate limit answer, the `nvd` line adds `rate_limit_stop` and `skipped=` (how many CVEs were not looked up). The last line is `run duration=` with the total time, the publish and compaction times, and the sums of the downloads and waits. The log has the same numbers in the `source done`, `published` and `compaction done` lines.
+
+Every run that reached the database is also stored in `pipeline.db` for 90 days: the times, the result (`published`, `partial`, `refused`, `stopped` or `failed`), the seq and one row per source. To see the newest runs, also those of `make feed`, use:
+
+    bin/flare-pipeline runs [--config pipeline.local.yaml] [--limit 20] [--sources]
+
+It prints one line per run, newest first. `--sources` adds one line for each source and the run error. The command only reads, takes no lock and works while a run is going. It never makes the database file; SQLite may leave empty `-wal` and `-shm` files next to an existing database. When there is no database yet, or no run was stored yet, it prints `no runs recorded yet`.
+
 Exit codes:
 
 - 0: the run is complete.

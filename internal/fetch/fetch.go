@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -75,6 +76,35 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("fetch %s: unexpected status %d", e.URL, e.Code)
 }
 
+// Metrics counts what a Client did. All fields only grow, so the counts of
+// one stretch of work are the difference of two snapshots (Sub).
+type Metrics struct {
+	Requests int64 // HTTP requests sent, each attempt of a retry counted
+	// Bytes is what the client read from its network connections: the bytes on
+	// the wire, so a gzip body counts as its compressed size, and the headers
+	// and the TLS overhead count too. A connection that stays open (keep-alive)
+	// counts as it is read, so the bytes of a response belong to the stretch
+	// in which they were read.
+	Bytes int64
+	// LimiterWait is the time spent waiting in the rate limiter, and
+	// LimiterBlocked the number of requests that had to wait at all.
+	LimiterWait    time.Duration
+	LimiterBlocked int64
+	// RateLimitBackoff is the retry backoff after a 429 or 503 answer.
+	RateLimitBackoff time.Duration
+}
+
+// Sub returns the counts that came after the snapshot o.
+func (m Metrics) Sub(o Metrics) Metrics {
+	return Metrics{
+		Requests:         m.Requests - o.Requests,
+		Bytes:            m.Bytes - o.Bytes,
+		LimiterWait:      m.LimiterWait - o.LimiterWait,
+		LimiterBlocked:   m.LimiterBlocked - o.LimiterBlocked,
+		RateLimitBackoff: m.RateLimitBackoff - o.RateLimitBackoff,
+	}
+}
+
 // Client is safe for concurrent use.
 type Client struct {
 	http      *http.Client
@@ -82,6 +112,50 @@ type Client struct {
 	limiters  map[string]*window
 	retries   int
 	baseDelay time.Duration
+
+	// now and sleep are the clock of the limiter, of the backoff and of the
+	// wait counts; tests replace them. sleep returns early with the error of
+	// ctx when it ends.
+	now   func() time.Time
+	sleep func(ctx context.Context, d time.Duration) error
+
+	requests, bytes, limiterBlocked atomic.Int64
+	limiterWait, rateLimitBackoff   atomic.Int64 // nanoseconds
+}
+
+// Metrics returns a snapshot of the counters of c.
+func (c *Client) Metrics() Metrics {
+	return Metrics{
+		Requests:         c.requests.Load(),
+		Bytes:            c.bytes.Load(),
+		LimiterWait:      time.Duration(c.limiterWait.Load()),
+		LimiterBlocked:   c.limiterBlocked.Load(),
+		RateLimitBackoff: time.Duration(c.rateLimitBackoff.Load()),
+	}
+}
+
+// realSleep waits d, or until ctx ends.
+func realSleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// countingConn adds the bytes that are read from the socket to a counter.
+type countingConn struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c countingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 // New builds a Client.
@@ -101,8 +175,17 @@ func New(o Options) *Client {
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
+	c := &Client{now: time.Now, sleep: realSleep}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	// The conn is counted below the TLS layer, so the count is the wire size.
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return countingConn{conn, &c.bytes}, nil
+	}
 	tr.TLSHandshakeTimeout = timeout
 	tr.ResponseHeaderTimeout = timeout
 
@@ -111,15 +194,14 @@ func New(o Options) *Client {
 		if l.Requests <= 0 || l.Per <= 0 {
 			panic(fmt.Sprintf("fetch: invalid rate limit for %q: Requests and Per must be positive, got %+v", host, l))
 		}
-		limiters[hostKey(host)] = &window{n: l.Requests, per: l.Per}
+		limiters[hostKey(host)] = &window{n: l.Requests, per: l.Per, c: c}
 	}
-	return &Client{
-		http:      &http.Client{Transport: tr},
-		sem:       make(chan struct{}, conc),
-		limiters:  limiters,
-		retries:   retries,
-		baseDelay: defaultBaseDelay,
-	}
+	c.http = &http.Client{Transport: tr}
+	c.sem = make(chan struct{}, conc)
+	c.limiters = limiters
+	c.retries = retries
+	c.baseDelay = defaultBaseDelay
+	return c
 }
 
 // slotBody releases the concurrency slot when the body is closed.
@@ -182,7 +264,7 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 
 		resp, err := c.do(ctx, u, cond, hdr)
 		var wait time.Duration
-		var retryable bool
+		var retryable, rateLimited bool
 		switch {
 		case err != nil:
 			release()
@@ -199,7 +281,8 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			release()
 			err = &StatusError{URL: u.String(), Code: resp.StatusCode}
 			retryable = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
-			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
+			rateLimited = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
+			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), c.now()); ok {
 				wait = d
 			}
 		}
@@ -210,12 +293,14 @@ func (c *Client) getWithRetry(ctx context.Context, u *url.URL, cond Conditional,
 			wait = delay
 		}
 		delay *= 2
-		t := time.NewTimer(wait)
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-			return nil, nil, ctx.Err()
+		// The time waited counts also when ctx ends the wait.
+		slept := c.now()
+		serr := c.sleep(ctx, wait)
+		if rateLimited {
+			c.rateLimitBackoff.Add(int64(c.now().Sub(slept)))
+		}
+		if serr != nil {
+			return nil, nil, serr
 		}
 	}
 }
@@ -237,6 +322,7 @@ func (c *Client) do(ctx context.Context, u *url.URL, cond Conditional, hdr http.
 	if cond.LastModified != "" {
 		req.Header.Set("If-Modified-Since", cond.LastModified)
 	}
+	c.requests.Add(1)
 	return c.http.Do(req)
 }
 
@@ -257,6 +343,7 @@ func hostKey(h string) string {
 // window is a sliding-window limiter: at most n request starts in any
 // interval of length per.
 type window struct {
+	c      *Client // its clock and its counters
 	mu     sync.Mutex
 	n      int
 	per    time.Duration
@@ -264,9 +351,18 @@ type window struct {
 }
 
 func (w *window) wait(ctx context.Context) error {
+	var blockedSince time.Time
+	var blocked bool
+	// The time that was spent waiting counts also when ctx ends the wait.
+	defer func() {
+		if blocked {
+			w.c.limiterBlocked.Add(1)
+			w.c.limiterWait.Add(int64(w.c.now().Sub(blockedSince)))
+		}
+	}()
 	for {
 		w.mu.Lock()
-		now := time.Now()
+		now := w.c.now()
 		if len(w.starts) >= w.n && now.Sub(w.starts[0]) >= w.per {
 			w.starts = w.starts[1:]
 		}
@@ -277,12 +373,11 @@ func (w *window) wait(ctx context.Context) error {
 		}
 		d := w.starts[0].Add(w.per).Sub(now)
 		w.mu.Unlock()
-		t := time.NewTimer(d)
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
+		if !blocked {
+			blocked, blockedSince = true, now
+		}
+		if err := w.c.sleep(ctx, d); err != nil {
+			return err
 		}
 	}
 }

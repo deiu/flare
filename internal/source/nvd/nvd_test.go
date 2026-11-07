@@ -232,6 +232,9 @@ func TestNVDHTTPErrorWarnsAndContinues(t *testing.T) {
 	if stats.Warnings != 1 {
 		t.Fatalf("warnings = %d", stats.Warnings)
 	}
+	if stats.RateLimitStop || stats.Skipped != 0 {
+		t.Fatalf("a 500 is no rate limit stop: %+v", stats)
+	}
 	fa := facts(t, env.Store)
 	if !fa["CVE-2026-1001"].NVDChecked.IsZero() {
 		t.Fatal("failed lookup was recorded")
@@ -258,6 +261,10 @@ func TestNVDRateLimitAnswerStopsLookupsWithoutError(t *testing.T) {
 			}
 			if stats.Warnings != 1 {
 				t.Fatalf("warnings = %d, want 1", stats.Warnings)
+			}
+			// The refused CVE and the two after it were not looked up.
+			if !stats.RateLimitStop || stats.Skipped != 3 {
+				t.Fatalf("RateLimitStop = %v, Skipped = %d; want true and 3", stats.RateLimitStop, stats.Skipped)
 			}
 			fa := facts(t, env.Store)
 			for _, id := range []string{"CVE-2026-1001", "CVE-2026-1002"} {

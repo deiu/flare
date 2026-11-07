@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -513,4 +515,119 @@ func TestAnOlderStoreGetsTheGoogleColumn(t *testing.T) {
 		t.Fatalf("second Open: %v", err)
 	}
 	s2.Close()
+}
+
+func TestARecordedRunComesBackWithItsSourcesNewestFirst(t *testing.T) {
+	s := openTemp(t)
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	want := RunRecord{
+		Start: start, End: start.Add(90 * time.Second), Full: true, Seq: 4,
+		Result: ResultPartial, Error: "", Publish: 3 * time.Second, Compact: 1500 * time.Millisecond,
+		Sources: []SourceRun{
+			{Name: "kev", Duration: 2 * time.Second, Puts: 5, Deletes: 1, Warnings: 2, Requests: 3, Bytes: 12345},
+			{Name: "homebrew", Duration: time.Second, Requests: Unknown, Bytes: Unknown},
+			{Name: "nvd", Duration: 40 * time.Second, Error: "status 500", Requests: 9, Bytes: 0,
+				LimiterWait: 6500 * time.Millisecond, LimiterBlocked: 4, RateLimitBackoff: 14 * time.Second,
+				RateLimitStop: true, Skipped: 120},
+		},
+	}
+	if err := s.RecordRun(want); err != nil {
+		t.Fatal(err)
+	}
+	later := want
+	later.Start, later.Seq, later.Sources = start.Add(time.Hour), 5, nil
+	later.End = later.Start.Add(time.Second)
+	if err := s.RecordRun(later); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListRuns(10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("ListRuns = %d runs, %v; want 2", len(got), err)
+	}
+	if got[0].Seq != 5 || got[1].Seq != 4 {
+		t.Fatalf("seqs %d, %d; want newest first (5, 4)", got[0].Seq, got[1].Seq)
+	}
+	if !reflect.DeepEqual(got[1], want) {
+		t.Fatalf("run read back = %+v\nwant %+v", got[1], want)
+	}
+	if one, err := s.ListRuns(1); err != nil || len(one) != 1 || one[0].Seq != 5 {
+		t.Fatalf("ListRuns(1) = %+v, %v", one, err)
+	}
+}
+
+func TestRecordRunDeletesRunsOlderThanRetention(t *testing.T) {
+	s := openTemp(t)
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	src := []SourceRun{{Name: "kev", Requests: Unknown, Bytes: Unknown}}
+	old := RunRecord{Start: now.Add(-RunRetention - time.Hour), End: now.Add(-RunRetention), Seq: 1, Result: ResultPublished, Sources: src}
+	fresh := RunRecord{Start: now.Add(-RunRetention + time.Hour), End: now.Add(-RunRetention + 2*time.Hour), Seq: 2, Result: ResultPublished, Sources: src}
+	for _, r := range []RunRecord{old, fresh} {
+		// Each is recorded as if at its own time, so retention does not hit the other.
+		if err := s.RecordRun(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.ListRuns(10); len(got) != 2 {
+		t.Fatalf("%d runs before retention, want 2", len(got))
+	}
+	if err := s.RecordRun(RunRecord{Start: now, End: now, Seq: 3, Result: ResultPublished}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListRuns(10)
+	if err != nil || len(got) != 2 || got[0].Seq != 3 || got[1].Seq != 2 {
+		t.Fatalf("runs after retention = %+v, %v; want seqs 3 and 2", got, err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM run_sources`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d source rows, %v; want 1 (the old run's rows must go with it)", n, err)
+	}
+}
+
+func TestReadRunsMakesNoFileAndAddsNoTableToAnOldDatabase(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "none.db")
+	if got, err := ReadRuns(missing, 5); err != nil || got != nil {
+		t.Fatalf("missing file: %v, %v; want no runs, no error", got, err)
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ReadRuns created the file: %v", err)
+	}
+
+	// A database from an older build: it has tables, but no run history.
+	old := filepath.Join(dir, "old.db")
+	db, err := sql.Open("sqlite", "file:"+old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE run_seq (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if got, err := ReadRuns(old, 5); err != nil || got != nil {
+		t.Fatalf("old database: %v, %v; want no runs, no error", got, err)
+	}
+	db, err = sql.Open("sqlite", "file:"+old+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name LIKE 'run%'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("tables after ReadRuns: %d, %v; want only run_seq (no schema step)", n, err)
+	}
+
+	s, err := Open(filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	if err := s.RecordRun(RunRecord{Start: start, End: start.Add(time.Second), Seq: 9, Result: ResultPublished}); err != nil {
+		t.Fatal(err)
+	}
+	// Read while the writer is still open, as when the job runs.
+	got, err := ReadRuns(filepath.Join(dir, "state.db"), 5)
+	if err != nil || len(got) != 1 || got[0].Seq != 9 {
+		t.Fatalf("ReadRuns beside an open writer = %+v, %v", got, err)
+	}
 }

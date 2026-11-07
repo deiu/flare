@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/deiu/flare/internal/pipeline"
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
+	"github.com/deiu/flare/internal/store"
 )
 
 // deadURL is a local address where nothing listens, so no test can reach
@@ -248,5 +250,128 @@ func TestRunTimeout(t *testing.T) {
 	}
 	if !strings.Contains(errw.String(), "run deadline of 1ns passed") {
 		t.Fatalf("stderr %q does not name the deadline", errw.String())
+	}
+}
+
+// fieldsOf reads the key=value words of a line into a map; a word without
+// "=" gets an empty value.
+func fieldsOf(line string) map[string]string {
+	out := map[string]string{}
+	for _, w := range strings.Fields(line) {
+		k, v, _ := strings.Cut(w, "=")
+		out[k] = v
+	}
+	return out
+}
+
+func TestPrintSummaryShowsDurationsDownloadsAndWaits(t *testing.T) {
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	rep := pipeline.Report{
+		Stats:  map[string]source.Stats{"homebrew": {}, "nvd": {Warnings: 1}},
+		Errors: map[string]error{"nvd": errors.New("status 429")},
+		Sources: map[string]store.SourceRun{
+			"homebrew": {Name: "homebrew", Duration: 400 * time.Millisecond, Requests: store.Unknown, Bytes: store.Unknown},
+			"nvd": {Name: "nvd", Duration: 11*time.Minute + 2*time.Second, Requests: 120, Bytes: 12_300_000,
+				LimiterWait: 90 * time.Second, LimiterBlocked: 30, RateLimitBackoff: 14 * time.Second,
+				RateLimitStop: true, Skipped: 80},
+		},
+		Start: start, End: start.Add(12*time.Minute + 3*time.Second), PublishDuration: 2 * time.Second,
+	}
+	var out bytes.Buffer
+	printSummary(&out, []string{"homebrew", "nvd"}, rep)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("summary has %d lines:\n%s", len(lines), out.String())
+	}
+	hb, nv, total := fieldsOf(lines[0]), fieldsOf(lines[1]), fieldsOf(lines[2])
+	if hb["duration"] != "400ms" || hb["bytes"] != "unknown" || hb["requests"] != "unknown" {
+		t.Errorf("homebrew line %q: want 400ms and unknown downloads", lines[0])
+	}
+	if _, ok := hb["limiter_wait"]; ok {
+		t.Errorf("homebrew line %q shows a wait that did not happen", lines[0])
+	}
+	want := map[string]string{"duration": "11m2s", "bytes": "12.3MB", "requests": "120", "limiter_wait": "1m30s",
+		"limiter_waits": "30", "rate_limit_backoff": "14s", "skipped": "80", "puts": "0", "warnings": "1"}
+	for k, v := range want {
+		if nv[k] != v {
+			t.Errorf("nvd line %q: %s = %q, want %q", lines[1], k, nv[k], v)
+		}
+	}
+	if _, ok := nv["rate_limit_stop"]; !ok || !strings.Contains(lines[1], "error: status 429") {
+		t.Errorf("nvd line %q: want rate_limit_stop and the error", lines[1])
+	}
+	if !strings.HasPrefix(lines[2], "run duration=12m3s") || total["publish_duration"] != "2s" || total["bytes"] != "12.3MB" || total["requests"] != "120" {
+		t.Errorf("total line %q", lines[2])
+	}
+}
+
+func TestPrintSummaryTotalLineAlsoForAFailedRun(t *testing.T) {
+	start := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	rep := pipeline.Report{Start: start, End: start.Add(2 * time.Second)}
+	var out bytes.Buffer
+	printSummary(&out, nil, rep)
+	if !strings.HasPrefix(out.String(), "run duration=2s") {
+		t.Fatalf("summary %q has no total line", out.String())
+	}
+}
+
+func TestBytesAndDurationsShowInReadableUnits(t *testing.T) {
+	for n, want := range map[int64]string{0: "0B", 999: "999B", 1500: "1.5KB", 12_300_000: "12.3MB", 2_500_000_000: "2.5GB"} {
+		if got := humanBytes(n); got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+	for d, want := range map[time.Duration]string{1499 * time.Microsecond: "1ms", 250 * time.Millisecond: "250ms", 1500 * time.Millisecond: "2s", 723 * time.Second: "12m3s"} {
+		if got := roundDuration(d); got != want {
+			t.Errorf("roundDuration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestRunsWithoutDatabaseMakesNoFile(t *testing.T) {
+	cfg, dir := writeConfig(t)
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"runs", "--config", cfg}, &out, &errw); code != 0 {
+		t.Fatalf("exit code %d, want 0; stderr %q", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "no runs recorded yet") {
+		t.Fatalf("stdout %q", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("state folder: %v, want nothing created", err)
+	}
+}
+
+func TestRunsListsARunMadeByRun(t *testing.T) {
+	cfg, _ := writeConfig(t)
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"keygen", "--config", cfg}, &out, &errw); code != 0 {
+		t.Fatalf("keygen: %d %s", code, errw.String())
+	}
+	// With a deadline of 1ns the run stops at once, but it still has a store.
+	if code := dispatch([]string{"run", "--config", cfg, "--nice=0", "--timeout=1ns"}, &out, &errw); code != 1 {
+		t.Fatalf("run exit code %d, want 1; stderr %q", code, errw.String())
+	}
+	out.Reset()
+	errw.Reset()
+	if code := dispatch([]string{"runs", "--config", cfg, "--sources"}, &out, &errw); code != 0 {
+		t.Fatalf("runs exit code %d; stderr %q", code, errw.String())
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	words := strings.Fields(lines[0])
+	if !slices.Contains(words, "stopped") || !slices.Contains(words, "incremental") {
+		t.Fatalf("run line %q: want the result stopped and the kind incremental", lines[0])
+	}
+	f := fieldsOf(lines[0])
+	if f["seq"] != "1" || f["failed_sources"] != "0" || f["duration"] == "" {
+		t.Fatalf("run line %q: want seq=1, no failed source and a duration", lines[0])
+	}
+	if len(lines) < 3 || !strings.HasPrefix(lines[1], "  error: ") || !strings.HasPrefix(lines[2], "  ") {
+		t.Fatalf("--sources output:\n%s\nwant the run error and indented source lines", out.String())
+	}
+	// Without --sources: one line per run.
+	out.Reset()
+	if code := dispatch([]string{"runs", "--config", cfg}, &out, &errw); code != 0 || strings.Count(out.String(), "\n") != 1 {
+		t.Fatalf("runs = %d, output:\n%s", code, out.String())
 	}
 }

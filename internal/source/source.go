@@ -27,6 +27,12 @@ type Env struct {
 // changed the store.
 type Stats struct {
 	Puts, Deletes, Warnings int
+	// RateLimitStop is true when the source stopped its work early because the
+	// upstream answered with a rate limit, and Skipped is the number of items
+	// it did not look up for that reason. Both stay zero for a source that
+	// does not stop this way.
+	RateLimitStop bool
+	Skipped       int
 }
 
 // Source syncs one upstream feed into the store.

@@ -24,6 +24,7 @@ import (
 	"github.com/deiu/flare/internal/pipeline"
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source/cvelist"
+	"github.com/deiu/flare/internal/store"
 )
 
 // Exit codes.
@@ -35,15 +36,16 @@ const (
 	exitShardDrop     = 4  // the publish was refused because shards lost many records
 	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
 	defaultServeAddr  = "127.0.0.1:8787"
+	defaultRunsLimit  = 20
 	defaultConfigPath = "pipeline.yaml"
 	// defaultTimeout ends a stalled run, so it cannot hold the lock forever.
 	// A full run takes a few minutes.
 	defaultTimeout = 3 * time.Hour
 )
 
-const usage = "usage: flare-pipeline <run|serve|keygen|mapping-candidates> [flags]"
+const usage = "usage: flare-pipeline <run|runs|serve|keygen|mapping-candidates> [flags]"
 
-var subcommands = []string{"run", "serve", "keygen", "mapping-candidates"}
+var subcommands = []string{"run", "runs", "serve", "keygen", "mapping-candidates"}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
@@ -52,10 +54,10 @@ func main() {
 
 // cmdFlags holds the parsed flags of one subcommand.
 type cmdFlags struct {
-	config, query, addr, only string
-	full, acceptDrops         bool
-	nice                      int
-	timeout                   time.Duration
+	config, query, addr, only  string
+	full, acceptDrops, sources bool
+	nice, limit                int
+	timeout                    time.Duration
 }
 
 // newFlagSet returns the flag set of subcommand name, bound to f.
@@ -70,6 +72,9 @@ func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
 		set.StringVar(&f.only, "only", "", "comma-separated sources to run (signals always runs)")
 		set.IntVar(&f.nice, "nice", 10, "process priority to set (0 keeps the current priority)")
 		set.DurationVar(&f.timeout, "timeout", defaultTimeout, "stop the run after this time (0 means no limit)")
+	case "runs":
+		set.IntVar(&f.limit, "limit", defaultRunsLimit, "how many of the newest runs to show")
+		set.BoolVar(&f.sources, "sources", false, "also show one line for each source of each run")
 	case "serve":
 		set.StringVar(&f.addr, "addr", defaultServeAddr, "address to serve the feed folder on")
 	case "mapping-candidates":
@@ -102,6 +107,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	switch name {
 	case "run":
 		return runCmd(f, stdout, stderr)
+	case "runs":
+		return runsCmd(f, stdout, stderr)
 	case "serve":
 		return serveCmd(f.config, f.addr, stderr)
 	case "keygen":
@@ -177,9 +184,10 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 	return exitCode(rep, err)
 }
 
-// printSummary prints one line per source that ran, in run order, the
-// manifest sequence number when the run published, and one line per shard
-// drop that refused the publish, with what the owner can do about it.
+// printSummary prints one line per source that ran, in run order, with its
+// duration and downloads, the manifest sequence number when the run published,
+// one line per shard drop that refused the publish, with what the owner can do
+// about it, and a last line with the duration of the whole run.
 func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	for _, n := range names {
 		st, ok := rep.Stats[n]
@@ -187,6 +195,9 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 			continue
 		}
 		line := fmt.Sprintf("%s puts=%d deletes=%d warnings=%d", n, st.Puts, st.Deletes, st.Warnings)
+		if sr, ok := rep.Sources[n]; ok {
+			line += sourceFields(sr)
+		}
 		if err := rep.Errors[n]; err != nil {
 			line += " error: " + err.Error()
 		}
@@ -205,6 +216,154 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 		fmt.Fprintf(w, "refused: shard %s has %d records, the last publish had %d; check the source, or run again with --accept-drops\n",
 			d.Shard, d.Now, d.Was)
 	}
+	if !rep.End.IsZero() {
+		var runs []store.SourceRun
+		for _, n := range names {
+			if sr, ok := rep.Sources[n]; ok {
+				runs = append(runs, sr)
+			}
+		}
+		line := "run duration=" + roundDuration(rep.End.Sub(rep.Start))
+		if rep.PublishDuration > 0 {
+			line += " publish_duration=" + roundDuration(rep.PublishDuration)
+		}
+		if rep.CompactDuration > 0 {
+			line += " compact_duration=" + roundDuration(rep.CompactDuration)
+		}
+		fmt.Fprintln(w, line+totalFields(runs))
+	}
+}
+
+// roundDuration shows d in whole seconds, or in milliseconds below one second.
+func roundDuration(d time.Duration) string {
+	if d < time.Second {
+		return d.Round(time.Millisecond).String()
+	}
+	return d.Round(time.Second).String()
+}
+
+// humanBytes shows n with a decimal unit (1000 bytes to the KB).
+func humanBytes(n int64) string {
+	const unit = 1000
+	if n < unit {
+		return fmt.Sprintf("%dB", n)
+	}
+	f, suffix := float64(n), "B"
+	for _, u := range []string{"KB", "MB", "GB", "TB"} {
+		f /= unit
+		suffix = u
+		if f < unit {
+			break
+		}
+	}
+	return fmt.Sprintf("%.1f%s", f, suffix)
+}
+
+// sourceFields are the words that follow the counts of a source line, with a
+// leading space each: the duration, the downloads, the waits of the rate
+// limit (only when something waited) and the early stop for a rate limit.
+// A count that is unknown (a Git source) says unknown, not 0.
+func sourceFields(sr store.SourceRun) string {
+	out := " duration=" + roundDuration(sr.Duration)
+	if sr.Bytes == store.Unknown {
+		out += " bytes=unknown"
+	} else {
+		out += " bytes=" + humanBytes(sr.Bytes)
+	}
+	if sr.Requests == store.Unknown {
+		out += " requests=unknown"
+	} else {
+		out += fmt.Sprintf(" requests=%d", sr.Requests)
+	}
+	out += waitFields(sr.LimiterWait, sr.LimiterBlocked, sr.RateLimitBackoff)
+	if sr.RateLimitStop {
+		out += fmt.Sprintf(" rate_limit_stop skipped=%d", sr.Skipped)
+	}
+	return out
+}
+
+// waitFields shows the rate limit waits, and nothing when there were none.
+func waitFields(wait time.Duration, waits int64, backoff time.Duration) string {
+	if waits == 0 && backoff == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" limiter_wait=%s limiter_waits=%d rate_limit_backoff=%s",
+		roundDuration(wait), waits, roundDuration(backoff))
+}
+
+// totalFields are the downloads and rate limit waits of all the sources of a
+// run. A source with unknown counts adds nothing to the sums.
+func totalFields(srcs []store.SourceRun) string {
+	var bytes, reqs, waits int64
+	var wait, backoff time.Duration
+	for _, sr := range srcs {
+		if sr.Bytes != store.Unknown {
+			bytes += sr.Bytes
+		}
+		if sr.Requests != store.Unknown {
+			reqs += sr.Requests
+		}
+		wait += sr.LimiterWait
+		waits += sr.LimiterBlocked
+		backoff += sr.RateLimitBackoff
+	}
+	return fmt.Sprintf(" bytes=%s requests=%d", humanBytes(bytes), reqs) + waitFields(wait, waits, backoff)
+}
+
+// runsCmd prints the run history of the database. It only reads: it takes no
+// lock, so it works while a run is going, and it makes no file.
+func runsCmd(f cmdFlags, stdout, stderr io.Writer) int {
+	if f.limit < 1 {
+		fmt.Fprintln(stderr, "flare-pipeline runs: --limit must be 1 or more")
+		return exitUsage
+	}
+	cfg, err := config.Load(f.config)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
+		return exitFatal
+	}
+	runs, err := store.ReadRuns(cfg.DBPath, f.limit)
+	if err != nil {
+		fmt.Fprintf(stderr, "flare-pipeline runs: %v\n", err)
+		return exitFatal
+	}
+	if len(runs) == 0 {
+		fmt.Fprintln(stdout, "no runs recorded yet")
+		return exitOK
+	}
+	for _, r := range runs {
+		kind := "incremental"
+		if r.Full {
+			kind = "full"
+		}
+		failed := 0
+		// A source that was cut short by a stop or a store failure is not a
+		// failed source, as in the exit code of the run.
+		if r.Result == store.ResultPublished || r.Result == store.ResultPartial || r.Result == store.ResultRefused {
+			for _, sr := range r.Sources {
+				if sr.Error != "" {
+					failed++
+				}
+			}
+		}
+		fmt.Fprintf(stdout, "%s duration=%s %s %s seq=%d failed_sources=%d%s\n",
+			r.Start.Local().Format("2006-01-02 15:04:05"), roundDuration(r.End.Sub(r.Start)),
+			kind, r.Result, r.Seq, failed, totalFields(r.Sources))
+		if !f.sources {
+			continue
+		}
+		if r.Error != "" {
+			fmt.Fprintf(stdout, "  error: %s\n", r.Error)
+		}
+		for _, sr := range r.Sources {
+			line := fmt.Sprintf("  %s puts=%d deletes=%d warnings=%d%s", sr.Name, sr.Puts, sr.Deletes, sr.Warnings, sourceFields(sr))
+			if sr.Error != "" {
+				line += " error: " + sr.Error
+			}
+			fmt.Fprintln(stdout, line)
+		}
+	}
+	return exitOK
 }
 
 // exitCode maps the outcome of pipeline.Run to the process exit code.

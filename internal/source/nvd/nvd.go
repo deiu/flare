@@ -155,6 +155,7 @@ func (nvdSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error
 				// Nothing is recorded for this CVE or the ones not tried, so
 				// the next run tries them first, as after any other failure.
 				stats.Warnings++
+				stats.RateLimitStop, stats.Skipped = true, len(cands)-i
 				// api_key_set tells a refused key (a 403 at every run) from
 				// the rate limit of the keyless lookups.
 				log.Warn("NVD refused a lookup, so the NVD lookups of this run stop",
