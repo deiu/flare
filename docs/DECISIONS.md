@@ -46,10 +46,8 @@ Documents:
 
    All other keys use the defaults in `pipeline.example.yaml`.
 
-6. Signing key. Choose one:
-   - Keep the same feed: copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the old Mac through a safe channel. Never put the key in Git.
-   - Start a new feed: `bin/flare-pipeline keygen --config pipeline.local.yaml`. This is correct now, because no engine uses the feed yet.
-   On 2026-11-04 the second Mac chose a new feed with its own key. Never copy `pipeline.db` or the feed folder between Macs.
+6. Signing key. Copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the pipeline Mac through a safe channel. Never put the key in Git. A new key from `bin/flare-pipeline keygen` does not work for the apps: a build trusts only the keys in `internal/feedtrust/trust.json` (owner decision 2026-11-07), so a new key needs its public key there and a new app build, or a key rotation (`deploy/README.md`).
+   The second Mac made its own key on 2026-11-04. Its local feed is refused by the builds now, unless the CLI gets `--pubkey` with that key. `cmd/flare-harness` has no key flag, so harness layers 2 and 3 run only on the pipeline Mac. Never copy `pipeline.db` or the feed folder between Macs.
 7. First run: `bin/flare-pipeline run --config pipeline.local.yaml --full`. It takes about 25 minutes (about 20 of them are NVD lookups), uses about 336 MB of memory and writes about 40 MB.
 
 The store (`pipeline.db`), the feed and the cache are local data. They are not in Git. A new computer makes them again with the first full run. Do not copy a `pipeline.db` without its feed folder (see "this run would be seq N" in `deploy/README.md`).
@@ -157,10 +155,11 @@ These come from the pipeline build. The engine plan must include them. They are 
 - Find the update channel of Firefox (Firefox or ESR) and Chrome (Stable or Extended Stable).
 - Refuse a feed whose seq goes backward (`ErrSeqBehindFeed` on the pipeline side). Reset the local state when that occurs.
 - Set a memory limit on the zstd decoder.
-- Check every file against the signed manifest (Ed25519 key in `feed.key.pub`).
+- Check every file against the signed manifest (Ed25519 keys embedded in the build, `internal/feedtrust`; `--pubkey` replaces them with one key file).
 
 ## 6. Known gaps (parked)
 
+- `cmd/flare-harness` has no `--pubkey` flag, so harness layers 2 and 3 run only on the Mac with the owner's signing key.
 - The Mac word check in the CVE List filter can miss "osx" or "darwin" wording.
 - An NVD lookup that fails later can overwrite a stored good NVD severity with "unknown".
 - An NVD lookup that fails with an error other than 404 is not recorded, so the next run tries it first again. If 200 or more CVEs fail on every run, they take all places. A rate limit answer (403, 429 or 503) also stops the NVD lookups of the run, so one run can leave the rest of its 200 CVEs for later.

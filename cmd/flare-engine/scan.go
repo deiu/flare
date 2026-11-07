@@ -41,8 +41,8 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	notify := set.Bool("notify", false, "record the notifications of this scan as sent (the app passes it)")
 	home := set.String("home", def.Home, "home folder to scan")
 	root := set.String("root", def.Root, "filesystem root to scan")
-	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
-	pubKey := set.String("pubkey", def.PubKeyPath, "public key file that verifies the manifest")
+	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
+	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
@@ -66,6 +66,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	o.NoNotifyState = !*notify
 	o.Home, o.Root = *home, *root
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
+	o.BuildKeys = buildKeys
 	o = engine.ApplyResourceLimits(o)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

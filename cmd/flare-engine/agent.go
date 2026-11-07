@@ -221,8 +221,8 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	def := engine.DefaultOptions()
 	set := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	set.SetOutput(stderr)
-	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
-	pubKey := set.String("pubkey", def.PubKeyPath, "public key file that verifies the manifest")
+	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
+	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
@@ -235,6 +235,7 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	}
 	o := def
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
+	o.BuildKeys = buildKeys
 	// The server runs beside the person's work for a whole agent session, so
 	// it keeps the limits of a background run.
 	o.Background = true

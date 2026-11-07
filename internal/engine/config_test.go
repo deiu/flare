@@ -19,11 +19,10 @@ func TestDefaultOptions(t *testing.T) {
 	if want := filepath.Join(support, "Flare", "engine"); o.DataDir != want {
 		t.Errorf("DataDir = %q, want %q", o.DataDir, want)
 	}
-	if want := filepath.Join(support, "flare-pipeline", "feed"); o.FeedURL != want {
-		t.Errorf("FeedURL = %q, want %q", o.FeedURL, want)
-	}
-	if want := filepath.Join(support, "flare-pipeline", "feed.key.pub"); o.PubKeyPath != want {
-		t.Errorf("PubKeyPath = %q, want %q", o.PubKeyPath, want)
+	// Neither names a file of the pipeline: the build gives the address and
+	// the keys.
+	if o.FeedURL != "" || o.PubKeyPath != "" {
+		t.Errorf("FeedURL, PubKeyPath = %q, %q, want both empty", o.FeedURL, o.PubKeyPath)
 	}
 	if want := []string{"mac", "code", "docker"}; !reflect.DeepEqual(o.Areas, want) {
 		t.Errorf("Areas = %v, want %v", o.Areas, want)

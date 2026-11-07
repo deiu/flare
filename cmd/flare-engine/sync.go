@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
-	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/lock"
 )
@@ -32,8 +30,8 @@ func syncCmd(args []string, stdout, stderr io.Writer) int {
 	def := engine.DefaultOptions()
 	set := flag.NewFlagSet("sync", flag.ContinueOnError)
 	set.SetOutput(stderr)
-	feedURL := set.String("feed", def.FeedURL, "feed folder, file:// URL or http(s):// base URL")
-	pubKey := set.String("pubkey", def.PubKeyPath, "public key file that verifies the manifest")
+	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address of this build")
+	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	reset := set.Bool("reset", false, "delete the stored feed data first, to accept an older feed or a new key")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -65,7 +63,7 @@ func syncCmd(args []string, stdout, stderr io.Writer) int {
 	// The deadline keeps a stuck sync from holding engine.lock for ever.
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	if err := runSync(ctx, *feedURL, *pubKey, *dataDir, *reset, stdout); err != nil {
+	if err := runSync(ctx, engine.Options{FeedURL: *feedURL, PubKeyPath: *pubKey, DataDir: *dataDir, FeedHome: def.FeedHome, BuildKeys: buildKeys}, *reset, stdout); err != nil {
 		fmt.Fprintf(stderr, "flare-engine sync: %v\n", err)
 		if errors.Is(err, feedsync.ErrSeqBackward) {
 			fmt.Fprintln(stderr, "Run sync with --reset to start again from this feed.")
@@ -82,12 +80,13 @@ func syncCmd(args []string, stdout, stderr io.Writer) int {
 // ecosystem the database already holds. A first sync on an empty database
 // therefore reads only the shards that every scan needs; a scan adds the
 // shards of its own inventory.
-func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset bool, stdout io.Writer) error {
-	pub, err := feed.LoadPublicKey(pubKeyPath)
+func runSync(ctx context.Context, o engine.Options, reset bool, stdout io.Writer) error {
+	dataDir := o.DataDir
+	trust, err := engine.FeedTrust(o)
 	if err != nil {
 		return err
 	}
-	src, err := feedsync.Open(feedURL)
+	src, err := feedsync.Open(engine.FeedLocation(o))
 	if err != nil {
 		return err
 	}
@@ -116,7 +115,7 @@ func runSync(ctx context.Context, feedURL, pubKeyPath, dataDir string, reset boo
 	}
 	// A zero time: this sync is no scan, so it marks no shard as needed and
 	// leaves the prune of ruling R62 to the scans.
-	res, err := feedsync.Sync(ctx, db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
+	res, err := feedsync.Sync(ctx, db, src, trust, feedsync.NeededShards(ecosystems), filepath.Join(dataDir, "tmp"), time.Time{})
 	if err != nil {
 		return err
 	}

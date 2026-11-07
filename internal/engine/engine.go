@@ -5,7 +5,6 @@ package engine
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -246,7 +245,8 @@ func (k kindCache) Get(path, fingerprint string) (inventory.Input, bool) {
 //
 // An area that fails, or an input that an area cannot read, adds a line to
 // Output.Errors and the run goes on, because the other areas still give true
-// findings. A refused feed returns ErrFeedRefused, a held lock returns
+// findings. A refused feed returns ErrFeedRefused, a sync with no feed key (none in the
+// build and no --pubkey) returns ErrNoKey, a held lock returns
 // lock.ErrLocked, and any other error stops the run with no output: a
 // partial match would read as fewer problems.
 func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
@@ -417,6 +417,19 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	} else if ok {
 		out.FeedGenerated = &t
+	}
+	if t, ok, err := db.FeedExpires(); err != nil {
+		return finding.Output{}, Stats{}, err
+	} else if ok {
+		out.FeedExpires = &t
+	}
+	if t, ok, err := db.FeedChecked(); err != nil {
+		return finding.Output{}, Stats{}, err
+	} else if ok {
+		out.FeedChecked = &t
+	}
+	if out.FeedSource, err = FeedSource(db); err != nil {
+		return finding.Output{}, Stats{}, err
 	}
 	maps.Copy(out.Stale, stale)
 	// Ruling R46: a missing shard is a known gap of the feed (an ecosystem
@@ -1011,20 +1024,17 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 		_, seq, err := db.FeedState()
 		return seq, nil, nil, err
 	}
-	pub, err := feed.LoadPublicKey(o.PubKeyPath)
+	trust, err := FeedTrust(o)
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	src, err := feedsync.Open(o.FeedURL)
+	src, err := feedsync.Open(FeedLocation(o))
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	res, err := feedsync.Sync(ctx, db, src, feedsync.Trust{Keys: []ed25519.PublicKey{pub}, Exact: true}, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
-	if errors.Is(err, feedsync.ErrBadSignature) || errors.Is(err, feedsync.ErrSeqBackward) {
-		return 0, nil, nil, fmt.Errorf("%w: %w", ErrFeedRefused, err)
-	}
+	res, err := feedsync.Sync(ctx, db, src, trust, neededShards(comps), filepath.Join(o.DataDir, "tmp"), at)
 	if err != nil {
-		return 0, nil, nil, err
+		return 0, nil, nil, mapSyncError(err)
 	}
 	return res.Seq, res.Stale, res.Missing, nil
 }

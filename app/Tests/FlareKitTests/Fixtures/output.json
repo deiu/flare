@@ -1,8 +1,10 @@
 {
   "schema": 3,
-  "generated": "2026-11-06T18:56:11.069968+01:00",
+  "generated": "2026-11-07T12:03:10.495597+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
+  "feed_checked": "2026-11-07T11:03:10.497673Z",
+  "feed_source": "folder",
   "stale": {},
   "missing": [],
   "actions": [
@@ -156,7 +158,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -241,7 +243,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -320,7 +322,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -399,7 +401,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -475,7 +477,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -574,7 +576,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -673,7 +675,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-06T18:56:11.069968+01:00",
+      "first_seen": "2026-11-07T12:03:10.495597+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -691,7 +693,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 621936,
+    "data_bytes": 642536,
     "limit_bytes": 524288000
   },
   "things": [

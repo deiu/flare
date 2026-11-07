@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,6 +76,35 @@ func TestSyncCommandExitCodes(t *testing.T) {
 			t.Errorf("exit code = %d, want %d", code, exitFatal)
 		}
 	})
+}
+
+func TestACommandWithNoTrustedKeyNamesPubkey(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	prev := buildKeys
+	buildKeys = func() ([]ed25519.PublicKey, error) { return nil, nil }
+	t.Cleanup(func() { buildKeys = prev })
+
+	t.Run("sync", func(t *testing.T) {
+		o := engine.Options{FeedURL: feedDir, DataDir: t.TempDir(), BuildKeys: buildKeys}
+		if err := runSync(context.Background(), o, false, &bytes.Buffer{}); !errors.Is(err, engine.ErrNoKey) {
+			t.Errorf("runSync error = %v, want engine.ErrNoKey", err)
+		}
+		if code := runSyncCmdNoKey(t, feedDir); code != exitFatal {
+			t.Errorf("exit code = %d, want %d", code, exitFatal)
+		}
+	})
+	t.Run("scan", func(t *testing.T) {
+		args := []string{"scan", "--feed", feedDir, "--data", t.TempDir(), "--home", t.TempDir(), "--root", t.TempDir(), "--areas", "code"}
+		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitFatal {
+			t.Errorf("exit code = %d, want %d", code, exitFatal)
+		}
+	})
+}
+
+func runSyncCmdNoKey(t *testing.T, feedDir string) int {
+	t.Helper()
+	return dispatch([]string{"sync", "--feed", feedDir, "--data", t.TempDir()}, &bytes.Buffer{}, &bytes.Buffer{})
 }
 
 func TestSyncCommandDoesNotKeepAnUnusedShardFromThePrune(t *testing.T) {

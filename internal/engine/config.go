@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,12 +35,18 @@ const (
 // fixture trees and Now at a fixed clock.
 type Options struct {
 	DataDir    string // the engine's state folder, holds engine.lock
-	FeedURL    string // a folder path or an http(s) URL of the feed
-	PubKeyPath string // the public key that verifies the manifest
+	FeedURL    string // --feed: a folder, file:// URL or http(s) base URL; empty means the URL of the build
+	PubKeyPath string // --pubkey: the one public key file that verifies the manifest; empty means the keys of the build
+	// BuildKeys gives the keys of the build. Nil means feedtrust.Keys; tests
+	// give their own so that no test depends on the committed key.
+	BuildKeys  func() ([]ed25519.PublicKey, error)
 	Folders    []string
 	Areas      []string // AreaMac, AreaCode, AreaDocker
 	Background bool     // a quiet run for launchd
 	Workers    int
+	// FeedHome is the home folder that the development fallback feed is under.
+	// --home changes the scanned Home and not this.
+	FeedHome   string
 	Home, Root string // the home folder and the filesystem root to scan
 	Now        func() time.Time
 	// NoNotifyState stops the run from recording which findings were already
@@ -77,14 +84,12 @@ func DefaultOptions() Options {
 	home, _ := os.UserHomeDir()
 	support := filepath.Join(home, "Library", "Application Support")
 	return Options{
-		DataDir:    filepath.Join(support, "Flare", "engine"),
-		FeedURL:    filepath.Join(support, "flare-pipeline", "feed"),
-		PubKeyPath: filepath.Join(support, "flare-pipeline", "feed.key.pub"),
-		Areas:      []string{AreaMac, AreaCode, AreaDocker},
-		Workers:    max(1, runtime.NumCPU()/2),
-		Home:       home,
-		Root:       "/",
-		Now:        time.Now,
+		DataDir: filepath.Join(support, "Flare", "engine"),
+		Areas:   []string{AreaMac, AreaCode, AreaDocker},
+		Workers: max(1, runtime.NumCPU()/2),
+		Home:    home,
+		Root:    "/",
+		Now:     time.Now,
 	}
 }
 

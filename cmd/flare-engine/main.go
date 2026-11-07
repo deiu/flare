@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +26,10 @@ const (
 	exitNoScan = 6
 	exitUsage  = 64 // no subcommand or an unknown one
 )
+
+// buildKeys gives the feed keys of the build to the engine options. Nil means
+// feedtrust.Keys; a test replaces it to give the test key or no key.
+var buildKeys func() ([]ed25519.PublicKey, error)
 
 const usage = "usage: flare-engine <sync|scan|last|mark|tomorrow|summary|agent|folders|settings|mcp> [flags]"
 

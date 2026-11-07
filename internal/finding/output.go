@@ -23,8 +23,15 @@ type Output struct {
 	// FeedGenerated is the publish time of the feed that the scan used. It
 	// is null when the database has no feed time, so the app can say that
 	// it does not know instead of showing a made-up date.
-	FeedGenerated *time.Time        `json:"feed_generated"`
-	Stale         map[string]string `json:"stale"`
+	FeedGenerated *time.Time `json:"feed_generated"`
+	// FeedExpires is the signed expiry of the manifest, FeedChecked the
+	// time of the last sync that read it, and FeedSource where it came
+	// from: host[:port] for an http(s) feed, "folder" for a folder or a
+	// file URL, never a path (R317). All three are left out when unknown.
+	FeedExpires *time.Time        `json:"feed_expires,omitempty"`
+	FeedChecked *time.Time        `json:"feed_checked,omitempty"`
+	FeedSource  string            `json:"feed_source,omitempty"`
+	Stale       map[string]string `json:"stale"`
 	// Missing lists the needed shards that the feed does not list at all
 	// (ruling R46), such as an ecosystem the pipeline does not collect. It
 	// is a known gap of the feed, not a broken scan, so it is apart from
