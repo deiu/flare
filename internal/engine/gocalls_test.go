@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/feedtrust"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
@@ -20,6 +21,9 @@ import (
 // TestMain lets this test binary stand in for `flare-engine gocall`, in case
 // a test reaches the real Go call check (gocall.MainForTests says why).
 func TestMain(m *testing.M) {
+	// The tests mean the development fallback or a test host, never the URL in
+	// the committed trust.json.
+	feedtrust.SetURLForTests("")
 	os.Exit(gocall.MainForTests(m))
 }
 

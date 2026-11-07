@@ -14,6 +14,7 @@ import (
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/feedtrust"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
@@ -434,4 +435,10 @@ func TestTheSignalsReachTheEngineThroughTheThreeShards(t *testing.T) {
 	if f.Severity.Level != feed.SeverityHigh {
 		t.Errorf("severity %q, want %q", f.Severity.Level, feed.SeverityHigh)
 	}
+}
+
+// TestMain keeps every test off the feed URL of the committed trust.json.
+func TestMain(m *testing.M) {
+	feedtrust.SetURLForTests("")
+	os.Exit(m.Run())
 }

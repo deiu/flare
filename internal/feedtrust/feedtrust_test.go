@@ -16,16 +16,66 @@ func setBuildURL(t *testing.T, v string) {
 	t.Cleanup(func() { buildURL = old })
 }
 
-func TestTheBuildURLWinsOverTrustJSON(t *testing.T) {
-	setBuildURL(t, "https://feed.example/flare/")
-	got, fallback := URL("/Users/someone")
-	if got != "https://feed.example/flare/" || fallback {
-		t.Fatalf("URL = %q, fallback %v; want the build URL and no fallback", got, fallback)
+// setTrustJSON replaces the embedded trust file for one test, so that no test
+// here depends on the feed_url of the committed file.
+func setTrustJSON(t *testing.T, raw string) {
+	t.Helper()
+	old := trustJSON
+	trustJSON = []byte(raw)
+	t.Cleanup(func() { trustJSON = old })
+}
+
+// setSeam sets the test seam for one test and restores it after.
+func setSeam(t *testing.T, u string) {
+	t.Helper()
+	old := urlSeam
+	SetURLForTests(u)
+	t.Cleanup(func() { urlSeam = old })
+}
+
+func TestWhichURLWins(t *testing.T) {
+	const trust = `{"feed_url": "https://trust.example/", "keys": []}`
+	const noURL = `{"feed_url": "", "keys": []}`
+	tests := []struct {
+		name         string
+		trust, build string
+		seam         *string // nil: the seam is not set
+		want         string
+		wantFallback bool
+	}{
+		{name: "the build URL wins over trust.json", trust: trust, build: "https://feed.example/flare/", want: "https://feed.example/flare/"},
+		{name: "trust.json is used with no build URL", trust: trust, want: "https://trust.example/"},
+		{name: "the seam wins over both", trust: trust, build: "https://feed.example/flare/", seam: ptr("https://seam.example/"), want: "https://seam.example/"},
+		{name: "an empty seam gives the fallback", trust: trust, build: "https://feed.example/flare/", seam: ptr(""), want: FallbackURL("/h"), wantFallback: true},
+		{name: "no URL anywhere gives the fallback", trust: noURL, want: FallbackURL("/h"), wantFallback: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setTrustJSON(t, tc.trust)
+			setBuildURL(t, tc.build)
+			if tc.seam != nil {
+				setSeam(t, *tc.seam)
+			} else {
+				old := urlSeam
+				urlSeam = nil
+				t.Cleanup(func() { urlSeam = old })
+			}
+			got, fallback := URL("/h")
+			if got != tc.want || fallback != tc.wantFallback {
+				t.Fatalf("URL = %q, fallback %v; want %q, fallback %v", got, fallback, tc.want, tc.wantFallback)
+			}
+		})
 	}
 }
 
+func ptr(s string) *string { return &s }
+
 func TestNoURLGivesTheFallbackFileURL(t *testing.T) {
+	setTrustJSON(t, `{"feed_url": "", "keys": []}`)
 	setBuildURL(t, "")
+	old := urlSeam
+	urlSeam = nil
+	t.Cleanup(func() { urlSeam = old })
 	home := "/Users/some one"
 	got, fallback := URL(home)
 	if !fallback {

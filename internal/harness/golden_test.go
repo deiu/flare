@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/deiu/flare/internal/feedtrust"
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/testfeed"
@@ -14,6 +15,9 @@ import (
 // child process that the Go call check of a golden case starts
 // (gocall.MainForTests says why).
 func TestMain(m *testing.M) {
+	// The tests mean the development fallback or a test host, never the URL in
+	// the committed trust.json.
+	feedtrust.SetURLForTests("")
 	os.Exit(gocall.MainForTests(m))
 }
 

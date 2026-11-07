@@ -66,8 +66,14 @@ func Keys() ([]ed25519.PublicKey, error) {
 // trust.json, else FallbackURL(home). fallback is true only in the last case.
 // A parse error of trust.json is not reported here: URL falls back silently.
 // Keys reports it, and TestTheCommittedTrustHasAKey makes a broken trust.json
-// fail the tests.
+// fail the tests. SetURLForTests replaces all of this in tests.
 func URL(home string) (u string, fallback bool) {
+	if urlSeam != nil {
+		if *urlSeam != "" {
+			return *urlSeam, false
+		}
+		return FallbackURL(home), true
+	}
 	if buildURL != "" {
 		return buildURL, false
 	}
@@ -75,6 +81,20 @@ func URL(home string) (u string, fallback bool) {
 		return feedURL, false
 	}
 	return FallbackURL(home), true
+}
+
+// urlSeam, when not nil, replaces the whole answer of URL. See SetURLForTests.
+var urlSeam *string
+
+// SetURLForTests makes URL ignore buildURL and trust.json and answer with u
+// (empty means the development fallback). It exists because the committed
+// trust.json will hold the feed URL of the real host, and a test of the
+// engine must never read that host or change when the file does. Call it from
+// TestMain of a test binary, before any test runs. A test of this package may
+// also set it and restore it with t.Cleanup. It is not safe to call while
+// tests run in parallel. Production code never calls it.
+func SetURLForTests(u string) {
+	urlSeam = &u
 }
 
 // FallbackURL is the development fallback: the local feed folder of the

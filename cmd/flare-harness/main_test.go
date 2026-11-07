@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/deiu/flare/internal/feedtrust"
 )
 
 // TestGocallSubcommandRunsTheAnalysis proves that flare-harness answers as
@@ -102,4 +104,10 @@ func TestOwnerReviewWithYesIsStored(t *testing.T) {
 	if err := json.Unmarshal(body, &stored); err != nil || len(stored) != 1 || stored[0].Who != "owner" || stored[0].Verdict != "accepted" {
 		t.Errorf("review file = %s (err %v), want the owner's accepted review", body, err)
 	}
+}
+
+// TestMain keeps every test off the feed URL of the committed trust.json.
+func TestMain(m *testing.M) {
+	feedtrust.SetURLForTests("")
+	os.Exit(m.Run())
 }

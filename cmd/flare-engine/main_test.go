@@ -34,6 +34,9 @@ import (
 // scan tests run engine.Run in this process, and the test binary has no
 // gocall subcommand (gocall.MainForTests says why).
 func TestMain(m *testing.M) {
+	// The tests mean the development fallback or a test host, never the URL in
+	// the committed trust.json.
+	feedtrust.SetURLForTests("")
 	os.Exit(gocall.MainForTests(m))
 }
 

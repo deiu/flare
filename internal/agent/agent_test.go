@@ -19,6 +19,7 @@ import (
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
+	"github.com/deiu/flare/internal/feedtrust"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
@@ -797,4 +798,10 @@ func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 			t.Errorf("%s: error %v, code %q; want %q", tt.name, r.isError, r.code(), tt.code)
 		}
 	}
+}
+
+// TestMain keeps every test off the feed URL of the committed trust.json.
+func TestMain(m *testing.M) {
+	feedtrust.SetURLForTests("")
+	os.Exit(m.Run())
 }
