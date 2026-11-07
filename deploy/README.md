@@ -147,7 +147,7 @@ This serves the feed folder on `http://127.0.0.1:8787/`. Use `--addr` to change 
 
 ## Run the feed service with Docker
 
-`docker-compose.yml` runs the same pipeline once an hour in Docker Desktop, with the database, the feed and the cache in a Docker volume, and serves the feed on `http://127.0.0.1:8787/`. The steps are in `deploy/docker/README.md`: build, the key, the one-time import of your `pipeline.db` and feed folder, start, logs, stop and update.
+`docker-compose.yml` runs the same pipeline once an hour in Docker Desktop, with the database, the feed and the cache in a Docker volume, and serves the feed on `http://127.0.0.1:8787/`. The steps are in `deploy/docker/README.md`: build, the key, the one-time import of your `pipeline.db` and feed folder, start, logs, stop and update. The short commands are `make docker-build`, `make docker-start`, `make docker-stop` and `make docker-rebuild`. `make docker-start` and `make docker-rebuild` refuse while this launchd job is loaded.
 
 Run the launchd job OR the Docker service, never both, and do not run `make feed` while the Docker service runs. Each one has its own `pipeline.db`, and the run lock works only for one database, so two writers make two feeds that grow apart, with no warning. Before you start the Docker service, stop the job and disable it:
 

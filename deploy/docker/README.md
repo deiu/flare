@@ -30,8 +30,10 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.flare.pipeline.plist
 From the repo root:
 
 ```sh
-docker compose build
+make docker-build
 ```
+
+It runs `docker compose build`.
 
 This builds `flare-pipeline` for Linux in a Go build image and puts it in a small Alpine image with `git`, the CA certificates and the time zone data. The container runs as the user `flare` (uid 10001), not as root.
 
@@ -70,7 +72,7 @@ A new empty volume starts a new feed at seq 1. An app that read your old feed re
 
 The next run in Docker continues at the next seq.
 
-To start a new feed instead, skip this step. The first run is then a full run (about 25 minutes).
+To start a new feed instead, skip this step and start with `make docker-start NEW_FEED=1` in step 5. The first run is then a full run (about 25 minutes).
 
 When the Docker feed works (steps 5 and 6), rename the old database on the Mac. Do this also when you started a new feed:
 
@@ -88,8 +90,19 @@ To undo it, delete the empty `pipeline.db`, `pipeline.db-wal` and `pipeline.db-s
 ## 5. Start the service
 
 ```sh
-docker compose up -d
+make docker-start
 ```
+
+It runs `docker compose up -d` (which builds the image when it is missing) after the checks of `scripts/docker-guard.sh`. When a check refuses, the guard exits 1, and make shows `Error 1` and exits 2. It refuses:
+
+- when Docker does not answer. Start Docker Desktop;
+- while the launchd job is loaded, or when launchd gives no clear answer. It prints the `bootout` and `disable` commands;
+- while the volume holds no `pipeline.db` and no feed folder, or does not exist. It prints the import command of step 4. Only `make docker-start NEW_FEED=1` starts a new feed on such a volume;
+- when it cannot look into the volume (for example, the key file is missing).
+
+The checks start no service. To look into the volume, they run one one-off container, which builds the image first (you see the build) when it is missing, and makes the network of the project. A plain `docker compose up -d` has no checks.
+
+The make variable `FLARE_PROJECT` sets the compose project (default `flare`; the volume is `<project>_feed-data`). Make stops when it has a character outside a-z, 0-9, _ and -.
 
 The first run starts at once. Each next run starts one hour after the last one started; a run that takes longer than one hour is followed at once by the next one. Only one run goes at a time. A run that ends with any exit code does not stop the service: it logs the code and waits for the next run. The codes are in `deploy/README.md`, "Exit codes". Each run stops after 3 hours, as with the launchd job.
 
@@ -140,9 +153,9 @@ You can also put the address on the first line of `feed-url.local` in the repo f
 
 ## Stop, update and remove
 
-- Stop: `docker compose stop`. A run that goes stops without a publish (exit code 1), and the next start runs at once.
-- Start again: `docker compose start`, or `docker compose up -d`.
-- Update to new code: `git pull`, then `docker compose build` and `docker compose up -d`.
+- Stop: `make docker-stop` (`docker compose stop`). A run that goes stops without a publish (exit code 1), and the next start runs at once.
+- Start again: `make docker-start`.
+- Update to new code: `git pull`, then `make docker-rebuild`. It makes the same checks as `make docker-start`, builds the image again with new Go and Alpine base images (`docker compose build --pull`), and makes new containers on the same volume (`docker compose up -d --force-recreate`). A run that goes stops without a publish, and the new container starts a run at once.
 - Remove the containers: `docker compose down`. The volume and the feed stay.
 
 `docker compose down --volumes` deletes the volume with the database and the feed. Do not run it unless you want to start a new feed.

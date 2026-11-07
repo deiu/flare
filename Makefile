@@ -1,29 +1,33 @@
 # Build and test targets. Run `make` for the list.
-# Only `feed` runs the pipeline (it publishes the owner's real feed). No target
-# runs `serve`, the launchd job, the Docker services, the app or the engine
-# against real data, and no target installs anything.
+# `feed`, `docker-start` and `docker-rebuild` run the pipeline and publish the
+# owner's real feed; only the owner runs them. No other target runs `serve`,
+# the launchd job, the Docker services, the app or the engine against real
+# data, and no target installs anything.
 
 .DEFAULT_GOAL := help
 
-.PHONY: help engine pipeline feed docker-build harness app notarize test-go test-swift \
-	docs test check fixture live clean
+.PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
+	harness app notarize test-go test-swift docs test check fixture live clean
 
 help:
-	@echo "make engine        build bin/flare-engine"
-	@echo "make pipeline      build bin/flare-pipeline"
-	@echo "make feed          run the pipeline once and publish the real feed (FULL=1 adds --full)"
-	@echo "make docker-build  build the feed service image (docker compose build; starts nothing)"
-	@echo "make harness       build bin/flare-harness"
-	@echo "make app           build build/Flare.app (Apple Development identity, else ad hoc)"
-	@echo "make notarize      build, notarize and staple build/Flare.app (uploads it to Apple)"
-	@echo "make test-go       go vet and go test -race"
-	@echo "make test-swift    swift test in app/"
-	@echo "make docs          the docs gate"
-	@echo "make test          test-go and test-swift"
-	@echo "make check         test-go, test-swift and docs (the full gate)"
-	@echo "make fixture       write the app fixture from a scan of golden inputs"
-	@echo "make live PKG=x    live test of one source package (downloads a lot)"
-	@echo "make clean         remove build/ and app/.build/"
+	@echo "make engine          build bin/flare-engine"
+	@echo "make pipeline        build bin/flare-pipeline"
+	@echo "make feed            run the pipeline once and publish the real feed (FULL=1 adds --full)"
+	@echo "make docker-build    build the feed service image (docker compose build; starts nothing)"
+	@echo "make docker-start    start the Docker feed service; publishes the real feed (NEW_FEED=1: new feed)"
+	@echo "make docker-stop     stop the Docker feed service (a run stops without a publish; the data stays)"
+	@echo "make docker-rebuild  build again with new base images and restart; publishes the real feed"
+	@echo "make harness         build bin/flare-harness"
+	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc)"
+	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
+	@echo "make test-go         go vet and go test -race"
+	@echo "make test-swift      swift test in app/"
+	@echo "make docs            the docs gate"
+	@echo "make test            test-go and test-swift"
+	@echo "make check           test-go, test-swift and docs (the full gate)"
+	@echo "make fixture         write the app fixture from a scan of golden inputs"
+	@echo "make live PKG=x      live test of one source package (downloads a lot)"
+	@echo "make clean           remove build/ and app/.build/"
 
 engine:
 	go build -o bin/flare-engine ./cmd/flare-engine
@@ -43,11 +47,52 @@ feed: pipeline
 	fi
 	bin/flare-pipeline run --config pipeline.local.yaml $(if $(filter 1,$(FULL)),--full)
 
-# Builds the image of the docker-compose.yml services. It starts no container:
-# `docker compose up` with the owner's key publishes the real feed, so only the
-# owner starts it (deploy/docker/README.md).
+# The Docker feed service (deploy/docker/README.md). FLARE_PROJECT is the
+# compose project, and the volume is $(FLARE_PROJECT)_feed-data, so a test can
+# use its own project name with a test FLARE_SIGNING_KEY and never touch the
+# owner's volume. The name is not PROJECT, which a shell may already export
+# for something else. LAUNCHD_JOB is the label that the guard looks for; a
+# test can name a loaded job to see the refusal. Only NEW_FEED=1 lets the
+# service start on an empty volume, so NEW_FEED=0 cannot start a new feed by
+# mistake.
+FLARE_PROJECT ?= flare
+LAUNCHD_JOB ?= com.flare.pipeline
+COMPOSE = docker compose -p $(FLARE_PROJECT)
+
+# The two names go into shell commands, so a name with any other character
+# (a space, a quote, ";") stops make before a recipe line runs. The check is
+# plain make: it removes every allowed character and needs nothing to be
+# left, and it needs exactly one word, since a space is not removed.
+project_chars := a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 _ -
+label_chars := $(project_chars) A B C D E F G H I J K L M N O P Q R S T U V W X Y Z .
+strip_chars = $(if $(2),$(call strip_chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+name_ok = $(and $(filter 1,$(words $(1))),$(if $(call strip_chars,$(1),$(2)),,ok))
+check_project = $(if $(call name_ok,$(FLARE_PROJECT),$(project_chars)),,$(error FLARE_PROJECT must be one or more of a-z, 0-9, _ and -))
+check_label = $(if $(call name_ok,$(LAUNCHD_JOB),$(label_chars)),,$(error LAUNCHD_JOB must be one or more of A-Z, a-z, 0-9, ., _ and -))
+guard = scripts/docker-guard.sh "$(FLARE_PROJECT)" "$(LAUNCHD_JOB)" "$(if $(filter 1,$(NEW_FEED)),1,0)"
+
+# Builds the image. It starts no container.
 docker-build:
-	docker compose build
+	$(check_project)$(COMPOSE) build
+
+# With the owner's key, this publishes the real feed: the guard refuses while
+# the launchd job is loaded, or when the volume is empty and NEW_FEED is not 1.
+# `up` builds the image when it is missing.
+docker-start:
+	@$(check_project)$(check_label)$(guard)
+	$(COMPOSE) up -d
+
+# A run that goes stops without a publish (exit code 1); the volume stays.
+docker-stop:
+	$(check_project)$(COMPOSE) stop
+
+# New base images (Go and Alpine fixes) and new code, then new containers on
+# the same volume. The same guard as docker-start, since it also starts the
+# service.
+docker-rebuild:
+	@$(check_project)$(check_label)$(guard)
+	$(COMPOSE) build --pull
+	$(COMPOSE) up -d --force-recreate
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness

@@ -64,7 +64,7 @@ Run `make feed FULL=1` the first time. It takes about 25 minutes. NVD lookups ta
 The signing key stays on the Mac. Compose gives it to `pipeline` as a secret, from `~/Library/Application Support/flare-pipeline/feed.key` (set `FLARE_SIGNING_KEY` to use another file). It is never in the image.
 
 ```sh
-docker compose build                                   # or: make docker-build
+make docker-build                                      # docker compose build
 launchctl bootout gui/$(id -u)/com.flare.pipeline      # stop the launchd job, if it runs
 launchctl disable gui/$(id -u)/com.flare.pipeline      # and keep it off after a restart
 ```
@@ -80,15 +80,17 @@ docker compose run --rm --no-deps \
 Start the services and look at them:
 
 ```sh
-docker compose up -d
+make docker-start                               # docker compose up -d, with two checks
 docker compose logs -f pipeline                 # the run log
 docker compose exec pipeline flare-pipeline runs   # the recent runs
 curl -I http://127.0.0.1:8787/manifest.json
 ```
 
+`make docker-start` refuses while the launchd job is loaded, and while the volume holds no database and no feed (then it prints the import command above). To start a new feed on purpose, run `make docker-start NEW_FEED=1`. `make docker-stop` stops the services (a run that goes stops without a publish; the data stays). After a `git pull`, `make docker-rebuild` builds the image again with new base images and restarts the services on the same volume.
+
 Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the folder on the Mac, which the volume does not update.
 
-Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to stop, update and change the port, the sources and the NVD key (`.env`).
+Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources and the NVD key (`.env`).
 
 ### Publish the feed every hour with launchd
 

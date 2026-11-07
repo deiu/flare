@@ -323,16 +323,16 @@ Tell the agent what looks wrong.
 
 ## 4e. Docker feed service, please verify
 
-The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/docker/` (rulings R361 to R373). An agent built the image and tested it with a test key and test volumes only. It never ran it with your key or your data. Do these steps **(owner)**. The commands are in `deploy/docker/README.md`.
+The feed service runs in Docker: `Dockerfile`, `docker-compose.yml` and `deploy/docker/` (rulings R361 to R379). An agent built the image and tested it with a test key and test volumes only. It never ran it with your key or your data. Do these steps **(owner)**. The commands are in `deploy/docker/README.md`.
 
 1. Build: `make docker-build`. It ends with no error.
-2. Stop and disable the launchd job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`, then `launchctl disable gui/$(id -u)/com.flare.pipeline`. Make sure that no `make feed` runs.
-3. Import: run the `flare-import` command of `deploy/docker/README.md`, step 4. It prints `flare-import: copied pipeline.db and the feed folder into /data` and your last run, with its seq.
-4. Start: `docker compose up -d`. The first Docker run starts at once.
+2. If the launchd job is loaded, `make docker-start` stops with `error: the launchd job com.flare.pipeline is loaded` and starts nothing. Stop and disable the launchd job: `launchctl bootout gui/$(id -u)/com.flare.pipeline`, then `launchctl disable gui/$(id -u)/com.flare.pipeline`. Make sure that no `make feed` runs.
+3. When the volume `flare_feed-data` is missing or empty, `make docker-start` stops with `error: the volume flare_feed-data holds no pipeline.db and no feed folder` and prints the import command. Import: run the `flare-import` command of `deploy/docker/README.md`, step 4. It prints `flare-import: copied pipeline.db and the feed folder into /data` and your last run, with its seq.
+4. Start: `make docker-start`. The first Docker run starts at once.
 5. The first run after the import: `docker compose logs -f pipeline` shows one line per source with no `error:`, a `manifest seq=` one higher than the seq of step 3, and `flare-hourly: run ended with exit code 0`. The cache was not imported, so `sofa` and `cvelist` download again in this run; they must still end with no error.
 6. `docker compose exec pipeline flare-pipeline runs` shows this run as `published`, on top of your imported runs.
 7. `curl -I http://127.0.0.1:8787/manifest.json` gives `200`. The same request with `-H "If-Modified-Since: <the Last-Modified value>"` gives `304`. `docker compose ps` shows `feed` as healthy.
-8. The app: build with `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, install it, and press "Scan now". The scan needs no `flare-engine sync --reset`. The Health tab says "Feed: 127.0.0.1:8787".
+8. After a few minutes, run `make docker-rebuild`. It builds the image with `--pull` and makes new containers; the next run continues at the next seq. The app: build with `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, install it, and press "Scan now". The scan needs no `flare-engine sync --reset`. The Health tab says "Feed: 127.0.0.1:8787".
 9. Rename the old database on the Mac as in `deploy/docker/README.md`, step 4. Then `make feed` stops at once with exit code 1 and "this run would be seq N", and downloads nothing.
 10. Restart the Mac, with Docker Desktop set to start at login. After the login, `docker compose ps` shows both services running, and `launchctl print gui/$(id -u)/com.flare.pipeline` says that the job is not loaded.
 
