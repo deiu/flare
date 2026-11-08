@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -602,6 +603,96 @@ func TestADamagedStoredRowDoesNotStopTheScan(t *testing.T) {
 				t.Errorf("%d stored things, want the damaged row dropped", n)
 			}
 		})
+	}
+}
+
+// TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone checks agent dry run I4,
+// I5 and T3 for the stored things of a build before them: a linked worktree
+// was a repo thing of its own, a project in the home folder kept in Git was
+// the thing of the home folder, and a Go toolchain in the module cache had
+// the manager goroot. The findings and their keys stay, so each old thing
+// must leave with no done row, and only the new IDs stay stored. Each old row
+// has the paths of its findings, so a key that no longer matched would make
+// it look done, and the test would fail.
+func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
+	o := thingOptions(t, AreaCode, AreaMac)
+	o.Home = resolved(t, o.Home)
+	base := resolved(t, t.TempDir())
+	main, wt := filepath.Join(base, "main"), filepath.Join(base, "wt")
+	project := filepath.Join(o.Home, "dev", "proj")
+	for _, dir := range []string{filepath.Join(main, ".git", "worktrees", "wt"), wt, filepath.Join(o.Home, ".git")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(main, ".git", "worktrees", "wt")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{main, wt, project} {
+		writeLodash(t, dir)
+	}
+	toolchain := filepath.Join(o.Home, "go", "pkg", "mod", "golang.org", "toolchain@v0.0.1-go1.22.1.darwin-arm64")
+	writeFakeGo(t, toolchain, "go1.22.1")
+	saveFolders(t, o, main, wt, filepath.Join(o.Home, "dev"))
+
+	out := mustRun(t, at(o, 0))
+	list, _, _ := outThings(t, out)
+	newIDs := []string{"repo|" + main, "repo|" + project, "runtime|gotoolchain|stdlib|1.22"}
+	got := map[string]bool{}
+	for _, th := range list {
+		got[th.ID] = true
+	}
+	for _, id := range newIDs {
+		if !got[id] {
+			t.Fatalf("things = %v, want %s among them", slices.Sorted(maps.Keys(got)), id)
+		}
+	}
+
+	// The rows that the build before the groups stored: each holds the keys
+	// and paths of its own findings, under the old ID. The location of a
+	// lock file in a key is <repo>:<lock file>, so the repo, not the group.
+	old := func(id, place, area, path, keyPart string) edb.ThingRow {
+		th := things.Thing{ID: id, Place: place, When: things.Later, FindingKeys: []string{}}
+		for _, f := range out.Findings {
+			if strings.Contains(f.Key, keyPart) {
+				th.FindingKeys = append(th.FindingKeys, f.Key)
+			}
+		}
+		if len(th.FindingKeys) == 0 {
+			t.Fatalf("no finding key holds %s: %v", keyPart, keysOf(out.Findings))
+		}
+		body, err := json.Marshal(th)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return edb.ThingRow{ID: id, Place: place, Paths: map[string][]string{area: {path}}, Body: body, SeenAt: testNow}
+	}
+	rows := []edb.ThingRow{
+		old("repo|"+wt, things.PlaceCode, AreaCode, filepath.Join(wt, "package-lock.json"), "|"+wt+":package-lock.json|"),
+		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
+		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
+	}
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil) }); err != nil {
+		t.Fatal(err)
+	}
+
+	_, done, _ := outThings(t, mustRun(t, at(o, 1)))
+	if len(done) != 0 {
+		t.Errorf("done = %+v, want none: the worktree, the project and the toolchain still have their flaws", done)
+	}
+	stored, doneRows := thingState(t, o)
+	if len(doneRows) != 0 {
+		t.Errorf("%d done rows, want none", len(doneRows))
+	}
+	for _, r := range rows {
+		if _, ok := stored[r.ID]; ok {
+			t.Errorf("the old thing %s is still stored, want it dropped", r.ID)
+		}
+	}
+	for _, id := range newIDs {
+		if _, ok := stored[id]; !ok {
+			t.Errorf("stored things = %v, want %s", slices.Sorted(maps.Keys(stored)), id)
+		}
 	}
 }
 

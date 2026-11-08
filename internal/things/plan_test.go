@@ -476,6 +476,56 @@ func TestAPackageInTwoFoldersShowsInBoth(t *testing.T) {
 	}
 }
 
+// TestAGroupMakesOneThingWithAFolderForEachLockFile checks agent dry run I4
+// and I5: the lock files of a linked worktree are folders of the plan of the
+// main repo, and a project in the home folder kept in Git is a thing of its
+// own, named by its folder. A flaw that is in two folders counts once.
+func TestAGroupMakesOneThingWithAFolderForEachLockFile(t *testing.T) {
+	const repo = "/r/app"
+	lodash := func(repo, lock, group string) finding.Finding {
+		c := dep(repo, lock, "lodash", "4.17.20", direct)
+		c.Location.Group = group
+		return fnd(c, "CVE-1", feed.SeverityHigh, bump("4.17.21"))
+	}
+	tests := []struct {
+		name      string
+		fs        []finding.Finding
+		id, label string
+		relative  []string // the Relative of each folder, sorted
+	}{
+		{"a worktree inside and a worktree outside the main folder", []finding.Finding{
+			lodash(repo, "package-lock.json", ""),
+			lodash(repo+"/.claude/worktrees/x", "package-lock.json", repo),
+			lodash("/r/wt", "sub/package-lock.json", repo),
+		}, "repo|" + repo, "app", []string{"", ".claude/worktrees/x", "/r/wt/sub"}},
+		{"a project in the home folder kept in Git", []finding.Finding{
+			lodash("/Users/me", "dev/proj/package-lock.json", "/Users/me/dev/proj"),
+			lodash("/Users/me", "dev/proj/web/package-lock.json", "/Users/me/dev/proj"),
+		}, "repo|/Users/me/dev/proj", "proj", []string{"", "web"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			th := got[0]
+			var rel []string
+			for _, f := range th.Plan {
+				rel = append(rel, f.Relative)
+			}
+			slices.Sort(rel)
+			if th.ID != tt.id || th.Name != tt.label || !slices.Equal(rel, tt.relative) {
+				t.Errorf("thing %q named %q with folders %q; want %q, %q, %q", th.ID, th.Name, rel, tt.id, tt.label, tt.relative)
+			}
+			if th.Flaws != 1 || th.Counts.High != 1 || len(th.FlawList) != 1 || len(th.FindingKeys) != len(tt.fs) {
+				t.Errorf("flaws %d, high %d, flaw list %d, keys %d; want the one flaw once and every finding key",
+					th.Flaws, th.Counts.High, len(th.FlawList), len(th.FindingKeys))
+			}
+		})
+	}
+}
+
 func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 	const repo = "/r/app"
 	update := fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1"))

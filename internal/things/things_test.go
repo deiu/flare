@@ -115,6 +115,13 @@ func baseImage(repo, dockerfile string) inventory.Component {
 	}
 }
 
+// grouped gives c the group folder that the lock file and Dockerfile scans
+// set for a linked worktree or a project in the home folder kept in Git.
+func grouped(c inventory.Component, group string) inventory.Component {
+	c.Location.Group = group
+	return c
+}
+
 func imagePkg(ref, name string) inventory.Component {
 	return inventory.Component{
 		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: name, Version: "3.0.11",
@@ -421,11 +428,17 @@ func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
 		{"a cask", brew(inventory.KindCask, "firefox"), "homebrew", PlaceMac, KindHomebrew},
 		{"a runtime from Homebrew", homebrewNode, "homebrew", PlaceMac, KindHomebrew},
 		{"a runtime from nvm", runtime("nvm", "node", "20.1.0"), "runtime|nvm|node|20", PlaceMac, KindRuntime},
-		{"the Go standard library from the module cache", runtime("goroot", "stdlib", "1.22.3"), "runtime|goroot|stdlib|1.22", PlaceMac, KindRuntime},
+		{"the Go standard library from the module cache", runtime("gotoolchain", "stdlib", "1.22.3"), "runtime|gotoolchain|stdlib|1.22", PlaceMac, KindRuntime},
 		{"a Firefox extension", extension("/Users/me/Firefox/Profiles/a.default/extensions", "ublock@example", "1.0"),
 			"extension|/Users/me/Firefox/Profiles/a.default|ublock@example", PlaceMac, KindExtension},
 		{"a code dependency", pkg("/r/app", "lodash"), "repo|/r/app", PlaceCode, KindRepo},
 		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "repo|/r/app", PlaceCode, KindRepo},
+		// The group of a linked worktree is its main folder, and the group of
+		// a project in the home folder kept in Git is the project folder
+		// (ruling R436). The things use it in place of the repo.
+		{"a code dependency of a linked worktree", grouped(pkg("/r/app/.claude/worktrees/x", "lodash"), "/r/app"), "repo|/r/app", PlaceCode, KindRepo},
+		{"a Dockerfile base image of a project in the home repo", grouped(baseImage("/Users/me", "/Users/me/dev/proj/Dockerfile"), "/Users/me/dev/proj"),
+			"repo|/Users/me/dev/proj", PlaceCode, KindRepo},
 		{"a package in a Docker image", imagePkg("api:latest", "openssl"), "image|api:latest", PlaceMac, KindImage},
 	}
 	for _, tt := range tests {

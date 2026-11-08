@@ -265,11 +265,19 @@ func sourceOr(c inventory.Component) string {
 	return c.Name
 }
 
-// repoOf returns the repo of a package or base image. The lock file and
-// Dockerfile scans set Location.Repo with inventory.RepoOf. A base image
-// stored by a scan before that has none until the next Dockerfile scan; its
-// folder then stands in.
+// repoOf returns the folder of the repo thing of a package or base image:
+// its group when the scan set one, else its repo. The group is the main
+// folder of a linked Git worktree, or a project folder in the home folder
+// kept in Git (inventory.GroupOf, ruling R436): the person sees one repo
+// with two working folders as one thing, and the projects of a home repo as
+// many. Location.Repo stays in the finding key, so marks keep their findings.
+// The lock file and Dockerfile scans set Location.Repo with
+// inventory.RepoOf. A base image stored by a scan before that has none until
+// the next Dockerfile scan; its folder then stands in.
 func repoOf(c inventory.Component) string {
+	if c.Location.Group != "" {
+		return c.Location.Group
+	}
 	if c.Location.Repo != "" {
 		return c.Location.Repo
 	}

@@ -23,7 +23,9 @@ import (
 // and flare_repo_plan read.
 type PlanFolder struct {
 	// Folder is the absolute path of the folder, and Relative that folder
-	// relative to the repo, "" at the repo root.
+	// relative to the folder of the repo thing (repoOf: the group, else the
+	// repo), "" at its root. A folder outside it, a linked worktree outside
+	// the main folder, has its absolute path in Relative too.
 	Folder   string `json:"folder"`
 	Relative string `json:"relative"`
 	// Tool is npm, pnpm, yarn, uv, poetry, pipenv, pip, go or docker, or ""
@@ -181,19 +183,30 @@ func groupOf(f finding.Finding) (string, *planGroup) {
 		p.Folder = filepath.Dir(lock)
 	}
 	g.folder = PlanFolder{Folder: p.Folder, Relative: p.Relative, Tool: p.Tool, LockFile: base}
+	if c.Location.Group != "" {
+		// FixOfDep gives the folder relative to the repo, which is the
+		// worktree or the home folder here; the plan is the plan of the
+		// group, so its folders are named from there.
+		g.folder.Relative = relativeTo(c.Location.Group, p.Folder)
+	}
 	g.lockFile = lock
 	return lock, g
 }
 
-// relativeTo returns dir relative to repo, or "" at the repo root or outside
-// it.
-func relativeTo(repo, dir string) string {
-	if repo == "" {
+// relativeTo returns dir relative to base, the folder of the repo thing, or
+// "" at base. A dir outside base keeps its absolute path: a linked worktree
+// can be outside the main folder, and with "" the app would show it under
+// the repo name, as if it were the main folder (ruling R458).
+func relativeTo(base, dir string) string {
+	if base == "" {
 		return ""
 	}
-	r, err := filepath.Rel(repo, dir)
-	if err != nil || r == "." || strings.HasPrefix(r, "..") {
+	r, err := filepath.Rel(base, dir)
+	switch {
+	case err != nil || r == ".":
 		return ""
+	case r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)):
+		return dir
 	}
 	return r
 }
