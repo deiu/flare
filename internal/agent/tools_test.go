@@ -240,6 +240,33 @@ func TestFlareThingsFiltersByWhenPlaceAndKind(t *testing.T) {
 			}
 		})
 	}
+
+	// The filtered list comes in pages: total counts the things of the
+	// filter, the next page holds the next of them, and a cursor of one
+	// filter is refused with another (ruling R467).
+	page := func(args map[string]any) (ids []string, total int, next *string) {
+		t.Helper()
+		r := c.tool("flare_things", args)
+		var got []struct{ ID string }
+		decode(t, r, "things", &got)
+		decode(t, r, "total", &total)
+		decode(t, r, "next_cursor", &next)
+		for _, th := range got {
+			ids = append(ids, th.ID)
+		}
+		return ids, total, next
+	}
+	first, total, next := page(map[string]any{"kind": "repo", "limit": 1})
+	if total != 2 || next == nil {
+		t.Fatalf("the first page of the repos: %v, total %d, next cursor %v; want one of 2 and a cursor", first, total, next)
+	}
+	second, _, last := page(map[string]any{"kind": "repo", "limit": 1, "cursor": *next})
+	if want := []string{"repo|/code/a", "repo|/code/b"}; !slices.Equal(append(first, second...), want) || last != nil {
+		t.Errorf("the pages of the repos: %v then %v, last cursor %v; want %v and no cursor", first, second, last, want)
+	}
+	if r := c.tool("flare_things", map[string]any{"kind": "app", "limit": 1, "cursor": *next}); !r.isError || r.code() != codeBadRequest {
+		t.Errorf("a cursor of kind repo with kind app: error %v, code %q; want %q", r.isError, r.code(), codeBadRequest)
+	}
 }
 
 // TestFlareThingGivesItsFindingsMostUrgentFirst checks flare_thing: the

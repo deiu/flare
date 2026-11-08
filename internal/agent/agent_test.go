@@ -813,9 +813,11 @@ func TestTheAgentHasNoTomorrowTool(t *testing.T) {
 // and Dependabot page, and a clear error for an ID that the scan does not
 // have, for a thing that is not a repo and for no ID.
 func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
-	const plan = `[{"folder":"/r/app/web","relative":"web","tool":"pnpm","lock_file":"pnpm-lock.yaml",` +
+	const web = `{"folder":"/r/app/web","relative":"web","tool":"pnpm","lock_file":"pnpm-lock.yaml",` +
 		`"steps":[{"kind":"update","title":"Update","commands":["pnpm update 'a@1.0.1'"],"notes":[],"packages":[{"name":"a","from":"1.0.0","to":"1.0.1"}]}],` +
-		`"closing":"Then run your tests, commit package.json and pnpm-lock.yaml, and press Scan now."}]`
+		`"closing":"Then run your tests, commit package.json and pnpm-lock.yaml, and press Scan now."}`
+	const api = `{"folder":"/r/app/api","relative":"api","tool":"npm","lock_file":"package-lock.json","steps":[],"closing":""}`
+	const plan = `[` + web + `,` + api + `]`
 	saved := `[{"id":"repo|/r/app","kind":"repo","name":"app","location":"/r/app","plan":` + plan +
 		`,"dependabot_url":"https://github.com/o/app/security/dependabot"},` +
 		`{"id":"app|/Applications/Zed.app","kind":"app","name":"Zed"}]`
@@ -849,6 +851,33 @@ func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 	var note string
 	if json.Unmarshal(r.body["privacy_note"], &note) != nil || note != PrivacyNote {
 		t.Errorf("privacy_note = %s, want the note", r.body["privacy_note"])
+	}
+
+	// The plan comes one page of folders at a time (ruling R468): the pages
+	// give every folder once, in the order of the plan.
+	var walked []json.RawMessage
+	args := map[string]any{"thing_id": "repo|/r/app", "limit": 1}
+	for range 3 {
+		r := c.tool("flare_repo_plan", args)
+		var folders []json.RawMessage
+		var total int
+		var next *string
+		if r.isError || json.Unmarshal(r.body["plan"], &folders) != nil || json.Unmarshal(r.body["total"], &total) != nil ||
+			json.Unmarshal(r.body["next_cursor"], &next) != nil || len(folders) != 1 || total != 2 {
+			t.Fatalf("a page of the plan: %s, want one folder of 2", r.body)
+		}
+		walked = append(walked, folders...)
+		if next == nil {
+			break
+		}
+		args["cursor"] = *next
+	}
+	var got, want any
+	whole, _ := json.Marshal(walked)
+	_ = json.Unmarshal(whole, &got)
+	_ = json.Unmarshal([]byte(plan), &want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the pages of the plan gave %s, want %s", whole, plan)
 	}
 
 	for _, tt := range []struct {

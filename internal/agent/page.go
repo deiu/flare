@@ -22,11 +22,25 @@ const (
 	maxLimit     = 100
 )
 
+// planLimit is the number of folders that a page of flare_repo_plan gives
+// when the agent gives none, and planMaxLimit the most it can ask for
+// (ruling R468). A plan folder holds a step for each kind with every package
+// of the folder, so one folder is far bigger than one entry of another
+// list: in the test of a big Mac, a folder of 50 packages is about 5 KB and
+// a folder of 300 packages about 30 KB, so 5 folders stay under 100 KB.
+const (
+	planLimit    = 5
+	planMaxLimit = 20
+)
+
 // limitParam and cursorParam are the input parameters of every tool that
-// pages.
+// pages. planLimitParam is the limit of flare_repo_plan, which counts
+// folders.
 var (
 	limitParam = param{name: "limit", schema: map[string]any{"type": "integer", "minimum": 1, "maximum": maxLimit,
 		"description": "How many entries to give, 25 when left out, at most 100."}}
+	planLimitParam = param{name: "limit", schema: map[string]any{"type": "integer", "minimum": 1, "maximum": planMaxLimit,
+		"description": "How many project folders to give, 5 when left out, at most 20."}}
 	cursorParam = param{name: "cursor", schema: map[string]any{"type": "string",
 		"description": "The next_cursor of the previous page of this tool, sent with the same filters. Leave it out for the first page."}}
 )
@@ -94,14 +108,20 @@ type page struct {
 // cut to maxLimit and not refused (ruling R444): the agent still gets every
 // entry, one page at a time.
 func pageOf(a toolArgs, stamp string) (page, error) {
+	return pageSized(a, stamp, defaultLimit, maxLimit)
+}
+
+// pageSized is pageOf with the page size of the tool: def entries when the
+// agent gives no limit, at most most.
+func pageSized(a toolArgs, stamp string, def, most int) (page, error) {
 	p := page{limit: a.Limit, next: cursor{Tool: a.tool, Args: argsStamp(a), Stamp: stamp}}
 	switch {
 	case p.limit < 0:
 		return page{}, fail(codeBadRequest, "limit must be 1 or more")
 	case p.limit == 0:
-		p.limit = defaultLimit
-	case p.limit > maxLimit:
-		p.limit = maxLimit
+		p.limit = def
+	case p.limit > most:
+		p.limit = most
 	}
 	if a.Cursor == "" {
 		return p, nil

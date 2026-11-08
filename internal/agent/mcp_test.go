@@ -65,15 +65,42 @@ func (c *client) outputSchemas() map[string]json.RawMessage {
 	return out
 }
 
+// largeMonorepo is the repo of largeScan whose plan has many folders.
+const largeMonorepo = "/Users/dev/code/monorepo"
+
+// inFolder moves a finding of depFinding to the lock file of the folder sub
+// of its repo, as a lock file of one package of a monorepo.
+func inFolder(f finding.Finding, sub string) finding.Finding {
+	repo := f.Component.Location.Repo
+	dep := *f.Component.Dep
+	dep.LockFile = filepath.Join(sub, "package-lock.json")
+	f.Component.Dep = &dep
+	f.Component.Location.Path = filepath.Join(repo, dep.LockFile)
+	f.Key = finding.Key(f.Component, f.Kind, f.VulnID)
+	f.Action.Folder = filepath.Join(repo, sub)
+	return f
+}
+
 // largeScan is the saved scan of a big Mac: 25 repos with 300 vulnerable
-// packages each and 25 apps with 300 flaws each (15000 findings, more than
-// the owner's Mac), 600 Cargo.lock files and 50 unmapped apps that Flare
-// could not check, and a notification for every finding. The actions and
-// the things come from the real builders, so each tool answers from the
-// sizes that a scan writes.
+// packages each, a monorepo with 60 lock files of 50 packages each, 25 apps
+// with 300 flaws each and 250 apps with one flaw (18250 findings in 301
+// things, more than the owner's Mac), 600 Cargo.lock files and 50 unmapped
+// apps that Flare could not check, and a notification for every finding.
+// The actions, the things and the plans come from the real builders, so
+// each tool answers from the sizes that a scan writes.
 func largeScan(t *testing.T) (engine.Options, finding.Output) {
 	t.Helper()
 	var fs []finding.Finding
+	for d := range 60 {
+		folder := fmt.Sprintf("packages/workspace-package-%02d", d)
+		for p := range 50 {
+			f := depFinding(largeMonorepo, fmt.Sprintf("@scope/package-number-%03d", p), fmt.Sprintf("GHSA-m%02d%02d-abcd-efgh", d, p), finding.List, feed.SeverityHigh)
+			fs = append(fs, inFolder(f, folder))
+		}
+	}
+	for a := range 250 {
+		fs = append(fs, appFinding(fmt.Sprintf("Tool %03d", a), fmt.Sprintf("CVE-2026-9%04d", a), finding.List, feed.SeverityMedium))
+	}
 	for r := range 25 {
 		repo := fmt.Sprintf("/Users/dev/code/project-%02d", r)
 		for p := range 300 {
@@ -135,6 +162,28 @@ func biggest(t *testing.T, out finding.Output, kind string) string {
 	return id
 }
 
+// biggestPlan returns the ID of the repo thing whose plan has the most
+// folders.
+func biggestPlan(t *testing.T, out finding.Output) string {
+	t.Helper()
+	list, err := thingsOf(out.Things)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, most := "", -1
+	for _, th := range list {
+		var plan []json.RawMessage
+		_ = json.Unmarshal(th["plan"], &plan)
+		if field(th, "kind") == "repo" && len(plan) > most {
+			id, most = field(th, "id"), len(plan)
+		}
+	}
+	if id == "" {
+		t.Fatal("no repo thing")
+	}
+	return id
+}
+
 // defaultArgs are the arguments of the default call of each tool on a saved
 // scan: only what the tool requires, from the biggest thing and the first
 // findings.
@@ -145,7 +194,7 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 	}
 	return map[string]map[string]any{
 		"flare_thing":     {"thing_id": biggest(t, out, "repo")},
-		"flare_repo_plan": {"thing_id": biggest(t, out, "repo")},
+		"flare_repo_plan": {"thing_id": biggestPlan(t, out)},
 		"flare_finding":   {"key": out.Findings[0].Key},
 		"flare_findings":  {"keys": keys},
 	}
@@ -154,7 +203,9 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 // TestEveryReadToolStaysUnder100KB checks item 8 of the plan: on the saved
 // scan of a big Mac, the default answer of every read tool is under 100 KB,
 // which an MCP client takes. The dry run of 2026-11-08 read 1.3 MB from
-// flare_actions on the owner's Mac.
+// flare_actions on the owner's Mac. The scan has 301 things, so flare_things
+// must page, and flare_repo_plan reads the monorepo with 60 plan folders,
+// so the plan must page too.
 func TestEveryReadToolStaysUnder100KB(t *testing.T) {
 	o, out := largeScan(t)
 	c := startServer(t, o)

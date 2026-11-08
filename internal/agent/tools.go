@@ -79,16 +79,17 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: schema(
 			text("when", "Only the things of this time word: today, this_week or later.", false),
 			text("place", "Only the things of this place: mac (apps and tools) or code.", false),
-			text("kind", "Only the things of this kind: app, macos, safari, homebrew, runtime, extension, image or repo.", false)),
-			Description: "The things to do, in the order of the app: each thing with its ID, place, kind, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. A repo thing also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_thing gives it). Then the things done since the last summary and the progress counts. flare_thing with a thing ID gives the actions and the findings of the thing, and flare_repo_plan the fix plan of a repo. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true, join(scanField, fields{"things": "array", "done": "array", "progress": "object"})},
+			text("kind", "Only the things of this kind: app, macos, safari, homebrew, runtime, extension, image or repo.", false),
+			limitParam, cursorParam),
+			Description: "The things to do, in the order of the app, one page at a time: each thing with its ID, place, kind, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. A repo thing also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_thing gives it). Every page also gives the things done since the last summary and the progress counts. flare_thing with a thing ID gives the actions and the findings of the thing, and flare_repo_plan the fix plan of a repo. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true, join(scanField, pageField, fields{"things": "array", "done": "array", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_thing", Annotations: read, InputSchema: schema(text("thing_id", thingParam, true), limitParam, cursorParam),
 			Description: "One thing with every field except its flaw list and its fix plan: its actions (the first 25 and their count; flare_actions with the thing ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo."}, s.thing, true, join(scanField, pageField, fields{"thing": "object", "findings": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_thing or flare_actions gives them."}}),
 			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array"})},
-		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("thing_id", repoParam, true)),
-			Description: "The fix plan of one repo: for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, fields{"thing_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
+		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("thing_id", repoParam, true), planLimitParam, cursorParam),
+			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"thing_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(text("key", keyParam, true)),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix. flare_findings gives up to 50 at once."}, s.finding, true, fields{"finding": "object"}},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
@@ -441,7 +442,9 @@ var bigFields = []string{"flaw_list", "plan", "finding_keys", "actions"}
 const thingActions = 25
 
 // things gives the things of the saved scan in their order, each in its
-// small form, with the done things and the progress counts. The agent only
+// small form, one page at a time, with the done things and the progress
+// counts on every page. The small form is about 450 to 700 bytes, so a scan
+// of 180 things went over 100 KB in one answer. The agent only
 // reads them: it has no tool for the "Tomorrow" mark, because an agent that
 // hides an alert for a day hides it from the person (things design,
 // section 5).
@@ -462,11 +465,20 @@ func (s *server) things(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	small := make([]map[string]any, 0, len(list))
+	p, err := pageOf(a, scanStamp(out.Generated))
+	if err != nil {
+		return nil, err
+	}
+	var picked []map[string]json.RawMessage
 	for _, t := range list {
 		if a.When != "" && field(t, "when") != a.When || a.Place != "" && field(t, "place") != a.Place || a.Kind != "" && field(t, "kind") != a.Kind {
 			continue
 		}
+		picked = append(picked, t)
+	}
+	page, fields := paged(picked, p)
+	small := make([]map[string]any, 0, len(page))
+	for _, t := range page {
 		m := map[string]any{}
 		for _, name := range smallFields {
 			if v, ok := t[name]; ok {
@@ -476,8 +488,9 @@ func (s *server) things(_ context.Context, a toolArgs) (map[string]any, error) {
 		addCounts(m, t, false)
 		small = append(small, m)
 	}
-	return map[string]any{"last_scan": out.Generated, "things": small,
-		"done": orEmpty(out.Done, `[]`), "progress": orEmpty(out.Progress, `{}`)}, nil
+	fields["last_scan"], fields["things"] = out.Generated, small
+	fields["done"], fields["progress"] = orEmpty(out.Done, `[]`), orEmpty(out.Progress, `{}`)
+	return fields, nil
 }
 
 // firstCommand is the first command of the fix plan of a repo, with the
@@ -656,9 +669,12 @@ func noThing(id string) error {
 }
 
 // repoPlan gives the plan of one repo thing of the saved scan, as the scan
-// wrote it, with its name, location and Dependabot page (repo fix plan
-// design, section 3). The plan holds package names and paths of the Mac, so
-// the handler adds the privacy note as it does to every result.
+// wrote it, a few folders at a time, with its name, location and Dependabot
+// page (repo fix plan design, section 3). A monorepo plan has a folder for
+// each lock file, and the whole plan of the test of a big Mac was 313 KB,
+// so the folders come in pages (ruling R468). The plan holds package names
+// and paths of the Mac, so the handler adds the privacy note as it does to
+// every result.
 func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error) {
 	id := strings.TrimSpace(a.ThingID)
 	if id == "" {
@@ -679,8 +695,18 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 	if field(t, "kind") != things.KindRepo {
 		return nil, fail(codeBadRequest, "the thing %q is not a repo; only a repo has a fix plan", id)
 	}
-	return map[string]any{"last_scan": out.Generated, "thing_id": id, "name": field(t, "name"), "location": field(t, "location"),
-		"plan": orEmpty(t["plan"], `[]`), "dependabot_url": field(t, "dependabot_url")}, nil
+	p, err := pageSized(a, scanStamp(out.Generated), planLimit, planMaxLimit)
+	if err != nil {
+		return nil, err
+	}
+	var folders []json.RawMessage
+	if err := json.Unmarshal(orEmpty(t["plan"], `[]`), &folders); err != nil {
+		return nil, fmt.Errorf("read the plan of %s: %w", id, err)
+	}
+	page, fields := paged(folders, p)
+	fields["last_scan"], fields["thing_id"], fields["name"], fields["location"] = out.Generated, id, field(t, "name"), field(t, "location")
+	fields["plan"], fields["dependabot_url"] = page, field(t, "dependabot_url")
+	return fields, nil
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the
