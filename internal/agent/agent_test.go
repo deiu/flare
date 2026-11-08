@@ -442,6 +442,39 @@ func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
 	}
 }
 
+// TestNotCheckedRefusesAReasonFlareDoesNotKnow checks C3 of the plan: a
+// reason that is not a code of Flare is bad_request, so a mistyped reason is
+// not read as "nothing of this kind", and a code that Flare knows and the
+// scan lacks is an empty page with a total of 0. This changes ruling R448.
+func TestNotCheckedRefusesAReasonFlareDoesNotKnow(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.NotChecked = []inventory.NotChecked{{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed}}
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+
+	r := c.tool("flare_not_checked", map[string]any{"reason": "ecosystem_not_in_the_feed"})
+	if !r.isError || r.code() != codeBadRequest {
+		t.Fatalf("a mistyped reason: error %v, code %q; want bad_request", r.isError, r.code())
+	}
+	var msg string
+	_ = json.Unmarshal(r.body["error"], &msg)
+	if !strings.Contains(msg, inventory.ReasonEcosystemNotInFeed) {
+		t.Errorf("the error %q does not name the reasons of the scan", msg)
+	}
+
+	r = c.tool("flare_not_checked", map[string]any{"reason": inventory.ReasonNoTag})
+	var total int
+	var page []inventory.NotChecked
+	decode(t, r, "total", &total)
+	decode(t, r, "not_checked", &page)
+	if total != 0 || len(page) != 0 {
+		t.Errorf("a known reason the scan lacks: total %d, %d entries; want an empty page", total, len(page))
+	}
+}
+
 // TestNotCheckedGroupsAManyInputsReason checks item A6 of the plan: 600
 // Cargo.lock files with one reason are one group with their count, the
 // sentence of the reason and 5 sample locations, and the inputs of the

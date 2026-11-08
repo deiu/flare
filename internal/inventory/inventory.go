@@ -276,3 +276,14 @@ const (
 	// (ruling R47). A later scan reads it; its stored findings stay.
 	ReasonScanBudget = "scan_budget"
 )
+
+// Reasons lists every reason code above. The MCP tool flare_not_checked
+// refuses a reason that is not in it, so a new code must be added here;
+// TestReasonsHoldEveryReasonConstant fails when one is missing.
+var Reasons = []string{
+	ReasonNotInMapping, ReasonEcosystemNotInFeed, ReasonDistroNotInFeed, ReasonNoTag, ReasonUnparsed,
+	ReasonEngineVersionUnknown, ReasonNotFromRegistry, ReasonEOLProductUnknown, ReasonFormatNotSupported,
+	ReasonDockerNotRunning, ReasonImageTooLarge, ReasonLinkNotFollowed, ReasonGoCallCheckFailed,
+	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
+	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
+}

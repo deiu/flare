@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -90,20 +92,38 @@ func inFolder(f finding.Finding, sub string) finding.Finding {
 // each tool answers from the sizes that a scan writes.
 func largeScan(t *testing.T) (engine.Options, finding.Output) {
 	t.Helper()
+	return scanOfSize(t, scanSize{folders: 60, smallApps: 250, repos: 25, packages: 300, bigApps: 25, flaws: 300})
+}
+
+// scanSize is the shape of a saved scan that scanOfSize builds.
+type scanSize struct{ folders, smallApps, repos, packages, bigApps, flaws int }
+
+// mediumScan is a scan one sixteenth the size of largeScan: every tool still
+// has to cut its pages, but a call reads the saved scan quickly, so a test
+// that walks all the pages of a list takes seconds, also under the race
+// detector.
+func mediumScan(t *testing.T) (engine.Options, finding.Output) {
+	t.Helper()
+	return scanOfSize(t, scanSize{folders: 12, smallApps: 60, repos: 3, packages: 100, bigApps: 2, flaws: 80})
+}
+
+// scanOfSize builds the scan that largeScan describes, with the sizes of sz.
+func scanOfSize(t *testing.T, sz scanSize) (engine.Options, finding.Output) {
+	t.Helper()
 	var fs []finding.Finding
-	for d := range 60 {
+	for d := range sz.folders {
 		folder := fmt.Sprintf("packages/workspace-package-%02d", d)
 		for p := range 50 {
 			f := depFinding(largeMonorepo, fmt.Sprintf("@scope/package-number-%03d", p), fmt.Sprintf("GHSA-m%02d%02d-abcd-efgh", d, p), finding.List, feed.SeverityHigh)
 			fs = append(fs, inFolder(f, folder))
 		}
 	}
-	for a := range 250 {
+	for a := range sz.smallApps {
 		fs = append(fs, appFinding(fmt.Sprintf("Tool %03d", a), fmt.Sprintf("CVE-2026-9%04d", a), finding.List, feed.SeverityMedium))
 	}
-	for r := range 25 {
+	for r := range sz.repos {
 		repo := fmt.Sprintf("/Users/dev/code/project-%02d", r)
-		for p := range 300 {
+		for p := range sz.packages {
 			tier := finding.List
 			if p%50 == 0 {
 				tier = finding.Top
@@ -111,8 +131,8 @@ func largeScan(t *testing.T) (engine.Options, finding.Output) {
 			fs = append(fs, depFinding(repo, fmt.Sprintf("@scope/package-number-%03d", p), fmt.Sprintf("GHSA-%02d%03d-abcd-efgh", r, p), tier, feed.SeverityHigh))
 		}
 	}
-	for a := range 25 {
-		for v := range 300 {
+	for a := range sz.bigApps {
+		for v := range sz.flaws {
 			fs = append(fs, appFinding(fmt.Sprintf("Browser %02d", a), fmt.Sprintf("CVE-2026-%02d%03d", a, v), finding.Top, feed.SeverityCritical))
 		}
 	}
@@ -200,28 +220,324 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 	}
 }
 
-// TestEveryReadToolStaysUnder100KB checks item 8 of the plan: on the saved
-// scan of a big Mac, the default answer of every read tool is under 100 KB,
-// which an MCP client takes. The dry run of 2026-11-08 read 1.3 MB from
-// flare_actions on the owner's Mac. The scan has 301 things, so flare_things
-// must page, and flare_repo_plan reads the monorepo with 60 plan folders,
-// so the plan must page too.
-func TestEveryReadToolStaysUnder100KB(t *testing.T) {
+// largestArgs are the arguments that ask each read tool for the most it
+// gives: the biggest page, the most keys, and for flare_not_checked the
+// reason with the most inputs.
+func largestArgs(t *testing.T, out finding.Output) map[string]map[string]any {
+	args := defaultArgs(t, out)
+	for _, name := range []string{"flare_actions", "flare_things", "flare_thing", "flare_marked", "flare_notifications"} {
+		if args[name] == nil {
+			args[name] = map[string]any{}
+		}
+		args[name]["limit"] = maxLimit
+	}
+	args["flare_not_checked"] = map[string]any{"reason": inventory.ReasonEcosystemNotInFeed, "limit": maxLimit}
+	args["flare_repo_plan"]["limit"] = planMaxLimit
+	return args
+}
+
+// answerEntries is how many entries the text of an answer gives.
+func answerEntries(t *testing.T, body string) int {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, k := range listFields {
+		var list []json.RawMessage
+		if json.Unmarshal(m[k], &list) == nil {
+			n += len(list)
+		}
+	}
+	return n
+}
+
+// TestEveryReadToolStaysInTheAnswerBudget checks C4 of the plan: on the saved
+// scan of a big Mac, the answer of every read tool, with its default
+// arguments and with its largest, is at most answerBudget bytes, so that the
+// text and its structured copy together stay under the 50,000 characters
+// after which Claude Code saves a result to a file. A page of one entry may
+// be bigger, because a page never gives none (ruling R468). The scan has 301
+// things, so flare_things must page, and flare_repo_plan reads the monorepo
+// with 60 plan folders, so the plan must page too.
+func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 	o, out := largeScan(t)
 	c := startServer(t, o)
-	args := defaultArgs(t, out)
-	for _, tl := range (&server{o: o}).tools() {
-		if !tl.read {
-			continue
+	defaults := defaultArgs(t, out)
+	for _, set := range []struct {
+		name string
+		args map[string]map[string]any
+	}{{"default", defaults}, {"largest", largestArgs(t, out)}} {
+		for _, tl := range (&server{o: o}).tools() {
+			if !tl.read {
+				continue
+			}
+			name := tl.tool.Name
+			// A call reads the whole saved scan, which is slow under the
+			// race detector, so a tool whose largest call is its default
+			// call is asked once.
+			if set.name == "largest" && reflect.DeepEqual(set.args[name], defaults[name]) {
+				continue
+			}
+			r := c.raw(name, set.args[name])
+			if r.isError {
+				t.Errorf("%s: error %s", name, r.text)
+			}
+			size := len(r.text)
+			t.Logf("%s with the %s arguments: %d bytes", name, set.name, size)
+			if size > answerBudget && answerEntries(t, r.text) > 1 {
+				t.Errorf("%s answers %d bytes with the %s arguments, want at most %d", name, size, set.name, answerBudget)
+			}
 		}
-		r := c.raw(tl.tool.Name, args[tl.tool.Name])
-		if r.isError {
-			t.Errorf("%s: error %s", tl.tool.Name, r.text)
+	}
+}
+
+// TestACutPageStillWalksEveryEntryOnce checks C4: when the budget cuts a
+// page, next_cursor starts at the first entry that it left out, so a walk
+// with cursors gives every entry once. It also checks the page fields: the
+// size that the page used, and the note that says why it is short.
+func TestACutPageStillWalksEveryEntryOnce(t *testing.T) {
+	o, out := mediumScan(t)
+	c := startServer(t, o)
+	// One repo of 100 packages, so that the walk of its pages is short.
+	const oneRepo = "repo|/Users/dev/code/project-00"
+	tests := []struct {
+		tool, list string
+		args       map[string]any
+		// cuts says that the budget must cut a page of 100 entries (20 for
+		// the plan). The inputs of a reason are small (the 18000 notifications are
+		// left out, because their walk takes minutes),
+		// so their pages fit and the walk only checks the paging.
+		cuts bool
+	}{
+		{"flare_actions", "actions", map[string]any{"thing_id": oneRepo}, true},
+		{"flare_things", "things", map[string]any{}, true},
+		{"flare_thing", "findings", map[string]any{"thing_id": oneRepo}, true},
+		{"flare_not_checked", "not_checked", map[string]any{"reason": inventory.ReasonEcosystemNotInFeed}, false},
+		{"flare_repo_plan", "plan", map[string]any{"thing_id": biggestPlan(t, out)}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			args := map[string]any{"limit": maxLimit}
+			if tt.tool == "flare_repo_plan" {
+				args["limit"] = planMaxLimit
+			}
+			for k, v := range tt.args {
+				args[k] = v
+			}
+			seen := map[string]bool{}
+			cut, total, pages := false, -1, 0
+			for {
+				r := c.tool(tt.tool, args)
+				if r.isError {
+					t.Fatalf("page %d: error %s", pages, r.body["error"])
+				}
+				var entries []json.RawMessage
+				var next *string
+				var used int
+				var note string
+				decode(t, r, tt.list, &entries)
+				decode(t, r, "next_cursor", &next)
+				decode(t, r, "total", &total)
+				decode(t, r, "limit", &used)
+				_ = json.Unmarshal(r.body["page_note"], &note)
+				if len(entries) == 0 {
+					t.Fatalf("page %d holds no entry", pages)
+				}
+				if next != nil && (len(entries) != used || len(entries) < min(args["limit"].(int), maxLimit) && note == "") {
+					t.Errorf("page %d gives %d entries with limit %d and note %q", pages, len(entries), used, note)
+				}
+				cut = cut || note != ""
+				for _, e := range entries {
+					if seen[string(e)] {
+						t.Fatalf("an entry came twice: %.80s", e)
+					}
+					seen[string(e)] = true
+				}
+				pages++
+				if next == nil {
+					break
+				}
+				args["cursor"] = *next
+			}
+			if len(seen) != total {
+				t.Errorf("the walk gave %d entries of %d", len(seen), total)
+			}
+			if tt.cuts && !cut {
+				t.Errorf("the budget cut no page of %d entries, so the walk proved nothing", total)
+			}
+			t.Logf("%s: %d entries in %d pages", tt.tool, total, pages)
+		})
+	}
+}
+
+// TestFindingsOverTheBudgetNameTheKeysTheyLeftOut checks C4: flare_findings
+// with 50 findings that do not fit gives the first ones, in the order of the
+// keys, and the keys it left out in not_given with a note.
+func TestFindingsOverTheBudgetNameTheKeysTheyLeftOut(t *testing.T) {
+	o, out := largeScan(t)
+	c := startServer(t, o)
+	var keys []string
+	for _, f := range out.Findings[:maxKeys] {
+		keys = append(keys, f.Key)
+	}
+	r := c.tool("flare_findings", map[string]any{"keys": keys})
+	var given []finding.Finding
+	var notGiven []string
+	var note string
+	decode(t, r, "findings", &given)
+	decode(t, r, "not_given", &notGiven)
+	decode(t, r, "page_note", &note)
+	if len(given) == 0 || len(notGiven) == 0 || note == "" {
+		t.Fatalf("%d findings, not_given %v, note %q; want some of each", len(given), notGiven, note)
+	}
+	var order []string
+	for _, f := range given {
+		order = append(order, f.Key)
+	}
+	if got := append(order, notGiven...); !slices.Equal(got, keys) {
+		t.Errorf("findings then not_given = %v, want the keys in their order", got)
+	}
+	// Asking again for the keys that were left out gives them.
+	r = c.tool("flare_findings", map[string]any{"keys": notGiven})
+	decode(t, r, "findings", &given)
+	if len(given) == 0 || given[0].Key != notGiven[0] {
+		t.Errorf("the second call gave %d findings, want it to start at %s", len(given), notGiven[0])
+	}
+
+	// One finding is given even when it alone is over the budget.
+	big := out.Findings[0]
+	big.Summary = strings.Repeat("x", answerBudget*2)
+	out.Findings = []finding.Finding{big}
+	saveOutput(t, o, out)
+	r = c.tool("flare_findings", map[string]any{"keys": []string{big.Key}})
+	decode(t, r, "findings", &given)
+	if len(given) != 1 {
+		t.Errorf("a finding over the budget alone: %d given, want 1", len(given))
+	}
+}
+
+// TestAPageSaysWhenItIsShorterThanAsked checks C4: every page gives the
+// size it used, 25 or 5 when the agent left it out, and a limit above the
+// cap is cut with a note and not in silence (this changes ruling R444).
+func TestAPageSaysWhenItIsShorterThanAsked(t *testing.T) {
+	o, out := savedScan(t, twoRepos())
+	c := startServer(t, o)
+	plan := biggestPlan(t, out)
+	tests := []struct {
+		name, tool string
+		args       map[string]any
+		limit      int
+		note       bool
+	}{
+		{"a list with no limit", "flare_actions", map[string]any{}, defaultLimit, false},
+		{"a plan with no limit", "flare_repo_plan", map[string]any{"thing_id": plan}, planLimit, false},
+		{"a limit in range", "flare_actions", map[string]any{"limit": 7}, 7, false},
+		{"a limit above the cap", "flare_actions", map[string]any{"limit": maxLimit + 1}, maxLimit, true},
+		{"a plan limit above the cap", "flare_repo_plan", map[string]any{"thing_id": plan, "limit": planMaxLimit + 1}, planMaxLimit, true},
+	}
+	for _, tt := range tests {
+		r := c.tool(tt.tool, tt.args)
+		var limit int
+		var note string
+		decode(t, r, "limit", &limit)
+		_ = json.Unmarshal(r.body["page_note"], &note)
+		if limit != tt.limit || (note != "") != tt.note {
+			t.Errorf("%s: limit %d and note %q, want limit %d and a note: %v", tt.name, limit, note, tt.limit, tt.note)
 		}
-		size := len(r.text)
-		t.Logf("%s: %d bytes", tl.tool.Name, size)
-		if size >= 100*1024 {
-			t.Errorf("%s answers %d KB by default, want under 100 KB", tl.tool.Name, size/1024)
+	}
+}
+
+// TestThingAndActionsAgreeOnTheActionsOfAThing checks item 3 of the plan on
+// a saved scan: the actions that flare_thing gives for a thing
+// (leaving out its main and combined actions, which are not a group) are
+// the finding groups of the thing, and flare_actions with the thing ID gives
+// the same groups with the same finding counts. The truth is finding.Group
+// of the findings of the thing. A thing with more than 25 actions gets only
+// the first 25 from flare_thing, so there the test checks that each of them
+// is a group, and that flare_actions gives all of them. It reads a sample
+// (the monorepo, two other repos and three apps) of a scan of 1100 findings
+// and not the 18250 of largeScan: the same code runs, and a call is 16
+// times cheaper, which matters under the race detector.
+func TestThingAndActionsAgreeOnTheActionsOfAThing(t *testing.T) {
+	o, out := mediumScan(t)
+	s := &server{o: o}
+	ctx := t.Context()
+	byKey := findingsByKey(out.Findings)
+	list, err := thingsOf(out.Things)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"repo|" + largeMonorepo, "repo|/Users/dev/code/project-00", "repo|/Users/dev/code/project-02",
+		"app|/Applications/Browser 00.app", "app|/Applications/Tool 000.app", "app|/Applications/Tool 001.app"} {
+		th := thingByID(list, id)
+		if th == nil {
+			t.Fatalf("the scan has no thing %q", id)
+		}
+		var fs []finding.Finding
+		for _, k := range keysOf(th) {
+			fs = append(fs, byKey[k])
+		}
+		// want maps the JSON of each group action to the sizes of the
+		// groups with that action.
+		want := map[string][]int{}
+		for _, g := range finding.Group(fs) {
+			b, _ := json.Marshal(g.Action)
+			want[string(b)] = append(want[string(b)], len(g.FindingKeys))
+		}
+
+		got := map[string][]int{}
+		args := toolArgs{tool: "flare_actions", ThingID: id, Limit: maxLimit}
+		for {
+			res, err := s.actions(ctx, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range res["actions"].([]actionEntry) {
+				b, _ := json.Marshal(e.Action)
+				got[string(b)] = append(got[string(b)], e.FindingCount)
+			}
+			next, _ := res["next_cursor"].(string)
+			if next == "" {
+				break
+			}
+			args.Cursor = next
+		}
+		for _, sizes := range got {
+			slices.Sort(sizes)
+		}
+		for _, sizes := range want {
+			slices.Sort(sizes)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: flare_actions gives %d actions, the groups of its findings are %d", id, len(got), len(want))
+		}
+
+		res, err := s.thing(ctx, toolArgs{tool: "flare_thing", ThingID: id, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := res["thing"].(map[string]any)
+		given, total := m["actions"].([]json.RawMessage), m["action_count"].(int)
+		groups := 0
+		for _, raw := range given {
+			var a finding.Action
+			if err := json.Unmarshal(raw, &a); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := json.Marshal(a)
+			if _, ok := want[string(b)]; ok {
+				groups++
+			}
+		}
+		// The main action and the combined action of a repo or Homebrew are
+		// not groups, so at most two of the actions given are not.
+		if extra := len(given) - groups; extra > 2 {
+			t.Errorf("%s: flare_thing gives %d actions that are no group of its findings", id, extra)
+		}
+		if total <= thingActions && groups != len(want) {
+			t.Errorf("%s: flare_thing gives %d of the %d groups although it gives all its actions", id, groups, len(want))
 		}
 	}
 }

@@ -53,7 +53,7 @@ type namedTool struct {
 // and the page fields.
 var (
 	scanField = fields{"last_scan": "string"}
-	pageField = fields{"total": "integer", "next_cursor": nullable("string")}
+	pageField = fields{"total": "integer", "limit": "integer", "next_cursor": nullable("string"), "page_note": "string"}
 )
 
 // statusFields are the fields of flare_status and of flare_scan.
@@ -87,7 +87,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_thing or flare_actions gives them."}}),
-			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array"})},
+			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found. An answer is at most 24,000 bytes: when the findings do not fit, the keys left out are in not_given; ask for them again."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array", "not_given": "array", "page_note": "string"})},
 		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("thing_id", repoParam, true), planLimitParam, cursorParam),
 			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"thing_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(text("key", keyParam, true)),
@@ -95,7 +95,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
 			Description: "The findings marked irrelevant, one page at a time, with who marked each one (owner or agent), why and when. flare_finding gives the details of one."}, s.marked, true, join(scanField, pageField, fields{"marked": "array"})},
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: schema(
-			text("reason", "Give the inputs of this reason, as a group gives it, one page at a time. Leave it out for the groups.", false),
+			text("reason", "Give the inputs of this reason, as a group gives it, one page at a time. A reason that Flare does not know is an error that names the reasons of the last scan. Leave it out for the groups.", false),
 			limitParam, cursorParam),
 			Description: "What Flare found but could not check. With no reason: the groups, by reason and kind, the biggest first, each with its count, the sentence that explains the reason and up to 5 sample locations. With a reason: the inputs of that reason, one page at a time. Apps that are not in the product mapping are given only as a count. Not checked never means safe."}, s.notChecked, true, join(scanField, pageField, fields{"groups": "array", "reason": "string", "text": "string", "not_checked": "array"})},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: schema(limitParam, cursorParam),
@@ -587,7 +587,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 }
 
 // maxKeys is how many findings flare_findings gives in one call. A finding
-// with all its fields is about 1.5 KB, so 50 stay under 100 KB.
+// with all its fields is about 1.5 KB, so the budget often cuts 50 (the page_note says so).
 const maxKeys = 50
 
 // findings gives the findings of the keys, in the order of the keys, and
@@ -607,6 +607,14 @@ func (s *server) findings(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, err
 	}
 	byKey := findingsByKey(out.Findings, out.Marked)
+	// When the handler found the answer over the budget it asks again with
+	// fit set (ruling R479): the keys after the first fit ones are left out
+	// and named in not_given, so the agent can ask for them again. A key
+	// that is not found counts as one of the fit keys.
+	var notGiven []string
+	if a.fit > 0 && a.fit < len(keys) {
+		keys, notGiven = keys[:a.fit], keys[a.fit:]
+	}
 	found, missing := []finding.Finding{}, []string{}
 	for _, k := range keys {
 		if f, ok := byKey[k]; ok {
@@ -615,7 +623,12 @@ func (s *server) findings(_ context.Context, a toolArgs) (map[string]any, error)
 			missing = append(missing, k)
 		}
 	}
-	return map[string]any{"last_scan": out.Generated, "findings": found, "not_found": missing}, nil
+	data := map[string]any{"last_scan": out.Generated, "findings": found, "not_found": missing, "not_given": []string{}}
+	if len(notGiven) > 0 {
+		data["not_given"] = notGiven
+		data["page_note"] = fmt.Sprintf("The answer is limited to %d bytes, so these findings are the first %d keys only. Ask for the keys in not_given again.", answerBudget, len(keys))
+	}
+	return data, nil
 }
 
 // thingsOf reads the things of the saved scan field by field.
@@ -769,8 +782,13 @@ const notCheckedSamples = 5
 // reason, one page at a time (ruling R448). The owner's Mac had 649 inputs,
 // 586 of them Cargo.lock files with one reason: the groups say that in a
 // few lines, and the agent asks for the inputs of a reason when it needs
-// them. The reason is not checked against a list: the agent copies it from
-// a group, and a reason that the scan does not have gives an empty page.
+// them. A reason that is not a code of Flare (inventory.Reasons) is
+// bad_request and the message names the reasons of the saved scan, because
+// an empty page for a mistyped reason reads as "nothing of this kind"
+// (ruling R477, which changes R448). A code that Flare knows and the saved
+// scan lacks gives an empty page with total 0, which is true. A reason that
+// the saved scan has is always accepted, so a scan that holds a code that
+// this build does not list can still be read.
 func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, error) {
 	out, err := s.lastOutput()
 	if err != nil {
@@ -778,6 +796,17 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 	}
 	if a.Reason == "" {
 		return map[string]any{"last_scan": out.Generated, "groups": notCheckedGroups(out)}, nil
+	}
+	inScan := func(nc inventory.NotChecked) bool { return nc.Reason == a.Reason }
+	if !slices.Contains(inventory.Reasons, a.Reason) && !slices.ContainsFunc(out.NotChecked, inScan) {
+		var have []string
+		for _, nc := range out.NotChecked {
+			if !slices.Contains(have, nc.Reason) {
+				have = append(have, nc.Reason)
+			}
+		}
+		slices.Sort(have)
+		return nil, fail(codeBadRequest, "%q is not a reason that Flare knows; the reasons of the last scan are: %s", a.Reason, strings.Join(have, ", "))
 	}
 	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,6 +51,16 @@ func fail(code, format string, args ...any) error {
 	return &toolError{code: code, msg: fmt.Sprintf(format, args...)}
 }
 
+// asToolError gives err as a tool error, with the code failed when the tool
+// gave a plain error.
+func asToolError(err error) *toolError {
+	var te *toolError
+	if !errors.As(err, &te) {
+		te = &toolError{code: codeFailed, msg: err.Error()}
+	}
+	return te
+}
+
 // toolFunc is the body of one tool: it returns the data fields of the result.
 type toolFunc func(ctx context.Context, args toolArgs) (map[string]any, error)
 
@@ -70,6 +81,10 @@ type toolArgs struct {
 	// tool is the name of the called tool. The handler sets it, so that a
 	// cursor names the tool that gave it (ruling R467).
 	tool string
+	// fit is how many entries the answer may hold, set by the handler when
+	// the first answer was over answerBudget (ruling R479). 0 means no cut.
+	// It is not part of the arguments that the cursor hashes.
+	fit int
 }
 
 // server answers the tools from the engine data folder. It holds no state
@@ -113,28 +128,61 @@ func Serve(ctx context.Context, o engine.Options, r io.ReadCloser, w io.WriteClo
 // not.
 func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		data, err := s.call(ctx, req, fn)
-		body := map[string]any{}
-		for k, v := range data {
-			body[k] = v
-		}
-		if err != nil {
-			var te *toolError
-			if !errors.As(err, &te) {
-				te = &toolError{code: codeFailed, msg: err.Error()}
-			}
-			body = map[string]any{"error": te.msg, "error_code": te.code}
+		args, err := s.decode(req)
+		var data map[string]any
+		if err == nil {
+			data, err = fn(ctx, args)
 		}
 		var te *toolError
-		if read && !(errors.As(err, &te) && te.code == codeAccessOff) {
-			errs, complete, serr := s.dataState()
-			if serr != nil {
+		if err != nil {
+			te = asToolError(err)
+		}
+		var errs []string
+		var complete bool
+		if read && !(te != nil && te.code == codeAccessOff) {
+			var serr error
+			if errs, complete, serr = s.dataState(); serr != nil {
 				return nil, serr
 			}
-			body["errors"], body["complete"] = errs, complete
 		}
-		body["privacy_note"] = PrivacyNote
-		text, merr := json.Marshal(body)
+		// encode adds what every result carries. The budget counts these
+		// fields too, because the client gets them in the same text.
+		encode := func(data map[string]any) ([]byte, error) {
+			body := map[string]any{}
+			for k, v := range data {
+				body[k] = v
+			}
+			if te != nil {
+				body = map[string]any{"error": te.msg, "error_code": te.code}
+			}
+			if read && !(te != nil && te.code == codeAccessOff) {
+				body["errors"], body["complete"] = errs, complete
+			}
+			body["privacy_note"] = PrivacyNote
+			return json.Marshal(body)
+		}
+		text, merr := encode(data)
+		// An answer over the budget is made again with fewer entries, until
+		// it fits or has one entry (ruling R479). A tool that cannot cut has
+		// no entries to count, so it is never made again. Each pass asks for
+		// the share of the entries that the budget allows, and at least one
+		// fewer, so the loop ends.
+		for merr == nil && err == nil && read && len(text) > answerBudget {
+			n := entryCount(data)
+			if n <= 1 {
+				break
+			}
+			args.fit = max(1, min(n-1, n*answerBudget/len(text)))
+			if data, err = fn(ctx, args); err != nil {
+				te = asToolError(err)
+				break
+			}
+			text, merr = encode(data)
+			// A tool that does not take fewer entries would loop for ever.
+			if entryCount(data) >= n {
+				break
+			}
+		}
 		if merr != nil {
 			return nil, merr
 		}
@@ -151,24 +199,42 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 	}
 }
 
-// call runs fn when agent access is on. The setting is read on every call,
-// because the person can turn access off while the agent runs.
-func (s *server) call(ctx context.Context, req *mcp.CallToolRequest, fn toolFunc) (map[string]any, error) {
+// listFields are the top-level fields of an answer that hold its entries.
+var listFields = []string{"actions", "things", "findings", "marked", "notifications", "not_checked", "plan", "not_found"}
+
+// entryCount is how many entries the answer data holds: the length of its
+// list fields. A tool with no list has none and is never cut. For
+// flare_findings the keys that were not found count too, because each one
+// is a key that the answer used.
+func entryCount(data map[string]any) int {
+	n := 0
+	for _, k := range listFields {
+		if v := reflect.ValueOf(data[k]); v.Kind() == reflect.Slice {
+			n += v.Len()
+		}
+	}
+	return n
+}
+
+// decode checks that agent access is on and reads the parameters of the
+// call. The setting is read on every call, because the person can turn
+// access off while the agent runs.
+func (s *server) decode(req *mcp.CallToolRequest) (toolArgs, error) {
 	st, err := LoadSettings(s.o)
 	if err != nil {
-		return nil, err
+		return toolArgs{}, err
 	}
 	if !st.AgentAccess {
-		return nil, fail(codeAccessOff, "%s", accessOffMessage)
+		return toolArgs{}, fail(codeAccessOff, "%s", accessOffMessage)
 	}
 	var args toolArgs
 	if raw := req.Params.Arguments; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return nil, fail(codeBadRequest, "the parameters cannot be read: %v", err)
+			return toolArgs{}, fail(codeBadRequest, "the parameters cannot be read: %v", err)
 		}
 	}
 	args.tool = req.Params.Name
-	return fn(ctx, args)
+	return args, nil
 }
 
 // fields are the top-level fields of the result of a tool, each with its
