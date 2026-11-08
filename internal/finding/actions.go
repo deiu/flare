@@ -798,11 +798,33 @@ func osTitle(product, fixVersion string) string {
 }
 
 // groupKey is what makes findings one action: the same step, with the same title, on the same
-// thing in the same place.
-type groupKey struct{ typ, title, name, location, fix string }
+// thing in the same place. A finding with a fix leaves the title and the fix
+// out and gives the installed version and the line of its fix instead, so
+// that one update of one copy is one action (lineOf).
+type groupKey struct{ typ, title, name, location, fix, version, line string }
+
+// otherLine is the line of every fix in a higher major than the installed
+// version: those fixes are one bigger step, whatever major each one names.
+const otherLine = "\x00other"
+
+// lineOf returns the line of the fix of f for the group key: otherLine for a
+// fix in a higher major, else the major of the fix. A fix whose major cannot
+// be read is its own line, so that no two fixes are joined on a guess.
+func lineOf(f Finding) string {
+	if f.Fix.OtherMajor {
+		return otherLine
+	}
+	m, err := version.Major(fixEcosystem(f.Component), f.Fix.Version)
+	if err != nil {
+		return "\x00fix " + f.Fix.Version
+	}
+	return m
+}
 
 // Group collects findings into actions (main design 7.3): 40 CVEs in one
-// image with the same rebuild are one action. A group takes the highest tier
+// image with the same rebuild are one action, and so are the flaws of one
+// package copy that one update fixes, with the action of the highest fix
+// (agent dry run, T2). A group takes the highest tier
 // of its findings. Hidden findings make no group. The order is tier, then
 // KEV or a vendor note first (ruling R69), then exposed, then severity, then the highest EPSS, then name.
 func Group(fs []Finding) []ActionGroup {
@@ -820,29 +842,47 @@ func Group(fs []Finding) []ActionGroup {
 		if f.Tier == Hidden {
 			continue
 		}
-		k := groupKey{f.Action.Type, f.Action.Title, f.Component.Name, locationOf(f.Component), f.Fix.Version}
-		if f.Action.Type == ActionUpdateOS {
+		k := groupKey{typ: f.Action.Type, title: f.Action.Title, name: f.Component.Name, location: locationOf(f.Component), fix: f.Fix.Version}
+		highestWins := false
+		switch host := hostProduct(f.Component); {
+		case f.Action.Type == ActionUpdateOS:
 			// Each release of one OS component has its own fix, but the person
 			// does one update that covers them all: the highest fix. So the
 			// fix and the title stay out of the key.
 			k.title, k.fix = "", ""
-		}
-		if host := hostProduct(f.Component); host != "" && f.Action.Type == ActionUpdateApp {
+			highestWins = true
+		case host != "" && f.Action.Type == ActionUpdateApp:
 			// The engine of a host browser is fixed by one update of the host
 			// (ruling R60), and its title names no version, so each Chrome or
 			// Firefox fix would otherwise make its own "Check <App> for an
 			// update" group (ruling R66). The host's own findings name an app
 			// version in their title, so they stay a group of their own.
 			k.name, k.fix = host, ""
+		case f.Fix.Version != "":
+			// One update of one copy to the highest fix of its line fixes
+			// every flaw of that line, so they are one action, not one for each
+			// fix (agent dry run, T2). The fixes in a higher major are one
+			// bigger step together. The title names the fix, so it stays out
+			// of the key too; a finding with no fix keeps its title, because
+			// two no-fix titles say two different things to do.
+			k.title, k.fix = "", ""
+			k.version, k.line = f.Component.Version, lineOf(f)
+			highestWins = true
 		}
 		a, ok := byKey[k]
 		if !ok {
 			a = &agg{g: ActionGroup{Action: f.Action, Tier: f.Tier}, name: k.name}
 			byKey[k] = a
 		}
-		if f.Action.Type == ActionUpdateOS && higherFix(f, highest[k]) {
+		if highestWins && higherFix(f, highest[k]) {
 			highest[k] = f
-			a.g.Action.Title = osTitle(osProduct(f.Component.Name), f.Fix.Version)
+			if f.Component.Kind == inventory.KindOS {
+				a.g.Action.Title = osTitle(osProduct(f.Component.Name), f.Fix.Version)
+			} else {
+				// The whole action of the highest fix, so that the title and
+				// the command name the same version.
+				a.g.Action = f.Action
+			}
 		}
 		a.g.FindingKeys = append(a.g.FindingKeys, f.Key)
 		if tierRank[f.Tier] > tierRank[a.g.Tier] {

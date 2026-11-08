@@ -470,13 +470,84 @@ func TestOutputJSON(t *testing.T) {
 	}
 }
 
-func TestGroupSplitsOnTitle(t *testing.T) {
+// A finding with no fix version keeps its title in the group key: two no-fix
+// titles of one component say two different things to do.
+func TestGroupSplitsOnTitleWithNoFix(t *testing.T) {
 	a := imageFinding(1, "sha256:abc", List, feed.SeverityHigh)
-	a.Action.Title = "one"
+	a.Action.Title, a.Fix = "one", match.Fix{NoFix: true}
 	b := imageFinding(2, "sha256:abc", List, feed.SeverityHigh)
-	b.Action.Title = "two"
+	b.Action.Title, b.Fix = "two", match.Fix{NoFix: true}
 	if got := Group([]Finding{a, b}); len(got) != 2 {
 		t.Errorf("got %d groups, want 2 for two titles", len(got))
+	}
+}
+
+// TestGroupMakesOneActionPerPackageLine checks T2 of the agent dry run: the
+// flaws of one component in one place that one update fixes are one action,
+// to the highest fix that they need, with the title and command of that fix.
+// A fix in another major is a bigger step, so those flaws make their own
+// action, also to the highest fix. Each place keeps its own action.
+func TestGroupMakesOneActionPerPackageLine(t *testing.T) {
+	nanoid := npmComp("nanoid", "3.3.4")
+	other := nanoid
+	other.Location = inventory.Location{Path: "/code/other", Repo: "/code/other"}
+	other.Dep = &inventory.DepInfo{LockFile: "/code/other/package-lock.json", Direct: true, DirectKnown: true}
+	python := runtimeComp(feed.EcoRuntime, "python", "3.10.4", "pyenv")
+	runtime := func(id string, fixed ...string) match.Match {
+		m := npmMatch(python, id, fixed...)
+		m.Affected.Action.Type = ActionUpdateApp
+		return m
+	}
+	tests := []struct {
+		name string
+		ms   []match.Match
+		// want maps the fix of each group to the vulnerability IDs of its
+		// findings. The fixes are unique among the findings of a row.
+		want map[string][]string
+	}{
+		{"two fixes in one place give one action to the higher", []match.Match{
+			npmMatch(nanoid, "CVE-2026-1", "3.3.16"),
+			npmMatch(nanoid, "CVE-2026-2", "3.3.18"),
+		}, map[string][]string{"3.3.18": {"CVE-2026-1", "CVE-2026-2"}}},
+		{"two places stay two actions", []match.Match{
+			npmMatch(nanoid, "CVE-2026-1", "3.3.16"),
+			npmMatch(other, "CVE-2026-2", "3.3.18"),
+		}, map[string][]string{"3.3.16": {"CVE-2026-1"}, "3.3.18": {"CVE-2026-2"}}},
+		{"a fix in another major is its own action, to the highest major fix", []match.Match{
+			runtime("CVE-2026-1", "3.10.12", "3.12.1"),
+			runtime("CVE-2026-2", "3.12.1"),
+			runtime("CVE-2026-3", "3.11.5"),
+		}, map[string][]string{"3.10.12": {"CVE-2026-1"}, "3.12.1": {"CVE-2026-2", "CVE-2026-3"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := Build(tt.ms, nil, now)
+			groups := Group(fs)
+			if len(groups) != len(tt.want) {
+				t.Fatalf("groups = %+v, want %d", groups, len(tt.want))
+			}
+			for fix, ids := range tt.want {
+				// The group takes the whole action of the finding with its
+				// fix, so the title and the command name the same version.
+				var src Finding
+				var keys []string
+				for _, f := range fs {
+					if f.Fix.Version == fix {
+						src = f
+					}
+					if slices.Contains(ids, f.VulnID) {
+						keys = append(keys, f.Key)
+					}
+				}
+				slices.Sort(keys)
+				found := slices.ContainsFunc(groups, func(g ActionGroup) bool {
+					return slices.Equal(g.FindingKeys, keys) && g.Action.Title == src.Action.Title && g.Action.Command == src.Action.Command
+				})
+				if !found {
+					t.Errorf("groups = %+v, want one with the action %+v and the keys %v", groups, src.Action, keys)
+				}
+			}
+		})
 	}
 }
 
