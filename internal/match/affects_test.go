@@ -109,17 +109,35 @@ func TestAffects(t *testing.T) {
 		{"a limit below its introduced proves nothing", "npm", feed.Affected{Ranges: []feed.Range{
 			rng("ECOSYSTEM", intro("2.0.0"), limit("1.5.0")),
 		}}, "3.0.0", false, ErrRangeInverted},
-		{"one inverted pair makes the whole range prove nothing", "npm", feed.Affected{Ranges: []feed.Range{
+		// The pairs of a range that close above where they open still prove
+		// a hit when another pair of the same range is inverted (rulings R430
+		// and R470).
+		{"a well-ordered pair beside an inverted pair of the same range proves a hit", "npm", feed.Affected{Ranges: []feed.Range{
 			rng("ECOSYSTEM", intro("0"), fixed("1.1.0"), intro("1.5.0"), fixed("1.4.0")),
-		}}, "1.0.0", false, ErrRangeInverted},
+		}}, "1.0.0", true, nil},
+		{"a well-ordered pair proves a hit beside a range that misses", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("1.0"), fixed("1.5"), intro("2.0"), fixed("1.9")),
+			rng("ECOSYSTEM", intro("3.0"), fixed("3.1")),
+		}}, "1.2", true, nil},
+		{"a version outside every well-ordered pair of a range with an inverted pair proves nothing", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("1.0"), fixed("1.5"), intro("2.0"), fixed("1.9")),
+		}}, "1.7", false, ErrRangeInverted},
+		{"a well-ordered last affected pair includes its bound beside an inverted pair", "npm", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("1.0.0"), last("1.2.0"), intro("3.0.0"), fixed("2.0.0")),
+		}}, "1.2.0", true, nil},
+		{"a well-ordered limit pair excludes its bound beside an inverted pair", "npm", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("1.0.0"), limit("1.2.0"), intro("3.0.0"), fixed("2.0.0")),
+		}}, "1.2.0", false, ErrRangeInverted},
 		{"an inverted range beside a range that hits", "npm", feed.Affected{Ranges: []feed.Range{
 			rng("SEMVER", intro("1.17.0"), fixed("1.3.0")),
 			rng("SEMVER", intro("3.0.0"), fixed("3.30.0")),
 		}}, "3.29.9", true, nil},
-		{"an inverted range beside a range that misses", "npm", feed.Affected{Ranges: []feed.Range{
+		// A range that cleanly misses does not outweigh an inverted range:
+		// the inverted range may hide the real interval (ruling R470).
+		{"an inverted range beside a range that misses is still a doubt", "npm", feed.Affected{Ranges: []feed.Range{
 			rng("SEMVER", intro("1.17.0"), fixed("1.3.0")),
 			rng("SEMVER", intro("0"), fixed("1.0.0")),
-		}}, "3.29.9", false, nil},
+		}}, "3.29.9", false, ErrRangeInverted},
 		{"an inverted range beside a range of another type", "npm", feed.Affected{Ranges: []feed.Range{
 			rng("GIT", intro("0"), fixed("abc123")),
 			rng("SEMVER", intro("1.17.0"), fixed("1.3.0")),
@@ -128,10 +146,10 @@ func TestAffects(t *testing.T) {
 			rng("SEMVER", intro("1.17.0"), fixed("1.3.0")),
 			rng("SEMVER", intro("latest")),
 		}}, "3.29.9", false, version.ErrNotComparable},
-		{"an inverted range beside a list that does not hold the version", "npm", feed.Affected{
+		{"an inverted range beside a list that does not hold the version is still a doubt", "npm", feed.Affected{
 			Ranges:   []feed.Range{rng("SEMVER", intro("1.17.0"), fixed("1.3.0"))},
 			Versions: []string{"2.0.0"},
-		}, "3.29.9", false, nil},
+		}, "3.29.9", false, ErrRangeInverted},
 		// The Zoom app writes its build number after the version (ruling R432).
 		{"the Zoom shape: a version with a build number above the fix", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
 			rng("ECOSYSTEM", intro("0"), fixed("5.2.0")),

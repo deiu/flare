@@ -398,9 +398,9 @@ func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
 }
 
 // TestMatchRecordWithAnInvertedRange holds the Cursor record of the agent dry
-// run (M2): "introduced 1.17, fixed 1.3". An inverted range proves nothing,
-// so the record is a doubt only when nothing else in it can decide, and its
-// fixed version is never offered as a fix (rulings R430 and R431).
+// run (M2): "introduced 1.17, fixed 1.3". An inverted pair proves nothing,
+// so the record is a doubt unless something else in it proves a hit, and
+// its fixed version is never offered as a fix (rulings R430, R431 and R470).
 func TestMatchRecordWithAnInvertedRange(t *testing.T) {
 	entry := func(fixes []string, ranges ...feed.Range) feed.Affected {
 		return feed.Affected{
@@ -430,18 +430,23 @@ func TestMatchRecordWithAnInvertedRange(t *testing.T) {
 		{"the fixed version of an inverted range is not a fix above the installed version", cursor("1.0"),
 			record(entry([]string{"1.3"}, inverted)),
 			true, NotSure, []string{ReasonRangeInverted}, []string{}},
-		{"a range that misses decides beside an inverted range", cursor("3.29.9"),
+		{"a range that misses beside an inverted range leaves a doubt", cursor("3.29.9"),
 			record(entry([]string{"1.3", "1.0"}, inverted, rng("ECOSYSTEM", intro("0"), fixed("1.0")))),
-			false, "", nil, nil},
+			true, NotSure, []string{ReasonRangeInverted}, []string{"1.0"}},
 		{"a range that hits decides beside an inverted range, with its own fix only", cursor("3.29.9"),
 			record(entry([]string{"1.3", "3.30"}, inverted, rng("ECOSYSTEM", intro("3.0"), fixed("3.30")))),
 			true, Certain, nil, []string{"3.30"}},
 		{"a fixed version that a usable range also has stays a fix", cursor("1.2"),
 			record(entry([]string{"1.5"}, rng("ECOSYSTEM", intro("2.0"), fixed("1.5")), rng("ECOSYSTEM", intro("1.0"), fixed("1.5")))),
 			true, Certain, nil, []string{"1.5"}},
-		{"an entry that misses decides beside an entry with only an inverted range", cursor("3.29.9"),
+		{"an entry that misses beside an entry with only an inverted range leaves a doubt", cursor("3.29.9"),
 			record(entry([]string{"1.3"}, inverted), entry([]string{"1.0"}, rng("ECOSYSTEM", intro("0"), fixed("1.0")))),
-			false, "", nil, nil},
+			true, NotSure, []string{ReasonRangeInverted}, []string{}},
+		{"a well-ordered pair of a range with an inverted pair proves a hit, with its own fix only", cursor("1.2"),
+			record(entry([]string{"1.5", "1.9", "3.1"},
+				rng("ECOSYSTEM", intro("1.0"), fixed("1.5"), intro("2.0"), fixed("1.9")),
+				rng("ECOSYSTEM", intro("3.0"), fixed("3.1")))),
+			true, Certain, nil, []string{"1.5", "3.1"}},
 		{"an entry that cannot be compared names its reason beside an inverted entry", cursor("3.29.9"),
 			record(entry([]string{"1.3"}, inverted), entry(nil, rng("ECOSYSTEM", intro("x")))),
 			true, NotSure, []string{ReasonVersionNotComparable}, []string{}},

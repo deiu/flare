@@ -22,9 +22,10 @@ const (
 // are kept as the feed writes them.
 const (
 	ReasonVersionNotComparable = "version_not_comparable"
-	// ReasonRangeInverted marks a record whose only usable ranges close
-	// below where they open, such as "introduced 1.17, fixed 1.3" (ruling
-	// R430). Such a range is a data error and proves nothing either way.
+	// ReasonRangeInverted marks a record with a range that closes below
+	// where it opens, such as "introduced 1.17, fixed 1.3", when nothing in
+	// the record proves a hit (rulings R430 and R470). Such a range is a
+	// data error and cannot rule the installed version out.
 	ReasonRangeInverted      = "range_inverted"
 	ReasonHomebrewVsUpstream = "homebrew_vs_upstream"
 	ReasonVendorBuild        = "vendor_build"
@@ -78,9 +79,9 @@ type Match struct {
 //
 // A version that cannot be compared counts as affected with the reason
 // version_not_comparable: hiding a real problem behind a guess is the second
-// worst outcome (docs/conventions/doubt-means-not-sure.md). A record whose
-// only usable ranges are inverted counts as affected with the reason
-// range_inverted, for the same reason (ruling R430). Any other error stops
+// worst outcome (docs/conventions/doubt-means-not-sure.md). A record with an
+// inverted range and no proven hit counts as affected with the reason
+// range_inverted, for the same reason (rulings R430 and R470). Any other error stops
 // the match, because a partial list would read as fewer problems.
 func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 	var out []Match
@@ -117,15 +118,14 @@ func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 // version wins over the version on disk because it is the copy that is
 // exposed now.
 //
-// An entry whose only usable ranges are inverted is weaker than one that
-// cannot be compared: it is a doubt only when no other entry and no other
-// version decided, so an entry that cleanly misses wins over it (ruling
-// R430).
+// An entry with an inverted range is weaker than one that cannot be
+// compared, so the reason version_not_comparable wins. An entry that cleanly
+// misses does not outweigh it: the inverted range may hide the real interval,
+// so the record stays a doubt (rulings R430 and R470).
 func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 	name := edb.NormalizeName(c.Ecosystem, c.Name)
 	var doubtEntry, invertedEntry *feed.Affected
 	var doubtVersion, invertedVersion string
-	decided := false
 	for _, v := range checkedVersions(c) {
 		for i := range rec.Affected {
 			a := rec.Affected[i]
@@ -150,15 +150,13 @@ func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 				return Match{}, false, err
 			case hit:
 				return newMatch(c, rec, a, v, ""), true, nil
-			default:
-				decided = true
 			}
 		}
 	}
 	if doubtEntry != nil {
 		return newMatch(c, rec, *doubtEntry, doubtVersion, ReasonVersionNotComparable), true, nil
 	}
-	if invertedEntry != nil && !decided {
+	if invertedEntry != nil {
 		return newMatch(c, rec, *invertedEntry, invertedVersion, ReasonRangeInverted), true, nil
 	}
 	return Match{}, false, nil

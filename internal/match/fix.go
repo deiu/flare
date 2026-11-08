@@ -6,11 +6,12 @@ import (
 )
 
 // usableFixedVersions returns the fixed versions of a without each one that
-// only an inverted range names (ruling R431). The pipeline builds the list
-// from the fixed events of every range, so a range such as "introduced 1.17,
-// fixed 1.3" would offer 1.3 as the fix to a person on 1.0. An inverted range
-// proves nothing, so none of its fixed versions is a fix; a version that a
-// usable range also names stays. The list is filtered, not rebuilt from the
+// only an inverted range names, unless it closes an ordered pair of that
+// range (rulings R431 and R470). The pipeline builds the list from the fixed
+// events of every range, so a range such as "introduced 1.17, fixed 1.3"
+// would offer 1.3 as the fix to a person on 1.0. In an inverted range only
+// the closer of an ordered pair is a fix, because only such a pair can prove
+// a hit; a version that a usable range also names stays. The list is filtered, not rebuilt from the
 // ranges, because a converter may add a fixed version that no range event
 // holds. The engine does this, and not only the pipeline, because a feed that
 // is already published keeps the wrong range until its record changes.
@@ -20,13 +21,21 @@ func usableFixedVersions(ecosystem string, a feed.Affected) []string {
 		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
 			continue
 		}
-		inverted := isInverted(ecosystem, r)
+		if isInverted(ecosystem, r) {
+			for _, e := range r.Events {
+				if e.Fixed != "" {
+					dropped[e.Fixed] = true
+				}
+			}
+			for _, p := range orderedPairs(ecosystem, r) {
+				if p[1].Fixed != "" {
+					backed[p[1].Fixed] = true
+				}
+			}
+			continue
+		}
 		for _, e := range r.Events {
-			switch {
-			case e.Fixed == "":
-			case inverted:
-				dropped[e.Fixed] = true
-			default:
+			if e.Fixed != "" {
 				backed[e.Fixed] = true
 			}
 		}
@@ -53,8 +62,8 @@ type Fix struct {
 	// NoFix is true when no fixed version qualifies.
 	NoFix bool `json:"no_fix"`
 	// Unknown is true when the data cannot tell whether a fix exists: the
-	// record has no range, the installed version cannot be compared, or the
-	// only range is inverted. NoFix is then false, because "no fix" is a
+	// record has no range, the installed version cannot be compared, or an
+	// inverted range leaves the match in doubt. NoFix is then false, because "no fix" is a
 	// claim that only a usable range can prove (agent dry run, M3). ChooseFix
 	// never sets it; the finding does, from the reasons of the match.
 	Unknown bool `json:"unknown,omitempty"`

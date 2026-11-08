@@ -15,9 +15,10 @@ import (
 	"github.com/deiu/flare/internal/version"
 )
 
-// ErrRangeInverted means that every range of an entry that Flare can evaluate
-// is inverted: a fixed, last_affected or limit event written right after an
-// introduced event has a lower version than it (ruling R430). It does not
+// ErrRangeInverted means that a range of the entry is inverted, so the entry
+// cannot rule the installed version out: a fixed, last_affected or limit
+// event written right after an introduced event has a lower version than it,
+// and nothing in the entry proves a hit (rulings R430 and R470). It does not
 // wrap version.ErrNotComparable, because the caller gives it its own reason.
 var ErrRangeInverted = errors.New("range closes below the version where it opens")
 
@@ -35,9 +36,11 @@ var ErrRangeInverted = errors.New("range closes below the version where it opens
 // is an error wrapping version.ErrNotComparable. A match found elsewhere in the
 // entry still wins over such an error, because the match is proven.
 //
-// An inverted range is skipped like a range of another type: the other
-// ranges and the versions list decide, and only when nothing else is left
-// to evaluate is the result ErrRangeInverted (ruling R430).
+// In an inverted range only the pairs that close above where they open are
+// read, and each one can prove a hit. When nothing in the entry proves a hit,
+// an inverted range makes the result ErrRangeInverted, also beside a range
+// that cleanly misses, because the inverted pair may hide the real interval
+// (rulings R430 and R470). A range that cannot be compared outranks it.
 func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) {
 	if len(a.Ranges) == 0 && len(a.Versions) == 0 {
 		return true, nil
@@ -76,9 +79,8 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 			continue
 		}
 		hit, err := inRange(ecosystem, r, installed)
-		// An inverted range is not noted as an error, because a noted error
-		// outranks a clean miss of another range. It is a doubt only when
-		// the entry has nothing else to decide by (ruling R430).
+		// An inverted range is counted apart from the noted errors, because
+		// a range that cannot be compared outranks it (ruling R430).
 		if errors.Is(err, ErrRangeInverted) {
 			inverted++
 			continue
@@ -96,10 +98,10 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 	if firstErr != nil {
 		return false, firstErr
 	}
+	if inverted > 0 {
+		return false, ErrRangeInverted
+	}
 	if evaluated == 0 && len(a.Versions) == 0 {
-		if inverted > 0 {
-			return false, ErrRangeInverted
-		}
 		return false, fmt.Errorf("no range of type SEMVER or ECOSYSTEM to evaluate: %w", version.ErrNotComparable)
 	}
 	return false, nil
@@ -120,8 +122,14 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 	// The check reads the written order, so it runs before the sort below,
 	// which would put the low closer first and leave the range open from
 	// the introduced version on: every newer version would be certain and
-	// have no fix.
+	// have no fix. The pairs that close above where they open still say
+	// which versions the record names as affected (ruling R470).
 	if isInverted(ecosystem, r) {
+		for _, p := range orderedPairs(ecosystem, r) {
+			if inPair(ecosystem, p, installed) {
+				return true, nil
+			}
+		}
 		return false, ErrRangeInverted
 	}
 
@@ -218,6 +226,51 @@ func isInverted(ecosystem string, r feed.Range) bool {
 		}
 	}
 	return false
+}
+
+// orderedPairs returns the pairs of r, an introduced event and the closer
+// written right after it, whose closer is above the introduced version, in
+// written order (ruling R470). A pair that is inverted, empty or cannot be
+// ordered (ruling R65) is left out, and so is an introduced event with no
+// closer after it: in a range that is known to hold a data error, an
+// interval that never closes is not proof.
+func orderedPairs(ecosystem string, r feed.Range) [][2]feed.Event {
+	var out [][2]feed.Event
+	for i := 0; i+1 < len(r.Events); i++ {
+		open, closer := r.Events[i], r.Events[i+1]
+		if open.Introduced == "" || closer.Introduced != "" {
+			continue
+		}
+		if _, err := eventVersion(closer); err != nil {
+			continue
+		}
+		if c, err := compareEvents(ecosystem, open, closer); err == nil && c < 0 {
+			out = append(out, [2]feed.Event{open, closer})
+		}
+	}
+	return out
+}
+
+// inPair reports whether installed is inside the interval of one ordered
+// pair, with the bound rules of the walk in inRange: a fixed or limit
+// version is not affected, a last_affected version is. A bound that cannot
+// be compared with installed proves no hit.
+func inPair(ecosystem string, p [2]feed.Event, installed string) bool {
+	if p[0].Introduced != "0" {
+		c, err := version.Compare(ecosystem, installed, p[0].Introduced)
+		if err != nil || c < 0 {
+			return false
+		}
+	}
+	cv, _ := eventVersion(p[1])
+	c, err := version.Compare(ecosystem, installed, cv)
+	if err != nil {
+		return false
+	}
+	if p[1].LastAffected != "" {
+		return c <= 0
+	}
+	return c < 0
 }
 
 // introducedThenCloser reports whether events are an introduced event and
