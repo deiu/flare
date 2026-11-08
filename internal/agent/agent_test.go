@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -389,7 +390,8 @@ func TestMissingShardsLeaveTheScanComplete(t *testing.T) {
 
 // TestNotCheckedGivesTheAgentACountOfUnmappedApps checks ruling R48 and
 // engine design 12.2: the agent does not get the full inventory, so the apps
-// that are not in the mapping reach it as one count; every other not checked
+// that are not in the mapping reach it only as a count, in their group (with
+// no sample) and in the inputs of their reason; every other not checked
 // entry, and the local output, keep their names.
 func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
 	o := testOptions(t)
@@ -403,27 +405,81 @@ func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
 		{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed},
 	}
 	saveOutput(t, o, out)
-
 	c := startServer(t, o)
-	r := c.tool("flare_not_checked", nil)
-	var got []inventory.NotChecked
-	if err := json.Unmarshal(r.body["not_checked"], &got); err != nil {
-		t.Fatalf("not_checked: %v", err)
+
+	var groups []notCheckedGroup
+	decode(t, c.tool("flare_not_checked", nil), "groups", &groups)
+	for _, g := range groups {
+		if g.Reason == inventory.ReasonNotInMapping && (g.Count != 2 || len(g.Samples) != 0) {
+			t.Errorf("the group of unmapped apps = %+v, want a count of 2 and no sample", g)
+		}
 	}
-	want := []inventory.NotChecked{
-		{Kind: inventory.KindApp, Name: "Broken", Location: "/Applications/Broken.app", Reason: inventory.ReasonUnparsed},
-		{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed},
-		{Kind: inventory.KindApp, Name: "2 apps not in the mapping", Reason: inventory.ReasonNotInMapping},
+	if len(groups) != 3 {
+		t.Errorf("groups = %+v, want one for each of the 3 reasons", groups)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("not_checked = %+v, want %+v", got, want)
+
+	tests := []struct {
+		reason string
+		want   []inventory.NotChecked
+	}{
+		{inventory.ReasonNotInMapping, []inventory.NotChecked{{Kind: inventory.KindApp, Name: "2 apps not in the mapping", Reason: inventory.ReasonNotInMapping}}},
+		{inventory.ReasonUnparsed, []inventory.NotChecked{{Kind: inventory.KindApp, Name: "Broken", Location: "/Applications/Broken.app", Reason: inventory.ReasonUnparsed}}},
+		{inventory.ReasonEcosystemNotInFeed, []inventory.NotChecked{{Kind: inventory.KindPackage, Name: "Cargo.lock", Location: "/code/Cargo.lock", Reason: inventory.ReasonEcosystemNotInFeed}}},
+	}
+	for _, tt := range tests {
+		var got []inventory.NotChecked
+		decode(t, c.tool("flare_not_checked", map[string]any{"reason": tt.reason}), "not_checked", &got)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("not_checked of %s = %+v, want %+v", tt.reason, got, tt.want)
+		}
 	}
 	var count int
-	if err := json.Unmarshal(c.tool("flare_status", nil).body["not_checked"], &count); err != nil || count != len(want) {
-		t.Errorf("status not_checked = %d (%v), want %d", count, err, len(want))
+	if err := json.Unmarshal(c.tool("flare_status", nil).body["not_checked"], &count); err != nil || count != 3 {
+		t.Errorf("status not_checked = %d (%v), want 3", count, err)
 	}
 	if local := lastOutput(t, o); len(local.NotChecked) != 4 {
 		t.Errorf("the saved output has %d not checked entries, want all 4", len(local.NotChecked))
+	}
+}
+
+// TestNotCheckedGroupsAManyInputsReason checks item A6 of the plan: 600
+// Cargo.lock files with one reason are one group with their count, the
+// sentence of the reason and 5 sample locations, and the inputs of the
+// reason come one page at a time.
+func TestNotCheckedGroupsAManyInputsReason(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.Texts = map[string]string{inventory.ReasonEcosystemNotInFeed: "The feed has no data for this ecosystem."}
+	for i := range 600 {
+		out.NotChecked = append(out.NotChecked, inventory.NotChecked{Kind: inventory.KindPackage, Name: "Cargo.lock",
+			Location: fmt.Sprintf("/code/crate%03d/Cargo.lock", i), Reason: inventory.ReasonEcosystemNotInFeed})
+	}
+	out.NotChecked = append(out.NotChecked, inventory.NotChecked{Kind: inventory.KindBaseImage, Name: "app:dev", Reason: inventory.ReasonNoTag})
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+
+	var groups []notCheckedGroup
+	decode(t, c.tool("flare_not_checked", nil), "groups", &groups)
+	want := []notCheckedGroup{
+		{Reason: inventory.ReasonEcosystemNotInFeed, Kind: inventory.KindPackage, Count: 600, Text: out.Texts[inventory.ReasonEcosystemNotInFeed],
+			Samples: []string{"/code/crate000/Cargo.lock", "/code/crate001/Cargo.lock", "/code/crate002/Cargo.lock", "/code/crate003/Cargo.lock", "/code/crate004/Cargo.lock"}},
+		{Reason: inventory.ReasonNoTag, Kind: inventory.KindBaseImage, Count: 1, Samples: []string{"app:dev"}},
+	}
+	if !reflect.DeepEqual(groups, want) {
+		t.Errorf("groups = %+v, want %+v", groups, want)
+	}
+
+	r := c.tool("flare_not_checked", map[string]any{"reason": inventory.ReasonEcosystemNotInFeed})
+	var page []inventory.NotChecked
+	var total int
+	var next *string
+	decode(t, r, "not_checked", &page)
+	decode(t, r, "total", &total)
+	decode(t, r, "next_cursor", &next)
+	if len(page) != defaultLimit || total != 600 || next == nil {
+		t.Errorf("first page: %d inputs of %d, next cursor %v; want %d of 600 and a cursor", len(page), total, next, defaultLimit)
 	}
 }
 

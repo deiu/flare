@@ -77,8 +77,10 @@ func (s *server) tools() []namedTool {
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix. flare_findings gives up to 50 at once."}, s.finding, true},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
 			Description: "The findings marked irrelevant, one page at a time, with who marked each one (owner or agent), why and when. flare_finding gives the details of one."}, s.marked, true},
-		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
-			Description: "What Flare found but could not check, with the reason. Apps that are not in the product mapping are given as one count. Not checked never means safe."}, s.notChecked, true},
+		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: schema(
+			text("reason", "Give the inputs of this reason, as a group gives it, one page at a time. Leave it out for the groups.", false),
+			limitParam, cursorParam),
+			Description: "What Flare found but could not check. With no reason: the groups, by reason and kind, the biggest first, each with its count, the sentence that explains the reason and up to 5 sample locations. With a reason: the inputs of that reason, one page at a time. Apps that are not in the product mapping are given only as a count. Not checked never means safe."}, s.notChecked, true},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
 			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told)."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
@@ -675,12 +677,88 @@ func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
 	return fields, nil
 }
 
-func (s *server) notChecked(context.Context, toolArgs) (map[string]any, error) {
+// notCheckedGroup is one reason and kind of the not checked list: how many
+// inputs it holds, the sentence of the reason and a few of their locations.
+type notCheckedGroup struct {
+	Reason  string         `json:"reason"`
+	Kind    inventory.Kind `json:"kind"`
+	Count   int            `json:"count"`
+	Text    string         `json:"text"`
+	Samples []string       `json:"samples"`
+}
+
+// notCheckedSamples is how many locations a group names.
+const notCheckedSamples = 5
+
+// notChecked gives the not checked list in groups, or the inputs of one
+// reason, one page at a time (ruling R448). The owner's Mac had 649 inputs,
+// 586 of them Cargo.lock files with one reason: the groups say that in a
+// few lines, and the agent asks for the inputs of a reason when it needs
+// them. The reason is not checked against a list: the agent copies it from
+// a group, and a reason that the scan does not have gives an empty page.
+func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, error) {
 	out, err := s.lastOutput()
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"last_scan": out.Generated, "not_checked": agentNotChecked(out.NotChecked)}, nil
+	if a.Reason == "" {
+		return map[string]any{"last_scan": out.Generated, "groups": notCheckedGroups(out)}, nil
+	}
+	offset, limit, err := pageOf(a, out.Generated)
+	if err != nil {
+		return nil, err
+	}
+	items := []inventory.NotChecked{}
+	for _, nc := range agentNotChecked(out.NotChecked) {
+		if nc.Reason == a.Reason {
+			items = append(items, nc)
+		}
+	}
+	page, fields := paged(items, offset, limit, out.Generated)
+	fields["last_scan"], fields["reason"], fields["text"], fields["not_checked"] = out.Generated, a.Reason, out.Texts[a.Reason], page
+	return fields, nil
+}
+
+// notCheckedGroups groups the not checked list by reason and kind, the
+// biggest group first. The apps that are not in the mapping keep the rule
+// of agentNotChecked (ruling R48): their group has their count and no
+// sample, because their names and paths are inventory.
+func notCheckedGroups(out finding.Output) []notCheckedGroup {
+	type key struct {
+		reason string
+		kind   inventory.Kind
+	}
+	index := map[key]int{}
+	groups := []notCheckedGroup{}
+	for _, nc := range out.NotChecked {
+		k := key{nc.Reason, nc.Kind}
+		i, ok := index[k]
+		if !ok {
+			i = len(groups)
+			index[k] = i
+			groups = append(groups, notCheckedGroup{Reason: nc.Reason, Kind: nc.Kind, Text: out.Texts[nc.Reason], Samples: []string{}})
+		}
+		g := &groups[i]
+		g.Count++
+		hidden := nc.Kind == inventory.KindApp && nc.Reason == inventory.ReasonNotInMapping
+		if !hidden && len(g.Samples) < notCheckedSamples {
+			where := nc.Location
+			if where == "" {
+				where = nc.Name
+			}
+			g.Samples = append(g.Samples, where)
+		}
+	}
+	slices.SortStableFunc(groups, func(a, b notCheckedGroup) int {
+		if a.Count != b.Count {
+			return b.Count - a.Count
+		}
+		if c := strings.Compare(a.Reason, b.Reason); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.Kind), string(b.Kind))
+	})
+	return groups
 }
 
 // agentNotChecked is the not checked list as the agent gets it (ruling R48).
