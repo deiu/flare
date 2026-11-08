@@ -245,17 +245,32 @@ func TestFlareThingsFiltersByWhenPlaceAndKind(t *testing.T) {
 // TestFlareThingGivesItsFindingsMostUrgentFirst checks flare_thing: the
 // thing with its actions and without its flaw list, plan and finding keys,
 // and its findings in brief form, most urgent first, one page at a time.
+// The brief form tells a finding whose data proves that no fix exists from
+// one whose data cannot say (fix_unknown, ruling R450), so an agent does
+// not tell the person "no fix yet" when Flare only cannot see the fix.
 func TestFlareThingGivesItsFindingsMostUrgentFirst(t *testing.T) {
 	// The keys sort in another order than the urgency, so that the order of
 	// the answer is the urgency and not the key order of the saved thing.
+	noFix := depFinding("/code/a", "pkg0", "CVE-2026-0100", finding.List, feed.SeverityLow)
+	noFix.Fix = match.Fix{NoFix: true}
+	unknownFix := depFinding("/code/a", "pkg2", "CVE-2026-0102", finding.List, feed.SeverityMedium)
+	unknownFix.Fix = match.Fix{Unknown: true}
 	o, _ := savedScan(t, []finding.Finding{
-		depFinding("/code/a", "pkg0", "CVE-2026-0100", finding.List, feed.SeverityLow),
+		noFix,
 		depFinding("/code/a", "pkg1", "CVE-2026-0101", finding.List, feed.SeverityHigh),
-		depFinding("/code/a", "pkg2", "CVE-2026-0102", finding.List, feed.SeverityMedium),
+		unknownFix,
 		depFinding("/code/a", "pkg3", "CVE-2026-0103", finding.List, feed.SeverityHigh),
 		depFinding("/code/a", "zeta", "CVE-2026-0001", finding.Notify, feed.SeverityCritical),
 	})
 	c := startServer(t, o)
+	type fix struct {
+		Version string `json:"fix_version"`
+		Unknown bool   `json:"fix_unknown"`
+	}
+	wantFix := map[string]fix{
+		"CVE-2026-0001": {"1.0.1", false}, "CVE-2026-0101": {"1.0.1", false}, "CVE-2026-0103": {"1.0.1", false},
+		"CVE-2026-0100": {"", false}, "CVE-2026-0102": {"", true},
+	}
 
 	r := c.tool("flare_thing", map[string]any{"thing_id": "repo|/code/a", "limit": 2})
 	var thing map[string]json.RawMessage
@@ -277,10 +292,18 @@ func TestFlareThingGivesItsFindingsMostUrgentFirst(t *testing.T) {
 	decode(t, r, "total", &total)
 	var vulns []string
 	for {
-		var page []brief
+		// The page is read through its JSON field names, because they are
+		// what the agent reads.
+		var page []struct {
+			VulnID string `json:"vuln_id"`
+			fix
+		}
 		decode(t, r, "findings", &page)
 		for _, b := range page {
 			vulns = append(vulns, b.VulnID)
+			if b.fix != wantFix[b.VulnID] {
+				t.Errorf("%s: fix_version %q, fix_unknown %v; want %+v", b.VulnID, b.Version, b.Unknown, wantFix[b.VulnID])
+			}
 		}
 		var next *string
 		decode(t, r, "next_cursor", &next)
@@ -467,32 +490,5 @@ func TestANotificationNamesTheRecordAndItsGroup(t *testing.T) {
 		if e := byKey[tt.key]; e.VulnID != tt.wantVuln || e.Group != tt.wantGroup {
 			t.Errorf("%s: vuln_id %q, group %q; want %q and %q", tt.name, e.VulnID, e.Group, tt.wantVuln, tt.wantGroup)
 		}
-	}
-}
-
-// TestTheBriefFormTellsAnUnknownFixFromNoFix checks that an agent can tell
-// the two findings with no fix version apart: one whose data proves that no
-// fix exists, and one whose data cannot say (match.Fix.Unknown, ruling R450).
-func TestTheBriefFormTellsAnUnknownFixFromNoFix(t *testing.T) {
-	base := depFinding("/code/a", "pkg", "CVE-2026-0300", finding.List, feed.SeverityHigh)
-	tests := []struct {
-		name        string
-		fix         match.Fix
-		wantVersion string
-		wantUnknown bool
-	}{
-		{"a fix", match.Fix{Version: "1.0.1"}, "1.0.1", false},
-		{"no fix", match.Fix{NoFix: true}, "", false},
-		{"an unknown fix", match.Fix{Unknown: true}, "", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := base
-			f.Fix = tt.fix
-			b := briefOf(f)
-			if b.FixVersion != tt.wantVersion || b.FixUnknown != tt.wantUnknown {
-				t.Errorf("fix_version %q, fix_unknown %v; want %q, %v", b.FixVersion, b.FixUnknown, tt.wantVersion, tt.wantUnknown)
-			}
-		})
 	}
 }
