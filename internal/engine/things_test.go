@@ -658,15 +658,26 @@ func TestADamagedStoredRowDoesNotStopTheScan(t *testing.T) {
 	}
 }
 
-// TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone checks agent dry run I4,
-// I5 and T3 for the stored things of a build before them: a linked worktree
-// was a repo thing of its own, a project in the home folder kept in Git was
-// the thing of the home folder, and a Go toolchain in the module cache had
-// the manager goroot. The findings and their keys stay, so each old thing
-// must leave with no done row, and only the new IDs stay stored. Each old row
-// has the paths of its findings, so a key that no longer matched would make
-// it look done, and the test would fail.
-func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
+// idChange is the state of TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone
+// and of the tests that build on it: the options of the scans, the output
+// of the first scan, the rows that a build before the groups stored (each
+// under its old ID), and the new IDs.
+type idChange struct {
+	o      Options
+	out    finding.Output
+	rows   []edb.ThingRow
+	newIDs []string
+}
+
+// storedBeforeTheGroups scans a linked worktree, a project in the home folder
+// kept in Git and a Go toolchain in the module cache, and then stores the
+// things as a build before agent dry run I4, I5 and T3 did: the worktree was
+// a repo thing of its own, the project was the thing of the home folder, and
+// the toolchain had the manager goroot. Each old row has the keys and paths
+// of its findings. The new IDs are the main repo, the project and the
+// toolchain, in that order.
+func storedBeforeTheGroups(t *testing.T) idChange {
+	t.Helper()
 	o := thingOptions(t, AreaCode, AreaMac)
 	o.Home = resolved(t, o.Home)
 	base := resolved(t, t.TempDir())
@@ -727,6 +738,18 @@ func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
 	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion) }); err != nil {
 		t.Fatal(err)
 	}
+	return idChange{o: o, out: out, rows: rows, newIDs: newIDs}
+}
+
+// TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone checks agent dry run I4,
+// I5 and T3 for the stored things of a build before them. The findings and
+// their keys stay, so each old thing must leave with no done row, and only
+// the new IDs stay stored. Each old row has the paths of its findings, so a
+// key that no longer matched would make it look done, and the test would
+// fail.
+func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
+	c := storedBeforeTheGroups(t)
+	o, rows, newIDs := c.o, c.rows, c.newIDs
 
 	_, done, _ := outThings(t, mustRun(t, at(o, 1)))
 	if len(done) != 0 {
