@@ -62,8 +62,8 @@ type Fix struct {
 	// NoFix is true when no fixed version qualifies.
 	NoFix bool `json:"no_fix"`
 	// Unknown is true when the data cannot tell whether a fix exists: the
-	// record has no range, the installed version cannot be compared, or an
-	// inverted range leaves the match in doubt. NoFix is then false, because "no fix" is a
+	// matched entry has no range, the installed version cannot be compared,
+	// or an inverted range leaves the match in doubt (ruling R472). NoFix is then false, because "no fix" is a
 	// claim that only a usable range can prove (agent dry run, M3). ChooseFix
 	// never sets it; the finding does, from the reasons of the match.
 	Unknown bool `json:"unknown,omitempty"`

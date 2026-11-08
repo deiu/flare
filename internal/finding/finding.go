@@ -170,7 +170,7 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	keyed.Version = m.Version
 
 	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
-	if fix.NoFix && fixUnknown(m.Reasons) {
+	if fix.NoFix && fixUnknown(m) {
 		fix = match.Fix{Unknown: true}
 	}
 
@@ -252,18 +252,28 @@ func FactsOf(f Finding) Facts {
 	return facts
 }
 
-// fixUnknown reports whether the reasons of a match leave the fix unknown
-// when ChooseFix finds none (agent dry run, M3). With no range, a version
-// that cannot be compared or only an inverted range, "no fixed version above
-// the installed one" proves nothing: a Microsoft record whose bound was the
-// word "publication" has no range at all, and saying "no fix exists" for it
-// would send the person to remove a product that an update fixes. Any other
-// doubt (a vendor build, a mapping that is not exact) still has a usable
-// range, so its "no fix" stands.
-func fixUnknown(reasons []string) bool {
-	for _, r := range reasons {
-		switch r {
-		case match.HintNoVersionRange, match.ReasonVersionNotComparable, match.ReasonRangeInverted:
+// fixUnknown reports whether a match leaves the fix unknown when ChooseFix
+// finds none (agent dry run, M3). When the matched entry has no range and no
+// versions, the installed version cannot be compared or an inverted range
+// leaves the match in doubt, "no fixed version above the installed one"
+// proves nothing: a Microsoft record whose bound was the word "publication"
+// has no range at all, and saying "no fix exists" for it would send the
+// person to remove a product that an update fixes. Any other doubt (a
+// vendor build, a mapping that is not exact) still has a usable range, so
+// its "no fix" stands.
+//
+// The reason no_version_range counts only when the matched entry has no
+// range and no versions: the converters set that hint on the whole record
+// when one product or package lost its ranges, so it also reaches the match
+// of another entry whose range is usable and proves "no fix" (ruling R472).
+// The matcher adds the reason to every match of an entry with no range, so
+// the two tests together are true exactly for such an entry.
+func fixUnknown(m match.Match) bool {
+	noRange := len(m.Affected.Ranges) == 0 && len(m.Affected.Versions) == 0
+	for _, r := range m.Reasons {
+		switch {
+		case r == match.HintNoVersionRange && noRange,
+			r == match.ReasonVersionNotComparable, r == match.ReasonRangeInverted:
 			return true
 		}
 	}

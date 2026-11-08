@@ -666,30 +666,36 @@ func TestAnEmptyOutputHasNoFeedTimeAndAnEmptyFailedAreaList(t *testing.T) {
 
 // TestAFixIsUnknownOnlyWhenTheDataCannotTell checks M3 of the agent dry run:
 // "no fix" needs a comparable installed version, a usable range and no fixed
-// version above the installed one. A match that is doubted because its record
-// has no range, its version cannot be compared or its only range is inverted
-// says nothing about a fix, so its fix is unknown, not missing.
+// version above the installed one. A match whose entry has no range, whose
+// version cannot be compared or whose record has an inverted range says
+// nothing about a fix, so its fix is unknown, not missing. The record hint
+// no_version_range alone does not decide: the converters set it on the whole
+// record when one product lost its ranges (ruling R472).
 func TestAFixIsUnknownOnlyWhenTheDataCannotTell(t *testing.T) {
+	usable := []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}}}}
 	cases := []struct {
 		name             string
+		ranges           []feed.Range
 		reasons          []string
 		fixed            []string
 		wantNoFix        bool
 		wantUnknown      bool
 		wantFixedVersion string
 	}{
-		{"a usable range with no fix above is no fix", nil, nil, true, false, ""},
-		{"a fix only below is no fix", nil, []string{"0.9.0"}, true, false, ""},
-		{"a fix above is a fix", nil, []string{"1.1.0"}, false, false, "1.1.0"},
-		{"no range and no fix is unknown", []string{match.HintNoVersionRange}, nil, false, true, ""},
-		{"a version that cannot be compared is unknown", []string{match.ReasonVersionNotComparable}, nil, false, true, ""},
-		{"an inverted range is unknown", []string{match.ReasonRangeInverted}, nil, false, true, ""},
-		{"no range with a fix above keeps the fix", []string{match.HintNoVersionRange}, []string{"1.1.0"}, false, false, "1.1.0"},
-		{"another doubt with no fix stays no fix", []string{match.ReasonVendorBuild}, nil, true, false, ""},
+		{"a usable range with no fix above is no fix", usable, nil, nil, true, false, ""},
+		{"a fix only below is no fix", usable, nil, []string{"0.9.0"}, true, false, ""},
+		{"a fix above is a fix", usable, nil, []string{"1.1.0"}, false, false, "1.1.0"},
+		{"an entry with no range and no fix is unknown", nil, []string{match.HintNoVersionRange}, nil, false, true, ""},
+		{"a version that cannot be compared is unknown", usable, []string{match.ReasonVersionNotComparable}, nil, false, true, ""},
+		{"an inverted range is unknown", usable, []string{match.ReasonRangeInverted}, nil, false, true, ""},
+		{"an entry with no range and a fix above keeps the fix", nil, []string{match.HintNoVersionRange}, []string{"1.1.0"}, false, false, "1.1.0"},
+		{"another doubt with no fix stays no fix", usable, []string{match.ReasonVendorBuild}, nil, true, false, ""},
+		{"the record hint of no range beside an entry with a usable range stays no fix", usable, []string{match.HintNoVersionRange}, nil, true, false, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			m := npmMatch(npmComp("a", "1.0.0"), "CVE-2026-9", c.fixed...)
+			m.Affected.Ranges = c.ranges
 			if len(c.reasons) > 0 {
 				m.Reasons, m.Confidence = c.reasons, match.NotSure
 			}
