@@ -1,6 +1,6 @@
 # Flare: QA plans
 
-This file holds the live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app, section 4c is the check of app stages 3 and 4, section 4d is the check of phase 1 of the feed hosting (the feed decoupling), section 4e is the check of the Docker feed service, and section 4f is the check of phases 2 and 3 of the feed hosting.
+This file holds the live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app, section 4c is the check of app stages 3 and 4, section 4d is the check of phase 1 of the feed hosting (the feed decoupling), section 4e is the check of the Docker feed service, section 4f is the check of phases 2 and 3 of the feed hosting, and section 4g is the check of the fixes of the agent dry run.
 
 The engine check is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.
 
@@ -527,6 +527,22 @@ Tests could not settle these. Look at them during part B:
 - A missing credentials file stops `docker compose up` and the one-off container of the guard (`make docker-rebuild` then stops with "could not look into the volume"). The agent checked only `docker compose config`, and `config --quiet` exits 0 when the file is missing. To check it, rename `r2.credentials` for a moment and run `make docker-rebuild`: it must stop before it makes new containers. Rename the file back and run `make docker-rebuild` again.
 - Compose reads `COMPOSE_FILE` and a path with spaces without quotes from `.env`. `docker compose config | grep -E 'source:|file:'` reads the files and starts nothing. It must show the full path of the folder of your config copy and of `r2.credentials`.
 - The number of files with no `x-amz-meta-sha256` that `upload --check` prints (step 9). Tell the agent.
+
+Tell the agent what looks wrong.
+
+## 4g. Agent dry run fixes, please verify
+
+On 2026-11-08 an agent read your real data through the Flare MCP server, with the read tools only. It found false alarms, actions that nobody can do, and answers too big for an MCP client. The fixes are built (plan `docs/superpowers/plans/2026-11-08-agent-dry-run-fixes.md`, rulings R426 to R465). An agent built them with tests only. It did not run the pipeline, scan your Mac with the new engine or run the app. Do these steps **(owner)**.
+
+1. **Pipeline.** Build the pipeline again (`make pipeline`, or `make docker-rebuild` for the Docker service) and let the launchd job or the service do its next run. That run converts every cvelist record again, once, because the converter version changed (R427). It takes longer than an hourly run and publishes one large delta, because many summaries now end at a word with `…` (R428). OSV and Node.js summaries change only when their records change (R429). The run must exit 0 (or 5 when only the upload failed).
+2. **App.** Build the app (`scripts/build-app.sh`), install it (`make install`) and press "Scan now". The first scan reads every input and matches every component again, because the cache version changed (R433, R439). It can take longer than usual.
+3. **Apps with no range.** VS Code (CVE-2020-0604 and the others), iTerm (CVE-2024-38395, CVE-2024-38396) and the OpenSSL flaws of Homebrew are no longer near the top with "remove the app". Each of these flaws shows "Flare cannot tell which versions of <name> have this flaw: check the advisory" and is in the list, not near the top, so VS Code and iTerm move to "later" (R450 to R452). Homebrew keeps its time word from its other flaws. This is the change to the tier table that you must approve (`docs/DECISIONS.md`, section 4, item 13).
+4. **Zoom and Cursor.** The Zoom flaws that were fixed in 5.2.0 and earlier are gone, because `7.1.9 (88375)` now compares as `7.1.9` (R432). Cursor CVE-2025-54133 is no longer a certain flaw with no fix (R430).
+5. **Runtimes.** Python 3.9 of the Command Line Tools has one action, "Update the Command Line Tools", with the effort "Update", not "Restart" (R454). The Go toolchains in `~/go/pkg/mod/golang.org/toolchain@...` show "Raise the Go toolchain line to <version>" (R455), as `runtime|gotoolchain|stdlib|1.25` and `1.26`.
+6. **Repos.** A repo with linked worktrees is one thing, and its worktrees are folders of its plan, not things of their own (R458). A project with no `.git` of its own under your home folder repo is a thing of its own, not a thing named after your home folder (R436). No thing of this change shows as done. In the plan of a pnpm workspace, the packages that a member `package.json` lists are direct packages with a manifest line, and the note "Flare cannot tell whether package.json lists" is gone for them (R435, R459). Each row of the override snippet has a version range in its key, for example `"uuid@>=11.1.0 <11.1.1": "11.1.1"` (R460). An npm refresh step no longer says that a parent holds a package when an earlier update step moves that parent (R465).
+7. **Not checked.** The `Cargo.lock` files of a `.cargo` folder inside a project and the `managed_components` entries are gone (R434). `gcr.io/distroless/static-debian12:nonroot` is checked as Debian 12, and `nginx:alpine` and `rust:latest` show "no exact version" (R437).
+8. **Reasons.** Docker no longer says "Reachable from the internet" while it is in "later" (R462).
+9. **MCP.** In Claude Code with the Flare MCP server (`README.md`, section 3), ask the agent to review the fixes of your Mac again. The agent must read `flare_things` and `flare_actions` with no error about the size. Each default answer must stay under 100 KB; the test proved this with a scan of 15000 findings. Check the answers that the test could not size: `flare_repo_plan` of your biggest pnpm workspace, and `flare_findings` with 50 keys. If a client rejects an answer because of its output schema, tell the agent: the schema is loose on purpose (R444 to R449).
 
 Tell the agent what looks wrong.
 
