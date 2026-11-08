@@ -52,14 +52,19 @@ const maxGitFileLine = 4096
 //     group is the working folder of the main repo, so that the worktree and
 //     the main folder make one thing. memo keeps that answer per repo, so the
 //     .git file of a repo is read once in a scan.
-//   - A repo above every chosen folder that holds the file, such as the home
-//     folder kept in Git, holds many projects that the person sees as
-//     separate. The group is the first folder below the nearest chosen folder
-//     on the path of the file, or that chosen folder for a file directly in
-//     it.
+//   - The home folder kept in Git (dotfiles), or a repo above the home, holds
+//     many projects that the person sees as separate. When such a repo is
+//     above every chosen folder that holds the file, the group is the first
+//     folder below the nearest chosen folder on the path of the file, or that
+//     chosen folder for a file directly in it.
 //
-// It returns "" in every other case, and then the things use Repo.
-func GroupOf(path, repo string, roots []string, memo map[string]string) string {
+// It returns "" in every other case, and then the things use Repo. That
+// includes a repo between the home and the chosen folder: the path alone
+// cannot tell it from a home kept in Git, and it is most likely a real repo
+// (a monorepo) whose sub-folder the person chose, which must stay one thing.
+// home is the person's home folder, resolved like the chosen folders
+// (Folders.Home); with "" the second case never applies.
+func GroupOf(path, repo string, roots []string, home string, memo map[string]string) string {
 	if repo == "" {
 		return ""
 	}
@@ -70,6 +75,9 @@ func GroupOf(path, repo string, roots []string, memo map[string]string) string {
 	}
 	if main != "" {
 		return main
+	}
+	if home == "" || (repo != home && !below(home, repo)) {
+		return ""
 	}
 	root := ""
 	for _, r := range roots {

@@ -468,7 +468,8 @@ func TestRepoIsNearestGitFolderAboveRoot(t *testing.T) {
 }
 
 // TestALockFileCarriesItsGroupAndANewGroupReadsItAgain checks ruling R436
-// in the scan: under a repo above the chosen folder, a lock file carries the
+// in the scan: under the home kept in Git, above the chosen folder, a lock
+// file carries the
 // group of its project folder and keeps the repo of its finding key. The
 // group depends on the chosen folders, which can change while the repo and
 // the bytes stay, so the fingerprint covers the group: else the cache would
@@ -492,8 +493,9 @@ func TestALockFileCarriesItsGroupAndANewGroupReadsItAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, "go.mod"), mod, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// top is the home kept in Git.
 	scan := func(root string) Result {
-		res, err := Scan(context.Background(), inventory.ResolveFolders([]string{root}), nil)
+		res, err := Scan(context.Background(), inventory.ResolveFolders([]string{root}).SkipHomeData(top), nil)
 		if err != nil || len(res.Components) == 0 || len(res.Inputs) != 1 {
 			t.Fatalf("scan of %s: %v, %d components, %d inputs", root, err, len(res.Components), len(res.Inputs))
 		}

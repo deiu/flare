@@ -660,7 +660,8 @@ func TestADockerfileBaseImageCarriesTheRepoOfItsFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "api", "Dockerfile"), []byte("FROM node:16\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+	// top, the folder with .git, is the home kept in Git.
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}).SkipHomeData(top))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,8 +671,8 @@ func TestADockerfileBaseImageCarriesTheRepoOfItsFolder(t *testing.T) {
 	if got := res.Components[0].Location.Repo; got != top {
 		t.Errorf("repo = %q, want the folder with .git %q", got, top)
 	}
-	// The repo is above the chosen folder, so the base image groups with
-	// the lock files of its project folder (ruling R436).
+	// The repo is the home and above the chosen folder, so the base image
+	// groups with the lock files of its project folder (ruling R436).
 	if got, want := res.Components[0].Location.Group, filepath.Join(root, "api"); got != want {
 		t.Errorf("group = %q, want the first folder below the chosen folder %q", got, want)
 	}

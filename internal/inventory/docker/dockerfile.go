@@ -311,7 +311,7 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		}
 		repo := inventory.RepoOf(path, resolved, repos)
 		in, err := scanDockerfile(path, d, inventory.Location{
-			Path: path, Repo: repo, Group: inventory.GroupOf(path, repo, resolved, groups),
+			Path: path, Repo: repo, Group: inventory.GroupOf(path, repo, resolved, folders.Home(), groups),
 		})
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))

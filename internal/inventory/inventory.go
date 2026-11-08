@@ -53,9 +53,9 @@ type Location struct {
 	ImageDigest string `json:"image_digest"`
 	// Group is the folder that the things group a lock file or a Dockerfile
 	// by, when it is not Repo: the main working folder of a linked Git
-	// worktree, or a project folder under a repo that holds more than the
-	// chosen folder, such as the home folder kept in Git (GroupOf, ruling
-	// R436). It is "" when the things use Repo. It is never part of a
+	// worktree, or a project folder under the home folder kept in Git (or a
+	// repo above the home) when that repo holds more than the chosen folder
+	// (GroupOf, ruling R436). It is "" when the things use Repo. It is never part of a
 	// finding key, which keeps Repo, so marks and first seen times stay.
 	Group string `json:"group,omitempty"`
 }

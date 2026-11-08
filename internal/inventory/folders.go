@@ -54,7 +54,14 @@ type Folders struct {
 	// skipPaths holds the folders that the walk does not enter from a
 	// parent (SkipHomeData, ruling R293).
 	skipPaths []string
+	// home is the resolved home folder that SkipHomeData was given, or "".
+	home string
 }
+
+// Home returns the home folder that SkipHomeData was given, absolute and
+// resolved like the chosen folders, or "" when it was not called. GroupOf
+// needs it to tell the home kept in Git from another repo (ruling R436).
+func (f Folders) Home() string { return f.home }
 
 // ErrNoFolder says that none of the chosen folders could be read, so the
 // scan of the area read nothing at all.
@@ -227,6 +234,7 @@ func (f Folders) SkipHomeData(home string) Folders {
 		home = filepath.Clean(home)
 	}
 	out := f
+	out.home = home
 	out.skipPaths = nil
 	for _, name := range homeData {
 		out.skipPaths = append(out.skipPaths, filepath.Join(home, name), filepath.Join(dataVolume, home, name))

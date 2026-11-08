@@ -190,7 +190,7 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 			return nil
 		}
 		repo := inventory.RepoOf(path, resolved, repos)
-		s.scanFile(ctx, f, path, d, repo, inventory.GroupOf(path, repo, resolved, groups), cache, &res)
+		s.scanFile(ctx, f, path, d, repo, inventory.GroupOf(path, repo, resolved, folders.Home(), groups), cache, &res)
 		return nil
 	})
 	// A folder inside a chosen folder that the walk could not list is not
