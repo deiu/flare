@@ -3,7 +3,7 @@
     {
       "key": "vuln|Flare:macapp|iterm2|$INPUT/root/Applications/iTerm.app|3.5.0|CVE-2024-99101",
       "confidence": "not_sure",
-      "tier": "top",
+      "tier": "list",
       "action_type": "check_advisory",
       "fix": {
         "unknown": true

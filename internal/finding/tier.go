@@ -103,8 +103,19 @@ func Tier(f Facts) string {
 	// and KEV does not change that. Anything other than "certain" counts as
 	// doubt. The engine group of a host browser can still notify, marked not
 	// sure, while its findings keep this tier (ruling R66, in Notifications).
+	//
+	// A doubt whose fix is unknown (no range, a version that cannot be
+	// compared, only an inverted range) is listed and not shown near the top,
+	// also when it is high or critical: the data says nothing about this
+	// version, and the person can only read the advisory. This is the owner's
+	// change to the engine design table, section 3.3 (agent dry run fixes,
+	// M3). It moves such a finding from top to list, never to hidden, so
+	// that a doubt is not lost.
 	if f.Confidence != certain {
 		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
+			if f.FixUnknown {
+				return List
+			}
 			return Top
 		}
 		return Hidden

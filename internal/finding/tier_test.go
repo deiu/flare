@@ -35,6 +35,15 @@ func TestTier(t *testing.T) {
 		{"not sure unknown", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityUnknown}, Hidden},
 		{"not sure medium EOL", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, EOL: true}, Hidden},
 		{"empty confidence is doubt", Facts{Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Top},
+		// The owner's rule change of the agent dry run fixes (M3): the engine
+		// design row "not_sure high or critical gives top" now excludes an
+		// unknown fix. Such a finding is listed, never hidden, and a lower
+		// severity stays hidden as before.
+		{"not sure critical with an unknown fix is listed", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, FixUnknown: true}, List},
+		{"not sure high KEV with an unknown fix is listed", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, KEV: true, FixUnknown: true}, List},
+		{"not sure medium with an unknown fix stays hidden", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, FixUnknown: true}, Hidden},
+		{"not sure high with a proven no fix stays top", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, NoFix: true}, Top},
+		{"malicious not sure with an unknown fix keeps its rule", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Severity: feed.SeverityCritical, FixUnknown: true}, Top},
 
 		// Rule 3: KEV.
 		{"certain KEV low code dev", Facts{Confidence: "certain", KEV: true, Class: "code", Dev: true, Severity: feed.SeverityLow}, Notify},
