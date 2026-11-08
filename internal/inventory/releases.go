@@ -24,6 +24,18 @@ func ReleaseCycle(distro, name string) (cycle string, ok bool) {
 	return cycle, ok
 }
 
+// ReleaseName returns the release name of an endoflife.date cycle of one
+// distro: cycle "13" of "debian" is "trixie". A cycle that the table does not
+// know gives false, and the caller must not guess a name.
+func ReleaseName(distro, cycle string) (name string, ok bool) {
+	for n, c := range releaseNames[distro] {
+		if c == cycle {
+			return n, true
+		}
+	}
+	return "", false
+}
+
 // ReleaseOf returns the distro and the endoflife.date cycle of a Debian or
 // Ubuntu release name. The names of the two distros never overlap, so the
 // answer does not depend on the order of the map.

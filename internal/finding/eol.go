@@ -193,20 +193,45 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 // named, because the person edits its FROM line; Flare never edits it. The
 // image is named as the Dockerfile writes it (SourceID, such as
 // docker.io/library/node:16-alpine), so the step matches the line to change.
+//
+// The new reference changes the part that names the cycle (ruling R437,
+// BaseImageInfo.CycleIn): the start of the tag (node:16 gives node:22), the
+// Debian release in a distroless image name, whose tag stays
+// (static-debian11:nonroot gives static-debian12:nonroot), or the release
+// name at the end of the tag (postgres:16-bookworm gives postgres:16-trixie).
+// The fix version is the part that changed: the new tag, or the new
+// reference of a distroless image, whose tag does not change.
 func rebuildAction(c inventory.Component, latest *feed.EOLCycle) (match.Fix, Action) {
 	from := c.SourceID
 	repo, ok := strings.CutSuffix(from, ":"+c.Version)
 	if from == "" || !ok {
 		from, repo = c.Name+":"+c.Version, c.Name
 	}
+	// A FROM line with no tag has no colon, and the steps quote that line.
+	if c.Version == "" {
+		from = repo
+	}
 	if latest == nil {
 		return match.Fix{NoFix: true}, Action{
 			Type: ActionRebuildImage, Title: "Move " + from + " to a supported base image", Steps: []string{},
 		}
 	}
-	tag := latest.Cycle + c.BaseImage.Variant
-	to := repo + ":" + tag
-	return match.Fix{Version: tag, OtherMajor: true}, Action{
+	to, fix, ok := rebuiltRef(c, repo, latest.Cycle)
+	if !ok {
+		// The newest release has no name in the table, so any tag would be a
+		// guess that may not exist. The action names the release and lets the
+		// person pick the tag; the cycle is the fix.
+		release := distroName(c.BaseImage.Product) + " " + latest.Cycle
+		return match.Fix{Version: latest.Cycle, OtherMajor: true}, Action{
+			Type:  ActionRebuildImage,
+			Title: fmt.Sprintf("Rebuild %s on %s", from, release),
+			Steps: []string{
+				fmt.Sprintf("Change FROM %s in %s to a tag of the same image that is built on %s.", from, c.Location.Path, release),
+				"Rebuild the image and test it: a new base image can change system libraries.",
+			},
+		}
+	}
+	return match.Fix{Version: fix, OtherMajor: true}, Action{
 		Type:  ActionRebuildImage,
 		Title: fmt.Sprintf("Rebuild on %s", to),
 		Steps: []string{
@@ -214,4 +239,43 @@ func rebuildAction(c inventory.Component, latest *feed.EOLCycle) (match.Fix, Act
 			"Rebuild the image and test it: a new base image can change system libraries.",
 		},
 	}
+}
+
+// rebuiltRef returns the reference of a base image on cycle, and the part of
+// it that changed, from repo, the reference without its tag. It is false when
+// the form needs a release name that the table does not have, or the
+// reference does not hold the cycle where its form says it is.
+func rebuiltRef(c inventory.Component, repo, cycle string) (to, fix string, ok bool) {
+	b := c.BaseImage
+	switch b.CycleIn {
+	case inventory.CycleInName:
+		base, found := strings.CutSuffix(repo, "-debian"+b.Cycle)
+		if !found {
+			return "", "", false
+		}
+		to = base + "-debian" + cycle
+		if c.Version != "" {
+			to += ":" + c.Version
+		}
+		return to, to, true
+	case inventory.CycleInCodename:
+		name, found := inventory.ReleaseName(b.Product, cycle)
+		i := strings.LastIndex(c.Version, "-")
+		if !found || i < 0 {
+			return "", "", false
+		}
+		tag := c.Version[:i+1] + name
+		return repo + ":" + tag, tag, true
+	}
+	tag := cycle + b.Variant
+	return repo + ":" + tag, tag, true
+}
+
+// distroName is the name of an endoflife.date distro product as people write
+// it: "debian" is "Debian".
+func distroName(product string) string {
+	if product == "" {
+		return product
+	}
+	return strings.ToUpper(product[:1]) + product[1:]
 }

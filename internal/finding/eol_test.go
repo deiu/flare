@@ -192,6 +192,62 @@ func TestBuildEOLRebuildsAnEndedBaseImageOnTheHighestSupportedCycle(t *testing.T
 	}
 }
 
+// TestBuildEOLRebuildChangesThePartThatNamesTheCycle checks the two base
+// image forms of ruling R437, whose cycle is not at the start of the tag: a
+// distroless image names its Debian release in the image name, and an image
+// such as postgres names it as the last part of the tag. The rebuild changes
+// only that part, so the new reference is one that the maker publishes, and
+// a release with no name in the table gives no guessed tag. The reference in
+// the title is the contract: the person writes it in the FROM line.
+func TestBuildEOLRebuildChangesThePartThatNamesTheCycle(t *testing.T) {
+	debian := func(supported string) EOLLookup {
+		return func(string) ([]feed.EOLCycle, error) {
+			return []feed.EOLCycle{
+				{Product: "debian", Cycle: "10", EOL: true, Latest: "10.13"},
+				{Product: "debian", Cycle: "11", EOL: true, Latest: "11.11"},
+				{Product: "debian", Cycle: supported, EOL: false, Latest: supported + ".1"},
+			}, nil
+		}
+	}
+	form := func(name, tag, cycle, in string) inventory.Component {
+		c := baseImage(name, tag, "debian", cycle, "")
+		c.BaseImage.CycleIn = in
+		return c
+	}
+	tests := []struct {
+		name      string
+		comp      inventory.Component
+		supported string
+		wantTo    string // the new reference in the title
+		wantFrom  string // the old FROM line in the steps
+		wantFix   string
+	}{
+		{"a distroless image changes its name and keeps its tag", form("gcr.io/distroless/static-debian11", "nonroot", "11", inventory.CycleInName), "12",
+			"gcr.io/distroless/static-debian12:nonroot", "FROM gcr.io/distroless/static-debian11:nonroot ", "gcr.io/distroless/static-debian12:nonroot"},
+		{"a distroless image with no tag gets no tag", form("gcr.io/distroless/base-debian11", "", "11", inventory.CycleInName), "12",
+			"gcr.io/distroless/base-debian12", "FROM gcr.io/distroless/base-debian11 ", "gcr.io/distroless/base-debian12"},
+		{"a release name tag changes its last part", form("postgres", "16-bullseye", "11", inventory.CycleInCodename), "13",
+			"postgres:16-trixie", "FROM postgres:16-bullseye ", "16-trixie"},
+		{"a release with no name gives no guessed tag", form("postgres", "16-bullseye", "11", inventory.CycleInCodename), "15",
+			"Debian 15", "FROM postgres:16-bullseye ", "15"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, err := BuildEOL([]inventory.Component{tt.comp}, debian(tt.supported), now)
+			if err != nil || len(fs) != 1 {
+				t.Fatalf("got %v, %v; want one finding", fs, err)
+			}
+			f := fs[0]
+			if !strings.HasSuffix(f.Action.Title, " "+tt.wantTo) || f.Fix.Version != tt.wantFix || f.Fix.NoFix {
+				t.Errorf("title %q fix %+v, want a rebuild on %s with the fix %s", f.Action.Title, f.Fix, tt.wantTo, tt.wantFix)
+			}
+			if steps := strings.Join(f.Action.Steps, " "); !strings.Contains(steps, tt.wantFrom) {
+				t.Errorf("steps = %q, want them to name %q", f.Action.Steps, tt.wantFrom)
+			}
+		})
+	}
+}
+
 // TestFactsOfAnEOLFindingAreTheFactsBuildEOLGives checks that a mark on an
 // end-of-life finding, which stores FactsOf of the stored JSON, keeps the
 // facts that the next scan compares with (engine design 6.3). An exposed
