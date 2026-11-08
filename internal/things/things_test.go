@@ -449,6 +449,9 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 	}{
 		{"an update on disk needs a relaunch", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRelaunch)), EffortRelaunch},
 		{"a macOS update needs a restart", fnd(osComp("macOS"), "CVE-1", feed.SeverityHigh, action(finding.ActionUpdateOS)), EffortRestart},
+		// The Command Line Tools come through Software Update too, but they
+		// install without a restart.
+		{"a Command Line Tools update takes a few minutes", fnd(runtime("apple", "python", "3.9.6"), "CVE-1", feed.SeverityHigh, action(finding.ActionUpdateOS)), EffortUpdate},
 		{"a Docker image is rebuilt", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRebuildImage)), EffortRebuild},
 		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"a Docker image with no fix has no fix yet", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},

@@ -97,6 +97,10 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		}
 	}
 
+	if ra, ok := runtimeAction(c, typ, fix); ok {
+		return ra
+	}
+
 	a := Action{Type: typ, Steps: []string{}}
 	switch typ {
 	case ActionRemovePackage:
@@ -162,6 +166,73 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
 	}
 	return a
+}
+
+// The runtime managers whose fix is not an update of the runtime itself, as
+// the runtime scan stores them in Runtime.Manager (agent dry run, T3).
+const (
+	managerApple       = "apple"
+	managerGoToolchain = "gotoolchain"
+)
+
+// runtimeAction is the action of a runtime that nobody updates as a runtime,
+// and false for any other component. Both actions keep their title for a fix
+// in another line, so the "supported major" title never replaces them.
+//
+// The Python of the Command Line Tools comes from Apple, which ships its
+// fixes as a Command Line Tools update in Software Update; a python.org
+// version number is only the line that the fix is in. Its type is update_os,
+// because it is a system update and Group then makes one action of all its
+// findings, whatever the fix.
+//
+// A Go toolchain in the module cache was downloaded because a go.mod
+// toolchain line or GOTOOLCHAIN named its version, so the fix is to raise
+// that line; an update of an installed Go would not touch it (ruling R438).
+// The steps name the old and the new version in the go form that go.mod
+// uses. Flare gives no command, because it cannot tell which go.mod files
+// name the version, and go clean -modcache removes the whole cache, not the
+// one toolchain, so it is a step to read, not a command to paste.
+//
+// A finding with no fix, an unknown fix or a malicious record keeps its own
+// action: these steps need a fixed version to point at.
+func runtimeAction(c inventory.Component, typ string, fix match.Fix) (Action, bool) {
+	if c.Kind != inventory.KindRuntime || c.Runtime == nil || fix.Version == "" {
+		return Action{}, false
+	}
+	switch typ {
+	case ActionRemovePackage, ActionRemoveOrMitigate, ActionCheckAdvisory:
+		return Action{}, false
+	}
+	switch c.Runtime.Manager {
+	case managerApple:
+		return Action{
+			Type:    ActionUpdateOS,
+			Title:   "Update the Command Line Tools",
+			Command: "softwareupdate --list",
+			Steps: []string{
+				"Install the Command Line Tools update in System Settings, Software Update.",
+				"If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work.",
+			},
+		}, true
+	case managerGoToolchain:
+		installed, fixed := "go"+goVersionNumber(c.Version), "go"+goVersionNumber(fix.Version)
+		return Action{
+			Type:  typ,
+			Title: "Raise the Go toolchain line to " + fix.Version,
+			Steps: []string{
+				"Find the go.mod files whose toolchain line names " + installed + ", or the GOTOOLCHAIN setting that names it.",
+				"Raise it to " + fixed + " or later.",
+				"Then remove the old toolchain from the module cache. go clean -modcache removes all of the cache.",
+			},
+		}, true
+	}
+	return Action{}, false
+}
+
+// goVersionNumber returns a Go version without a "go" or "v" prefix, so that
+// "go" can be put in front of a version in any of the forms the data uses.
+func goVersionNumber(v string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(v, "go"), "v")
 }
 
 // advisoryStep is the one step of check_advisory. It names the first proof
@@ -811,6 +882,11 @@ const otherLine = "\x00other"
 // fix in a higher major, else the major of the fix. A fix whose major cannot
 // be read is its own line, so that no two fixes are joined on a guess.
 func lineOf(f Finding) string {
+	// A toolchain line is raised once, to the highest fix, whatever Go line
+	// each fix is in (runtimeAction).
+	if r := f.Component.Runtime; r != nil && r.Manager == managerGoToolchain {
+		return "\x00toolchain"
+	}
 	if f.Fix.OtherMajor {
 		return otherLine
 	}

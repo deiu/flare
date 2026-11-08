@@ -521,3 +521,82 @@ func TestAPackageWithNoFixIsRemovedThroughWhatBringsItIn(t *testing.T) {
 		})
 	}
 }
+
+// TestARuntimeActionFollowsItsManager checks T3 of the agent dry run. The
+// Python of the Command Line Tools is updated by Apple through Software
+// Update, never to a python.org version, and a Go toolchain in the module
+// cache is fixed by raising the toolchain line that downloaded it. Both keep
+// their title for a fix in another line, because the step is the same. The
+// command is the contract: the person copies it.
+func TestARuntimeActionFollowsItsManager(t *testing.T) {
+	clt := runtimeComp(feed.EcoRuntime, "python", "3.9.6", "apple")
+	toolchain := runtimeComp("Go", "stdlib", "1.22.0", "gotoolchain")
+	official := runtimeComp(feed.EcoRuntime, "python", "3.12.14", "official")
+	tests := []struct {
+		name        string
+		c           inventory.Component
+		fixed       []string
+		wantType    string
+		wantTitle   string
+		wantCommand string
+		wantInSteps []string
+	}{
+		{"the Command Line Tools Python", clt, []string{"3.9.25"}, ActionUpdateOS, "Update the Command Line Tools", "softwareupdate --list",
+			[]string{"Software Update", "python.org"}},
+		{"the Command Line Tools Python with a fix in a later line", clt, []string{"3.12.1"}, ActionUpdateOS, "Update the Command Line Tools", "softwareupdate --list",
+			[]string{"Software Update", "python.org"}},
+		{"the Command Line Tools Python with no fix", clt, []string{"3.9.0"}, ActionRemoveOrMitigate,
+			"No fix in your major version: upgrade to a supported major, or remove python", "", nil},
+		{"a Go toolchain in the module cache", toolchain, []string{"1.22.5"}, ActionUpdateApp, "Raise the Go toolchain line to 1.22.5", "",
+			[]string{"go1.22.0", "go1.22.5", "go clean -modcache"}},
+		{"a Go toolchain with a fix in a later line", toolchain, []string{"1.23.2"}, ActionUpdateApp, "Raise the Go toolchain line to 1.23.2", "",
+			[]string{"go1.23.2"}},
+		{"another runtime keeps its update", official, []string{"3.12.15"}, ActionUpdateApp, "Update python to 3.12.15", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := npmMatch(tt.c, "CVE-2026-0300", tt.fixed...)
+			m.Affected.Action.Type = ActionUpdateApp
+			a := Build([]match.Match{m}, nil, now)[0].Action
+			if a.Type != tt.wantType || a.Title != tt.wantTitle || a.Command != tt.wantCommand {
+				t.Errorf("action = %s %q %q, want %s %q %q", a.Type, a.Title, a.Command, tt.wantType, tt.wantTitle, tt.wantCommand)
+			}
+			steps := strings.Join(a.Steps, " ")
+			for _, w := range tt.wantInSteps {
+				if !strings.Contains(steps, w) {
+					t.Errorf("steps = %q, want them to name %s", a.Steps, w)
+				}
+			}
+		})
+	}
+}
+
+// TestTheFlawsOfOneRuntimeOfAManagerAreOneAction checks that a runtime whose
+// fix does not depend on the line is one action, whatever line each fix is
+// in: the Command Line Tools have one update, and a toolchain line is raised
+// once, to the highest fix.
+func TestTheFlawsOfOneRuntimeOfAManagerAreOneAction(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		c         inventory.Component
+		sameLine  string
+		otherLine string
+		wantTitle string
+	}{
+		{"the Command Line Tools Python", runtimeComp(feed.EcoRuntime, "python", "3.9.6", "apple"), "3.9.25", "3.12.1", "Update the Command Line Tools"},
+		{"a Go toolchain in the module cache", runtimeComp("Go", "stdlib", "1.22.0", "gotoolchain"), "1.22.5", "1.23.2", "Raise the Go toolchain line to 1.23.2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var ms []match.Match
+			for id, fixed := range map[string]string{"CVE-2026-0310": tt.sameLine, "CVE-2026-0311": tt.otherLine} {
+				m := npmMatch(tt.c, id, fixed)
+				m.Affected.Action.Type = ActionUpdateApp
+				ms = append(ms, m)
+			}
+			groups := Group(Build(ms, nil, now))
+			if len(groups) != 1 || len(groups[0].FindingKeys) != 2 || groups[0].Action.Title != tt.wantTitle {
+				t.Errorf("groups = %+v, want one action %q for both findings", groups, tt.wantTitle)
+			}
+		})
+	}
+}

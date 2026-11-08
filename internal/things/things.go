@@ -651,6 +651,11 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 	case finding.ActionRelaunch:
 		return EffortRelaunch
 	case finding.ActionUpdateOS:
+		// The update_os of the Python of the Command Line Tools comes through
+		// Software Update too, but it installs without a restart.
+		if top.Kind != inventory.KindOS {
+			return EffortUpdate
+		}
 		return EffortRestart
 	case finding.ActionRemoveOrMitigate:
 		return EffortNoFix
