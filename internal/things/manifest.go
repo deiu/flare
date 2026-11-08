@@ -56,7 +56,13 @@ func readLocal(path string) ([]byte, bool) {
 // cannot be read, and a name that no dependency section lists has no line.
 // The plan asks for many names of one manifest, so it keeps this result.
 func manifestLines(lockFile, tool string) (string, map[string]int) {
-	path := manifestPath(lockFile, tool)
+	return fileLines(manifestPath(lockFile, tool), tool)
+}
+
+// fileLines reads the manifest at path once and gives the path and the line
+// of each name, as manifestLines does. The plan calls it for the importer
+// manifest of a pnpm workspace member, which is not next to the lock file.
+func fileLines(path, tool string) (string, map[string]int) {
 	if path == "" {
 		return "", nil
 	}

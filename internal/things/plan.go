@@ -146,15 +146,17 @@ func buildPlan(fs []finding.Finding) []PlanFolder {
 		return cmp.Or(strings.Compare(a.folder.Folder, b.folder.Folder), strings.Compare(a.folder.Tool, b.folder.Tool),
 			strings.Compare(a.folder.LockFile, b.folder.LockFile))
 	})
+	// The manifests are read once for each path, because many packages of
+	// one plan ask for lines of one manifest.
 	manifests := map[string]map[string]int{}
 	paths := map[string]string{}
 	out := make([]PlanFolder, 0, len(order))
 	for _, g := range order {
-		out = append(out, g.build(func(lockFile, tool string) (string, map[string]int) {
-			if _, ok := manifests[lockFile]; !ok {
-				paths[lockFile], manifests[lockFile] = manifestLines(lockFile, tool)
+		out = append(out, g.build(func(path, tool string) (string, map[string]int) {
+			if _, ok := manifests[path]; !ok {
+				paths[path], manifests[path] = fileLines(path, tool)
 			}
-			return paths[lockFile], manifests[lockFile]
+			return paths[path], manifests[path]
 		}))
 	}
 	return out
@@ -339,7 +341,7 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		}
 		d := r.c.Dep
 		if d != nil && d.DirectKnown && d.Direct && g.lockFile != "" {
-			path, lines := manifest(g.lockFile, f.Tool)
+			path, lines := manifest(manifestOf(g.lockFile, f.Tool, r.c), f.Tool)
 			p.Manifest, p.Line = path, lines[manifestKey(f.Tool, r.c.Name)]
 		}
 		return p
@@ -358,6 +360,20 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	lastCheck(f.Steps)
 	f.Closing = closing(f, g.dockerfile)
 	return f
+}
+
+// manifestOf names the manifest that lists a direct package: the package.json
+// of the first pnpm importer that lists it, which the lock file scan stores
+// relative to the lock folder (DepInfo.Manifest, ruling R435), else the
+// manifest next to the lock file. In a pnpm workspace the root package.json
+// may not list a member's package, so the root alone would give no line. A
+// stored path that leaves the lock folder is not one that the scan writes,
+// so it is not followed and the manifest next to the lock file stands in.
+func manifestOf(lockFile, tool string, c inventory.Component) string {
+	if d := c.Dep; d != nil && d.Manifest != "" && filepath.IsLocal(filepath.FromSlash(d.Manifest)) {
+		return filepath.Join(filepath.Dir(lockFile), filepath.FromSlash(d.Manifest))
+	}
+	return manifestPath(lockFile, tool)
 }
 
 // packageOf is the row of a package without its manifest line.

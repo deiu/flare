@@ -1,6 +1,7 @@
 package things
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -521,6 +522,52 @@ func TestAGroupMakesOneThingWithAFolderForEachLockFile(t *testing.T) {
 			if th.Flaws != 1 || th.Counts.High != 1 || len(th.FlawList) != 1 || len(th.FindingKeys) != len(tt.fs) {
 				t.Errorf("flaws %d, high %d, flaw list %d, keys %d; want the one flaw once and every finding key",
 					th.Flaws, th.Counts.High, len(th.FlawList), len(th.FindingKeys))
+			}
+		})
+	}
+}
+
+// TestADirectWorkspacePackageNamesTheLineOfItsImporter checks agent dry run
+// I1 in the plan: in a pnpm workspace the root package.json may not list a
+// direct package of a member, so the line comes from the importer manifest
+// that the lock file scan stored (ruling R435).
+func TestADirectWorkspacePackageNamesTheLineOfItsImporter(t *testing.T) {
+	repo := t.TempDir()
+	files := map[string]string{
+		"package.json":              `{"name": "mono", "dependencies": {"root-only": "1"}}`,
+		"packages/web/package.json": "{\n  \"name\": \"web\",\n  \"dependencies\": {\n    \"uuid\": \"^9.0.0\"\n  }\n}\n",
+	}
+	for name, body := range files {
+		p := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	member := inventory.DepInfo{Direct: true, DirectKnown: true, Workspace: true, Manifest: "packages/web/package.json"}
+	root := inventory.DepInfo{Direct: true, DirectKnown: true, Workspace: true, Manifest: "package.json"}
+	outside := inventory.DepInfo{Direct: true, DirectKnown: true, Workspace: true, Manifest: "../package.json"}
+	tests := []struct {
+		name     string
+		d        inventory.DepInfo
+		pkg      string
+		manifest string // relative to the repo, "" for none
+		line     int
+	}{
+		{"a package of a member", member, "uuid", "packages/web/package.json", 4},
+		{"a package of the root importer", root, "root-only", "package.json", 1},
+		// The lock file scan never stores such a path; a stored row that has
+		// one is read from the lock folder, as before the importers.
+		{"a manifest outside the lock folder", outside, "root-only", "package.json", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := planOf(t, fnd(dep(repo, "pnpm-lock.yaml", tt.pkg, "1.0.0", tt.d), "CVE-1", feed.SeverityHigh, bump("1.0.1")))
+			p := stepOf(t, plan[0], StepUpdate).Packages[0]
+			if p.Manifest != filepath.Join(repo, filepath.FromSlash(tt.manifest)) || p.Line != tt.line {
+				t.Errorf("manifest %q line %d, want %s line %d", p.Manifest, p.Line, tt.manifest, tt.line)
 			}
 		})
 	}
