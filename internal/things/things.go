@@ -407,7 +407,8 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		t.Plan = buildPlan(fs)
 		t.DependabotURL = DependabotURL(repoOf(top.Component))
 	}
-	e := effort(t.Action, kind, top.Component, t.Plan)
+	onlyAdvisory := !slices.ContainsFunc(fs, func(f finding.Finding) bool { return f.Action.Type != finding.ActionCheckAdvisory })
+	e := effort(t.Action, kind, top.Component, t.Plan, onlyAdvisory)
 	t.Effort = Label{Code: e, Label: effortLabels[e]}
 
 	flaws, critical := map[string]bool{}, map[string]bool{}
@@ -667,7 +668,10 @@ func sameAction(a, b finding.Action) bool {
 // and which has only an optional check, no command (ruling R176). A repo
 // whose most urgent package has no fix is "Code change" too, because its
 // plan can still hold updates that the person can do now (review of the
-// plan, fix round 1).
+// plan, fix round 1). A repo whose every finding has an unknown fix
+// (onlyAdvisory) is "Check the advisory", as any other thing whose main
+// action is check_advisory: its plan has only the advisory steps, and "Code
+// change" would ask for a change that Flare cannot name (ruling R464).
 //
 // For any other thing the type of the main action comes first, because the
 // main action fixes the most urgent finding: an image whose most urgent
@@ -675,8 +679,11 @@ func sameAction(a, b finding.Action) bool {
 // of a host browser is a check for an update: its type is update_app, so the
 // component of the most urgent finding, top, tells it apart. Otherwise the
 // kind decides.
-func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder) string {
+func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder, onlyAdvisory bool) string {
 	if kind == KindRepo {
+		if onlyAdvisory {
+			return EffortCheckAdvisory
+		}
 		if oneCommand(plan) {
 			return EffortOneCommand
 		}

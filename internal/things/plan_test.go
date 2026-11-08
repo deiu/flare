@@ -655,6 +655,13 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 			fnd(dep(repo, "requirements.txt", "f", "1.0.0", direct), "CVE-6", feed.SeverityHigh, bump("1.0.1"))}, EffortCodeChange},
 		{"a Dockerfile step", []finding.Finding{update,
 			fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage))}, EffortCodeChange},
+		// With only flaws whose fix Flare cannot tell, the person can only
+		// read the advisories, as for any other thing (ruling R464).
+		{"only flaws with an unknown fix", []finding.Finding{
+			fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityHigh, action(finding.ActionCheckAdvisory)),
+			fnd(dep(repo, "package-lock.json", "h", "1.0.0", direct), "CVE-8", feed.SeverityHigh, action(finding.ActionCheckAdvisory))}, EffortCheckAdvisory},
+		{"a flaw with an unknown fix and an update", []finding.Finding{update,
+			fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityCritical, action(finding.ActionCheckAdvisory))}, EffortCodeChange},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
