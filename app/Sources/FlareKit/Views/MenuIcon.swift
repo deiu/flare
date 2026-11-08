@@ -2,9 +2,9 @@ import AppKit
 import ImageIO
 
 // The menu bar icon of the owner's design of 2026-11-08: the spark and the
-// smoky trail. The design is a render, so scripts/extract-icons.py cuts the
-// glyph out of the design image as two masks (MenuGlyphData), and this file
-// only fills them (ruling R423). The canvas is 20 x 18 points in every
+// trail. scripts/extract-icons.py draws the glyph from points traced on the
+// design as two masks (MenuGlyphData), and this file only fills them
+// (rulings R423 and R425). The canvas is 20 x 18 points in every
 // state: the glyph is the 18 point square at the left, and the 2 points at
 // the right leave room for the dot of the attention state, so the status
 // item never changes its width.
@@ -25,6 +25,10 @@ public enum MenuIcon {
     /// points keep it visible in the menu bar (ruling R423). Its center is
     /// (17.25, 2.0) points from the top left of the canvas.
     static let dotRect = NSRect(x: 17.25 - 2, y: 18 - 2.0 - 2, width: 4, height: 4)
+    /// The attention glyph is not drawn within 0.8 points of the dot, so the
+    /// dot never touches the tip of the spark's right arm and both read as
+    /// two shapes in the menu bar (ruling R425).
+    static let dotGap = dotRect.insetBy(dx: -0.8, dy: -0.8)
 
     /// image gives the menu bar image for `state`. Idle and no result are
     /// template images, so macOS colors them for a light or a dark menu bar;
@@ -80,11 +84,11 @@ public enum MenuIcon {
 
     /// attentionImage draws the glyph in the color of the current drawing
     /// appearance, white for a dark one and black for a light one, as macOS
-    /// draws a template, and then the orange dot.
+    /// draws a template, with a gap around the dot, and then the orange dot.
     private static func attentionImage(_ mask: CGImage?) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
             let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            fill(mask, with: dark ? .white : .black)
+            fill(mask, with: dark ? .white : .black, except: dotGap)
             dotColor.setFill()
             NSBezierPath(ovalIn: dotRect).fill()
             return true
@@ -93,12 +97,20 @@ public enum MenuIcon {
         return image
     }
 
-    /// fill paints `color` through the glyph mask into the current context.
-    /// With no mask (data that did not decode) it paints nothing, so the
-    /// worst case is an empty icon and never a crash at launch.
-    private static func fill(_ mask: CGImage?, with color: NSColor) {
+    /// fill paints `color` through the glyph mask into the current context,
+    /// but not inside the circle `gap`. The gap is a clip and not a clear
+    /// fill, because the handler may draw straight into the context of the
+    /// menu bar, and a clear fill would cut a hole into what is under the
+    /// icon. With no mask (data that did not decode) it paints nothing, so
+    /// the worst case is an empty icon and never a crash at launch.
+    private static func fill(_ mask: CGImage?, with color: NSColor, except gap: NSRect? = nil) {
         guard let mask, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
+        if let gap {
+            ctx.addRect(glyphRect)
+            ctx.addEllipse(in: gap)
+            ctx.clip(using: .evenOdd)
+        }
         ctx.clip(to: glyphRect, mask: mask)
         ctx.setFillColor(color.cgColor)
         ctx.fill(glyphRect)

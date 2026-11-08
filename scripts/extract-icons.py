@@ -1,4 +1,4 @@
-"""Cuts the app icon and the menu bar glyphs out of the icon design image.
+"""Makes the app icon and the menu bar glyphs from the icon design image.
 
 Run it from the repo root with Pillow and NumPy, which the repo does not need
 anywhere else:
@@ -9,14 +9,19 @@ anywhere else:
 It writes app/Resources/AppIcon-1024.png (the master of the app icon, which
 scripts/make-app-icon.sh turns into AppIcon.icns) and
 app/Sources/FlareKit/Views/MenuGlyphData.swift (the two glyph masks of the
-menu bar icon, as PNG data in base64). The design is a render, not a
-drawing, so the icons are cut out of it and not drawn again in code (ruling
-R422). Every number below was measured on the 1536 x 1024 design image of
-2026-11-08; a new design image needs new numbers.
+menu bar icon, as PNG data in base64). The app icon is a render with glow
+and smoke, so it is cut out of the design image and not drawn again in code
+(ruling R422). The menu bar glyph is drawn here from points traced on the
+design, because the glyph cut out of the render was a blur at 18 points: a
+faint smoke and a star with a gray glow, which the owner found hard to read
+in the menu bar (owner, 2026-11-08, ruling R425). Every number below was
+measured on the 1536 x 1024 design image of 2026-11-08; a new design image
+needs new numbers.
 """
 
 import base64
 import io
+import math
 import pathlib
 import sys
 
@@ -35,16 +40,29 @@ TILE = (125, 174, 751, 815)
 CORNER = 160
 INSET = 1.5
 
-# The menu bar glyphs: the same box around the center of each star, so the
-# idle and the dim glyph line up. The box is 176 design pixels, which is 18
-# points in the menu bar. The attention glyph of the design is the idle one
-# with an orange dot; the app draws that dot, so only two masks are cut.
-STARS = {"idle": (962.3, 448.3), "dim": (1430.9, 446.3)}
-BOX_X, BOX_Y, BOX = -124, -42, 176
+# The menu bar glyph is drawn in a box of 176 design pixels around the idle
+# spark of the design, which is 18 points in the menu bar. It is the owner's
+# choice of 2026-11-08 (option 2, ruling R425): a sharp 4-point spark with no
+# glow, and a solid trail on the design's curve that gets wider and fades
+# toward its tail. The attention glyph of the design is the idle one with an
+# orange dot; the app draws that dot, so only two masks are made.
+BOX = 176
 GLYPH_PIXELS = 36  # 18 points at scale 2.
-# The smoke of the trail is faint, and a downscale of almost 5 times makes it
-# fainter. A gamma of 0.75 on the alpha keeps it visible on a light menu bar.
-GAMMA = 0.75
+# The glyph is drawn at 8 times the mask size and scaled down with Lanczos,
+# which gives its edges their antialiasing.
+SUPERSAMPLE = 8
+SCALE = GLYPH_PIXELS * SUPERSAMPLE / BOX  # box pixels to canvas pixels
+# The center line of the trail, traced on the design image in box pixels,
+# from the spark down to the tail.
+TRAIL = [(122, 44), (100, 55), (83, 65), (67, 77), (53, 89), (43, 101), (36, 113), (33, 126), (34, 140), (38, 152)]
+# The trail is 4 box pixels wide at the spark and 20 at the tail.
+TRAIL_WIDTH = (4, 20)
+# The 8 points of the star alternate between the outer and the inner radius.
+STAR_CENTER = (124, 42)
+STAR_RADII = (36, 8)
+# The dim glyph of the design is the idle one at half the alpha, so macOS
+# draws it dim in a light and a dark menu bar (ruling R424).
+DIM_ALPHA = 0.5
 
 
 def app_icon(src: Image.Image) -> Image.Image:
@@ -80,17 +98,75 @@ def app_icon(src: Image.Image) -> Image.Image:
     return Image.alpha_composite(canvas, layer)
 
 
-def glyph(lum: np.ndarray, star: tuple) -> Image.Image:
-    """Turns one white glyph on black into an alpha mask: the brightness
-    above the background is the alpha, so the dim glyph keeps its lower
-    alpha and macOS draws it dim in a light and a dark menu bar."""
-    x0 = int(round(star[0] + BOX_X))
-    y0 = int(round(star[1] + BOX_Y))
-    box = lum[y0 : y0 + BOX, x0 : x0 + BOX]
-    background = np.median(box[box < 20])
-    alpha = np.clip((box - background) / (255 - background), 0, 1) ** GAMMA
-    mask = Image.fromarray((alpha * 255).astype(np.uint8), "L")
-    return mask.resize((GLYPH_PIXELS, GLYPH_PIXELS), Image.LANCZOS)
+def catmull_rom(points: list, steps: int = 24) -> np.ndarray:
+    """Gives a smooth curve through the traced points: a Catmull-Rom spline
+    with `steps` points per segment. The end points are repeated, so the
+    curve starts and ends on the first and the last traced point."""
+    padded = [points[0]] + points + [points[-1]]
+    out = []
+    for i in range(1, len(padded) - 2):
+        p0, p1, p2, p3 = map(np.array, padded[i - 1 : i + 3])
+        for t in np.linspace(0, 1, steps, endpoint=False):
+            out.append(
+                0.5
+                * (
+                    2 * p1
+                    + (-p0 + p2) * t
+                    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                    + (-p0 + 3 * p1 - 3 * p2 + p3) * t**3
+                )
+            )
+    out.append(np.array(padded[-2]))
+    return np.array(out)
+
+
+def draw_trail(draw: ImageDraw.ImageDraw) -> None:
+    """Fills the trail as one polygon around its center curve. The width
+    grows from the spark to the tail as t ** 0.8, where t is the index of
+    the point on the sampled curve divided by the last index (0 at the
+    spark, 1 at the tail), not the arc length. The exponent 0.8 and this
+    index ramp are those of the prototype that the owner approved (ruling
+    R425); an exponent below 1 makes the width grow fastest near the
+    spark."""
+    curve = catmull_rom(TRAIL)
+    n = len(curve)
+    left, right = [], []
+    for i, point in enumerate(curve):
+        tangent = curve[min(i + 1, n - 1)] - curve[max(i - 1, 0)]
+        tangent = tangent / (np.linalg.norm(tangent) + 1e-9)
+        normal = np.array([-tangent[1], tangent[0]])
+        t = i / (n - 1)
+        half = (TRAIL_WIDTH[0] + (TRAIL_WIDTH[1] - TRAIL_WIDTH[0]) * t**0.8) / 2
+        left.append(tuple((point + normal * half) * SCALE))
+        right.append(tuple((point - normal * half) * SCALE))
+    draw.polygon(left + right[::-1], fill=255)
+
+
+def draw_star(draw: ImageDraw.ImageDraw) -> None:
+    """Fills the 4-point spark: 8 points, the first one straight up."""
+    cx, cy = STAR_CENTER
+    points = []
+    for k in range(8):
+        angle = -math.pi / 2 + k * math.pi / 4
+        radius = STAR_RADII[k % 2]
+        points.append(((cx + radius * math.cos(angle)) * SCALE, (cy + radius * math.sin(angle)) * SCALE))
+    draw.polygon(points, fill=255)
+
+
+def menu_glyph() -> Image.Image:
+    """Draws the idle glyph as an alpha mask. The trail fades toward its
+    tail: its alpha is multiplied by a ramp of the height, 1 above y 85 and
+    down to 0.45 near the tail, as the smoke of the design fades. The star
+    is drawn after the ramp, so it stays at full alpha."""
+    side = GLYPH_PIXELS * SUPERSAMPLE
+    canvas = Image.new("L", (side, side), 0)
+    draw_trail(ImageDraw.Draw(canvas))
+    alpha = np.asarray(canvas).astype(float)
+    y = np.arange(side)[:, None] / SCALE  # in box pixels
+    ramp = np.clip(1 - (y - 85) / 70 * 0.55, 0.45, 1)
+    canvas = Image.fromarray((alpha * ramp).astype(np.uint8), "L")
+    draw_star(ImageDraw.Draw(canvas))
+    return canvas.resize((GLYPH_PIXELS, GLYPH_PIXELS), Image.LANCZOS)
 
 
 def png_base64(image: Image.Image) -> str:
@@ -106,7 +182,8 @@ def swift_file(masks: dict) -> str:
         "",
         "import Foundation",
         "",
-        "/// MenuGlyphData holds the two glyph masks of the menu bar icon: grayscale",
+        "/// MenuGlyphData holds the two glyph masks of the menu bar icon, which the",
+        "/// script draws from points traced on the design (ruling R425): grayscale",
         f"/// PNG files of {GLYPH_PIXELS} x {GLYPH_PIXELS} pixels, drawn at 18 x 18 points, where the gray",
         "/// level is the alpha. They are data in the code, not package resources,",
         "/// because scripts/build-app.sh copies no resource bundle into the app.",
@@ -125,8 +202,8 @@ def main() -> None:
     if src.size != (1536, 1024):
         sys.exit(f"the design image is {src.size}, not (1536, 1024): measure the numbers again")
     app_icon(src).save(ROOT / "app/Resources/AppIcon-1024.png", optimize=True)
-    lum = np.asarray(src).astype(float).mean(axis=2)
-    masks = {name: glyph(lum, star) for name, star in STARS.items()}
+    idle = menu_glyph()
+    masks = {"idle": idle, "dim": idle.point(lambda v: round(v * DIM_ALPHA))}
     (ROOT / "app/Sources/FlareKit/Views/MenuGlyphData.swift").write_text(swift_file(masks))
     print("icon: app/Resources/AppIcon-1024.png")
     print("glyphs: app/Sources/FlareKit/Views/MenuGlyphData.swift")
