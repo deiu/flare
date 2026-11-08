@@ -28,7 +28,8 @@ const (
 	codeRefused     = "refused"      // engine design 12.5 does not allow the change
 	codeNotFound    = "not_found"    // no finding, mark or thing with this key or ID
 	codeNoScan      = "no_scan"      // no scan has finished yet
-	codeBadRequest  = "bad_request"  // a parameter is missing
+	codeBadRequest  = "bad_request"  // a parameter is missing or has a value that the tool does not know
+	codeStaleCursor = "stale_cursor" // the cursor belongs to an older scan
 	codeFailed      = "failed"       // anything else
 )
 
@@ -51,11 +52,20 @@ func fail(code, format string, args ...any) error {
 // toolFunc is the body of one tool: it returns the data fields of the result.
 type toolFunc func(ctx context.Context, args toolArgs) (map[string]any, error)
 
-// toolArgs are the parameters that any tool takes.
+// toolArgs are the parameters that any tool takes. Each tool reads only
+// its own; the filters and the page fields are empty when the agent leaves
+// them out.
 type toolArgs struct {
-	Key     string `json:"key"`
-	Reason  string `json:"reason"`
-	ThingID string `json:"thing_id"`
+	Key     string   `json:"key"`
+	Keys    []string `json:"keys"`
+	Reason  string   `json:"reason"`
+	ThingID string   `json:"thing_id"`
+	When    string   `json:"when"`
+	Place   string   `json:"place"`
+	Kind    string   `json:"kind"`
+	Tier    string   `json:"tier"`
+	Limit   int      `json:"limit"`
+	Cursor  string   `json:"cursor"`
 }
 
 // server answers the tools from the engine data folder. It holds no state
@@ -146,17 +156,31 @@ func (s *server) call(ctx context.Context, req *mcp.CallToolRequest, fn toolFunc
 	return fn(ctx, args)
 }
 
-// schema returns the input schema of a tool with the given string
-// parameters, all required.
-func schema(params map[string]string) map[string]any {
+// param is one input parameter of a tool: its name, the JSON schema of its
+// value with the description, and whether the tool needs it.
+type param struct {
+	name     string
+	schema   map[string]any
+	required bool
+}
+
+// text returns a string parameter.
+func text(name, desc string, required bool) param {
+	return param{name: name, schema: map[string]any{"type": "string", "description": desc}, required: required}
+}
+
+// schema returns the input schema of a tool with the given parameters.
+func schema(params ...param) map[string]any {
 	props := map[string]any{}
 	required := []string{}
-	for name, desc := range params {
-		props[name] = map[string]any{"type": "string", "description": desc}
-		required = append(required, name)
+	for _, p := range params {
+		props[p.name] = p.schema
+		if p.required {
+			required = append(required, p.name)
+		}
 	}
-	// The map gives the names in any order; a fixed order keeps tools/list
-	// the same from one start to the next.
+	// The parameters come in any order; a fixed order keeps tools/list the
+	// same from one start to the next.
 	slices.Sort(required)
 	out := map[string]any{"type": "object", "properties": props}
 	if len(required) > 0 {

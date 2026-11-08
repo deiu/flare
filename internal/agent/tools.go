@@ -47,29 +47,32 @@ type namedTool struct {
 // tools returns the eleven tools in the order tools/list shows them.
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
-	noParams := schema(nil)
+	noParams := schema()
 	return []namedTool{
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
 			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors and whether agent access is on."}, s.status, true},
-		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: noParams,
-			Description: "What to do, most urgent first: each action (with its fix command or steps) and the findings it fixes, with their key, title, tier, severity and confidence."}, s.actions, true},
+		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: schema(
+			text("thing_id", "Only the actions of this thing, as flare_things gives its ID.", false),
+			text("tier", "Only the actions of this tier: notify, top or list.", false),
+			limitParam, cursorParam),
+			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its thing, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_thing with the thing ID gives every finding of the thing, and flare_finding or flare_findings the details of a finding."}, s.actions, true},
 		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: noParams,
 			Description: "The things to do, as the app shows them: each thing with its place, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, action, finding keys, counts (flaws by level, used in real attacks, likely to be used soon) and, for a host browser, a note on its engine; the details of each flaw come from flare_finding with a finding key, and the fix plan of a repo from flare_repo_plan with its thing ID. Then the things done since the last summary and the progress counts. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true},
-		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(map[string]string{"thing_id": thingParam}),
+		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("thing_id", thingParam, true)),
 			Description: "The fix plan of one repo: for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true},
-		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(map[string]string{"key": keyParam}),
+		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(text("key", keyParam, true)),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix."}, s.finding, true},
-		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: noParams,
-			Description: "The findings marked irrelevant, with who marked each one (owner or agent), why and when."}, s.marked, true},
+		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
+			Description: "The findings marked irrelevant, one page at a time, with who marked each one (owner or agent), why and when. flare_finding gives the details of one."}, s.marked, true},
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: noParams,
 			Description: "What Flare found but could not check, with the reason. Apps that are not in the product mapping are given as one count. Not checked never means safe."}, s.notChecked, true},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
 			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told)."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
 			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false},
-		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(map[string]string{"key": keyParam, "reason": "Why the finding does not matter on this Mac."}),
+		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(text("key", keyParam, true), text("reason", "Why the finding does not matter on this Mac.", true)),
 			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent, nor can a finding that notifies before the user got its notification."}, s.mark, false},
-		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(map[string]string{"key": keyParam}),
+		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(text("key", keyParam, true)),
 			Description: "Remove a mark that the agent made. Marks that the user made cannot be removed by the agent."}, s.unmark, false},
 	}
 }
@@ -123,7 +126,8 @@ func completeOf(out finding.Output) bool {
 	return len(out.Errors) == 0 && len(out.Stale) == 0
 }
 
-// brief is the short form of a finding in a list.
+// brief is the short form of a finding in a list. FixVersion is the version
+// to update to, empty when the finding has none.
 type brief struct {
 	Key        string        `json:"key"`
 	Title      string        `json:"title"`
@@ -133,6 +137,7 @@ type brief struct {
 	Tier       string        `json:"tier"`
 	Severity   string        `json:"severity"`
 	Confidence string        `json:"confidence"`
+	FixVersion string        `json:"fix_version"`
 	Mark       *finding.Mark `json:"mark,omitempty"`
 }
 
@@ -143,7 +148,7 @@ func briefOf(f finding.Finding) brief {
 	}
 	return brief{
 		Key: f.Key, Title: title, Component: f.Component.Name, Version: f.Component.Version, VulnID: f.VulnID,
-		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, Mark: f.Mark,
+		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, FixVersion: f.Fix.Version, Mark: f.Mark,
 	}
 }
 
@@ -214,33 +219,138 @@ func (s *server) status(context.Context, toolArgs) (map[string]any, error) {
 	return s.statusOf(out, st)
 }
 
-// actionEntry is one action with the findings it fixes.
+// actionEntry is one action with the most urgent findings that it fixes.
+// An action of a browser or of macOS fixes hundreds of findings, so the
+// entry names only topFindings of them and counts the rest (ruling R446);
+// flare_thing with the thing ID gives every finding of the thing.
 type actionEntry struct {
-	Action   finding.Action `json:"action"`
-	Tier     string         `json:"tier"`
-	Findings []brief        `json:"findings"`
+	Action       finding.Action `json:"action"`
+	Tier         string         `json:"tier"`
+	ThingID      string         `json:"thing_id"`
+	FindingCount int            `json:"finding_count"`
+	TopFindings  []brief        `json:"top_findings"`
 }
 
-func (s *server) actions(context.Context, toolArgs) (map[string]any, error) {
+// topFindings is how many findings an entry of flare_actions names.
+const topFindings = 3
+
+// groupTiers are the tiers that an action can have: a hidden finding makes
+// no action.
+var groupTiers = []string{finding.Notify, finding.Top, finding.List}
+
+// actions gives the actions of the saved scan, most urgent first, one page
+// at a time, and only those of one thing or one tier when the agent asks.
+// The thing of an action comes from the saved things and not from the
+// components, so that the ID is the one that flare_things gave the agent.
+func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) {
+	if err := oneOf("tier", a.Tier, groupTiers); err != nil {
+		return nil, err
+	}
 	out, err := s.lastOutput()
 	if err != nil {
 		return nil, err
 	}
-	byKey := make(map[string]finding.Finding, len(out.Findings))
-	for _, f := range out.Findings {
-		byKey[f.Key] = f
+	offset, limit, err := pageOf(a, out.Generated)
+	if err != nil {
+		return nil, err
 	}
-	list := make([]actionEntry, 0, len(out.Actions))
+	list, err := thingsOf(orEmpty(out.Things, `[]`))
+	if err != nil {
+		return nil, err
+	}
+	if a.ThingID != "" && thingByID(list, a.ThingID) == nil {
+		return nil, noThing(a.ThingID)
+	}
+	thingOf := thingOfKeys(list)
+	type picked struct {
+		g     finding.ActionGroup
+		thing string
+	}
+	var groups []picked
 	for _, g := range out.Actions {
-		e := actionEntry{Action: g.Action, Tier: g.Tier, Findings: []brief{}}
+		if a.Tier != "" && g.Tier != a.Tier {
+			continue
+		}
+		// An action belongs to the thing of its findings. The findings of
+		// one action are of one component, so they share a thing; the first
+		// key that has a thing names it.
+		thing, in := "", a.ThingID == ""
 		for _, k := range g.FindingKeys {
+			id := thingOf[k]
+			if thing == "" {
+				thing = id
+			}
+			in = in || id == a.ThingID
+		}
+		if in {
+			groups = append(groups, picked{g, thing})
+		}
+	}
+	page, fields := paged(groups, offset, limit, out.Generated)
+	byKey := findingsByKey(out.Findings)
+	entries := make([]actionEntry, 0, len(page))
+	for _, p := range page {
+		var fs []finding.Finding
+		for _, k := range p.g.FindingKeys {
 			if f, ok := byKey[k]; ok {
-				e.Findings = append(e.Findings, briefOf(f))
+				fs = append(fs, f)
 			}
 		}
-		list = append(list, e)
+		e := actionEntry{Action: p.g.Action, Tier: p.g.Tier, ThingID: p.thing, FindingCount: len(p.g.FindingKeys), TopFindings: briefs(mostUrgent(fs), topFindings)}
+		entries = append(entries, e)
 	}
-	return map[string]any{"last_scan": out.Generated, "actions": list}, nil
+	fields["last_scan"], fields["actions"] = out.Generated, entries
+	return fields, nil
+}
+
+// oneOf checks the value of a filter. A value that the tool does not know is
+// an error and not an empty list (ruling R445): an agent that wrote
+// "this week" for this_week would otherwise tell the person that nothing is
+// due this week.
+func oneOf(name, value string, known []string) error {
+	if value == "" || slices.Contains(known, value) {
+		return nil
+	}
+	return fail(codeBadRequest, "%s must be one of %s", name, strings.Join(known, ", "))
+}
+
+// findingsByKey maps each finding of fs to its key.
+func findingsByKey(fs ...[]finding.Finding) map[string]finding.Finding {
+	out := map[string]finding.Finding{}
+	for _, list := range fs {
+		for _, f := range list {
+			out[f.Key] = f
+		}
+	}
+	return out
+}
+
+// mostUrgent sorts fs most urgent first, in the order in which the thing
+// builder picked the main action of a thing.
+func mostUrgent(fs []finding.Finding) []finding.Finding {
+	slices.SortFunc(fs, func(a, b finding.Finding) int {
+		switch {
+		case things.MoreUrgent(a, b):
+			return -1
+		case things.MoreUrgent(b, a):
+			return 1
+		}
+		return 0
+	})
+	return fs
+}
+
+// briefs gives the brief form of the first n findings of fs, or of all of
+// them when n is 0.
+func briefs(fs []finding.Finding, n int) []brief {
+	if n > 0 && len(fs) > n {
+		fs = fs[:n]
+	}
+	out := make([]brief, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, briefOf(f))
+	}
+	return out
 }
 
 // things gives the things, the done things and the progress counts of the
@@ -290,6 +400,47 @@ func thingsOf(raw json.RawMessage) ([]map[string]json.RawMessage, error) {
 	return list, nil
 }
 
+// field returns a string field of a saved thing, or "" when it has none.
+func field(t map[string]json.RawMessage, name string) string {
+	var v string
+	_ = json.Unmarshal(t[name], &v)
+	return v
+}
+
+// keysOf returns the finding keys of a saved thing.
+func keysOf(t map[string]json.RawMessage) []string {
+	var keys []string
+	_ = json.Unmarshal(t["finding_keys"], &keys)
+	return keys
+}
+
+// thingByID returns the saved thing with the ID, or nil.
+func thingByID(list []map[string]json.RawMessage, id string) map[string]json.RawMessage {
+	for _, t := range list {
+		if field(t, "id") == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// thingOfKeys maps each finding key of the saved things to its thing ID.
+func thingOfKeys(list []map[string]json.RawMessage) map[string]string {
+	out := map[string]string{}
+	for _, t := range list {
+		id := field(t, "id")
+		for _, k := range keysOf(t) {
+			out[k] = id
+		}
+	}
+	return out
+}
+
+// noThing is the error for a thing ID that the saved scan does not have.
+func noThing(id string) error {
+	return fail(codeNotFound, "the last scan has no thing with ID %q; call flare_things for the IDs", id)
+}
+
 // repoPlan gives the plan of one repo thing of the saved scan, as the scan
 // wrote it, with its name, location and Dependabot page (repo fix plan
 // design, section 3). The plan holds package names and paths of the Mac, so
@@ -307,18 +458,15 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range list {
-		var tid, kind string
-		if json.Unmarshal(t["id"], &tid) != nil || tid != id {
-			continue
-		}
-		if json.Unmarshal(t["kind"], &kind) != nil || kind != things.KindRepo {
-			return nil, fail(codeBadRequest, "the thing %q is not a repo; only a repo has a fix plan", id)
-		}
-		return map[string]any{"last_scan": out.Generated, "thing_id": id, "name": t["name"], "location": t["location"],
-			"plan": orEmpty(t["plan"], `[]`), "dependabot_url": orEmpty(t["dependabot_url"], `""`)}, nil
+	t := thingByID(list, id)
+	if t == nil {
+		return nil, noThing(id)
 	}
-	return nil, fail(codeNotFound, "the last scan has no thing with ID %q; call flare_things for the IDs", id)
+	if field(t, "kind") != things.KindRepo {
+		return nil, fail(codeBadRequest, "the thing %q is not a repo; only a repo has a fix plan", id)
+	}
+	return map[string]any{"last_scan": out.Generated, "thing_id": id, "name": field(t, "name"), "location": field(t, "location"),
+		"plan": orEmpty(t["plan"], `[]`), "dependabot_url": field(t, "dependabot_url")}, nil
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the
@@ -348,16 +496,20 @@ func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) 
 	return nil, fail(codeNotFound, "the last scan has no finding with key %q", a.Key)
 }
 
-func (s *server) marked(context.Context, toolArgs) (map[string]any, error) {
+// marked gives the marked findings, one page at a time, in the order of
+// the saved scan (by key).
+func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
 	out, err := s.lastOutput()
 	if err != nil {
 		return nil, err
 	}
-	list := make([]brief, 0, len(out.Marked))
-	for _, f := range out.Marked {
-		list = append(list, briefOf(f))
+	offset, limit, err := pageOf(a, out.Generated)
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"last_scan": out.Generated, "marked": list}, nil
+	page, fields := paged(out.Marked, offset, limit, out.Generated)
+	fields["last_scan"], fields["marked"] = out.Generated, briefs(page, 0)
+	return fields, nil
 }
 
 func (s *server) notChecked(context.Context, toolArgs) (map[string]any, error) {
