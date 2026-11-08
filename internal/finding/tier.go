@@ -47,8 +47,20 @@ type Facts struct {
 	// VendorExploited is Apple's or Google's note that the flaw may have been
 	// exploited. It counts like KEV, because KEV can list the flaw days later.
 	VendorExploited bool `json:"vendor_exploited,omitempty"`
-	// NoFix is true when the finding has no fix. Only the alert path reads it.
+	// NoFix is true when the data proves that the finding has no fix. Only
+	// the alert path reads it.
 	NoFix bool `json:"no_fix,omitempty"`
+	// FixUnknown is true when the data cannot tell whether a fix exists
+	// (match.Fix.Unknown). The alert path reads it like NoFix (lacksFix).
+	FixUnknown bool `json:"fix_unknown,omitempty"`
+}
+
+// lacksFix reports whether the facts give no fix to install, proven or not.
+// The alert rule and the "a fix came" news read this and never NoFix alone:
+// a row stored before FixUnknown existed says NoFix for a finding that now
+// says FixUnknown, and that change is no news (agent dry run, M3).
+func lacksFix(f Facts) bool {
+	return f.NoFix || f.FixUnknown
 }
 
 // Exploited reports whether attackers use the flaw, by KEV or by a vendor note.

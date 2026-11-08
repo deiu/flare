@@ -592,3 +592,43 @@ func TestAnEmptyOutputHasNoFeedTimeAndAnEmptyFailedAreaList(t *testing.T) {
 		t.Errorf("failed_areas = %s, want []", got["failed_areas"])
 	}
 }
+
+// TestAFixIsUnknownOnlyWhenTheDataCannotTell checks M3 of the agent dry run:
+// "no fix" needs a comparable installed version, a usable range and no fixed
+// version above the installed one. A match that is doubted because its record
+// has no range, its version cannot be compared or its only range is inverted
+// says nothing about a fix, so its fix is unknown, not missing.
+func TestAFixIsUnknownOnlyWhenTheDataCannotTell(t *testing.T) {
+	cases := []struct {
+		name             string
+		reasons          []string
+		fixed            []string
+		wantNoFix        bool
+		wantUnknown      bool
+		wantFixedVersion string
+	}{
+		{"a usable range with no fix above is no fix", nil, nil, true, false, ""},
+		{"a fix only below is no fix", nil, []string{"0.9.0"}, true, false, ""},
+		{"a fix above is a fix", nil, []string{"1.1.0"}, false, false, "1.1.0"},
+		{"no range and no fix is unknown", []string{match.HintNoVersionRange}, nil, false, true, ""},
+		{"a version that cannot be compared is unknown", []string{match.ReasonVersionNotComparable}, nil, false, true, ""},
+		{"an inverted range is unknown", []string{match.ReasonRangeInverted}, nil, false, true, ""},
+		{"no range with a fix above keeps the fix", []string{match.HintNoVersionRange}, []string{"1.1.0"}, false, false, "1.1.0"},
+		{"another doubt with no fix stays no fix", []string{match.ReasonVendorBuild}, nil, true, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := npmMatch(npmComp("a", "1.0.0"), "CVE-2026-9", c.fixed...)
+			if len(c.reasons) > 0 {
+				m.Reasons, m.Confidence = c.reasons, match.NotSure
+			}
+			f := Build([]match.Match{m}, nil, now)[0]
+			if f.Fix.NoFix != c.wantNoFix || f.Fix.Unknown != c.wantUnknown || f.Fix.Version != c.wantFixedVersion {
+				t.Errorf("fix = %+v, want no_fix %v, unknown %v, version %q", f.Fix, c.wantNoFix, c.wantUnknown, c.wantFixedVersion)
+			}
+			if f.Facts.NoFix != c.wantNoFix || f.Facts.FixUnknown != c.wantUnknown {
+				t.Errorf("facts = %+v, want no_fix %v and fix_unknown %v", f.Facts, c.wantNoFix, c.wantUnknown)
+			}
+		})
+	}
+}

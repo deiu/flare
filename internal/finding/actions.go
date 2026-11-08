@@ -66,7 +66,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	switch {
 	case m.Record.Kind == feed.KindMalicious:
 		typ = ActionRemovePackage
-	case fix.NoFix || !hasFixed:
+	case fix.NoFix || fix.Unknown || !hasFixed:
 		typ = ActionRemoveOrMitigate
 	case typ == ActionUpdateApp && relaunchFixes(m, fix):
 		typ = ActionRelaunch

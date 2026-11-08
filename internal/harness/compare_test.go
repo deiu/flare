@@ -258,6 +258,7 @@ func TestCompareSeverityAndNoFixDifferences(t *testing.T) {
 		{"tool gives no severity", func(_ *finding.Finding, t *ToolFinding) { t.Severity = "" }, false},
 		{"tool gives no fix", func(_ *finding.Finding, t *ToolFinding) { t.Fixed = "" }, false},
 		{"Flare says no fix and the tool names one", func(f *finding.Finding, _ *ToolFinding) { f.Fix = match.Fix{NoFix: true} }, true},
+		{"Flare cannot tell the fix and the tool names one", func(f *finding.Finding, _ *ToolFinding) { f.Fix = match.Fix{Unknown: true} }, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

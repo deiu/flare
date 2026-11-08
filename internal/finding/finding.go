@@ -170,6 +170,9 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	keyed.Version = m.Version
 
 	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
+	if fix.NoFix && fixUnknown(m.Reasons) {
+		fix = match.Fix{Unknown: true}
+	}
 
 	f := Finding{
 		Key:           Key(keyed, rec.Kind, id),
@@ -240,12 +243,31 @@ func FactsOf(f Finding) Facts {
 
 		VendorExploited: f.AppleExploited || f.GoogleExploited,
 		NoFix:           f.Fix.NoFix,
+		FixUnknown:      f.Fix.Unknown,
 	}
 	if d := f.Component.Dep; d != nil {
 		facts.Dev = d.Dev
 		facts.GoCalled = d.GoCalled
 	}
 	return facts
+}
+
+// fixUnknown reports whether the reasons of a match leave the fix unknown
+// when ChooseFix finds none (agent dry run, M3). With no range, a version
+// that cannot be compared or only an inverted range, "no fixed version above
+// the installed one" proves nothing: a Microsoft record whose bound was the
+// word "publication" has no range at all, and saying "no fix exists" for it
+// would send the person to remove a product that an update fixes. Any other
+// doubt (a vendor build, a mapping that is not exact) still has a usable
+// range, so its "no fix" stands.
+func fixUnknown(reasons []string) bool {
+	for _, r := range reasons {
+		switch r {
+		case match.HintNoVersionRange, match.ReasonVersionNotComparable, match.ReasonRangeInverted:
+			return true
+		}
+	}
+	return false
 }
 
 // fixEcosystem returns the ecosystem name that ChooseFix compares with. The

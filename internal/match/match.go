@@ -46,7 +46,10 @@ const (
 // Feed hints that the engine reads or adds.
 const (
 	hintMappingNotExact = "mapping_not_exact"
-	hintNoVersionRange  = "no_version_range"
+	// HintNoVersionRange marks an entry with no range. It is exported because
+	// such a match says nothing about a fix, and the finding tells that apart
+	// from "no fix" (agent dry run, M3).
+	HintNoVersionRange = "no_version_range"
 )
 
 // ErrNoEcosystem means a component that must be checked against records
@@ -219,7 +222,7 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, doubt s
 	// proves nothing about this one. The OSV converter adds the hint only when
 	// it drops every range, so an entry that never had one comes without it.
 	if len(a.Ranges) == 0 && len(a.Versions) == 0 {
-		add(hintNoVersionRange)
+		add(HintNoVersionRange)
 	}
 	if doubt != "" {
 		add(doubt)

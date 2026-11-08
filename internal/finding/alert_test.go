@@ -38,6 +38,7 @@ func TestWhichFindingsAlert(t *testing.T) {
 		{"certain critical code runtime dependency", withFacts(Facts{Confidence: "certain", Class: ClassCode, Severity: feed.SeverityCritical}, hasFix), false},
 		{"not sure KEV", withFacts(Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh}, hasFix), false},
 		{"engine finding with KEV and a fix", engine(Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh}), true},
+		{"engine finding with KEV and an unknown fix", engine(Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh, FixUnknown: true}), false},
 		{"engine finding critical, not exploited", engine(Facts{Confidence: "not_sure", Class: ClassTool, Severity: feed.SeverityCritical, Exposed: true}), false},
 		{"hidden finding", withFacts(Facts{Confidence: "certain", KEV: true, Class: ClassTool, Severity: feed.SeverityLow, EOL: false}, hasFix), false},
 	}
@@ -58,6 +59,29 @@ func TestAFixThatComesIsSeenOnlyWhenTheOldFactsHadNone(t *testing.T) {
 	}
 	if fixCame(Facts{}, Facts{}) || fixCame(Facts{NoFix: true}, Facts{NoFix: true}) || fixCame(Facts{}, Facts{NoFix: true}) {
 		t.Error("fixCame is true without a change from no fix to a fix")
+	}
+	if !fixCame(Facts{FixUnknown: true}, Facts{}) {
+		t.Error("a fix that came after an unknown fix was not seen")
+	}
+}
+
+// TestNoFixThatBecomesAnUnknownFixIsNotNews checks M3 of the agent dry run: a
+// stored row from before the change says no fix, and the first scan after it
+// says the fix is unknown. Neither has a fix to give, so it is not "a fix
+// came" and no alert, also through the merge of the rows of one ID.
+func TestNoFixThatBecomesAnUnknownFixIsNotNews(t *testing.T) {
+	cur := Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh, FixUnknown: true}
+	old := cur
+	old.NoFix, old.FixUnknown = true, false
+	if fixCame(old, cur) {
+		t.Error("no fix to an unknown fix reads as a fix that came")
+	}
+	sent := map[string]Sent{
+		"a": {VulnID: "CVE-1", Tier: Top, Facts: old},
+		"b": {VulnID: "CVE-1", Tier: List, Facts: cur},
+	}
+	if fixCame(sentByVuln(sent)["CVE-1"].Facts, cur) {
+		t.Error("the merge of a no fix row and an unknown fix row reads as a fix")
 	}
 }
 

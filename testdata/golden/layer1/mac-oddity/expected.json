@@ -6,7 +6,7 @@
       "tier": "top",
       "action_type": "remove_or_mitigate",
       "fix": {
-        "no_fix": true
+        "unknown": true
       }
     },
     {
@@ -15,7 +15,7 @@
       "tier": "top",
       "action_type": "remove_or_mitigate",
       "fix": {
-        "no_fix": true
+        "unknown": true
       }
     },
     {
@@ -24,7 +24,7 @@
       "tier": "top",
       "action_type": "remove_or_mitigate",
       "fix": {
-        "no_fix": true
+        "unknown": true
       }
     }
   ]

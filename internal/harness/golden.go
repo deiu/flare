@@ -568,6 +568,8 @@ func goldenFixString(f match.Fix) string {
 	switch {
 	case f.NoFix:
 		return "no_fix"
+	case f.Unknown:
+		return "unknown"
 	case f.OtherMajor:
 		return f.Version + " (other major)"
 	}

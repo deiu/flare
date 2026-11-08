@@ -52,6 +52,12 @@ type Fix struct {
 	OtherMajor bool `json:"other_major"`
 	// NoFix is true when no fixed version qualifies.
 	NoFix bool `json:"no_fix"`
+	// Unknown is true when the data cannot tell whether a fix exists: the
+	// record has no range, the installed version cannot be compared, or the
+	// only range is inverted. NoFix is then false, because "no fix" is a
+	// claim that only a usable range can prove (agent dry run, M3). ChooseFix
+	// never sets it; the finding does, from the reasons of the match.
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 // ChooseFix picks the lowest fixed version above installed in the same major
