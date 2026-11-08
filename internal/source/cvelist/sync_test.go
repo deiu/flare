@@ -416,6 +416,50 @@ func TestCVEListMappingChangeForcesFull(t *testing.T) {
 	}
 }
 
+// TestCVEListConverterVersionChangeForcesFull covers ruling R427: a state
+// written by a converter of another version makes the next run convert every
+// record again, from the cached baseline, so a converter fix reaches the feed
+// with no --full.
+func TestCVEListConverterVersionChangeForcesFull(t *testing.T) {
+	cases := []struct {
+		name     string
+		stored   string // the converter_version member of the stored state, or ""
+		wantFull bool
+	}{
+		{"an older build wrote no version", "", true},
+		{"the current version", fmt.Sprintf(`,"converter_version":%d`, converterVersion), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+			h.sync()
+			st := h.state()
+			st.Extra = `{"baseline_date":"` + day1 + `","mapping_hash":"` + h.env.Mapping.Hash() + `"` + c.stored + `}`
+			if err := h.st.SetSourceState("cvelist", st); err != nil {
+				t.Fatal(err)
+			}
+			h.f.reset()
+			h.sync()
+			// A full run reads the cached baseline again and downloads the
+			// delta of its day; an incremental run with no new release
+			// downloads nothing.
+			var want []string
+			if c.wantFull {
+				want = []string{"/dl/" + tag(day1, "1400") + "/2026-11-03_delta_CVEs_at_1400Z.zip"}
+			}
+			eq(t, h.f.downloads(), want)
+			var got extra
+			if err := json.Unmarshal([]byte(h.state().Extra), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.ConverterVersion != converterVersion {
+				t.Fatalf("stored converter version %d, want %d", got.ConverterVersion, converterVersion)
+			}
+		})
+	}
+}
+
 func TestCVEListMappingChangeNewDayDownloadsAgain(t *testing.T) {
 	h := newHarness(t)
 	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))

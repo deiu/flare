@@ -62,10 +62,30 @@ func New() source.Source { return &cveSource{} }
 
 func (*cveSource) Name() string { return sourceName }
 
+// converterVersion is the version of the conversion rules of Convert. A run
+// whose stored state has another version converts every record again, as
+// for a mapping change, because the stored records were made by the old
+// rules and an incremental run converts only the records that changed
+// upstream (ruling R427). Raise it with every change to Convert that changes
+// a record. Version 2 is the rule that a version word with no digit is not a
+// version (ruling R426).
+const converterVersion = 2
+
 // extra is the JSON kept in State.Extra.
 type extra struct {
 	BaselineDate string `json:"baseline_date"`
 	MappingHash  string `json:"mapping_hash"`
+	// ConverterVersion is 0 in a state written before the field existed,
+	// which converter reads as version 1.
+	ConverterVersion int `json:"converter_version,omitempty"`
+}
+
+// converter is the version of the conversion rules that wrote the state.
+func (e extra) converter() int {
+	if e.ConverterVersion == 0 {
+		return 1
+	}
+	return e.ConverterVersion
 }
 
 type asset struct {
@@ -136,7 +156,8 @@ func (s *cveSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 	var old extra
 	extraOK := json.Unmarshal([]byte(st.Extra), &old) == nil && old.BaselineDate != ""
 	mode := "incremental"
-	if env.Full || st.Cursor == "" || !extraOK || old.MappingHash != env.Mapping.Hash() || st.Cursor < releases[0].Tag {
+	if env.Full || st.Cursor == "" || !extraOK || old.MappingHash != env.Mapping.Hash() ||
+		old.converter() != converterVersion || st.Cursor < releases[0].Tag {
 		mode = "full"
 		err = r.full(ctx, st, old, extraOK, releases)
 	} else {
@@ -274,7 +295,7 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 		}
 		r.stats.Deletes += n
 	}
-	ex, err := json.Marshal(extra{BaselineDate: baseDate, MappingHash: r.env.Mapping.Hash()})
+	ex, err := json.Marshal(extra{BaselineDate: baseDate, MappingHash: r.env.Mapping.Hash(), ConverterVersion: converterVersion})
 	if err != nil {
 		return err
 	}
