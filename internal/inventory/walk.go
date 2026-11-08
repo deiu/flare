@@ -15,11 +15,16 @@ import (
 // never builds it), so a lock file or Dockerfile there is data and nothing in
 // it is installed: the owner chose to skip it on 2026-11-06, after the flare
 // repo showed a malicious package and many plan folders from its test inputs.
+// The dependency caches (".cargo" and ".rustup" in the home folder, the pnpm
+// store, and "managed_components" of the ESP-IDF component manager) hold
+// downloaded code of other projects, whose lock files gave things that the
+// person cannot fix (ruling R434).
 var skipDirs = map[string]bool{
 	"node_modules": true, ".git": true, "vendor": true, "dist": true, "testdata": true,
 	"build": true, "target": true, ".venv": true, "venv": true,
 	"__pycache__": true, ".next": true, ".cache": true, "Pods": true,
 	"DerivedData": true, ".terraform": true, ".gradle": true,
+	".cargo": true, ".rustup": true, ".pnpm-store": true, "managed_components": true,
 }
 
 // Walk calls fn for every regular file under each root. It never follows a

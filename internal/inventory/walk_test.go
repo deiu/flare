@@ -21,7 +21,14 @@ func TestWalkSkipsLinksAndSkipFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"a/keep.txt", "a/node_modules/skip.txt", "extra/skip2.txt", "a/testdata/case/package-lock.json"} {
+	// The dependency caches hold downloaded code of other projects: Cargo
+	// and rustup in the home folder, the pnpm store, and the copies of the
+	// ESP-IDF component manager in a project (ruling R434).
+	for _, f := range []string{
+		"a/keep.txt", "a/node_modules/skip.txt", "extra/skip2.txt", "a/testdata/case/package-lock.json",
+		".cargo/registry/src/index/serde-1.0.0/Cargo.lock", ".rustup/toolchains/stable/lib/rustlib/src/rust/Cargo.lock",
+		".pnpm-store/v3/files/00/package.json", "a/managed_components/espressif__led/package.json",
+	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o755); err != nil {
 			t.Fatal(err)
 		}
