@@ -158,7 +158,7 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 	res.NotChecked = append(res.NotChecked, folders.NotChecked(inventory.KindPackage)...)
 	res.Errors = append(res.Errors, folders.Errors...)
 	resolved := folders.Resolved
-	repos := map[string]string{}
+	repos, groups := map[string]string{}, map[string]string{}
 
 	unread, err := folders.Walk(nil, func(path string, d fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
@@ -189,7 +189,8 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 		if f == nil {
 			return nil
 		}
-		s.scanFile(ctx, f, path, d, inventory.RepoOf(path, resolved, repos), cache, &res)
+		repo := inventory.RepoOf(path, resolved, repos)
+		s.scanFile(ctx, f, path, d, repo, inventory.GroupOf(path, repo, resolved, groups), cache, &res)
 		return nil
 	})
 	// A folder inside a chosen folder that the walk could not list is not
@@ -200,7 +201,7 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 	return res, err
 }
 
-func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.DirEntry, repo string, cache inventory.Cache, res *Result) {
+func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.DirEntry, repo, group string, cache inventory.Cache, res *Result) {
 	notChecked := func(reason string) {
 		res.NotChecked = append(res.NotChecked, inventory.NotChecked{
 			Kind: inventory.KindPackage, Name: d.Name(), Location: path, Reason: reason,
@@ -240,7 +241,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			manifestName = ""
 		}
 	}
-	fp := fingerprint(d.Name(), repo, data, manifestName, manifest)
+	fp := fingerprint(d.Name(), repo, group, data, manifestName, manifest)
 
 	if cache != nil {
 		if in, ok := cache.Get(path, fp); ok {
@@ -348,7 +349,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			Ecosystem: f.eco,
 			Name:      pkg.Name,
 			Version:   pkg.Version,
-			Location:  inventory.Location{Path: path, Repo: repo},
+			Location:  inventory.Location{Path: path, Repo: repo, Group: group},
 			Dep: &inventory.DepInfo{
 				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain, Yarn: yarn,
 				Workspace: di.workspaces, DevSection: di.inDevSection(pkg.Name), Manifest: di.importers[key],
@@ -438,9 +439,12 @@ func manifestFor(id string) string {
 // fingerprint covers the lock file and its manifest, because the direct and
 // dev flags come from the manifest, and the repo path, because a moved root or
 // a new .git changes the stored locations: each must read the input again.
-func fingerprint(lockName, repo string, lock []byte, manifestName string, manifest []byte) string {
+// It covers the group too (ruling R436): the group of a project under a repo
+// above the chosen folder changes with the chosen folders while the repo and
+// the bytes stay the same.
+func fingerprint(lockName, repo, group string, lock []byte, manifestName string, manifest []byte) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%d\x00", lockName, repo, len(lock))
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00", lockName, repo, group, len(lock))
 	h.Write(lock)
 	fmt.Fprintf(h, "\x00%s\x00%d\x00", manifestName, len(manifest))
 	h.Write(manifest)

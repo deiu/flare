@@ -658,6 +658,11 @@ func TestADockerfileBaseImageCarriesTheRepoOfItsFolder(t *testing.T) {
 	if got := res.Components[0].Location.Repo; got != top {
 		t.Errorf("repo = %q, want the folder with .git %q", got, top)
 	}
+	// The repo is above the chosen folder, so the base image groups with
+	// the lock files of its project folder (ruling R436).
+	if got, want := res.Components[0].Location.Group, filepath.Join(root, "api"); got != want {
+		t.Errorf("group = %q, want the first folder below the chosen folder %q", got, want)
+	}
 }
 
 // clockAPI is an API whose image reads take took of a fake clock, so a test

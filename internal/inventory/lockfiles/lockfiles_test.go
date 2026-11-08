@@ -467,6 +467,52 @@ func TestRepoIsNearestGitFolderAboveRoot(t *testing.T) {
 	}
 }
 
+// TestALockFileCarriesItsGroupAndANewGroupReadsItAgain checks ruling R436
+// in the scan: under a repo above the chosen folder, a lock file carries the
+// group of its project folder and keeps the repo of its finding key. The
+// group depends on the chosen folders, which can change while the repo and
+// the bytes stay, so the fingerprint covers the group: else the cache would
+// bring back the old group.
+func TestALockFileCarriesItsGroupAndANewGroupReadsItAgain(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(top, "dev", "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(top, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile(filepath.Join("testdata", "gomod", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "go.mod"), mod, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(root string) Result {
+		res, err := Scan(context.Background(), inventory.ResolveFolders([]string{root}), nil)
+		if err != nil || len(res.Components) == 0 || len(res.Inputs) != 1 {
+			t.Fatalf("scan of %s: %v, %d components, %d inputs", root, err, len(res.Components), len(res.Inputs))
+		}
+		return res
+	}
+
+	dev := scan(filepath.Join(top, "dev"))
+	if loc := dev.Components[0].Location; loc.Repo != top || loc.Group != proj {
+		t.Errorf("with the chosen folder dev: repo %q, group %q; want %q, %q", loc.Repo, loc.Group, top, proj)
+	}
+	whole := scan(top)
+	if loc := whole.Components[0].Location; loc.Repo != top || loc.Group != "" {
+		t.Errorf("with the whole repo chosen: repo %q, group %q; want %q and no group", loc.Repo, loc.Group, top)
+	}
+	if dev.Inputs[0].Fingerprint == whole.Inputs[0].Fingerprint {
+		t.Error("the group changed, so the fingerprint must change")
+	}
+}
+
 // TestYarnLockSaysWhichYarnWroteIt checks that a yarn.lock component says
 // whether Yarn 1 or a later Yarn wrote the file, because the two take other
 // commands to update a package (finding.depFix), and only the scan has the

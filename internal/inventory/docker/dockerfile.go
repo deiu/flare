@@ -261,7 +261,8 @@ func isDockerfile(base string) bool {
 // cycle and flavour in BaseImage, from which finding.BuildEOL builds the
 // end-of-life finding and its rebuild_image target. The repo follows the
 // rule of the lock file scan (inventory.RepoOf), so the packages and the
-// base images of one repo name the same folder and make one thing.
+// base images of one repo name the same folder and make one thing, and so
+// does the group (inventory.GroupOf, ruling R436).
 func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	var res Result
 	// The stored paths are absolute: the engine decides by folder which
@@ -274,12 +275,15 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	res.NotChecked = append(res.NotChecked, folders.NotChecked(inventory.KindBaseImage)...)
 	res.Errors = append(res.Errors, folders.Errors...)
 	resolved := folders.Resolved
-	repos := map[string]string{}
+	repos, groups := map[string]string{}, map[string]string{}
 	unread, err := folders.Walk(nil, func(path string, d fs.DirEntry) error {
 		if !isDockerfile(d.Name()) {
 			return nil
 		}
-		in, err := scanDockerfile(path, d, inventory.RepoOf(path, resolved, repos))
+		repo := inventory.RepoOf(path, resolved, repos)
+		in, err := scanDockerfile(path, d, inventory.Location{
+			Path: path, Repo: repo, Group: inventory.GroupOf(path, repo, resolved, groups),
+		})
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
 			return nil
@@ -297,7 +301,11 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	return res, err
 }
 
-func scanDockerfile(path string, d fs.DirEntry, repo string) (inventory.Input, error) {
+// scanDockerfile reads one Dockerfile. loc is the location of its base
+// images. The scan reads every Dockerfile again in each scan (it takes no
+// cache), so a repo or group that changed with the chosen folders is never
+// stale, and the fingerprint needs only the bytes.
+func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location) (inventory.Input, error) {
 	info, err := d.Info()
 	if err != nil {
 		return inventory.Input{}, err
@@ -336,7 +344,7 @@ func scanDockerfile(path string, d fs.DirEntry, repo string) (inventory.Input, e
 			Name:      b.Image,
 			Version:   f.Tag,
 			SourceID:  f.Name + ":" + f.Tag,
-			Location:  inventory.Location{Path: path, Repo: repo},
+			Location:  loc,
 			BaseImage: &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant},
 		})
 	}
