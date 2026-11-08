@@ -185,3 +185,234 @@ func TestAnActionNamesItsMostUrgentFindings(t *testing.T) {
 		t.Errorf("finding_count %d, top findings %v; want 5 and %v", got[0].FindingCount, ids, want)
 	}
 }
+
+// TestFlareThingsFiltersByWhenPlaceAndKind checks the filters of
+// flare_things, and that a value the tool does not know is refused (ruling
+// R445) and not an empty list.
+func TestFlareThingsFiltersByWhenPlaceAndKind(t *testing.T) {
+	fs := append(twoRepos(), appFinding("Browser", "CVE-2026-1000", finding.List, feed.SeverityHigh))
+	o, _ := savedScan(t, fs)
+	c := startServer(t, o)
+	var all []struct{ ID, When, Place, Kind string }
+	decode(t, c.tool("flare_things", nil), "things", &all)
+	if len(all) != 3 {
+		t.Fatalf("%d things, want the two repos and the app", len(all))
+	}
+	tests := []struct {
+		name     string
+		args     map[string]any
+		want     func(when, place, kind string) bool
+		wantCode string
+	}{
+		{"when", map[string]any{"when": all[0].When}, func(w, _, _ string) bool { return w == all[0].When }, ""},
+		{"place", map[string]any{"place": "mac"}, func(_, p, _ string) bool { return p == "mac" }, ""},
+		{"kind", map[string]any{"kind": "repo"}, func(_, _, k string) bool { return k == "repo" }, ""},
+		{"place and kind that no thing has together", map[string]any{"place": "mac", "kind": "repo"}, func(string, string, string) bool { return false }, ""},
+		{"a time word that does not exist is refused", map[string]any{"when": "this week"}, nil, codeBadRequest},
+		{"a place that does not exist is refused", map[string]any{"place": "cloud"}, nil, codeBadRequest},
+		{"a kind that does not exist is refused", map[string]any{"kind": "repos"}, nil, codeBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := c.tool("flare_things", tt.args)
+			if tt.wantCode != "" {
+				if !r.isError || r.code() != tt.wantCode {
+					t.Fatalf("error %v, code %q, want %q", r.isError, r.code(), tt.wantCode)
+				}
+				return
+			}
+			var got []struct{ ID string }
+			decode(t, r, "things", &got)
+			var want []string
+			for _, th := range all {
+				if tt.want(th.When, th.Place, th.Kind) {
+					want = append(want, th.ID)
+				}
+			}
+			var ids []string
+			for _, th := range got {
+				ids = append(ids, th.ID)
+			}
+			if !slices.Equal(ids, want) {
+				t.Errorf("things = %v, want %v", ids, want)
+			}
+		})
+	}
+}
+
+// TestFlareThingGivesItsFindingsMostUrgentFirst checks flare_thing: the
+// thing with its actions and without its flaw list, plan and finding keys,
+// and its findings in brief form, most urgent first, one page at a time.
+func TestFlareThingGivesItsFindingsMostUrgentFirst(t *testing.T) {
+	// The keys sort in another order than the urgency, so that the order of
+	// the answer is the urgency and not the key order of the saved thing.
+	o, _ := savedScan(t, []finding.Finding{
+		depFinding("/code/a", "pkg0", "CVE-2026-0100", finding.List, feed.SeverityLow),
+		depFinding("/code/a", "pkg1", "CVE-2026-0101", finding.List, feed.SeverityHigh),
+		depFinding("/code/a", "pkg2", "CVE-2026-0102", finding.List, feed.SeverityMedium),
+		depFinding("/code/a", "pkg3", "CVE-2026-0103", finding.List, feed.SeverityHigh),
+		depFinding("/code/a", "zeta", "CVE-2026-0001", finding.Notify, feed.SeverityCritical),
+	})
+	c := startServer(t, o)
+
+	r := c.tool("flare_thing", map[string]any{"thing_id": "repo|/code/a", "limit": 2})
+	var thing map[string]json.RawMessage
+	decode(t, r, "thing", &thing)
+	for _, name := range []string{"flaw_list", "plan", "finding_keys"} {
+		if _, ok := thing[name]; ok {
+			t.Errorf("the thing has %s, want it left out", name)
+		}
+	}
+	var actions []finding.Action
+	var count, findings int
+	if json.Unmarshal(thing["actions"], &actions) != nil || len(actions) == 0 ||
+		json.Unmarshal(thing["action_count"], &count) != nil || count != len(actions) ||
+		json.Unmarshal(thing["finding_count"], &findings) != nil || findings != 5 {
+		t.Errorf("actions %s, action_count %s, finding_count %s; want the actions, their count and 5 findings",
+			thing["actions"], thing["action_count"], thing["finding_count"])
+	}
+	var total int
+	decode(t, r, "total", &total)
+	var vulns []string
+	for {
+		var page []brief
+		decode(t, r, "findings", &page)
+		for _, b := range page {
+			vulns = append(vulns, b.VulnID)
+		}
+		var next *string
+		decode(t, r, "next_cursor", &next)
+		if next == nil || len(vulns) > total {
+			break
+		}
+		r = c.tool("flare_thing", map[string]any{"thing_id": "repo|/code/a", "limit": 2, "cursor": *next})
+	}
+	want := []string{"CVE-2026-0001", "CVE-2026-0101", "CVE-2026-0103", "CVE-2026-0102", "CVE-2026-0100"}
+	if total != 5 || !slices.Equal(vulns, want) {
+		t.Errorf("total %d, findings %v; want 5 and %v", total, vulns, want)
+	}
+
+	for _, tt := range []struct {
+		name, id, code string
+	}{
+		{"an ID the scan does not have", "repo|/code/z", codeNotFound},
+		{"no ID", "", codeBadRequest},
+	} {
+		if r := c.tool("flare_thing", map[string]any{"thing_id": tt.id}); !r.isError || r.code() != tt.code {
+			t.Errorf("%s: error %v, code %q; want %q", tt.name, r.isError, r.code(), tt.code)
+		}
+	}
+}
+
+// TestFlareThingCutsTheActionsOfABigRepo checks ruling R447: a repo with an
+// action for each package gives thingActions of them and their count, and
+// flare_actions with the thing ID gives all of them.
+func TestFlareThingCutsTheActionsOfABigRepo(t *testing.T) {
+	var fs []finding.Finding
+	for i := range thingActions + 5 {
+		fs = append(fs, depFinding("/code/mono", fmt.Sprintf("pkg%02d", i), fmt.Sprintf("CVE-2026-2%03d", i), finding.List, feed.SeverityMedium))
+	}
+	o, _ := savedScan(t, fs)
+	c := startServer(t, o)
+	var thing struct {
+		Actions     []finding.Action `json:"actions"`
+		ActionCount int              `json:"action_count"`
+	}
+	decode(t, c.tool("flare_thing", map[string]any{"thing_id": "repo|/code/mono"}), "thing", &thing)
+	if len(thing.Actions) != thingActions || thing.ActionCount <= thingActions {
+		t.Errorf("%d actions of %d, want %d and a higher count", len(thing.Actions), thing.ActionCount, thingActions)
+	}
+	var total int
+	decode(t, c.tool("flare_actions", map[string]any{"thing_id": "repo|/code/mono"}), "total", &total)
+	if total != len(fs) {
+		t.Errorf("flare_actions of the thing has %d actions, want %d", total, len(fs))
+	}
+}
+
+// TestARepoThingNamesItsFirstCommand checks item T1 of the plan: a repo
+// thing gives the number of steps of its plan and its first command, so
+// that the agent sees the next command without the plan.
+func TestARepoThingNamesItsFirstCommand(t *testing.T) {
+	const saved = `[{"id":"repo|/r/app","kind":"repo","finding_keys":["k1","k2"],"plan":[` +
+		`{"folder":"/r/app/docs","steps":[{"kind":"other","commands":[]}]},` +
+		`{"folder":"/r/app/web","steps":[{"kind":"update","commands":["pnpm update 'a@1.0.1'","pnpm install"]},{"kind":"refresh","commands":["pnpm update b"]}]}]},` +
+		`{"id":"app|/Applications/Zed.app","kind":"app","finding_keys":["k3"]}]`
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.Things = json.RawMessage(saved)
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+
+	type small struct {
+		ID           string        `json:"id"`
+		FindingCount int           `json:"finding_count"`
+		PlanSteps    *int          `json:"plan_steps"`
+		FirstCommand *firstCommand `json:"first_command"`
+	}
+	var list []small
+	decode(t, c.tool("flare_things", nil), "things", &list)
+	var one small
+	decode(t, c.tool("flare_thing", map[string]any{"thing_id": "repo|/r/app"}), "thing", &one)
+	wantFirst := firstCommand{Folder: "/r/app/web", Command: "pnpm update 'a@1.0.1'"}
+	for _, got := range []small{list[0], one} {
+		if got.FindingCount != 2 || got.PlanSteps == nil || *got.PlanSteps != 3 || got.FirstCommand == nil || *got.FirstCommand != wantFirst {
+			t.Errorf("repo thing = %+v, want 2 findings, 3 plan steps and the first command %+v", got, wantFirst)
+		}
+	}
+	if app := list[1]; app.FindingCount != 1 || app.PlanSteps != nil || app.FirstCommand != nil {
+		t.Errorf("app thing = %+v, want 1 finding and no plan fields", app)
+	}
+}
+
+// TestFlareFindingsGivesTheFindingsAndTheKeysItLacks checks flare_findings:
+// the findings in the order of the keys, the keys that the scan does not
+// have, and the limits of the key list.
+func TestFlareFindingsGivesTheFindingsAndTheKeysItLacks(t *testing.T) {
+	fs := twoRepos()
+	o, _ := savedScan(t, fs)
+	c := startServer(t, o)
+	many := make([]string, maxKeys+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("k%d", i)
+	}
+	tests := []struct {
+		name        string
+		keys        []string
+		wantFound   []string
+		wantMissing []string
+		wantCode    string
+	}{
+		{"found and missing keys", []string{fs[5].Key, "vuln|npm|gone|/x|1|CVE-1", fs[0].Key},
+			[]string{fs[5].Key, fs[0].Key}, []string{"vuln|npm|gone|/x|1|CVE-1"}, ""},
+		{"a key twice gives one finding", []string{fs[1].Key, fs[1].Key}, []string{fs[1].Key}, []string{}, ""},
+		{"no key is refused", []string{}, nil, nil, codeBadRequest},
+		{"more than the cap is refused", many, nil, nil, codeBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := c.tool("flare_findings", map[string]any{"keys": tt.keys})
+			if tt.wantCode != "" {
+				if !r.isError || r.code() != tt.wantCode {
+					t.Fatalf("error %v, code %q, want %q", r.isError, r.code(), tt.wantCode)
+				}
+				return
+			}
+			var found []finding.Finding
+			var missing []string
+			decode(t, r, "findings", &found)
+			decode(t, r, "not_found", &missing)
+			var keys []string
+			for _, f := range found {
+				keys = append(keys, f.Key)
+				if len(f.Proof) == 0 {
+					t.Errorf("finding %s has no proof links, want all its fields", f.Key)
+				}
+			}
+			if !slices.Equal(keys, tt.wantFound) || !slices.Equal(missing, tt.wantMissing) {
+				t.Errorf("findings %v, not_found %v; want %v and %v", keys, missing, tt.wantFound, tt.wantMissing)
+			}
+		})
+	}
+}

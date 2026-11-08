@@ -75,14 +75,14 @@ type server struct {
 	o engine.Options
 }
 
-// NewServer returns the MCP server with the eleven Flare tools. Every tool is
+// NewServer returns the MCP server with the thirteen Flare tools. Every tool is
 // added before the server runs, so the client never gets a "tools changed"
 // notification.
 func NewServer(o engine.Options) *mcp.Server {
 	s := &server{o: o}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1"}, &mcp.ServerOptions{
 		Instructions: "Flare tells which known vulnerabilities affect the apps, tools, code dependencies and images on this Mac, " +
-			"how urgent each one is and what to do. Start with flare_actions. Flare never runs a fix: show the user the fix command. " +
+			"how urgent each one is and what to do. Start with flare_things, then flare_thing for the details of one thing. Flare never runs a fix: show the user the fix command. " +
 			PrivacyNote,
 	})
 	for _, t := range s.tools() {

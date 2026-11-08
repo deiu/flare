@@ -222,8 +222,8 @@ func keyOf(t *testing.T, out finding.Output, name string) string {
 }
 
 var toolNames = []string{
-	"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked",
-	"flare_notifications", "flare_scan", "flare_mark_irrelevant", "flare_unmark",
+	"flare_status", "flare_actions", "flare_things", "flare_thing", "flare_findings", "flare_repo_plan", "flare_finding",
+	"flare_marked", "flare_not_checked", "flare_notifications", "flare_scan", "flare_mark_irrelevant", "flare_unmark",
 }
 
 // repoThingID returns the ID of a repo thing of a saved output.
@@ -262,7 +262,7 @@ func TestToolsRefuseWhenAccessOff(t *testing.T) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
 	for _, name := range toolNames {
-		args := map[string]any{"key": "vuln|npm|x|y|1|CVE-1", "reason": "test", "thing_id": "repo|/x"}
+		args := map[string]any{"key": "vuln|npm|x|y|1|CVE-1", "keys": []string{"vuln|npm|x|y|1|CVE-1"}, "reason": "test", "thing_id": "repo|/x"}
 		if r := c.tool(name, args); !r.isError || r.code() != codeAccessOff {
 			t.Errorf("%s with access off: error %v, code %q, want the access off error", name, r.isError, r.code())
 		}
@@ -293,8 +293,8 @@ func TestEveryResultCarriesPrivacyNote(t *testing.T) {
 		t.Fatalf("flare_scan: %s", r.body["error"])
 	}
 	out := lastOutput(t, o)
-	args := map[string]any{"key": keyOf(t, out, "requests"), "thing_id": repoThingID(t, out)}
-	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
+	args := map[string]any{"key": keyOf(t, out, "requests"), "keys": []string{keyOf(t, out, "requests")}, "thing_id": repoThingID(t, out)}
+	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_thing", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
 		r := c.tool(name, args)
 		var note string
 		if err := json.Unmarshal(r.body["privacy_note"], &note); err != nil || note == "" {
@@ -323,8 +323,8 @@ func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
 		t.Fatalf("flare_scan: %s", r.body["error"])
 	}
 	out := lastOutput(t, o)
-	args := map[string]any{"key": keyOf(t, out, "requests"), "thing_id": repoThingID(t, out)}
-	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
+	args := map[string]any{"key": keyOf(t, out, "requests"), "keys": []string{keyOf(t, out, "requests")}, "thing_id": repoThingID(t, out)}
+	for _, name := range []string{"flare_status", "flare_actions", "flare_things", "flare_thing", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
 		r := c.tool(name, args)
 		var complete bool
 		var errs []string
@@ -654,16 +654,17 @@ func TestTheNotificationsToolShowsTheChannel(t *testing.T) {
 }
 
 // TestFlareThingsReturnsTheThingsOfTheSavedScan checks that the tool gives
-// the things, the done things and the progress of the saved output as they
-// were saved, and not a list it made itself. An output saved before schema 3
-// has none of them, and the tool gives the empty values of NewOutput. The
-// flaw list of a thing is left out, because a browser thing has hundreds of
-// flaws; its counts and note stay. The plan of a repo is left out too
-// (TestFlareThingsLeavesOutThePlan is its row): a monorepo has a plan for
-// each lock file, and the agent reads it with flare_repo_plan.
+// the things, the done things and the progress of the saved output, and not
+// a list it made itself. An output saved before schema 3 has none of them,
+// and the tool gives the empty values of NewOutput. Each thing is in its
+// small form (ruling R443): the flaw list is left out, because a browser
+// thing has hundreds of flaws, and its counts and note stay; the plan of a
+// repo is left out too (TestFlareThingsLeavesOutThePlan is its row); the
+// actions, the finding keys and a field that the small form does not list
+// are left out, and the number of findings comes in their place.
 func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 	saved := struct{ things, done, progress string }{
-		`[{"id":"app|/Applications/Example.app","name":"Example","when":"today"}]`,
+		`[{"id":"app|/Applications/Example.app","name":"Example","when":"today","finding_count":0}]`,
 		`[{"id":"app|/Applications/Old.app","name":"Old"}]`,
 		`{"mac":{"done":1,"left":1},"code":{"done":0,"left":0}}`,
 	}
@@ -672,19 +673,26 @@ func TestFlareThingsReturnsTheThingsOfTheSavedScan(t *testing.T) {
 		things, done, progress json.RawMessage // what the saved output holds
 		want                   struct{ things, done, progress string }
 	}{
-		{"a saved scan with things", json.RawMessage(saved.things), json.RawMessage(saved.done), json.RawMessage(saved.progress), saved},
+		{"a saved scan with things", json.RawMessage(`[{"id":"app|/Applications/Example.app","name":"Example","when":"today"}]`),
+			json.RawMessage(saved.done), json.RawMessage(saved.progress), saved},
 		{"a saved scan from before schema 3", nil, nil, nil, struct{ things, done, progress string }{`[]`, `[]`, `{}`}},
 		{"a thing with a flaw list gives its counts and note and no flaw list",
 			json.RawMessage(`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155.","flaw_list":[{"id":"CVE-1"},{"id":"CVE-2"}]}]`),
 			json.RawMessage(saved.done), json.RawMessage(saved.progress),
 			struct{ things, done, progress string }{
-				`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155."}]`, saved.done, saved.progress,
+				`[{"id":"app|/Applications/Arc.app","counts":{"high":2},"note":"Arc uses Chromium 155.","finding_count":0}]`, saved.done, saved.progress,
+			}},
+		{"a thing gives the count of its findings and none of its lists",
+			json.RawMessage(`[{"id":"app|/Applications/Zed.app","flaws":2,"actions":[{"type":"update_app"}],"finding_keys":["k1","k2"],"paths_seen":["/x"]}]`),
+			json.RawMessage(saved.done), json.RawMessage(saved.progress),
+			struct{ things, done, progress string }{
+				`[{"id":"app|/Applications/Zed.app","flaws":2,"finding_count":2}]`, saved.done, saved.progress,
 			}},
 		{"TestFlareThingsLeavesOutThePlan: a repo thing gives its Dependabot page and no plan",
 			json.RawMessage(`[{"id":"repo|/r/app","kind":"repo","plan":[{"folder":"/r/app","steps":[]}],"dependabot_url":"https://github.com/o/r/security/dependabot"}]`),
 			json.RawMessage(saved.done), json.RawMessage(saved.progress),
 			struct{ things, done, progress string }{
-				`[{"id":"repo|/r/app","kind":"repo","dependabot_url":"https://github.com/o/r/security/dependabot"}]`, saved.done, saved.progress,
+				`[{"id":"repo|/r/app","kind":"repo","dependabot_url":"https://github.com/o/r/security/dependabot","finding_count":0,"plan_steps":0}]`, saved.done, saved.progress,
 			}},
 	}
 	for _, tt := range tests {
