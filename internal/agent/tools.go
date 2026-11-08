@@ -109,8 +109,21 @@ func (s *server) tools() []namedTool {
 	}
 }
 
-// lastOutput returns the output of the last scan, or a no_scan error.
-func (s *server) lastOutput() (finding.Output, error) {
+// outputCache holds the saved scan that one call of a tool has read, so that
+// the passes of the budget loop in the handler do not read and parse it
+// again. It lives for one call only: a later call reads the database again,
+// so a new scan takes effect at once. A tool must not change what it gets.
+type outputCache struct {
+	out finding.Output
+	ok  bool
+}
+
+// lastOutput returns the output of the last scan, or a no_scan error. A call
+// reads it once, whatever number of times the handler runs the tool.
+func (s *server) lastOutput(a toolArgs) (finding.Output, error) {
+	if a.cache != nil && a.cache.ok {
+		return a.cache.out, nil
+	}
 	var out finding.Output
 	var ok bool
 	err := readDB(s.o, func(db *edb.DB) error {
@@ -130,14 +143,17 @@ func (s *server) lastOutput() (finding.Output, error) {
 	if !ok {
 		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
 	}
+	if a.cache != nil {
+		a.cache.out, a.cache.ok = out, true
+	}
 	return out, nil
 }
 
 // dataState returns the errors of the saved scan and whether it was
 // complete: no error line and no stale shard. A missing shard does not count
 // (completeOf). With no saved scan there is nothing complete to answer from.
-func (s *server) dataState() ([]string, bool, error) {
-	out, err := s.lastOutput()
+func (s *server) dataState(a toolArgs) ([]string, bool, error) {
+	out, err := s.lastOutput(a)
 	var te *toolError
 	if errors.As(err, &te) && te.code == codeNoScan {
 		return []string{}, false, nil
@@ -250,12 +266,12 @@ func (s *server) now() time.Time {
 	return time.Now()
 }
 
-func (s *server) status(context.Context, toolArgs) (map[string]any, error) {
+func (s *server) status(_ context.Context, a toolArgs) (map[string]any, error) {
 	st, err := LoadSettings(s.o)
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	var te *toolError
 	if errors.As(err, &te) && te.code == codeNoScan {
 		// The state of the feed and of access is still worth telling.
@@ -300,7 +316,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err := oneOf("tier", a.Tier, groupTiers); err != nil {
 		return nil, err
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +473,7 @@ func (s *server) things(_ context.Context, a toolArgs) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +521,7 @@ type firstCommand struct {
 }
 
 // longCommand is the longest first command that flare_things gives, in
-// bytes. Fifty things with a command of this size stay far under 100 KB.
+// bytes. Fifty things with a command of this size stay under the answer budget (ruling R479).
 const longCommand = 400
 
 // addCounts adds to the agent's form of a thing the number of its findings
@@ -546,7 +562,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 	if id == "" {
 		return nil, fail(codeBadRequest, "thing_id is required")
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -602,31 +618,36 @@ func (s *server) findings(_ context.Context, a toolArgs) (map[string]any, error)
 	if len(keys) == 0 || len(keys) > maxKeys {
 		return nil, fail(codeBadRequest, "keys must hold 1 to %d finding keys", maxKeys)
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
 	byKey := findingsByKey(out.Findings, out.Marked)
 	// When the handler found the answer over the budget it asks again with
-	// fit set (ruling R479): the keys after the first fit ones are left out
-	// and named in not_given, so the agent can ask for them again. A key
-	// that is not found counts as one of the fit keys.
+	// fit set (ruling R479): the keys after the first fit findings are left
+	// out and named in not_given, so the agent can ask for them again. A key
+	// that is not found is no finding, so it does not count: with a found
+	// key in the list, the answer always has at least one finding (R481).
 	var notGiven []string
-	if a.fit > 0 && a.fit < len(keys) {
-		keys, notGiven = keys[:a.fit], keys[a.fit:]
-	}
 	found, missing := []finding.Finding{}, []string{}
-	for _, k := range keys {
-		if f, ok := byKey[k]; ok {
-			found = append(found, f)
-		} else {
+	for i, k := range keys {
+		f, ok := byKey[k]
+		switch {
+		case !ok:
 			missing = append(missing, k)
+		case a.fit > 0 && len(found) >= a.fit:
+			notGiven = keys[i:]
+		default:
+			found = append(found, f)
+		}
+		if notGiven != nil {
+			break
 		}
 	}
 	data := map[string]any{"last_scan": out.Generated, "findings": found, "not_found": missing, "not_given": []string{}}
 	if len(notGiven) > 0 {
 		data["not_given"] = notGiven
-		data["page_note"] = fmt.Sprintf("The answer is limited to %d bytes, so these findings are the first %d keys only. Ask for the keys in not_given again.", answerBudget, len(keys))
+		data["page_note"] = fmt.Sprintf("The answer is limited to %d bytes, so these are the first %d findings only. Ask for the keys in not_given again.", answerBudget, len(found))
 	}
 	return data, nil
 }
@@ -693,7 +714,7 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 	if id == "" {
 		return nil, fail(codeBadRequest, "thing_id is required")
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -737,7 +758,7 @@ func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) 
 	if strings.TrimSpace(a.Key) == "" {
 		return nil, fail(codeBadRequest, "key is required")
 	}
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -752,7 +773,7 @@ func (s *server) finding(_ context.Context, a toolArgs) (map[string]any, error) 
 // marked gives the marked findings, one page at a time, in the order of
 // the saved scan (by key).
 func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +811,7 @@ const notCheckedSamples = 5
 // the saved scan has is always accepted, so a scan that holds a code that
 // this build does not list can still be read.
 func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, error) {
-	out, err := s.lastOutput()
+	out, err := s.lastOutput(a)
 	if err != nil {
 		return nil, err
 	}
@@ -806,7 +827,11 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 			}
 		}
 		slices.Sort(have)
-		return nil, fail(codeBadRequest, "%q is not a reason that Flare knows; the reasons of the last scan are: %s", a.Reason, strings.Join(have, ", "))
+		list := "the last scan has none"
+		if len(have) > 0 {
+			list = "the reasons of the last scan are: " + strings.Join(have, ", ")
+		}
+		return nil, fail(codeBadRequest, "%q is not a reason that Flare knows; %s", a.Reason, list)
 	}
 	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {

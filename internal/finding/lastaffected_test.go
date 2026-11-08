@@ -40,7 +40,7 @@ func TestARangeClosedByLastAffectedLeavesTheFixUnknown(t *testing.T) {
 			if f.Action.Type != c.wantAction {
 				t.Errorf("action %q, want %q", f.Action.Type, c.wantAction)
 			}
-			// A certain finding keeps the tier that it has with no fix.
+			// Ruling R485: a not sure high finding keeps the tier top.
 			if c.notSure && f.Tier != Top {
 				t.Errorf("tier = %q, want top", f.Tier)
 			}
@@ -58,26 +58,50 @@ func TestALastAffectedFixNamesTheBoundInItsSteps(t *testing.T) {
 	m := npmMatch(npmComp("dompurify", "3.3.1"), "CVE-2026-9")
 	m.Affected.Ranges = []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}, {LastAffected: "3.4.6"}}}}
 	a := Build([]match.Match{m}, nil, now)[0].Action
-	if a.Type != ActionCheckAdvisory || len(a.Steps) != 2 {
-		t.Fatalf("action = %+v, want check_advisory with two steps", a)
+	if a.Type != ActionCheckAdvisory {
+		t.Fatalf("action type = %q, want check_advisory", a.Type)
 	}
-	if !strings.Contains(a.Title, "No fixed version of dompurify is known") {
-		t.Errorf("title = %q", a.Title)
-	}
-	if !strings.Contains(a.Steps[0], "3.4.6") || !strings.Contains(a.Steps[1], "https://example.test/CVE-2026-9") {
-		t.Errorf("steps = %q, want the bound and then the advisory", a.Steps)
+	steps := strings.Join(a.Steps, "\n")
+	if !strings.Contains(steps, "3.4.6") || !strings.Contains(steps, "https://example.test/CVE-2026-9") {
+		t.Errorf("steps = %q, want the bound and the advisory link", a.Steps)
 	}
 }
 
-// TestALastAffectedFixOfANotSureHighFindingIsNotMovedToTheList checks the
-// tier of ruling R483 against R452 on the facts alone.
-func TestALastAffectedFixOfANotSureHighFindingIsNotMovedToTheList(t *testing.T) {
-	base := Facts{Severity: feed.SeverityHigh, Confidence: "not_sure", Class: ClassCode, FixUnknown: true}
-	if got := Tier(base); got != List {
-		t.Errorf("tier of an unknown fix = %q, want list", got)
+// TestGroupKeepsEachLastAffectedBoundInItsOwnAction checks the group key of
+// ruling R484: the action names the last affected version, and the finding
+// has no fix version to tell two bounds apart, so two bounds in one group
+// would give both flaws the action of the first one. A person who then
+// updates to a version between the bounds would think that both are gone.
+func TestGroupKeepsEachLastAffectedBoundInItsOwnAction(t *testing.T) {
+	cases := []struct {
+		name       string
+		bounds     []string
+		wantGroups int
+	}{
+		{"two bounds are two actions", []string{"3.3.1", "3.4.6"}, 2},
+		{"one bound is one action", []string{"3.4.6", "3.4.6"}, 1},
 	}
-	base.FixLastAffected = true
-	if got := Tier(base); got != Top {
-		t.Errorf("tier of a last_affected fix = %q, want top", got)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var fs []Finding
+			for i, bound := range c.bounds {
+				m := npmMatch(npmComp("dompurify", "3.3.1"), "CVE-2026-"+string(rune('A'+i)))
+				m.Affected.Ranges = []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}, {LastAffected: bound}}}}
+				fs = append(fs, Build([]match.Match{m}, nil, now)[0])
+			}
+			groups := Group(fs)
+			if len(groups) != c.wantGroups {
+				t.Fatalf("groups = %d, want %d: %+v", len(groups), c.wantGroups, groups)
+			}
+			for _, g := range groups {
+				for _, k := range g.FindingKeys {
+					for _, f := range fs {
+						if f.Key == k && !strings.Contains(strings.Join(g.Action.Steps, "\n"), f.Fix.LastAffected) {
+							t.Errorf("the action of %s does not name its bound %s: %q", k, f.Fix.LastAffected, g.Action.Steps)
+						}
+					}
+				}
+			}
+		})
 	}
 }

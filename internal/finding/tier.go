@@ -55,7 +55,7 @@ type Facts struct {
 	FixUnknown bool `json:"fix_unknown,omitempty"`
 	// FixLastAffected is true with FixUnknown when the fix is unknown only
 	// because the range closes with last_affected: the data then says that
-	// the installed version has the flaw (ruling R483). Tier reads it.
+	// the installed version has the flaw (rulings R483 and R485). Tier reads it.
 	FixLastAffected bool `json:"fix_last_affected,omitempty"`
 }
 
@@ -121,7 +121,7 @@ func Tier(f Facts) string {
 		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
 			// The data says nothing about the installed version when the
 			// fix is unknown for another reason. With last_affected it says
-			// that the version has the flaw, so the tier stays (ruling R483).
+			// that the version has the flaw, so the tier stays (ruling R485).
 			if f.FixUnknown && !f.FixLastAffected {
 				return List
 			}

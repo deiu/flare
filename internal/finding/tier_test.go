@@ -45,6 +45,10 @@ func TestTier(t *testing.T) {
 		{"not sure high KEV with an unknown fix is listed", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, KEV: true, FixUnknown: true}, List},
 		{"not sure medium with an unknown fix stays hidden", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, FixUnknown: true}, Hidden},
 		{"not sure high with a proven no fix stays top", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, NoFix: true}, Top},
+		// Ruling R485: an unknown fix that is only a last_affected bound says
+		// that the installed version has the flaw, so the tier stays.
+		{"not sure high with a last affected fix stays top", Facts{Confidence: "not_sure", Class: "code", Severity: feed.SeverityHigh, FixUnknown: true, FixLastAffected: true}, Top},
+		{"certain high with a last affected fix keeps its tier", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityHigh, FixUnknown: true, FixLastAffected: true}, List},
 		{"malicious not sure with an unknown fix keeps its rule", Facts{Malicious: true, Confidence: "not_sure", Class: "code", Severity: feed.SeverityCritical, FixUnknown: true}, Top},
 
 		// Rule 3: KEV.

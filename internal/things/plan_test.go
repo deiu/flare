@@ -952,3 +952,27 @@ func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testin
 		})
 	}
 }
+
+// TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound checks
+// ruling R484 in the plan: the step of a package comes from one finding, and
+// the finding has no fix version to rank by, so the first finding would set
+// the bound. A person who looks for a release above the lower bound could
+// still have the flaw of the higher one.
+func TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound(t *testing.T) {
+	const repo = "/r/app"
+	lastAffected := func(bound string) func(*finding.Finding) {
+		return func(f *finding.Finding) {
+			f.Fix = match.Fix{Unknown: true, LastAffected: bound}
+			f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No fixed version is known", Steps: []string{"Versions up to " + bound + " have this flaw."}}
+		}
+	}
+	// The lower bound is the more urgent finding, so it comes first.
+	folder := planOf(t,
+		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-A", feed.SeverityCritical, lastAffected("3.3.1")),
+		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-B", feed.SeverityHigh, lastAffected("3.4.6")),
+	)[0]
+	s := stepOf(t, folder, StepOther)
+	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "3.4.6") {
+		t.Errorf("notes = %q, want the higher bound 3.4.6", s.Notes)
+	}
+}

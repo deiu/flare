@@ -85,6 +85,9 @@ type toolArgs struct {
 	// the first answer was over answerBudget (ruling R479). 0 means no cut.
 	// It is not part of the arguments that the cursor hashes.
 	fit int
+	// cache is the saved scan that this call has read (outputCache). The
+	// handler sets it, and the cursor hash ignores it.
+	cache *outputCache
 }
 
 // server answers the tools from the engine data folder. It holds no state
@@ -92,6 +95,9 @@ type toolArgs struct {
 // `agent enable` and a new scan take effect without a restart.
 type server struct {
 	o engine.Options
+	// passes, when set, is told how many times a handler call made an answer
+	// again to fit the budget. Only a test sets it.
+	passes func(tool string, again int)
 }
 
 // NewServer returns the MCP server with the thirteen Flare tools. Every tool is
@@ -129,6 +135,7 @@ func Serve(ctx context.Context, o engine.Options, r io.ReadCloser, w io.WriteClo
 func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args, err := s.decode(req)
+		args.cache = &outputCache{}
 		var data map[string]any
 		if err == nil {
 			data, err = fn(ctx, args)
@@ -141,7 +148,7 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 		var complete bool
 		if read && !(te != nil && te.code == codeAccessOff) {
 			var serr error
-			if errs, complete, serr = s.dataState(); serr != nil {
+			if errs, complete, serr = s.dataState(args); serr != nil {
 				return nil, serr
 			}
 		}
@@ -164,17 +171,30 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 		text, merr := encode(data)
 		// An answer over the budget is made again with fewer entries, until
 		// it fits or has one entry (ruling R479). A tool that cannot cut has
-		// no entries to count, so it is never made again. Each pass asks for
-		// the share of the entries that the budget allows, and at least one
-		// fewer, so the loop ends.
-		for merr == nil && err == nil && read && len(text) > answerBudget {
+		// no entries to count, so it is never made again. The fit comes from
+		// the bytes of the entries only: the fixed part of the answer (the
+		// thing of flare_thing, the errors) is never cut, so counting it
+		// would make each pass remove about one entry. After maxPasses the
+		// answer gets one entry.
+		again := 0
+		if s.passes != nil {
+			defer func() { s.passes(args.tool, again) }()
+		}
+		for pass := 1; merr == nil && err == nil && read && len(text) > answerBudget; pass++ {
 			n := entryCount(data)
 			if n <= 1 {
 				break
 			}
-			args.fit = max(1, min(n-1, n*answerBudget/len(text)))
+			args.fit = fitOf(data, len(text), n)
+			if pass >= maxPasses {
+				args.fit = 1
+			}
+			again++
 			if data, err = fn(ctx, args); err != nil {
+				// The error is the answer, so it is encoded again: the
+				// first pass has no error field.
 				te = asToolError(err)
+				text, merr = encode(nil)
 				break
 			}
 			text, merr = encode(data)
@@ -199,13 +219,38 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 	}
 }
 
+// maxPasses is the most times that the handler makes an answer again to fit
+// the budget; the last pass gives one entry (ruling R479).
+const maxPasses = 4
+
 // listFields are the top-level fields of an answer that hold its entries.
-var listFields = []string{"actions", "things", "findings", "marked", "notifications", "not_checked", "plan", "not_found"}
+var listFields = []string{"actions", "things", "findings", "marked", "notifications", "not_checked", "plan"}
+
+// fitOf is how many of the n entries of data the budget allows, when the
+// text of the answer is size bytes: the room left by the fixed part, shared
+// by the average entry. It is at least 1, and at most n-1 so that each pass
+// takes fewer entries. A fixed part that is over the budget gives 1.
+func fitOf(data map[string]any, size, n int) int {
+	entries := 0
+	for _, k := range listFields {
+		if v := reflect.ValueOf(data[k]); v.Kind() == reflect.Slice {
+			if body, err := json.Marshal(data[k]); err == nil {
+				entries += len(body)
+			}
+		}
+	}
+	fixed := size - entries
+	if fixed >= answerBudget || entries == 0 {
+		return 1
+	}
+	return max(1, min(n-1, n*(answerBudget-fixed)/entries))
+}
 
 // entryCount is how many entries the answer data holds: the length of its
-// list fields. A tool with no list has none and is never cut. For
-// flare_findings the keys that were not found count too, because each one
-// is a key that the answer used.
+// list fields. A tool with no list has none and is never cut. The keys that
+// flare_findings did not find are no entries: they are small, stay in the
+// fixed part, and must not use the room of the one finding that the answer
+// always gives (ruling R481).
 func entryCount(data map[string]any) int {
 	n := 0
 	for _, k := range listFields {

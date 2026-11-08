@@ -26,6 +26,11 @@ func TestReasonsHoldEveryReasonConstant(t *testing.T) {
 			return true
 		}
 		for i, name := range spec.Names {
+			// A name with no value of its own (a typed constant list) has
+			// nothing to read.
+			if i >= len(spec.Values) {
+				continue
+			}
 			lit, isLit := spec.Values[i].(*ast.BasicLit)
 			if strings.HasPrefix(name.Name, "Reason") && isLit && lit.Kind == token.STRING {
 				v, _ := strconv.Unquote(lit.Value)

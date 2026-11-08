@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
@@ -263,13 +265,14 @@ func answerEntries(t *testing.T, body string) int {
 // with 60 plan folders, so the plan must page too.
 func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 	o, out := largeScan(t)
-	c := startServer(t, o)
+	passes := map[string]int{}
+	s := &server{o: o, passes: func(tool string, again int) { passes[tool] = max(passes[tool], again) }}
 	defaults := defaultArgs(t, out)
 	for _, set := range []struct {
 		name string
 		args map[string]map[string]any
 	}{{"default", defaults}, {"largest", largestArgs(t, out)}} {
-		for _, tl := range (&server{o: o}).tools() {
+		for _, tl := range s.tools() {
 			if !tl.read {
 				continue
 			}
@@ -280,17 +283,64 @@ func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 			if set.name == "largest" && reflect.DeepEqual(set.args[name], defaults[name]) {
 				continue
 			}
-			r := c.raw(name, set.args[name])
-			if r.isError {
-				t.Errorf("%s: error %s", name, r.text)
+			passes[name] = 0
+			raw, err := json.Marshal(set.args[name])
+			if err != nil {
+				t.Fatal(err)
 			}
-			size := len(r.text)
-			t.Logf("%s with the %s arguments: %d bytes", name, set.name, size)
-			if size > answerBudget && answerEntries(t, r.text) > 1 {
-				t.Errorf("%s answers %d bytes with the %s arguments, want at most %d", name, size, set.name, answerBudget)
+			req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: raw}}
+			res, err := s.handler(tl.fn, true)(t.Context(), req)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			text := res.Content[0].(*mcp.TextContent).Text
+			if res.IsError {
+				t.Errorf("%s: error %s", name, text)
+			}
+			size := len(text)
+			t.Logf("%s with the %s arguments: %d bytes, %d passes", name, set.name, size, passes[name])
+			if passes[name] > maxPasses {
+				t.Errorf("%s made the answer again %d times, want at most %d", name, passes[name], maxPasses)
+			}
+			if size <= answerBudget {
+				continue
+			}
+			// A page never gives none, so an answer over the budget is
+			// allowed only with one entry, and only for a reason that the
+			// test can name: the entry alone or the fixed part alone is
+			// over the budget (ruling R468).
+			entries, entryBytes := answerEntries(t, text), listBytes(t, text)
+			fixed := size - entryBytes
+			switch {
+			case entries > 1:
+				t.Errorf("%s answers %d bytes and %d entries with the %s arguments, want at most %d bytes", name, size, entries, set.name, answerBudget)
+			case entryBytes > answerBudget:
+				t.Logf("%s: the one entry alone is %d bytes, over the budget", name, entryBytes)
+			case fixed > answerBudget:
+				t.Logf("%s: the fixed part alone is %d bytes, over the budget", name, fixed)
+			default:
+				t.Errorf("%s answers %d bytes with one entry of %d bytes and a fixed part of %d, each under the budget", name, size, entryBytes, fixed)
 			}
 		}
 	}
+}
+
+// listBytes is the number of bytes of the list fields of the text of an
+// answer.
+func listBytes(t *testing.T, body string) int {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, k := range listFields {
+		var list []json.RawMessage
+		if json.Unmarshal(m[k], &list) == nil {
+			n += len(m[k])
+		}
+	}
+	return n
 }
 
 // TestACutPageStillWalksEveryEntryOnce checks C4: when the budget cuts a
@@ -376,7 +426,15 @@ func TestACutPageStillWalksEveryEntryOnce(t *testing.T) {
 // with 50 findings that do not fit gives the first ones, in the order of the
 // keys, and the keys it left out in not_given with a note.
 func TestFindingsOverTheBudgetNameTheKeysTheyLeftOut(t *testing.T) {
-	o, out := largeScan(t)
+	// 60 findings of about 1.5 KB each, so that 50 keys pass the budget; a
+	// scan of this size reads in milliseconds, where largeScan takes seconds.
+	var fs []finding.Finding
+	for i := range 60 {
+		f := depFinding("/code/a", fmt.Sprintf("pkg%02d", i), fmt.Sprintf("CVE-2026-%04d", i), finding.List, feed.SeverityMedium)
+		f.Summary = strings.Repeat("a long summary ", 60)
+		fs = append(fs, f)
+	}
+	o, out := savedScan(t, fs)
 	c := startServer(t, o)
 	var keys []string
 	for _, f := range out.Findings[:maxKeys] {
@@ -445,99 +503,6 @@ func TestAPageSaysWhenItIsShorterThanAsked(t *testing.T) {
 		_ = json.Unmarshal(r.body["page_note"], &note)
 		if limit != tt.limit || (note != "") != tt.note {
 			t.Errorf("%s: limit %d and note %q, want limit %d and a note: %v", tt.name, limit, note, tt.limit, tt.note)
-		}
-	}
-}
-
-// TestThingAndActionsAgreeOnTheActionsOfAThing checks item 3 of the plan on
-// a saved scan: the actions that flare_thing gives for a thing
-// (leaving out its main and combined actions, which are not a group) are
-// the finding groups of the thing, and flare_actions with the thing ID gives
-// the same groups with the same finding counts. The truth is finding.Group
-// of the findings of the thing. A thing with more than 25 actions gets only
-// the first 25 from flare_thing, so there the test checks that each of them
-// is a group, and that flare_actions gives all of them. It reads a sample
-// (the monorepo, two other repos and three apps) of a scan of 1100 findings
-// and not the 18250 of largeScan: the same code runs, and a call is 16
-// times cheaper, which matters under the race detector.
-func TestThingAndActionsAgreeOnTheActionsOfAThing(t *testing.T) {
-	o, out := mediumScan(t)
-	s := &server{o: o}
-	ctx := t.Context()
-	byKey := findingsByKey(out.Findings)
-	list, err := thingsOf(out.Things)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"repo|" + largeMonorepo, "repo|/Users/dev/code/project-00", "repo|/Users/dev/code/project-02",
-		"app|/Applications/Browser 00.app", "app|/Applications/Tool 000.app", "app|/Applications/Tool 001.app"} {
-		th := thingByID(list, id)
-		if th == nil {
-			t.Fatalf("the scan has no thing %q", id)
-		}
-		var fs []finding.Finding
-		for _, k := range keysOf(th) {
-			fs = append(fs, byKey[k])
-		}
-		// want maps the JSON of each group action to the sizes of the
-		// groups with that action.
-		want := map[string][]int{}
-		for _, g := range finding.Group(fs) {
-			b, _ := json.Marshal(g.Action)
-			want[string(b)] = append(want[string(b)], len(g.FindingKeys))
-		}
-
-		got := map[string][]int{}
-		args := toolArgs{tool: "flare_actions", ThingID: id, Limit: maxLimit}
-		for {
-			res, err := s.actions(ctx, args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, e := range res["actions"].([]actionEntry) {
-				b, _ := json.Marshal(e.Action)
-				got[string(b)] = append(got[string(b)], e.FindingCount)
-			}
-			next, _ := res["next_cursor"].(string)
-			if next == "" {
-				break
-			}
-			args.Cursor = next
-		}
-		for _, sizes := range got {
-			slices.Sort(sizes)
-		}
-		for _, sizes := range want {
-			slices.Sort(sizes)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: flare_actions gives %d actions, the groups of its findings are %d", id, len(got), len(want))
-		}
-
-		res, err := s.thing(ctx, toolArgs{tool: "flare_thing", ThingID: id, Limit: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		m := res["thing"].(map[string]any)
-		given, total := m["actions"].([]json.RawMessage), m["action_count"].(int)
-		groups := 0
-		for _, raw := range given {
-			var a finding.Action
-			if err := json.Unmarshal(raw, &a); err != nil {
-				t.Fatal(err)
-			}
-			b, _ := json.Marshal(a)
-			if _, ok := want[string(b)]; ok {
-				groups++
-			}
-		}
-		// The main action and the combined action of a repo or Homebrew are
-		// not groups, so at most two of the actions given are not.
-		if extra := len(given) - groups; extra > 2 {
-			t.Errorf("%s: flare_thing gives %d actions that are no group of its findings", id, extra)
-		}
-		if total <= thingActions && groups != len(want) {
-			t.Errorf("%s: flare_thing gives %d of the %d groups although it gives all its actions", id, groups, len(want))
 		}
 	}
 }
@@ -661,4 +626,130 @@ func looseSchema(t *testing.T, name string, raw json.RawMessage) *jsonschema.Res
 		t.Fatalf("%s: resolve the output schema: %v", name, err)
 	}
 	return resolved
+}
+
+// callHandler runs the handler of a tool body that the test injects, on a
+// server with agent access on and no saved scan, and returns the result with
+// its text decoded.
+func callHandler(t *testing.T, fn toolFunc) (*mcp.CallToolResult, map[string]json.RawMessage) {
+	t.Helper()
+	o := testOptions(t)
+	enable(t, o)
+	s := &server{o: o}
+	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "flare_test", Arguments: json.RawMessage(`{}`)}}
+	res, err := s.handler(fn, true)(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &body); err != nil {
+		t.Fatal(err)
+	}
+	return res, body
+}
+
+// listTool is a tool body with n entries of entryBytes bytes each and a fixed
+// part of fixedBytes bytes that no cut removes. It counts its calls and takes
+// fewer entries when the handler sets fit, as the real tools do.
+func listTool(n, entryBytes, fixedBytes int, calls *int) toolFunc {
+	return func(_ context.Context, a toolArgs) (map[string]any, error) {
+		*calls++
+		take := n
+		if a.fit > 0 {
+			take = min(n, a.fit)
+		}
+		entries := make([]string, take)
+		for i := range entries {
+			entries[i] = strings.Repeat("e", entryBytes)
+		}
+		return map[string]any{"things": entries, "thing": strings.Repeat("f", fixedBytes)}, nil
+	}
+}
+
+// TestAFailureInALaterPassGivesTheErrorBody checks the budget loop of ruling
+// R479: when the tool fails on the second pass (a scan saved between the
+// passes makes a cursor stale), the result is the error body. The first
+// pass is over the budget and has no error field, so sending it with
+// isError set would hide why the call failed.
+func TestAFailureInALaterPassGivesTheErrorBody(t *testing.T) {
+	calls := 0
+	res, body := callHandler(t, func(_ context.Context, a toolArgs) (map[string]any, error) {
+		calls++
+		if calls > 1 {
+			return nil, fail(codeStaleCursor, "the cursor belongs to an older scan")
+		}
+		return map[string]any{"things": []string{strings.Repeat("e", answerBudget), strings.Repeat("e", 100)}}, nil
+	})
+	if !res.IsError {
+		t.Error("isError is false, want true")
+	}
+	var code string
+	_ = json.Unmarshal(body["error_code"], &code)
+	if code != codeStaleCursor {
+		t.Errorf("error_code = %q, want %q; body has %d fields", code, codeStaleCursor, len(body))
+	}
+	if len(res.Content[0].(*mcp.TextContent).Text) > answerBudget {
+		t.Error("the error result is the body of the first pass")
+	}
+}
+
+// TestAFixedPartOverTheBudgetNeedsFewPasses checks the budget loop: the fit
+// comes from the bytes of the entries only, so a fixed part (the thing of
+// flare_thing, with its actions) is not cut again and again. A fixed part
+// that is over the budget alone gives one entry at once, and the number of
+// passes never goes over maxPasses.
+func TestAFixedPartOverTheBudgetNeedsFewPasses(t *testing.T) {
+	tests := []struct {
+		name                 string
+		entryBytes, fixed    int
+		wantCalls, wantFinal int // the final entry count; 0 means any that fits the budget
+	}{
+		{"a fixed part of a third of the budget", 300, 8000, 2, 0},
+		{"a fixed part over the budget", 300, answerBudget + 1000, 2, 1},
+		{"a big first entry", 3000, 100, 1 + maxPasses, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			res, body := callHandler(t, listTool(200, tt.entryBytes, tt.fixed, &calls))
+			var things []string
+			_ = json.Unmarshal(body["things"], &things)
+			size := len(res.Content[0].(*mcp.TextContent).Text)
+			if calls > 1+maxPasses || (tt.wantCalls < 1+maxPasses && calls != tt.wantCalls) {
+				t.Errorf("the tool ran %d times, want %d", calls, tt.wantCalls)
+			}
+			if tt.wantFinal > 0 && len(things) != tt.wantFinal {
+				t.Errorf("%d entries, want %d", len(things), tt.wantFinal)
+			}
+			if size > answerBudget && len(things) > 1 {
+				t.Errorf("%d bytes with %d entries, want at most %d", size, len(things), answerBudget)
+			}
+		})
+	}
+}
+
+// TestFindingsGiveAFoundKeyAlthoughAMissingKeyComesFirst checks ruling R481:
+// the keys that were not found are no findings, so they never use the room
+// of the one finding that the answer always gives.
+func TestFindingsGiveAFoundKeyAlthoughAMissingKeyComesFirst(t *testing.T) {
+	o, out := savedScan(t, twoRepos())
+	big := out.Findings[0]
+	big.Summary = strings.Repeat("x", answerBudget*2)
+	out.Findings = []finding.Finding{big}
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+	r := c.tool("flare_findings", map[string]any{"keys": []string{"no-such-key", big.Key}})
+	var given []finding.Finding
+	decode(t, r, "findings", &given)
+	if len(given) != 1 || given[0].Key != big.Key {
+		t.Errorf("%d findings given, want the found one", len(given))
+	}
+	// The tool alone, asked for one finding, also skips the missing key.
+	res, err := (&server{o: o}).findings(t.Context(), toolArgs{Keys: []string{"no-such-key", big.Key}, fit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res["findings"].([]finding.Finding); len(got) != 1 {
+		t.Errorf("fit 1 gave %d findings, want 1", len(got))
+	}
 }

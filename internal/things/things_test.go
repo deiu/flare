@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
@@ -632,5 +633,95 @@ func TestAReachableThingSaysWhyInItsDetail(t *testing.T) {
 				t.Errorf("detail %q, want %q", got[0].Detail, tt.want)
 			}
 		})
+	}
+}
+
+// builtFinding makes the finding of a package with finding.Build and not by
+// hand, so its action is the one that the engine gives, with its command and
+// its note about a package that a parent holds.
+func builtFinding(t *testing.T, c inventory.Component, vuln, fixed string) finding.Finding {
+	t.Helper()
+	m := match.Match{
+		Component: c,
+		Record: feed.Record{ID: vuln, Kind: feed.KindVuln, Severity: feed.Severity{Level: feed.SeverityHigh},
+			Refs: []string{"https://example.test/" + vuln}},
+		Affected: feed.Affected{Ecosystem: c.Ecosystem, Package: c.Name,
+			Action: feed.Action{Type: finding.ActionBumpDependency, FixedVersions: []string{fixed}}},
+		Version:    c.Version,
+		Confidence: match.Certain,
+	}
+	return finding.Build([]match.Match{m}, nil, time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC))[0]
+}
+
+// TestTheActionsOfAThingAreTheGroupsOfItsFindings checks the plan of the
+// agent dry run 2 fixes, Task 1, item 3, at the level that sees the finding
+// keys: finding.Group is the one rule that gives the actions of a thing and
+// the out.Actions of a scan, so for each thing the groups of its own
+// findings must hold the same finding keys as the groups of the whole scan
+// that belong to it, and Build must make an action of each group. The scan
+// has a package that its parent holds at an old version (ruling R465): the
+// parent is updated by an earlier step, which frees the package, and a
+// third package of the same lock file has no parent. The thing also has
+// the combined action of a repo, which is no group.
+func TestTheActionsOfAThingAreTheGroupsOfItsFindings(t *testing.T) {
+	const repo = "/r/app"
+	held := via("vitest", "@vitest/mocker")
+	held.Requirers = []inventory.Requirer{{Name: "vitest", Version: "4.0.9", Range: "4.0.9"}}
+	fs := []finding.Finding{
+		builtFinding(t, dep(repo, "package-lock.json", "vitest", "4.0.9", direct), "CVE-1", "4.1.11"),
+		builtFinding(t, dep(repo, "package-lock.json", "@vitest/mocker", "4.0.9", held), "CVE-2", "4.0.10"),
+		builtFinding(t, dep(repo, "package-lock.json", "free", "1.0.0", via("parent", "free")), "CVE-3", "1.0.5"),
+		fnd(app("/Applications/Zed.app", "1.0"), "CVE-4", feed.SeverityHigh, fix("1.1")),
+	}
+	if fs[1].Action.Command != "" {
+		t.Fatalf("the held package has the command %q, so it is not held", fs[1].Action.Command)
+	}
+	keySets := func(groups []finding.ActionGroup) []string {
+		var out []string
+		for _, g := range groups {
+			out = append(out, strings.Join(g.FindingKeys, ","))
+		}
+		slices.Sort(out)
+		return out
+	}
+	whole := finding.Group(fs)
+	built := Build(fs)
+	if len(built) != 2 {
+		t.Fatalf("things = %q, want the repo and the app", ids(built))
+	}
+	for _, th := range built {
+		mine := map[string]bool{}
+		var own []finding.Finding
+		for _, f := range fs {
+			if slices.Contains(th.FindingKeys, f.Key) {
+				mine[f.Key], own = true, append(own, f)
+			}
+		}
+		var fromWhole []finding.ActionGroup
+		for _, g := range whole {
+			if mine[g.FindingKeys[0]] {
+				fromWhole = append(fromWhole, g)
+			}
+		}
+		groups := finding.Group(own)
+		if got, want := keySets(groups), keySets(fromWhole); !slices.Equal(got, want) {
+			t.Errorf("%s: the groups of its findings hold %q, the groups of the scan that belong to it hold %q", th.ID, got, want)
+		}
+		for _, g := range groups {
+			if !slices.ContainsFunc(th.Actions, func(a finding.Action) bool { return sameAction(a, g.Action) }) {
+				t.Errorf("%s: no action of the thing is the action of the group %q", th.ID, g.FindingKeys)
+			}
+		}
+		// Besides the groups, a thing has only its main action and the
+		// combined action of a repo or Homebrew.
+		extra := 0
+		for _, a := range th.Actions {
+			if !slices.ContainsFunc(groups, func(g finding.ActionGroup) bool { return sameAction(a, g.Action) }) {
+				extra++
+			}
+		}
+		if extra > 1 {
+			t.Errorf("%s: %d actions are no group of its findings, want at most the combined one", th.ID, extra)
+		}
 	}
 }

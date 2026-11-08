@@ -305,11 +305,18 @@ type otherAction struct {
 // highestAction returns the action of the finding with the highest fix: one
 // new Go or one new base image fixes every finding below it, so the Go
 // version of a go.mod is one step and not one step for each release. With no
-// fix, the action of the most urgent finding stays.
+// fix, the action of the most urgent finding stays, except that the
+// highest last_affected bound wins.
 func highestAction(fs []finding.Finding) otherAction {
 	best := fs[0]
 	for _, f := range fs[1:] {
-		if f.Fix.Version != "" && (best.Fix.Version == "" || above(f.Component, f.Fix.Version, best.Fix.Version)) {
+		switch {
+		case f.Fix.Version != "" && (best.Fix.Version == "" || above(f.Component, f.Fix.Version, best.Fix.Version)):
+			best = f
+		case f.Fix.Version == "" && best.Fix.Version == "" && f.Fix.LastAffected != "" &&
+			(best.Fix.LastAffected == "" || above(f.Component, f.Fix.LastAffected, best.Fix.LastAffected)):
+			// With no fix version, the higher last_affected bound covers the
+			// lower one, so its step is the safe one (ruling R484).
 			best = f
 		}
 	}
