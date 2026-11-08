@@ -57,7 +57,7 @@ func TestScanFindsEveryManagersRuntimes(t *testing.T) {
 		"asdf|Flare:runtime|node|20.11.1|home/.asdf/installs/nodejs/20.11.1",
 		"asdf|Flare:runtime|python|3.11.9|home/.asdf/installs/python/3.11.9",
 		"asdf|Go|stdlib|1.21.5|home/.asdf/installs/golang/1.21.5",
-		"goroot|Go|stdlib|1.22.3|home/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.22.3.darwin-arm64",
+		"gotoolchain|Go|stdlib|1.22.3|home/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.22.3.darwin-arm64",
 		"homebrew|Flare:runtime|node|18.20.3|root/opt/homebrew/Cellar/node@18/18.20.3",
 		"homebrew|Flare:runtime|node|22.3.0|root/opt/homebrew/Cellar/node/22.3.0_1",
 		"homebrew|Flare:runtime|python|3.12.4|root/opt/homebrew/Cellar/python@3.12/3.12.4",

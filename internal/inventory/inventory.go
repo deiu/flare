@@ -167,8 +167,10 @@ type AppInfo struct {
 }
 
 // RuntimeInfo says which manager installed a language runtime: nvm, pyenv,
-// asdf, homebrew, official, apple or goroot. A Homebrew or Apple build can
-// carry fixes that the upstream version number does not show.
+// asdf, homebrew, official, apple, or gotoolchain for a Go toolchain that a
+// go.mod line or GOTOOLCHAIN downloaded into the module cache. A Homebrew or
+// Apple build can carry fixes that the upstream version number does not
+// show.
 type RuntimeInfo struct {
 	Manager string `json:"manager"`
 }

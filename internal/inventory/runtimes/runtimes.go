@@ -39,7 +39,12 @@ const (
 	managerHomebrew = "homebrew"
 	managerOfficial = "official"
 	managerApple    = "apple"
-	managerGoroot   = "goroot"
+	// managerGoToolchain is a Go toolchain in the module cache
+	// (<home>/go/pkg/mod/golang.org/toolchain@...). A go.mod toolchain line
+	// or GOTOOLCHAIN downloaded it, and nobody installed it, so its fix is
+	// to raise that line, not to update an install (ruling R438). It was
+	// "goroot" before, which read as an installed Go.
+	managerGoToolchain = "gotoolchain"
 )
 
 // Result is what one scan of the runtimes found.
@@ -112,7 +117,7 @@ func Scan(root, home string, cache inventory.Cache) (Result, error) {
 	s.file(filepath.Join(root, "usr", "local", "go", "VERSION"), goLang, managerOfficial, goVersionFile)
 	s.versionDirs(filepath.Join(home, ".asdf", "installs", "golang"), goLang, managerASDF, "", identity)
 	s.homebrew(root, goLang, func(n string) bool { return n == "go" || strings.HasPrefix(n, "go@") })
-	s.versionDirs(filepath.Join(home, "go", "pkg", "mod", "golang.org"), goLang, managerGoroot, "toolchain@v0.0.1-go", toolchainVersion)
+	s.versionDirs(filepath.Join(home, "go", "pkg", "mod", "golang.org"), goLang, managerGoToolchain, "toolchain@v0.0.1-go", toolchainVersion)
 
 	return res, nil
 }
