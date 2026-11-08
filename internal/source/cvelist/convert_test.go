@@ -253,15 +253,16 @@ func TestTwoProductsSameShardAndOtherShard(t *testing.T) {
 	}
 }
 
-func TestSummaryTruncatedTo200Runes(t *testing.T) {
-	cna := `{"descriptions":[{"lang":"en","value":"` + strings.Repeat("é", 300) + `"}],
+func TestSummaryIsTheFeedCutOfTheDescription(t *testing.T) {
+	long := strings.Repeat("é", 300)
+	cna := `{"descriptions":[{"lang":"en","value":"` + long + `"}],
 	 "affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"1","status":"affected"}]}]}`
 	res, err := Convert(cveDoc(cna, ""), testMapping(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len([]rune(res.Records["flare-macapp"].Summary)); n != 200 {
-		t.Errorf("summary runes %d", n)
+	if got := res.Records["flare-macapp"].Summary; got != feed.CutSummary(long) {
+		t.Errorf("summary %q is not the feed cut of the description", got)
 	}
 }
 

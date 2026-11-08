@@ -129,8 +129,8 @@ func TestConvertSummaryAndRefs(t *testing.T) {
 	v := Vuln{ID: "X-1", Details: long + "\nsecond", Affected: []Affected{{Package: Package{Ecosystem: "npm", Name: "x"}}},
 		References: []Reference{{Type: "WEB", URL: "w1"}, {Type: "WEB", URL: "w2"}, {Type: "FIX", URL: "f"}, {Type: "ADVISORY", URL: "a"}, {Type: "WEB", URL: "a"}, {Type: "WEB", URL: "w3"}}}
 	r := mustOne(t, v)
-	if n := len([]rune(r.Summary)); n != 200 {
-		t.Fatalf("summary runes %d", n)
+	if r.Summary != feed.CutSummary(long) {
+		t.Fatalf("summary %q is not the feed cut of the first line", r.Summary)
 	}
 	want := []string{"https://osv.dev/vulnerability/X-1", "f", "a", "w1", "w2"}
 	if strings.Join(r.Refs, ",") != strings.Join(want, ",") {

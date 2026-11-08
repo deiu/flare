@@ -23,7 +23,6 @@ const HintNoVersionRange = "no_version_range"
 
 const (
 	severitySource = "osv"
-	maxSummary     = 200
 	maxRefs        = 4
 )
 
@@ -156,10 +155,7 @@ func summary(v Vuln) string {
 		s, _, _ = strings.Cut(strings.TrimSpace(v.Details), "\n")
 		s = strings.TrimSpace(s)
 	}
-	if r := []rune(s); len(r) > maxSummary {
-		s = string(r[:maxSummary])
-	}
-	return s
+	return feed.CutSummary(s)
 }
 
 func refs(v Vuln) []string {

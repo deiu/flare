@@ -228,7 +228,7 @@ func TestNodeNoSeverityField(t *testing.T) {
 	}
 }
 
-func TestNodeSummaryTruncated(t *testing.T) {
+func TestNodeSummaryIsTheFeedCutOfTheDescription(t *testing.T) {
 	h := newHarness(t)
 	long := ""
 	for range 300 {
@@ -237,8 +237,8 @@ func TestNodeSummaryTruncated(t *testing.T) {
 	h.put(t, "9.json", []byte(`{"vulnerable":"8.x","patched":"^8.1.4","description":"`+long+`"}`))
 	h.commit(t)
 	h.sync(t, false)
-	if n := len([]rune(h.records(t)["NODE-9"].Summary)); n != 200 {
-		t.Errorf("summary runes = %d", n)
+	if got := h.records(t)["NODE-9"].Summary; got != feed.CutSummary(long) {
+		t.Errorf("summary %q is not the feed cut of the description", got)
 	}
 }
 

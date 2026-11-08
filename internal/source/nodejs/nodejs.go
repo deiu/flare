@@ -27,14 +27,13 @@ import (
 )
 
 const (
-	name       = "nodejs"
-	shard      = "flare-runtime"
-	subdir     = "vuln/core"
-	pkg        = "node"
-	indexFile  = "index.json" // the directory's own index, not a vulnerability
-	idPrefix   = "NODE-"
-	maxSummary = 200
-	distCache  = "nodejs-dist-index.json" // last index.json body, in the cache dir
+	name      = "nodejs"
+	shard     = "flare-runtime"
+	subdir    = "vuln/core"
+	pkg       = "node"
+	indexFile = "index.json" // the directory's own index, not a vulnerability
+	idPrefix  = "NODE-"
+	distCache = "nodejs-dist-index.json" // last index.json body, in the cache dir
 )
 
 type nodeSource struct{}
@@ -326,7 +325,7 @@ func decodeFile(dir, rel string, releases []*semver.Version) (result, error) {
 		ID:       id,
 		Aliases:  f.CVE,
 		Kind:     feed.KindVuln,
-		Summary:  truncate(f.Description, maxSummary),
+		Summary:  feed.CutSummary(f.Description),
 		Severity: feed.Severity{Level: feed.SeverityUnknown, Source: name},
 		Affected: []feed.Affected{{
 			Ecosystem: feed.EcoRuntime,
@@ -371,11 +370,4 @@ func compute(releases []*semver.Version, vuln, patched *semver.Constraints) (aff
 		}
 	}
 	return affected, fixed
-}
-
-func truncate(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n])
-	}
-	return s
 }

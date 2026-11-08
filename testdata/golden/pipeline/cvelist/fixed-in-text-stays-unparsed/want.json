@@ -15,7 +15,7 @@
       "id": "CVE-2019-1543",
       "modified": "2026-11-02T17:46:01.231Z",
       "kind": "vuln",
-      "summary": "ChaCha20-Poly1305 is an AEAD cipher, and requires a unique nonce input for every encryption operation. RFC 7539 specifies that the nonce value (IV) should be 96 bits (12 bytes). OpenSSL allows a varia",
+      "summary": "ChaCha20-Poly1305 is an AEAD cipher, and requires a unique nonce input for every encryption operation. RFC 7539 specifies that the nonce value (IV) should be 96 bits (12 bytes). OpenSSL allows a…",
       "severity": {
         "level": "unknown"
       },

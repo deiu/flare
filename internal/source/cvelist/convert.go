@@ -29,7 +29,6 @@ const (
 )
 
 const (
-	summaryRunes = 200
 	maxRefs      = 4
 	adpShortName = "CISA-ADP"
 )
@@ -617,11 +616,7 @@ func summaryFull(c cnaContainer) string {
 func summary(c cnaContainer) string {
 	for _, d := range c.Descriptions {
 		if strings.HasPrefix(strings.ToLower(d.Lang), "en") {
-			r := []rune(strings.TrimSpace(d.Value))
-			if len(r) > summaryRunes {
-				r = r[:summaryRunes]
-			}
-			return string(r)
+			return feed.CutSummary(strings.TrimSpace(d.Value))
 		}
 	}
 	return ""

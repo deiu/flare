@@ -68,7 +68,8 @@ func (*cveSource) Name() string { return sourceName }
 // rules and an incremental run converts only the records that changed
 // upstream (ruling R427). Raise it with every change to Convert that changes
 // a record. Version 2 is the rule that a version word with no digit is not a
-// version (ruling R426).
+// version (ruling R426) and the summary cut at a word (ruling R428): both
+// reach the feed in the same run, so one raise covers both.
 const converterVersion = 2
 
 // extra is the JSON kept in State.Extra.
