@@ -40,6 +40,14 @@ func TestCompare(t *testing.T) {
 		{"dotted suffix with an equal numeric part is not comparable", "Flare:macapp", "1.1.1za", "1.1.1zg", 0, true},
 		{"dotted suffix against the bare release is not comparable", "Flare:macapp", "1.1.1", "1.1.1zg", 0, true},
 		{"dotted prerelease against its release is not comparable", "Flare:macapp", "3.0.0-beta1", "3.0.0", 0, true},
+		// Zoom writes its build number after the version (ruling R432).
+		{"dotted build number in parentheses is ignored", "Flare:macapp", "7.1.9 (88375)", "5.2.0", 1, false},
+		{"dotted build number does not change an equal version", "Flare:macapp", "7.1.9 (88375)", "7.1.9", 0, false},
+		{"dotted build numbers alone do not order two versions", "Flare:macapp", "7.1.9 (88375)", "7.1.9 (90000)", 0, false},
+		{"dotted build number with a leading v", "Flare:macapp", "v7.1.9 (88375)", "7.2", -1, false},
+		{"dotted letters in the parentheses are not comparable", "Flare:macapp", "1.0 (12a)", "1.0", 0, true},
+		{"dotted text after the build number is not comparable", "Flare:macapp", "7.1.9 (88375) beta", "7.1.9", 0, true},
+		{"dotted empty parentheses are not comparable", "Flare:macapp", "7.1.9 ()", "7.1.9", 0, true},
 		{"dotted wildcard is not comparable", "Flare:macapp", "1.x", "2.0", 0, true},
 		{"dotted text in a part is not comparable", "Flare:macapp", "1.0 (beta)", "1.0", 0, true},
 		{"dotted text after a space is not comparable", "Flare:macapp", "1.0 (beta)", "2.0", 0, true},
@@ -105,6 +113,9 @@ func TestMajor(t *testing.T) {
 		{"Go stdlib accepts the go prefix", "Go:stdlib", "go1.22.3", "1.22", false},
 		{"Go toolchain major line is two numbers", "Go:toolchain", "1.23.0", "1.23", false},
 		{"runtime major line is two numbers", "Flare:runtime", "3.12.1", "3.12", false},
+		// Major reads only the leading digits of each part, so a build number
+		// never changes the line (ruling R432).
+		{"a build number does not change the line", "Flare:runtime", "3.12 (5)", "3.12", false},
 		{"apple os major is the first number", "Flare:apple-os", "15.5", "15", false},
 		{"Homebrew major ignores the revision", "Homebrew", "2.9.3_1", "2", false},
 		{"Mac app has no major rule", "Flare:macapp", "131.0.6778.86", "", false},

@@ -132,6 +132,13 @@ func TestAffects(t *testing.T) {
 			Ranges:   []feed.Range{rng("SEMVER", intro("1.17.0"), fixed("1.3.0"))},
 			Versions: []string{"2.0.0"},
 		}, "3.29.9", false, nil},
+		// The Zoom app writes its build number after the version (ruling R432).
+		{"the Zoom shape: a version with a build number above the fix", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("0"), fixed("5.2.0")),
+		}}, "7.1.9 (88375)", false, nil},
+		{"a version with a build number below the fix", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
+			rng("ECOSYSTEM", intro("0"), fixed("7.2.0")),
+		}}, "7.1.9 (88375)", true, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

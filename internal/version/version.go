@@ -289,11 +289,20 @@ func compareDotted(a, b string) (int, error) {
 // and a letter.
 var lastPart = regexp.MustCompile(`^([0-9]+)((?:-?[A-Za-z])[A-Za-z0-9]*)?$`)
 
+// buildNumber is a build number in parentheses at the end of a version, after
+// a space. Some apps write their CFBundleShortVersionString this way: Zoom has
+// "7.1.9 (88375)" (ruling R432). Only digits count, so "1.0 (beta)" keeps its
+// text and stays not comparable.
+var buildNumber = regexp.MustCompile(` +\([0-9]+\)$`)
+
 // dottedParts returns the numbers of v and the suffix of its last part, or
-// "" when it has none. Text anywhere else (a space, a wildcard such as "1.x",
-// a suffix on a part that is not the last) is not comparable.
+// "" when it has none. A trailing build number is dropped first: it orders
+// builds of one version, and no record names a build, so the version before
+// it is what a record compares with. Text anywhere else (a space, a wildcard
+// such as "1.x", a suffix on a part that is not the last) is not comparable.
+// Homebrew versions reach this function too, and they never hold a space.
 func dottedParts(v string) ([]uint64, string, error) {
-	s := strings.TrimPrefix(v, "v")
+	s := buildNumber.ReplaceAllString(strings.TrimPrefix(v, "v"), "")
 	if s == "" {
 		return nil, "", fmt.Errorf("empty version %q: %w", v, ErrNotComparable)
 	}
