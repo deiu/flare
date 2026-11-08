@@ -287,7 +287,7 @@ func Build(active []finding.Finding) []Thing {
 	}
 	all := make([]built, 0, len(byID))
 	for id, fs := range byID {
-		sort.Slice(fs, func(i, j int) bool { return moreUrgent(fs[i], fs[j]) })
+		sort.Slice(fs, func(i, j int) bool { return MoreUrgent(fs[i], fs[j]) })
 		all = append(all, built{t: makeThing(id, fs), top: fs[0]})
 	}
 	sort.Slice(all, func(i, j int) bool {
@@ -713,9 +713,11 @@ func compareUrgency(a, b finding.Finding) int {
 	return 0
 }
 
-// moreUrgent orders the findings of one thing; the key makes the order
-// total, so the main action does not depend on the order of the input.
-func moreUrgent(a, b finding.Finding) bool {
+// MoreUrgent orders the findings of one thing; the key makes the order
+// total, so the main action does not depend on the order of the input. The
+// MCP server lists the findings of a thing in this order too, so the agent
+// reads them in the order that picked the main action.
+func MoreUrgent(a, b finding.Finding) bool {
 	if c := compareUrgency(a, b); c != 0 {
 		return c > 0
 	}
