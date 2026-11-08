@@ -7,12 +7,19 @@
 package match
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/version"
 )
+
+// ErrRangeInverted means that every range of an entry that Flare can evaluate
+// is inverted: a fixed, last_affected or limit event written right after an
+// introduced event has a lower version than it (ruling R430). It does not
+// wrap version.ErrNotComparable, because the caller gives it its own reason.
+var ErrRangeInverted = errors.New("range closes below the version where it opens")
 
 // Affects reports whether installed is affected by a, following the OSV
 // evaluation algorithm (https://ossf.github.io/osv-schema/#evaluation). It
@@ -27,6 +34,10 @@ import (
 // A version that cannot be ordered, in the installed value or in the record,
 // is an error wrapping version.ErrNotComparable. A match found elsewhere in the
 // entry still wins over such an error, because the match is proven.
+//
+// An inverted range is skipped like a range of another type: the other
+// ranges and the versions list decide, and only when nothing else is left
+// to evaluate is the result ErrRangeInverted (ruling R430).
 func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) {
 	if len(a.Ranges) == 0 && len(a.Versions) == 0 {
 		return true, nil
@@ -59,13 +70,20 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 		}
 	}
 
-	evaluated := 0
+	evaluated, inverted := 0, 0
 	for _, r := range a.Ranges {
 		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
 			continue
 		}
-		evaluated++
 		hit, err := inRange(ecosystem, r, installed)
+		// An inverted range is not noted as an error, because a noted error
+		// outranks a clean miss of another range. It is a doubt only when
+		// the entry has nothing else to decide by (ruling R430).
+		if errors.Is(err, ErrRangeInverted) {
+			inverted++
+			continue
+		}
+		evaluated++
 		if err != nil {
 			note(err)
 			continue
@@ -79,6 +97,9 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 		return false, firstErr
 	}
 	if evaluated == 0 && len(a.Versions) == 0 {
+		if inverted > 0 {
+			return false, ErrRangeInverted
+		}
 		return false, fmt.Errorf("no range of type SEMVER or ECOSYSTEM to evaluate: %w", version.ErrNotComparable)
 	}
 	return false, nil
@@ -95,6 +116,13 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 		if _, err := eventVersion(e); err != nil {
 			return false, err
 		}
+	}
+	// The check reads the written order, so it runs before the sort below,
+	// which would put the low closer first and leave the range open from
+	// the introduced version on: every newer version would be certain and
+	// have no fix.
+	if isInverted(ecosystem, r) {
+		return false, ErrRangeInverted
 	}
 
 	events := append([]feed.Event(nil), r.Events...)
@@ -165,6 +193,31 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 		}
 	}
 	return affected, nil
+}
+
+// isInverted reports whether a fixed, last_affected or limit event written
+// right after an introduced event has a lower version than that event
+// (ruling R430). Only the written order counts: a record that lists "fixed
+// 2.0.0" before "introduced 1.0.0" is out of order, not inverted, and the
+// sort puts it right. A pair that cannot be ordered is not called inverted;
+// the sort has its own rule for it (ruling R65). An equal pair is an empty
+// interval, which OSV allows. The version "0" is the lowest of every
+// ecosystem, so it never opens an inverted pair.
+func isInverted(ecosystem string, r feed.Range) bool {
+	for i := 0; i+1 < len(r.Events); i++ {
+		open, closer := r.Events[i], r.Events[i+1]
+		if open.Introduced == "" || open.Introduced == "0" || closer.Introduced != "" {
+			continue
+		}
+		cv, err := eventVersion(closer)
+		if err != nil {
+			continue
+		}
+		if c, err := version.Compare(ecosystem, cv, open.Introduced); err == nil && c < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // introducedThenCloser reports whether events are an introduced event and

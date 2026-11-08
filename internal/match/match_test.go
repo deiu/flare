@@ -396,3 +396,74 @@ func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
 		})
 	}
 }
+
+// TestMatchRecordWithAnInvertedRange holds the Cursor record of the agent dry
+// run (M2): "introduced 1.17, fixed 1.3". An inverted range proves nothing,
+// so the record is a doubt only when nothing else in it can decide, and its
+// fixed version is never offered as a fix (rulings R430 and R431).
+func TestMatchRecordWithAnInvertedRange(t *testing.T) {
+	entry := func(fixes []string, ranges ...feed.Range) feed.Affected {
+		return feed.Affected{
+			Ecosystem: feed.EcoMacApp, Package: "cursor", Ranges: ranges,
+			Action: feed.Action{Type: feed.ActionUpdateApp, FixedVersions: fixes},
+		}
+	}
+	record := func(entries ...feed.Affected) feed.Record {
+		return feed.Record{ID: "CVE-2026-0001", Affected: entries}
+	}
+	cursor := func(v string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "cursor", Version: v}
+	}
+	inverted := rng("ECOSYSTEM", intro("1.17"), fixed("1.3"))
+	tests := []struct {
+		name        string
+		comp        inventory.Component
+		rec         feed.Record
+		wantMatch   bool
+		wantConf    string
+		wantReasons []string
+		wantFixes   []string
+	}{
+		{"the Cursor record is a doubt with the reason range_inverted", cursor("3.29.9"),
+			record(entry([]string{"1.3"}, inverted)),
+			true, NotSure, []string{ReasonRangeInverted}, []string{}},
+		{"the fixed version of an inverted range is not a fix above the installed version", cursor("1.0"),
+			record(entry([]string{"1.3"}, inverted)),
+			true, NotSure, []string{ReasonRangeInverted}, []string{}},
+		{"a range that misses decides beside an inverted range", cursor("3.29.9"),
+			record(entry([]string{"1.3", "1.0"}, inverted, rng("ECOSYSTEM", intro("0"), fixed("1.0")))),
+			false, "", nil, nil},
+		{"a range that hits decides beside an inverted range, with its own fix only", cursor("3.29.9"),
+			record(entry([]string{"1.3", "3.30"}, inverted, rng("ECOSYSTEM", intro("3.0"), fixed("3.30")))),
+			true, Certain, nil, []string{"3.30"}},
+		{"a fixed version that a usable range also has stays a fix", cursor("1.2"),
+			record(entry([]string{"1.5"}, rng("ECOSYSTEM", intro("2.0"), fixed("1.5")), rng("ECOSYSTEM", intro("1.0"), fixed("1.5")))),
+			true, Certain, nil, []string{"1.5"}},
+		{"an entry that misses decides beside an entry with only an inverted range", cursor("3.29.9"),
+			record(entry([]string{"1.3"}, inverted), entry([]string{"1.0"}, rng("ECOSYSTEM", intro("0"), fixed("1.0")))),
+			false, "", nil, nil},
+		{"an entry that cannot be compared names its reason beside an inverted entry", cursor("3.29.9"),
+			record(entry([]string{"1.3"}, inverted), entry(nil, rng("ECOSYSTEM", intro("x")))),
+			true, NotSure, []string{ReasonVersionNotComparable}, []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ok, err := matchRecord(tc.comp, tc.rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tc.wantMatch {
+				t.Fatalf("match = %v (%v), want %v", ok, m.Reasons, tc.wantMatch)
+			}
+			if !ok {
+				return
+			}
+			if m.Confidence != tc.wantConf || !slices.Equal(m.Reasons, tc.wantReasons) {
+				t.Errorf("confidence, reasons = %s %v, want %s %v", m.Confidence, m.Reasons, tc.wantConf, tc.wantReasons)
+			}
+			if got := append([]string{}, m.Affected.Action.FixedVersions...); !slices.Equal(got, tc.wantFixes) {
+				t.Errorf("fixed versions = %v, want %v", got, tc.wantFixes)
+			}
+		})
+	}
+}

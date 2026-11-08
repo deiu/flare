@@ -22,8 +22,12 @@ const (
 // are kept as the feed writes them.
 const (
 	ReasonVersionNotComparable = "version_not_comparable"
-	ReasonHomebrewVsUpstream   = "homebrew_vs_upstream"
-	ReasonVendorBuild          = "vendor_build"
+	// ReasonRangeInverted marks a record whose only usable ranges close
+	// below where they open, such as "introduced 1.17, fixed 1.3" (ruling
+	// R430). Such a range is a data error and proves nothing either way.
+	ReasonRangeInverted      = "range_inverted"
+	ReasonHomebrewVsUpstream = "homebrew_vs_upstream"
+	ReasonVendorBuild        = "vendor_build"
 	// ReasonCaskVersionMayLag marks a cask of a self-updating app: the
 	// Caskroom version can be older than the app on disk (ruling R10).
 	ReasonCaskVersionMayLag = "cask_version_may_lag"
@@ -51,7 +55,8 @@ const (
 var ErrNoEcosystem = errors.New("component has no ecosystem")
 
 // Match is one component affected by one record. Affected is the entry of the
-// record that names the component. Version is the version that decided the
+// record that names the component, less the fixed versions that only an
+// inverted range names (ruling R431). Version is the version that decided the
 // match: the running version of an app or the version on disk (ruling R12);
 // the fix choice, the finding key and the relaunch action use it. Confidence
 // is Certain only when Reasons is empty.
@@ -70,8 +75,10 @@ type Match struct {
 //
 // A version that cannot be compared counts as affected with the reason
 // version_not_comparable: hiding a real problem behind a guess is the second
-// worst outcome (docs/conventions/doubt-means-not-sure.md). Any other error
-// stops the match, because a partial list would read as fewer problems.
+// worst outcome (docs/conventions/doubt-means-not-sure.md). A record whose
+// only usable ranges are inverted counts as affected with the reason
+// range_inverted, for the same reason (ruling R430). Any other error stops
+// the match, because a partial list would read as fewer problems.
 func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 	var out []Match
 	for _, c := range comps {
@@ -106,10 +113,16 @@ func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 // be compared, the same rule Affects follows inside one entry, and the running
 // version wins over the version on disk because it is the copy that is
 // exposed now.
+//
+// An entry whose only usable ranges are inverted is weaker than one that
+// cannot be compared: it is a doubt only when no other entry and no other
+// version decided, so an entry that cleanly misses wins over it (ruling
+// R430).
 func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 	name := edb.NormalizeName(c.Ecosystem, c.Name)
-	var doubtEntry *feed.Affected
-	var doubtVersion string
+	var doubtEntry, invertedEntry *feed.Affected
+	var doubtVersion, invertedVersion string
+	decided := false
 	for _, v := range checkedVersions(c) {
 		for i := range rec.Affected {
 			a := rec.Affected[i]
@@ -120,6 +133,12 @@ func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 			}
 			hit, err := Affects(compareEcosystem(a), a, v)
 			switch {
+			// This case comes before the generic error case, which would stop
+			// the whole scan for one wrong record.
+			case errors.Is(err, ErrRangeInverted):
+				if invertedEntry == nil {
+					invertedEntry, invertedVersion = &rec.Affected[i], v
+				}
 			case errors.Is(err, version.ErrNotComparable):
 				if doubtEntry == nil {
 					doubtEntry, doubtVersion = &rec.Affected[i], v
@@ -127,12 +146,17 @@ func matchRecord(c inventory.Component, rec feed.Record) (Match, bool, error) {
 			case err != nil:
 				return Match{}, false, err
 			case hit:
-				return newMatch(c, rec, a, v, false), true, nil
+				return newMatch(c, rec, a, v, ""), true, nil
+			default:
+				decided = true
 			}
 		}
 	}
 	if doubtEntry != nil {
-		return newMatch(c, rec, *doubtEntry, doubtVersion, true), true, nil
+		return newMatch(c, rec, *doubtEntry, doubtVersion, ReasonVersionNotComparable), true, nil
+	}
+	if invertedEntry != nil && !decided {
+		return newMatch(c, rec, *invertedEntry, invertedVersion, ReasonRangeInverted), true, nil
 	}
 	return Match{}, false, nil
 }
@@ -160,19 +184,25 @@ func compareEcosystem(a feed.Affected) string {
 	return a.Ecosystem
 }
 
-func newMatch(c inventory.Component, rec feed.Record, a feed.Affected, v string, notComparable bool) Match {
-	reasons := reasonsFor(c, rec, a, notComparable)
+// newMatch makes the match of one entry. doubt is the reason that the entry
+// could not decide (version_not_comparable or range_inverted), or "" for a
+// proven match. The entry keeps only the fixed versions that a usable range
+// backs (ruling R431), so every user of the match, the fix choice and the
+// action type alike, sees the same list.
+func newMatch(c inventory.Component, rec feed.Record, a feed.Affected, v string, doubt string) Match {
+	reasons := reasonsFor(c, rec, a, doubt)
 	conf := Certain
 	if len(reasons) > 0 {
 		conf = NotSure
 	}
+	a.Action.FixedVersions = usableFixedVersions(compareEcosystem(a), a)
 	return Match{Component: c, Record: rec, Affected: a, Version: v, Confidence: conf, Reasons: reasons}
 }
 
 // reasonsFor lists every doubt about a match, the record hints first in record
 // order and then the engine reasons, each once. Any reason makes the match
 // not_sure.
-func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComparable bool) []string {
+func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, doubt string) []string {
 	var reasons []string
 	add := func(r string) {
 		if !slices.Contains(reasons, r) {
@@ -191,8 +221,8 @@ func reasonsFor(c inventory.Component, rec feed.Record, a feed.Affected, notComp
 	if len(a.Ranges) == 0 && len(a.Versions) == 0 {
 		add(hintNoVersionRange)
 	}
-	if notComparable {
-		add(ReasonVersionNotComparable)
+	if doubt != "" {
+		add(doubt)
 	}
 	// Engine design 5.5: a Homebrew build can carry a backported fix that the
 	// upstream records of Node.js and CPython cannot see. A formula is always

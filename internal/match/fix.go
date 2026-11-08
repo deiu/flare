@@ -1,6 +1,48 @@
 package match
 
-import "github.com/deiu/flare/internal/version"
+import (
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/version"
+)
+
+// usableFixedVersions returns the fixed versions of a without each one that
+// only an inverted range names (ruling R431). The pipeline builds the list
+// from the fixed events of every range, so a range such as "introduced 1.17,
+// fixed 1.3" would offer 1.3 as the fix to a person on 1.0. An inverted range
+// proves nothing, so none of its fixed versions is a fix; a version that a
+// usable range also names stays. The list is filtered, not rebuilt from the
+// ranges, because a converter may add a fixed version that no range event
+// holds. The engine does this, and not only the pipeline, because a feed that
+// is already published keeps the wrong range until its record changes.
+func usableFixedVersions(ecosystem string, a feed.Affected) []string {
+	dropped, backed := map[string]bool{}, map[string]bool{}
+	for _, r := range a.Ranges {
+		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
+			continue
+		}
+		inverted := isInverted(ecosystem, r)
+		for _, e := range r.Events {
+			switch {
+			case e.Fixed == "":
+			case inverted:
+				dropped[e.Fixed] = true
+			default:
+				backed[e.Fixed] = true
+			}
+		}
+	}
+	if len(dropped) == 0 {
+		return a.Action.FixedVersions
+	}
+	var out []string
+	for _, f := range a.Action.FixedVersions {
+		if dropped[f] && !backed[f] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
 
 // Fix is the fixed version to recommend for an installed version.
 type Fix struct {

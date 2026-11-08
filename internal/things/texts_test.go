@@ -13,6 +13,7 @@ import (
 func TestEveryReasonCodeHasASentence(t *testing.T) {
 	codes := []string{
 		match.ReasonVersionNotComparable,
+		match.ReasonRangeInverted,
 		match.ReasonHomebrewVsUpstream,
 		match.ReasonVendorBuild,
 		match.ReasonCaskVersionMayLag,

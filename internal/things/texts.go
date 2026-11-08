@@ -37,6 +37,7 @@ const (
 var sentences = map[string]string{
 	// Confidence reasons of a match.
 	match.ReasonVersionNotComparable: "Flare cannot compare this version with the fixed version. It may or may not be affected.",
+	match.ReasonRangeInverted:        "The report gives a range of affected versions that ends before it starts. Flare cannot tell if this version is affected.",
 	match.ReasonHomebrewVsUpstream:   "Homebrew may have added the fix to its own build. Flare compares only the version of the original project.",
 	match.ReasonVendorBuild:          "Apple builds this tool itself and may have fixed it without changing the version. Flare compares only the version number.",
 	match.ReasonCaskVersionMayLag:    "This app updates itself, so Homebrew may show an older version than the one that runs. The app may already have the fix.",
