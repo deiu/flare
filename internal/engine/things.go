@@ -19,7 +19,7 @@ import (
 
 // thingStep makes the things of this scan from the active findings and
 // compares them with the things that the last recorded scan stored. A stored
-// thing that this scan does not have leaves the list in one of four ways, in
+// thing that this scan does not have leaves the list in one of five ways, in
 // this order (things design, section 4):
 //
 //   - a finding of this scan with its ID is marked, or is hidden, or one of
