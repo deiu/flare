@@ -492,3 +492,57 @@ func TestANotificationNamesTheRecordAndItsGroup(t *testing.T) {
 		}
 	}
 }
+
+// TestANotificationCursorGoesStaleWhenTheTableChanges checks ruling R466:
+// a daily summary with --record writes notified rows with no new scan, so
+// the cursor of flare_notifications is dated by the rows themselves. A
+// cursor taken before such rows is stale, because its offset would skip or
+// repeat entries of the new list.
+func TestANotificationCursorGoesStaleWhenTheTableChanges(t *testing.T) {
+	o, _ := savedScan(t, twoRepos())
+	row := func(key string, date time.Time) edb.NotifiedRow {
+		return edb.NotifiedRow{Key: key, VulnID: "CVE-2026-0001", Tier: finding.Notify, Facts: json.RawMessage(`{}`), Date: date, Channel: "summary"}
+	}
+	save := func(rows ...edb.NotifiedRow) {
+		t.Helper()
+		db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.SaveNotified(rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(row("k1", testNow), row("k2", testNow), row("k3", testNow))
+	c := startServer(t, o)
+	tests := []struct {
+		name     string
+		change   []edb.NotifiedRow
+		wantCode string
+	}{
+		{"an unchanged table keeps the cursor", nil, ""},
+		{"a new row makes it stale", []edb.NotifiedRow{row("k0", testNow.Add(time.Hour))}, codeStaleCursor},
+		{"a new date of a row makes it stale", []edb.NotifiedRow{row("k3", testNow.Add(2*time.Hour))}, codeStaleCursor},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var next *string
+			decode(t, c.tool("flare_notifications", map[string]any{"limit": 1}), "next_cursor", &next)
+			if next == nil {
+				t.Fatal("the first page has no next cursor")
+			}
+			if tt.change != nil {
+				save(tt.change...)
+			}
+			r := c.tool("flare_notifications", map[string]any{"limit": 1, "cursor": *next})
+			code := ""
+			if r.isError {
+				code = r.code()
+			}
+			if code != tt.wantCode {
+				t.Errorf("the second page: error code %q, want %q", code, tt.wantCode)
+			}
+		})
+	}
+}

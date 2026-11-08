@@ -8,6 +8,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -303,7 +305,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, out.Generated)
+	offset, limit, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +341,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 			groups = append(groups, picked{g, thing})
 		}
 	}
-	page, fields := paged(groups, offset, limit, out.Generated)
+	page, fields := paged(groups, offset, limit, scanStamp(out.Generated))
 	byKey := findingsByKey(out.Findings)
 	entries := make([]actionEntry, 0, len(page))
 	for _, p := range page {
@@ -537,7 +539,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, out.Generated)
+	offset, limit, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +570,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 			fs = append(fs, f)
 		}
 	}
-	page, fields := paged(mostUrgent(fs), offset, limit, out.Generated)
+	page, fields := paged(mostUrgent(fs), offset, limit, scanStamp(out.Generated))
 	fields["last_scan"], fields["thing"], fields["findings"] = out.Generated, m, briefs(page, 0)
 	return fields, nil
 }
@@ -717,11 +719,11 @@ func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, out.Generated)
+	offset, limit, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
-	page, fields := paged(out.Marked, offset, limit, out.Generated)
+	page, fields := paged(out.Marked, offset, limit, scanStamp(out.Generated))
 	fields["last_scan"], fields["marked"] = out.Generated, briefs(page, 0)
 	return fields, nil
 }
@@ -753,7 +755,7 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 	if a.Reason == "" {
 		return map[string]any{"last_scan": out.Generated, "groups": notCheckedGroups(out)}, nil
 	}
-	offset, limit, err := pageOf(a, out.Generated)
+	offset, limit, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -763,7 +765,7 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 			items = append(items, nc)
 		}
 	}
-	page, fields := paged(items, offset, limit, out.Generated)
+	page, fields := paged(items, offset, limit, scanStamp(out.Generated))
 	fields["last_scan"], fields["reason"], fields["text"], fields["not_checked"] = out.Generated, a.Reason, out.Texts[a.Reason], page
 	return fields, nil
 }
@@ -870,23 +872,11 @@ func sentOf(r edb.NotifiedRow) sentEntry {
 }
 
 // notifications gives the notified rows, the newest first, one page at a
-// time. The table changes only at a scan that records, which saves its
-// output too, so the time of the saved scan dates the cursor; with no saved
-// scan it is the zero time.
+// time. The table changes without a new scan: a daily summary with --record
+// writes its rows and saves no scan output, and a reminder gives a row a
+// new date. So the cursor is dated by the rows themselves, a hash of the
+// ordered list (ruling R466), and any change to the rows makes it stale.
 func (s *server) notifications(_ context.Context, a toolArgs) (map[string]any, error) {
-	var scan time.Time
-	out, err := s.lastOutput()
-	var te *toolError
-	switch {
-	case err == nil:
-		scan = out.Generated
-	case !errors.As(err, &te) || te.code != codeNoScan:
-		return nil, err
-	}
-	offset, limit, err := pageOf(a, scan)
-	if err != nil {
-		return nil, err
-	}
 	var rows map[string]edb.NotifiedRow
 	if err := readDB(s.o, func(db *edb.DB) error {
 		var err error
@@ -906,9 +896,29 @@ func (s *server) notifications(_ context.Context, a toolArgs) (map[string]any, e
 		}
 		return strings.Compare(a.Key, b.Key)
 	})
-	page, fields := paged(list, offset, limit, scan)
+	stamp, err := listStamp(list)
+	if err != nil {
+		return nil, err
+	}
+	offset, limit, err := pageOf(a, stamp)
+	if err != nil {
+		return nil, err
+	}
+	page, fields := paged(list, offset, limit, stamp)
 	fields["notifications"] = page
 	return fields, nil
+}
+
+// listStamp is a short hash of the JSON of an ordered list. Every field
+// counts, so a new row, a removed row and a new date or channel of a row
+// each give another stamp.
+func listStamp[T any](list []T) (string, error) {
+	body, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:12]), nil
 }
 
 // scan runs one scan of the stored folders. It is a background run, and it

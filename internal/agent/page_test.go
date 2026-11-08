@@ -65,14 +65,14 @@ func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
 		{"a limit in range is kept", toolArgs{Limit: 7}, 0, 7, ""},
 		{"a limit above the cap is cut to the cap", toolArgs{Limit: 500}, 0, maxLimit, ""},
 		{"a negative limit is refused", toolArgs{Limit: -1}, 0, 0, codeBadRequest},
-		{"a cursor of this scan gives its offset", toolArgs{Cursor: cursor{Scan: scan, Offset: 50}.encode()}, 50, defaultLimit, ""},
-		{"a cursor of another scan is stale", toolArgs{Cursor: cursor{Scan: scan.Add(-time.Hour), Offset: 50}.encode()}, 0, 0, codeStaleCursor},
+		{"a cursor of this scan gives its offset", toolArgs{Cursor: cursor{Stamp: scanStamp(scan), Offset: 50}.encode()}, 50, defaultLimit, ""},
+		{"a cursor of another scan is stale", toolArgs{Cursor: cursor{Stamp: scanStamp(scan.Add(-time.Hour)), Offset: 50}.encode()}, 0, 0, codeStaleCursor},
 		{"a cursor that is not one is refused", toolArgs{Cursor: "page-2"}, 0, 0, codeBadRequest},
-		{"a negative offset is refused", toolArgs{Cursor: cursor{Scan: scan, Offset: -5}.encode()}, 0, 0, codeBadRequest},
+		{"a negative offset is refused", toolArgs{Cursor: cursor{Stamp: scanStamp(scan), Offset: -5}.encode()}, 0, 0, codeBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			offset, limit, err := pageOf(tt.args, scan)
+			offset, limit, err := pageOf(tt.args, scanStamp(scan))
 			var te *toolError
 			code := ""
 			if err != nil {

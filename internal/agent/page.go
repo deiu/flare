@@ -29,12 +29,20 @@ var (
 		"description": "The next_cursor of the previous page. Leave it out for the first page."}}
 )
 
-// cursor is where the next page starts. It holds the time of the scan that
-// the page came from, because a new scan changes the lists: an offset into
-// another scan's list would skip or repeat entries without a word.
+// cursor is where the next page starts. It holds the stamp of the list that
+// the page came from, because a changed list makes an offset skip or repeat
+// entries without a word. The stamp of a list read from the saved scan is
+// the time of the scan (scanStamp); the notified table changes without a
+// scan, so flare_notifications stamps its own rows (ruling R466).
 type cursor struct {
-	Scan   time.Time `json:"scan"`
-	Offset int       `json:"offset"`
+	Stamp  string `json:"stamp"`
+	Offset int    `json:"offset"`
+}
+
+// scanStamp is the stamp of a list that comes from the saved scan of time
+// scan: the list changes only when a new scan saves its output.
+func scanStamp(scan time.Time) string {
+	return scan.UTC().Format(time.RFC3339Nano)
 }
 
 // encode gives the cursor as an opaque string. The agent only passes it back.
@@ -44,11 +52,12 @@ func (c cursor) encode() string {
 }
 
 // pageOf returns the offset and the size of the page that the arguments ask
-// for, in the list of the scan of time scan. A cursor of another scan is the
-// stale_cursor error, so the agent starts again from the first page. A limit
+// for, in the list of the given stamp. A cursor of another stamp (another
+// scan, or changed notified rows) is the stale_cursor error, so the agent
+// starts again from the first page. A limit
 // above maxLimit is cut to maxLimit and not refused (ruling R444): the agent
 // still gets every entry, one page at a time.
-func pageOf(a toolArgs, scan time.Time) (offset, limit int, err error) {
+func pageOf(a toolArgs, stamp string) (offset, limit int, err error) {
 	limit = a.Limit
 	switch {
 	case limit < 0:
@@ -66,8 +75,8 @@ func pageOf(a toolArgs, scan time.Time) (offset, limit int, err error) {
 	if derr != nil || json.Unmarshal(body, &c) != nil || c.Offset < 0 {
 		return 0, 0, fail(codeBadRequest, "the cursor cannot be read; give the next_cursor of the previous page, or no cursor")
 	}
-	if !c.Scan.Equal(scan) {
-		return 0, 0, fail(codeStaleCursor, "the cursor belongs to an older scan; call again without a cursor for the first page of the last scan")
+	if c.Stamp != stamp {
+		return 0, 0, fail(codeStaleCursor, "the list changed since the cursor was given (a new scan or new notifications); call again without a cursor for the first page")
 	}
 	return c.Offset, limit, nil
 }
@@ -75,12 +84,12 @@ func pageOf(a toolArgs, scan time.Time) (offset, limit int, err error) {
 // paged returns the entries of list from offset, at most limit of them, and
 // the page fields of the result: the total and the cursor of the next page,
 // null on the last page.
-func paged[T any](list []T, offset, limit int, scan time.Time) ([]T, map[string]any) {
+func paged[T any](list []T, offset, limit int, stamp string) ([]T, map[string]any) {
 	start := min(offset, len(list))
 	end := min(start+limit, len(list))
 	fields := map[string]any{"total": len(list), "next_cursor": nil}
 	if end < len(list) {
-		fields["next_cursor"] = cursor{Scan: scan, Offset: end}.encode()
+		fields["next_cursor"] = cursor{Stamp: stamp, Offset: end}.encode()
 	}
 	return list[start:end], fields
 }
