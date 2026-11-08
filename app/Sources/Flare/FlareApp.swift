@@ -3,7 +3,8 @@ import FlareKit
 import SwiftUI
 
 /// FlareApp is the menu bar app (app stages design, section 4, stage 1): the
-/// arc flare icon and the popover of board D, read only.
+/// spark icon of the owner's design of 2026-11-08 and the popover of board
+/// D, read only.
 @main
 struct FlareApp: App {
     // The delegate makes the notifier before the app finishes launching, so
@@ -26,8 +27,9 @@ struct FlareApp: App {
                     notificationsButton: model.notificationsButton, settings: model.settings)
             }
         } label: {
-            Image(nsImage: MenuIcon.templateImage(model.presenter.screen.icon))
-                .accessibilityLabel("Flare")
+            // The image has no count, so the label says it (ruling R423).
+            Image(nsImage: MenuIcon.image(for: model.presenter.screen.icon))
+                .accessibilityLabel(MenuIcon.accessibilityLabel(for: model.presenter.screen.icon))
         }
         .menuBarExtraStyle(.window)
         // The Settings window opens only from the gear of the popover and

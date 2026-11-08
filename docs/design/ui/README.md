@@ -9,7 +9,7 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | `renders/*.png` | One picture per board. Open these first. |
 | `renders/icon-design.png` | The owner's design of 2026-11-08 for the app icon (left) and the three menu bar icons (right: idle, attention, dim). `scripts/extract-icons.py` cuts the icons out of it (ruling R422). |
 | `renders/app-icon.png` | The app icon at 1024 pixels: a copy of the master `app/Resources/AppIcon-1024.png`, made by `scripts/make-app-icon.sh` with `app/Resources/AppIcon.icns`. |
-| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state (`all-clear`), the state with only Later things (`later-only`), the This week list (`list-this-week`), six detail views (`detail-not-sure`, `detail-not-checked`, `detail-reachable`, `detail-flaws` for an app with its open button and its flaws, `detail-browser` for a host browser like Arc), the header while a scan runs (`header-scanning`), the header with a warm time after a missed scan (`header-overdue`), the full list of the flaws of a thing (`flaw-list`), the fix plan of a repo (`repo-plan`, with every step kind and the override open) and of a monorepo with 24 lock folders, of which only the first is open (`repo-plan-folded`), a refresh step of 85 packages with its long command and snippet capped at four lines (`repo-plan-long`), the buttons of a repo with the editor menu, "Copy prompt", "Dependabot" and the manifest lines of its packages (`repo-buttons`), and the menu bar icons (`icon-idle`, `icon-attention`). |
+| `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state (`all-clear`), the state with only Later things (`later-only`), the This week list (`list-this-week`), six detail views (`detail-not-sure`, `detail-not-checked`, `detail-reachable`, `detail-flaws` for an app with its open button and its flaws, `detail-browser` for a host browser like Arc), the header while a scan runs (`header-scanning`), the header with a warm time after a missed scan (`header-overdue`), the full list of the flaws of a thing (`flaw-list`), the fix plan of a repo (`repo-plan`, with every step kind and the override open) and of a monorepo with 24 lock folders, of which only the first is open (`repo-plan-folded`), a refresh step of 85 packages with its long command and snippet capped at four lines (`repo-plan-long`), the buttons of a repo with the editor menu, "Copy prompt", "Dependabot" and the manifest lines of its packages (`repo-buttons`), and the menu bar icons (`icon-idle`, `icon-attention`, `icon-no-result`), each at 8 times its size on white under a light appearance and on dark gray under a dark one. |
 | `boards/*.dc.html` | The boards. They are written for the claude.ai design canvas. The canvas runtime (`support.js`) is not in the repo, so a browser does not show a board as it is. |
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |
@@ -23,7 +23,7 @@ The boards:
 | `boards/OptionB.dc.html` | B: Next | Rejected. The owner kept its approach. |
 | `boards/OptionC.dc.html` | C: Console | Rejected. |
 | `boards/OptionD.dc.html` | D: Focus (A's style, B's approach) | The chosen direction. |
-| `boards/IconOptions.dc.html` | E: App icon | Candidate A (arc flare) was chosen. The owner's design of 2026-11-08 (`renders/icon-design.png`) replaces it for the app icon. |
+| `boards/IconOptions.dc.html` | E: App icon | Candidate A (arc flare) was chosen. The owner's design of 2026-11-08 (`renders/icon-design.png`) replaces it for the app icon and the menu bar icon. |
 | `boards/RedOptions.dc.html` | F: Urgent red | Candidate D (warm red) is chosen. |
 
 ## The chosen direction: D, Focus
@@ -52,12 +52,15 @@ The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#
 
 The urgent color is warm red `#f7867a` (owner, candidate D on board F). It marks "Used in real attacks", the filled severity square, the critical count and the immediate alert. It replaces peach `#f5b0a0`, because peach looked orange and was too similar to the apricot `#f0c6a0` of "Critical flaw". Its text has a contrast of 6.9:1 on the popover surface and 5.4:1 on its own tinted label.
 
-## The app icon
+## The app icon and the menu bar icon
 
-The menu bar icon is candidate A, the arc flare: a thin trail that rises to a 4-point spark (owner). It replaces the flame. It is a macOS template image (one color, 16 px).
+The owner first chose candidate A, the arc flare: a thin trail that rises to a 4-point spark (owner). It replaced the flame. On 2026-11-08 the owner gave a new design for the app icon and the menu bar icon (`renders/icon-design.png`), which replaces the arc flare (owner).
 
-- Idle (nothing to do): the spark is hollow.
-- Attention (something to do today): the spark is filled, and the count shows next to it.
+The menu bar icon is the spark and the smoky trail of the design (right side of the image), cut out of it by `scripts/extract-icons.py` as two masks of 36 x 36 pixels (`app/Sources/FlareKit/Views/MenuGlyphData.swift`), drawn at 18 x 18 points (ruling R423). The image is 20 x 18 points in every state, so its width never changes. `app/Sources/FlareKit/Views/MenuIcon.swift` makes the three images:
+
+- Idle (nothing to do today): the glyph, as a macOS template image, so macOS colors it for a light or a dark menu bar.
+- Attention (something to do today): the same glyph with an orange dot (`#FCA51B`, radius 2 points) at the top right of the spark. The image is not a template, because a template cannot carry the orange; it draws the glyph white for a dark appearance and black for a light one. The count is not drawn; VoiceOver reads it ("Flare, 4 things today"). This changes the approved stage 1 rule that the icon shows the count (ruling R423).
+- No result (the first scan, or an app that needs an update): the dim glyph of the design, as a template image. Its mask has a lower alpha, so it shows dim in both menu bars (ruling R424).
 
 The app icon is the owner's design of 2026-11-08 (owner, `renders/icon-design.png`, left). It replaces the arc flare drawing of ruling R295. It is a dark rounded tile with an orange glowing 4-point spark at the top right and a smoky white trail that falls to the bottom left. The design is a render with glow and smoke, so the icon is cut out of the image and not drawn in code (ruling R422). `scripts/extract-icons.py` squeezes the tile to a square of 824 of 1024 pixels at 100 pixels from each side (the grid of Apple's macOS icon template, with room for a soft shadow) and writes the master `app/Resources/AppIcon-1024.png`. `scripts/make-app-icon.sh` scales the master to `app/Resources/AppIcon.icns` and copies it to `renders/app-icon.png`, and `scripts/build-app.sh` puts the icon in the bundle.
 

@@ -43,7 +43,7 @@ public struct Screen: Sendable, Equatable {
 
     static let initial = Screen(
         state: .firstScan, nextUp: nil, todayMac: [], todayCode: [], thisWeek: [], later: [],
-        lastScan: nil, footerWarning: nil, footerError: nil, icon: .idle, scanning: false, noSavedScan: false,
+        lastScan: nil, footerWarning: nil, footerError: nil, icon: .noResult, scanning: false, noSavedScan: false,
         laterScanGaveNoOutput: false)
 
     // The app scans every 4 hours. The 30 minutes more cover a scan that
@@ -63,8 +63,13 @@ public struct Screen: Sendable, Equatable {
     }
 }
 
-/// IconState is the menu bar icon: quiet, or marked with the Today count.
+/// IconState is the menu bar icon: dim while there is no scan result to
+/// show, quiet when Today is empty, or marked when Today has things. The
+/// count is not drawn; VoiceOver reads it (ruling R423).
 public enum IconState: Sendable, Equatable {
+    /// No scan result to show: the screen is `.firstScan` or `.needsUpdate`
+    /// (ruling R424).
+    case noResult
     case idle
     case attention(count: Int)
 }

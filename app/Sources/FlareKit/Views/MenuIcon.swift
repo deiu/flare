@@ -1,90 +1,124 @@
 import AppKit
-import SwiftUI
+import ImageIO
 
-// The menu bar icon: the arc flare of board E, candidate A (owner). A thin
-// trail rises from the lower left to a 4-point spark. The spark is hollow
-// when Today has no thing and filled, with the count beside it, when it has
-// some (app stages design, section 4, stage 1). The paths are the ones of
-// boards/IconOptions.dc.html, in its 16 point box with a 1.5 point stroke.
+// The menu bar icon of the owner's design of 2026-11-08: the spark and the
+// smoky trail. The design is a render, so scripts/extract-icons.py cuts the
+// glyph out of the design image as two masks (MenuGlyphData), and this file
+// only fills them (ruling R423). The canvas is 20 x 18 points in every
+// state: the glyph is the 18 point square at the left, and the 2 points at
+// the right leave room for the dot of the attention state, so the status
+// item never changes its width.
 
-/// ArcTrail is the rising trail of the arc flare, in a 16 point box.
-struct ArcTrail: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = rect.width / 16
-        var p = Path()
-        p.move(to: CGPoint(x: 2.5 * s, y: 14.5 * s))
-        p.addCurve(
-            to: CGPoint(x: 7.3 * s, y: 7.6 * s),
-            control1: CGPoint(x: 2.6 * s, y: 12 * s),
-            control2: CGPoint(x: 5.5 * s, y: 8.9 * s))
-        return p
-    }
-}
+/// MenuIcon makes the image of the menu bar icon for each icon state, and
+/// the words that VoiceOver reads for it.
+public enum MenuIcon {
+    /// size is the canvas of every state, in points. It fits the 22 point
+    /// menu bar.
+    static let size = NSSize(width: 20, height: 18)
+    /// The glyph mask covers this square of the canvas; AppKit draws images
+    /// with y up, so y 0 is the bottom edge.
+    static let glyphRect = NSRect(x: 0, y: 0, width: 18, height: 18)
+    /// The orange of the design's dot. A template image cannot carry it, so
+    /// the attention image is not a template (ruling R423).
+    static let dotColor = NSColor(srgbRed: 0xFC / 255, green: 0xA5 / 255, blue: 0x1B / 255, alpha: 1)
+    /// The dot of the design has a radius of 1.3 points at this scale; 2
+    /// points keep it visible in the menu bar (ruling R423). Its center is
+    /// (17.25, 2.0) points from the top left of the canvas.
+    static let dotRect = NSRect(x: 17.25 - 2, y: 18 - 2.0 - 2, width: 4, height: 4)
 
-/// ArcSpark is the 4-point spark at the top right of the arc flare.
-struct ArcSpark: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = rect.width / 16
-        let points: [(CGFloat, CGFloat)] = [
-            (11.40, 0.70), (12.57, 3.43), (15.30, 4.60), (12.57, 5.77),
-            (11.40, 8.50), (10.23, 5.77), (7.50, 4.60), (10.23, 3.43),
-        ]
-        var p = Path()
-        p.addLines(points.map { CGPoint(x: $0.0 * s, y: $0.1 * s) })
-        p.closeSubpath()
-        return p
-    }
-}
-
-/// MenuIcon is the menu bar icon for one icon state. It draws in black only,
-/// because the app turns it into a template image and macOS colors it.
-public struct MenuIcon: View {
-    let state: IconState
-
-    /// Makes the icon for `state`. The app gives the icon state of the
-    /// presenter and nothing else, so the icon always agrees with the Today
-    /// count of the popover.
-    public init(state: IconState) {
-        self.state = state
-    }
-
-    public var body: some View {
-        let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-        HStack(spacing: 3) {
-            ZStack {
-                ArcTrail().stroke(Color.black, style: stroke)
-                if case .attention = state {
-                    ArcSpark().fill(Color.black)
-                    ArcSpark().stroke(Color.black, style: stroke)
-                } else {
-                    ArcSpark().stroke(Color.black, style: stroke)
-                }
-            }
-            .frame(width: 16, height: 16)
-            if case .attention(let count) = state {
-                Text("\(count)")
-                    .font(.system(size: 12, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.black)
-            }
+    /// image gives the menu bar image for `state`. Idle and no result are
+    /// template images, so macOS colors them for a light or a dark menu bar;
+    /// the no-result mask has a lower alpha by itself, so it shows dim in
+    /// both (ruling R424). The attention image draws its own colors.
+    public static func image(for state: IconState) -> NSImage {
+        switch state {
+        case .idle: images.idle
+        case .noResult: images.noResult
+        case .attention: images.attention
         }
-        .frame(height: 18)
     }
 
-    /// templateImage draws the icon into an image that macOS treats as a
-    /// template, so the menu bar gives it the right color in light and dark
-    /// mode. A MenuBarExtra label shows an image reliably, but not a custom
-    /// shape or a stack of views, so the count is drawn into the image too.
-    @MainActor
-    public static func templateImage(_ state: IconState) -> NSImage {
-        let renderer = ImageRenderer(content: MenuIcon(state: state))
-        // Scale 2 keeps the 1.5 point stroke sharp on a Retina display; the
-        // image keeps its size in points.
-        renderer.scale = 2
-        guard let cgImage = renderer.cgImage else { return NSImage() }
-        let image = NSImage(
-            cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width) / 2, height: CGFloat(cgImage.height) / 2))
+    /// accessibilityLabel gives what VoiceOver reads for the icon. The image
+    /// has no count since ruling R423, so the count of Today things is here.
+    public static func accessibilityLabel(for state: IconState) -> String {
+        switch state {
+        case .idle: "Flare"
+        case .noResult: "Flare, no scan result yet"
+        case .attention(let count): count == 1 ? "Flare, 1 thing today" : "Flare, \(count) things today"
+        }
+    }
+
+    /// The three images are made once: the masks are decoded from their PNG
+    /// data on the first use, and the attention image picks its glyph color
+    /// each time it draws, so one image serves every appearance. NSImage is
+    /// not Sendable; these images are only read after they are made, which
+    /// is why the unchecked box is safe.
+    private struct Images: @unchecked Sendable {
+        let idle: NSImage
+        let noResult: NSImage
+        let attention: NSImage
+    }
+
+    private static let images: Images = {
+        let idle = mask(MenuGlyphData.idle)
+        let dim = mask(MenuGlyphData.dim)
+        return Images(
+            idle: templateImage(idle), noResult: templateImage(dim), attention: attentionImage(idle))
+    }()
+
+    /// templateImage fills the mask in black and marks the image as a
+    /// template; macOS then draws it in the menu bar color, also while the
+    /// status item is pressed.
+    private static func templateImage(_ mask: CGImage?) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { _ in
+            fill(mask, with: .black)
+            return true
+        }
         image.isTemplate = true
         return image
+    }
+
+    /// attentionImage draws the glyph in the color of the current drawing
+    /// appearance, white for a dark one and black for a light one, as macOS
+    /// draws a template, and then the orange dot.
+    private static func attentionImage(_ mask: CGImage?) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { _ in
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            fill(mask, with: dark ? .white : .black)
+            dotColor.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    /// fill paints `color` through the glyph mask into the current context.
+    /// With no mask (data that did not decode) it paints nothing, so the
+    /// worst case is an empty icon and never a crash at launch.
+    private static func fill(_ mask: CGImage?, with color: NSColor) {
+        guard let mask, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        ctx.clip(to: glyphRect, mask: mask)
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(glyphRect)
+        ctx.restoreGState()
+    }
+
+    /// mask decodes one glyph mask: a grayscale PNG where the gray level is
+    /// the alpha. CGContext.clip(to:mask:) takes a gray image as an alpha
+    /// mask only in a device gray color space with no alpha, and a decoded
+    /// PNG has a calibrated gray space, so the pixels are drawn again into a
+    /// device gray bitmap.
+    static func mask(_ base64: String) -> CGImage? {
+        guard let data = Data(base64Encoded: base64),
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let png = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let ctx = CGContext(
+                data: nil, width: png.width, height: png.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return nil }
+        ctx.draw(png, in: CGRect(x: 0, y: 0, width: png.width, height: png.height))
+        return ctx.makeImage()
     }
 }

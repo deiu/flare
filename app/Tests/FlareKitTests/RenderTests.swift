@@ -8,8 +8,9 @@ import Testing
 // The render tests draw the views with ImageRenderer and write PNG files, so
 // that the builder and the reviewer can look at them next to board D (app
 // stages design, section 3: the look is checked by screenshots). They assert
-// only that each picture exists and has a sensible size; a pixel compare
-// would break on every font or spacing change.
+// only that each picture exists and has a sensible size, and for the menu
+// bar icon that each panel is not empty; a pixel compare would break on
+// every font or spacing change.
 
 /// renderedFolder is one folder per test run for the PNG files, under the
 /// temporary folder, so a run never writes into the repo.
@@ -335,20 +336,74 @@ private func flawsOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 250)
 }
 
+// The menu bar icon at scale 8, twice side by side: on white under a light
+// appearance and on a dark gray under a dark one. The menu bar colors a
+// template image itself, so the render tints the idle and no-result images
+// as the menu bar does (black on light, white on dark); the attention image
+// picks its own colors. The test supplies that ink for the templates, so for
+// them it proves only that the mask is not empty; for the attention image
+// it also proves that its own glyph color shows on both grounds.
 @MainActor
-@Test(arguments: [(IconState.idle, "icon-idle"), (.attention(count: 4), "icon-attention")])
+@Test(arguments: [(IconState.idle, "icon-idle"), (.attention(count: 4), "icon-attention"), (.noResult, "icon-no-result")])
 func theMenuIconRenders(state: IconState, name: String) throws {
-    let renderer = ImageRenderer(content: MenuIcon(state: state).padding(2).background(Color.white))
-    renderer.scale = 8
-    let image = try #require(renderer.cgImage, "\(name) did not render")
-    let rep = NSBitmapImageRep(cgImage: image)
+    let scale: CGFloat = 8
+    let pad: CGFloat = 2
+    let icon = MenuIcon.image(for: state)
+    let panel = NSSize(width: (icon.size.width + 2 * pad) * scale, height: (icon.size.height + 2 * pad) * scale)
+    let rep = try #require(
+        NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(panel.width * 2), pixelsHigh: Int(panel.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+    let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    let looks: [(NSAppearance.Name, NSColor, NSColor)] = [
+        (.aqua, .white, .black), (.darkAqua, NSColor(white: 0.17, alpha: 1), .white),
+    ]
+    for (index, (name, ground, ink)) in looks.enumerated() {
+        let appearance = try #require(NSAppearance(named: name))
+        let frame = NSRect(x: CGFloat(index) * panel.width, y: 0, width: panel.width, height: panel.height)
+        ground.setFill()
+        frame.fill()
+        let glyph = frame.insetBy(dx: pad * scale, dy: pad * scale)
+        // The icon goes into a layer of its own, so the tint of a template
+        // touches only the icon's pixels and not the ground.
+        let layer = NSImage(size: glyph.size, flipped: false) { rect in
+            appearance.performAsCurrentDrawingAppearance {
+                icon.draw(in: rect)
+                if icon.isTemplate {
+                    ink.setFill()
+                    rect.fill(using: .sourceAtop)
+                }
+            }
+            return true
+        }
+        appearance.performAsCurrentDrawingAppearance {
+            layer.draw(in: glyph)
+        }
+    }
+    context.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
     let png = try #require(rep.representation(using: .png, properties: [:]))
     let url = renderedFolder.appending(path: "\(name).png")
     try png.write(to: url)
     print("render: \(url.path)")
-    // The icon sits in the 22 point menu bar, so it is at most that tall.
-    #expect(image.height <= 22 * 8 + 4 * 8)
-    #expect(image.width >= 16 * 8)
+    // Each panel has pixels far from its ground color: for a template this
+    // means that the mask is not empty, because the ink is the test's own.
+    for index in 0..<2 {
+        let ground = try #require(rep.colorAt(x: index * Int(panel.width) + 1, y: 1))
+        var marked = 0
+        for y in 0..<Int(panel.height) {
+            for x in (index * Int(panel.width))..<((index + 1) * Int(panel.width)) {
+                guard let c = rep.colorAt(x: x, y: y) else { continue }
+                let diff = abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent)
+                    + abs(c.blueComponent - ground.blueComponent)
+                if diff > 0.6 { marked += 1 }
+            }
+        }
+        #expect(marked > 100, "\(name): the glyph does not show in panel \(index)")
+    }
 }
 
 // The fixture's python 3.9 is not sure: its tile has the dashed square and

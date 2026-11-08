@@ -52,7 +52,32 @@ private let day: TimeInterval = 86_400
 @Test func beforeTheFirstResultTheStateIsFirstScan() {
     let presenter = Presenter()
     #expect(presenter.screen.state == .firstScan)
-    #expect(presenter.screen.icon == .idle)
+    #expect(presenter.screen.icon == .noResult)
+}
+
+// Ruling R424: the icon is dim exactly while the screen has no scan result
+// to show (first scan, needs update); with a result it is idle or marked.
+@MainActor
+@Test(arguments: ["failed before a result", "needs update after a result", "result with nothing today", "result with today"])
+func theIconIsDimOnlyWithoutAResult(row: String) throws {
+    let presenter = Presenter()
+    let want: IconState
+    switch row {
+    case "failed before a result":
+        presenter.apply(.failed("boom"), now: now)
+        want = .noResult
+    case "needs update after a result":
+        presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
+        presenter.apply(.needsUpdate(schema: 4), now: now)
+        want = .noResult
+    case "result with nothing today":
+        presenter.apply(.output(try output(things: [thingJSON("w", when: "this_week")])), now: now)
+        want = .idle
+    default:
+        presenter.applySaved(.output(try output(things: [thingJSON("a")])), now: now)
+        want = .attention(count: 1)
+    }
+    #expect(presenter.screen.icon == want, "\(row)")
 }
 
 @MainActor
