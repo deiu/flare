@@ -68,7 +68,7 @@ func TestALastAffectedFixNamesTheBoundInItsSteps(t *testing.T) {
 }
 
 // TestGroupKeepsEachLastAffectedBoundInItsOwnAction checks the group key of
-// ruling R484: the action names the last affected version, and the finding
+// ruling R489: the action names the last affected version, and the finding
 // has no fix version to tell two bounds apart, so two bounds in one group
 // would give both flaws the action of the first one. A person who then
 // updates to a version between the bounds would think that both are gone.

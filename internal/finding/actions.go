@@ -958,7 +958,7 @@ func Group(fs []Finding) []ActionGroup {
 		k = groupKey{typ: f.Action.Type, title: f.Action.Title, name: f.Component.Name, location: locationOf(f.Component), fix: f.Fix.Version}
 		// A last_affected finding has no fix version, and its action names
 		// the bound, so the bound is part of the key: two bounds in one group
-		// would give both flaws the action of the first (ruling R484).
+		// would give both flaws the action of the first (ruling R489).
 		if f.Fix.LastAffected != "" {
 			k.fix = "\x00last_affected " + f.Fix.LastAffected
 		}

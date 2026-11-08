@@ -360,12 +360,12 @@ func closerVersion(e feed.Event) string {
 // closes with a last_affected event, and no interval that holds it is open.
 // It gives the highest such bound X. An interval that holds installed and
 // closes with a fixed or limit event does not change the answer: a fixed
-// version is found before this call (the caller asks for the bound only when
-// no fix was chosen), and a limit keeps "no fix" because no Flare converter
+// version is not looked for here (the caller calls this function only when
+// ChooseFix found no fix), and a limit keeps "no fix" because no Flare converter
 // writes it. OSV reads the versions above X as not affected, which does not
 // prove that no later version fixes the flaw, so "no fix" is wrong there
-// (ruling R483). An open interval anywhere proves that every later version
-// has the flaw, so it wins and the answer is false. The versions list never
+// (ruling R483). An open interval that holds installed proves that every later
+// version has the flaw, so it wins and the answer is false. The versions list never
 // decides: it names exact versions and says nothing about the ones above.
 func LastAffectedBound(a feed.Affected, installed string) (string, bool) {
 	eco := compareEcosystem(a)

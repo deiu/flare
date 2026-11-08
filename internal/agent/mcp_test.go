@@ -260,13 +260,12 @@ func answerEntries(t *testing.T, body string) int {
 // arguments and with its largest, is at most answerBudget bytes, so that the
 // text and its structured copy together stay under the 50,000 characters
 // after which Claude Code saves a result to a file. A page of one entry may
-// be bigger, because a page never gives none (ruling R468). The scan has 301
+// be bigger, because a page never gives none (rulings R479 and R490). The scan has 301
 // things, so flare_things must page, and flare_repo_plan reads the monorepo
 // with 60 plan folders, so the plan must page too.
 func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 	o, out := largeScan(t)
-	passes := map[string]int{}
-	s := &server{o: o, passes: func(tool string, again int) { passes[tool] = max(passes[tool], again) }}
+	s := &server{o: o}
 	defaults := defaultArgs(t, out)
 	for _, set := range []struct {
 		name string
@@ -283,13 +282,17 @@ func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 			if set.name == "largest" && reflect.DeepEqual(set.args[name], defaults[name]) {
 				continue
 			}
-			passes[name] = 0
+			calls := 0
+			counted := func(ctx context.Context, a toolArgs) (map[string]any, error) {
+				calls++
+				return tl.fn(ctx, a)
+			}
 			raw, err := json.Marshal(set.args[name])
 			if err != nil {
 				t.Fatal(err)
 			}
 			req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: raw}}
-			res, err := s.handler(tl.fn, true)(t.Context(), req)
+			res, err := s.handler(counted, true)(t.Context(), req)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -298,28 +301,31 @@ func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 				t.Errorf("%s: error %s", name, text)
 			}
 			size := len(text)
-			t.Logf("%s with the %s arguments: %d bytes, %d passes", name, set.name, size, passes[name])
-			if passes[name] > maxPasses {
-				t.Errorf("%s made the answer again %d times, want at most %d", name, passes[name], maxPasses)
+			t.Logf("%s with the %s arguments: %d bytes, %d calls", name, set.name, size, calls)
+			if calls > 1+maxPasses {
+				t.Errorf("%s ran %d times, want at most %d", name, calls, 1+maxPasses)
 			}
 			if size <= answerBudget {
 				continue
 			}
 			// A page never gives none, so an answer over the budget is
-			// allowed only with one entry, and only for a reason that the
-			// test can name: the entry alone or the fixed part alone is
-			// over the budget (ruling R468).
+			// allowed only with one entry. The fit is an estimate from the
+			// mean entry, so one entry can be over the budget although
+			// neither it nor the fixed part is alone; the test logs which
+			// of the three it is (rulings R479 and R490).
 			entries, entryBytes := answerEntries(t, text), listBytes(t, text)
 			fixed := size - entryBytes
-			switch {
-			case entries > 1:
+			if entries > 1 {
 				t.Errorf("%s answers %d bytes and %d entries with the %s arguments, want at most %d bytes", name, size, entries, set.name, answerBudget)
+				continue
+			}
+			switch {
 			case entryBytes > answerBudget:
 				t.Logf("%s: the one entry alone is %d bytes, over the budget", name, entryBytes)
 			case fixed > answerBudget:
 				t.Logf("%s: the fixed part alone is %d bytes, over the budget", name, fixed)
 			default:
-				t.Errorf("%s answers %d bytes with one entry of %d bytes and a fixed part of %d, each under the budget", name, size, entryBytes, fixed)
+				t.Logf("%s: the one entry (%d bytes) and the fixed part (%d bytes) are over the budget together", name, entryBytes, fixed)
 			}
 		}
 	}
@@ -751,5 +757,58 @@ func TestFindingsGiveAFoundKeyAlthoughAMissingKeyComesFirst(t *testing.T) {
 	}
 	if got := res["findings"].([]finding.Finding); len(got) != 1 {
 		t.Errorf("fit 1 gave %d findings, want 1", len(got))
+	}
+}
+
+// TestFindingsNameAMissingKeyAfterTheCutAsNotFound checks ruling R490: every
+// key that the scan does not have is in not_found, also when it comes after
+// the cut. In not_given it would send the agent to ask again for a key that
+// can never be found.
+func TestFindingsNameAMissingKeyAfterTheCutAsNotFound(t *testing.T) {
+	o, out := savedScan(t, twoRepos())
+	if len(out.Findings) < 2 {
+		t.Fatalf("the saved scan has %d findings, want 2 or more", len(out.Findings))
+	}
+	first, second := out.Findings[0].Key, out.Findings[1].Key
+	res, err := (&server{o: o}).findings(t.Context(), toolArgs{Keys: []string{first, second, "no-such-key"}, fit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res["not_found"].([]string); !slices.Equal(got, []string{"no-such-key"}) {
+		t.Errorf("not_found = %q, want the missing key only", got)
+	}
+	if got := res["not_given"].([]string); !slices.Equal(got, []string{second}) {
+		t.Errorf("not_given = %q, want the found key that the cut left out", got)
+	}
+}
+
+// TestTheLastPassGivesOneEntry checks the cap of ruling R490: a tool whose
+// entries are too uneven for the estimate of fitOf (here, one that drops one
+// entry a pass and honours only a fit of 1) still ends after maxPasses
+// passes, and the last pass gives one entry.
+func TestTheLastPassGivesOneEntry(t *testing.T) {
+	calls := 0
+	res, body := callHandler(t, func(_ context.Context, a toolArgs) (map[string]any, error) {
+		calls++
+		take := 50 - (calls - 1)
+		if a.fit == 1 {
+			take = 1
+		}
+		entries := make([]string, take)
+		for i := range entries {
+			entries[i] = strings.Repeat("e", 1000)
+		}
+		return map[string]any{"things": entries}, nil
+	})
+	var things []string
+	_ = json.Unmarshal(body["things"], &things)
+	if calls != 1+maxPasses {
+		t.Errorf("the tool ran %d times, want %d", calls, 1+maxPasses)
+	}
+	if len(things) != 1 {
+		t.Errorf("%d entries, want 1", len(things))
+	}
+	if res.IsError {
+		t.Error("isError is true, want false")
 	}
 }

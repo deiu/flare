@@ -95,9 +95,6 @@ type toolArgs struct {
 // `agent enable` and a new scan take effect without a restart.
 type server struct {
 	o engine.Options
-	// passes, when set, is told how many times a handler call made an answer
-	// again to fit the budget. Only a test sets it.
-	passes func(tool string, again int)
 }
 
 // NewServer returns the MCP server with the thirteen Flare tools. Every tool is
@@ -176,10 +173,6 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 		// thing of flare_thing, the errors) is never cut, so counting it
 		// would make each pass remove about one entry. After maxPasses the
 		// answer gets one entry.
-		again := 0
-		if s.passes != nil {
-			defer func() { s.passes(args.tool, again) }()
-		}
 		for pass := 1; merr == nil && err == nil && read && len(text) > answerBudget; pass++ {
 			n := entryCount(data)
 			if n <= 1 {
@@ -189,7 +182,6 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 			if pass >= maxPasses {
 				args.fit = 1
 			}
-			again++
 			if data, err = fn(ctx, args); err != nil {
 				// The error is the answer, so it is encoded again: the
 				// first pass has no error field.

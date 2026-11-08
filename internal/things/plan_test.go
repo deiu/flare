@@ -954,7 +954,7 @@ func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testin
 }
 
 // TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound checks
-// ruling R484 in the plan: the step of a package comes from one finding, and
+// ruling R489 in the plan: the step of a package comes from one finding, and
 // the finding has no fix version to rank by, so the first finding would set
 // the bound. A person who looks for a release above the lower bound could
 // still have the flaw of the higher one.
@@ -974,5 +974,30 @@ func TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound(t *testing
 	s := stepOf(t, folder, StepOther)
 	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "3.4.6") {
 		t.Errorf("notes = %q, want the higher bound 3.4.6", s.Notes)
+	}
+}
+
+// TestAFlawWithAnUnknownFixAndNoBoundKeepsItsCheckAdvisoryStep checks ruling
+// R489: a finding whose fix is unknown for another reason has no range that
+// says anything about a newer release, so the bound of another finding must
+// not replace its step. A person who moved to a release above the bound
+// could still have the first flaw.
+func TestAFlawWithAnUnknownFixAndNoBoundKeepsItsCheckAdvisoryStep(t *testing.T) {
+	const repo = "/r/app"
+	noBound := func(f *finding.Finding) {
+		f.Fix = match.Fix{Unknown: true}
+		f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "Check the advisory", Steps: []string{"Read the advisory of the flaw."}}
+	}
+	bound := func(f *finding.Finding) {
+		f.Fix = match.Fix{Unknown: true, LastAffected: "3.4.6"}
+		f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No fixed version is known", Steps: []string{"Versions up to 3.4.6 have this flaw."}}
+	}
+	folder := planOf(t,
+		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-A", feed.SeverityCritical, noBound),
+		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-B", feed.SeverityHigh, bound),
+	)[0]
+	s := stepOf(t, folder, StepOther)
+	if notes := strings.Join(s.Notes, "\n"); strings.Contains(notes, "3.4.6") {
+		t.Errorf("notes = %q, want the step of the flaw with no bound", s.Notes)
 	}
 }

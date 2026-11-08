@@ -116,6 +116,10 @@ func (s *server) tools() []namedTool {
 type outputCache struct {
 	out finding.Output
 	ok  bool
+	// noScan is set when the call found no saved scan, so that the data
+	// state of the same call cannot read a scan that ended a moment later
+	// and give its errors and complete flag with a no_scan answer.
+	noScan bool
 }
 
 // lastOutput returns the output of the last scan, or a no_scan error. A call
@@ -123,6 +127,9 @@ type outputCache struct {
 func (s *server) lastOutput(a toolArgs) (finding.Output, error) {
 	if a.cache != nil && a.cache.ok {
 		return a.cache.out, nil
+	}
+	if a.cache != nil && a.cache.noScan {
+		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
 	}
 	var out finding.Output
 	var ok bool
@@ -141,6 +148,9 @@ func (s *server) lastOutput(a toolArgs) (finding.Output, error) {
 		return finding.Output{}, err
 	}
 	if !ok {
+		if a.cache != nil {
+			a.cache.noScan = true
+		}
 		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
 	}
 	if a.cache != nil {
@@ -521,7 +531,8 @@ type firstCommand struct {
 }
 
 // longCommand is the longest first command that flare_things gives, in
-// bytes. Fifty things with a command of this size stay under the answer budget (ruling R479).
+// bytes. A longer command is left out and marked `long`, because a cut
+// command is unsafe to run; flare_thing gives the long one whole.
 const longCommand = 400
 
 // addCounts adds to the agent's form of a thing the number of its findings
@@ -626,27 +637,24 @@ func (s *server) findings(_ context.Context, a toolArgs) (map[string]any, error)
 	// When the handler found the answer over the budget it asks again with
 	// fit set (ruling R479): the keys after the first fit findings are left
 	// out and named in not_given, so the agent can ask for them again. A key
-	// that is not found is no finding, so it does not count: with a found
+	// that is not found is no finding and is always in not_found, whatever
+	// the cut, so it does not count: with a found
 	// key in the list, the answer always has at least one finding (R481).
-	var notGiven []string
+	notGiven := []string{}
 	found, missing := []finding.Finding{}, []string{}
-	for i, k := range keys {
+	for _, k := range keys {
 		f, ok := byKey[k]
 		switch {
 		case !ok:
 			missing = append(missing, k)
 		case a.fit > 0 && len(found) >= a.fit:
-			notGiven = keys[i:]
+			notGiven = append(notGiven, k)
 		default:
 			found = append(found, f)
 		}
-		if notGiven != nil {
-			break
-		}
 	}
-	data := map[string]any{"last_scan": out.Generated, "findings": found, "not_found": missing, "not_given": []string{}}
+	data := map[string]any{"last_scan": out.Generated, "findings": found, "not_found": missing, "not_given": notGiven}
 	if len(notGiven) > 0 {
-		data["not_given"] = notGiven
 		data["page_note"] = fmt.Sprintf("The answer is limited to %d bytes, so these are the first %d findings only. Ask for the keys in not_given again.", answerBudget, len(found))
 	}
 	return data, nil

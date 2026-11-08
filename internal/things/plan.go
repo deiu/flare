@@ -314,9 +314,11 @@ func highestAction(fs []finding.Finding) otherAction {
 		case f.Fix.Version != "" && (best.Fix.Version == "" || above(f.Component, f.Fix.Version, best.Fix.Version)):
 			best = f
 		case f.Fix.Version == "" && best.Fix.Version == "" && f.Fix.LastAffected != "" &&
-			(best.Fix.LastAffected == "" || above(f.Component, f.Fix.LastAffected, best.Fix.LastAffected)):
+			best.Fix.LastAffected != "" && above(f.Component, f.Fix.LastAffected, best.Fix.LastAffected):
 			// With no fix version, the higher last_affected bound covers the
-			// lower one, so its step is the safe one (ruling R484).
+			// lower one, so its step is the safe one (ruling R489). A best
+			// whose fix is unknown for another reason keeps its step: its
+			// range says nothing about a newer release.
 			best = f
 		}
 	}

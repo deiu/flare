@@ -55,6 +55,11 @@ func TestLastAffectedBoundNeedsEveryHoldingIntervalToClose(t *testing.T) {
 			rng("SEMVER", intro("0"), last("3.4.6")), rng("ECOSYSTEM", intro("0"), last("3.9.0"))}}, "3.9.0", true},
 		{"an open range beside it keeps no fix", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{
 			rng("SEMVER", intro("0"), last("3.4.6")), rng("SEMVER", intro("0"))}}, "", false},
+		{"a holding interval closed only by limit keeps no fix", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{rng("SEMVER", intro("0"), limit("5.0.0"))}}, "", false},
+		{"a limit range beside a last affected range gives the bound", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{
+			rng("SEMVER", intro("0"), limit("5.0.0")), rng("ECOSYSTEM", intro("0"), last("3.4.6"))}}, "3.4.6", true},
+		{"an open interval that does not hold the version gives the bound", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{
+			rng("SEMVER", intro("0"), last("3.4.6"), intro("5.0.0"))}}, "3.4.6", true},
 		{"a fixed range alone is not a last affected bound", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{rng("SEMVER", intro("0"), fixed("3.4.6"))}}, "", false},
 		{"the versions list never decides", feed.Affected{Ecosystem: "npm", Versions: []string{"3.3.1"}}, "", false},
 		{"a range of another type is ignored", feed.Affected{Ecosystem: "npm", Ranges: []feed.Range{rng("GIT", intro("0"), last("3.4.6"))}}, "", false},
