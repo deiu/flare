@@ -104,13 +104,15 @@ func Tier(f Facts) string {
 	// doubt. The engine group of a host browser can still notify, marked not
 	// sure, while its findings keep this tier (ruling R66, in Notifications).
 	//
-	// A doubt whose fix is unknown (no range, a version that cannot be
-	// compared, only an inverted range) is listed and not shown near the top,
-	// also when it is high or critical: the data says nothing about this
-	// version, and the person can only read the advisory. This is the owner's
-	// change to the engine design table, section 3.3 (agent dry run fixes,
-	// M3). It moves such a finding from top to list, never to hidden, so
-	// that a doubt is not lost.
+	// A doubt whose fix is unknown (an entry with no range, a version that
+	// cannot be compared, an inverted range) is listed and not shown near
+	// the top, also when it is high or critical: the data says nothing about
+	// this version, and the person can only read the advisory. This is
+	// ruling R452, a builder ruling that changes the tier table of the
+	// engine design, section 3.3, which the owner approved. It waits for the
+	// owner's approval (docs/DECISIONS.md, section 4, item 13). It moves such
+	// a finding from top to list, never to hidden, so that a doubt is not
+	// lost.
 	if f.Confidence != certain {
 		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
 			if f.FixUnknown {
