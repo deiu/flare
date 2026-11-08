@@ -469,3 +469,30 @@ func TestANotificationNamesTheRecordAndItsGroup(t *testing.T) {
 		}
 	}
 }
+
+// TestTheBriefFormTellsAnUnknownFixFromNoFix checks that an agent can tell
+// the two findings with no fix version apart: one whose data proves that no
+// fix exists, and one whose data cannot say (match.Fix.Unknown, ruling R450).
+func TestTheBriefFormTellsAnUnknownFixFromNoFix(t *testing.T) {
+	base := depFinding("/code/a", "pkg", "CVE-2026-0300", finding.List, feed.SeverityHigh)
+	tests := []struct {
+		name        string
+		fix         match.Fix
+		wantVersion string
+		wantUnknown bool
+	}{
+		{"a fix", match.Fix{Version: "1.0.1"}, "1.0.1", false},
+		{"no fix", match.Fix{NoFix: true}, "", false},
+		{"an unknown fix", match.Fix{Unknown: true}, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := base
+			f.Fix = tt.fix
+			b := briefOf(f)
+			if b.FixVersion != tt.wantVersion || b.FixUnknown != tt.wantUnknown {
+				t.Errorf("fix_version %q, fix_unknown %v; want %q, %v", b.FixVersion, b.FixUnknown, tt.wantVersion, tt.wantUnknown)
+			}
+		})
+	}
+}

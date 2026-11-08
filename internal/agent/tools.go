@@ -175,7 +175,10 @@ func completeOf(out finding.Output) bool {
 }
 
 // brief is the short form of a finding in a list. FixVersion is the version
-// to update to, empty when the finding has none.
+// to update to, empty when the finding has none. FixUnknown tells the two
+// empty cases apart: it is set when the data cannot say whether a fix exists
+// (ruling R450), so an agent does not tell the person "no fix yet" when
+// Flare only cannot see the fixed versions.
 type brief struct {
 	Key        string        `json:"key"`
 	Title      string        `json:"title"`
@@ -186,6 +189,7 @@ type brief struct {
 	Severity   string        `json:"severity"`
 	Confidence string        `json:"confidence"`
 	FixVersion string        `json:"fix_version"`
+	FixUnknown bool          `json:"fix_unknown,omitempty"`
 	Mark       *finding.Mark `json:"mark,omitempty"`
 }
 
@@ -196,7 +200,8 @@ func briefOf(f finding.Finding) brief {
 	}
 	return brief{
 		Key: f.Key, Title: title, Component: f.Component.Name, Version: f.Component.Version, VulnID: f.VulnID,
-		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, FixVersion: f.Fix.Version, Mark: f.Mark,
+		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, FixVersion: f.Fix.Version,
+		FixUnknown: f.Fix.Unknown, Mark: f.Mark,
 	}
 }
 
