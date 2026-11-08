@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/engine"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
@@ -414,5 +415,46 @@ func TestFlareFindingsGivesTheFindingsAndTheKeysItLacks(t *testing.T) {
 				t.Errorf("findings %v, not_found %v; want %v and %v", keys, missing, tt.wantFound, tt.wantMissing)
 			}
 		})
+	}
+}
+
+// TestANotificationNamesTheRecordAndItsGroup checks item A7 of the plan:
+// vuln_id is the record ID at the end of the finding key, and the ID that
+// the notification state is kept under goes to group when it differs.
+func TestANotificationNamesTheRecordAndItsGroup(t *testing.T) {
+	tests := []struct {
+		name, key, stored   string
+		wantVuln, wantGroup string
+	}{
+		{"a package keeps its record ID", "vuln|npm|alpha|/code/a:package-lock.json|1.0.0|CVE-2026-0001", "CVE-2026-0001", "CVE-2026-0001", ""},
+		{"a macOS update names its group", "vuln|macOS|macos|/|26.0|CVE-2026-0002", "update_os:macOS:macos:/", "CVE-2026-0002", "update_os:macOS:macos:/"},
+		{"a grouped app names its group", "vuln|Homebrew|node|/opt/homebrew/Cellar/node/24.1.0|24.1.0|CVE-2026-0003",
+			"app|Homebrew|node|/opt/homebrew/Cellar/node#24", "CVE-2026-0003", "app|Homebrew|node|/opt/homebrew/Cellar/node#24"},
+		{"a key that is not a finding key keeps its stored ID", "k1", "CVE-2026-0004", "CVE-2026-0004", ""},
+	}
+	o := testOptions(t)
+	enable(t, o)
+	db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []edb.NotifiedRow
+	for _, tt := range tests {
+		rows = append(rows, edb.NotifiedRow{Key: tt.key, VulnID: tt.stored, Tier: finding.Notify, Facts: json.RawMessage(`{}`), Date: testNow, Channel: "alert"})
+	}
+	if err := db.SaveNotified(rows); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	var got []sentEntry
+	decode(t, startServer(t, o).tool("flare_notifications", nil), "notifications", &got)
+	byKey := map[string]sentEntry{}
+	for _, e := range got {
+		byKey[e.Key] = e
+	}
+	for _, tt := range tests {
+		if e := byKey[tt.key]; e.VulnID != tt.wantVuln || e.Group != tt.wantGroup {
+			t.Errorf("%s: vuln_id %q, group %q; want %q and %q", tt.name, e.VulnID, e.Group, tt.wantVuln, tt.wantGroup)
+		}
 	}
 }

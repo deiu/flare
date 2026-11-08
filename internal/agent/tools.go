@@ -81,8 +81,8 @@ func (s *server) tools() []namedTool {
 			text("reason", "Give the inputs of this reason, as a group gives it, one page at a time. Leave it out for the groups.", false),
 			limitParam, cursorParam),
 			Description: "What Flare found but could not check. With no reason: the groups, by reason and kind, the biggest first, each with its count, the sentence that explains the reason and up to 5 sample locations. With a reason: the inputs of that reason, one page at a time. Apps that are not in the product mapping are given only as a count. Not checked never means safe."}, s.notChecked, true},
-		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: noParams,
-			Description: "The notifications Flare sent the user, with the finding key, vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told)."}, s.notifications, true},
+		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: schema(limitParam, cursorParam),
+			Description: "The notifications Flare sent the user, the newest first, one page at a time, with the finding key, the vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told). When one notification covers a whole macOS or app update, group is the ID of that update. flare_finding gives the details of a finding."}, s.notifications, true},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
 			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(text("key", keyParam, true), text("reason", "Why the finding does not matter on this Mac.", true)),
@@ -790,8 +790,14 @@ func agentNotChecked(list []inventory.NotChecked) []inventory.NotChecked {
 
 // sentEntry is one row of the notified table.
 type sentEntry struct {
-	Key    string    `json:"key"`
+	Key string `json:"key"`
+	// VulnID is the record ID at the end of the finding key. Group is the
+	// ID that the notification state is kept under when it is not that
+	// record ID: one macOS update or one app update covers all the flaws of
+	// the OS or the app (finding.NotifyID), so the agent can tell that the
+	// row stands for the whole group.
 	VulnID string    `json:"vuln_id"`
+	Group  string    `json:"group,omitempty"`
 	Tier   string    `json:"tier"`
 	Date   time.Time `json:"date"`
 	// Channel says how the finding reached the person: alert, summary,
@@ -799,7 +805,39 @@ type sentEntry struct {
 	Channel string `json:"channel"`
 }
 
-func (s *server) notifications(context.Context, toolArgs) (map[string]any, error) {
+// sentOf gives a notified row as the agent reads it (item A7 of the plan of
+// 2026-11-08). The record ID is the last part of the finding key
+// (finding.Key). A key with no "|" is not a finding key; its stored ID is
+// the only ID it has (ruling R449).
+func sentOf(r edb.NotifiedRow) sentEntry {
+	e := sentEntry{Key: r.Key, VulnID: r.VulnID, Tier: r.Tier, Date: r.Date, Channel: r.Channel}
+	if i := strings.LastIndex(r.Key, "|"); i >= 0 {
+		e.VulnID = r.Key[i+1:]
+		if r.VulnID != e.VulnID {
+			e.Group = r.VulnID
+		}
+	}
+	return e
+}
+
+// notifications gives the notified rows, the newest first, one page at a
+// time. The table changes only at a scan that records, which saves its
+// output too, so the time of the saved scan dates the cursor; with no saved
+// scan it is the zero time.
+func (s *server) notifications(_ context.Context, a toolArgs) (map[string]any, error) {
+	var scan time.Time
+	out, err := s.lastOutput()
+	var te *toolError
+	switch {
+	case err == nil:
+		scan = out.Generated
+	case !errors.As(err, &te) || te.code != codeNoScan:
+		return nil, err
+	}
+	offset, limit, err := pageOf(a, scan)
+	if err != nil {
+		return nil, err
+	}
 	var rows map[string]edb.NotifiedRow
 	if err := readDB(s.o, func(db *edb.DB) error {
 		var err error
@@ -810,7 +848,7 @@ func (s *server) notifications(context.Context, toolArgs) (map[string]any, error
 	}
 	list := make([]sentEntry, 0, len(rows))
 	for _, r := range rows {
-		list = append(list, sentEntry{Key: r.Key, VulnID: r.VulnID, Tier: r.Tier, Date: r.Date, Channel: r.Channel})
+		list = append(list, sentOf(r))
 	}
 	// The newest first, then by key, so two calls give the same list.
 	slices.SortFunc(list, func(a, b sentEntry) int {
@@ -819,7 +857,9 @@ func (s *server) notifications(context.Context, toolArgs) (map[string]any, error
 		}
 		return strings.Compare(a.Key, b.Key)
 	})
-	return map[string]any{"notifications": list}, nil
+	page, fields := paged(list, offset, limit, scan)
+	fields["notifications"] = page
+	return fields, nil
 }
 
 // scan runs one scan of the stored folders. It is a background run, and it
