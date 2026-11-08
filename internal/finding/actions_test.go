@@ -58,6 +58,69 @@ func TestAnAppActionNamesTheAppAsThePersonKnowsIt(t *testing.T) {
 	}
 }
 
+// TestAnUnknownFixSendsThePersonToTheAdvisory checks M3 of the agent dry run:
+// when the data cannot tell which versions have the flaw, the action says so
+// and names the advisory, and "no fix exists" stays for a fix that the data
+// proves missing. The type is the contract that the things read; the title is
+// the text the app shows.
+func TestAnUnknownFixSendsThePersonToTheAdvisory(t *testing.T) {
+	iterm := inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "iterm2", Version: "3.5.0",
+		Location: inventory.Location{Path: "/Applications/iTerm.app"}, App: &inventory.AppInfo{},
+	}
+	arc := inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "chrome", Version: "154.0.1",
+		Location: inventory.Location{Path: "/Applications/Arc.app"}, App: &inventory.AppInfo{HostProduct: "arc"},
+	}
+	const link = "https://example.test/advisory"
+	tests := []struct {
+		name      string
+		c         inventory.Component
+		kind      string
+		reason    string
+		refs      []string
+		wantType  string
+		wantTitle string
+		wantStep  string // a text that the one step holds, "" for no step check
+	}{
+		{"no range gives the advisory", iterm, feed.KindVuln, match.HintNoVersionRange, []string{link, "https://example.test/other"},
+			ActionCheckAdvisory, "Flare cannot tell which versions of iTerm have this flaw: check the advisory", link},
+		{"an inverted range gives the advisory", iterm, feed.KindVuln, match.ReasonRangeInverted, []string{link},
+			ActionCheckAdvisory, "Flare cannot tell which versions of iTerm have this flaw: check the advisory", link},
+		{"a record with no link names its ID", iterm, feed.KindVuln, match.HintNoVersionRange, nil,
+			ActionCheckAdvisory, "Flare cannot tell which versions of iTerm have this flaw: check the advisory", "CVE-2026-0200"},
+		{"the engine of a host browser names the host", arc, feed.KindVuln, match.HintNoVersionRange, []string{link},
+			ActionCheckAdvisory, "Flare cannot tell which versions of Arc have this flaw: check the advisory", link},
+		{"a proven no fix keeps remove or mitigate", iterm, feed.KindVuln, "", []string{link},
+			ActionRemoveOrMitigate, "No fix exists: remove iTerm or limit its use", ""},
+		{"a malicious package is still removed", npmComp("evil", "1.0.0"), feed.KindMalicious, match.HintNoVersionRange, []string{link},
+			ActionRemovePackage, "Remove evil", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := match.Match{
+				Component: tt.c,
+				Record:    feed.Record{ID: "CVE-2026-0200", Kind: tt.kind, Refs: tt.refs},
+				Affected:  feed.Affected{Action: feed.Action{Type: ActionUpdateApp}},
+				Version:   tt.c.Version, Confidence: match.Certain,
+			}
+			if tt.reason != "" {
+				m.Reasons, m.Confidence = []string{tt.reason}, match.NotSure
+			}
+			a := Build([]match.Match{m}, nil, now)[0].Action
+			if a.Type != tt.wantType || a.Title != tt.wantTitle {
+				t.Errorf("action = %s %q, want %s %q", a.Type, a.Title, tt.wantType, tt.wantTitle)
+			}
+			if tt.wantStep != "" && (len(a.Steps) != 1 || !strings.Contains(a.Steps[0], tt.wantStep)) {
+				t.Errorf("steps = %q, want one step that names %s", a.Steps, tt.wantStep)
+			}
+			if tt.wantType == ActionCheckAdvisory && a.Command != "" {
+				t.Errorf("command = %q, want none: Flare has no version to update to", a.Command)
+			}
+		})
+	}
+}
+
 // TestDependencyFixFollowsTheLockFileAndTheDependencyPath checks the fix of a
 // code dependency. The live QA of 2026-11-06 saw a pnpm repo told to run npm,
 // indirect packages told to become direct dependencies with "npm install",

@@ -4,7 +4,7 @@
       "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Beta.app|1.0 (beta)|CVE-2023-4863",
       "confidence": "not_sure",
       "tier": "top",
-      "action_type": "remove_or_mitigate",
+      "action_type": "check_advisory",
       "fix": {
         "unknown": true
       }
@@ -13,7 +13,7 @@
       "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Beta.app|1.0 (beta)|CVE-2024-4671",
       "confidence": "not_sure",
       "tier": "top",
-      "action_type": "remove_or_mitigate",
+      "action_type": "check_advisory",
       "fix": {
         "unknown": true
       }
@@ -22,7 +22,7 @@
       "key": "vuln|Flare:macapp|chrome|$INPUT/root/Applications/Beta.app|1.0 (beta)|CVE-2024-99001",
       "confidence": "not_sure",
       "tier": "top",
-      "action_type": "remove_or_mitigate",
+      "action_type": "check_advisory",
       "fix": {
         "unknown": true
       }

@@ -18,7 +18,8 @@ import (
 )
 
 // Action types. The first group comes from the pipeline (main design 6.1
-// step 5); the engine adds relaunch, remove_package and remove_or_mitigate.
+// step 5); the engine adds relaunch, remove_package, remove_or_mitigate and
+// check_advisory.
 const (
 	ActionBrewUpgrade      = "brew_upgrade"
 	ActionBumpDependency   = "bump_dependency"
@@ -28,6 +29,11 @@ const (
 	ActionRelaunch         = "relaunch"
 	ActionRebuildImage     = "rebuild_image"
 	ActionRemoveOrMitigate = "remove_or_mitigate"
+	// ActionCheckAdvisory is the action of a finding whose fix is unknown
+	// (match.Fix.Unknown): the data cannot tell which versions have the flaw,
+	// so the person reads the advisory. remove_or_mitigate would claim that
+	// no fix exists, which the data does not prove (agent dry run, M3).
+	ActionCheckAdvisory = "check_advisory"
 )
 
 // Action is what the person does to fix a finding. Flare shows the command
@@ -43,8 +49,8 @@ type Action struct {
 }
 
 // buildAction picks the action of a match. A malicious package is removed,
-// whatever the feed says. With no usable fix there is nothing to update to.
-// Otherwise the pipeline's action stands, except that an app whose update is
+// whatever the feed says. With an unknown fix the person reads the advisory,
+// and with no usable fix there is nothing to update to. Otherwise the pipeline's action stands, except that an app whose update is
 // already on disk needs only a relaunch.
 func buildAction(m match.Match, fix match.Fix) Action {
 	c := m.Component
@@ -66,7 +72,9 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	switch {
 	case m.Record.Kind == feed.KindMalicious:
 		typ = ActionRemovePackage
-	case fix.NoFix || fix.Unknown || !hasFixed:
+	case fix.Unknown:
+		typ = ActionCheckAdvisory
+	case fix.NoFix || !hasFixed:
 		typ = ActionRemoveOrMitigate
 	case typ == ActionUpdateApp && relaunchFixes(m, fix):
 		typ = ActionRelaunch
@@ -79,7 +87,9 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	// action says to check for an update, not that an update fixes it. The
 	// type stays update_app, because Group joins the engine findings by it.
 	// With no fix, the normal no-fix action stays: an update would not help.
-	if host := hostProduct(c); host != "" && typ != ActionRemoveOrMitigate && typ != ActionRemovePackage {
+	// With an unknown fix, the advisory action stays: Flare has no fixed
+	// engine version to tell the person about.
+	if host := hostProduct(c); host != "" && typ != ActionRemoveOrMitigate && typ != ActionRemovePackage && typ != ActionCheckAdvisory {
 		return Action{
 			Type:  ActionUpdateApp,
 			Title: "Check " + name + " for an update",
@@ -120,6 +130,9 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		default:
 			a.Title = "No fix exists: remove " + name + " or limit its use"
 		}
+	case ActionCheckAdvisory:
+		a.Title = "Flare cannot tell which versions of " + name + " have this flaw: check the advisory"
+		a.Steps = []string{advisoryStep(m.Record)}
 	case ActionBrewUpgrade:
 		pkg := sourceOr(c)
 		a.Title = fmt.Sprintf("Upgrade %s to %s", name, fix.Version)
@@ -149,6 +162,18 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
 	}
 	return a
+}
+
+// advisoryStep is the one step of check_advisory. It names the first proof
+// link of the record, which is the advisory that the source gave first. A
+// record with no link gets its ID, so that the step still says what to look
+// up; the step never guesses a URL, because a made-up address can lead the
+// person to a page that is not the advisory.
+func advisoryStep(rec feed.Record) string {
+	if len(rec.Refs) > 0 {
+		return "Read the advisory at " + rec.Refs[0] + ": it says which versions have the flaw and which version fixes it."
+	}
+	return "Look up the advisory of " + rec.ID + ": it says which versions have the flaw and which version fixes it."
 }
 
 // RotateNote is the step of a malicious package that may have run its install

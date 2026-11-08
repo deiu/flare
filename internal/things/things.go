@@ -130,6 +130,11 @@ const (
 	// whether the maker has shipped the newer engine, so the person can only
 	// check for an update (stage 1 polish plan, Task 1).
 	EffortCheckUpdate = "check_update"
+	// EffortCheckAdvisory is a thing whose main action is check_advisory: the
+	// data cannot tell whether a fix exists, so "No fix yet" would claim too
+	// much and "Update" would promise an update that Flare cannot name
+	// (agent dry run, M3).
+	EffortCheckAdvisory = "check_advisory"
 )
 
 // effortLabels are the owner's words of board D, verbatim.
@@ -143,6 +148,8 @@ var effortLabels = map[string]string{
 	EffortNoFix:      "No fix yet",
 	// Not a board D word: the stage 1 polish plan gives it.
 	EffortCheckUpdate: "Check for an update",
+	// Not a board D word: the agent dry run fixes plan, Task 5, gives it.
+	EffortCheckAdvisory: "Check the advisory",
 }
 
 // Scan areas, as the engine names them (engine.AreaMac, AreaCode and
@@ -592,10 +599,11 @@ func brewAction(fs []finding.Finding) (finding.Action, bool) {
 }
 
 // hasFix reports whether an action fixes its finding by an update. A
-// malicious package is removed, and remove_or_mitigate means that no fix
-// exists.
+// malicious package is removed, remove_or_mitigate means that no fix exists,
+// and check_advisory means that Flare cannot tell which version fixes it.
 func hasFix(a finding.Action) bool {
-	return a.Type != finding.ActionRemoveOrMitigate && a.Type != finding.ActionRemovePackage
+	return a.Type != finding.ActionRemoveOrMitigate && a.Type != finding.ActionRemovePackage &&
+		a.Type != finding.ActionCheckAdvisory
 }
 
 // sorted gives the names in a fixed order, so the command is the same on
@@ -646,6 +654,8 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 		return EffortRestart
 	case finding.ActionRemoveOrMitigate:
 		return EffortNoFix
+	case finding.ActionCheckAdvisory:
+		return EffortCheckAdvisory
 	}
 	if a.Type == finding.ActionUpdateApp && top.App != nil && top.App.HostProduct != "" {
 		return EffortCheckUpdate

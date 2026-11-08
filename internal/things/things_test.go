@@ -269,6 +269,12 @@ func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, noFix),
 			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
 		}, finding.ActionRemoveOrMitigate, finding.ActionBrewUpgrade, EffortNoFix},
+		// An unknown fix has no version to upgrade to either, so it stays out
+		// of brew upgrade and its advisory action comes first.
+		{"Homebrew whose most urgent finding has an unknown fix", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, action(finding.ActionCheckAdvisory)),
+			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
+		}, finding.ActionCheckAdvisory, finding.ActionBrewUpgrade, EffortCheckAdvisory},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -446,6 +452,7 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 		{"a Docker image is rebuilt", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRebuildImage)), EffortRebuild},
 		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"a Docker image with no fix has no fix yet", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
+		{"a finding with an unknown fix is a check of the advisory", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionCheckAdvisory)), EffortCheckAdvisory},
 		{"an app update takes a few minutes", fnd(zed, "CVE-1", feed.SeverityHigh), EffortUpdate},
 		// Flare cannot know whether Arc has shipped the newer engine, so the
 		// person can only check for an update.
