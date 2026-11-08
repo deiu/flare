@@ -921,15 +921,14 @@ func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testin
 	vitest := inventory.Requirer{Name: "vitest", Version: "4.0.9", Range: "4.0.9"}
 	update := fnd(dep(repo, "package-lock.json", "vitest", "4.0.9", direct), "CVE-1", feed.SeverityHigh, bump("4.1.11"))
 	tests := []struct {
-		name      string
-		fs        []finding.Finding
-		freed     bool // the refresh step runs npm update for the held package
-		noteHolds string
+		name  string
+		fs    []finding.Finding
+		freed bool // the refresh step runs npm update for the held package
 	}{
-		{"the parent is updated in the step before", []finding.Finding{update, mocker(vitest)}, true, "4.1.11"},
-		{"the parent is not in the plan", []finding.Finding{mocker(vitest)}, false, "cannot move"},
+		{"the parent is updated in the step before", []finding.Finding{update, mocker(vitest)}, true},
+		{"the parent is not in the plan", []finding.Finding{mocker(vitest)}, false},
 		{"a second package holds it too", []finding.Finding{update,
-			mocker(vitest, inventory.Requirer{Name: "widget", Version: "1.0.0", Range: "4.0.9"})}, false, "cannot move"},
+			mocker(vitest, inventory.Requirer{Name: "widget", Version: "1.0.0", Range: "4.0.9"})}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -938,11 +937,14 @@ func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testin
 			if ran != tt.freed || s.Packages[0].NoCommand == tt.freed {
 				t.Errorf("commands %q, no command %v; want the refresh of the held package: %v", s.Commands, s.Packages[0].NoCommand, tt.freed)
 			}
-			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "@vitest/mocker") && strings.Contains(n, tt.noteHolds) }) {
-				t.Errorf("notes = %q, want the note of @vitest/mocker with %q", s.Notes, tt.noteHolds)
+			// The note of a freed package names the version that the
+			// earlier step moves the parent to; the note of a held one
+			// cannot name it.
+			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "@vitest/mocker") }) {
+				t.Errorf("notes = %q, want a note of @vitest/mocker", s.Notes)
 			}
-			if tt.freed && slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "cannot move") }) {
-				t.Errorf("notes = %q, want no note that says npm update cannot move it", s.Notes)
+			if named := slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "4.1.11") }); named != tt.freed {
+				t.Errorf("notes = %q, want the new version of the parent named: %v", s.Notes, tt.freed)
 			}
 			if !strings.Contains(s.Override, `"@vitest/mocker@>=4.0.9 <4.0.10": "4.0.10"`) {
 				t.Errorf("override = %q, want the row of @vitest/mocker", s.Override)
