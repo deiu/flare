@@ -1,9 +1,9 @@
 {
   "schema": 3,
-  "generated": "2026-11-07T12:03:10.495597+01:00",
+  "generated": "2026-11-08T17:20:24.959169+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
-  "feed_checked": "2026-11-07T11:03:10.497673Z",
+  "feed_checked": "2026-11-08T16:20:24.9611Z",
   "feed_source": "folder",
   "stale": {},
   "missing": [],
@@ -41,10 +41,13 @@
     },
     {
       "action": {
-        "type": "update_app",
-        "title": "Upgrade to a supported major (3.12.6)",
-        "command": "",
-        "steps": []
+        "type": "update_os",
+        "title": "Update the Command Line Tools",
+        "command": "softwareupdate --list",
+        "steps": [
+          "Install the Command Line Tools update in System Settings, Software Update.",
+          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
+        ]
       },
       "tier": "top",
       "finding_keys": [
@@ -158,7 +161,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -243,7 +246,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -322,7 +325,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -395,13 +398,16 @@
         "no_fix": false
       },
       "action": {
-        "type": "update_app",
-        "title": "Upgrade to a supported major (3.12.6)",
-        "command": "",
-        "steps": []
+        "type": "update_os",
+        "title": "Update the Command Line Tools",
+        "command": "softwareupdate --list",
+        "steps": [
+          "Install the Command Line Tools update in System Settings, Software Update.",
+          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
+        ]
       },
       "proof": [],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -477,7 +483,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -576,7 +582,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -675,7 +681,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-07T12:03:10.495597+01:00",
+      "first_seen": "2026-11-08T17:20:24.959169+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -693,7 +699,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 642536,
+    "data_bytes": 671376,
     "limit_bytes": 524288000
   },
   "things": [
@@ -912,17 +918,23 @@
         "label": "Update, a few min"
       },
       "action": {
-        "type": "update_app",
-        "title": "Upgrade to a supported major (3.12.6)",
-        "command": "",
-        "steps": []
+        "type": "update_os",
+        "title": "Update the Command Line Tools",
+        "command": "softwareupdate --list",
+        "steps": [
+          "Install the Command Line Tools update in System Settings, Software Update.",
+          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
+        ]
       },
       "actions": [
         {
-          "type": "update_app",
-          "title": "Upgrade to a supported major (3.12.6)",
-          "command": "",
-          "steps": []
+          "type": "update_os",
+          "title": "Update the Command Line Tools",
+          "command": "softwareupdate --list",
+          "steps": [
+            "Install the Command Line Tools update in System Settings, Software Update.",
+            "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
+          ]
         }
       ],
       "flaws": 1,
