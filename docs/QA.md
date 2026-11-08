@@ -283,7 +283,12 @@ Stage 4:
 
 App icon:
 
-30. After `make app` and `make install`, look for the app icon (R295). It is the lavender arc flare on a dark rounded square. It must show in Finder, in the title bar of the Settings window, in System Settings, General, Login Items, and in the Flare notification banners. If the old generic app icon shows, macOS may keep an old icon in its cache: run `killall Dock`, or log out and log in, and look again. macOS 26 can show an icon of the older `.icns` kind inside a gray rounded square or with a glass effect. That is macOS and not a bad file; if you do not like it, tell the agent, because an Icon Composer `.icon` file is the native fix.
+30. After `make app` and `make install`, look for the app icon (R422, which replaces the arc flare of R295). It is your design of 2026-11-08: a dark rounded tile with an orange glowing 4-point spark at the top right and a smoky white trail that falls to the bottom left. Please verify:
+    - It shows in Finder (`/Applications`, and Get Info), in the title bar of the Settings window, in System Settings, General, Login Items, and in the Flare notification banners. Flare is a menu bar app (`LSUIElement`), so it has no Dock icon and no About box, also while the Settings window is open; if either shows, tell the agent what it shows.
+    - It looks right at small sizes (Finder list view, Login Items, the banner) and at large sizes (Finder icon view at the largest size, Quick Look). Below 32 pixels the smoke is lost and only the spark and the tile show; that is expected (R422). Tell the agent if the edge of the tile shows a dark or light rim, or if the icon looks soft.
+    - Whether macOS 26 draws a second frame around it (a gray rounded square or a glass effect around the tile).
+
+    If the old icon shows, macOS may keep an old icon in its cache: run `killall Dock`, or log out and log in, and look again. macOS 26 can show an icon of the older `.icns` kind inside a gray rounded square or with a glass effect. That is macOS and not a bad file; if you do not like it, tell the agent, because an Icon Composer `.icon` file is the native fix.
 
 Sources tab (R420):
 

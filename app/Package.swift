@@ -18,9 +18,6 @@ let package = Package(
         // keeps only the SwiftUI entry point.
         .target(name: "FlareKit"),
         .executableTarget(name: "Flare", dependencies: ["FlareKit"]),
-        // FlareIcon draws the app icon files for scripts/make-app-icon.sh.
-        // It is not in the bundle; the bundle carries the committed .icns.
-        .executableTarget(name: "FlareIcon", dependencies: ["FlareKit"]),
         .testTarget(
             name: "FlareKitTests",
             dependencies: ["FlareKit"],

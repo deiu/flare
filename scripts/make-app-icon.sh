@@ -1,20 +1,36 @@
 #!/bin/bash
 # Makes app/Resources/AppIcon.icns and docs/design/ui/renders/app-icon.png
-# from the drawing in app/Sources/FlareKit/Views/AppIcon.swift. The FlareIcon
-# program draws the PNG files off screen; iconutil packs them. Run it only
-# after a change to the drawing, and commit both files: a bundle build uses
-# the committed .icns and does not run this script.
+# from the master app/Resources/AppIcon-1024.png, which
+# scripts/extract-icons.py cuts out of the owner's design image (ruling
+# R422). sips scales the master to each size of the iconset; iconutil packs
+# them. Run it only after a new master, and commit both files: a bundle build
+# uses the committed .icns and does not run this script.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+master=app/Resources/AppIcon-1024.png
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 iconset="$work/AppIcon.iconset"
+mkdir -p "$iconset"
 
-swift run -c release --package-path app FlareIcon "$iconset"
-mkdir -p app/Resources
+# iconutil accepts only these names. A 2x file has the pixels of the next
+# size up, so icon_16x16@2x.png is the same picture as icon_32x32.png.
+sizes=(
+  "icon_16x16.png 16" "icon_16x16@2x.png 32"
+  "icon_32x32.png 32" "icon_32x32@2x.png 64"
+  "icon_128x128.png 128" "icon_128x128@2x.png 256"
+  "icon_256x256.png 256" "icon_256x256@2x.png 512"
+  "icon_512x512.png 512" "icon_512x512@2x.png 1024"
+)
+for entry in "${sizes[@]}"; do
+  read -r name px <<<"$entry"
+  # sips -z takes the height first, then the width; the icon is square.
+  sips -z "$px" "$px" "$master" --out "$iconset/$name" >/dev/null
+done
+
 iconutil -c icns -o app/Resources/AppIcon.icns "$iconset"
-cp "$iconset/icon_512x512@2x.png" docs/design/ui/renders/app-icon.png
+cp "$master" docs/design/ui/renders/app-icon.png
 
 echo "icon: app/Resources/AppIcon.icns"
 echo "render: docs/design/ui/renders/app-icon.png"

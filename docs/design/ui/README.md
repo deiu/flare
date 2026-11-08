@@ -7,7 +7,8 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | Path | What |
 |---|---|
 | `renders/*.png` | One picture per board. Open these first. |
-| `renders/app-icon.png` | The app icon at 1024 pixels, drawn by `scripts/make-app-icon.sh` with the same file as `app/Resources/AppIcon.icns`. |
+| `renders/icon-design.png` | The owner's design of 2026-11-08 for the app icon (left) and the three menu bar icons (right: idle, attention, dim). `scripts/extract-icons.py` cuts the icons out of it (ruling R422). |
+| `renders/app-icon.png` | The app icon at 1024 pixels: a copy of the master `app/Resources/AppIcon-1024.png`, made by `scripts/make-app-icon.sh` with `app/Resources/AppIcon.icns`. |
 | `renders/app-stage-1-*.png` | The views of the stage 1 app, drawn by `app/Tests/FlareKitTests/RenderTests.swift` from test data: the popover, the all-clear state (`all-clear`), the state with only Later things (`later-only`), the This week list (`list-this-week`), six detail views (`detail-not-sure`, `detail-not-checked`, `detail-reachable`, `detail-flaws` for an app with its open button and its flaws, `detail-browser` for a host browser like Arc), the header while a scan runs (`header-scanning`), the header with a warm time after a missed scan (`header-overdue`), the full list of the flaws of a thing (`flaw-list`), the fix plan of a repo (`repo-plan`, with every step kind and the override open) and of a monorepo with 24 lock folders, of which only the first is open (`repo-plan-folded`), a refresh step of 85 packages with its long command and snippet capped at four lines (`repo-plan-long`), the buttons of a repo with the editor menu, "Copy prompt", "Dependabot" and the manifest lines of its packages (`repo-buttons`), and the menu bar icons (`icon-idle`, `icon-attention`). |
 | `boards/*.dc.html` | The boards. They are written for the claude.ai design canvas. The canvas runtime (`support.js`) is not in the repo, so a browser does not show a board as it is. |
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
@@ -22,7 +23,7 @@ The boards:
 | `boards/OptionB.dc.html` | B: Next | Rejected. The owner kept its approach. |
 | `boards/OptionC.dc.html` | C: Console | Rejected. |
 | `boards/OptionD.dc.html` | D: Focus (A's style, B's approach) | The chosen direction. |
-| `boards/IconOptions.dc.html` | E: App icon | Candidate A (arc flare) is chosen. |
+| `boards/IconOptions.dc.html` | E: App icon | Candidate A (arc flare) was chosen. The owner's design of 2026-11-08 (`renders/icon-design.png`) replaces it for the app icon. |
 | `boards/RedOptions.dc.html` | F: Urgent red | Candidate D (warm red) is chosen. |
 
 ## The chosen direction: D, Focus
@@ -53,13 +54,12 @@ The urgent color is warm red `#f7867a` (owner, candidate D on board F). It marks
 
 ## The app icon
 
-The owner chose candidate A, the arc flare: a thin trail that rises to a 4-point spark (owner). It replaces the flame. It is a macOS template image (one color, 16 px).
+The menu bar icon is candidate A, the arc flare: a thin trail that rises to a 4-point spark (owner). It replaces the flame. It is a macOS template image (one color, 16 px).
 
 - Idle (nothing to do): the spark is hollow.
 - Attention (something to do today): the spark is filled, and the count shows next to it.
-- App icon: the same shape in the lavender accent on a dark rounded square.
 
-The app icon is built (ruling R295). `app/Sources/FlareKit/Views/AppIcon.swift` draws it with the shapes of the menu bar icon, with the spark filled as on the board. `scripts/make-app-icon.sh` makes `app/Resources/AppIcon.icns` and `renders/app-icon.png`, and `scripts/build-app.sh` puts the icon in the bundle. The square follows the grid of Apple's macOS icon template: 824 of 1024 pixels, with room for a soft shadow.
+The app icon is the owner's design of 2026-11-08 (owner, `renders/icon-design.png`, left). It replaces the arc flare drawing of ruling R295. It is a dark rounded tile with an orange glowing 4-point spark at the top right and a smoky white trail that falls to the bottom left. The design is a render with glow and smoke, so the icon is cut out of the image and not drawn in code (ruling R422). `scripts/extract-icons.py` squeezes the tile to a square of 824 of 1024 pixels at 100 pixels from each side (the grid of Apple's macOS icon template, with room for a soft shadow) and writes the master `app/Resources/AppIcon-1024.png`. `scripts/make-app-icon.sh` scales the master to `app/Resources/AppIcon.icns` and copies it to `renders/app-icon.png`, and `scripts/build-app.sh` puts the icon in the bundle.
 
 ## What the design needed from the engine
 
