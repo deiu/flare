@@ -567,7 +567,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !slices.Equal(settings.Folders, o.Folders) {
 		owner = inventory.ResolveFolders(settings.Folders)
 	}
-	list, done, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, out.Generated)
+	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -576,7 +576,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// output gets the things, because a mark that holds sets TomorrowUntil.
 	// Only the notifications lose the findings of a thing put aside: the
 	// findings list and the action groups keep them for the detail view.
-	forNotify, returning, endedMarks, err := tomorrowStep(db, list, active, out.Generated)
+	forNotify, returning, endedMarks, err := tomorrowStep(db, list, active, out.Generated, carry)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}

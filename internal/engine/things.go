@@ -30,7 +30,8 @@ import (
 //     fixed. The last case is a thing whose ID changed while its findings
 //     stayed: an image that got a tag which sorts first (its ID holds the
 //     first tag, its keys the digest) is one thing under a new ID (ruling
-//     R102);
+//     R102). Such a thing gives its "Tomorrow" mark to each new thing whose
+//     findings were all its own (carry, ruling R474);
 //   - it is a repo whose location and paths are under none of the owner's
 //     folders (placeUnderAny; ownerFolders holds
 //     every form of each, inventory.Folders.All, also where the files of a
@@ -59,18 +60,22 @@ import (
 // done is every thing done since the last daily summary, or since the start
 // of the local day of now when no summary was recorded yet.
 //
+// carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes. A
+// recording scan stores the copies with the things; tomorrowStep applies
+// carry in memory too, so that a dry scan shows the same marks.
+//
 // A stored thing that cannot be read is dropped with no done row, and a done
 // row that cannot be read is left out of done (ruling R103): one damaged row
 // must not stop every scan, and a thing that Flare cannot read back must not
 // count as fixed.
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, err error) {
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rules, err := db.ThingsRules()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rulesChanged := rules != cacheVersion
 	quiet := map[string]bool{}
@@ -115,7 +120,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		// is about this scan and must not come back from the store.
 		body, err := json.Marshal(t)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now})
 		if !ok {
@@ -124,6 +129,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	}
 
 	var kept []things.Thing
+	carry = map[string]string{}
 	drop := slices.Clone(unreadable)
 	var doneRows []edb.DoneRow
 	var newDone []things.Done
@@ -141,6 +147,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		switch {
 		case quiet[id] || slices.ContainsFunc(t.FindingKeys, func(k string) bool { return present[k] }):
 			drop = append(drop, id)
+			carryMark(carry, built, id, t.FindingKeys)
 		case t.Place == things.PlaceCode && !placeUnderAny(t, ownerFolders):
 			drop = append(drop, id)
 		default:
@@ -160,18 +167,18 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 
 	since, err := dayStart(db, now)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The done rows of earlier scans are read before this scan writes its
 	// own, and this scan's are added from memory, so that a dry scan and a
 	// recording scan give the same list.
 	rows, err := db.DoneSince(since)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if record {
-		if err := db.SaveThings(put, drop, doneRows, cacheVersion); err != nil {
-			return nil, nil, err
+		if err := db.SaveThings(put, drop, doneRows, cacheVersion, carry); err != nil {
+			return nil, nil, nil, err
 		}
 	}
 	done = make([]things.Done, 0, len(rows)+len(newDone))
@@ -187,7 +194,36 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if now.After(since) {
 		done = append(done, newDone...)
 	}
-	return things.Merge(built, kept), done, nil
+	return things.Merge(built, kept), done, carry, nil
+}
+
+// carryMark records in carry that each thing of built whose finding keys
+// are all among keys, the keys of the old thing oldID, takes the "Tomorrow"
+// mark of oldID (ruling R474). The old thing left with no done row because
+// its findings are still there under a new ID: a worktree that joined its
+// main repo, a project of a home folder repo, a toolchain with a new
+// manager. A new thing that holds a finding the old one did not have does
+// not take the mark: the end rule of a mark (finding.EndsTomorrow) ends it
+// only for a finding that alerts or is more urgent, so the mark would hide
+// findings that the person never put aside. The stored things are read in
+// sorted order, so when two old things qualify, the first ID wins in every
+// scan.
+func carryMark(carry map[string]string, built []things.Thing, oldID string, keys []string) {
+	own := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		own[k] = true
+	}
+	for _, t := range built {
+		if t.ID == oldID || len(t.FindingKeys) == 0 {
+			continue
+		}
+		if _, ok := carry[t.ID]; ok {
+			continue
+		}
+		if !slices.ContainsFunc(t.FindingKeys, func(k string) bool { return !own[k] }) {
+			carry[t.ID] = oldID
+		}
+	}
 }
 
 // doneOf gives the done item of a thing.

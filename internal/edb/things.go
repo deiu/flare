@@ -113,7 +113,14 @@ func (d *DB) ThingsRules() (int, error) {
 // would hide it. rules is the cache version of the rules that made the
 // things; it is stored in the same transaction, so that ThingsRules always
 // names the rules of the rows that are stored (ruling R471).
-func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int) error {
+//
+// carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes
+// (ruling R474). The mark is copied with its end time and facts, and a new
+// ID that has a mark of its own keeps it. The copy is in the same
+// transaction as the drop of the old row, because once the old row is gone
+// no later scan can tell where its mark belongs. The old mark stays, and
+// the cleanup removes it once its thing has no row.
+func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int, carry map[string]string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -145,6 +152,12 @@ func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM things_tomorrow WHERE thing_id = ?`, r.ID); err != nil {
+			return err
+		}
+	}
+	for to, from := range carry {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO things_tomorrow (thing_id, until, facts, created)
+			SELECT ?, until, facts, created FROM things_tomorrow WHERE thing_id = ?`, to, from); err != nil {
 			return err
 		}
 	}

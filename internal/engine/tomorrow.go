@@ -229,10 +229,22 @@ func withoutHeld(fs []finding.Finding, held map[string]bool) []finding.Finding {
 // after the notifications are recorded, so that a dry scan after the end
 // leaves the mark and the next recording scan still sends the alert (Review
 // Focus 5 of the things plan, rulings R39 and R70).
-func tomorrowStep(db *edb.DB, list []things.Thing, active []finding.Finding, now time.Time) (forNotify []finding.Finding, returning map[string]bool, ended []string, err error) {
+//
+// carry is the marks that thingStep moves from an old thing ID to a new one
+// (ruling R474). A recording scan stored them already; a dry scan stores
+// nothing, so they are applied here too, and a new ID that has a mark of
+// its own keeps it, as in edb.SaveThings.
+func tomorrowStep(db *edb.DB, list []things.Thing, active []finding.Finding, now time.Time, carry map[string]string) (forNotify []finding.Finding, returning map[string]bool, ended []string, err error) {
 	marks, err := db.Tomorrows()
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	for to, from := range carry {
+		m, ok := marks[from]
+		if _, own := marks[to]; ok && !own {
+			m.ThingID = to
+			marks[to] = m
+		}
 	}
 	if len(marks) == 0 {
 		return active, nil, nil, nil

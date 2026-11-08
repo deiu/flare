@@ -735,7 +735,7 @@ func storedBeforeTheGroups(t *testing.T) idChange {
 		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
 		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
 	}
-	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion) }); err != nil {
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	return idChange{o: o, out: out, rows: rows, newIDs: newIDs}
@@ -767,6 +767,80 @@ func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
 	for _, id := range newIDs {
 		if _, ok := stored[id]; !ok {
 			t.Errorf("stored things = %v, want %s", slices.Sorted(maps.Keys(stored)), id)
+		}
+	}
+}
+
+// TestATomorrowMarkFollowsItsThingToANewID checks ruling R474: a thing whose
+// ID changed while its findings stayed keeps its "Tomorrow" mark under the
+// new ID, when every finding of the new thing was in the old one. The main
+// repo thing also holds findings of its own, which the person never put
+// aside, so the mark of the worktree must not hide it. A dry scan carries
+// the mark only in its output; the recording scan stores it.
+func TestATomorrowMarkFollowsItsThingToANewID(t *testing.T) {
+	c := storedBeforeTheGroups(t)
+	until := testNow.Add(20 * time.Hour)
+	if err := withDB(c.o, func(db *edb.DB) error {
+		for _, r := range c.rows {
+			var th things.Thing
+			if err := json.Unmarshal(r.Body, &th); err != nil {
+				return err
+			}
+			facts, err := thingFacts(db, c.out.Findings, th.FindingKeys)
+			if err != nil {
+				return err
+			}
+			raw, err := json.Marshal(facts)
+			if err != nil {
+				return err
+			}
+			if err := db.SetTomorrow(edb.TomorrowRow{ThingID: r.ID, Until: until, Facts: raw, Created: testNow}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	main, project, toolchain := c.newIDs[0], c.newIDs[1], c.newIDs[2]
+	want := map[string]bool{main: false, project: true, toolchain: true}
+	check := func(scan string, out finding.Output) {
+		t.Helper()
+		for _, th := range mustThings(t, out) {
+			held, ok := want[th.ID]
+			if !ok {
+				continue
+			}
+			if got := th.TomorrowUntil != nil; got != held {
+				t.Errorf("%s scan: %s has a Tomorrow mark %v, want %v", scan, th.ID, got, held)
+			}
+		}
+	}
+	marks := func() map[string]edb.TomorrowRow {
+		t.Helper()
+		var m map[string]edb.TomorrowRow
+		if err := withDB(c.o, func(db *edb.DB) error {
+			var err error
+			m, err = db.Tomorrows()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	dry := at(c.o, 1)
+	dry.NoNotifyState = true
+	check("dry", mustRun(t, dry))
+	if m := marks(); len(m) != len(c.rows) {
+		t.Errorf("marks after the dry scan = %v, want only the %d old ones", slices.Sorted(maps.Keys(m)), len(c.rows))
+	}
+
+	check("recording", mustRun(t, at(c.o, 2)))
+	m := marks()
+	for id, held := range want {
+		if _, ok := m[id]; ok != held {
+			t.Errorf("stored marks = %v, want a mark of %s: %v", slices.Sorted(maps.Keys(m)), id, held)
 		}
 	}
 }
