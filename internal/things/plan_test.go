@@ -897,3 +897,49 @@ func TestAPackageHeldByItsParentKeepsItsNoteAndItsOverride(t *testing.T) {
 		}
 	}
 }
+
+// TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt checks
+// agent dry run T5: when the update step of a folder moves the one parent
+// that holds a package at an old version, the refresh step runs the
+// refresh of that package after it and says so, and the override is only
+// for a lock file that still has the old version. Without that update, or
+// with a second holder, the package keeps the note of ruling R179.
+func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testing.T) {
+	const repo = "/r/app"
+	mocker := func(requirers ...inventory.Requirer) finding.Finding {
+		d := via("vitest", "@vitest/mocker")
+		d.Requirers = requirers
+		return fnd(dep(repo, "package-lock.json", "@vitest/mocker", "4.0.9", d), "CVE-2", feed.SeverityHigh, bump("4.0.10"))
+	}
+	vitest := inventory.Requirer{Name: "vitest", Version: "4.0.9", Range: "4.0.9"}
+	update := fnd(dep(repo, "package-lock.json", "vitest", "4.0.9", direct), "CVE-1", feed.SeverityHigh, bump("4.1.11"))
+	tests := []struct {
+		name      string
+		fs        []finding.Finding
+		freed     bool // the refresh step runs npm update for the held package
+		noteHolds string
+	}{
+		{"the parent is updated in the step before", []finding.Finding{update, mocker(vitest)}, true, "4.1.11"},
+		{"the parent is not in the plan", []finding.Finding{mocker(vitest)}, false, "cannot move"},
+		{"a second package holds it too", []finding.Finding{update,
+			mocker(vitest, inventory.Requirer{Name: "widget", Version: "1.0.0", Range: "4.0.9"})}, false, "cannot move"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := stepOf(t, planOf(t, tt.fs...)[0], StepRefresh)
+			ran := slices.Contains(s.Commands, "npm update '@vitest/mocker'")
+			if ran != tt.freed || s.Packages[0].NoCommand == tt.freed {
+				t.Errorf("commands %q, no command %v; want the refresh of the held package: %v", s.Commands, s.Packages[0].NoCommand, tt.freed)
+			}
+			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "@vitest/mocker") && strings.Contains(n, tt.noteHolds) }) {
+				t.Errorf("notes = %q, want the note of @vitest/mocker with %q", s.Notes, tt.noteHolds)
+			}
+			if tt.freed && slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "cannot move") }) {
+				t.Errorf("notes = %q, want no note that says npm update cannot move it", s.Notes)
+			}
+			if !strings.Contains(s.Override, `"@vitest/mocker@>=4.0.9 <4.0.10": "4.0.10"`) {
+				t.Errorf("override = %q, want the row of @vitest/mocker", s.Override)
+			}
+		})
+	}
+}

@@ -455,6 +455,11 @@ type DepFix struct {
 	// the fix, so Command is "" and a note says what to do (ruling R179).
 	// Refresh stays set, because the package is still not known to be direct.
 	Pinned bool
+	// HeldBy is the one package that holds a Pinned package at an old
+	// version, when no other package and not the root package.json holds it.
+	// The repo plan reads it to see whether an earlier step of the same
+	// folder updates that parent (FixAfterParent). It is nil otherwise.
+	HeldBy *inventory.Requirer
 	// Check is the optional check of a pip package, to run after the pin
 	// change in the folder of the requirements file, else "" (ruling R176).
 	Check string
@@ -561,6 +566,9 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			// "stays old" step.
 			p.Pinned, p.Command = true, ""
 			p.Notes = append(p.Notes, pin)
+			if pins := pinnedBy(d, fix); len(pins) == 1 && !pins[0].Root {
+				p.HeldBy = &pins[0]
+			}
 		}
 		if !d.DirectKnown && safe && !p.Pinned {
 			if alt := directCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
@@ -574,6 +582,29 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	if !safe {
 		p.Command = ""
 	}
+	return p
+}
+
+// FixAfterParent gives the fix of an npm package that one parent holds at an
+// old version (DepFix.HeldBy), for a plan whose earlier step of the same
+// folder updates that parent to parentTo (agent dry run, T5). The new parent
+// can allow the fix, so the package gets its refresh command, to run after
+// that step, and a note that says so; the override is only for a lock file
+// that still has the old version after it. Flare cannot see the range of the
+// new parent, so the note does not promise that the refresh moves it. A
+// package with no HeldBy gets the fix of FixOfDep as it is.
+func FixAfterParent(c inventory.Component, pkg, fix, parentTo string) DepFix {
+	p := FixOfDep(c, pkg, fix)
+	if p.HeldBy == nil || c.Dep == nil {
+		return p
+	}
+	lock := "the lock file"
+	if c.Dep.LockFile != "" {
+		lock = filepath.Base(c.Dep.LockFile)
+	}
+	p.Pinned = false
+	p.Command = refreshCommand(p.Tool, *c.Dep, pkg)
+	p.Notes = []string{npmAfterParentNote(*p.HeldBy, pkg, c.Version, fix, lock, parentTo)}
 	return p
 }
 

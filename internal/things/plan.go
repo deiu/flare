@@ -356,9 +356,15 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	if rows := byKind[StepRemove]; len(rows) > 0 {
 		f.Steps = append(f.Steps, removeStep(rows, pkgOf))
 	}
+	// The update step comes before the refresh step, so a parent that it
+	// moves can free a package that the parent holds (agent dry run, T5).
+	updated := map[string][]*planRow{}
+	for _, r := range byKind[StepUpdate] {
+		updated[r.c.Name] = append(updated[r.c.Name], r)
+	}
 	for _, kind := range []string{StepUpdate, StepRefresh, StepMajor} {
 		if rows := byKind[kind]; len(rows) > 0 {
-			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf))
+			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf, updated))
 		}
 	}
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
@@ -479,8 +485,10 @@ func lastCheck(steps []PlanStep) {
 // fixStep is an update, refresh or major step: the commands of its packages
 // combined, their checks once, their notes joined (noteList), and for a
 // refreshed package the step for a package that stays old, with the override
-// snippet of the tool in a refresh step.
-func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
+// snippet of the tool in a refresh step. updated holds the rows of the
+// update step of the folder by name, for a refresh of a package whose parent
+// that step moves.
+func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow) PlanStep {
 	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	switch kind {
 	case StepUpdate:
@@ -515,6 +523,10 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	for _, r := range rows {
 		pkg := pkgOf(r)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
+		freed := false
+		if to, ok := parentMoved(p.HeldBy, updated); ok && kind == StepRefresh {
+			p, freed = finding.FixAfterParent(r.c, r.c.Name, r.to, to), true
+		}
 		if p.Command == "" {
 			pkg.NoCommand = true
 			s.PackagesWithoutCommand++
@@ -533,7 +545,10 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		if !p.Refresh {
 			continue
 		}
-		if p.Pinned {
+		// A package that the update step frees has its own note, which
+		// already names the override, so it stays out of the stays-old step
+		// as a held package does.
+		if p.Pinned || freed {
 			held = append(held, r)
 			continue
 		}
@@ -565,6 +580,27 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.Override = overrideSnippet(f.Tool, slices.Concat(withCmd, noCmd, held))
 	}
 	return s
+}
+
+// parentMoved returns the version that the update step moves the parent of
+// a held package to: the row of that name and, when the lock file names the
+// version of the parent, of that version. A name with two copies in the
+// update step and no version to tell them apart is not a match, because
+// Flare cannot tell which copy holds the package.
+func parentMoved(holder *inventory.Requirer, updated map[string][]*planRow) (string, bool) {
+	if holder == nil {
+		return "", false
+	}
+	var found []*planRow
+	for _, r := range updated[holder.Name] {
+		if holder.Version == "" || r.c.Version == holder.Version {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 || found[0].to == "" {
+		return "", false
+	}
+	return found[0].to, true
 }
 
 // addVia adds a parent that the list does not have yet.

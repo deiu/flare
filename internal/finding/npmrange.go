@@ -278,6 +278,30 @@ func printable(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
+// npmAfterParentNote is the note of a held npm package whose one parent an
+// earlier step of the plan updates (FixAfterParent). It states what the lock
+// file says, that the earlier step moves the parent, and that the override
+// is only for a lock file that still has the old version after that step.
+// A version that is not a plain version (the lock file and the feed are data
+// that Flare does not control) is not written into the sentence.
+func npmAfterParentNote(holder inventory.Requirer, pkg, from, fix, lock, parentTo string) string {
+	who := holder.Name
+	if holder.Version != "" && versionRe.MatchString(holder.Version) {
+		who += " " + holder.Version
+	}
+	moves := "moves " + holder.Name + " to a newer version"
+	if versionRe.MatchString(parentTo) {
+		moves = "moves " + holder.Name + " to " + parentTo
+	}
+	old := "an older " + pkg
+	if versionRe.MatchString(from) {
+		old = pkg + " " + from
+	}
+	return who + " requires " + pkg + " " + holder.Range + " (" + lock + "). An earlier step of this plan " + moves +
+		", which can allow a newer " + pkg + ", so run this refresh after that step. Only if " + lock + " still has " +
+		old + " after it, set " + pkg + " to " + fix + " or later in " + OverrideKey(ToolNPM) + " and run npm install."
+}
+
 // npmPinNote is the note of an npm package that its parent holds at an old
 // version, or "" when no parent does. It states what the lock file says and
 // what Flare cannot see: the parent version that allows the fix (R179).
