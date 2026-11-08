@@ -1,0 +1,62 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    devDependencies:
+      bar:
+        specifier: ^2.0.0
+        version: 2.0.0
+  packages/b:
+    dependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0
+      web-utils:
+        specifier: workspace:*
+        version: link:../a
+    devDependencies:
+      qux:
+        specifier: ^3.0.0
+        version: 3.0.0(react@18.0.0)
+  packages/a:
+    dependencies:
+      bar:
+        specifier: 2.0.0
+        version: 2.0.0
+    optionalDependencies:
+      foo:
+        specifier: ^1.0.0
+        version: 1.0.0
+  ../tools:
+    devDependencies:
+      zed:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+  bar@2.0.0:
+    resolution: {integrity: sha512-a}
+  foo@1.0.0:
+    resolution: {integrity: sha512-b}
+  foo@2.0.0:
+    resolution: {integrity: sha512-c}
+  qux@3.0.0:
+    resolution: {integrity: sha512-d}
+    peerDependencies:
+      react: '>=18'
+  react@18.0.0:
+    resolution: {integrity: sha512-e}
+  zed@1.0.0:
+    resolution: {integrity: sha512-f}
+
+snapshots:
+  bar@2.0.0:
+    dependencies:
+      foo: 2.0.0
+  foo@1.0.0: {}
+  foo@2.0.0: {}
+  qux@3.0.0(react@18.0.0):
+    dependencies:
+      react: 18.0.0
+  react@18.0.0: {}
+  zed@1.0.0: {}

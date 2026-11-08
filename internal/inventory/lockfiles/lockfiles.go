@@ -264,7 +264,10 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 		return
 	}
 
-	hasManifest := manifestName != "" || f.id == fmtGoMod || f.id == fmtRequirements
+	// A pnpm lock file is read even with no package.json next to it: its
+	// importers list what each project asks for (ruling R435). loadNode gets
+	// a nil manifest then, which os.ReadFile never returns for a file.
+	hasManifest := manifestName != "" || f.id == fmtGoMod || f.id == fmtRequirements || f.id == fmtPnpm
 	var di depInfo
 	if manifestErr != nil {
 		res.Errors = append(res.Errors, fmt.Sprintf("%s: cannot read %s: %v", path, manifestName, manifestErr))
@@ -331,7 +334,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			continue
 		}
 		seen[key] = true
-		direct, known := di.direct(pkg.Name)
+		direct, known := di.direct(pkg.Name, pkg.Version)
 		dev := hasDevGroup(pkg) || di.dev(pkg.Name, pkg.Version)
 		// The manifest lists names, not versions: a nested copy of a direct
 		// name, which a parent brings in, is not direct. Its fix must not set
@@ -348,7 +351,7 @@ func (s *scanner) scanFile(ctx context.Context, f *format, path string, d fs.Dir
 			Location:  inventory.Location{Path: path, Repo: repo},
 			Dep: &inventory.DepInfo{
 				LockFile: lockRel, Direct: direct, DirectKnown: known, Dev: dev, Chain: chain, Yarn: yarn,
-				Workspace: di.workspaces, DevSection: di.inDevSection(pkg.Name),
+				Workspace: di.workspaces, DevSection: di.inDevSection(pkg.Name), Manifest: di.importers[key],
 				LockKeys: di.lockKeys[key], Requirers: di.requirers[key],
 			},
 		})

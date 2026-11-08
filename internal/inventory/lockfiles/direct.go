@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -62,17 +63,30 @@ type depInfo struct {
 	// requirers maps "name@version" to the packages that ask for it in an npm
 	// lock file.
 	requirers map[string][]inventory.Requirer
+	// importers maps "name@version" of each package that a pnpm importer
+	// lists to the manifest of the first importer that lists it ("" for an
+	// importer outside the lock folder). It is nil when the lock file has no
+	// importers, and then names decides.
+	importers map[string]string
 }
 
 // modRef is a required Go module.
 type modRef struct{ path, version string }
 
-func (d depInfo) direct(name string) (direct, known bool) {
+func (d depInfo) direct(name, version string) (direct, known bool) {
 	if !d.known {
 		return false, false
 	}
 	if d.all {
 		return true, true
+	}
+	// A pnpm lock file lists every importer of the workspace in full, with
+	// the version it resolved, so a version that no importer lists is known
+	// not direct, even when an importer lists another version of the name
+	// (ruling R435).
+	if d.importers != nil {
+		_, ok := d.importers[name+"@"+version]
+		return ok, true
 	}
 	if d.goMod && name == "stdlib" {
 		// The Go toolchain entry that the go.mod extractor adds for the go line.
@@ -131,6 +145,10 @@ func loadDirect(id, lockName string, lock, manifest []byte) (depInfo, error) {
 	return depInfo{}, nil
 }
 
+// loadNode reads package.json and the lock file of an npm, Yarn or pnpm
+// project. A nil manifest means that there is no package.json; only a pnpm
+// lock file with importers can say which packages are direct then, because
+// it holds what each importer lists.
 func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 	var pkg struct {
 		Dependencies         map[string]json.RawMessage `json:"dependencies"`
@@ -138,8 +156,12 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 		OptionalDependencies map[string]json.RawMessage `json:"optionalDependencies"`
 		Workspaces           json.RawMessage            `json:"workspaces"`
 	}
-	if err := json.Unmarshal(manifest, &pkg); err != nil {
-		return depInfo{}, err
+	if manifest != nil {
+		if err := json.Unmarshal(manifest, &pkg); err != nil {
+			return depInfo{}, err
+		}
+	} else if id != fmtPnpm {
+		return depInfo{}, nil
 	}
 	d := depInfo{known: true, names: map[string]bool{}}
 	for _, m := range []map[string]json.RawMessage{pkg.Dependencies, pkg.OptionalDependencies, pkg.DevDependencies} {
@@ -152,8 +174,13 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 	case fmtNPM:
 		d.chains, d.nonRegistry, d.lockKeys, d.requirers = npmLockInfo(lock)
 	case fmtPnpm:
+		ids, count := pnpmImporters(lock)
+		if count == 0 && manifest == nil {
+			return depInfo{}, nil
+		}
+		d.importers = ids
 		d.runtime, d.graph = pnpmRuntime(lock)
-		d.workspaces = d.workspaces || pnpmHasWorkspaces(lock)
+		d.workspaces = d.workspaces || count > 1
 	case fmtYarn:
 		var roots []string
 		for n, raw := range pkg.Dependencies {
@@ -402,6 +429,7 @@ type pnpmLock struct {
 	Importers map[string]struct {
 		Dependencies         map[string]pnpmDep `yaml:"dependencies"`
 		OptionalDependencies map[string]pnpmDep `yaml:"optionalDependencies"`
+		DevDependencies      map[string]pnpmDep `yaml:"devDependencies"`
 	} `yaml:"importers"`
 	Snapshots map[string]struct {
 		Dependencies         map[string]string `yaml:"dependencies"`
@@ -409,12 +437,80 @@ type pnpmLock struct {
 	} `yaml:"snapshots"`
 }
 
-func pnpmHasWorkspaces(lock []byte) bool {
+// pnpmImporters reads what each importer of a pnpm lock file lists in its
+// dependencies, devDependencies and optionalDependencies, and returns the
+// "name@version" of each listed package with the manifest of the first
+// importer that lists it, and the number of importers. The root importer "."
+// comes first and the others follow in sorted order: a map has no order, and
+// the manifest must be the same in every scan, because the component is
+// hashed for the match cache. The specifier of an entry is not kept: the
+// version decides which package it is, and the fix plan reads the line of
+// the package from the manifest itself (ruling R435). A lock file with no
+// importers (an old single project file) or one that does not parse gives
+// zero importers.
+func pnpmImporters(lock []byte) (map[string]string, int) {
 	var doc pnpmLock
-	if yaml.Unmarshal(lock, &doc) != nil {
-		return false
+	if yaml.Unmarshal(lock, &doc) != nil || len(doc.Importers) == 0 {
+		return nil, 0
 	}
-	return len(doc.Importers) > 1
+	keys := make([]string, 0, len(doc.Importers))
+	for k := range doc.Importers {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		switch {
+		case a == b:
+			return 0
+		case a == ".":
+			return -1
+		case b == ".":
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	ids := map[string]string{}
+	for _, k := range keys {
+		imp := doc.Importers[k]
+		manifest := path.Join(k, "package.json")
+		// An importer outside the lock folder is not a file that the plan
+		// should open next to the lock file; its packages are still direct.
+		if !filepath.IsLocal(filepath.FromSlash(manifest)) {
+			manifest = ""
+		}
+		for _, deps := range []map[string]pnpmDep{imp.Dependencies, imp.DevDependencies, imp.OptionalDependencies} {
+			for n, v := range deps {
+				id, ok := pnpmImporterID(n, v.Version)
+				if !ok {
+					continue
+				}
+				if _, seen := ids[id]; !seen {
+					ids[id] = manifest
+				}
+			}
+		}
+	}
+	return ids, len(keys)
+}
+
+// pnpmImporterID turns the version of an importer entry into the
+// "name@version" that the pnpm extractor gives the package. It drops a peer
+// suffix in both forms, "(react@18.0.0)" (lockfile v6 and later) and
+// "_react@18.0.0" (v5), and reads a v5 alias, which is a package key such as
+// "/lodash/4.17.21", as pnpmNameVersion does, so that the two agree. A link:
+// or file: value is a workspace member or a folder, which is not a registry
+// package, and gives false.
+func pnpmImporterID(name, value string) (string, bool) {
+	if strings.HasPrefix(value, "/") {
+		n, v := pnpmNameVersion(value, false)
+		if n == "" || v == "" {
+			return "", false
+		}
+		return n + "@" + v, true
+	}
+	if value != "" && value[0] >= '0' && value[0] <= '9' {
+		value, _, _ = strings.Cut(value, "_")
+	}
+	return pnpmID(name, value)
 }
 
 // pnpmID turns a dependency value of a lock file (for example

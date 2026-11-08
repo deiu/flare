@@ -78,6 +78,14 @@ type DepInfo struct {
 	// pnpm update -r at the root of a plain repo would also update nested
 	// projects that are not part of it.
 	Workspace bool `json:"workspace,omitempty"`
+	// Manifest is the package.json of the first pnpm importer that lists
+	// this package, as a slash path relative to the folder of the lock file
+	// ("package.json" for the root importer, "packages/web/package.json" for
+	// a member). The fix plan reads the line of the package from it, because
+	// in a workspace the root package.json may not list a member's package
+	// (ruling R435). It is "" for every other lock file, for a package that
+	// no importer lists, and for an importer outside the lock folder.
+	Manifest string `json:"manifest,omitempty"`
 	// DevSection is set when the Pipfile lists the name only under
 	// [dev-packages]. Dev cannot say it: Pipfile.lock puts a dev package that
 	// a runtime package needs in "default" only, and Dev stays false there

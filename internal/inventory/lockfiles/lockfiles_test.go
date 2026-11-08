@@ -563,6 +563,53 @@ func TestScanRecordsWhatTheFixCommandNeeds(t *testing.T) {
 	}
 }
 
+// TestAPnpmImporterMakesItsPackagesDirect checks ruling R435: a pnpm lock
+// file lists every importer in full, so a package version that an importer
+// lists is direct and known, with the manifest of the first importer (the
+// root first, then the others in sorted order), and a version that no
+// importer lists is known not direct. The lock file decides even with no
+// package.json next to it. A lock file with no importers keeps the names of
+// package.json.
+func TestAPnpmImporterMakesItsPackagesDirect(t *testing.T) {
+	tests := []struct {
+		name, fixture, id string
+		direct, known     bool
+		manifest          string
+	}{
+		{"a member's package in a workspace", "pnpmworkspace", "left-pad@1.3.0", true, true, "packages/web/package.json"},
+		{"another version of a root name that only a parent brings in", "pnpmshared", "semver@5.7.2", false, true, ""},
+		{"listed by the root and a member gives the root manifest", "pnpmimporters", "bar@2.0.0", true, true, "package.json"},
+		{"listed by two members gives the first in sorted order", "pnpmimporters", "foo@1.0.0", true, true, "packages/a/package.json"},
+		{"a version that no importer lists", "pnpmimporters", "foo@2.0.0", false, true, ""},
+		{"a version with a peer suffix in the importer", "pnpmimporters", "qux@3.0.0", true, true, "packages/b/package.json"},
+		{"a version 5 importer with a peer suffix", "pnpm5workspace", "react-dom@18.0.0", true, true, "packages/app/package.json"},
+		{"a version 5 alias names the real package", "pnpm5workspace", "lodash@4.17.21", true, true, "packages/app/package.json"},
+		{"an importer outside the lock folder gives no manifest", "pnpmimporters", "zed@1.0.0", true, true, ""},
+		{"a lock file with no importers uses package.json", "pnpm5single", "left-pad@1.3.0", true, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := scanFixture(t, tt.fixture)
+			if len(res.Errors) != 0 {
+				t.Fatalf("errors: %v", res.Errors)
+			}
+			var got *inventory.DepInfo
+			for _, c := range res.Components {
+				if c.Name+"@"+c.Version == tt.id {
+					got = c.Dep
+				}
+			}
+			if got == nil {
+				t.Fatalf("no component %s in %v", tt.id, componentNames(res))
+			}
+			if got.Direct != tt.direct || got.DirectKnown != tt.known || got.Manifest != tt.manifest {
+				t.Errorf("direct %v, known %v, manifest %q; want %v, %v, %q",
+					got.Direct, got.DirectKnown, got.Manifest, tt.direct, tt.known, tt.manifest)
+			}
+		})
+	}
+}
+
 // TestAPackageKeepsTheFoldersWhereNpmPutsItsCopies checks that the lock file
 // keys reach the component when they say more than node_modules/<name>: a
 // nested copy lives under its parent, and a version that has two copies lives
