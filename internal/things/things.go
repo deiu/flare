@@ -339,11 +339,14 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		Paths:       map[string][]string{},
 	}
 	t.Name, t.Location = describe(top.Component, kind)
-	code := reason(fs)
+	// The reason names why the thing has its time word, so it comes only
+	// from the findings that gave that word (agent dry run, T6).
+	why := topTier(fs)
+	code := reason(why)
 	t.Reason = Label{Code: code, Label: reasonLabels[code]}
 	t.NotSure = code == ReasonMayBeBehind
 	if code == ReasonReachable {
-		t.Detail = reachableDetail(t, fs)
+		t.Detail = reachableDetail(t, why)
 	}
 
 	t.Action = top.Action
@@ -477,10 +480,33 @@ func when(fs []finding.Finding) string {
 	return out
 }
 
+// topTier returns the findings of the highest tier of a thing, in their
+// order. The time word comes from the most urgent finding (when), so these
+// are the findings that put the thing in its time word: a thing in "later"
+// whose reason came from another finding would say why something else is
+// urgent.
+func topTier(fs []finding.Finding) []finding.Finding {
+	best := 0
+	for _, f := range fs {
+		best = max(best, tierRank[f.Tier])
+	}
+	out := make([]finding.Finding, 0, len(fs))
+	for _, f := range fs {
+		if tierRank[f.Tier] == best {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // reason returns the strongest reason of a thing (things design, section
-// 3.2). The first four reasons count only from certain findings: a finding
-// that is not sure says only that the thing may be behind, so a guess never
-// shows as "Used in real attacks" (doubt-means-not-sure).
+// 3.2) from the findings of its highest tier (topTier). The first four
+// reasons count only from certain findings: a finding that is not sure says
+// only that the thing may be behind, so a guess never shows as "Used in real
+// attacks" (doubt-means-not-sure). An exposed finding is reachable only at
+// tier top or notify: a high flaw is listed even when exposed (main design
+// 7.2), and "Reachable from the internet" beside "later" would say that it
+// is urgent while the time word says it is not (agent dry run, T6).
 func reason(fs []finding.Finding) string {
 	var malicious, exploited, reachable, critical, doubt bool
 	onlyEOL := true
@@ -496,7 +522,7 @@ func reason(fs []finding.Finding) string {
 		// of the record.
 		malicious = malicious || f.Kind == finding.KindMalicious
 		exploited = exploited || finding.Exploited(finding.FactsOf(f))
-		reachable = reachable || f.Exposed
+		reachable = reachable || f.Exposed && (f.Tier == finding.Top || f.Tier == finding.Notify)
 		critical = critical || f.Severity.Level == feed.SeverityCritical
 	}
 	switch {

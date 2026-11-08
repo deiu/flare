@@ -400,6 +400,8 @@ func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
 
 func TestTheStrongestReasonWins(t *testing.T) {
 	c := pkg("/r/app", "lodash")
+	zed := app("/Applications/Zed.app", "1")
+	web := imagePkg("web:1", "openssl")
 	tests := []struct {
 		name    string
 		fs      []finding.Finding
@@ -411,7 +413,15 @@ func TestTheStrongestReasonWins(t *testing.T) {
 		{"exploited wins over reachable", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityCritical, exposed), fnd(c, "CVE-2", feed.SeverityMedium, kev)}, ReasonExploited, false},
 		{"reachable wins over critical", []finding.Finding{
-			fnd(c, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityHigh, exposed)}, ReasonReachable, false},
+			fnd(c, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityCritical, exposed)}, ReasonReachable, false},
+		// The reason names the time word: it comes from the findings of the
+		// highest tier, and an exposed finding counts as reachable only at
+		// top or notify (agent dry run, T6). A high flaw of an image is
+		// listed even when a running container publishes a port.
+		{"an exposed finding in the list does not give reachable", []finding.Finding{
+			fnd(web, "CVE-1", feed.SeverityHigh, exposed)}, ReasonSecurityFix, false},
+		{"an exposed finding in the list does not beat a critical one near the top", []finding.Finding{
+			fnd(zed, "CVE-1", feed.SeverityCritical), fnd(zed, "CVE-2", feed.SeverityHigh, exposed)}, ReasonCritical, false},
 		{"critical wins over a not sure finding", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, notSure), fnd(c, "CVE-2", feed.SeverityCritical)}, ReasonCritical, false},
 		{"a not sure critical gives may be behind when the certain findings are only high", []finding.Finding{
@@ -532,26 +542,29 @@ func TestAReachableThingSaysWhyInItsDetail(t *testing.T) {
 	// name in SourceID (match.Resolve), so the two names differ here.
 	cask := brew(inventory.KindCask, "google-chrome")
 	cask.Ecosystem, cask.Name = "Flare:macapp", "chrome"
+	// The exposed findings are critical, so that they notify: an exposed
+	// finding counts as reachable only at tier top or notify (agent dry run,
+	// T6), and an exposed high flaw is only listed.
 	tests := []struct {
 		name string
 		fs   []finding.Finding
 		want string
 	}{
 		{"a browser opens web pages", []finding.Finding{
-			fnd(c, "CVE-1", feed.SeverityHigh, why("opens internet content"))}, "app opens web pages"},
+			fnd(c, "CVE-1", feed.SeverityCritical, why("opens internet content"))}, "app opens web pages"},
 		{"a listener names its port", []finding.Finding{
-			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 8080"))}, "app listens on port 8080"},
+			fnd(c, "CVE-1", feed.SeverityCritical, why("listens on port 8080"))}, "app listens on port 8080"},
 		{"an unknown reason keeps its engine text", []finding.Finding{
-			fnd(c, "CVE-1", feed.SeverityHigh, why("is a thing"))}, "app is a thing"},
+			fnd(c, "CVE-1", feed.SeverityCritical, why("is a thing"))}, "app is a thing"},
 		{"a not sure finding gives no detail", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 1"), notSure)}, ""},
 		{"the most urgent exposed finding wins", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, why("listens on port 1")),
 			fnd(c, "CVE-2", feed.SeverityCritical, why("listens on port 2"))}, "app listens on port 2"},
 		{"a Homebrew cask that opens web pages is named by its Homebrew name", []finding.Finding{
-			fnd(cask, "CVE-1", feed.SeverityHigh, why("opens internet content"))}, "google-chrome opens web pages"},
+			fnd(cask, "CVE-1", feed.SeverityCritical, why("opens internet content"))}, "google-chrome opens web pages"},
 		{"a Homebrew service that listens is named by its formula", []finding.Finding{
-			fnd(brew(inventory.KindFormula, "postgresql@16"), "CVE-1", feed.SeverityHigh, why("listens on port 5432")),
+			fnd(brew(inventory.KindFormula, "postgresql@16"), "CVE-1", feed.SeverityCritical, why("listens on port 5432")),
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-2", feed.SeverityHigh)}, "postgresql@16 listens on port 5432"},
 		{"a thing that is not reachable has no detail", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh, kev)}, ""},
