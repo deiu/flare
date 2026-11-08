@@ -183,7 +183,9 @@ public struct Thing: Decodable, Sendable, Identifiable {
 public struct PlanFolder: Decodable, Sendable, Hashable {
     /// The absolute path of the folder.
     public let folder: String
-    /// The folder relative to the repo, "" at the repo root.
+    /// The folder relative to the repo, "" at the repo root. A folder
+    /// outside the repo folder (a linked Git worktree outside the main
+    /// folder) has its absolute path here, so the header shows that path.
     public let relative: String
     /// npm, pnpm, yarn, uv, poetry, pipenv, pip, go or docker, or "" when
     /// Flare does not know the tool of the lock file.
