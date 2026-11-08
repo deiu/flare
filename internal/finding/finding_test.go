@@ -498,6 +498,15 @@ func TestGroupMakesOneActionPerPackageLine(t *testing.T) {
 		m.Affected.Action.Type = ActionUpdateApp
 		return m
 	}
+	// An app version has no major in the dotted compare, so every fix of one
+	// app is one line, and only the compare of the fixes keeps two apart.
+	app := func(installed, id string, fixed ...string) match.Match {
+		c := inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "tool", Version: installed,
+			Location: inventory.Location{Path: "/Applications/Tool.app"}, App: &inventory.AppInfo{}}
+		m := npmMatch(c, id, fixed...)
+		m.Affected.Action.Type = ActionUpdateApp
+		return m
+	}
 	tests := []struct {
 		name string
 		ms   []match.Match
@@ -518,6 +527,20 @@ func TestGroupMakesOneActionPerPackageLine(t *testing.T) {
 			runtime("CVE-2026-2", "3.12.1"),
 			runtime("CVE-2026-3", "3.11.5"),
 		}, map[string][]string{"3.10.12": {"CVE-2026-1"}, "3.12.1": {"CVE-2026-2", "CVE-2026-3"}}},
+		{"two app fixes that compare give one action to the higher", []match.Match{
+			app("1.0", "CVE-2026-1", "1.2"),
+			app("1.0", "CVE-2026-2", "1.3"),
+		}, map[string][]string{"1.3": {"CVE-2026-1", "CVE-2026-2"}}},
+		// Ruling R473: no two fixes are joined on a guess, so a line whose
+		// fixes cannot all be compared gives one action for each fix.
+		{"two fixes that differ only in a suffix stay two actions", []match.Match{
+			app("1.1.0", "CVE-2026-1", "1.1.1za"),
+			app("1.1.0", "CVE-2026-2", "1.1.1zg"),
+		}, map[string][]string{"1.1.1za": {"CVE-2026-1"}, "1.1.1zg": {"CVE-2026-2"}}},
+		{"a beta fix and the release fix stay two actions", []match.Match{
+			app("2.9", "CVE-2026-1", "3.0.0-beta1"),
+			app("2.9", "CVE-2026-2", "3.0.0"),
+		}, map[string][]string{"3.0.0-beta1": {"CVE-2026-1"}, "3.0.0": {"CVE-2026-2"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

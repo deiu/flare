@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -941,14 +942,10 @@ func Group(fs []Finding) []ActionGroup {
 		epss    float64
 		name    string
 	}
-	byKey := map[groupKey]*agg{}
-	highest := map[groupKey]Finding{}
-	for _, f := range fs {
-		if f.Tier == Hidden {
-			continue
-		}
-		k := groupKey{typ: f.Action.Type, title: f.Action.Title, name: f.Component.Name, location: locationOf(f.Component), fix: f.Fix.Version}
-		highestWins := false
+	// keyOf gives the group key of f, whether the highest fix of the group
+	// gives its action, and whether the key joins the fixes of one line.
+	keyOf := func(f Finding) (k groupKey, highestWins, line bool) {
+		k = groupKey{typ: f.Action.Type, title: f.Action.Title, name: f.Component.Name, location: locationOf(f.Component), fix: f.Fix.Version}
 		switch host := hostProduct(f.Component); {
 		case f.Action.Type == ActionUpdateOS:
 			// Each release of one OS component has its own fix, but the person
@@ -972,7 +969,36 @@ func Group(fs []Finding) []ActionGroup {
 			// two no-fix titles say two different things to do.
 			k.title, k.fix = "", ""
 			k.version, k.line = f.Component.Version, lineOf(f)
-			highestWins = true
+			highestWins, line = true, true
+		}
+		return k, highestWins, line
+	}
+	// A line whose fixes cannot all be compared with each other would keep
+	// the first fix as the highest (higherFix), and the action could name a
+	// lower fix than one of its flaws needs: "1.1.1za" and "1.1.1zg", or
+	// "3.0.0-beta1" and "3.0.0". An app version has no major, so every fix
+	// of one app is one line. Such a line is split by fix version, so that
+	// no two fixes are joined on a guess (ruling R473).
+	lineFixes := map[groupKey][]Finding{}
+	for _, f := range fs {
+		if k, _, line := keyOf(f); f.Tier != Hidden && line {
+			lineFixes[k] = append(lineFixes[k], f)
+		}
+	}
+	split := map[groupKey]bool{}
+	for k, lfs := range lineFixes {
+		split[k] = !fixesCompare(lfs)
+	}
+
+	byKey := map[groupKey]*agg{}
+	highest := map[groupKey]Finding{}
+	for _, f := range fs {
+		if f.Tier == Hidden {
+			continue
+		}
+		k, highestWins, _ := keyOf(f)
+		if split[k] {
+			k.fix = f.Fix.Version
 		}
 		a, ok := byKey[k]
 		if !ok {
@@ -1029,6 +1055,29 @@ func Group(fs []Finding) []ActionGroup {
 		out[i] = a.g
 	}
 	return out
+}
+
+// fixesCompare reports whether every two different fixes of fs can be
+// compared, so that one of them is surely the highest. The findings of one
+// line share a component, so they share the ecosystem of the compare. A
+// browser can have hundreds of findings with a few fixes, so each fix is
+// compared once.
+func fixesCompare(fs []Finding) bool {
+	var fixes []string
+	for _, f := range fs {
+		if !slices.Contains(fixes, f.Fix.Version) {
+			fixes = append(fixes, f.Fix.Version)
+		}
+	}
+	eco := fixEcosystem(fs[0].Component)
+	for i := range fixes {
+		for _, g := range fixes[i+1:] {
+			if _, err := version.Compare(eco, fixes[i], g); err != nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // higherFix reports whether the fix of f is above the fix of cur. A cur with
