@@ -44,6 +44,28 @@ func TestPagesWalkTheWholeListAndGoStaleAfterAScan(t *testing.T) {
 		t.Errorf("the pages gave %v, want %v", walked, all)
 	}
 
+	// A cursor of flare_actions without filters, sent with a filter or to
+	// another tool, is refused: its offset counts the entries of another
+	// list (ruling R467). After a new scan it is stale.
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+		wantCode   string
+	}{
+		{"with a tier", "flare_actions", map[string]any{"tier": "list"}, codeBadRequest},
+		{"to another tool", "flare_marked", map[string]any{}, codeBadRequest},
+		{"with another limit", "flare_actions", map[string]any{"limit": 2}, ""},
+	} {
+		tt.args["cursor"] = last
+		r := c.tool(tt.tool, tt.args)
+		code := ""
+		if r.isError {
+			code = r.code()
+		}
+		if code != tt.wantCode {
+			t.Errorf("the cursor %s: error code %q, want %q", tt.name, code, tt.wantCode)
+		}
+	}
 	saveOutput(t, o, outputOf(t, twoRepos(), testNow.Add(time.Hour)))
 	if r := c.tool("flare_actions", map[string]any{"limit": 4, "cursor": last}); !r.isError || r.code() != codeStaleCursor {
 		t.Errorf("a cursor of the older scan: error %v, code %q, want %q", r.isError, r.code(), codeStaleCursor)
@@ -51,9 +73,15 @@ func TestPagesWalkTheWholeListAndGoStaleAfterAScan(t *testing.T) {
 }
 
 // TestPageOfReadsTheLimitAndTheCursor checks each branch of the page size
-// and the cursor (ruling R444).
+// and the cursor (rulings R444 and R467).
 func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
-	scan := testNow
+	stamp := scanStamp(testNow)
+	const tool = "flare_actions"
+	// cur is the cursor that a page of tool with the filters gave.
+	cur := func(tool string, filters toolArgs, stamp string, offset int) string {
+		return cursor{Tool: tool, Args: argsStamp(filters), Stamp: stamp, Offset: offset}.encode()
+	}
+	list := toolArgs{Tier: "list"}
 	tests := []struct {
 		name       string
 		args       toolArgs
@@ -65,14 +93,18 @@ func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
 		{"a limit in range is kept", toolArgs{Limit: 7}, 0, 7, ""},
 		{"a limit above the cap is cut to the cap", toolArgs{Limit: 500}, 0, maxLimit, ""},
 		{"a negative limit is refused", toolArgs{Limit: -1}, 0, 0, codeBadRequest},
-		{"a cursor of this scan gives its offset", toolArgs{Cursor: cursor{Stamp: scanStamp(scan), Offset: 50}.encode()}, 50, defaultLimit, ""},
-		{"a cursor of another scan is stale", toolArgs{Cursor: cursor{Stamp: scanStamp(scan.Add(-time.Hour)), Offset: 50}.encode()}, 0, 0, codeStaleCursor},
+		{"a cursor of this list gives its offset", toolArgs{Tier: "list", Cursor: cur(tool, list, stamp, 50)}, 50, defaultLimit, ""},
+		{"a cursor with another limit gives its offset", toolArgs{Tier: "list", Limit: 7, Cursor: cur(tool, list, stamp, 50)}, 50, 7, ""},
+		{"a cursor of another scan is stale", toolArgs{Tier: "list", Cursor: cur(tool, list, scanStamp(testNow.Add(-time.Hour)), 50)}, 0, 0, codeStaleCursor},
+		{"a cursor of other filters is refused", toolArgs{Tier: "top", Cursor: cur(tool, list, stamp, 50)}, 0, 0, codeBadRequest},
+		{"a cursor of another tool is refused", toolArgs{Tier: "list", Cursor: cur("flare_marked", list, stamp, 50)}, 0, 0, codeBadRequest},
 		{"a cursor that is not one is refused", toolArgs{Cursor: "page-2"}, 0, 0, codeBadRequest},
-		{"a negative offset is refused", toolArgs{Cursor: cursor{Stamp: scanStamp(scan), Offset: -5}.encode()}, 0, 0, codeBadRequest},
+		{"a negative offset is refused", toolArgs{Cursor: cur(tool, toolArgs{}, stamp, -5)}, 0, 0, codeBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			offset, limit, err := pageOf(tt.args, scanStamp(scan))
+			tt.args.tool = tool
+			p, err := pageOf(tt.args, stamp)
 			var te *toolError
 			code := ""
 			if err != nil {
@@ -81,8 +113,8 @@ func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
 				}
 				code = te.code
 			}
-			if code != tt.wantCode || offset != tt.wantOffset || limit != tt.wantLimit {
-				t.Errorf("pageOf = %d, %d, code %q; want %d, %d, code %q", offset, limit, code, tt.wantOffset, tt.wantLimit, tt.wantCode)
+			if code != tt.wantCode || p.offset != tt.wantOffset || p.limit != tt.wantLimit {
+				t.Errorf("pageOf = %d, %d, code %q; want %d, %d, code %q", p.offset, p.limit, code, tt.wantOffset, tt.wantLimit, tt.wantCode)
 			}
 		})
 	}

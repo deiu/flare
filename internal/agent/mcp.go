@@ -67,6 +67,9 @@ type toolArgs struct {
 	Tier    string   `json:"tier"`
 	Limit   int      `json:"limit"`
 	Cursor  string   `json:"cursor"`
+	// tool is the name of the called tool. The handler sets it, so that a
+	// cursor names the tool that gave it (ruling R467).
+	tool string
 }
 
 // server answers the tools from the engine data folder. It holds no state
@@ -164,6 +167,7 @@ func (s *server) call(ctx context.Context, req *mcp.CallToolRequest, fn toolFunc
 			return nil, fail(codeBadRequest, "the parameters cannot be read: %v", err)
 		}
 	}
+	args.tool = req.Params.Name
 	return fn(ctx, args)
 }
 

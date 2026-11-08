@@ -6,7 +6,9 @@ package agent
 // inputs. So a list tool gives one page and a cursor for the next one.
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 )
@@ -26,7 +28,7 @@ var (
 	limitParam = param{name: "limit", schema: map[string]any{"type": "integer", "minimum": 1, "maximum": maxLimit,
 		"description": "How many entries to give, 25 when left out, at most 100."}}
 	cursorParam = param{name: "cursor", schema: map[string]any{"type": "string",
-		"description": "The next_cursor of the previous page. Leave it out for the first page."}}
+		"description": "The next_cursor of the previous page of this tool, sent with the same filters. Leave it out for the first page."}}
 )
 
 // cursor is where the next page starts. It holds the stamp of the list that
@@ -34,7 +36,14 @@ var (
 // entries without a word. The stamp of a list read from the saved scan is
 // the time of the scan (scanStamp); the notified table changes without a
 // scan, so flare_notifications stamps its own rows (ruling R466).
+//
+// It also holds the tool and a hash of the filters that made the list
+// (ruling R467): the offset counts entries of that list only, so a cursor
+// sent to another tool or with another tier or thing would give a wrong page
+// without a word.
 type cursor struct {
+	Tool   string `json:"tool"`
+	Args   string `json:"args"`
 	Stamp  string `json:"stamp"`
 	Offset int    `json:"offset"`
 }
@@ -45,51 +54,83 @@ func scanStamp(scan time.Time) string {
 	return scan.UTC().Format(time.RFC3339Nano)
 }
 
+// argsStamp is the hash of the arguments that choose the entries of a list:
+// every argument except the page size and the cursor. A tool ignores the
+// arguments it does not take, and a client sends only the ones that the
+// tool declares, so the hash changes only with a filter of the tool.
+func argsStamp(a toolArgs) string {
+	a.Limit, a.Cursor = 0, ""
+	body, _ := json.Marshal(a)
+	return shortHash(body)
+}
+
+// shortHash is the first 12 bytes of the SHA-256 of body in hex: enough to
+// tell two lists or two sets of filters apart in a cursor.
+func shortHash(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:12])
+}
+
 // encode gives the cursor as an opaque string. The agent only passes it back.
 func (c cursor) encode() string {
 	body, _ := json.Marshal(c)
 	return base64.RawURLEncoding.EncodeToString(body)
 }
 
-// pageOf returns the offset and the size of the page that the arguments ask
-// for, in the list of the given stamp. A cursor of another stamp (another
-// scan, or changed notified rows) is the stale_cursor error, so the agent
-// starts again from the first page. A limit
-// above maxLimit is cut to maxLimit and not refused (ruling R444): the agent
-// still gets every entry, one page at a time.
-func pageOf(a toolArgs, stamp string) (offset, limit int, err error) {
-	limit = a.Limit
+// page is the page that a call asks for: where it starts, how many entries
+// it holds, and the cursor of the next page without its offset. pageOf
+// makes it, and paged reads it, so the cursor that a page gives is checked
+// against the same tool, filters and stamp.
+type page struct {
+	offset, limit int
+	next          cursor
+}
+
+// pageOf returns the page that the arguments ask for, in the list of the
+// given stamp. A cursor of another tool or of other filters is bad_request:
+// the list has not changed, the agent mixed two calls. A cursor of another
+// stamp (another scan, or changed notified rows) is the stale_cursor error,
+// so the agent starts again from the first page. A limit above maxLimit is
+// cut to maxLimit and not refused (ruling R444): the agent still gets every
+// entry, one page at a time.
+func pageOf(a toolArgs, stamp string) (page, error) {
+	p := page{limit: a.Limit, next: cursor{Tool: a.tool, Args: argsStamp(a), Stamp: stamp}}
 	switch {
-	case limit < 0:
-		return 0, 0, fail(codeBadRequest, "limit must be 1 or more")
-	case limit == 0:
-		limit = defaultLimit
-	case limit > maxLimit:
-		limit = maxLimit
+	case p.limit < 0:
+		return page{}, fail(codeBadRequest, "limit must be 1 or more")
+	case p.limit == 0:
+		p.limit = defaultLimit
+	case p.limit > maxLimit:
+		p.limit = maxLimit
 	}
 	if a.Cursor == "" {
-		return 0, limit, nil
+		return p, nil
 	}
 	var c cursor
 	body, derr := base64.RawURLEncoding.DecodeString(a.Cursor)
 	if derr != nil || json.Unmarshal(body, &c) != nil || c.Offset < 0 {
-		return 0, 0, fail(codeBadRequest, "the cursor cannot be read; give the next_cursor of the previous page, or no cursor")
+		return page{}, fail(codeBadRequest, "the cursor cannot be read; give the next_cursor of the previous page, or no cursor")
+	}
+	if c.Tool != p.next.Tool || c.Args != p.next.Args {
+		return page{}, fail(codeBadRequest, "the cursor belongs to another tool or to other filters; send the same tool and filters as for the previous page, or no cursor")
 	}
 	if c.Stamp != stamp {
-		return 0, 0, fail(codeStaleCursor, "the list changed since the cursor was given (a new scan or new notifications); call again without a cursor for the first page")
+		return page{}, fail(codeStaleCursor, "the list changed since the cursor was given (a new scan or new notifications); call again without a cursor for the first page")
 	}
-	return c.Offset, limit, nil
+	p.offset = c.Offset
+	return p, nil
 }
 
-// paged returns the entries of list from offset, at most limit of them, and
-// the page fields of the result: the total and the cursor of the next page,
-// null on the last page.
-func paged[T any](list []T, offset, limit int, stamp string) ([]T, map[string]any) {
-	start := min(offset, len(list))
-	end := min(start+limit, len(list))
+// paged returns the entries of list on page p, and the page fields of the
+// result: the total and the cursor of the next page, null on the last page.
+func paged[T any](list []T, p page) ([]T, map[string]any) {
+	start := min(p.offset, len(list))
+	end := min(start+p.limit, len(list))
 	fields := map[string]any{"total": len(list), "next_cursor": nil}
 	if end < len(list) {
-		fields["next_cursor"] = cursor{Stamp: stamp, Offset: end}.encode()
+		next := p.next
+		next.Offset = end
+		fields["next_cursor"] = next.encode()
 	}
 	return list[start:end], fields
 }

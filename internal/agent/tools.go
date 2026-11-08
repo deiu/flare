@@ -8,8 +8,6 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -305,7 +303,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +339,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 			groups = append(groups, picked{g, thing})
 		}
 	}
-	page, fields := paged(groups, offset, limit, scanStamp(out.Generated))
+	page, fields := paged(groups, p)
 	byKey := findingsByKey(out.Findings)
 	entries := make([]actionEntry, 0, len(page))
 	for _, p := range page {
@@ -539,7 +537,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -570,7 +568,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 			fs = append(fs, f)
 		}
 	}
-	page, fields := paged(mostUrgent(fs), offset, limit, scanStamp(out.Generated))
+	page, fields := paged(mostUrgent(fs), p)
 	fields["last_scan"], fields["thing"], fields["findings"] = out.Generated, m, briefs(page, 0)
 	return fields, nil
 }
@@ -719,11 +717,11 @@ func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
-	page, fields := paged(out.Marked, offset, limit, scanStamp(out.Generated))
+	page, fields := paged(out.Marked, p)
 	fields["last_scan"], fields["marked"] = out.Generated, briefs(page, 0)
 	return fields, nil
 }
@@ -755,7 +753,7 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 	if a.Reason == "" {
 		return map[string]any{"last_scan": out.Generated, "groups": notCheckedGroups(out)}, nil
 	}
-	offset, limit, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out.Generated))
 	if err != nil {
 		return nil, err
 	}
@@ -765,7 +763,7 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 			items = append(items, nc)
 		}
 	}
-	page, fields := paged(items, offset, limit, scanStamp(out.Generated))
+	page, fields := paged(items, p)
 	fields["last_scan"], fields["reason"], fields["text"], fields["not_checked"] = out.Generated, a.Reason, out.Texts[a.Reason], page
 	return fields, nil
 }
@@ -900,11 +898,11 @@ func (s *server) notifications(_ context.Context, a toolArgs) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	offset, limit, err := pageOf(a, stamp)
+	p, err := pageOf(a, stamp)
 	if err != nil {
 		return nil, err
 	}
-	page, fields := paged(list, offset, limit, stamp)
+	page, fields := paged(list, p)
 	fields["notifications"] = page
 	return fields, nil
 }
@@ -917,8 +915,7 @@ func listStamp[T any](list []T) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:12]), nil
+	return shortHash(body), nil
 }
 
 // scan runs one scan of the stored folders. It is a background run, and it
