@@ -194,7 +194,9 @@ const (
 // one toolchain, so it is a step to read, not a command to paste.
 //
 // A finding with no fix, an unknown fix or a malicious record keeps its own
-// action: these steps need a fixed version to point at.
+// action: these steps need a fixed version to point at. The end-of-life
+// finding of such a runtime uses this action too (eolFinding), so that its
+// thing has one action.
 func runtimeAction(c inventory.Component, typ string, fix match.Fix) (Action, bool) {
 	if c.Kind != inventory.KindRuntime || c.Runtime == nil || fix.Version == "" {
 		return Action{}, false

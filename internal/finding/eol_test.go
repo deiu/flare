@@ -192,6 +192,34 @@ func TestBuildEOLRebuildsAnEndedBaseImageOnTheHighestSupportedCycle(t *testing.T
 	}
 }
 
+// TestBuildEOLKeepsTheActionOfARuntimeManager checks that an ended line of
+// the Command Line Tools Python or of a Go toolchain in the module cache gets
+// the same action as its flaws (agent dry run, T3), so that its thing has one
+// action and never "Update stdlib".
+func TestBuildEOLKeepsTheActionOfARuntimeManager(t *testing.T) {
+	tests := []struct {
+		name      string
+		c         inventory.Component
+		wantType  string
+		wantTitle string
+	}{
+		{"the Command Line Tools Python", runtimeComp(feed.EcoRuntime, "python", "3.8.10", "apple"), ActionUpdateOS, "Update the Command Line Tools"},
+		{"a Go toolchain in the module cache", runtimeComp("Go", "stdlib", "1.20.1", "gotoolchain"), ActionUpdateApp, "Raise the Go toolchain line to 1.22.8"},
+		{"another runtime keeps the update", runtimeComp("Go", "stdlib", "1.20.1", "official"), ActionUpdateApp, "Update stdlib to 1.22.8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, err := BuildEOL([]inventory.Component{tt.c}, eolData, now)
+			if err != nil || len(fs) != 1 {
+				t.Fatalf("got %v, %v; want one finding", fs, err)
+			}
+			if a := fs[0].Action; a.Type != tt.wantType || a.Title != tt.wantTitle {
+				t.Errorf("action = %s %q, want %s %q", a.Type, a.Title, tt.wantType, tt.wantTitle)
+			}
+		})
+	}
+}
+
 // TestBuildEOLRebuildChangesThePartThatNamesTheCycle checks the two base
 // image forms of ruling R437, whose cycle is not at the start of the tag: a
 // distroless image names its Debian release in the image name, and an image

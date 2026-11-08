@@ -157,6 +157,12 @@ func eolFinding(c inventory.Component, product string, hit feed.EOLCycle, latest
 	case latest != nil:
 		fix = match.Fix{Version: latest.Latest, OtherMajor: true}
 		action.Title = fmt.Sprintf("Update %s to %s", c.Name, latest.Latest)
+		// The Command Line Tools Python and a module cache toolchain are not
+		// updated as runtimes, and their flaws already say how to fix them,
+		// so the end of life says the same and Group makes one action.
+		if ra, ok := runtimeAction(c, ActionUpdateApp, fix); ok {
+			action = ra
+		}
 	}
 	f := Finding{
 		Key:           Key(c, KindEOL, id),
