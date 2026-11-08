@@ -354,22 +354,23 @@ func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 		note         []string // one note of the step holds all of these
 		override     string   // the override holds this
 		overrideNone string   // the override does not hold this
+		without      []string // the packages with no command
 	}{
 		// Yarn 1 has no command for an indirect package (ruling R150): the
 		// step says to add the resolution and run yarn install.
 		{"Yarn 1 refresh", []finding.Finding{
 			fnd(dep(repo, "yarn.lock", "x", "1.0.0", classic), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{}, []string{`"resolutions" in package.json`, "yarn install"}, `"x": "1.0.5"`, ""},
+		}, []string{}, []string{`"resolutions" in package.json`, "yarn install"}, `"x": "1.0.5"`, "", []string{"x"}},
 		{"a name that is not safe in a shell", []finding.Finding{
 			fnd(dep(repo, "package-lock.json", "safe", "1.0.0", indirect), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
 			fnd(dep(repo, "package-lock.json", "bad'name", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{"npm update 'safe'"}, []string{"bad'name: " + finding.UnsafeNote}, `"safe": "1.0.5"`, "bad'name"},
+		}, []string{"npm update 'safe'"}, []string{"bad'name: " + finding.UnsafeNote}, `"safe": "1.0.5"`, "bad'name", []string{"bad'name"}},
 		// In a Yarn step that mixes both, only the package with no command
 		// gets "run yarn install", as depFix gives it.
 		{"a Yarn step with and without a command", []finding.Finding{
 			fnd(dep(repo, "yarn.lock", "x", "1.0.0", berry), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
 			fnd(dep(repo, "yarn.lock", "bad'name", "1.0.0", berry), "CVE-2", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{"yarn up -R 'x'"}, []string{"bad'name: ", "run yarn install"}, `"x": "1.0.5"`, "bad'name"},
+		}, []string{"yarn up -R 'x'"}, []string{"bad'name: ", "run yarn install"}, `"x": "1.0.5"`, "bad'name", []string{"bad'name"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -384,6 +385,17 @@ func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 			}
 			if !strings.Contains(s.Override, tt.override) || tt.overrideNone != "" && strings.Contains(s.Override, tt.overrideNone) {
 				t.Errorf("override = %q, want %q in it and not %q", s.Override, tt.override, tt.overrideNone)
+			}
+			// The flag is on each package, and the step counts them (agent
+			// dry run, T4), so an agent sees which packages need the note.
+			var without []string
+			for _, p := range s.Packages {
+				if p.NoCommand {
+					without = append(without, p.Name)
+				}
+			}
+			if !slices.Equal(without, tt.without) || s.PackagesWithoutCommand != len(tt.without) {
+				t.Errorf("packages with no command %q, count %d; want %q", without, s.PackagesWithoutCommand, tt.without)
 			}
 		})
 	}

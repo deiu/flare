@@ -722,7 +722,8 @@ func oneCommand(plan []PlanFolder) bool {
 			return false
 		}
 		for _, s := range f.Steps {
-			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 || s.NoCommand {
+			if s.Kind != StepUpdate && s.Kind != StepRefresh || len(s.Commands) == 0 ||
+				slices.ContainsFunc(s.Packages, func(p PlanPackage) bool { return p.NoCommand }) {
 				return false
 			}
 		}

@@ -60,13 +60,13 @@ type PlanStep struct {
 	// none. The person runs them in the folder, in this order.
 	Commands []string `json:"commands"`
 	Notes    []string `json:"notes"`
-	// NoCommand is set on an update, refresh or major step when a package of
-	// it has no command (a package held back by its parent, an unsafe name, a
-	// Yarn 1 refresh): its note says what to do instead. Only an update or
-	// refresh step with it stops the repo from being "one command", even when
-	// other packages of the step have commands (ruling R153, and R179 for a
-	// package held by its parent).
-	NoCommand bool `json:"no_command,omitempty"`
+	// PackagesWithoutCommand counts the packages of an update, refresh or
+	// major step that have no command (PlanPackage.NoCommand). Only an update
+	// or refresh step with one stops the repo from being "one command", even
+	// when other packages of the step have commands (ruling R153, and R179
+	// for a package held by its parent). A remove step and an other step
+	// never count: they have no command for any package by design.
+	PackagesWithoutCommand int `json:"packages_without_command,omitempty"`
 	// Checks are the optional checks of the step, to run in the folder after
 	// the change, empty when there are none. Only a pip step has one: its
 	// fix is the pin change that a note asks for, so it has no command, and
@@ -90,6 +90,12 @@ type PlanPackage struct {
 	Via       string `json:"via,omitempty"`
 	Dev       bool   `json:"dev,omitempty"`
 	Malicious bool   `json:"malicious,omitempty"`
+	// NoCommand is set on a package of an update, refresh or major step that
+	// has no command (a package held back by its parent, an unsafe name, a
+	// Yarn 1 refresh): a note of the step says what to do instead. It is on
+	// the package and not on the step, so a reader of a step with 51
+	// packages knows which ones the note is for (agent dry run, T4).
+	NoCommand bool `json:"no_command,omitempty"`
 	// Manifest is the absolute path of the manifest of a direct package, and
 	// Line the 1-based line of the package in it, 0 when not found.
 	Manifest string `json:"manifest,omitempty"`
@@ -508,8 +514,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	var viasWith, viasNo []string
 	for _, r := range rows {
 		pkg := pkgOf(r)
-		s.Packages = append(s.Packages, pkg)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
+		if p.Command == "" {
+			pkg.NoCommand = true
+			s.PackagesWithoutCommand++
+		}
+		s.Packages = append(s.Packages, pkg)
 		cmds = addCommand(cmds, r.c.Name, p.Command)
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
 			s.Checks = append(s.Checks, p.Check)
@@ -519,9 +529,6 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 		for _, n := range p.Notes {
 			notes.add(n, r.c.Name, r.to)
-		}
-		if p.Command == "" {
-			s.NoCommand = true
 		}
 		if !p.Refresh {
 			continue
