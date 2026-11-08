@@ -553,7 +553,19 @@ func TestParseBaseImage(t *testing.T) {
 		// python:3 floats over every 3.x release, so no cycle can be named.
 		{name: "too short for the cycle", image: "python", tag: "3", reason: inventory.ReasonNoTag},
 		{name: "unknown image", image: "nginx", tag: "1.25", reason: inventory.ReasonEOLProductUnknown},
-		{name: "unknown image without tag", image: "nginx", tag: "", reason: inventory.ReasonEOLProductUnknown},
+		// Ruling R437: the tag check comes before the product check, so an
+		// image that floats says so, whatever the image is.
+		{name: "unknown image without tag", image: "nginx", tag: "", reason: inventory.ReasonNoTag},
+		{name: "distroless names the debian release in the image name", image: "gcr.io/distroless/static-debian12", tag: "nonroot",
+			want: BaseImage{Image: "gcr.io/distroless/static-debian12", Product: "debian", Cycle: "12", CycleIn: inventory.CycleInName}},
+		{name: "distroless with no tag", image: "gcr.io/distroless/nodejs20-debian11", tag: "",
+			want: BaseImage{Image: "gcr.io/distroless/nodejs20-debian11", Product: "debian", Cycle: "11", CycleIn: inventory.CycleInName}},
+		{name: "distroless with no debian release floats", image: "gcr.io/distroless/static", tag: "nonroot", reason: inventory.ReasonNoTag},
+		{name: "unknown image with a debian release name last", image: "postgres", tag: "16-bookworm",
+			want: BaseImage{Image: "postgres", Product: "debian", Cycle: "12", CycleIn: inventory.CycleInCodename}},
+		{name: "unknown image with an ubuntu release name last", image: "eclipse-temurin", tag: "21-jdk-noble",
+			want: BaseImage{Image: "eclipse-temurin", Product: "ubuntu", Cycle: "24.04", CycleIn: inventory.CycleInCodename}},
+		{name: "unknown image with a release name that is not last", image: "postgres", tag: "bookworm-slim", reason: inventory.ReasonNoTag},
 		// A namespaced image is not the official one; its tags may mean anything.
 		{name: "namespaced image", image: "bitnami/node", tag: "16", reason: inventory.ReasonEOLProductUnknown},
 		{name: "other registry", image: "ghcr.io/acme/node", tag: "16", reason: inventory.ReasonEOLProductUnknown},

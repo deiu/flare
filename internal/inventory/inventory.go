@@ -180,7 +180,21 @@ type BaseImageInfo struct {
 	Product string `json:"product"`
 	Cycle   string `json:"cycle"`
 	Variant string `json:"variant"`
+	// CycleIn says where the reference names the cycle, so that a rebuild
+	// changes that part: "" when the tag starts with the version (node:16),
+	// CycleInName when the image name ends with it
+	// (gcr.io/distroless/static-debian12), and CycleInCodename when the last
+	// part of the tag is the release name of the distro (postgres:16-bookworm).
+	// Variant is "" for the last two, because the tag stays as it is apart
+	// from that part (ruling R437).
+	CycleIn string `json:"cycle_in,omitempty"`
 }
+
+// The values of BaseImageInfo.CycleIn.
+const (
+	CycleInName     = "name"
+	CycleInCodename = "codename"
+)
 
 // Exposure says whether a component is reachable from outside, and why.
 type Exposure struct {

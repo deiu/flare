@@ -136,6 +136,7 @@ type BaseImage struct {
 	Product string // the endoflife.date product: "nodejs", "debian"
 	Cycle   string // the endoflife.date cycle: "16", "3.9", "22.04"
 	Variant string
+	CycleIn string // where the reference names the cycle: inventory.BaseImageInfo.CycleIn
 }
 
 // eolProduct gives, for each official image Flare checks, its endoflife.date
@@ -162,32 +163,53 @@ var codenames = map[string]map[string]string{
 
 var leadingVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(.*)$`)
 
+// distroless matches a Google distroless image that names its Debian release
+// in the image name ("gcr.io/distroless/static-debian12"). Its tags (latest,
+// nonroot, debug) name no version, so the name is what says the release.
+var distroless = regexp.MustCompile(`^gcr\.io/distroless/[a-z0-9._-]+-debian(\d+)$`)
+
 // ParseBaseImage maps an image name and tag to an endoflife.date product and
-// cycle. When it cannot, it returns the not-checked reason:
-// eol_product_unknown for an image that is not one of the official images in
-// eolProduct, and no_tag when the tag does not name one cycle (no tag,
-// "latest", a variable, a floating name such as "lts", or a version too short
-// for the cycle, such as python:3). A variable anywhere gives no_tag, because
-// the image is not known until build time.
+// cycle. When it cannot, it returns the not-checked reason: no_tag when the
+// tag does not name one cycle (no tag, "latest", a variable, a tag with no
+// digit such as "lts" or "nonroot", or a version too short for the cycle,
+// such as python:3), and eol_product_unknown for an image with a version tag
+// that is not one of the official images in eolProduct. A variable anywhere
+// gives no_tag, because the image is not known until build time.
+//
+// The order is ruling R437. A distroless image maps by its name, whatever
+// the tag. Then the release names: a debian or ubuntu tag that starts with
+// one, and, for an image that is not in eolProduct, a tag whose last part
+// is one (postgres:16-bookworm runs on Debian 12, and that release has its
+// own end of life). Only then does a tag with no version give no_tag, before
+// the product check, because "this image floats" is the more useful reason.
 func ParseBaseImage(name, tag string) (BaseImage, string) {
 	if strings.Contains(name, "$") || strings.Contains(tag, "$") {
 		return BaseImage{}, inventory.ReasonNoTag
 	}
-	short := officialName(name)
-	ep, ok := eolProduct[short]
-	if !ok {
-		return BaseImage{}, inventory.ReasonEOLProductUnknown
+	if m := distroless.FindStringSubmatch(name); m != nil {
+		return BaseImage{Image: name, Product: "debian", Cycle: m[1], CycleIn: inventory.CycleInName}, ""
 	}
-	if tag == "" || tag == "latest" {
+	short := officialName(name)
+	ep, known := eolProduct[short]
+	if names, ok := codenames[short]; ok {
+		head, rest, _ := strings.Cut(tag, "-")
+		if cycle, ok := names[head]; ok {
+			return BaseImage{Image: short, Product: ep.product, Cycle: cycle, Variant: flavour(rest)}, ""
+		}
+	} else if !known {
+		parts := strings.Split(tag, "-")
+		if product, cycle, ok := releaseOf(parts[len(parts)-1]); ok {
+			return BaseImage{Image: short, Product: product, Cycle: cycle, CycleIn: inventory.CycleInCodename}, ""
+		}
+	}
+	// "" and "latest" have no digit either.
+	if !strings.ContainsAny(tag, "0123456789") {
 		return BaseImage{}, inventory.ReasonNoTag
 	}
-	b := BaseImage{Image: short, Product: ep.product}
-	head, rest, _ := strings.Cut(tag, "-")
-	if cycle, ok := codenames[short][head]; ok {
-		b.Cycle = cycle
-		b.Variant = flavour(rest)
-		return b, ""
+	if !known {
+		return BaseImage{}, inventory.ReasonEOLProductUnknown
 	}
+	b := BaseImage{Image: short, Product: ep.product}
 	m := leadingVersion.FindStringSubmatch(tag)
 	if m == nil {
 		return BaseImage{}, inventory.ReasonNoTag
@@ -225,12 +247,19 @@ func flavour(suffix string) string {
 }
 
 func isCodename(part string) bool {
-	for _, names := range codenames {
-		if _, ok := names[part]; ok {
-			return true
+	_, _, ok := releaseOf(part)
+	return ok
+}
+
+// releaseOf returns the distro and the endoflife.date cycle of a Debian or
+// Ubuntu release name. The keys of codenames are the endoflife.date products.
+func releaseOf(part string) (product, cycle string, ok bool) {
+	for distro, names := range codenames {
+		if c, found := names[part]; found {
+			return distro, c, true
 		}
 	}
-	return false
+	return "", "", false
 }
 
 // officialName returns the Docker Hub official image name ("node") for a
@@ -345,7 +374,7 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location) (invento
 			Version:   f.Tag,
 			SourceID:  f.Name + ":" + f.Tag,
 			Location:  loc,
-			BaseImage: &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant},
+			BaseImage: &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant, CycleIn: b.CycleIn},
 		})
 	}
 	return in, nil
