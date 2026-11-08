@@ -180,6 +180,13 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"pnpm update 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
 		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true, workspace: true}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
+		// An importer of the workspace lists the package (agent dry run, I1),
+		// maybe a member and not the root, so the command runs in every
+		// member, and no note doubts whether package.json lists it.
+		{"pnpm direct in a workspace runs in every member", "npm", "left-pad", dep{lock: "pnpm-lock.yaml", direct: true, known: true, workspace: true}, "1.3.0",
+			"pnpm update -r 'left-pad@1.3.0'", nil, []string{"cannot tell"}, ""},
+		{"pnpm known indirect in a workspace has no doubt note", "npm", "left-pad", dep{lock: "pnpm-lock.yaml", known: true, workspace: true}, "1.3.0",
+			"pnpm update -r 'left-pad'", nil, []string{"cannot tell"}, ""},
 		{"pnpm unknown in a workspace names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", workspace: true}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm update -r 'fast-xml-parser@4.5.4'"}, nil, ""},
 		{"pnpm unknown in a plain repo names the plain command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",

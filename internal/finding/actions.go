@@ -561,7 +561,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			p.Notes = append(p.Notes, pin)
 		}
 		if !d.DirectKnown && safe && !p.Pinned {
-			if alt := unknownCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
+			if alt := directCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
 				p.Notes = append(p.Notes, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
 			}
 		}
@@ -694,6 +694,14 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 	case ToolNPM:
 		return "npm install '" + pkg + "@" + fix + "'"
 	case ToolPnpm:
+		// In a workspace the importer that lists the package can be a member
+		// and not the root, and the command runs at the root, so it runs in
+		// every member (https://pnpm.io/cli/update: "pnpm --recursive update
+		// typescript@latest"). A member that does not list the package is
+		// left as it is, because pnpm update adds no dependency.
+		if d.Workspace {
+			return "pnpm update -r '" + pkg + "@" + fix + "'"
+		}
 		return "pnpm update '" + pkg + "@" + fix + "'"
 	case ToolYarn:
 		switch d.Yarn {
@@ -718,18 +726,6 @@ func directCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
 		return "go get '" + pkg + "@v" + strings.TrimPrefix(fix, "v") + "'"
 	}
 	return ""
-}
-
-// unknownCommand is the command for a package that may be direct, named in
-// the step for unknown directness. In a pnpm workspace the package may be a
-// direct dependency of a member and not of the root, so the command runs in
-// every member (https://pnpm.io/cli/update: "pnpm --recursive update
-// typescript@latest").
-func unknownCommand(tool string, d inventory.DepInfo, pkg, fix string) string {
-	if tool == ToolPnpm && d.Workspace {
-		return "pnpm update -r '" + pkg + "@" + fix + "'"
-	}
-	return directCommand(tool, d, pkg, fix)
 }
 
 // refreshCommand updates a package that is not known to be direct inside the
