@@ -851,48 +851,49 @@ func staysOldNote(tool, lock string, vias []string, noCommand bool) string {
 	return "If " + lock + " still has an older version of a package, update " + parent + ", or set it to its fixed version or later in " + key + "."
 }
 
-// overrideSnippet is the text that pins every package of a refresh step at
-// its fixed version in the override key of the tool (the sources are those
-// of finding.OverrideKey), or "" for a tool with no override. A package whose
-// name or version is not safe in a shell is left out, because the snippet is
-// copied into a file as it is. A name with two different fixes is left out
-// too, because one override for both copies would move one of them to a
-// version that it was not fixed in.
+// overridePin is one row of an override snippet: the package name, the
+// lowest installed version that the row moves (only for a tool that takes a
+// range in the key) and the fixed version.
+type overridePin struct{ name, from, to string }
+
+// overrideSnippet is the text that pins the packages of a refresh step at
+// their fixed versions in the override key of the tool (the sources are
+// those of finding.OverrideKey), or "" for a tool with no override. A
+// package whose name or version is not safe in a shell is left out, because
+// the snippet is copied into a file as it is.
+//
+// npm and pnpm take a version range in the key, so their rows move only the
+// old copies: "x@>=1.0.0 <1.0.5": "1.0.5" leaves a copy of x 2.x where it
+// is (ruling R460). Yarn and uv take only a name, so they keep one row for
+// each name, and a name with two different fixes is left out, because one
+// row for both copies would move one of them to a version that it was not
+// fixed in.
 func overrideSnippet(tool string, rows []*planRow) string {
-	type pin struct{ name, to string }
-	var pins []pin
-	skip := map[string]bool{}
-	for _, r := range rows {
-		if r.to == "" || finding.FixOfDep(r.c, r.c.Name, r.to).Unsafe || skip[r.c.Name] {
-			continue
-		}
-		if i := slices.IndexFunc(pins, func(p pin) bool { return p.name == r.c.Name }); i >= 0 {
-			if pins[i].to != r.to {
-				pins = slices.Delete(pins, i, i+1)
-				skip[r.c.Name] = true
-			}
-			continue
-		}
-		pins = append(pins, pin{r.c.Name, r.to})
+	var pins []overridePin
+	if tool == finding.ToolNPM || tool == finding.ToolPnpm {
+		pins = rangePins(rows)
+	} else {
+		pins = namePins(rows)
 	}
 	if len(pins) == 0 {
 		return ""
 	}
 	lines := make([]string, len(pins))
+	for i, p := range pins {
+		key := p.name
+		if p.from != "" {
+			key += "@>=" + p.from + " <" + p.to
+		}
+		lines[i] = `  "` + key + `": "` + p.to + `"`
+	}
 	switch tool {
 	case finding.ToolNPM, finding.ToolYarn:
 		key := "overrides"
 		if tool == finding.ToolYarn {
 			key = "resolutions"
 		}
-		for i, p := range pins {
-			lines[i] = `  "` + p.name + `": "` + p.to + `"`
-		}
 		return `"` + key + `": {` + "\n" + strings.Join(lines, ",\n") + "\n}"
 	case finding.ToolPnpm:
-		for i, p := range pins {
-			lines[i] = `  "` + p.name + `": "` + p.to + `"`
-		}
 		return "overrides:\n" + strings.Join(lines, "\n")
 	case finding.ToolUV:
 		for i, p := range pins {
@@ -901,6 +902,73 @@ func overrideSnippet(tool string, rows []*planRow) string {
 		return "[tool.uv]\noverride-dependencies = [\n" + strings.Join(lines, "\n") + "\n]"
 	}
 	return ""
+}
+
+// pinnable reports whether a row can go into an override snippet: it has a
+// fix, and its name and fixed version are safe in a shell.
+func pinnable(r *planRow) bool {
+	return r.to != "" && !finding.FixOfDep(r.c, r.c.Name, r.to).Unsafe
+}
+
+// namePins gives one pin for each name, for a tool whose override key is a
+// name only. A name with two different fixes gets no pin.
+func namePins(rows []*planRow) []overridePin {
+	var pins []overridePin
+	skip := map[string]bool{}
+	for _, r := range rows {
+		if !pinnable(r) || skip[r.c.Name] {
+			continue
+		}
+		if i := slices.IndexFunc(pins, func(p overridePin) bool { return p.name == r.c.Name }); i >= 0 {
+			if pins[i].to != r.to {
+				pins = slices.Delete(pins, i, i+1)
+				skip[r.c.Name] = true
+			}
+			continue
+		}
+		pins = append(pins, overridePin{name: r.c.Name, to: r.to})
+	}
+	return pins
+}
+
+// rangePins gives one pin for each name and major line of the fix, from the
+// lowest installed version to the highest fix of that line. npm and pnpm
+// apply a range key to every dependency whose range intersects it, and when
+// two keys of one name intersect one dependency they apply only one of them,
+// so two copies of one line get one row, to the highest fix: within one line
+// that fix also fixes the lower copy (finding.Group joins the fixes of a
+// line in the same way, ruling R453). A refresh step holds only fixes in the
+// installed major, so each row stays inside one line, and a copy in another
+// line keeps its own row. The installed version goes into the key, so it
+// must pass the same shell check as a fixed version.
+func rangePins(rows []*planRow) []overridePin {
+	var pins []overridePin
+	lines := []string{}
+	for _, r := range rows {
+		if !pinnable(r) || finding.FixOfDep(r.c, r.c.Name, r.c.Version).Unsafe {
+			continue
+		}
+		line, err := version.Major(compareEcosystem(r.c), r.to)
+		if err != nil || line == "" {
+			// A fix whose line cannot be read is a line of its own, so that
+			// no two copies are joined on a guess.
+			line = "\x00" + r.to
+		}
+		line = r.c.Name + "\x00" + line
+		i := slices.Index(lines, line)
+		if i < 0 {
+			lines = append(lines, line)
+			pins = append(pins, overridePin{name: r.c.Name, from: r.c.Version, to: r.to})
+			continue
+		}
+		if above(r.c, pins[i].from, r.c.Version) {
+			pins[i].from = r.c.Version
+		}
+		if above(r.c, r.to, pins[i].to) {
+			pins[i].to = r.to
+		}
+	}
+	return pins
 }
 
 // releaseURL is the version list of a package on its registry's site, which

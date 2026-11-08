@@ -364,7 +364,7 @@ func TestAPackageWithNoCommandKeepsItsNote(t *testing.T) {
 		{"a name that is not safe in a shell", []finding.Finding{
 			fnd(dep(repo, "package-lock.json", "safe", "1.0.0", indirect), "CVE-1", feed.SeverityHigh, bump("1.0.5")),
 			fnd(dep(repo, "package-lock.json", "bad'name", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.0.5")),
-		}, []string{"npm update 'safe'"}, []string{"bad'name: " + finding.UnsafeNote}, `"safe": "1.0.5"`, "bad'name", []string{"bad'name"}},
+		}, []string{"npm update 'safe'"}, []string{"bad'name: " + finding.UnsafeNote}, `"safe@>=1.0.0 <1.0.5": "1.0.5"`, "bad'name", []string{"bad'name"}},
 		// In a Yarn step that mixes both, only the package with no command
 		// gets "run yarn install", as depFix gives it.
 		{"a Yarn step with and without a command", []finding.Finding{
@@ -417,12 +417,14 @@ func TestTheRefreshStepNamesTheParentAndTheOverride(t *testing.T) {
 		parent   string // the stays-old note names this, when the lock file gives a chain
 		override string
 	}{
+		// npm and pnpm take a version range in the key, so each row moves
+		// only the old copies of its line (agent dry run, I2).
 		{"npm names the one parent", two("package-lock.json", via("parent", "mid", "x"), via("parent", "y")), "parent", "(parent)",
-			"\"overrides\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
+			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\",\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\"\n}"},
 		{"npm with two parents points to each package", two("package-lock.json", via("p1", "x"), via("p2", "y")), "p1", "(shown on each package)",
-			"\"overrides\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
+			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\",\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\"\n}"},
 		{"pnpm", two("pnpm-lock.yaml", indirect, indirect), "", "",
-			"overrides:\n  \"x\": \"1.0.5\"\n  \"y\": \"2.0.1\""},
+			"overrides:\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\"\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\""},
 		{"yarn 2 and later", two("yarn.lock", berry, berry), "", "",
 			"\"resolutions\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
 		{"uv", two("uv.lock", indirect, indirect), "", "",
@@ -441,6 +443,52 @@ func TestTheRefreshStepNamesTheParentAndTheOverride(t *testing.T) {
 			}
 			if tt.parent != "" && !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, tt.parent) }) {
 				t.Errorf("notes = %q, want the stays-old step with %q", s.Notes, tt.parent)
+			}
+		})
+	}
+}
+
+// TestTheOverrideMovesOnlyTheOldCopies checks agent dry run I2: an npm or
+// pnpm override row keys the old versions of one line, so a copy of the
+// package in another line does not move. Yarn resolutions take no range, so
+// Yarn keeps one row per name and leaves out a name with two fixes.
+func TestTheOverrideMovesOnlyTheOldCopies(t *testing.T) {
+	const repo = "/r/app"
+	berry := inventory.DepInfo{DirectKnown: true, Yarn: inventory.YarnBerry}
+	copies := func(lock string, d inventory.DepInfo, rows ...[3]string) []finding.Finding {
+		var fs []finding.Finding
+		for i, r := range rows {
+			fs = append(fs, fnd(dep(repo, lock, r[0], r[1], d), "CVE-"+strconv.Itoa(i), feed.SeverityHigh, bump(r[2])))
+		}
+		return fs
+	}
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want string
+	}{
+		{"npm with two copies in two lines", copies("package-lock.json", indirect,
+			[3]string{"x", "1.0.0", "1.0.5"}, [3]string{"x", "2.0.0", "2.0.3"}),
+			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\",\n  \"x@>=2.0.0 <2.0.3\": \"2.0.3\"\n}"},
+		// Two rows of one line would overlap, and npm would apply only one of
+		// them, so one row moves both copies to the higher fix.
+		{"npm with two copies in one line", copies("package-lock.json", indirect,
+			[3]string{"x", "1.0.3", "1.0.7"}, [3]string{"x", "1.0.0", "1.0.5"}),
+			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.7\": \"1.0.7\"\n}"},
+		{"pnpm with two copies in two lines", copies("pnpm-lock.yaml", indirect,
+			[3]string{"x", "1.0.0", "1.0.5"}, [3]string{"x", "2.0.0", "2.0.3"}),
+			"overrides:\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\"\n  \"x@>=2.0.0 <2.0.3\": \"2.0.3\""},
+		{"an installed version that is not safe in the file is left out", copies("package-lock.json", indirect,
+			[3]string{"x", "1.0.0\"", "1.0.5"}, [3]string{"y", "2.0.0", "2.0.3"}),
+			"\"overrides\": {\n  \"y@>=2.0.0 <2.0.3\": \"2.0.3\"\n}"},
+		{"yarn leaves out a name with two fixes", copies("yarn.lock", berry,
+			[3]string{"x", "1.0.0", "1.0.5"}, [3]string{"x", "2.0.0", "2.0.3"}, [3]string{"y", "2.0.0", "2.0.3"}),
+			"\"resolutions\": {\n  \"y\": \"2.0.3\"\n}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if s := stepOf(t, planOf(t, tt.fs...)[0], StepRefresh); s.Override != tt.want {
+				t.Errorf("override = %q, want %q", s.Override, tt.want)
 			}
 		})
 	}
@@ -843,7 +891,7 @@ func TestAPackageHeldByItsParentKeepsItsNoteAndItsOverride(t *testing.T) {
 			t.Errorf("note %q names the parent of the held package as a command target", n)
 		}
 	}
-	for _, w := range []string{`"free": "1.0.5"`, `"minimist": "1.2.6"`} {
+	for _, w := range []string{`"free@>=1.0.0 <1.0.5": "1.0.5"`, `"minimist@>=0.0.8 <1.2.6": "1.2.6"`} {
 		if !strings.Contains(s.Override, w) {
 			t.Errorf("override = %q, want %s in it", s.Override, w)
 		}
