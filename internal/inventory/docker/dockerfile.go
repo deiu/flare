@@ -154,13 +154,6 @@ var eolProduct = map[string]struct {
 	"golang": {"go", 2},
 }
 
-// codenames maps the Debian and Ubuntu release names used as tags to their
-// endoflife.date cycles.
-var codenames = map[string]map[string]string{
-	"debian": {"jessie": "8", "stretch": "9", "buster": "10", "bullseye": "11", "bookworm": "12", "trixie": "13", "forky": "14"},
-	"ubuntu": {"trusty": "14.04", "xenial": "16.04", "bionic": "18.04", "focal": "20.04", "jammy": "22.04", "noble": "24.04"},
-}
-
 var leadingVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(.*)$`)
 
 // distroless matches a Google distroless image that names its Debian release
@@ -191,14 +184,14 @@ func ParseBaseImage(name, tag string) (BaseImage, string) {
 	}
 	short := officialName(name)
 	ep, known := eolProduct[short]
-	if names, ok := codenames[short]; ok {
+	if inventory.HasReleaseNames(short) {
 		head, rest, _ := strings.Cut(tag, "-")
-		if cycle, ok := names[head]; ok {
+		if cycle, ok := inventory.ReleaseCycle(short, head); ok {
 			return BaseImage{Image: short, Product: ep.product, Cycle: cycle, Variant: flavour(rest)}, ""
 		}
 	} else if !known {
 		parts := strings.Split(tag, "-")
-		if product, cycle, ok := releaseOf(parts[len(parts)-1]); ok {
+		if product, cycle, ok := inventory.ReleaseOf(parts[len(parts)-1]); ok {
 			return BaseImage{Image: short, Product: product, Cycle: cycle, CycleIn: inventory.CycleInCodename}, ""
 		}
 	}
@@ -247,19 +240,8 @@ func flavour(suffix string) string {
 }
 
 func isCodename(part string) bool {
-	_, _, ok := releaseOf(part)
+	_, _, ok := inventory.ReleaseOf(part)
 	return ok
-}
-
-// releaseOf returns the distro and the endoflife.date cycle of a Debian or
-// Ubuntu release name. The keys of codenames are the endoflife.date products.
-func releaseOf(part string) (product, cycle string, ok bool) {
-	for distro, names := range codenames {
-		if c, found := names[part]; found {
-			return distro, c, true
-		}
-	}
-	return "", "", false
 }
 
 // officialName returns the Docker Hub official image name ("node") for a
