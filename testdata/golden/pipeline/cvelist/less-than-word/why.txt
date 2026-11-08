@@ -1,0 +1,2 @@
+A Microsoft entry with lessThan "publication" gives no range and no fixed version, because a word with no digit is not a version, and the product keeps an affected entry with the no_version_range hint, so the engine reports it as not sure (R426).
+source: written by hand, in the shape of a Microsoft record for Visual Studio Code

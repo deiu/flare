@@ -572,7 +572,18 @@ func isPlaceholder(s string, zeroCounts bool) bool {
 // badVersion reports whether s is not one plain version. Text such as
 // ">= 1.0, < 2.0" is a range in words, and a component of "*" or "x" (6.1.*,
 // 1.x) is a wildcard; this package parses neither.
+//
+// A word with no digit at all is not a version either (ruling R426).
+// Microsoft writes lessThan "publication" for "the versions before the fix
+// of the publication date", and other authors write "unknown" or "next". As
+// a bound such a word gave a fixed version that no installed version can be
+// compared with, and a fix action that named the word as the version to
+// update to. The callers check isPlaceholder first, so "n/a", "*" and
+// "unspecified" keep their own meaning.
 func badVersion(s string) bool {
+	if !strings.ContainsAny(s, "0123456789") {
+		return true
+	}
 	if strings.ContainsAny(s, " ,<>=") {
 		return true
 	}

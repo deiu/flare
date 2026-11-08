@@ -1,0 +1,85 @@
+{
+    "dataType": "CVE_RECORD",
+    "dataVersion": "5.1",
+    "cveMetadata": {
+        "cveId": "CVE-2099-21001",
+        "assignerOrgId": "f38d906d-7342-40ea-92c1-6c4a2c6478c8",
+        "state": "PUBLISHED",
+        "assignerShortName": "microsoft",
+        "dateReserved": "2099-01-02T19:00:00.000Z",
+        "datePublished": "2099-02-10T18:00:00.000Z",
+        "dateUpdated": "2099-02-10T18:00:00.000Z"
+    },
+    "containers": {
+        "cna": {
+            "title": "Visual Studio Code Remote Code Execution Vulnerability",
+            "datePublic": "2099-02-10T08:00:00.000Z",
+            "affected": [
+                {
+                    "vendor": "Microsoft",
+                    "product": "Visual Studio Code",
+                    "platforms": [
+                        "Unknown"
+                    ],
+                    "versions": [
+                        {
+                            "version": "1.0.0",
+                            "lessThan": "publication",
+                            "versionType": "custom",
+                            "status": "affected"
+                        }
+                    ]
+                }
+            ],
+            "descriptions": [
+                {
+                    "value": "Visual Studio Code Remote Code Execution Vulnerability",
+                    "lang": "en-US"
+                }
+            ],
+            "problemTypes": [
+                {
+                    "descriptions": [
+                        {
+                            "cweId": "CWE-94",
+                            "description": "CWE-94: Improper Control of Generation of Code ('Code Injection')",
+                            "type": "CWE",
+                            "lang": "en-US"
+                        }
+                    ]
+                }
+            ],
+            "providerMetadata": {
+                "orgId": "f38d906d-7342-40ea-92c1-6c4a2c6478c8",
+                "shortName": "microsoft",
+                "dateUpdated": "2099-02-10T18:00:00.000Z"
+            },
+            "references": [
+                {
+                    "name": "Visual Studio Code Remote Code Execution Vulnerability",
+                    "tags": [
+                        "vendor-advisory"
+                    ],
+                    "url": "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2099-21001"
+                }
+            ],
+            "metrics": [
+                {
+                    "format": "CVSS",
+                    "scenarios": [
+                        {
+                            "lang": "en-US",
+                            "value": "GENERAL"
+                        }
+                    ],
+                    "cvssV3_1": {
+                        "version": "3.1",
+                        "baseSeverity": "HIGH",
+                        "baseScore": 7.8,
+                        "vectorString": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+                    }
+                }
+            ]
+        }
+    }
+}

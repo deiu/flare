@@ -1,0 +1,48 @@
+{
+  "CVE": "CVE-2099-21001",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2099-21001",
+    "CNA": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2099-21001",
+      "modified": "2099-02-10T18:00:00Z",
+      "kind": "vuln",
+      "summary": "Visual Studio Code Remote Code Execution Vulnerability",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "vscode",
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "no_version_range"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2099-21001",
+        "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2099-21001"
+      ]
+    }
+  },
+  "Warnings": [
+    "CVE-2099-21001 Microsoft/Visual Studio Code: skipped version entry \"1.0.0\": unusable lessThan publication"
+  ],
+  "PlatformSkipped": 0
+}

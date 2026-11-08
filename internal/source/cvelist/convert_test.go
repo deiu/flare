@@ -349,6 +349,35 @@ func TestSkippedEntryKinds(t *testing.T) {
 	}
 }
 
+// TestAWordWithNoDigitIsNotAVersion covers ruling R426: a version value with
+// no digit (Microsoft's lessThan "publication") makes its entry unusable, so
+// it never becomes a range bound, an exact version or a fixed version. When
+// it is the only entry, the product keeps an affected entry with no range,
+// which the engine reports as not sure.
+func TestAWordWithNoDigitIsNotAVersion(t *testing.T) {
+	for name, entry := range map[string]string{
+		"lessThan word":                  `{"version":"1.0.0","lessThan":"publication","status":"affected","versionType":"custom"}`,
+		"lessThanOrEqual word":           `{"version":"1.0","lessThanOrEqual":"next","status":"affected"}`,
+		"exact word":                     `{"version":"unknown","status":"affected"}`,
+		"comparison word":                `{"version":"< next","status":"affected"}`,
+		"start word beside a real bound": `{"version":"unknown","lessThan":"1.5","status":"affected"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(cveDoc(chromeCNA("", entry), ""), testMapping(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, aff := oneAffected(t, res, "flare-macapp")
+			if len(aff.Ranges) != 0 || len(aff.Versions) != 0 || len(aff.Action.FixedVersions) != 0 {
+				t.Errorf("affected %+v", aff)
+			}
+			if !slices.Contains(rec.ConfidenceHints, "no_version_range") || len(res.Warnings) != 1 {
+				t.Errorf("hints %v warnings %v", rec.ConfidenceHints, res.Warnings)
+			}
+		})
+	}
+}
+
 func TestRangeWithRealStart(t *testing.T) {
 	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"}`), ""), testMapping(t))
 	if err != nil {
