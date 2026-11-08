@@ -170,8 +170,14 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	keyed.Version = m.Version
 
 	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
-	if fix.NoFix && fixUnknown(m) {
-		fix = match.Fix{Unknown: true}
+	if fix.NoFix {
+		// A range that closes with last_affected proves the flaw only up to
+		// that version, so "no fix" is not proven (ruling R483).
+		if x, ok := match.LastAffectedBound(m.Affected, m.Version); ok {
+			fix = match.Fix{Unknown: true, LastAffected: x}
+		} else if fixUnknown(m) {
+			fix = match.Fix{Unknown: true}
+		}
 	}
 
 	f := Finding{
@@ -244,6 +250,7 @@ func FactsOf(f Finding) Facts {
 		VendorExploited: f.AppleExploited || f.GoogleExploited,
 		NoFix:           f.Fix.NoFix,
 		FixUnknown:      f.Fix.Unknown,
+		FixLastAffected: f.Fix.LastAffected != "",
 	}
 	if d := f.Component.Dep; d != nil {
 		facts.Dev = d.Dev

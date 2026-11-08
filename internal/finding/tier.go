@@ -53,6 +53,10 @@ type Facts struct {
 	// FixUnknown is true when the data cannot tell whether a fix exists
 	// (match.Fix.Unknown). The alert path reads it like NoFix (lacksFix).
 	FixUnknown bool `json:"fix_unknown,omitempty"`
+	// FixLastAffected is true with FixUnknown when the fix is unknown only
+	// because the range closes with last_affected: the data then says that
+	// the installed version has the flaw (ruling R483). Tier reads it.
+	FixLastAffected bool `json:"fix_last_affected,omitempty"`
 }
 
 // lacksFix reports whether the facts give no fix to install, proven or not.
@@ -115,7 +119,10 @@ func Tier(f Facts) string {
 	// lost.
 	if f.Confidence != certain {
 		if f.Severity == feed.SeverityHigh || f.Severity == feed.SeverityCritical {
-			if f.FixUnknown {
+			// The data says nothing about the installed version when the
+			// fix is unknown for another reason. With last_affected it says
+			// that the version has the flaw, so the tier stays (ruling R483).
+			if f.FixUnknown && !f.FixLastAffected {
 				return List
 			}
 			return Top

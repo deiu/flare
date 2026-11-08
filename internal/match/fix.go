@@ -67,6 +67,12 @@ type Fix struct {
 	// claim that only a usable range can prove (agent dry run, M3). ChooseFix
 	// never sets it; the finding does, from the reasons of the match.
 	Unknown bool `json:"unknown,omitempty"`
+	// LastAffected is set with Unknown when the interval that holds the
+	// installed version closes with a last_affected event: it is the version
+	// X up to which the data says the flaw is present. The data names no
+	// version that fixes it, and it does not prove that none exists (ruling
+	// R483). ChooseFix never sets it.
+	LastAffected string `json:"last_affected,omitempty"`
 }
 
 // ChooseFix picks the lowest fixed version above installed in the same major

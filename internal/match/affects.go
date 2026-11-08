@@ -273,6 +273,116 @@ func inPair(ecosystem string, p [2]feed.Event, installed string) bool {
 	return c < 0
 }
 
+// What closes the interval that holds a version (IntervalCloser).
+const (
+	CloserNone         = ""
+	CloserOpen         = "open"
+	CloserFixed        = "fixed"
+	CloserLastAffected = "last_affected"
+	CloserLimit        = "limit"
+)
+
+// IntervalCloser says which event closes the interval of r that holds
+// installed, and its version. It gives CloserNone when installed is in no
+// interval of r or cannot be placed, and CloserOpen when the interval never
+// closes (only introduced, as the Homebrew records of azure-cli). Whether
+// installed is inside is decided by inRange, so the bound rules are the
+// same: a fixed or limit version is outside, a last_affected version is
+// inside. The closer is the lowest one above installed, because the
+// intervals of a range do not overlap; of two at one version, fixed wins,
+// since a fix then exists. In an inverted range only the closer of the
+// ordered pair that holds installed counts (ruling R470). A closer that
+// cannot be compared gives CloserNone, so the caller makes no claim.
+func IntervalCloser(ecosystem string, r feed.Range, installed string) (kind, bound string) {
+	if hit, err := inRange(ecosystem, r, installed); err != nil || !hit {
+		return CloserNone, ""
+	}
+	if isInverted(ecosystem, r) {
+		for _, p := range orderedPairs(ecosystem, r) {
+			if inPair(ecosystem, p, installed) {
+				return closerOf(p[1]), closerVersion(p[1])
+			}
+		}
+		return CloserNone, ""
+	}
+	best, found := feed.Event{}, false
+	for _, e := range r.Events {
+		if e.Introduced != "" {
+			continue
+		}
+		cv, err := eventVersion(e)
+		if err != nil {
+			return CloserNone, ""
+		}
+		c, err := version.Compare(ecosystem, installed, cv)
+		if err != nil {
+			return CloserNone, ""
+		}
+		// Above installed: a last_affected version at installed still holds it.
+		if c < 0 || (c == 0 && e.LastAffected != "") {
+			if !found {
+				best, found = e, true
+				continue
+			}
+			bv := closerVersion(best)
+			bc, err := version.Compare(ecosystem, cv, bv)
+			if err != nil {
+				return CloserNone, ""
+			}
+			if bc < 0 || (bc == 0 && e.Fixed != "") {
+				best = e
+			}
+		}
+	}
+	if !found {
+		return CloserOpen, ""
+	}
+	return closerOf(best), closerVersion(best)
+}
+
+func closerOf(e feed.Event) string {
+	switch {
+	case e.Fixed != "":
+		return CloserFixed
+	case e.LastAffected != "":
+		return CloserLastAffected
+	}
+	return CloserLimit
+}
+
+func closerVersion(e feed.Event) string {
+	v, _ := eventVersion(e)
+	return v
+}
+
+// LastAffectedBound reports whether the data of a leaves the fix open for
+// installed only because of last_affected: an interval that holds installed
+// closes with a last_affected event, and none that holds it is open or is
+// closed by another version. It gives the highest such bound X. OSV reads the
+// versions above X as not affected, which does not prove that no later
+// version fixes the flaw, so "no fix" is wrong there (ruling R483). An open
+// interval anywhere proves that every later version has the flaw, so it
+// wins and the answer is false. The versions list never decides: it names
+// exact versions and says nothing about the ones above.
+func LastAffectedBound(a feed.Affected, installed string) (string, bool) {
+	eco := compareEcosystem(a)
+	bound, found := "", false
+	for _, r := range a.Ranges {
+		if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
+			continue
+		}
+		switch kind, v := IntervalCloser(eco, r, installed); kind {
+		case CloserOpen:
+			return "", false
+		case CloserLastAffected:
+			if c, err := version.Compare(eco, v, bound); !found || (err == nil && c > 0) {
+				bound, found = v, true
+			}
+		}
+	}
+	return bound, found
+}
+
 // introducedThenCloser reports whether events are an introduced event and
 // then a fixed, last_affected or limit event, in that written order.
 func introducedThenCloser(events []feed.Event) bool {

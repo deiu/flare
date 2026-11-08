@@ -136,6 +136,16 @@ func buildAction(m match.Match, fix match.Fix) Action {
 			a.Title = "No fix exists: remove " + name + " or limit its use"
 		}
 	case ActionCheckAdvisory:
+		if fix.LastAffected != "" {
+			// The data names the last version with the flaw, so the person
+			// looks for a newer release; the update is not promised (R483).
+			a.Title = "No fixed version of " + name + " is known: check the advisory"
+			a.Steps = []string{
+				"Versions up to " + fix.LastAffected + " have this flaw, and the data names no version that fixes it. Look for a newer release of " + name + ".",
+				advisoryStep(m.Record),
+			}
+			break
+		}
 		a.Title = "Flare cannot tell which versions of " + name + " have this flaw: check the advisory"
 		a.Steps = []string{advisoryStep(m.Record)}
 	case ActionBrewUpgrade:
