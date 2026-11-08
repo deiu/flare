@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -332,12 +333,15 @@ func TestFlareThingCutsTheActionsOfABigRepo(t *testing.T) {
 
 // TestARepoThingNamesItsFirstCommand checks item T1 of the plan: a repo
 // thing gives the number of steps of its plan and its first command, so
-// that the agent sees the next command without the plan.
+// that the agent sees the next command without the plan. A long command is
+// left out of flare_things and whole in flare_thing (ruling R449).
 func TestARepoThingNamesItsFirstCommand(t *testing.T) {
-	const saved = `[{"id":"repo|/r/app","kind":"repo","finding_keys":["k1","k2"],"plan":[` +
+	long := "npm install " + strings.Repeat("'some-package@1.0.1' ", 30)
+	saved := `[{"id":"repo|/r/app","kind":"repo","finding_keys":["k1","k2"],"plan":[` +
 		`{"folder":"/r/app/docs","steps":[{"kind":"other","commands":[]}]},` +
 		`{"folder":"/r/app/web","steps":[{"kind":"update","commands":["pnpm update 'a@1.0.1'","pnpm install"]},{"kind":"refresh","commands":["pnpm update b"]}]}]},` +
-		`{"id":"app|/Applications/Zed.app","kind":"app","finding_keys":["k3"]}]`
+		`{"id":"app|/Applications/Zed.app","kind":"app","finding_keys":["k3"]},` +
+		`{"id":"repo|/r/mono","kind":"repo","finding_keys":["k4"],"plan":[{"folder":"/r/mono","steps":[{"kind":"update","commands":["` + long + `"]}]}]}]`
 	o := testOptions(t)
 	enable(t, o)
 	out := finding.NewOutput()
@@ -364,6 +368,13 @@ func TestARepoThingNamesItsFirstCommand(t *testing.T) {
 	}
 	if app := list[1]; app.FindingCount != 1 || app.PlanSteps != nil || app.FirstCommand != nil {
 		t.Errorf("app thing = %+v, want 1 finding and no plan fields", app)
+	}
+	decode(t, c.tool("flare_thing", map[string]any{"thing_id": "repo|/r/mono"}), "thing", &one)
+	if f := list[2].FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Long: true}) {
+		t.Errorf("the long command in flare_things = %+v, want only its folder and long", f)
+	}
+	if f := one.FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Command: long}) {
+		t.Errorf("the long command in flare_thing = %+v, want it whole", f)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -86,6 +87,7 @@ func NewServer(o engine.Options) *mcp.Server {
 			PrivacyNote,
 	})
 	for _, t := range s.tools() {
+		t.tool.OutputSchema = outputSchema(t.read, t.out)
 		srv.AddTool(t.tool, s.handler(t.fn, t.read))
 	}
 	return srv
@@ -133,7 +135,16 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 		if merr != nil {
 			return nil, merr
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}, IsError: err != nil}, nil
+		res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}, IsError: err != nil}
+		// The structured content is the same bytes as the text, so a client
+		// that reads either one gets the same answer. An error result has
+		// none: it does not match the output schema of the tool, and a
+		// client that checks the schema would refuse the error instead of
+		// showing why.
+		if err == nil {
+			res.StructuredContent = json.RawMessage(text)
+		}
+		return res, nil
 	}
 }
 
@@ -154,6 +165,44 @@ func (s *server) call(ctx context.Context, req *mcp.CallToolRequest, fn toolFunc
 		}
 	}
 	return fn(ctx, args)
+}
+
+// fields are the top-level fields of the result of a tool, each with its
+// JSON type: a type name, or a list of type names for a field that can be
+// null.
+type fields map[string]any
+
+// nullable is the type of a field that can be null.
+func nullable(typ string) []string { return []string{typ, "null"} }
+
+// join merges the field lists of a tool.
+func join(lists ...fields) fields {
+	out := fields{}
+	for _, l := range lists {
+		maps.Copy(out, l)
+	}
+	return out
+}
+
+// outputSchema returns the output schema of a tool: its fields and the ones
+// that the handler adds to every result. Clients check each structured
+// result against it and refuse one that does not match (Claude Code does,
+// with the TypeScript SDK), so it is loose on purpose (item A4 of the plan
+// of 2026-11-08): only the top-level fields are typed, a nested value is
+// only an object or an array with nothing inside described, no field is
+// required, and any other field is allowed. A nested schema would have to
+// follow every field of the scan output, and one change of the scan would
+// make the agent lose the tool.
+func outputSchema(read bool, own fields) map[string]any {
+	all := join(own, fields{"privacy_note": "string"})
+	if read {
+		all = join(all, fields{"errors": "array", "complete": "boolean"})
+	}
+	props := map[string]any{}
+	for name, typ := range all {
+		props[name] = map[string]any{"type": typ}
+	}
+	return map[string]any{"type": "object", "additionalProperties": true, "properties": props}
 }
 
 // param is one input parameter of a tool: its name, the JSON schema of its
