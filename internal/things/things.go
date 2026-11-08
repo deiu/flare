@@ -349,17 +349,18 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		t.Detail = reachableDetail(t, why)
 	}
 
+	// The actions of a thing are the groups of finding.Group: one update of
+	// macOS or Safari, or of one package copy in one major line, fixes every
+	// finding of its group, so its action names the highest fix that they
+	// need (things design, section 3; agent dry run, T2). The main action is
+	// the group of the most urgent finding, so it never names a lower fix
+	// than another action of the same update.
+	groups := finding.Group(fs)
 	t.Action = top.Action
-	if t.Action.Type == finding.ActionUpdateOS {
-		// One update of macOS or Safari fixes all its findings, so the action
-		// names the highest fix that they need (things design, section 3).
-		// finding.Group already makes that one action for the update_os
-		// findings of one OS component, so the thing takes it from there.
-		for _, g := range finding.Group(fs) {
-			if g.Action.Type == finding.ActionUpdateOS {
-				t.Action = g.Action
-				break
-			}
+	for _, g := range groups {
+		if slices.Contains(g.FindingKeys, top.Key) {
+			t.Action = g.Action
+			break
 		}
 	}
 	// A repo and Homebrew have one action that covers every finding with a
@@ -389,9 +390,9 @@ func makeThing(id string, fs []finding.Finding) Thing {
 			t.Actions = append(t.Actions, *a)
 		}
 	}
-	for _, f := range fs {
-		if !slices.ContainsFunc(t.Actions, func(a finding.Action) bool { return sameAction(a, f.Action) }) {
-			t.Actions = append(t.Actions, f.Action)
+	for _, g := range groups {
+		if !slices.ContainsFunc(t.Actions, func(a finding.Action) bool { return sameAction(a, g.Action) }) {
+			t.Actions = append(t.Actions, g.Action)
 		}
 	}
 	if kind == KindRepo {

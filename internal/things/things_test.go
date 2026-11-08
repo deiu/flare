@@ -316,6 +316,46 @@ func TestTheMacOSThingNamesTheHighestFixItsFindingsNeed(t *testing.T) {
 	}
 }
 
+// TestTheActionsOfAThingAreTheMergedGroups checks agent dry run T2 in the
+// things: the actions of a thing are the groups of finding.Group, so one
+// update of one package copy is one action, and the main action is the group
+// of the most urgent finding, with the highest fix of its line.
+func TestTheActionsOfAThingAreTheMergedGroups(t *testing.T) {
+	const repo = "/r/app"
+	zed := app("/Applications/Zed.app", "1.1.0")
+	nanoid := pkg(repo, "nanoid")
+	tests := []struct {
+		name    string
+		fs      []finding.Finding
+		main    string
+		actions []string // the titles of the actions, in order
+	}{
+		{"two fixes of one package copy are one action", []finding.Finding{
+			fnd(nanoid, "CVE-1", feed.SeverityCritical, bump("1.0.16")),
+			fnd(nanoid, "CVE-2", feed.SeverityHigh, bump("1.0.18")),
+		}, "Update the dependencies of app", []string{"Update the dependencies of app", "Update nanoid to 1.0.18"}},
+		{"an app takes the highest fix of its line", []finding.Finding{
+			fnd(zed, "CVE-1", feed.SeverityCritical, fix("1.2.0")),
+			fnd(zed, "CVE-2", feed.SeverityHigh, fix("1.2.1")),
+		}, "Update zed to 1.2.1", []string{"Update zed to 1.2.1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			var titles []string
+			for _, a := range got[0].Actions {
+				titles = append(titles, a.Title)
+			}
+			if got[0].Action.Title != tt.main || !slices.Equal(titles, tt.actions) {
+				t.Errorf("main %q, actions %q; want %q, %q", got[0].Action.Title, titles, tt.main, tt.actions)
+			}
+		})
+	}
+}
+
 func TestARepoHoldsItsPackagesAndItsDockerfileBaseImage(t *testing.T) {
 	const repo = "/r/app"
 	got := Build([]finding.Finding{
