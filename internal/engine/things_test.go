@@ -144,6 +144,58 @@ func TestARemovedAppIsDoneAfterACheckedScan(t *testing.T) {
 	}
 }
 
+// TestAThingThatLeavesAfterARuleChangeIsNotDone checks ruling R471: the
+// stored things were made by the rules of an older build, so a thing that
+// leaves at the first recording scan of a new build may leave because the
+// rules changed, not because the person fixed it. It leaves with no done
+// row. A dry scan comes first, as the app's scans can, because it already
+// drops the caches of the old rules and must not use up the rule change.
+func TestAThingThatLeavesAfterARuleChangeIsNotDone(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"the things of an older build", `UPDATE cache_meta SET value = ? WHERE key = 'things_rules'`, []any{cacheVersion - 1}},
+		{"the things of a build before the rules version was stored", `DELETE FROM cache_meta WHERE key = 'things_rules'`, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := thingOptions(t, AreaMac)
+			app := writeChrome(t, o.Root, "100.0.4896.60")
+			mustRun(t, at(o, 0))
+			db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE cache_meta SET value = ? WHERE key = 'version'`, cacheVersion-1); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(tc.query, tc.args...); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			// The app stands in for findings that the new rules no longer
+			// give: either way the thing is gone from the scan.
+			if err := os.RemoveAll(app); err != nil {
+				t.Fatal(err)
+			}
+			dry := at(o, 1)
+			dry.NoNotifyState = true
+			if _, done, _ := outThings(t, mustRun(t, dry)); len(done) != 0 {
+				t.Errorf("done of the dry scan = %+v, want none", done)
+			}
+			list, done, _ := outThings(t, mustRun(t, at(o, 2)))
+			if len(list) != 0 || len(done) != 0 {
+				t.Errorf("things %+v and done %+v, want neither: the rules changed, nothing was fixed", list, done)
+			}
+			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
+				t.Errorf("%d stored things and %d done rows, want the row dropped with no done row", len(rows), len(doneRows))
+			}
+		})
+	}
+}
+
 func TestAnAppFoundAgainWithFewerFlawsIsNotDone(t *testing.T) {
 	o := thingOptions(t, AreaMac)
 	writeChrome(t, o.Root, "100.0.4896.60")
@@ -672,7 +724,7 @@ func TestAThingWhoseIDChangedToItsGroupLeavesWithNoDone(t *testing.T) {
 		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
 		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
 	}
-	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil) }); err != nil {
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion) }); err != nil {
 		t.Fatal(err)
 	}
 

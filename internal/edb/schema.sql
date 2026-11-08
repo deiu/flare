@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS gocalls (
 
 -- The version of the rules that made the inputs, matches and gocalls rows
 -- (key 'version'). UseCacheVersion deletes these caches when it changes.
+-- The key 'things_rules' is the version of the rules that made the stored
+-- things; SaveThings writes it (ruling R471).
 CREATE TABLE IF NOT EXISTS cache_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

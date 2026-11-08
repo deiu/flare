@@ -23,7 +23,7 @@ func thing(id string) ThingRow {
 
 func mustSaveThings(t *testing.T, d *DB, put []ThingRow, drop []string, done []DoneRow) {
 	t.Helper()
-	if err := d.SaveThings(put, drop, done); err != nil {
+	if err := d.SaveThings(put, drop, done, 1); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,7 +68,7 @@ func TestSaveThingsIsOneTransaction(t *testing.T) {
 	dup := DoneRow{ID: "x", Body: []byte(`{}`), When: "today", DoneAt: thingsNow}
 	changed := thing("a")
 	changed.Place = "later"
-	err := d.SaveThings([]ThingRow{changed, thing("c")}, []string{"b"}, []DoneRow{dup, dup})
+	err := d.SaveThings([]ThingRow{changed, thing("c")}, []string{"b"}, []DoneRow{dup, dup}, 1)
 	if err == nil {
 		t.Fatal("SaveThings = nil, want the duplicate done row to fail")
 	}

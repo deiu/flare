@@ -1,9 +1,12 @@
 package edb
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -82,18 +85,43 @@ func (d *DB) Things() (map[string]ThingRow, []string, error) {
 	return out, bad, nil
 }
 
+// ThingsRules returns the cache version of the rules that made the stored
+// things, which SaveThings writes, or 0 when none is stored: a database of a
+// build before ruling R471 has none. It is kept apart from the cache version
+// of UseCacheVersion, because a scan that does not record drops the caches
+// but writes no things (ruling R471).
+func (d *DB) ThingsRules() (int, error) {
+	var stored string
+	err := d.rd.QueryRow(`SELECT value FROM cache_meta WHERE key = 'things_rules'`).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	// A value that cannot be read counts as none, so the caller treats the
+	// stored things as made by other rules, which is the safe side.
+	v, _ := strconv.Atoi(stored)
+	return v, nil
+}
+
 // SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
 // adds the done rows, in one transaction, so that a thing is never both left
 // stored and counted done by a half write. A done thing loses its
 // "Tomorrow" mark in the same transaction (things design, section 5): a
 // thing that comes back later is a new item, and an old mark left behind
-// would hide it.
-func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow) error {
+// would hide it. rules is the cache version of the rules that made the
+// things; it is stored in the same transaction, so that ThingsRules always
+// names the rules of the rows that are stored (ruling R471).
+func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('things_rules', ?)`, strconv.Itoa(rules)); err != nil {
+		return err
+	}
 	for _, id := range drop {
 		if _, err := tx.Exec(`DELETE FROM things WHERE id = ?`, id); err != nil {
 			return err

@@ -39,6 +39,11 @@ import (
 //   - checked says this scan did not check its place: the row is kept as it
 //     is, and the stored thing stays in the list with the reason, so a thing
 //     that Flare did not look at again never shows as done;
+//   - the stored things were made by the rules of another build (their
+//     cache version, edb.ThingsRules, is not cacheVersion): the row is
+//     dropped with no done row, because the thing may have left only
+//     because the match or scan rules changed, and progress must not count
+//     it as fixed (ruling R471);
 //   - else it is done: the row is dropped and a done row keeps its last time
 //     word.
 //
@@ -63,6 +68,11 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, err
 	}
+	rules, err := db.ThingsRules()
+	if err != nil {
+		return nil, nil, err
+	}
+	rulesChanged := rules != cacheVersion
 	quiet := map[string]bool{}
 	present := map[string]bool{}
 	for _, f := range marked {
@@ -140,6 +150,9 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 				continue
 			}
 			drop = append(drop, id)
+			if rulesChanged {
+				continue
+			}
 			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})
 			newDone = append(newDone, doneOf(t, t.When, now))
 		}
@@ -157,7 +170,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		return nil, nil, err
 	}
 	if record {
-		if err := db.SaveThings(put, drop, doneRows); err != nil {
+		if err := db.SaveThings(put, drop, doneRows, cacheVersion); err != nil {
 			return nil, nil, err
 		}
 	}

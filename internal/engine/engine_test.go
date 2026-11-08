@@ -1367,7 +1367,7 @@ func TestRunCleansUpUnlessAChosenCodeFolderIsNotRead(t *testing.T) {
 			tc.lose(t, root)
 			// A done row older than the 7 days that Cleanup keeps it.
 			if err := withDB(o, func(db *edb.DB) error {
-				return db.SaveThings(nil, nil, []edb.DoneRow{{ID: "old", Body: []byte(`{}`), When: "today", DoneAt: testNow.Add(-8 * 24 * time.Hour)}})
+				return db.SaveThings(nil, nil, []edb.DoneRow{{ID: "old", Body: []byte(`{}`), When: "today", DoneAt: testNow.Add(-8 * 24 * time.Hour)}}, cacheVersion)
 			}); err != nil {
 				t.Fatal(err)
 			}
