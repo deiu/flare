@@ -69,7 +69,7 @@ Documents:
 5. Make the local config `pipeline.local.yaml` (it is git-ignored). The live runs used:
 
    ```yaml
-   osv_ecosystems: [npm, PyPI, Go, Debian, Alpine]
+   osv_ecosystems: [npm, PyPI, Go, VSCode, Debian, Alpine]
    ```
 
    All other keys use the defaults in `pipeline.example.yaml`.

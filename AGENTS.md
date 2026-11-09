@@ -149,7 +149,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   `make feed` is such a run. Run one only
   when a task asks for a live step.
 - **`pipeline.local.yaml`** is git-ignored and holds the owner's ecosystem
-  list (`npm, PyPI, Go, Debian, Alpine`). Do not commit it.
+  list (`npm, PyPI, Go, VSCode, Debian, Alpine`). Do not commit it.
 - **The installed app scans the real engine database.** The app (`build/Flare.app`) runs `flare-engine scan` on the owner's real engine database. Never run it during a task, and never run it with an engine you changed. Never run `make install`: it replaces the installed app and opens it.
 - **Notarizing uploads the app to Apple.** `make notarize` (or
   `scripts/build-app.sh --notarize`) sends the app to Apple's notary service.
