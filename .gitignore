@@ -13,3 +13,4 @@ app/.build/
 
 # Finder writes these in any folder that it shows.
 .DS_Store
+.wrangler/
