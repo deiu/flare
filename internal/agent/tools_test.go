@@ -605,3 +605,46 @@ func TestTheDesktopExtensionListsEveryToolWithItsTitle(t *testing.T) {
 		t.Fatalf("the manifest lists\n%s\nbut the server has\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestAnAppUpdateGivesItsDescriptionToTheAgent checks that flare_updates
+// keeps the one-sentence description of an app but not its links (the small
+// form stays small), and that flare_update gives the links too.
+func TestAnAppUpdateGivesItsDescriptionToTheAgent(t *testing.T) {
+	f := appFinding("Notes", "CVE-2026-0900", finding.Top, feed.SeverityHigh)
+	f.App = &feed.AppGuide{ID: "notes", Name: "Notes", Description: "A note taking app.",
+		ReleaseNotesURL: "https://notes.example/releases", HomepageURL: "https://notes.example"}
+	f.Action.Steps = []string{"Open Notes.", "Choose Check for Updates."}
+	o, _ := savedScan(t, []finding.Finding{f})
+	c := startServer(t, o)
+
+	var updates []map[string]any
+	decode(t, c.tool("flare_updates", nil), "updates", &updates)
+	if len(updates) != 1 {
+		t.Fatalf("updates = %v, want one", updates)
+	}
+	small := updates[0]
+	if small["description"] != "A note taking app." {
+		t.Errorf("flare_updates description = %v", small["description"])
+	}
+	if _, ok := small["release_notes_url"]; ok {
+		t.Errorf("flare_updates gives the release notes link: %v", small)
+	}
+	id, _ := small["id"].(string)
+
+	var update map[string]any
+	decode(t, c.tool("flare_update", map[string]any{"update_id": id}), "update", &update)
+	if update["description"] != "A note taking app." || update["release_notes_url"] != "https://notes.example/releases" ||
+		update["homepage_url"] != "https://notes.example" {
+		t.Errorf("flare_update = %v, want the description and both links", update)
+	}
+
+	var actions []struct {
+		Action struct {
+			Steps []string `json:"steps"`
+		} `json:"action"`
+	}
+	decode(t, c.tool("flare_actions", nil), "actions", &actions)
+	if len(actions) != 1 || len(actions[0].Action.Steps) != 2 {
+		t.Errorf("actions = %+v, want one action with two steps", actions)
+	}
+}
