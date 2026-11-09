@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/finding"
@@ -151,5 +152,55 @@ func TestAChromeThatHomebrewInstalledGetsItsStepsAndTheCaskCommand(t *testing.T)
 	}
 	if chrome == 0 {
 		t.Errorf("no Chrome finding: %v", keysOf(out.Findings))
+	}
+}
+
+// TestAppGuidanceThatCannotBeReadKeepsTheScan checks that a stored apps entry
+// that cannot be decoded never stops the scan: the app updates get the
+// built-in default steps, and one error says why (R508, fix round 1 of the
+// Task 6 review).
+func TestAppGuidanceThatCannotBeReadKeepsTheScan(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaMac}
+	contents := filepath.Join(o.Root, "Applications", "Google Chrome.app", "Contents")
+	if err := os.MkdirAll(contents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>` +
+		`<key>CFBundleIdentifier</key><string>com.google.Chrome</string>` +
+		`<key>CFBundleShortVersionString</key><string>100.0.4896.60</string></dict></plist>`
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	damageRow(t, o, "app_guides")
+	// With no sync the damaged rows stay, as after a feed that is down.
+	o.NoSync = true
+
+	out, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("the scan stopped: %v", err)
+	}
+	if len(out.Errors) != 1 {
+		t.Errorf("errors = %q, want one line about the app guidance", out.Errors)
+	}
+	var want []string
+	for _, step := range finding.BuiltInAppDefaults()[0].UpdateSteps {
+		want = append(want, strings.ReplaceAll(step, "{name}", "Google Chrome"))
+	}
+	updates := 0
+	for _, f := range out.Findings {
+		if f.Action.Type != finding.ActionUpdateApp {
+			continue
+		}
+		updates++
+		if !slices.Equal(f.Action.Steps, want) || f.App != nil {
+			t.Errorf("%s: steps %q, app %v; want the default steps", f.Key, f.Action.Steps, f.App)
+		}
+	}
+	if updates == 0 {
+		t.Errorf("no Chrome finding has the update_app action: %v", keysOf(out.Findings))
 	}
 }

@@ -155,16 +155,32 @@ apps:
     homepage_url: https://zoom.com/
 
   # Steps: https://www.jetbrains.com/help/idea/update.html (read 2026-11-09).
+  # Ultimate and Community Edition are two entries, each with only its own
+  # cask: the engine builds the brew command from the casks of the entry, so
+  # one shared entry gave Ultimate the command of a Community cask.
   - id: intellij-idea
     name: IntelliJ IDEA
-    bundle_ids: [com.jetbrains.intellij, com.jetbrains.intellij.ce]
+    bundle_ids: [com.jetbrains.intellij]
     description: A Java and Kotlin code editor from JetBrains. It updates itself.
     updates: self
     update_steps:
       - "Open {name}."
       - "In the menu bar, choose IntelliJ IDEA, then Check for Updates."
       - "If you use the Toolbox App, click Update next to {name} there instead."
-    casks: [intellij-idea, intellij-idea-ce]
+    casks: [intellij-idea]
+    release_notes_url: https://www.jetbrains.com/idea/whatsnew/
+    homepage_url: https://www.jetbrains.com/idea/
+
+  - id: intellij-idea-ce
+    name: IntelliJ IDEA CE
+    bundle_ids: [com.jetbrains.intellij.ce]
+    description: A Java and Kotlin code editor from JetBrains. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose IntelliJ IDEA, then Check for Updates."
+      - "If you use the Toolbox App, click Update next to {name} there instead."
+    casks: [intellij-idea-ce]
     release_notes_url: https://www.jetbrains.com/idea/whatsnew/
     homepage_url: https://www.jetbrains.com/idea/
 

@@ -1,6 +1,7 @@
 package finding
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/deiu/flare/internal/feed"
@@ -160,7 +161,7 @@ func ApplyAppGuides(fs []Finding, g AppGuides) {
 			if host != "" {
 				product = host
 			}
-			if token := g.installedCask(entry.Casks, g.products[product].Casks); token != "" {
+			if token := g.installedCask(g.products[product].Casks, entry.Casks); token != "" {
 				command = "brew upgrade --cask " + token
 				// With homebrew_only the command is the main way, and the
 				// entry's steps already say to run it (R506).
@@ -186,18 +187,32 @@ func ApplyAppGuides(fs []Finding, g AppGuides) {
 	}
 }
 
-// installedCask returns the first token of the entry's casks, then of the
-// product's, that is a safe word and the name of a folder in a Caskroom on
-// this Mac (R506). Commands are never data (spec 5.4): the shard only names
-// tokens, and the pattern and the folder decide whether one is used. The
-// engine component of a host browser passes only its host's casks, so Arc
-// never gets the command of the Chrome cask (R505).
-func (g AppGuides) installedCask(lists ...[]string) string {
-	for _, list := range lists {
-		for _, t := range list {
-			if feed.ValidCaskToken(t) && g.caskroom[t] {
-				return t
-			}
+// installedCask returns the first cask of the app that is a safe word and the
+// name of a folder in a Caskroom on this Mac (R506). Commands are never data
+// (spec 5.4): the shard only names tokens, and the pattern and the folder
+// decide whether one is used.
+//
+// The casks of the app are those that both the mapped product and the entry
+// name, in the product's order; when only one of them names casks, its list
+// (fix round 1 of the Task 6 review). Either list alone can name another
+// app: the entry firefox covers Firefox and Firefox ESR (R503), and the
+// product intellij-idea covers Ultimate and Community Edition. The product
+// comes first because it is the narrower one for Firefox; the intersection,
+// not an order, is what keeps an ESR copy installed by hand from getting the
+// command of a firefox cask. The engine component of a host browser passes
+// only its host's casks, so Arc never gets the command of the Chrome cask
+// (R505).
+func (g AppGuides) installedCask(product, entry []string) string {
+	casks := product
+	switch {
+	case len(product) == 0:
+		casks = entry
+	case len(entry) > 0:
+		casks = slices.DeleteFunc(slices.Clone(product), func(t string) bool { return !slices.Contains(entry, t) })
+	}
+	for _, t := range casks {
+		if feed.ValidCaskToken(t) && g.caskroom[t] {
+			return t
 		}
 	}
 	return ""

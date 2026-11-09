@@ -528,9 +528,13 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// because Resolve drops the cask component of an app in /Applications
 	// (R510). With no apps shard the built-in defaults apply. The stored
 	// matches hold no action, so cacheVersion does not change (R512).
+	// Guidance that cannot be read never stops the scan or its coverage,
+	// as a missing apps shard does not (R508): the built-in defaults apply
+	// and one line says why.
 	guides, err := db.AppGuides()
 	if err != nil {
-		return finding.Output{}, Stats{}, err
+		guides = nil
+		out.Errors = append(out.Errors, fmt.Sprintf("the app update steps could not be read, so the default steps are shown: %v", err))
 	}
 	finding.ApplyAppGuides(fs, finding.NewAppGuides(guides, products, homebrew.CaskTokens(comps, out.NotChecked)))
 

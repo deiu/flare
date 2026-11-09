@@ -32,15 +32,18 @@ func TestTheAppsFileOfTheRepoPassesTheChecks(t *testing.T) {
 		if p.Kind != "macapp" {
 			continue
 		}
+		// A product can span more than one entry (IntelliJ IDEA Ultimate
+		// and Community Edition), so its casks are checked against the casks
+		// of every entry that names one of its bundle IDs.
 		var casks []string
 		for _, e := range g.Entries() {
 			if slices.ContainsFunc(p.BundleIDs, func(b string) bool { return slices.Contains(e.BundleIDs, b) }) {
-				casks = e.Casks
+				casks = append(casks, e.Casks...)
 			}
 		}
 		for _, c := range p.Casks {
 			if !slices.Contains(casks, c) {
-				t.Errorf("product %s: cask %q is not in its apps entry", p.ID, c)
+				t.Errorf("product %s: cask %q is in none of its apps entries", p.ID, c)
 			}
 		}
 	}

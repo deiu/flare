@@ -25,6 +25,7 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			ID: "arc", Name: "Arc", BundleIDs: []string{"company.thebrowser.Browser"},
 			Updates:     feed.UpdatesSelf,
 			UpdateSteps: []string{"Open {name} and choose Check for Updates."},
+			Casks:       []string{"arc"},
 		},
 		{
 			ID: "brewonly", Name: "Brew Only", BundleIDs: []string{"com.example.brew"},
@@ -39,6 +40,18 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			Casks:       []string{"firefox", "firefox@esr"},
 		},
 		{
+			ID: "intellij-idea", Name: "IntelliJ IDEA", BundleIDs: []string{"com.jetbrains.intellij"},
+			Updates:     feed.UpdatesSelf,
+			UpdateSteps: []string{"Open {name}."},
+			Casks:       []string{"intellij-idea"},
+		},
+		{
+			ID: "intellij-idea-ce", Name: "IntelliJ IDEA CE", BundleIDs: []string{"com.jetbrains.intellij.ce"},
+			Updates:     feed.UpdatesSelf,
+			UpdateSteps: []string{"Open {name}."},
+			Casks:       []string{"intellij-idea-ce"},
+		},
+		{
 			ID: "bad", Name: "Bad", BundleIDs: []string{"com.example.bad"},
 			UpdateSteps: []string{"Open {name}."},
 			Casks:       []string{"a;rm"},
@@ -48,6 +61,15 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 		{ID: "chrome", Kind: "macapp", BundleIDs: []string{"com.google.Chrome"}, Casks: []string{"google-chrome"}},
 		{ID: "arc", Kind: "macapp", BundleIDs: []string{"company.thebrowser.Browser"}},
 		{ID: "mystery", Kind: "macapp", BundleIDs: []string{"com.example.mystery"}, Casks: []string{"mystery"}},
+		// As in mapping/products.yaml: Firefox and Firefox ESR share a
+		// bundle ID and differ in their cask, and one IntelliJ product
+		// names the casks of both editions.
+		{ID: "firefox", Kind: "macapp", BundleIDs: []string{"org.mozilla.firefox"}, Casks: []string{"firefox"}},
+		{ID: "firefox-esr", Kind: "macapp", BundleIDs: []string{"org.mozilla.firefox"}, Casks: []string{"firefox@esr"}},
+		{
+			ID: "intellij-idea", Kind: "macapp", BundleIDs: []string{"com.jetbrains.intellij", "com.jetbrains.intellij.ce"},
+			Casks: []string{"intellij-idea", "intellij-idea-ce"},
+		},
 	}
 	app := func(name, bundle, path string) inventory.Component {
 		return inventory.Component{
@@ -62,7 +84,8 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 		Location: inventory.Location{Path: "/Applications/Arc.app"},
 		App:      &inventory.AppInfo{HostProduct: "arc"},
 	}
-	esr := app("firefox", "org.mozilla.firefox", "/Applications/Firefox.app")
+	// Resolve names an ESR copy by the product that its channel picks.
+	esr := app("firefox-esr", "org.mozilla.firefox", "/Applications/Firefox.app")
 	esr.App.Channel = "esr"
 	npm := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "lodash", Version: "4.17.0"}
 	update := Action{Type: ActionUpdateApp, Title: "Update it to 2.0", Steps: []string{}}
@@ -122,6 +145,18 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			wantSteps: []string{"Open Arc and choose Check for Updates."}, wantApp: "arc",
 		},
 		{
+			// The positive half of R505: the host's own cask gives the
+			// command, never the cask of its engine.
+			name: "host engine of Arc with the arc cask", comp: arcEngine,
+			action: Action{
+				Type: ActionUpdateApp, Title: "Check Arc for an update",
+				Steps: []string{"Open Arc and look for an update."},
+			},
+			caskroom:    []string{"google-chrome", "arc"},
+			wantSteps:   []string{"Open Arc and choose Check for Updates.", orStep("Arc")},
+			wantCommand: "brew upgrade --cask arc", wantApp: "arc",
+		},
+		{
 			name: "homebrew_only gets the command and no Or step",
 			comp: app("brewonly", "com.example.brew", "/Applications/Brew Only.app"), action: update,
 			caskroom:    []string{"example-brew"},
@@ -133,6 +168,27 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			caskroom:    []string{"firefox@esr"},
 			wantSteps:   []string{"Open Firefox.", orStep("Firefox")},
 			wantCommand: "brew upgrade --cask firefox@esr", wantApp: "firefox",
+		},
+		{
+			name: "Firefox ESR with both Firefox casks gets its own", comp: esr, action: update,
+			caskroom:    []string{"firefox", "firefox@esr"},
+			wantSteps:   []string{"Open Firefox.", orStep("Firefox")},
+			wantCommand: "brew upgrade --cask firefox@esr", wantApp: "firefox",
+		},
+		{
+			// An ESR copy installed by hand is not what the firefox cask
+			// upgrades, so it gets no command and no Homebrew step.
+			name: "Firefox ESR next to a firefox cask", comp: esr, action: update,
+			caskroom:  []string{"firefox"},
+			wantSteps: []string{"Open Firefox."}, wantApp: "firefox",
+		},
+		{
+			// Ultimate installed by hand next to the Community cask: the
+			// product names both casks, the entry only Ultimate's.
+			name: "IntelliJ Ultimate next to the Community cask",
+			comp: app("intellij-idea", "com.jetbrains.intellij", "/Applications/IntelliJ IDEA.app"), action: update,
+			caskroom:  []string{"intellij-idea-ce"},
+			wantSteps: []string{"Open IntelliJ IDEA."}, wantApp: "intellij-idea",
 		},
 		{
 			// Review Focus 3: a token with a shell character never makes a

@@ -900,7 +900,8 @@ func (d *DB) Products() ([]feed.Product, error) {
 // entry ID. A database with no apps shard (an older feed, or a sync that
 // failed) gives nil and no error: finding.NewAppGuides then takes the two
 // defaults from finding.BuiltInAppDefaults, so every app update still has
-// steps.
+// steps. A row that cannot be decoded is an error; the engine then uses the
+// same defaults and names the error in the scan's errors.
 func (d *DB) AppGuides() ([]feed.AppGuide, error) {
 	return queryJSON[feed.AppGuide](d.rd, `SELECT json FROM app_guides ORDER BY id`)
 }
