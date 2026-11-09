@@ -152,3 +152,30 @@ func isVersion(name string) bool {
 	}
 	return true
 }
+
+// CaskTokens returns the cask tokens installed on this Mac: the folder name
+// of each cask component, and of each cask folder whose version Flare cannot
+// read (a folder such as "1.2.3,456" is still an installed cask, R510). The
+// app guidance builds a brew command only from a token in this set (spec
+// 5.4). It takes the raw scan, because match.Resolve drops the cask
+// component of an app that is also in /Applications.
+func CaskTokens(comps []inventory.Component, nc []inventory.NotChecked) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range comps {
+		if c.Kind == inventory.KindCask && c.SourceID != "" {
+			out[c.SourceID] = true
+		}
+	}
+	for _, n := range nc {
+		if n.Kind != inventory.KindCask {
+			continue
+		}
+		// The location is <prefix>/Caskroom/<token>/<version>; any other
+		// shape is not a folder that this scan made.
+		token := filepath.Dir(n.Location)
+		if filepath.Base(filepath.Dir(token)) == "Caskroom" {
+			out[filepath.Base(token)] = true
+		}
+	}
+	return out
+}

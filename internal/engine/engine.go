@@ -521,6 +521,18 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
+	// App updates get their steps from the apps shard, and the brew command
+	// from a cask folder of this Mac, before the findings are stored, so the
+	// stored findings, the things and flare_actions all read the same action
+	// (spec 5.3 and 5.4, R511). The cask tokens come from the raw scan,
+	// because Resolve drops the cask component of an app in /Applications
+	// (R510). With no apps shard the built-in defaults apply. The stored
+	// matches hold no action, so cacheVersion does not change (R512).
+	guides, err := db.AppGuides()
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	finding.ApplyAppGuides(fs, finding.NewAppGuides(guides, products, homebrew.CaskTokens(comps, out.NotChecked)))
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps)); err != nil {

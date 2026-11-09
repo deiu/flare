@@ -898,8 +898,9 @@ func (d *DB) Products() ([]feed.Product, error) {
 
 // AppGuides returns the app update guidance of the apps shard, ordered by
 // entry ID. A database with no apps shard (an older feed, or a sync that
-// failed) gives no guides and no error: the engine then uses its built-in
-// default steps.
+// failed) gives nil and no error: finding.NewAppGuides then takes the two
+// defaults from finding.BuiltInAppDefaults, so every app update still has
+// steps.
 func (d *DB) AppGuides() ([]feed.AppGuide, error) {
 	return queryJSON[feed.AppGuide](d.rd, `SELECT json FROM app_guides ORDER BY id`)
 }

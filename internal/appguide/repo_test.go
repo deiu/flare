@@ -1,10 +1,14 @@
 package appguide_test
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/appguide"
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/mapping"
 	mappingdata "github.com/deiu/flare/mapping"
 )
@@ -39,5 +43,29 @@ func TestTheAppsFileOfTheRepoPassesTheChecks(t *testing.T) {
 				t.Errorf("product %s: cask %q is not in its apps entry", p.ID, c)
 			}
 		}
+	}
+}
+
+// TestTheBuiltInDefaultsAreTheDefaultsOfTheAppsFile keeps the one copy of
+// app guidance in the engine's code (spec 5.3) equal to the defaults of the
+// apps file, so a scan with an older feed shows the same steps as one with
+// the apps shard.
+func TestTheBuiltInDefaultsAreTheDefaultsOfTheAppsFile(t *testing.T) {
+	g, err := appguide.Parse(mappingdata.Apps, "mapping/apps.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file []feed.AppGuide
+	for _, e := range g.Entries() {
+		if e.ID == feed.AppDefault || e.ID == feed.AppDefaultRelaunch {
+			file = append(file, e)
+		}
+	}
+	builtIn := finding.BuiltInAppDefaults()
+	sortByID := func(a, b feed.AppGuide) int { return strings.Compare(a.ID, b.ID) }
+	slices.SortFunc(file, sortByID)
+	slices.SortFunc(builtIn, sortByID)
+	if !reflect.DeepEqual(builtIn, file) {
+		t.Errorf("built-in defaults = %+v\nwant the file's %+v", builtIn, file)
 	}
 }

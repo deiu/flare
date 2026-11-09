@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/testfeed"
 )
 
 type noProcs struct{}
@@ -82,14 +84,72 @@ func TestAFeedWithoutTheAppsShardListsItMissing(t *testing.T) {
 	if !slices.Equal(out.Missing, []string{"apps"}) {
 		t.Errorf("missing = %v, want [apps]", out.Missing)
 	}
-	// Task 6 adds the check that these actions have the three default steps.
+	// With no shard the built-in defaults apply, and {name} is the app's own
+	// name, as the title gives it (R504).
+	want := []string{
+		"Open Google Chrome.",
+		"In the menu bar, choose Google Chrome, then Check for Updates. Some apps put it under Help or in Settings.",
+		"If Google Chrome came from the App Store, open the App Store and choose Updates instead.",
+	}
 	updates := 0
 	for _, f := range out.Findings {
-		if f.Action.Type == finding.ActionUpdateApp {
-			updates++
+		if f.Action.Type != finding.ActionUpdateApp {
+			continue
+		}
+		updates++
+		if !slices.Equal(f.Action.Steps, want) || f.Action.Command != "" || f.App != nil {
+			t.Errorf("%s: steps %q, command %q, app %v; want the default steps only", f.Key, f.Action.Steps, f.Action.Command, f.App)
 		}
 	}
 	if updates == 0 {
 		t.Errorf("no Chrome finding has the update_app action: %v", keysOf(out.Findings))
+	}
+}
+
+// TestAChromeThatHomebrewInstalledGetsItsStepsAndTheCaskCommand checks the
+// wiring of app guidance in Run (spec 5.3 and 5.4): the steps come from the
+// apps shard of the feed, and the cask folder that the Homebrew scan saw
+// gives the one command, although Resolve drops the cask component of an app
+// that is also in /Applications (R510).
+func TestAChromeThatHomebrewInstalledGetsItsStepsAndTheCaskCommand(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaMac}
+	golden := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "mac-apps", "input", "root", "Applications", "Google Chrome.app", "Contents", "Info.plist")
+	plist, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := filepath.Join(o.Root, "Applications", "Google Chrome.app", "Contents")
+	cask := filepath.Join(o.Root, "opt", "homebrew", "Caskroom", "google-chrome", "100.0.4896.60")
+	for _, d := range []string{contents, cask} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), plist, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Open Google Chrome.",
+		"In Google Chrome, choose Help, then About Google Chrome, and click Relaunch.",
+		"Or, because Homebrew installed Google Chrome, run the command below.",
+	}
+	chrome := 0
+	for _, f := range out.Findings {
+		if f.Component.Kind != inventory.KindApp {
+			continue
+		}
+		chrome++
+		if f.Action.Command != "brew upgrade --cask google-chrome" || !slices.Equal(f.Action.Steps, want) {
+			t.Errorf("%s: command %q, steps %q", f.Key, f.Action.Command, f.Action.Steps)
+		}
+	}
+	if chrome == 0 {
+		t.Errorf("no Chrome finding: %v", keysOf(out.Findings))
 	}
 }

@@ -1,6 +1,7 @@
 package homebrew
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -105,5 +106,28 @@ func TestScanSkipsAnUnchangedFolderAndReadsAChangedOne(t *testing.T) {
 	}
 	if names["from-cache@"] != 1 || names["jq@1.7.1"] != 1 || names["jq@1.7.2"] != 1 || len(names) != 3 {
 		t.Fatalf("components = %v; want git from cache and jq read again", names)
+	}
+}
+
+// TestCaskTokensNamesEveryCaskFolder checks R510: the installed cask tokens
+// come from the cask components and from the cask folders whose version
+// Flare cannot read, because the folder is there all the same; a formula is
+// never a cask.
+func TestCaskTokensNamesEveryCaskFolder(t *testing.T) {
+	caskroom := filepath.Join("/opt", "homebrew", "Caskroom")
+	comps := []inventory.Component{
+		{Kind: inventory.KindCask, Name: "google-chrome", Version: "1.2", SourceID: "google-chrome",
+			Location: inventory.Location{Path: filepath.Join(caskroom, "google-chrome", "1.2")}},
+		{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "jq", Version: "1.7.1", SourceID: "jq",
+			Location: inventory.Location{Path: filepath.Join("/opt", "homebrew", "Cellar", "jq", "1.7.1")}},
+	}
+	nc := []inventory.NotChecked{
+		{Kind: inventory.KindCask, Name: "cursor", Version: "1.2,abc",
+			Location: filepath.Join(caskroom, "cursor", "1.2,abc"), Reason: inventory.ReasonUnparsed},
+	}
+	got := CaskTokens(comps, nc)
+	want := map[string]bool{"google-chrome": true, "cursor": true}
+	if !maps.Equal(got, want) {
+		t.Errorf("tokens = %v, want %v", got, want)
 	}
 }

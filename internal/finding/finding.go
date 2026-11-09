@@ -57,6 +57,12 @@ type Finding struct {
 	// compare it with an earlier scan (MoreUrgent). It is not part of the
 	// JSON, because its content is already shown by the fields above.
 	Facts Facts `json:"-"`
+	// App is the named apps shard entry of the app of the finding, set by
+	// ApplyAppGuides; it is nil for a default entry and for any other
+	// component. internal/things reads it for the description, the links
+	// and the effort of an app (R511). It is not part of the JSON, because
+	// the thing gives those fields once for the whole app.
+	App *feed.AppGuide `json:"-"`
 }
 
 // Blast says how far a problem reaches, so the developer can judge it. It
