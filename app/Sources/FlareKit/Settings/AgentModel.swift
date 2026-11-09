@@ -77,7 +77,10 @@ public final class AgentModel: ObservableObject {
     public init(runner: some SettingsRunning, confirmer: some AccessConfirming, engine: URL? = nil) {
         self.runner = runner
         self.confirmer = confirmer
-        self.engine = engine
+        // On macOS 15, Bundle.url(forAuxiliaryExecutable:) gives a URL
+        // relative to the MacOS folder, whose path(percentEncoded:) is only "flare-engine";
+        // the terminal command needs the full path.
+        self.engine = engine?.absoluteURL
     }
 
     /// load reads the stored access, and the setup lines once. The tab calls

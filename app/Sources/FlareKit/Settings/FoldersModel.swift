@@ -85,7 +85,10 @@ public final class FoldersModel: ObservableObject {
     ) {
         self.runner = runner
         self.picker = picker
-        self.engine = engine
+        // On macOS 15, Bundle.url(forAuxiliaryExecutable:) gives a URL
+        // relative to the MacOS folder, whose path(percentEncoded:) is only "flare-engine";
+        // the terminal command needs the full path.
+        self.engine = engine?.absoluteURL
         self.scanNow = scanNow
     }
 

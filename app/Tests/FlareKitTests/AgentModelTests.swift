@@ -33,7 +33,10 @@ final class FakeConfirmer: AccessConfirming {
 }
 
 /// The engine of the app bundle, named in the terminal command of a refusal.
-private let bundleEngine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+/// It is relative to the MacOS folder, as Bundle.url(forAuxiliaryExecutable:)
+/// gives it on macOS 15: its path(percentEncoded:) is only "flare-engine".
+private let bundleEngine = URL(
+    filePath: "flare-engine", relativeTo: URL(filePath: "/Applications/Flare.app/Contents/MacOS/"))
 
 @MainActor
 @Test func theTabShowsTheStoredAccessAndTheSetupLines() async {

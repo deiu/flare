@@ -290,7 +290,9 @@ func aRefusedChangeSaysSo(name: String, chosen: [String], command: String?) asyn
     let scans = ScanCount()
     let model = FoldersModel(
         runner: runner, picker: FakeFolderPicker(chosen.map(folderURL)),
-        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+        // Relative to the MacOS folder, as Bundle.url(forAuxiliaryExecutable:)
+        // gives it on macOS 15: its path(percentEncoded:) is only "flare-engine".
+        engine: URL(filePath: "flare-engine", relativeTo: URL(filePath: "/Applications/Flare.app/Contents/MacOS/"))
     ) { scans.count += 1 }
     await model.load()
     await model.add()
