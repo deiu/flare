@@ -567,6 +567,20 @@ On 2026-11-09 the app was changed to build and run on macOS 15 with Swift 6.1 (`
 
 Tell the agent what looks wrong.
 
+## 4i. Feed workflow handover, please verify
+
+On 2026-11-09 the feed workflow was built (`.github/workflows/feed.yml`, `deploy/ci/`, spec `docs/superpowers/specs/2026-11-09-feed-pipeline-in-ci-design.md`, section 5.8). An agent tested `flare-export` with a test project and a test key only, and the scripts with a fake `aws`. It did not start the workflow, set a secret or touch a bucket. Do these steps **(owner)**. The commands are in `deploy/ci/README.md`.
+
+1. **Set up.** Make the bucket `flare-state` and its token, write `state.credentials`, and set the four secrets (`deploy/ci/README.md`, sections 1 and 2). `gh secret list` shows four names.
+2. **The handover run.** After a Docker run reports fewer NVD lookups than 1,000, stop the Docker service with `make docker-stop` once a run has ended. Run `flare-export` into a new empty folder, then `deploy/ci/state.sh put <folder>` (section 3 of the README). Both end with exit code 0, and the folder holds `pipeline.db`, `feed/manifest.json` and `cache/`.
+3. **The first run by hand.** Start `gh workflow run feed` (or the Actions tab) with `new_store` off. The run must pass every step: the tests, the restore, the pipeline, "Check the bucket" and the save of the state. Its summary shows the lines of the sources and `manifest seq=` with the next seq after the last Docker publish. `feed.flarescan.dev/manifest.json` shows that seq (look at it in a browser or with `curl`; agents never do this).
+4. **The time.** Read the time of the restore and of the save in the run log. Their sum, with the 60 minutes of `--timeout`, must fit the job limit of 90 minutes. Read the Actions minutes of the run, and check that 60 runs of that length stay under 2,000 minutes (README, section 4).
+5. **A failed run keeps the state.** Change the name of the bucket in the workflow only in a test copy of your own (or ask the agent for a test commit on a branch, which you start by hand): with the name `flare-state-wrong` the "Restore the state" step fails, GitHub sends the email, and `states/` in `flare-state` still holds the same 3 archives and the same `current`. Do not merge that change.
+6. **The fallback once.** Disable the workflow, start Docker with `make docker-start NEW_FEED=1`, wait for its first run, and run `docker compose exec pipeline flare-pipeline upload --accept-drops` once (README, section 6). The feed must keep its seq growing, and the apps must still sync. Then stop Docker and enable the workflow again, with a new handover.
+7. **Then Task 5.** When steps 2 to 4 pass, tell the agent to prepare the commit with the `schedule`. After you commit it, the Docker service stays stopped.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

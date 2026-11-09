@@ -90,7 +90,7 @@ curl -I http://127.0.0.1:8787/manifest.json
 
 Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the folder on the Mac, which the volume does not update.
 
-Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources (a config folder of your own, `FLARE_PIPELINE_CONFIG_DIR`) and the NVD key (`.env`).
+The owner plans to move the writer of the public feed to a GitHub workflow; the Docker service is then the fallback (`deploy/ci/README.md`). Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources (a config folder of your own, `FLARE_PIPELINE_CONFIG_DIR`) and the NVD key (`.env`).
 
 ### Publish the feed every hour with launchd
 

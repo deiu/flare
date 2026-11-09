@@ -33,6 +33,7 @@ RUN apk add --no-cache git ca-certificates tzdata \
 COPY --from=build /out/flare-pipeline /usr/local/bin/flare-pipeline
 COPY deploy/docker/hourly.sh /usr/local/bin/flare-hourly
 COPY deploy/docker/import.sh /usr/local/bin/flare-import
+COPY deploy/docker/export.sh /usr/local/bin/flare-export
 # Compose mounts a config folder over /etc/flare-pipeline in the pipeline
 # service, so nothing else that a run needs may go into this folder. The
 # copy here is for the feed service, which has no mount and reads only

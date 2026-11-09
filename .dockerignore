@@ -10,4 +10,5 @@
 !mapping
 !deploy/docker/hourly.sh
 !deploy/docker/import.sh
+!deploy/docker/export.sh
 !deploy/docker/pipeline.yaml

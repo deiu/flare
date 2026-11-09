@@ -1,5 +1,7 @@
 # Run the feed service with Docker
 
+After the handover of `deploy/ci/README.md`, the feed workflow (`.github/workflows/feed.yml`) is the writer of the public feed, and this Docker service is the fallback. Until the handover, this service is the writer. Never run the service and the workflow together. `flare-export` (`deploy/docker/export.sh`) copies the state of the volume into a Mac folder for the handover.
+
 `docker-compose.yml` in the repo root runs the feed service in Docker Desktop. It has two services:
 
 - `pipeline` runs `flare-pipeline run` once an hour and publishes the signed feed into the volume `flare_feed-data`.
