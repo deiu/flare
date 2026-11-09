@@ -589,7 +589,7 @@ On 2026-11-09 the owner decided that the app connects Claude Desktop with one bu
 
 1. **The button.** Open Settings, Agent access. Click "Connect to Claude Desktop". Claude Desktop opens with its own install dialog for Flare. Install it, then check that Claude Desktop lists Flare under Settings, Extensions (remove an old `flare` entry in `claude_desktop_config.json` first, or you get two servers).
 2. **The button when it cannot work.** Quit Claude Desktop and move it out of Applications for a minute: the button is off and says "Claude Desktop is not installed." Put it back and open the tab again: the button is on.
-3. **Claude Code.** Run the line from the tab (it has `--scope user`) in one folder, then run `claude mcp list` in a different folder. Flare shows in both.
+3. **Claude Code.** First remove the older entry of this repo folder, which was added without a scope and would win over the new one there: `claude mcp remove flare --scope local` in the repo folder. Then run the line from the tab (it has `--scope user`) in one folder, then run `claude mcp list` in a different folder. Flare shows in both.
 4. **ChatGPT desktop.** The Codex block is named "Codex and ChatGPT desktop". Add it to `~/.codex/config.toml`, or follow the line under the block (Settings, MCP servers, Add server, STDIO, the engine path, argument `mcp`). Restart ChatGPT. Turn agent access on, and ask ChatGPT what Flare says to fix first. If the ChatGPT app has no such menu in your version, tell the agent.
 
 Tell the agent what looks wrong.
