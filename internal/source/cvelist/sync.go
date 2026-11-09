@@ -21,6 +21,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -177,6 +178,10 @@ func (r *run) warn(msg string) {
 	r.log.Warn(msg, "source", sourceName)
 }
 
+// githubAPIHost is the only host that gets the GitHub token. It is a variable
+// only so that a test can point it at its own server.
+var githubAPIHost = "api.github.com"
+
 // listReleases returns the last releases, oldest first. It fails when there are none.
 func (r *run) listReleases(ctx context.Context) ([]releaseInfo, error) {
 	api := r.env.Cfg.Sources.CVEListReleasesAPI
@@ -185,6 +190,15 @@ func (r *run) listReleases(ctx context.Context) ([]releaseInfo, error) {
 		sep = "&"
 	}
 	hdr := http.Header{"Accept": {"application/vnd.github+json"}}
+	// GitHub runners share IP addresses, and GitHub allows only 60 requests an
+	// hour per address with no token, so a CI job sends its own token. It goes
+	// to the GitHub API only: a configured URL on another host never gets it,
+	// and the asset downloads never carry it.
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		if u, perr := url.Parse(api); perr == nil && u.Host == githubAPIHost {
+			hdr.Set("Authorization", "Bearer "+token)
+		}
+	}
 	resp, err := r.env.Fetch.Get(ctx, fmt.Sprintf("%s%sper_page=%d", api, sep, releasesPerAPI), fetch.Conditional{}, hdr)
 	if err != nil {
 		return nil, err

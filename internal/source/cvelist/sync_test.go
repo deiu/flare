@@ -96,6 +96,8 @@ type fakeCVE struct {
 	releases []release // any order; the API lists newest first
 	hits     []string  // download paths in order
 	apiURLs  []string
+	apiAuth  []string // Authorization header of each releases request
+	dlAuth   []string // Authorization header of each download request
 }
 
 func newFakeCVE(t *testing.T) *fakeCVE {
@@ -113,6 +115,7 @@ func (f *fakeCVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if r.URL.Path == "/releases" {
 		f.apiURLs = append(f.apiURLs, r.URL.String()+" "+r.Header.Get("Accept"))
+		f.apiAuth = append(f.apiAuth, r.Header.Get("Authorization"))
 		type asset struct {
 			Name string `json:"name"`
 			URL  string `json:"browser_download_url"`
@@ -139,6 +142,7 @@ func (f *fakeCVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(out)
 		return
 	}
+	f.dlAuth = append(f.dlAuth, r.Header.Get("Authorization"))
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/dl/"), "/")
 	if len(parts) == 2 {
 		for _, rl := range f.releases {
@@ -703,4 +707,72 @@ func TestCVEListDamagedCachedBaselineDownloadsAgain(t *testing.T) {
 		"/dl/" + tag(day1, "1400") + "/2026-11-03_all_CVEs_at_midnight.zip.zip",
 		"/dl/" + tag(day1, "1400") + "/2026-11-03_delta_CVEs_at_1400Z.zip",
 	})
+}
+
+// tokenHarness is a harness with one release that has a baseline, so a sync
+// makes one releases request and at least one download request.
+func tokenHarness(t *testing.T, token string) *harness {
+	t.Helper()
+	t.Setenv("GITHUB_TOKEN", token)
+	h := newHarness(t)
+	h.f.add(baseRelease(t, "2026-11-03", "1500", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+	return h
+}
+
+// pointAPIHostAt makes the fake server count as api.github.com.
+func pointAPIHostAt(t *testing.T, h *harness) {
+	t.Helper()
+	old := githubAPIHost
+	githubAPIHost = strings.TrimPrefix(h.f.URL, "http://")
+	t.Cleanup(func() { githubAPIHost = old })
+}
+
+func TestCVEListSendsTheGitHubTokenOnlyToTheGitHubAPI(t *testing.T) {
+	h := tokenHarness(t, "tok")
+	pointAPIHostAt(t, h)
+	h.sync()
+	h.f.mu.Lock()
+	defer h.f.mu.Unlock()
+	if len(h.f.apiAuth) == 0 || h.f.apiAuth[0] != "Bearer tok" {
+		t.Errorf("releases request Authorization = %q, want the bearer token", h.f.apiAuth)
+	}
+	if len(h.f.dlAuth) == 0 {
+		t.Fatal("no download request was made, so the check proves nothing")
+	}
+	for _, a := range h.f.dlAuth {
+		if a != "" {
+			t.Errorf("a download request carried Authorization %q, want none", a)
+		}
+	}
+}
+
+func TestCVEListSendsNoTokenToAnotherHost(t *testing.T) {
+	h := tokenHarness(t, "tok")
+	h.sync()
+	h.f.mu.Lock()
+	defer h.f.mu.Unlock()
+	if len(h.f.apiAuth) == 0 {
+		t.Fatal("no releases request was made, so the check proves nothing")
+	}
+	for _, a := range h.f.apiAuth {
+		if a != "" {
+			t.Errorf("releases request to another host carried Authorization %q, want none", a)
+		}
+	}
+}
+
+func TestCVEListSendsNoTokenWhenNoneIsSet(t *testing.T) {
+	h := tokenHarness(t, "")
+	pointAPIHostAt(t, h)
+	h.sync()
+	h.f.mu.Lock()
+	defer h.f.mu.Unlock()
+	if len(h.f.apiAuth) == 0 {
+		t.Fatal("no releases request was made, so the check proves nothing")
+	}
+	for _, a := range h.f.apiAuth {
+		if a != "" {
+			t.Errorf("releases request carried Authorization %q with no token set, want none", a)
+		}
+	}
 }
