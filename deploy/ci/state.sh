@@ -126,12 +126,32 @@ cmd_put() {
 	done
 	[ -n "$names" ] || die "$dir holds no state"
 	key="states/$(date -u +%Y%m%dT%H%M%SZ)-$label.tar.zst"
+	# macOS tar adds "._*" members for extended attributes (the files of the
+	# Mac carry com.apple.provenance) and pax headers for them; GNU tar on the
+	# runner would extract those as real files. COPYFILE_DISABLE stops the
+	# first, --no-xattrs the second (GNU tar knows it from 1.27).
 	# $names is a list of fixed words without spaces.
 	# shellcheck disable=SC2086
-	{ tar -cf - -C "$dir" $names || : >"$tmp/failed"; } | zstd -q -T0 >"$tmp/state.tar.zst" || : >"$tmp/failed"
+	{ COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$dir" $names || : >"$tmp/failed"; } | zstd -q -T0 >"$tmp/state.tar.zst" || : >"$tmp/failed"
 	[ ! -e "$tmp/failed" ] || die "cannot make the archive"
 	sha=$(sha256_of "$tmp/state.tar.zst")
+	[ -n "$sha" ] || die "cannot compute the SHA-256"
 	printf 'key=%s\nsha256=%s\n' "$key" "$sha" >"$tmp/current"
+	# One second and one label give one name. An upload under a name that is
+	# taken would overwrite an archive that "current" may still name, before
+	# the pointer moves.
+	rc=0
+	pointer_exists || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		read_pointer
+		[ "$pointer_key" != "$key" ] || die "$key is the current state; retry in a second"
+	elif [ "$rc" -ne 3 ]; then
+		die "cannot read the bucket"
+	fi
+	if s3 ls "s3://$bucket/$key" >"$tmp/ls.out" 2>"$tmp/ls.err"; then
+		die "$key already exists; retry in a second"
+	fi
+	[ ! -s "$tmp/ls.err" ] || die "cannot read the bucket"
 	s3 cp "$tmp/state.tar.zst" "s3://$bucket/$key" >/dev/null || die "cannot upload $key"
 	s3 cp "$tmp/current" "s3://$bucket/current" >/dev/null || die "cannot upload the pointer"
 	echo "state.sh: saved $key"

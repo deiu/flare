@@ -1,0 +1,8 @@
+#!/bin/sh
+# A fake date for the tests of state.sh: with FAKE_NOW set it prints that
+# text, so that a test can make two puts name the same archive.
+if [ -n "${FAKE_NOW:-}" ]; then
+	echo "$FAKE_NOW"
+else
+	exec /bin/date "$@"
+fi

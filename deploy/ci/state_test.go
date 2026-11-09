@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -22,6 +23,13 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	if _, err := exec.LookPath("zstd"); err != nil {
 		t.Skip("zstd is not installed")
+	}
+	// Go's test cache keys on the files that a test opens, so a change to
+	// the script or the fake makes the test run again.
+	for _, f := range []string{"state.sh", "testdata/aws", "testdata/date"} {
+		if _, err := os.ReadFile(f); err != nil {
+			t.Fatal(err)
+		}
 	}
 	root := t.TempDir()
 	creds := filepath.Join(t.TempDir(), "state.credentials")
@@ -216,9 +224,7 @@ func TestStateFailedArchiveUploadKeepsTheOldPointer(t *testing.T) {
 	}
 
 	writeFiles(t, src, map[string]string{"pipeline.db": "second"})
-	// Another label, as in the workflow, where each run has its own ID; the
-	// same label within one second would name the same archive.
-	e.extra = []string{"FAKE_S3_FAIL=states/", "FLARE_STATE_LABEL=second"}
+	e.extra = []string{"FAKE_S3_FAIL=states/", "FAKE_NOW=20260102T030405Z"}
 	if code, out := e.run("put", src); code != 1 {
 		t.Fatalf("exit %d, want 1: %s", code, out)
 	}
@@ -284,6 +290,71 @@ func TestStateSendsTheR2ChecksumSettings(t *testing.T) {
 			if !strings.Contains(l, want) {
 				t.Fatalf("call %q lacks %q", l, want)
 			}
+		}
+	}
+}
+
+func TestStatePutWithATakenKeyKeepsTheCurrentState(t *testing.T) {
+	e := newEnv(t)
+	first := map[string]string{"pipeline.db": "first"}
+	src := t.TempDir()
+	writeFiles(t, src, first)
+	e.extra = []string{"FAKE_NOW=20260102T030405Z"}
+	mustRun(t, e, "put", src)
+	pointer, err := os.ReadFile(e.bucketFile("current"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archives, _ := filepath.Glob(e.bucketFile("states/*.tar.zst"))
+	archive, err := os.ReadFile(archives[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFiles(t, src, map[string]string{"pipeline.db": "second"})
+	if code, out := e.run("put", src); code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, out)
+	}
+	after, _ := os.ReadFile(e.bucketFile("current"))
+	archiveAfter, _ := os.ReadFile(archives[0])
+	if string(after) != string(pointer) || !bytes.Equal(archiveAfter, archive) {
+		t.Fatal("the pointer or its archive changed")
+	}
+	dst := filepath.Join(t.TempDir(), "restored")
+	mustRun(t, e, "get", dst)
+	equalTrees(t, readTree(t, dst), first)
+}
+
+func TestStatePutLeavesNoMacMetadataInTheArchive(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS tar writes extended attributes")
+	}
+	e := newEnv(t)
+	src := t.TempDir()
+	writeFiles(t, src, map[string]string{"feed/manifest.json": "{}", "pipeline.db": "database"})
+	if out, err := exec.Command("xattr", "-w", "com.example.test", "x", filepath.Join(src, "feed/manifest.json")).CombinedOutput(); err != nil {
+		t.Fatalf("xattr: %v: %s", err, out)
+	}
+	mustRun(t, e, "put", src)
+
+	archives, _ := filepath.Glob(e.bucketFile("states/*.tar.zst"))
+	raw, err := exec.Command("sh", "-c", `zstd -dc "$1"`, "sh", archives[0]).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The pax headers of extended attributes (macOS tar writes them for
+	// the provenance mark of every file) are in the raw bytes, not in the
+	// list of members.
+	if bytes.Contains(raw, []byte("xattr")) {
+		t.Fatal("the archive holds extended attributes")
+	}
+	list, err := exec.Command("sh", "-c", `zstd -dc "$1" | tar -tf -`, "sh", archives[0]).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Split(string(list), "\n") {
+		if strings.HasPrefix(filepath.Base(name), "._") {
+			t.Fatalf("the archive holds %s", name)
 		}
 	}
 }
