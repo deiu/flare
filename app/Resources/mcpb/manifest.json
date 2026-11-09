@@ -1,0 +1,37 @@
+{
+  "manifest_version": "0.3",
+  "name": "flare",
+  "display_name": "Flare",
+  "version": "0.0.0",
+  "description": "Shows which known vulnerabilities affect the apps, tools, code dependencies and Docker images on this Mac, and what to do about each one.",
+  "author": {
+    "name": "Andrei Sambra"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/flare-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/flare-mcp",
+      "args": []
+    }
+  },
+  "tools": [
+    { "name": "flare_status", "description": "Flare status" },
+    { "name": "flare_actions", "description": "Fix actions" },
+    { "name": "flare_updates", "description": "Updates to do" },
+    { "name": "flare_update", "description": "Details of one update" },
+    { "name": "flare_findings", "description": "Findings by key" },
+    { "name": "flare_repo_plan", "description": "Repo fix plan" },
+    { "name": "flare_finding", "description": "Details of one finding" },
+    { "name": "flare_marked", "description": "Marked findings" },
+    { "name": "flare_not_checked", "description": "What Flare could not check" },
+    { "name": "flare_notifications", "description": "Flare notifications" },
+    { "name": "flare_scan", "description": "Run a Flare scan" },
+    { "name": "flare_mark_irrelevant", "description": "Mark a finding as not relevant" },
+    { "name": "flare_unmark", "description": "Remove a mark" }
+  ],
+  "compatibility": {
+    "platforms": ["darwin"]
+  }
+}

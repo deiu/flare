@@ -182,7 +182,15 @@ It prints the lines for Claude Code, Cursor and Codex. For Claude Code:
 claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
 ```
 
-`agent setup` does not print a line for Claude Desktop. For Claude Desktop, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and open Claude Desktop again:
+`agent setup` does not print a line for Claude Desktop. For Claude Desktop, install the Flare Desktop Extension. Claude Desktop then shows the Flare icon for the server.
+
+1. `make app` builds the extension into `build/Flare.mcpb` (and puts a copy in the app). `make mcpb` builds only the extension.
+2. If `~/Library/Application Support/Claude/claude_desktop_config.json` has a `flare` entry under `mcpServers`, remove that entry first. Otherwise Claude Desktop runs two Flare servers.
+3. Double-click `build/Flare.mcpb`, or drag it into Claude Desktop, Settings, Extensions.
+
+The extension holds no engine. It runs `/Applications/Flare.app/Contents/MacOS/flare-engine mcp`, so install the app first. A new app needs no new extension.
+
+Without the extension, add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit and open Claude Desktop again. Claude Desktop then shows the letter "F" and not the Flare icon:
 
 ```json
 {

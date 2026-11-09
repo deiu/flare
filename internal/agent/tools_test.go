@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -571,5 +572,36 @@ func TestANotificationCursorGoesStaleWhenTheTableChanges(t *testing.T) {
 				t.Errorf("the second page: error code %q, want %q", code, tt.wantCode)
 			}
 		})
+	}
+}
+
+// The Claude Desktop Extension (app/Resources/mcpb/manifest.json, built by
+// scripts/build-mcpb.sh) lists the tools for Claude Desktop to show before
+// the server runs. A tool that is renamed or added here and not there would
+// show a wrong list, so the manifest must name every tool of the server, in
+// its order, with its title.
+func TestTheDesktopExtensionListsEveryToolWithItsTitle(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "app", "Resources", "mcpb", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var want, got []string
+	for _, tl := range (&server{}).tools() {
+		want = append(want, tl.tool.Name+": "+toolTitles[tl.tool.Name])
+	}
+	for _, tl := range manifest.Tools {
+		got = append(got, tl.Name+": "+tl.Description)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the manifest lists\n%s\nbut the server has\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

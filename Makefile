@@ -9,7 +9,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
-	harness app notarize install test-go test-swift docs test check fixture live clean
+	harness app mcpb notarize install test-go test-swift docs test check fixture live clean
 
 help:
 	@echo "make engine          build bin/flare-engine"
@@ -20,7 +20,8 @@ help:
 	@echo "make docker-stop     stop the Docker feed service (a run stops without a publish; the data stays)"
 	@echo "make docker-rebuild  build again with new base images and restart; publishes the real feed"
 	@echo "make harness         build bin/flare-harness"
-	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc)"
+	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc) and build/Flare.mcpb"
+	@echo "make mcpb            build only build/Flare.mcpb, the Claude Desktop Extension (installs nothing)"
 	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
 	@echo "make install         quit Flare, replace /Applications/Flare.app with build/Flare.app and open it (does not build)"
 	@echo "make test-go         go vet and go test -race"
@@ -102,6 +103,12 @@ harness:
 
 app:
 	scripts/build-app.sh
+
+# The Claude Desktop Extension alone. make app builds it too and puts it in
+# the app. It runs the engine of /Applications/Flare.app, so it needs no
+# build of the app.
+mcpb:
+	scripts/build-mcpb.sh
 
 notarize:
 	scripts/build-app.sh --notarize

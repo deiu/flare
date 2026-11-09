@@ -1,6 +1,8 @@
 #!/bin/bash
-# Builds build/Flare.app: the Swift app with the Go engine inside it.
-# It never installs, copies to /Applications, launches or runs anything.
+# Builds build/Flare.app: the Swift app with the Go engine inside it, and
+# build/Flare.mcpb, the Claude Desktop Extension (scripts/build-mcpb.sh),
+# which it also puts in the app. It never installs, copies to
+# /Applications, launches or runs anything.
 #
 #   scripts/build-app.sh             local build: Apple Development identity,
 #                                    else ad hoc
@@ -184,6 +186,12 @@ plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Resources"
 cp app/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
+# The Claude Desktop Extension (build/Flare.mcpb) goes into the app as well,
+# so that the app can offer it to Claude Desktop. It also goes in before the
+# signing, so the signature covers it. It carries the version of this build.
+scripts/build-mcpb.sh "$version"
+cp build/Flare.mcpb "$app/Contents/Resources/Flare.mcpb"
+
 # Sign the inner engine first, then the bundle. No --deep, so each
 # signature stays its own.
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"
@@ -239,6 +247,7 @@ if [ "$notarize" = 1 ]; then
 fi
 
 echo "bundle: $app"
+echo "extension: $repo/build/Flare.mcpb"
 echo "version: $version"
 echo "build: $build"
 echo "commit: $commit"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# The entry point of the Flare Desktop Extension (scripts/build-mcpb.sh).
+# It runs the engine of the installed app and not a copy in the extension,
+# so the extension never runs an older engine than the app, and the engine
+# keeps the signature of the app. exec replaces this shell, so the engine
+# gets the stdin and stdout of Claude Desktop, and its parent is Claude
+# Desktop. The MCPB format needs the entry point to be a file in the bundle,
+# which is why this short script exists.
+engine=/Applications/Flare.app/Contents/MacOS/flare-engine
+if [ ! -x "$engine" ]; then
+	echo "flare-mcp: $engine is missing; install Flare.app in /Applications" >&2
+	exit 1
+fi
+exec "$engine" mcp "$@"
