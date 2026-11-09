@@ -7,6 +7,9 @@ const (
 	ShardSignals = "signals"
 	ShardEOL     = "eol"
 	ShardMapping = "mapping"
+	// ShardApps holds app update guidance, one entry per app, written by the
+	// pipeline from mapping/apps.yaml (spec 5.1).
+	ShardApps = "apps"
 )
 
 // The shards that replace the legacy signals shard (spec 5.7). An app that

@@ -175,7 +175,7 @@ type VendorProduct struct {
 }
 
 // Entry is one line of a shard file. A put sets exactly one of Vuln, Signal,
-// EOL or Product. A del sets none.
+// EOL, Product or App. A del sets none.
 type Entry struct {
 	Op      string    `json:"op"`
 	ID      string    `json:"id"`
@@ -183,4 +183,5 @@ type Entry struct {
 	Signal  *Signal   `json:"signal,omitempty"`
 	EOL     *EOLCycle `json:"eol,omitempty"`
 	Product *Product  `json:"product,omitempty"`
+	App     *AppGuide `json:"app,omitempty"`
 }

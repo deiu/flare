@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,10 @@ func sampleEntries() []Entry {
 			AppleExploited: true, EPSS: 0.5, Percentile: 0.9,
 		}},
 		{Op: OpDel, ID: "CVE-2026-0003"},
+		{Op: OpPut, ID: "chrome", App: &AppGuide{
+			ID: "chrome", Name: "Google Chrome", BundleIDs: []string{"com.google.Chrome"},
+			UpdateSteps: []string{"Open {name}."}, Casks: []string{"google-chrome"},
+		}},
 	}
 }
 
@@ -272,5 +277,46 @@ func TestReadEntriesRefusesHugeWindow(t *testing.T) {
 				t.Fatalf("err = %v, want nil", err)
 			}
 		})
+	}
+}
+
+func TestAnAppEntryHasTheBytesOfTheContract(t *testing.T) {
+	e := Entry{Op: OpPut, ID: "chrome", App: &AppGuide{
+		ID: "chrome", Name: "Google Chrome", BundleIDs: []string{"com.google.Chrome"},
+		Description:     "A web browser from Google.",
+		Updates:         UpdatesSelf,
+		UpdateSteps:     []string{"Open {name}.", "Choose {name}, then Check for Updates."},
+		RelaunchSteps:   []string{"Quit {name} and open it again."},
+		Casks:           []string{"google-chrome"},
+		ReleaseNotesURL: "https://chromereleases.googleblog.com/",
+		HomepageURL:     "https://www.google.com/chrome/",
+	}}
+	got, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/app-entry.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != strings.TrimSuffix(string(want), "\n") {
+		t.Fatalf("app entry bytes changed:\n got=%s\nwant=%s", got, want)
+	}
+}
+
+func TestValidCaskTokenAcceptsOnlyTheHomebrewPattern(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want bool
+	}{
+		{"google-chrome", true}, {"firefox@esr", true}, {"intellij-idea-ce", true},
+		{"font-fira-code+x", true}, {"a.b_c", true},
+		{"", false}, {"-x", false}, {"@x", false}, {"Google-Chrome", false},
+		{"a b", false}, {"a;rm -rf ~", false}, {"a/b", false}, {"a$(id)", false},
+		{"a\n", false},
+	} {
+		if got := ValidCaskToken(c.in); got != c.want {
+			t.Errorf("ValidCaskToken(%q) = %v, want %v", c.in, got, c.want)
+		}
 	}
 }
