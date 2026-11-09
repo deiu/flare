@@ -10,7 +10,6 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory/macapps"
 	"github.com/deiu/flare/internal/match"
-	"github.com/deiu/flare/internal/testfeed"
 )
 
 type noProcs struct{}
@@ -62,7 +61,7 @@ func TestMacAppsOddPlistGivesNotSureAndNotChecked(t *testing.T) {
 // still gives the app findings with their update action, because the
 // guidance changes no match (R508).
 func TestAFeedWithoutTheAppsShardListsItMissing(t *testing.T) {
-	o := codeOptions(t, feedWithoutApps(t))
+	o := codeOptions(t, feedWithout(t, "apps.jsonl"))
 	o.Areas = []string{AreaMac}
 	o.Procs = noProcs{}
 	contents := filepath.Join(o.Root, "Applications", "Google Chrome.app", "Contents")
@@ -93,29 +92,4 @@ func TestAFeedWithoutTheAppsShardListsItMissing(t *testing.T) {
 	if updates == 0 {
 		t.Errorf("no Chrome finding has the update_app action: %v", keysOf(out.Findings))
 	}
-}
-
-// feedWithoutApps builds the frozen seq1 feed with every shard but apps, as a
-// feed of a pipeline from before the apps shard.
-func feedWithoutApps(t *testing.T) string {
-	t.Helper()
-	src := filepath.Join(testfeed.Root(), "seq1")
-	dir := t.TempDir()
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.Name() == "apps.jsonl" {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(src, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, e.Name()), raw, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return builtFeed(t, dir)
 }

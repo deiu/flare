@@ -803,8 +803,9 @@ func TestOneResolveOfTheFoldersServesTheWholeScan(t *testing.T) {
 	}
 }
 
-// feedWithoutNPM builds the frozen seq1 feed with every shard but npm.
-func feedWithoutNPM(t *testing.T) string {
+// feedWithout builds the frozen seq1 feed with every shard but the one in
+// file (for example "npm.jsonl"), as a feed that does not list that shard.
+func feedWithout(t *testing.T, file string) string {
 	t.Helper()
 	src := filepath.Join(testfeed.Root(), "seq1")
 	dir := t.TempDir()
@@ -813,7 +814,7 @@ func feedWithoutNPM(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() == "npm.jsonl" {
+		if e.Name() == file {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(src, e.Name()))
@@ -838,7 +839,7 @@ func TestRunKeepsFirstSeenUntilACoveredScanMissesTheFinding(t *testing.T) {
 	feeds := map[string]string{
 		"seq1":   builtFeed(t, "seq1"),
 		"seq2":   builtFeed(t, seq2Dirs...),
-		"no-npm": feedWithoutNPM(t),
+		"no-npm": feedWithout(t, "npm.jsonl"),
 	}
 	// The same seq 2 feed, whose npm files cannot be read: npm is stale.
 	gone := t.TempDir()
@@ -950,7 +951,9 @@ func TestRunShardWithNoDataGoesToNotChecked(t *testing.T) {
 		wantStale   bool
 		wantMissing bool
 	}{
-		{"a shard that the feed does not list", feedWithoutNPM, false, true},
+		{"a shard that the feed does not list", func(t *testing.T) string {
+			return feedWithout(t, "npm.jsonl")
+		}, false, true},
 		{"a shard whose file is gone", func(t *testing.T) string {
 			dir := t.TempDir()
 			m := testfeed.Build(t, dir, "seq1")
