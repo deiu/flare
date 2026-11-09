@@ -685,8 +685,13 @@ func TestSetupPrintsConfigThatParses(t *testing.T) {
 	if !strings.Contains(out.String(), s.ClaudeCode) || !strings.Contains(out.String(), s.Cursor) || !strings.Contains(out.String(), s.Codex) {
 		t.Errorf("Setup output does not hold the three snippets:\n%s", out.String())
 	}
-	if want := `claude mcp add flare -- '/Applications/Flare Engine/bin/flare-engine' mcp`; s.ClaudeCode != want {
+	if want := `claude mcp add --scope user flare -- '/Applications/Flare Engine/bin/flare-engine' mcp`; s.ClaudeCode != want {
 		t.Errorf("Claude Code line = %s, want %s", s.ClaudeCode, want)
+	}
+	// The ChatGPT desktop app reads the Codex file, so the Codex block must
+	// name it, or a ChatGPT user would not look there.
+	if !strings.Contains(out.String(), "Codex and ChatGPT desktop (add to ~/.codex/config.toml):") {
+		t.Errorf("Setup output does not name ChatGPT desktop for the Codex block:\n%s", out.String())
 	}
 	var cursor struct {
 		MCPServers map[string]struct {

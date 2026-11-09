@@ -13,7 +13,7 @@ import (
 
 // AgentSnippets are the configuration entries for one engine path.
 type AgentSnippets struct {
-	ClaudeCode string // a shell command
+	ClaudeCode string // a shell command, for every project of the user
 	Cursor     string // a JSON object for ~/.cursor/mcp.json
 	Codex      string // a TOML table for ~/.codex/config.toml
 }
@@ -23,7 +23,7 @@ type AgentSnippets struct {
 func Snippets(path string) AgentSnippets {
 	quoted, _ := json.Marshal(path)
 	return AgentSnippets{
-		ClaudeCode: "claude mcp add flare -- " + shellQuote(path) + " mcp",
+		ClaudeCode: "claude mcp add --scope user flare -- " + shellQuote(path) + " mcp",
 		Cursor:     fmt.Sprintf("{\n  \"mcpServers\": {\n    \"flare\": {\n      \"command\": %s,\n      \"args\": [\"mcp\"]\n    }\n  }\n}", quoted),
 		// A JSON string is a valid TOML basic string for every path: both
 		// escape the quote, the backslash and the control characters.
@@ -44,7 +44,7 @@ Cursor (add to ~/.cursor/mcp.json):
 
 %s
 
-Codex (add to ~/.codex/config.toml):
+Codex and ChatGPT desktop (add to ~/.codex/config.toml):
 
 %s
 

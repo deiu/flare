@@ -254,7 +254,8 @@ final class AppModel: ObservableObject {
         }
         // Access goes on only from the "Turn on" button of the tab's dialog,
         // never from a stored value or an argument; see AgentModel.
-        agent = AgentModel(runner: runner, confirmer: SheetAccessConfirmer(), engine: engine)
+        agent = AgentModel(
+            runner: runner, confirmer: SheetAccessConfirmer(), engine: engine, claudeDesktop: SystemClaudeDesktop())
         // The summary reads the time from the app's UserDefaults (ruling
         // R194). The calendar follows the Mac, so a change of the time zone
         // moves the summary to the chosen wall clock time of the new zone.

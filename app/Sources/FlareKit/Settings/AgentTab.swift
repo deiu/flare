@@ -43,7 +43,7 @@ struct AgentTab: View {
                     if let problem = model.problem {
                         AgentProblemLine(problem: problem)
                     }
-                    SetupSection(lines: model.setupLines)
+                    SetupSection(model: model)
                 }
             }
         }
@@ -126,7 +126,7 @@ private struct AgentProblemLine: View {
 /// person can set up the agent before access goes on; the MCP server
 /// answers with no data until then.
 private struct SetupSection: View {
-    let lines: String?
+    @ObservedObject var model: AgentModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -139,8 +139,16 @@ private struct SetupSection: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let lines {
+            ClaudeDesktopRow(model: model)
+            if let lines = model.setupLines {
                 SetupBlock(lines: lines)
+                if let words = model.chatGPTWords {
+                    Text(words)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -148,6 +156,38 @@ private struct SetupSection: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .overlay(alignment: .top) { Rule() }
     }
+}
+
+/// ClaudeDesktopRow is the "Connect to Claude Desktop" button. It is off
+/// with its reason when Claude Desktop or the extension file is missing.
+private struct ClaudeDesktopRow: View {
+    @ObservedObject var model: AgentModel
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Button {
+                model.connectClaudeDesktop()
+            } label: {
+                Text("Connect to Claude Desktop")
+                    .font(Theme.font(11, .medium))
+                    .foregroundStyle(enabled ? Theme.accent : Theme.muted)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            if case .unavailable(let reason) = model.desktop {
+                Text(reason)
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var enabled: Bool { model.desktop == .ready }
 }
 
 /// SetupBlock is the engine's setup text in full, in a mono block with one

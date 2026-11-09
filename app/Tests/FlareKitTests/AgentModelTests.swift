@@ -298,3 +298,85 @@ func setupLinesWithAControlCharacterAreNotShown(name: String, engine: URL, lines
     await load.value
     #expect(model.problem == nil)
 }
+
+/// FakeClaudeDesktop stands in for Claude Desktop and the extension file:
+/// it opens nothing and records what the model asked to open.
+@MainActor
+final class FakeClaudeDesktop: ClaudeDesktopOpening {
+    var file: URL?
+    var app: URL?
+    var opened: [(file: URL, app: URL)] = []
+
+    init(file: URL?, app: URL?) {
+        self.file = file
+        self.app = app
+    }
+
+    func extensionFile() -> URL? { file }
+    func appURL() -> URL? { app }
+    func open(_ file: URL, with app: URL) { opened.append((file, app)) }
+}
+
+// The button shows only when the bundle carries Flare.mcpb and Claude Desktop
+// is installed; with either missing it is off and says which one.
+@MainActor
+@Test(arguments: [
+    (true, true, ClaudeDesktopButton.ready),
+    (true, false, ClaudeDesktopButton.unavailable(AgentModel.noDesktopWords)),
+    (false, true, ClaudeDesktopButton.unavailable(AgentModel.noExtensionWords)),
+    (false, false, ClaudeDesktopButton.unavailable(AgentModel.noExtensionWords)),
+] as [(Bool, Bool, ClaudeDesktopButton)])
+func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, want: ClaudeDesktopButton) async {
+    let desktop = FakeClaudeDesktop(
+        file: hasFile ? URL(filePath: "/Applications/Flare.app/Contents/Resources/Flare.mcpb") : nil,
+        app: hasApp ? URL(filePath: "/Applications/Claude.app") : nil)
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true), claudeDesktop: desktop)
+    await model.load()
+    #expect(model.desktop == want)
+}
+
+// A build with no opener at all (nothing wired) is a build with no extension.
+@MainActor
+@Test func aModelWithNoOpenerHasNoClaudeDesktopButton() async {
+    let model = AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true))
+    await model.load()
+    #expect(model.desktop == .unavailable(AgentModel.noExtensionWords))
+}
+
+// The press opens exactly the bundle's file with Claude Desktop, and nothing
+// else; a press while the button is off opens nothing.
+@MainActor
+@Test func connectingOpensTheBundledFileWithClaudeDesktop() async {
+    let file = URL(filePath: "/Applications/Flare.app/Contents/Resources/Flare.mcpb")
+    let app = URL(filePath: "/Applications/Claude.app")
+    let desktop = FakeClaudeDesktop(file: file, app: app)
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true), claudeDesktop: desktop)
+    await model.load()
+    model.connectClaudeDesktop()
+    #expect(desktop.opened.count == 1)
+    #expect(desktop.opened.first?.file == file)
+    #expect(desktop.opened.first?.app == app)
+
+    // Claude Desktop is removed after the tab showed: the press opens
+    // nothing and the button turns off.
+    desktop.app = nil
+    model.connectClaudeDesktop()
+    #expect(desktop.opened.count == 1)
+    #expect(model.desktop == .unavailable(AgentModel.noDesktopWords))
+}
+
+// The ChatGPT desktop line names the engine path of this app, so the person
+// can type it into ChatGPT; a path with a control character gets no line.
+@MainActor
+@Test func theChatGPTLineNamesTheEngine() {
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true), engine: bundleEngine)
+    #expect(model.chatGPTWords?.contains("command /Applications/Flare.app/Contents/MacOS/flare-engine, argument mcp") == true)
+    let odd = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true),
+        engine: URL(filePath: "/Applications/x\u{1B}y/flare-engine"))
+    #expect(odd.chatGPTWords == nil)
+    #expect(AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true)).chatGPTWords == nil)
+}

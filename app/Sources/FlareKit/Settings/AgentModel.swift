@@ -66,17 +66,33 @@ public final class AgentModel: ObservableObject {
     /// action began while it read.
     private var actions = 0
 
+    /// Whether the "Connect to Claude Desktop" button can open the
+    /// extension. The tab reads it at each load, because the person can
+    /// install Claude Desktop while the app runs.
+    @Published public private(set) var desktop = ClaudeDesktopButton.unavailable(AgentModel.noExtensionWords)
+
+    public nonisolated static let noExtensionWords = "This build of Flare has no Claude Desktop extension."
+    public nonisolated static let noDesktopWords = "Claude Desktop is not installed."
+
     private let runner: any SettingsRunning
     private let confirmer: any AccessConfirming
     private let engine: URL?
+    private let claudeDesktop: (any ClaudeDesktopOpening)?
 
     /// Makes the model. `confirmer` shows the dialog with the warning;
     /// `engine` is the engine binary, named in the terminal command of a
     /// refused enable and checked before the setup lines show (nil gives no
     /// command and no check of the path).
-    public init(runner: some SettingsRunning, confirmer: some AccessConfirming, engine: URL? = nil) {
+    ///
+    /// `claudeDesktop` opens the extension file; nil gives a button that is
+    /// off with the reason that this build has no extension.
+    public init(
+        runner: some SettingsRunning, confirmer: some AccessConfirming, engine: URL? = nil,
+        claudeDesktop: (any ClaudeDesktopOpening)? = nil
+    ) {
         self.runner = runner
         self.confirmer = confirmer
+        self.claudeDesktop = claudeDesktop
         // On macOS 15, Bundle.url(forAuxiliaryExecutable:) gives a URL
         // relative to the MacOS folder, whose path(percentEncoded:) is only "flare-engine";
         // the terminal command needs the full path.
@@ -86,6 +102,7 @@ public final class AgentModel: ObservableObject {
     /// load reads the stored access, and the setup lines once. The tab calls
     /// it each time it shows, because a terminal can turn access on or off.
     public func load() async {
+        refreshDesktop()
         // A read changes nothing, so it does not turn the switch off. An
         // action shows the state itself when it ends, so a load that starts
         // while one runs has nothing to add, and its answer could be older
@@ -115,6 +132,39 @@ public final class AgentModel: ObservableObject {
         case .failure(.failed(let line)):
             problem = .failed(line)
         }
+    }
+
+    /// refreshDesktop reads whether the extension file and Claude Desktop
+    /// are there. The button shows only when both are.
+    func refreshDesktop() {
+        guard let claudeDesktop, claudeDesktop.extensionFile() != nil else {
+            desktop = .unavailable(Self.noExtensionWords)
+            return
+        }
+        desktop = claudeDesktop.appURL() == nil ? .unavailable(Self.noDesktopWords) : .ready
+    }
+
+    /// connectClaudeDesktop opens Flare.mcpb with Claude Desktop, which
+    /// shows its own install dialog. It needs no confirmation of ours: the
+    /// extension only runs the engine, which answers nothing until agent
+    /// access is on. It reads both places again, so a file or an app that
+    /// went since the last load opens nothing.
+    public func connectClaudeDesktop() {
+        refreshDesktop()
+        guard desktop == .ready, let claudeDesktop,
+            let file = claudeDesktop.extensionFile(), let app = claudeDesktop.appURL()
+        else { return }
+        claudeDesktop.open(file, with: app)
+    }
+
+    /// chatGPTWords is the line for the ChatGPT desktop app, which reads the
+    /// same file as Codex. It is nil when the engine is unknown or its path
+    /// holds a control character (the rule of the setup lines).
+    public var chatGPTWords: String? {
+        guard let engine else { return nil }
+        let path = engine.path(percentEncoded: false)
+        guard !FoldersModel.hasControl(path) else { return nil }
+        return "Or in the ChatGPT app: Settings, MCP servers, Add server, choose STDIO, command \(path), argument mcp, then restart ChatGPT."
     }
 
     /// turnOn shows the dialog with the warning, and runs `agent enable

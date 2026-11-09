@@ -135,7 +135,8 @@ func theAgentTabRenders(on: Bool, refused: Bool, name: String) async throws {
     runner.setup = .success(setupText)
     let model = AgentModel(
         runner: runner, confirmer: FakeConfirmer(true),
-        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"))
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
+        claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
     await model.load()
     if refused {
         runner.agentResult = .refused("this build of Flare is not signed")
@@ -154,7 +155,7 @@ private let setupText = """
 
     Claude Code (run in a terminal):
 
-    claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
+    claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
 
     Cursor (add to ~/.cursor/mcp.json):
 
@@ -167,7 +168,7 @@ private let setupText = """
       }
     }
 
-    Codex (add to ~/.codex/config.toml):
+    Codex and ChatGPT desktop (add to ~/.codex/config.toml):
 
     [mcp_servers.flare]
     command = "/Applications/Flare.app/Contents/MacOS/flare-engine"

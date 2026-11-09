@@ -157,7 +157,7 @@ Run `bin/flare-engine scan --areas docker --format text` with Docker running and
 bin/flare-engine agent setup
 ```
 
-Add the printed Claude Code line (`claude mcp add flare -- <path> mcp`), then:
+Add the printed Claude Code line (`claude mcp add --scope user flare -- <path> mcp`), then:
 
 ```sh
 bin/flare-engine agent enable
@@ -580,6 +580,17 @@ On 2026-11-09 the feed workflow was built (`.github/workflows/feed.yml`, `deploy
 7. **A wrong state bucket.** On a branch like that, set `FLARE_STATE_BUCKET: flare-state-wrong` in the env of the "Restore the state" step of `feed.yml`. The step fails before the run (`state.sh get` exits 1, "cannot read the bucket"), GitHub sends the email, and nothing in `flare-state` changes. Do not merge the branch; delete it after.
 8. **Then Task 5.** When steps 2 to 5 pass, tell the agent to prepare the commit with the `schedule`. After you commit it, the Docker service stays stopped. No writer runs between the hand run and that commit, and the feed expires 48 hours after its last publish: commit within about 36 hours, or start one hand run every 12 hours until then.
 9. **The fallback once (optional, last).** Only if you want to prove it. Disable the workflow and follow `deploy/ci/README.md` section 6 (restore the state with `state.sh get`, remove the volume, `flare-import`, `make docker-start`). The feed must continue at the next seq and the apps must still sync. The cost: Docker is the writer until the next handover, and the handover steps run again to go back to CI.
+
+Tell the agent what looks wrong.
+
+## 4j. Claude Desktop button, Claude Code scope and ChatGPT desktop, please verify
+
+On 2026-11-09 the owner decided that the app connects Claude Desktop with one button, that the Claude Code line works in every project, and that ChatGPT desktop is supported (`docs/DECISIONS.md` section 3). An agent tested the model with fakes only. It opened nothing in Claude Desktop or ChatGPT. Do these steps **(owner)** with the installed app, after `make app` and `make install`.
+
+1. **The button.** Open Settings, Agent access. Click "Connect to Claude Desktop". Claude Desktop opens with its own install dialog for Flare. Install it, then check that Claude Desktop lists Flare under Settings, Extensions (remove an old `flare` entry in `claude_desktop_config.json` first, or you get two servers).
+2. **The button when it cannot work.** Quit Claude Desktop and move it out of Applications for a minute: the button is off and says "Claude Desktop is not installed." Put it back and open the tab again: the button is on.
+3. **Claude Code.** Run the line from the tab (it has `--scope user`) in one folder, then run `claude mcp list` in a different folder. Flare shows in both.
+4. **ChatGPT desktop.** The Codex block is named "Codex and ChatGPT desktop". Add it to `~/.codex/config.toml`, or follow the line under the block (Settings, MCP servers, Add server, STDIO, the engine path, argument `mcp`). Restart ChatGPT. Turn agent access on, and ask ChatGPT what Flare says to fix first. If the ChatGPT app has no such menu in your version, tell the agent.
 
 Tell the agent what looks wrong.
 
