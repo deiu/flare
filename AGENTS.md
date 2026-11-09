@@ -205,6 +205,7 @@ gate fails on one that is not):
 - `docs/conventions/prove-each-new-test.md`: break each new test once.
 - `docs/conventions/unit-tests-do-not-sleep.md`: clocks and the network in tests.
 - `docs/conventions/doubt-means-not-sure.md`: when a match may be `certain`, and what missing data does.
+- `docs/conventions/hide-only-on-evidence.md`: when a finding may be hidden, and where a hidden input goes.
 - `docs/conventions/inventory-stays-on-the-mac.md`: what may leave the Mac, and where requests go.
 - `docs/conventions/one-change-at-a-time.md`: no refactor folded into a feature.
 - `docs/conventions/docs-in-simple-english.md`: how docs, reports and commit messages are written.
