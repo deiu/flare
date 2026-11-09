@@ -395,7 +395,7 @@ Tell the agent what looks wrong.
 
 Phase 2 of the feed hosting splits the `signals` shard into `kev`, `epss` and `severity`, and writes an Atom changelog, `changes.atom`, next to the manifest (spec `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.7 and 5.8; plan `docs/superpowers/plans/2026-11-07-feed-hosting-phases-2-3.md`, Tasks 1 to 8; rulings R381 to R386 and R398 to R406). The pipeline still publishes the old `signals` shard for apps of an older build while `legacy_signals` is true (the default). The new engine reads only the three new shards, and its database goes to schema 6. Phase 3 uploads the feed to Cloudflare R2 after each publish, when `upload.enabled` is true, and the engine treats an older manifest of the same feed as "not newer" (spec sections 5.9 to 5.15; plan Tasks 9 to 20; rulings R387 to R397 and R407 to R417). An agent built both phases with tests only. It cannot run the app, your Docker feed service, Wrangler or a real upload. Do these steps **(owner)**.
 
-State (2026-11-07): you have not run part A yet. Part B needs part A first, because the bucket gets the feed that part A checks.
+State (2026-11-09): you have not run part A. It no longer comes before part B, because the bucket gets the new feed of the second Mac, which never had the old shard (part B, state line). Part A still checks the split on the Docker feed of the other Mac and an app with real marks.
 
 ### Part A: the signals split and the changelog (phase 2)
 
@@ -446,7 +446,9 @@ Tell the agent what looks wrong.
 
 ### Part B: Cloudflare R2 (phase 3)
 
-These steps need your Cloudflare account. Do them in this order, after part A. Two commits of the agents come between steps 14 and 15. The Wrangler commands are from the Cloudflare docs of 2026-11-07 (`developers.cloudflare.com/workers/wrangler/commands/r2/`). Run the `docker compose` and `make` commands in the repo folder, as in part A. `<port>` is `FLARE_FEED_PORT` of `.env` (9787 on your Mac; 8787 when `.env` does not set it).
+State (2026-11-09): steps 1 to 7 are done, for `feed.flarescan.dev` and the bucket `flare-feed`. The bucket gets the new feed of the second Mac, not the Docker feed (`docs/DECISIONS.md`, section 3, 2026-11-09), so part A does not come first and step 8 does not apply. On that Mac, the upload config is `~/Library/Application Support/flare-pipeline/pipeline.yaml` (the config of the launchd job), and `bin/flare-pipeline --config <that file>` takes the place of `docker compose exec pipeline flare-pipeline`.
+
+These steps need your Cloudflare account. Do them in this order. Two commits of the agents come between steps 14 and 15. The Wrangler commands are from the Cloudflare docs of 2026-11-07 (`developers.cloudflare.com/workers/wrangler/commands/r2/`). Run the `docker compose` and `make` commands in the repo folder, as in part A. `<port>` is `FLARE_FEED_PORT` of `.env` (9787 on your Mac; 8787 when `.env` does not set it).
 
 1. **Decide first.** Choose the domain and the host name of the feed (`docs/DECISIONS.md` section 4, item 10). The domain must be a zone in the same Cloudflare account as the bucket.
    - **The feed is public from the first upload.** Step 4 links the bucket to `feed.<your domain>`. That address has no login and no access check. From the first upload (step 9), anyone who finds the address can download the feed. The address is not a secret.
@@ -564,7 +566,7 @@ Tell the agent what looks wrong.
    - R50 to R55, from the live QA: approved by the owner on 2026-11-05.
 3. **The memory of the Go call check.** Decided on 2026-11-05: import check first, then the call analysis with its own limits (`docs/DECISIONS.md` section 3).
 4. **The older open items** in `docs/DECISIONS.md` section 4 (weekly full sync, size target, EPSS rounding, UI design talk).
-5. **The feed hosting questions** in `docs/DECISIONS.md` section 4, items 10 and 11: the domain and host name of the feed, and when the `signals` overlap ends (`legacy_signals: false`). The source licenses (item 9) are decided and built (R420).
+5. **The feed hosting questions** in `docs/DECISIONS.md` section 4, items 9 to 11, are closed: the source licenses are built (R420), the feed host is `feed.flarescan.dev`, and the public feed has `legacy_signals: false` (2026-11-09). Item 11 stays open only for the Docker feed of the other Mac.
 
 ## 6. How to resume with an agent
 

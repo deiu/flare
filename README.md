@@ -32,9 +32,9 @@ mkdir -p ~/Library/Application\ Support/flare-pipeline
 cp pipeline.example.yaml ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
 ```
 
-The signing key signs the feed. The app trusts only the public keys in `internal/feedtrust/trust.json`, which has the owner's key. Choose one:
+The signing key signs the feed. The app trusts only the public keys in `internal/feedtrust/trust.json`, which has the owner's keys. Choose one:
 
-- **Use the owner's feed on a second Mac:** copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the pipeline Mac through a safe channel. Never put `feed.key` in Git.
+- **Use the owner's feed on a second Mac:** copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the Mac that publishes the owner's public feed through a safe channel. Never put `feed.key` in Git.
 - **Start your own feed:** run `bin/flare-pipeline keygen --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml`, then put the content of `feed.key.pub` in the `keys` list of `internal/feedtrust/trust.json` before you build the app.
 
 For `make feed`, make a file `pipeline.local.yaml` in the repo folder. Git ignores it. It can set only the sources that you want, for example:
