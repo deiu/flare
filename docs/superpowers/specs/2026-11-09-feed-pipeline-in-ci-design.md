@@ -1,6 +1,6 @@
 # Feed pipeline in GitHub Actions: design
 
-Date: 2026-11-09. Status: draft, waits for the owner's approval.
+Date: 2026-11-09. Status: approved by the owner on 2026-11-09 ("looks good").
 
 Marks: **(owner)** the owner decided it; **(my call)** the author chose it, and the owner can change it; **(builder)** left to the builder.
 
