@@ -131,6 +131,15 @@ func NewServer(o engine.Options) *mcp.Server {
 	})
 	for _, t := range s.tools() {
 		t.tool.OutputSchema = outputSchema(t.read, t.out)
+		t.tool.Title = toolTitles[t.tool.Name]
+		// Some clients read the title of the annotations; the spec gives it
+		// as the fallback of Tool.Title. The annotation is copied because the
+		// read-only one is shared by the tools.
+		if t.tool.Annotations != nil {
+			ann := *t.tool.Annotations
+			ann.Title = t.tool.Title
+			t.tool.Annotations = &ann
+		}
 		srv.AddTool(t.tool, s.handler(t.fn, t.read))
 	}
 	return srv

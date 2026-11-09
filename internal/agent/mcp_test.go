@@ -857,3 +857,39 @@ func TestTheServerAnnouncesTheAppIconAsDataURIs(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryToolHasATitleInPlainWords(t *testing.T) {
+	want := map[string]string{
+		"flare_status": "Flare status", "flare_actions": "Fix actions", "flare_things": "Things to update",
+		"flare_thing": "Details of one update", "flare_findings": "Findings by key", "flare_repo_plan": "Repo fix plan",
+		"flare_finding": "Details of one finding", "flare_marked": "Marked findings",
+		"flare_not_checked": "What Flare could not check", "flare_notifications": "Flare notifications",
+		"flare_scan": "Run a Flare scan", "flare_mark_irrelevant": "Mark a finding as not relevant", "flare_unmark": "Remove a mark",
+	}
+	ctx := context.Background()
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := NewServer(engine.Options{}).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	got := map[string]string{}
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[tool.Name] = tool.Title
+		if tool.Annotations != nil && tool.Annotations.Title != tool.Title {
+			t.Errorf("%s: the annotation title %q differs from the title %q", tool.Name, tool.Annotations.Title, tool.Title)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("tool titles = %v, want %v", got, want)
+	}
+}

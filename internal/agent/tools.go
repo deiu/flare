@@ -65,6 +65,25 @@ var statusFields = fields{
 }
 
 // tools returns the thirteen tools in the order tools/list shows them.
+// toolTitles are the names that a client shows for the tools. Without a title
+// a client turns flare_thing into "Flare thing". The tool names stay as they
+// are, because agents and configs use them.
+var toolTitles = map[string]string{
+	"flare_status":          "Flare status",
+	"flare_actions":         "Fix actions",
+	"flare_things":          "Things to update",
+	"flare_thing":           "Details of one update",
+	"flare_findings":        "Findings by key",
+	"flare_repo_plan":       "Repo fix plan",
+	"flare_finding":         "Details of one finding",
+	"flare_marked":          "Marked findings",
+	"flare_not_checked":     "What Flare could not check",
+	"flare_notifications":   "Flare notifications",
+	"flare_scan":            "Run a Flare scan",
+	"flare_mark_irrelevant": "Mark a finding as not relevant",
+	"flare_unmark":          "Remove a mark",
+}
+
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	noParams := schema()
