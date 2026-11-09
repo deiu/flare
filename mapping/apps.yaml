@@ -1,0 +1,188 @@
+# App guidance: what to do to update each Mac app. The pipeline publishes this
+# file as the apps shard, and the engine shows its steps on the update of an
+# app. It changes no match, severity or urgency.
+#
+# Keys of each entry under "apps":
+#   id                Stable ID; letters, digits and hyphens; unique.
+#   name              The app's display name. {name} in a step is this name.
+#   bundle_ids        macOS bundle IDs of the app. A bundle ID is in one entry only.
+#   description       One plain sentence, at most 140 characters.
+#   updates           How the app updates: self, app_store, homebrew_only,
+#                     vendor_download or macos.
+#   update_steps      1 to 6 steps, at most 200 characters each. One action per step.
+#   relaunch_steps    Optional, 1 to 6 steps, for an app whose relaunch differs
+#                     from the default.
+#   casks             Every Homebrew cask of the app (the engine builds the
+#                     command from an installed one; this file holds no command).
+#   release_notes_url Optional https link to the release notes.
+#   homepage_url      Optional https link to the app's home page.
+#
+# The two defaults, "default" and "default-relaunch", must exist. They hold
+# only id, name and update_steps. This file holds no command. {name} is the
+# only placeholder. To check the file: go test ./internal/appguide/
+
+apps:
+  - id: default
+    name: Any app
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates. Some apps put it under Help or in Settings."
+      - "If {name} came from the App Store, open the App Store and choose Updates instead."
+
+  - id: default-relaunch
+    name: Any app with a downloaded update
+    update_steps:
+      - "Quit {name} and open it again, so the downloaded update is used."
+
+  # Steps: https://support.google.com/chrome/answer/95414 (read 2026-11-09)
+  # Release notes and home page links were not on a page that I read.
+  - id: chrome
+    name: Google Chrome
+    bundle_ids: [com.google.Chrome]
+    description: A web browser from Google. It updates itself and asks for a relaunch.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the top right, click More, then choose Help, then About Google Chrome."
+      - "Click Relaunch to apply the update. If you do not see Relaunch, you already have the latest version."
+    relaunch_steps:
+      - "In the top right of {name}, click More, then choose Help, then About Google Chrome."
+      - "Click Relaunch. Chrome reopens your tabs, but not Incognito windows."
+    casks: [google-chrome]
+    release_notes_url: https://chromereleases.googleblog.com/
+    homepage_url: https://www.google.com/chrome/
+
+  # Steps: the vendor page https://support.mozilla.org/kb/update-firefox-latest-release
+  # did not load (read 2026-11-09), so these use the default menu path.
+  # Covers Firefox ESR too (R503).
+  - id: firefox
+    name: Mozilla Firefox
+    bundle_ids: [org.mozilla.firefox]
+    description: A web browser from Mozilla, in the release and ESR (extended support) versions.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, let it download, then restart {name} when it asks."
+    casks: [firefox, "firefox@esr"]
+    release_notes_url: https://www.mozilla.org/firefox/notes/
+    homepage_url: https://www.mozilla.org/firefox/
+
+  # Steps: https://code.visualstudio.com/docs/setup/mac gave HTTP 403 (read
+  # 2026-11-09), so these use the default menu path.
+  - id: vscode
+    name: Visual Studio Code
+    bundle_ids: [com.microsoft.VSCode]
+    description: A code editor from Microsoft. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, restart {name} when it asks."
+    casks: [visual-studio-code]
+    release_notes_url: https://code.visualstudio.com/updates
+    homepage_url: https://code.visualstudio.com/
+
+  # Steps: https://docs.cursor.com/en/account/update-access had no update steps
+  # (read 2026-11-09), so these use the default menu path.
+  - id: cursor
+    name: Cursor
+    bundle_ids: [com.todesktop.230313mzl4w4u92]
+    description: A code editor with built-in AI. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, restart {name} when it asks."
+    casks: [cursor]
+    homepage_url: https://cursor.com/
+
+  # Steps: https://docs.docker.com/desktop/settings-and-maintenance/update/ gave
+  # 404 (read 2026-11-09). The release notes page, https://docs.docker.com/desktop/release-notes/,
+  # names the "Software update" drawer and its "Check for updates" button.
+  - id: docker-desktop
+    name: Docker Desktop
+    bundle_ids: [com.docker.docker]
+    description: A tool to run containers on the Mac. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "Open the Software update drawer."
+      - "Click Check for updates."
+      - "If an update is found, download it, then restart {name} when it asks."
+    casks: [docker-desktop]
+    release_notes_url: https://docs.docker.com/desktop/release-notes/
+    homepage_url: https://www.docker.com/products/docker-desktop/
+
+  # Steps: https://iterm2.com/documentation-preferences-general.html names only
+  # the automatic update setting (read 2026-11-09), so these use the default menu path.
+  - id: iterm2
+    name: iTerm2
+    bundle_ids: [com.googlecode.iterm2]
+    description: A terminal app for the Mac. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, let it download and install, then restart {name}."
+    casks: [iterm2]
+    homepage_url: https://iterm2.com/
+
+  # Steps: the Zoom help page did not load (read 2026-11-09), so these use the
+  # default menu path.
+  - id: zoom
+    name: Zoom Workplace
+    bundle_ids: [us.zoom.xos]
+    description: A video meeting app. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, let it install, then restart {name}."
+    casks: [zoom]
+    homepage_url: https://zoom.com/
+
+  # Steps: https://www.jetbrains.com/help/idea/update.html (read 2026-11-09).
+  - id: intellij-idea
+    name: IntelliJ IDEA
+    bundle_ids: [com.jetbrains.intellij, com.jetbrains.intellij.ce]
+    description: A Java and Kotlin code editor from JetBrains. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "Choose IntelliJ IDEA, then Check for Updates."
+      - "Or click the Update IntelliJ IDEA button in the top right of the main toolbar, when it shows."
+      - "If you use the Toolbox App, click Update next to {name} there instead."
+    casks: [intellij-idea, intellij-idea-ce]
+    release_notes_url: https://www.jetbrains.com/idea/whatsnew/
+    homepage_url: https://www.jetbrains.com/idea/
+
+  # Steps: the Arc help page https://resources.arc.net/hc/en-us/articles/19228319498903-Update-Arc
+  # gave 404 (read 2026-11-09), so these use the default menu path.
+  # The cask arc exists at https://formulae.brew.sh/cask/arc (marked deprecated).
+  - id: arc
+    name: Arc
+    bundle_ids: [company.thebrowser.Browser]
+    description: A web browser from The Browser Company. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, let it download, then restart {name} when it asks."
+    casks: [arc]
+    homepage_url: https://arc.net/
+
+  # Steps: https://docs.zen-browser.app/guides/updates gave 404 (read 2026-11-09),
+  # so these use the default menu path. The cask zen exists at
+  # https://formulae.brew.sh/cask/zen.
+  - id: zen
+    name: Zen Browser
+    bundle_ids: [app.zen-browser.zen]
+    description: A web browser built on Firefox. It updates itself.
+    updates: self
+    update_steps:
+      - "Open {name}."
+      - "In the menu bar, choose {name}, then Check for Updates."
+      - "If an update is found, let it download, then restart {name} when it asks."
+    casks: [zen]
+    homepage_url: https://zen-browser.app/

@@ -8,3 +8,9 @@ import _ "embed"
 //
 //go:embed products.yaml
 var Products []byte
+
+// Apps is the content of apps.yaml. The pipeline uses it when the
+// configuration sets no apps_file.
+//
+//go:embed apps.yaml
+var Apps []byte
