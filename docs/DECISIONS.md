@@ -36,7 +36,7 @@ Next, in this order (keep this list current; remove a line when its work is done
 9. Open engine checks for the owner (row 2): QA step 8 (agent check), the container part of step 7, and the "Still open for the owner" list of the engine report.
 10. Feed hosting: when the other Mac takes the new key (section 3, 2026-11-09), set `legacy_signals: false` in its configs too. Only one Mac may upload to the bucket. The upload stops a second writer only when its seq is lower than the bucket's ("the bucket holds a newer feed than this Mac") or equal with other bytes; a store at a higher seq, such as the old Docker feed of the other Mac signed with the new key, uploads over the public feed, and the apps accept it. To move the writer: `make docker-stop` on the second Mac first, then on the other Mac a new empty volume (`make docker-start NEW_FEED=1`) with the new key and the upload on; its first run starts after the seq of the bucket (`StartAfter`).
 11. The app on macOS 15, the owner's check: `docs/QA.md` section 4h, steps 1 to 7. Check rulings R492 to R494 (section 4, item 15).
-12. App guidance, the owner's check: `docs/QA.md` section 4l, steps 1 to 6. Check rulings R503 to R516 (section 4, item 17). Before the first publish that carries the `apps` shard, rebuild the Docker service with `make docker-rebuild`, and rebuild and install the app (section 3, 2026-11-09, app guidance).
+12. App guidance, the owner's check: `docs/QA.md` section 4l, steps 1 to 8. Check rulings R503 to R516 (section 4, item 17). Before the first publish that carries the `apps` shard, rebuild the Docker service with `make docker-rebuild`, and rebuild and install the app (section 3, 2026-11-09, app guidance).
 
 Documents:
 
