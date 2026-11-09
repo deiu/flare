@@ -34,8 +34,8 @@ apps:
     update_steps:
       - "Quit {name} and open it again, so the downloaded update is used."
 
-  # Steps: https://support.google.com/chrome/answer/95414 (read 2026-11-09)
-  # Release notes and home page links were not on a page that I read.
+  # Steps: https://support.google.com/chrome/answer/95414 (read 2026-11-09).
+  # The links were not on a page that I read.
   - id: chrome
     name: Google Chrome
     bundle_ids: [com.google.Chrome]
@@ -44,17 +44,17 @@ apps:
     update_steps:
       - "Open {name}."
       - "In the top right, click More, then choose Help, then About Google Chrome."
-      - "Click Relaunch to apply the update. If you do not see Relaunch, you already have the latest version."
+      - "Click Relaunch. If you do not see Relaunch, you already have the latest version."
     relaunch_steps:
       - "In the top right of {name}, click More, then choose Help, then About Google Chrome."
-      - "Click Relaunch. Chrome reopens your tabs, but not Incognito windows."
+      - "Click Relaunch."
     casks: [google-chrome]
     release_notes_url: https://chromereleases.googleblog.com/
     homepage_url: https://www.google.com/chrome/
 
-  # Steps: the vendor page https://support.mozilla.org/kb/update-firefox-latest-release
-  # did not load (read 2026-11-09), so these use the default menu path.
-  # Covers Firefox ESR too (R503).
+  # UNVERIFIED: the Mozilla page https://support.mozilla.org/kb/update-firefox-latest-release
+  # did not load (read 2026-11-09), and Firefox is not on the Mac that wrote
+  # this file, so no menu name is confirmed. Covers Firefox ESR too (R503).
   - id: firefox
     name: Mozilla Firefox
     bundle_ids: [org.mozilla.firefox]
@@ -62,14 +62,17 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, let it download, then restart {name} when it asks."
+      - "In the menu bar, open the {name} menu and choose About {name}."
+      - "Let it download the update."
+      - "Click the button to restart {name} when it shows."
     casks: [firefox, "firefox@esr"]
     release_notes_url: https://www.mozilla.org/firefox/notes/
     homepage_url: https://www.mozilla.org/firefox/
 
-  # Steps: https://code.visualstudio.com/docs/setup/mac gave HTTP 403 (read
-  # 2026-11-09), so these use the default menu path.
+  # Menu names verified in the bundle of Visual Studio Code.app on this Mac
+  # (CFBundleName "Code"; the strings "Check for Updates..." and "Restart to
+  # Update" are in its nls.messages.json), 2026-11-09. The page
+  # https://code.visualstudio.com/docs/setup/mac gave HTTP 403.
   - id: vscode
     name: Visual Studio Code
     bundle_ids: [com.microsoft.VSCode]
@@ -77,14 +80,17 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, restart {name} when it asks."
+      - "In the menu bar, choose Code, then Check for Updates..."
+      - "Let it download the update."
+      - "Click Restart to Update when it shows."
     casks: [visual-studio-code]
     release_notes_url: https://code.visualstudio.com/updates
     homepage_url: https://code.visualstudio.com/
 
-  # Steps: https://docs.cursor.com/en/account/update-access had no update steps
-  # (read 2026-11-09), so these use the default menu path.
+  # Menu names verified in the bundle of Cursor.app on this Mac (CFBundleName
+  # "Cursor"; the string "Check for Updates..." is in its nls.messages.json),
+  # 2026-11-09. The page https://docs.cursor.com/en/account/update-access had
+  # no update steps.
   - id: cursor
     name: Cursor
     bundle_ids: [com.todesktop.230313mzl4w4u92]
@@ -92,14 +98,16 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, restart {name} when it asks."
+      - "In the menu bar, choose Cursor, then Check for Updates..."
+      - "Let it download the update."
+      - "Restart {name} when it asks."
     casks: [cursor]
     homepage_url: https://cursor.com/
 
-  # Steps: https://docs.docker.com/desktop/settings-and-maintenance/update/ gave
-  # 404 (read 2026-11-09). The release notes page, https://docs.docker.com/desktop/release-notes/,
-  # names the "Software update" drawer and its "Check for updates" button.
+  # Verified in the bundle of Docker.app on this Mac (its app.asar holds the
+  # text "select the version number in the footer" and the button "Check for
+  # updates"), 2026-11-09. The page
+  # https://docs.docker.com/desktop/settings-and-maintenance/update/ gave 404.
   - id: docker-desktop
     name: Docker Desktop
     bundle_ids: [com.docker.docker]
@@ -107,15 +115,17 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "Open the Software update drawer."
+      - "At the bottom of the window, select the version number."
       - "Click Check for updates."
-      - "If an update is found, download it, then restart {name} when it asks."
+      - "Let it download the update."
+      - "Restart {name} when it asks."
     casks: [docker-desktop]
     release_notes_url: https://docs.docker.com/desktop/release-notes/
     homepage_url: https://www.docker.com/products/docker-desktop/
 
-  # Steps: https://iterm2.com/documentation-preferences-general.html names only
-  # the automatic update setting (read 2026-11-09), so these use the default menu path.
+  # UNVERIFIED: iTerm2 is not on the Mac that wrote this file, and
+  # https://iterm2.com/documentation-preferences-general.html names only the
+  # automatic update setting (read 2026-11-09), so no menu name is confirmed.
   - id: iterm2
     name: iTerm2
     bundle_ids: [com.googlecode.iterm2]
@@ -123,13 +133,14 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, let it download and install, then restart {name}."
+      - "In the menu bar, open the {name} menu and look for Check for Updates."
+      - "Let it download the update."
+      - "Restart {name} when it asks."
     casks: [iterm2]
     homepage_url: https://iterm2.com/
 
-  # Steps: the Zoom help page did not load (read 2026-11-09), so these use the
-  # default menu path.
+  # UNVERIFIED: the Zoom help page did not load (read 2026-11-09), and Zoom is
+  # not on the Mac that wrote this file, so no menu name is confirmed.
   - id: zoom
     name: Zoom Workplace
     bundle_ids: [us.zoom.xos]
@@ -137,8 +148,9 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, let it install, then restart {name}."
+      - "In the menu bar, open the app menu and look for Check for Updates."
+      - "Let it download the update."
+      - "Restart {name} when it asks."
     casks: [zoom]
     homepage_url: https://zoom.com/
 
@@ -150,16 +162,19 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "Choose IntelliJ IDEA, then Check for Updates."
-      - "Or click the Update IntelliJ IDEA button in the top right of the main toolbar, when it shows."
+      - "In the menu bar, choose IntelliJ IDEA, then Check for Updates."
       - "If you use the Toolbox App, click Update next to {name} there instead."
     casks: [intellij-idea, intellij-idea-ce]
     release_notes_url: https://www.jetbrains.com/idea/whatsnew/
     homepage_url: https://www.jetbrains.com/idea/
 
-  # Steps: the Arc help page https://resources.arc.net/hc/en-us/articles/19228319498903-Update-Arc
-  # gave 404 (read 2026-11-09), so these use the default menu path.
-  # The cask arc exists at https://formulae.brew.sh/cask/arc (marked deprecated).
+  # Menu names verified in the bundle of Arc.app on this Mac (CFBundleName
+  # "Arc"; its MainMenu.nib holds "About Arc" and "Check for Updates"),
+  # 2026-11-09. The page
+  # https://resources.arc.net/hc/en-us/articles/19228319498903-Update-Arc gave 404.
+  # The cask arc exists at https://formulae.brew.sh/cask/arc but is deprecated
+  # with a disable date of 2026-12-22, so the Homebrew command for Arc stops
+  # working then. Keep the cask until then.
   - id: arc
     name: Arc
     bundle_ids: [company.thebrowser.Browser]
@@ -167,14 +182,15 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, let it download, then restart {name} when it asks."
+      - "In the menu bar, choose Arc, then Check for Updates."
+      - "Let it download the update."
+      - "Restart {name} when it asks."
     casks: [arc]
     homepage_url: https://arc.net/
 
-  # Steps: https://docs.zen-browser.app/guides/updates gave 404 (read 2026-11-09),
-  # so these use the default menu path. The cask zen exists at
-  # https://formulae.brew.sh/cask/zen.
+  # UNVERIFIED: https://docs.zen-browser.app/guides/updates gave 404 (read
+  # 2026-11-09), and Zen is not on the Mac that wrote this file, so no menu name
+  # is confirmed. The cask zen exists at https://formulae.brew.sh/cask/zen.
   - id: zen
     name: Zen Browser
     bundle_ids: [app.zen-browser.zen]
@@ -182,7 +198,8 @@ apps:
     updates: self
     update_steps:
       - "Open {name}."
-      - "In the menu bar, choose {name}, then Check for Updates."
-      - "If an update is found, let it download, then restart {name} when it asks."
+      - "In the menu bar, open the {name} menu and choose About {name}."
+      - "Let it download the update."
+      - "Click the button to restart {name} when it shows."
     casks: [zen]
     homepage_url: https://zen-browser.app/
