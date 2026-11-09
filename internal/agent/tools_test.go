@@ -114,15 +114,15 @@ func TestFlareActionsFiltersByUpdateAndTier(t *testing.T) {
 	c := startServer(t, o)
 	type entry struct {
 		Tier         string  `json:"tier"`
-		UpdateID      string  `json:"update_id"`
+		UpdateID     string  `json:"update_id"`
 		FindingCount int     `json:"finding_count"`
 		TopFindings  []brief `json:"top_findings"`
 	}
 	tests := []struct {
-		name       string
-		args       map[string]any
+		name        string
+		args        map[string]any
 		wantUpdates []string // the thing ID of each action, in order
-		wantCode   string
+		wantCode    string
 	}{
 		{"no filter gives every action, most urgent first", nil,
 			[]string{"repo|/code/a", "repo|/code/b", "repo|/code/a", "repo|/code/a", "repo|/code/a", "repo|/code/a"}, ""},

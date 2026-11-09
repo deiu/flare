@@ -218,7 +218,7 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 		keys = append(keys, f.Key)
 	}
 	return map[string]map[string]any{
-		"flare_update":     {"update_id": biggest(t, out, "repo")},
+		"flare_update":    {"update_id": biggest(t, out, "repo")},
 		"flare_repo_plan": {"update_id": biggestPlan(t, out)},
 		"flare_finding":   {"key": out.Findings[0].Key},
 		"flare_findings":  {"keys": keys},
