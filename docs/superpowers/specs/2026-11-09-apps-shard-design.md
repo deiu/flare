@@ -1,6 +1,6 @@
 # App guidance in the feed (`apps` shard): design
 
-Date: 2026-11-09. Status: draft, waits for the owner's approval of the whole document.
+Date: 2026-11-09. Status: approved by the owner on 2026-11-09 ("approved, build the apps shard").
 
 Marks: **(owner)** the owner decided it; **(my call)** the author chose it, and the owner can change it; **(builder)** left to the builder.
 
