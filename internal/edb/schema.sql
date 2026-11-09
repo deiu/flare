@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS products (
     json TEXT NOT NULL
 ) WITHOUT ROWID;
 
+-- The app update guidance of the apps shard, one feed.AppGuide as JSON per
+-- entry ID (spec 5.2). It is a table of its own because an apps entry has no
+-- vuln, so it has no place in records.
+CREATE TABLE IF NOT EXISTS app_guides (
+    id   TEXT PRIMARY KEY,
+    json TEXT NOT NULL
+) WITHOUT ROWID;
+
 -- The inputs that the scanners read (a lock file, an image, an app), with
 -- the fingerprint of what was read and the components and not checked
 -- entries it gave as JSON. A scan skips an input whose fingerprint did not

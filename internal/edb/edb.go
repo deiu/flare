@@ -170,7 +170,10 @@ func checkFileNotNewer(path string) error {
 // marks.gone_since and notified.gone_since. Version 4 adds notified.channel. Version 5 adds the three tables of the
 // things (things, things_done, things_tomorrow). Version 6 drops the legacy
 // signals table: the engine reads the kev, epss and severity parts of
-// signal_parts (spec 5.7).
+// signal_parts (spec 5.7). The app_guides table of the apps shard came after
+// version 6 without a new version (R509): CREATE TABLE IF NOT EXISTS makes it,
+// and an older engine ignores it and keeps reading the database, which a new
+// version would stop with ErrNewerSchema.
 const schemaVersion = 6
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT
@@ -433,7 +436,7 @@ func (d *DB) ResetFeed() error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signal_parts", "eol", "products", "matches"} {
+	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signal_parts", "eol", "products", "app_guides", "matches"} {
 		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
 			return err
 		}
@@ -461,10 +464,11 @@ func (d *DB) MarkShardsNeeded(shards []string, at time.Time) error {
 
 // prunable says whether PruneShards may drop a shard: only the package and
 // distro shards. The kev, epss and severity shards, mapping, eol and the
-// flare-* shards serve every finding, so they are never dropped.
+// flare-* shards serve every finding, so they are never dropped. The apps
+// shard is needed by every scan (R508), so it is never dropped either.
 func prunable(shard string) bool {
 	switch shard {
-	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL:
+	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL, feed.ShardApps:
 		return false
 	}
 	return !strings.HasPrefix(shard, "flare-")
@@ -634,6 +638,9 @@ func clearShard(tx *sql.Tx, shard string, ch *Changes) error {
 	case feed.ShardMapping:
 		_, err := tx.Exec(`DELETE FROM products`)
 		return err
+	case feed.ShardApps:
+		_, err := tx.Exec(`DELETE FROM app_guides`)
+		return err
 	}
 	rows, err := tx.Query(`SELECT DISTINCT ecosystem, name_norm FROM affected WHERE shard = ?`, shard)
 	if err != nil {
@@ -693,6 +700,9 @@ func applyEntry(tx *sql.Tx, shard string, e feed.Entry, ch *Changes) error {
 	case feed.ShardMapping:
 		return applyJSON(tx, put, e.ID, e.Product, `DELETE FROM products WHERE id = ?`,
 			`INSERT OR REPLACE INTO products (id, json) VALUES (?, ?)`)
+	case feed.ShardApps:
+		return applyJSON(tx, put, e.ID, e.App, `DELETE FROM app_guides WHERE id = ?`,
+			`INSERT OR REPLACE INTO app_guides (id, json) VALUES (?, ?)`)
 	}
 	return applyRecord(tx, shard, put, e, ch)
 }
@@ -884,6 +894,14 @@ func (d *DB) joinedSignal(cve string) (feed.Signal, bool, error) {
 // Products returns the product mapping, ordered by ID.
 func (d *DB) Products() ([]feed.Product, error) {
 	return queryJSON[feed.Product](d.rd, `SELECT json FROM products ORDER BY id`)
+}
+
+// AppGuides returns the app update guidance of the apps shard, ordered by
+// entry ID. A database with no apps shard (an older feed, or a sync that
+// failed) gives no guides and no error: the engine then uses its built-in
+// default steps.
+func (d *DB) AppGuides() ([]feed.AppGuide, error) {
+	return queryJSON[feed.AppGuide](d.rd, `SELECT json FROM app_guides ORDER BY id`)
 }
 
 // EOL returns the end-of-life cycles of one product, ordered by cycle entry ID.

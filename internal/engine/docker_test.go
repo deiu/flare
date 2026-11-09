@@ -235,6 +235,11 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 		// (ruling R36b).
 		{"a missing eol shard covers nothing", map[string]string{"eol": "not in the feed"}, []string{"eol"}, true, false, false},
 		{"a missing flare shard keeps only its own findings", map[string]string{"flare-macapp": "not in the feed"}, []string{"flare-macapp"}, false, true, true},
+		// The apps shard is guidance only: no finding depends on it, so a
+		// feed without it, or a failed sync of it, still clears every fixed
+		// finding (R508).
+		{"a missing apps shard keeps the coverage", map[string]string{"apps": "not in the feed"}, []string{"apps"}, false, true, true},
+		{"a stale apps shard keeps the coverage", map[string]string{"apps": "hash"}, nil, false, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

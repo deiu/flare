@@ -204,6 +204,7 @@ func TestResetFeedDeletesEverything(t *testing.T) {
 	d := openTemp(t)
 	apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")))
 	apply(t, d, feed.ShardKEV, true, 1, partPut("CVE-1", feed.Signal{KEV: &feed.KEVInfo{DateAdded: "2025-01-01"}}))
+	apply(t, d, feed.ShardApps, true, 1, appPut("default"))
 	if err := d.SetFeed("hash1", 9); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +228,50 @@ func TestResetFeedDeletesEverything(t *testing.T) {
 	}
 	if got, _ := d.Signals([]string{"CVE-1"}); len(got) != 0 {
 		t.Errorf("signal parts survived a reset: %+v", got)
+	}
+	if got, _ := d.AppGuides(); len(got) != 0 {
+		t.Errorf("app guides survived a reset: %+v", got)
+	}
+}
+
+func appPut(id string) feed.Entry {
+	return feed.Entry{Op: feed.OpPut, ID: id, App: &feed.AppGuide{ID: id, Name: id, UpdateSteps: []string{"Open {name}."}}}
+}
+
+func appIDs(t *testing.T, d *DB) []string {
+	t.Helper()
+	gs, err := d.AppGuides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{}
+	for _, g := range gs {
+		out = append(out, g.ID)
+	}
+	return out
+}
+
+// TestTheAppsShardStoresPutsDeletesAndSnapshots checks that the apps shard has
+// its own table: an apps entry carries no vuln, so it must not reach the
+// records, and a snapshot must replace every guide (spec 5.2).
+func TestTheAppsShardStoresPutsDeletesAndSnapshots(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, feed.ShardApps, false, 1, appPut("default"), appPut("chrome"))
+	gs, err := d.AppGuides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := *appPut("chrome").App
+	if len(gs) != 2 || !reflect.DeepEqual(gs[0], want) {
+		t.Errorf("AppGuides after 2 puts = %+v, want chrome first of 2", gs)
+	}
+	apply(t, d, feed.ShardApps, false, 2, del("chrome"))
+	if got := appIDs(t, d); !reflect.DeepEqual(got, []string{"default"}) {
+		t.Errorf("AppGuides after a del = %v, want [default]", got)
+	}
+	apply(t, d, feed.ShardApps, true, 3, appPut("firefox"))
+	if got := appIDs(t, d); !reflect.DeepEqual(got, []string{"firefox"}) {
+		t.Errorf("AppGuides after a snapshot = %v, want [firefox]", got)
 	}
 }
 

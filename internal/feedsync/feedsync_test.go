@@ -589,7 +589,7 @@ func TestSyncStopsWhenCancelled(t *testing.T) {
 }
 
 func TestNeededShards(t *testing.T) {
-	always := []string{"eol", "epss", "flare-apple-os", "flare-macapp", "flare-runtime", "homebrew", "kev", "mapping", "severity"}
+	always := []string{"apps", "eol", "epss", "flare-apple-os", "flare-macapp", "flare-runtime", "homebrew", "kev", "mapping", "severity"}
 	for name, tc := range map[string]struct {
 		in   []string
 		want []string

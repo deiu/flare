@@ -295,8 +295,9 @@ func TestPruneShardsKeepsNeededShardsCoreShardsAndShardsNeverMarkedNeeded(t *tes
 	}
 	apply(t, d, feed.ShardEOL, true, 1)
 	apply(t, d, feed.ShardMapping, true, 1)
+	apply(t, d, feed.ShardApps, true, 1)
 	// pypi was never marked: its last_needed is NULL.
-	mustMark(t, d, slices.Concat([]string{"debian-12", "npm", "flare-macapp", feed.ShardEOL, feed.ShardMapping}, feed.SignalShards), old)
+	mustMark(t, d, slices.Concat([]string{"debian-12", "npm", "flare-macapp", feed.ShardEOL, feed.ShardMapping, feed.ShardApps}, feed.SignalShards), old)
 
 	gone, err := d.PruneShards([]string{"debian-12"}, now, 30*24*time.Hour, true)
 	if err != nil {
@@ -305,7 +306,7 @@ func TestPruneShardsKeepsNeededShardsCoreShardsAndShardsNeverMarkedNeeded(t *tes
 	if !reflect.DeepEqual(gone, []string{"npm"}) {
 		t.Errorf("pruned %v, want only [npm]", gone)
 	}
-	for _, s := range slices.Concat([]string{"debian-12", "pypi", "flare-macapp", feed.ShardEOL, feed.ShardMapping}, feed.SignalShards) {
+	for _, s := range slices.Concat([]string{"debian-12", "pypi", "flare-macapp", feed.ShardEOL, feed.ShardMapping, feed.ShardApps}, feed.SignalShards) {
 		if _, ok, _ := d.ShardSeq(s); !ok {
 			t.Errorf("shard %s was pruned", s)
 		}

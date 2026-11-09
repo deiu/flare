@@ -48,7 +48,7 @@ func TestBuildVerifies(t *testing.T) {
 		t.Fatalf("seq = %d (built %d), want 1", m.Seq, built.Seq)
 	}
 	wantShards := []string{"npm", "pypi", "go", "homebrew", "flare-macapp", "flare-runtime",
-		"flare-apple-os", "debian-12", "alpine-v3.20", "kev", "epss", "severity", "eol", "mapping", "vscode"}
+		"flare-apple-os", "debian-12", "alpine-v3.20", "kev", "epss", "severity", "eol", "mapping", "vscode", "apps"}
 	for _, s := range wantShards {
 		if _, ok := m.Shards[s]; !ok {
 			t.Errorf("shard %s is not in the manifest", s)
