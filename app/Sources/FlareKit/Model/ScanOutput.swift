@@ -131,6 +131,12 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// other thing. Only an http or https link is kept, as for every link
     /// that the app opens (webLink).
     public let dependabotURL: URL?
+    /// What an app is, in one line, from the feed; nil when the engine gives
+    /// none. Named `about` because `description` reads as
+    /// CustomStringConvertible.
+    public let about: String?
+    /// The release notes page of an app; only a web link is kept (R515).
+    public let releaseNotesURL: URL?
     /// The keys of the active findings of the thing. A notification has no
     /// thing ID, so the app finds its thing by a shared key (ruling R182).
     public let findingKeys: [String]
@@ -139,6 +145,8 @@ public struct Thing: Decodable, Sendable, Identifiable {
         case id, place, kind, name, location, when, reason, detail, effort
         case action, actions, flaws, critical, counts, note, plan
         case dependabotURL = "dependabot_url"
+        case about = "description"
+        case releaseNotesURL = "release_notes_url"
         case notSure = "not_sure"
         case tomorrowUntil = "tomorrow_until"
         case notChecked = "not_checked"
@@ -171,6 +179,9 @@ public struct Thing: Decodable, Sendable, Identifiable {
         self.note = note.isEmpty ? nil : note
         plan = try c.decodeIfPresent([PlanFolder].self, forKey: .plan) ?? []
         dependabotURL = webLink(try c.decodeIfPresent(String.self, forKey: .dependabotURL) ?? "")
+        let about = try c.decodeIfPresent(String.self, forKey: .about) ?? ""
+        self.about = about.isEmpty ? nil : about
+        releaseNotesURL = webLink(try c.decodeIfPresent(String.self, forKey: .releaseNotesURL) ?? "")
         // An engine older than the alerts leaves the keys out.
         findingKeys = try c.decodeIfPresent([String].self, forKey: .findingKeys) ?? []
     }

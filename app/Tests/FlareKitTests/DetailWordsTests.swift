@@ -138,3 +138,15 @@ func aPackageRowSaysWhereItsVersionGoes(name: String, from: String, to: String, 
 func aDirectPackageSaysItsManifestLine(name: String, manifest: String, line: Int, want: String?) {
     #expect(manifestWords(manifest, line: line) == want, "\(name)")
 }
+
+// Only an app has release notes in the detail view; the engine writes the
+// link for apps only, and the kind check keeps any other thing from showing
+// a link it was never meant to carry.
+@Test(arguments: [
+    ("an app with a link", "app", #", "release_notes_url": "https://example.com/notes""#, URL(string: "https://example.com/notes")),
+    ("an app without a link", "app", "", nil),
+    ("a repo with a link", "repo", #", "release_notes_url": "https://example.com/notes""#, nil),
+] as [(String, String, String, URL?)])
+func releaseNotesLinkIsForAnAppOnly(name: String, kind: String, extra: String, want: URL?) throws {
+    #expect(releaseNotesLink(for: try thing(kind: kind, extra: extra)) == want, "\(name)")
+}

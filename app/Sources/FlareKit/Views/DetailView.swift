@@ -68,10 +68,21 @@ public struct DetailView: View {
             header
             // The open button sits right under the title, so the person can
             // act at once (owner, stage 1 polish), before reading why.
-            if let target = openTarget(for: thing, exists: exists) {
-                OpenButton(target: target)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
+            let target = openTarget(for: thing, exists: exists)
+            let notes = releaseNotesLink(for: thing)
+            if target != nil || notes != nil {
+                HStack {
+                    if let target {
+                        OpenButton(target: target)
+                    }
+                    Spacer(minLength: 0)
+                    if let notes {
+                        WebLinkLabel(words: "Release notes", url: notes)
+                            .frame(minHeight: 28)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
             }
             if let actions = repoActions(for: thing, editors: editors, open: folding.open), actions.hasButtons {
                 RepoButtons(actions: actions, prompt: prompt, pick: pick)
@@ -150,6 +161,13 @@ public struct DetailView: View {
                 RowTitleText(thing: thing, size: 15, weight: .semibold, lighter: .medium)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
+                if let about = thing.about {
+                    Text(about)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.soft)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let subtitle = detailSubtitle(thing) {
                     Text(subtitle)
                         .font(Theme.font(11))

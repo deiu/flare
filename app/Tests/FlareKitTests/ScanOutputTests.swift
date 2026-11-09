@@ -245,3 +245,22 @@ func readsAThingWithNoPlan(name: String, extra: String, folders: Int) throws {
     #expect(step?.checks.isEmpty ?? true, "\(name)")
     #expect(step?.packages.isEmpty ?? true, "\(name)")
 }
+
+// The guidance of an app update comes from the feed through the engine. An
+// empty description reads as none, so an empty line never shows, and a
+// release notes link that is not a web link is dropped (R515).
+@Test(arguments: [
+    ("both present", #", "description": "A text editor.", "release_notes_url": "https://example.com/notes""#,
+     "A text editor." as String?, URL(string: "https://example.com/notes")),
+    ("an empty description", #", "description": "", "release_notes_url": "https://example.com/notes""#,
+     nil, URL(string: "https://example.com/notes")),
+    ("a link of another scheme", #", "description": "A text editor.", "release_notes_url": "file:///etc/passwd""#,
+     "A text editor.", nil),
+    ("both absent", "", nil, nil),
+] as [(String, String, String?, URL?)])
+func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String, about: String?, notes: URL?) throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON(extra: extra)))
+    let thing = try #require(output.things.first, "\(name)")
+    #expect(thing.about == about, "\(name)")
+    #expect(thing.releaseNotesURL == notes, "\(name)")
+}

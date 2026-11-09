@@ -63,6 +63,12 @@ func openTarget(for thing: Thing, exists: (String) -> Bool) -> OpenTarget? {
     }
 }
 
+/// releaseNotesLink gives the release notes link of an app, or nil. Only an
+/// app has one; the engine writes it for apps only (R515).
+func releaseNotesLink(for thing: Thing) -> URL? {
+    thing.kind == "app" ? thing.releaseNotesURL : nil
+}
+
 /// CountsPart is one part of the counts line. Only the part of the flaws
 /// used in real attacks is urgent, and so warm red (README, "The urgent
 /// color").

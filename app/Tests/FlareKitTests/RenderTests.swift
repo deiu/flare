@@ -291,6 +291,33 @@ private func flawsOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 450)
 }
 
+// An app with a description, a release notes link and three steps: the
+// description under the title, the button and the link in one row.
+@MainActor
+@Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() throws {
+    let json = """
+        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+          {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
+           "name": "Example Editor", "location": "/Applications/Example Editor.app", "when": "today",
+           "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+           "effort": {"code": "download", "label": "Download the new version"},
+           "description": "A code editor with built-in terminal and extensions.",
+           "release_notes_url": "https://example.com/editor/releases",
+           "action": {"type": "update_app", "title": "Update Example Editor to 3.0.0",
+                      "steps": ["Open Example Editor.",
+                                "In the menu bar, choose Example Editor, then Check for Updates.",
+                                "If Example Editor came from the App Store, open the App Store and choose Updates instead."]},
+           "flaws": 1, "critical": 1}
+        ],
+        "texts": {"critical": "A serious flaw. Update soon."}}
+        """
+    let output = try decodeScanOutput(Data(json.utf8))
+    let image = try render(
+        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "detail-app-guide")
+    expectPopoverSized(image, minHeight: 300)
+}
+
 // A host browser like Arc: "Check for an update", the note under the counts,
 // the engine fixes named as Chrome versions and its own fix as its own.
 @MainActor
