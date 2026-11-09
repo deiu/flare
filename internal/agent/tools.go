@@ -64,7 +64,6 @@ var statusFields = fields{
 	"feed_generated": "string", "feed_age_hours": "integer", "message": "string",
 }
 
-// tools returns the thirteen tools in the order tools/list shows them.
 // toolTitles are the names that a client shows for the tools. Without a title
 // a client turns flare_thing into "Flare thing". The tool names stay as they
 // are, because agents and configs use them.
@@ -84,6 +83,7 @@ var toolTitles = map[string]string{
 	"flare_unmark":          "Remove a mark",
 }
 
+// tools returns the thirteen tools in the order tools/list shows them.
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	noParams := schema()
