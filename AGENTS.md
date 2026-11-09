@@ -134,7 +134,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   source). Set `LAUNCHD_JOB` to another label only to see
   the refusal. A volume made with `docker volume create` is not removed by
   `down --volumes`; remove it with `docker volume rm`.
-- **Commands are never data.** No text of the feed or of `mapping/apps.yaml` goes into a command. The engine builds the one command of app guidance, `brew upgrade --cask <token>`, from a token that passes `feed.ValidCaskToken` and is a folder in the Caskroom (R516).
+- **Commands are never data.** No text of the feed or of `mapping/apps.yaml` goes into a command, except a cask token that passes `feed.ValidCaskToken` and names a folder in the Caskroom of this Mac. The engine builds the one command of app guidance, `brew upgrade --cask <token>`, from it (R516).
 - **Secrets**: `feed.key` in `~/Library/Application Support/flare-pipeline/`
   signs the feed, and `r2.credentials` there writes the public bucket. Never
   commit them, never print them, never copy them into the repo, and never

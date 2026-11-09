@@ -22,7 +22,7 @@ func (appsSource) Name() string { return name }
 
 // Sync puts each entry of env.Apps and deletes entries no longer listed. A
 // Mac app of the mapping that no entry names is only a warning: it gets the
-// default steps, so the shard stays usable (R508).
+// default steps, so the shard stays usable (R503, spec 5.2).
 func (appsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error) {
 	log := env.Log
 	if log == nil {

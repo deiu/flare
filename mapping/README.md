@@ -11,7 +11,7 @@ Two files in this folder are built into the pipeline binary.
 - Write plain English steps in the app's own menu words. Use one action per step. Do not write a menu name that you did not find on the vendor page. If the page is missing, say so in the comment and use the default "Check for Updates" path.
 - Keep the limits: the description has at most 140 characters, `update_steps` has 1 to 6 steps, and each step has at most 200 characters.
 - Write no command in the file. `{name}` is the only placeholder. The engine builds the Homebrew command from the `casks` list.
-- Give each Mac app of `products.yaml` an entry, with every bundle ID and every cask of the product. A bundle ID goes in one entry only.
+- Give each Mac app of `products.yaml` an entry. The entries of one product together cover all its bundle IDs and casks, and an entry lists only the casks that install its own app (one entry per bundle ID when a product has two apps with their own casks). A bundle ID goes in one entry only.
 - Check the file: `go test ./internal/appguide/`.
 
 ## How a change reaches the Macs

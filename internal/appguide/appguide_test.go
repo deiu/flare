@@ -74,7 +74,7 @@ func TestParseRefusesAFileThatBreaksARule(t *testing.T) {
 	}
 	seven := `["a", "b", "c", "d", "e", "f", "g"]`
 	rows := []struct{ name, file string }{
-		{"no id", rep("  - id: chrome\n", "  - name: X\n")},
+		{"no id", rep("  - id: chrome\n    name: Google Chrome\n", "  - name: Google Chrome\n")},
 		{"uppercase id", rep("id: chrome", "id: Chrome")},
 		{"id twice", rep("id: firefox", "id: chrome")},
 		{"no name", rep("    name: Google Chrome\n", "")},
@@ -106,6 +106,17 @@ func TestParseRefusesAFileThatBreaksARule(t *testing.T) {
 		{"default with casks", rep("  - id: default\n", "  - id: default\n    casks: [a]\n")},
 		{"default-relaunch with updates", rep("  - id: default-relaunch\n", "  - id: default-relaunch\n    updates: self\n")},
 		{"unknown field", rep("    updates: self\n", "    updates: self\n    colour: red\n")},
+		{"blank step", rep(`["Relaunch {name}."]`, `["  "]`)},
+		{"blank name", rep("name: Google Chrome", `name: "  "`)},
+		{"blank description", rep("description: A web browser.", `description: "  "`)},
+		{"bidi override in a step", rep("Choose About.", "Choose\\u202eAbout.")},
+		{"zero width space in the name", rep("name: Google Chrome", `name: "Google\u200bChrome"`)},
+		{"line separator in the description", rep("description: A web browser.", `description: "A\u2028browser."`)},
+		{"backtick in a step", rep("Choose About.", "Run `ls`.")},
+		{"command substitution in a step", rep("Choose About.", "Run $(ls).")},
+		{"backtick in the description", rep("description: A web browser.", "description: A `web` browser.")},
+		{"command substitution in the description", rep("description: A web browser.", "description: A $(web) browser.")},
+		{"second yaml document", base + "---\napps: []\n"},
 		{"empty file", ""},
 		{"yaml that does not parse", "apps: [\n"},
 	}

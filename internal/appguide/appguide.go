@@ -1,4 +1,4 @@
-// Package appguide reads and checks the apps file (apps/apps.yaml): the
+// Package appguide reads and checks the apps file (mapping/apps.yaml): the
 // guidance of each Mac app that the pipeline publishes in the apps shard
 // (spec 5.1 and 5.2). A file that breaks a rule is refused whole, so a bad
 // file never reaches the feed.
@@ -81,6 +81,12 @@ func Parse(raw []byte, name string) (*Guides, error) {
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: parse %s: %v", ErrInvalid, name, err)
 	}
+	// A second document would be ignored by the decoder, so it is refused: a
+	// reader of the file must see all of what the pipeline publishes.
+	var extra fileDoc
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%w: %s holds more than one YAML document", ErrInvalid, name)
+	}
 	if len(doc.Apps) == 0 {
 		return nil, fmt.Errorf("%w: %s has no apps", ErrInvalid, name)
 	}
@@ -118,7 +124,7 @@ func check(e fileEntry) error {
 	if !idPattern.MatchString(e.ID) {
 		return fmt.Errorf("the id must match %s", idPattern)
 	}
-	if e.Name == "" {
+	if strings.TrimSpace(e.Name) == "" {
 		return errors.New("the name is empty")
 	}
 	if err := checkSteps("update_steps", e.UpdateSteps); err != nil {
@@ -131,8 +137,13 @@ func check(e fileEntry) error {
 	}
 	for _, s := range slices.Concat([]string{e.Name, e.Description}, e.BundleIDs, e.Casks) {
 		if hasControl(s) {
-			return errors.New("a text holds a control character")
+			return errors.New("a text holds a control or invisible formatting character")
 		}
+	}
+	// R518: guidance text is read by people and agents, so it never holds
+	// what looks like a shell command.
+	if looksLikeCommand(e.Description) {
+		return errors.New("the description holds a backtick or $(")
 	}
 	if e.ID == feed.AppDefault || e.ID == feed.AppDefaultRelaunch {
 		// R504: a default gives no description, link or cask to an app it
@@ -151,7 +162,7 @@ func check(e fileEntry) error {
 			return errors.New("a bundle ID is empty")
 		}
 	}
-	if e.Description == "" {
+	if strings.TrimSpace(e.Description) == "" {
 		return errors.New("the description is empty")
 	}
 	if utf8.RuneCountInString(e.Description) > maxDescriptionRunes {
@@ -180,11 +191,17 @@ func checkSteps(field string, steps []string) error {
 		return fmt.Errorf("%s needs 1 to %d steps", field, maxSteps)
 	}
 	for _, s := range steps {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("a step of %s is empty", field)
+		}
+		if looksLikeCommand(s) {
+			return fmt.Errorf("a step of %s holds a backtick or $(", field)
+		}
 		if utf8.RuneCountInString(s) > maxStepRunes {
 			return fmt.Errorf("a step of %s is longer than %d characters", field, maxStepRunes)
 		}
 		if hasControl(s) {
-			return fmt.Errorf("a step of %s holds a control character", field)
+			return fmt.Errorf("a step of %s holds a control or invisible formatting character", field)
 		}
 		// {name} is the only placeholder (spec 5.1).
 		if rest := strings.ReplaceAll(s, feed.AppNamePlaceholder, ""); strings.ContainsAny(rest, "{}") {
@@ -194,8 +211,16 @@ func checkSteps(field string, steps []string) error {
 	return nil
 }
 
+// hasControl reports a control character, a format character (bidi
+// overrides, zero-width characters) or a line or paragraph separator.
 func hasControl(s string) bool {
-	return strings.IndexFunc(s, unicode.IsControl) >= 0
+	return strings.IndexFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) >= 0
+}
+
+func looksLikeCommand(s string) bool {
+	return strings.Contains(s, "`") || strings.Contains(s, "$(")
 }
 
 func httpsLink(s string) bool {
