@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes app/Resources/AppIcon.icns and docs/design/ui/renders/app-icon.png
+# Makes app/Resources/AppIcon.icns, docs/design/ui/renders/app-icon.png and
+# the two MCP icons in internal/agent/
 # from the master app/Resources/AppIcon-1024.png, which
 # scripts/extract-icons.py cuts out of the owner's design image (ruling
 # R422). sips scales the master to each size of the iconset; iconutil packs
@@ -32,5 +33,12 @@ done
 iconutil -c icns -o app/Resources/AppIcon.icns "$iconset"
 cp "$master" docs/design/ui/renders/app-icon.png
 
+# The MCP server announces the icon to its clients as a data URI, so it
+# embeds two small copies (internal/agent/mcp.go). They are made here so that
+# a new master keeps them in step.
+sips -z 64 64 "$master" --out internal/agent/icon-64.png >/dev/null
+sips -z 256 256 "$master" --out internal/agent/icon-256.png >/dev/null
+
 echo "icon: app/Resources/AppIcon.icns"
+echo "mcp icons: internal/agent/icon-64.png internal/agent/icon-256.png"
 echo "render: docs/design/ui/renders/app-icon.png"

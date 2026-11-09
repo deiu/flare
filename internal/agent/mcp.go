@@ -5,6 +5,8 @@ package agent
 
 import (
 	"context"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,12 +99,32 @@ type server struct {
 	o engine.Options
 }
 
+// The app icon in two sizes, scaled from the master by
+// scripts/make-app-icon.sh. The server sends them as data URIs, so a client
+// shows the icon without a request to any host (the engine sends no inventory
+// and makes no request for this).
+var (
+	//go:embed icon-64.png
+	icon64 []byte
+	//go:embed icon-256.png
+	icon256 []byte
+)
+
+// serverIcons gives the icons that the server announces at initialize.
+func serverIcons() []mcp.Icon {
+	uri := func(b []byte) string { return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b) }
+	return []mcp.Icon{
+		{Source: uri(icon64), MIMEType: "image/png", Sizes: []string{"64x64"}},
+		{Source: uri(icon256), MIMEType: "image/png", Sizes: []string{"256x256"}},
+	}
+}
+
 // NewServer returns the MCP server with the thirteen Flare tools. Every tool is
 // added before the server runs, so the client never gets a "tools changed"
 // notification.
 func NewServer(o engine.Options) *mcp.Server {
 	s := &server{o: o}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1"}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1", Icons: serverIcons()}, &mcp.ServerOptions{
 		Instructions: "Flare tells which known vulnerabilities affect the apps, tools, code dependencies and images on this Mac, " +
 			"how urgent each one is and what to do. Start with flare_things, then flare_thing for the details of one thing. Flare never runs a fix: show the user the fix command. " +
 			PrivacyNote,

@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -810,5 +813,47 @@ func TestTheLastPassGivesOneEntry(t *testing.T) {
 	}
 	if res.IsError {
 		t.Error("isError is true, want false")
+	}
+}
+
+func TestTheServerAnnouncesTheAppIconAsDataURIs(t *testing.T) {
+	ctx := context.Background()
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := NewServer(engine.Options{}).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	icons := cs.InitializeResult().ServerInfo.Icons
+	if len(icons) == 0 {
+		t.Fatal("the server announces no icon")
+	}
+	const prefix = "data:image/png;base64,"
+	for _, ic := range icons {
+		if strings.HasPrefix(ic.Source, "http") {
+			t.Errorf("icon source %.30s would make a client fetch from a host", ic.Source)
+		}
+		b64, ok := strings.CutPrefix(ic.Source, prefix)
+		if !ok {
+			t.Fatalf("icon source %.30s is not a PNG data URI", ic.Source)
+		}
+		raw, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := img.Bounds()
+		if got := fmt.Sprintf("%dx%d", b.Dx(), b.Dy()); len(ic.Sizes) != 1 || ic.Sizes[0] != got {
+			t.Errorf("icon says sizes %v but the image is %s", ic.Sizes, got)
+		}
 	}
 }
