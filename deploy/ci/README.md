@@ -11,7 +11,8 @@ Spec: `docs/superpowers/specs/2026-11-09-feed-pipeline-in-ci-design.md`. Agents 
 - The bucket keeps the newest 3 archives and one small object, `current`, that names the newest good archive. A failed upload leaves the old state in use.
 - The state is saved after every run, also a failed one. The job fails only after the save, so you get GitHub's email and the next run starts where this one ended.
 - The runs go one at a time (`concurrency: flare-feed`). A run in progress is never cancelled.
-- `--timeout` is 60 minutes and the job limit is 90. For a `new_store` run they are 120 and 150.
+- `--timeout` is 60 minutes, the run step has a limit of 70 and the job a limit of 90. For a `new_store` run they are 120, 130 and 150.
+- A run that you start by hand and that still waits is replaced when a scheduled run queues behind it (after Task 5). Only one run waits at a time.
 
 ## 1. Make the bucket and its token
 
@@ -57,7 +58,15 @@ Do this only when a run of the Docker service reports fewer NVD lookups than its
 
 1. **Install the tools** (one time): `brew install awscli zstd` (no harm when `zstd` is there).
 2. **Stop the Docker service after a run has ended.** In the repo folder, run `docker compose logs --tail 20 pipeline` and look for "run ended". Then run `make docker-stop`. The copy must run with the service stopped, so that `pipeline.db`, `-wal` and `-shm` match.
-3. **Copy the state out of the volume** into a new empty folder on the Mac. The folder must be empty, and outside the repo:
+3. **Check the config of the Docker copy.** The workflow must publish the same shards as the Docker service, or the drop check refuses the first run. Compare the three keys that decide the shards:
+
+   ```sh
+   diff <(grep -E '^(osv_ecosystems|eol_products|legacy_signals):' "${FLARE_PIPELINE_CONFIG_DIR:-deploy/docker}/pipeline.yaml") \
+        <(grep -E '^(osv_ecosystems|eol_products|legacy_signals):' deploy/ci/pipeline.yaml)
+   ```
+
+   It must print nothing. If it prints a difference, tell the agent, and do not go on.
+4. **Copy the state out of the volume** into a new empty folder on the Mac. The folder must be empty, and outside the repo:
 
    ```sh
    mkdir ~/flare-state-export
@@ -65,7 +74,7 @@ Do this only when a run of the Docker service reports fewer NVD lookups than its
    ```
 
    The last lines show the last run of the copy. Check that `pipeline.db`, `feed/manifest.json` and `cache/` are in the folder. If `flare-export` is not found, build the image first with `make docker-build`.
-4. **Send it to the bucket:**
+5. **Send it to the bucket:**
 
    ```sh
    FLARE_STATE_CREDENTIALS="$HOME/Library/Application Support/flare-pipeline/state.credentials" \
@@ -74,11 +83,11 @@ Do this only when a run of the Docker service reports fewer NVD lookups than its
    ```
 
    The first `put` is slow: the archive is large. It ends with exit code 0.
-5. **Start one run by hand:** `gh workflow run feed`, or the Actions tab, workflow `feed`, "Run workflow" with `new_store` off. Open the run. It must publish the next seq after the one that Docker published, upload it, pass the "Check the bucket" step and save the state. A failed step sends you GitHub's email; section 5 says what to do.
-6. **Check the time.** The first runs show the real time of the restore and the save. A state archive holds all three parts: `pipeline.db` is the big one (about 1.1 GB on 2026-11-09), then the cache (about 125 MB) and the feed folder (about 40 MB). The job limit (90 minutes) leaves 30 minutes after the 60 minutes of `--timeout`: check in the run log that the restore plus the save fit in that time. If they do not, tell the agent, and do not turn the schedule on.
-7. **Delete the copy** when the run passed: `rm -rf ~/flare-state-export`. It holds the same data as the volume; it holds no key.
-8. **Check the key.** After the run, sync an engine or the app (`flare-engine sync` or "Scan now"). There must be no key error: the key of CI is the trusted key.
-9. **Then Task 5.** After the hand-started run passes and the Actions minutes fit (next section), tell the agent to prepare the commit that adds the schedule (05:17 and 17:17 UTC). You make that commit yourself. Leave the Docker service stopped from then on.
+6. **Start one run by hand:** `gh workflow run feed`, or the Actions tab, workflow `feed`, "Run workflow" with `new_store` off. Open the run. It must publish the next seq after the one that Docker published, upload it, pass the "Check the bucket" step and save the state. A failed step sends you GitHub's email; section 5 says what to do.
+7. **Check the time.** The first runs show the real time of the restore and the save. A state archive holds all three parts: `pipeline.db` is the big one (about 1.1 GB on 2026-11-09), then the cache (about 125 MB) and the feed folder (about 40 MB). The rule: the total time of the job minus the time of the run step must stay well under 20 minutes (the job limit is 90 minutes and the run step limit is 70). The restore, the save and the other steps all count. Read both times in the run log. If the difference is near 20 minutes, tell the agent, and do not turn the schedule on.
+8. **Delete the copy** when the run passed: `rm -rf ~/flare-state-export`. It holds the same data as the volume; it holds no key.
+9. **Check the key.** After the run, sync an engine or the app (`flare-engine sync` or "Scan now"). There must be no key error: the key of CI is the trusted key.
+10. **Then Task 5.** After the hand-started run passes and the Actions minutes fit (next section), tell the agent to prepare the commit that adds the schedule (05:17 and 17:17 UTC). You make that commit yourself. Leave the Docker service stopped from then on.
 
 No writer runs between the hand-started run and Task 5: Docker is stopped, the workflow has no schedule, and the feed expires 48 hours after its last publish. Commit Task 5 within about 36 hours of the hand-started run, or start one hand run every 12 hours until then.
 
@@ -97,15 +106,16 @@ The repo is private. All the private repos of the account share 2,000 free Actio
 GitHub sends an email when a run fails. Open the run and read the "Result" step.
 
 - **Exit code 1:** a fatal error, the deadline or a stop. Read the log above it.
-- **Exit code 2:** one or more sources failed. The feed was published and uploaded. A source that fails again and again needs a look.
+- **Exit code 2:** one or more sources failed. The feed was published and uploaded, and "Check the bucket" ran. A source that fails again and again needs a look.
 - **Exit code 3:** another run held the lock. It cannot happen on a fresh runner. Tell the agent.
 - **Exit code 4:** shards lost many records, and the publish or the upload was refused. Do not accept it without a look. A reset is a `new_store` run (below).
 - **Exit code 5:** the feed was published in the local folder, but the upload failed. The next run uploads what is missing.
 - **"No state in flare-state":** the bucket has no `current` object. Run the handover again (section 3), or, if the state is lost, a `new_store` run.
-- **"the bucket holds a newer feed than this Mac":** the state is behind the public feed, for example after a state upload failed. Start a `new_store` run.
-- **"The state was not saved":** the run is fine, but the next one will start from an older state. Look at the "Save the state" step. If the next run says the bucket holds a newer feed, start a `new_store` run.
+- **"the bucket holds a newer feed than this Mac":** the state is behind the public feed, for example after a state upload failed. First tell the agent: a newer good archive may still be among the newest 3 in `flare-state`, and pointing `current` at it recovers with no reset. The kept archives roll off after about 1.5 days at 2 runs a day. Only then start a `new_store` run.
+- **"The state was not saved":** the run is fine, but the next one will start from an older state. Look at the "Save the state" step. First tell the agent: a newer good archive may still be among the newest 3 in `flare-state`, and pointing `current` at it recovers with no reset. The kept archives roll off after about 1.5 days at 2 runs a day. If the next run says the bucket holds a newer feed and no archive helps, start a `new_store` run.
+- **"The old states were not pruned" (a warning):** the new state is saved. Old archives stay a little longer. No action.
 - **"The check of the bucket ended with exit code 1 (exit 1: a file is missing, holds other bytes, or the bucket cannot be read)":** the feed was uploaded, but `upload --check` found a problem. Open the "Check the bucket" step. If the file is still missing after the next run, tell the agent.
-- **"The run step has no exit code: it did not start, or it was cancelled or timed out; see the steps above":** the job limit (90 minutes) or a cancel stopped the step, or an earlier step failed. Read the steps above it. The state is still saved when the restore worked. A timeout means the run needs more than 60 minutes: tell the agent.
+- **"The run step has no exit code: it did not start, or it was cancelled or timed out; see the steps above":** the limit of the run step (70 minutes) or a cancel stopped the step, or an earlier step failed. Read the steps above it. The state is still saved when the restore worked. A timeout means the run needs more than 60 minutes: tell the agent.
 - **The tests failed:** the job stopped before it downloaded the state and before it signed anything. The public feed stays as it was. Fix the tests.
 
 The `new_store` run: start it by hand with the input `new_store` on. It starts a new store after the seq of the bucket and makes a full run. It passes `--accept-drops`, because a new store has no NVD severities and its `severity` shard can lose more than 10%. A scheduled run never passes `--accept-drops`. Use it only when the state is lost or behind. It has 120 minutes of `--timeout` and a job limit of 150.
@@ -115,7 +125,7 @@ The `new_store` run: start it by hand with the input `new_store` on. It starts a
 Use it when the workflow cannot run (for example, the Actions minutes ran out). Do not start the old Docker volume as it is: after CI moved the bucket ahead, every Docker run stops with "the bucket holds a newer feed", and `upload --accept-drops` refuses for the same reason. Bring the state back first.
 
 1. Turn the workflow off: the Actions tab, workflow `feed`, "Disable workflow". Wait until no run goes.
-2. Restore the current state into a new empty folder, with the same `FLARE_STATE_*` settings as the handover `put` (section 3, step 4):
+2. Work in the repo folder. Run `git pull` and `make docker-build` first: the CI state was written by the code at the head of `main`, so the image must hold that code. The restore needs `aws` and `zstd` (`brew install awscli zstd`). Restore the current state into a new empty folder, with the same `FLARE_STATE_*` settings as the handover `put` (section 3, step 5):
 
    ```sh
    mkdir ~/flare-state-restore
@@ -129,7 +139,7 @@ Use it when the workflow cannot run (for example, the Actions minutes ran out). 
    ```sh
    docker compose run --rm --no-deps -v "$HOME/flare-state-restore:/import:ro" --entrypoint flare-import pipeline
    ```
-5. Start the service: `make docker-start`. Its first run continues the feed at the next seq. Then `rm -rf ~/flare-state-restore`.
+5. Start the service: `make docker-start`. Its first run continues the feed at the next seq. Then `rm -rf ~/flare-state-restore`. `flare-import` does not copy the cache, so the first Docker run downloads every source again; that run is long.
 
 Only when the state cannot be read (the bucket is lost): `make docker-start NEW_FEED=1` on an empty volume starts a new store after the seq of the bucket. Its first run is refused at the upload by the drop check, so run once `docker compose exec pipeline flare-pipeline upload --accept-drops`. This publishes a `severity` shard without NVD data until the NVD gap closes again.
 

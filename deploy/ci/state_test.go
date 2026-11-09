@@ -155,16 +155,36 @@ func TestStatePutLeavesOutEveryOtherFile(t *testing.T) {
 	e := newEnv(t)
 	src := t.TempDir()
 	writeFiles(t, src, map[string]string{
-		"pipeline.db":      "database",
-		"feed.key":         "secret",
-		"r2.credentials":   "secret",
-		"pipeline.db.lock": "lock",
+		"pipeline.db":        "database",
+		"feed/manifest.json": "{}",
+		"feed.key":           "secret",
+		"r2.credentials":     "secret",
+		"pipeline.db.lock":   "lock",
 	})
 	mustRun(t, e, "put", src)
 
 	dst := filepath.Join(t.TempDir(), "restored")
 	mustRun(t, e, "get", dst)
-	equalTrees(t, readTree(t, dst), map[string]string{"pipeline.db": "database"})
+	equalTrees(t, readTree(t, dst), map[string]string{"pipeline.db": "database", "feed/manifest.json": "{}"})
+}
+
+func TestStatePutRefusesAFolderWithoutADatabaseOrAFeed(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"no database": {"feed/manifest.json": "{}", "cache/x": "c"},
+		"no feed":     {"pipeline.db": "database", "cache/x": "c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			src := t.TempDir()
+			writeFiles(t, src, files)
+			if code, out := e.run("put", src); code != 1 {
+				t.Fatalf("exit %d, want 1: %s", code, out)
+			}
+			if _, err := os.Stat(e.bucketFile("current")); err == nil {
+				t.Fatal("the pointer was written")
+			}
+		})
+	}
 }
 
 func TestStateGetWithNoPointerExitsThree(t *testing.T) {
@@ -181,7 +201,7 @@ func TestStateGetWithNoPointerExitsThree(t *testing.T) {
 func TestStateGetRefusesAnArchiveWithOtherBytes(t *testing.T) {
 	e := newEnv(t)
 	src := t.TempDir()
-	writeFiles(t, src, map[string]string{"pipeline.db": "database"})
+	writeFiles(t, src, map[string]string{"pipeline.db": "database", "feed/manifest.json": "{}"})
 	mustRun(t, e, "put", src)
 
 	archives, _ := filepath.Glob(e.bucketFile("states/*.tar.zst"))
@@ -192,7 +212,7 @@ func TestStateGetRefusesAnArchiveWithOtherBytes(t *testing.T) {
 	// check can refuse them.
 	other := newEnv(t)
 	otherSrc := t.TempDir()
-	writeFiles(t, otherSrc, map[string]string{"pipeline.db": "other database"})
+	writeFiles(t, otherSrc, map[string]string{"pipeline.db": "other database", "feed/manifest.json": "{}"})
 	mustRun(t, other, "put", otherSrc)
 	otherArchives, _ := filepath.Glob(other.bucketFile("states/*.tar.zst"))
 	b, err := os.ReadFile(otherArchives[0])
@@ -214,7 +234,7 @@ func TestStateGetRefusesAnArchiveWithOtherBytes(t *testing.T) {
 
 func TestStateFailedArchiveUploadKeepsTheOldPointer(t *testing.T) {
 	e := newEnv(t)
-	first := map[string]string{"pipeline.db": "first"}
+	first := map[string]string{"pipeline.db": "first", "feed/manifest.json": "{}"}
 	src := t.TempDir()
 	writeFiles(t, src, first)
 	mustRun(t, e, "put", src)
@@ -223,7 +243,7 @@ func TestStateFailedArchiveUploadKeepsTheOldPointer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writeFiles(t, src, map[string]string{"pipeline.db": "second"})
+	writeFiles(t, src, map[string]string{"pipeline.db": "second", "feed/manifest.json": "{}"})
 	e.extra = []string{"FAKE_S3_FAIL=states/", "FAKE_NOW=20260102T030405Z"}
 	if code, out := e.run("put", src); code != 1 {
 		t.Fatalf("exit %d, want 1: %s", code, out)
@@ -274,7 +294,7 @@ func TestStatePruneKeepsTheNewestAndTheCurrent(t *testing.T) {
 func TestStateSendsTheR2ChecksumSettings(t *testing.T) {
 	e := newEnv(t)
 	src := t.TempDir()
-	writeFiles(t, src, map[string]string{"pipeline.db": "database"})
+	writeFiles(t, src, map[string]string{"pipeline.db": "database", "feed/manifest.json": "{}"})
 	mustRun(t, e, "put", src)
 
 	log, err := os.ReadFile(filepath.Join(e.root, "calls.log"))
@@ -296,7 +316,7 @@ func TestStateSendsTheR2ChecksumSettings(t *testing.T) {
 
 func TestStatePutWithATakenKeyKeepsTheCurrentState(t *testing.T) {
 	e := newEnv(t)
-	first := map[string]string{"pipeline.db": "first"}
+	first := map[string]string{"pipeline.db": "first", "feed/manifest.json": "{}"}
 	src := t.TempDir()
 	writeFiles(t, src, first)
 	e.extra = []string{"FAKE_NOW=20260102T030405Z"}
@@ -311,7 +331,7 @@ func TestStatePutWithATakenKeyKeepsTheCurrentState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writeFiles(t, src, map[string]string{"pipeline.db": "second"})
+	writeFiles(t, src, map[string]string{"pipeline.db": "second", "feed/manifest.json": "{}"})
 	if code, out := e.run("put", src); code != 1 {
 		t.Fatalf("exit %d, want 1: %s", code, out)
 	}

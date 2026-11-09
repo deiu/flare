@@ -22,8 +22,9 @@ delta_retention: 168h
 manifest_valid_for: 48h
 # The path of a public key file. The manifest announces it as the next
 # signing key, so an app learns it with no new build. Empty means none.
-# In the container, the file must be there too: copy it into the volume with
-# "docker compose cp", or bind-mount it in a compose override file.
+# On the runner, the workflow writes no such file. To use a next key, commit
+# the public key file to the repo and give its path relative to the repo
+# folder (the workflow runs from there).
 next_key: ""
 # The base URL where the feed now lives (http:// or https://, no user, no
 # query). The manifest tells every app to read the feed there. Empty means

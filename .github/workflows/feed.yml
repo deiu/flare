@@ -92,6 +92,11 @@ jobs:
           export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
           if [ "$NEW_STORE" = "true" ]; then
             mkdir -p ~/flare/data
+            # A new store skips the restore, so nothing has read or written
+            # the state bucket yet. "prune" reads the bucket, so a wrong
+            # credential or endpoint stops the run now, not after 2 hours of
+            # work that the Save step could not keep.
+            deploy/ci/state.sh prune
             exit 0
           fi
           code=0
@@ -100,11 +105,21 @@ jobs:
             echo "No state in flare-state. Start the workflow by hand with new_store only when the state is lost (deploy/ci/README.md)."
             exit 1
           fi
-          exit "$code"
+          [ "$code" -eq 0 ] || exit "$code"
+          # The Save step refuses a folder like this too; stop before the run.
+          if [ ! -f ~/flare/data/pipeline.db ] || [ ! -d ~/flare/data/feed ]; then
+            echo "The restored state has no pipeline.db or no feed folder. Do not start a run on it; see deploy/ci/README.md section 5."
+            exit 1
+          fi
 
+      # The step limit (70 minutes, 130 for a new store) is 10 minutes above
+      # --timeout and leaves the rest of the job for the Save step. A step
+      # that hits it fails with no "code" output; the Save step still runs,
+      # and the Result step says that the run step has no exit code.
       - name: Run the pipeline
         id: run
         continue-on-error: true
+        timeout-minutes: ${{ inputs.new_store && 130 || 70 }}
         env:
           NEW_STORE: ${{ inputs.new_store }}
           FLARE_NVD_API_KEY: ${{ secrets.FLARE_NVD_API_KEY }}
@@ -127,7 +142,7 @@ jobs:
 
       - name: Check the bucket
         id: check
-        if: steps.run.outputs.code == '0'
+        if: steps.run.outputs.code == '0' || steps.run.outputs.code == '2'
         run: |
           set +e
           "$RUNNER_TEMP/flare-pipeline" upload --check --config deploy/ci/pipeline.yaml
@@ -155,7 +170,19 @@ jobs:
           fi
           export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
           deploy/ci/state.sh put ~/flare/data
-          deploy/ci/state.sh prune
+
+      # Prune only deletes old archives. A failure of it leaves the new state
+      # saved, so it is a warning and never fails the job.
+      - name: Prune the old states
+        if: always() && steps.save.outcome == 'success'
+        env:
+          FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_DEFAULT_REGION: auto
+        run: |
+          export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
+          deploy/ci/state.sh prune || echo "::warning::The old states were not pruned. The new state is saved."
 
       - name: Summary
         if: always()
@@ -189,7 +216,7 @@ jobs:
           }
           failed=0
           if [ -z "$RUN_CODE" ]; then
-            echo "The run step has no exit code: it did not start, or it was cancelled or timed out; see the steps above."
+            echo "The run step has no exit code: it did not start, or it was cancelled or hit its time limit; see the steps above."
             failed=1
           elif [ "$RUN_CODE" != "0" ]; then
             echo "The run ended with exit code $RUN_CODE ($(meaning "$RUN_CODE"))."

@@ -125,6 +125,11 @@ cmd_put() {
 		[ -e "$dir/$n" ] && names="$names $n"
 	done
 	[ -n "$names" ] || die "$dir holds no state"
+	# A state with no database or no feed folder would become "current" and
+	# the next run would start from nothing (or, with a feed and no database,
+	# from a database that does not match it).
+	[ -f "$dir/pipeline.db" ] || die "$dir has no pipeline.db; not saving it"
+	[ -d "$dir/feed" ] || die "$dir has no feed folder; not saving it"
 	key="states/$(date -u +%Y%m%dT%H%M%SZ)-$label.tar.zst"
 	# macOS tar adds "._*" members for extended attributes (the files of the
 	# Mac carry com.apple.provenance) and pax headers for them; GNU tar on the
