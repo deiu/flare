@@ -86,6 +86,11 @@ type Thing struct {
 	// every other thing.
 	Plan          []PlanFolder `json:"plan,omitempty"`
 	DependabotURL string       `json:"dependabot_url,omitempty"`
+	// Description and the two links come from the apps shard entry of an
+	// app thing (R507, R515). They are empty for every other thing.
+	Description     string `json:"description,omitempty"`
+	ReleaseNotesURL string `json:"release_notes_url,omitempty"`
+	HomepageURL     string `json:"homepage_url,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
 	// component to its paths. A repo can have two areas (code for its lock
 	// files, docker for its Dockerfiles). It is stored, not shown.
@@ -130,6 +135,10 @@ const (
 	// whether the maker has shipped the newer engine, so the person can only
 	// check for an update (stage 1 polish plan, Task 1).
 	EffortCheckUpdate = "check_update"
+	// EffortAppStore and EffortDownload say how an app gets its update. The
+	// spec gives the words (spec 5.3, R507).
+	EffortAppStore = "app_store"
+	EffortDownload = "download"
 	// EffortCheckAdvisory is a thing whose main action is check_advisory: the
 	// data cannot tell whether a fix exists, so "No fix yet" would claim too
 	// much and "Update" would promise an update that Flare cannot name
@@ -146,6 +155,8 @@ var effortLabels = map[string]string{
 	EffortCodeChange: "Code change",
 	EffortRebuild:    "Rebuild",
 	EffortNoFix:      "No fix yet",
+	EffortAppStore:   "Update in the App Store",
+	EffortDownload:   "Download the new version",
 	// Not a board D word: the stage 1 polish plan gives it.
 	EffortCheckUpdate: "Check for an update",
 	// Not a board D word: the agent dry run fixes plan, Task 5, gives it.
@@ -408,7 +419,19 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		t.DependabotURL = DependabotURL(repoOf(top.Component))
 	}
 	onlyAdvisory := !slices.ContainsFunc(fs, func(f finding.Finding) bool { return f.Action.Type != finding.ActionCheckAdvisory })
-	e := effort(t.Action, kind, top.Component, t.Plan, onlyAdvisory)
+	updates := ""
+	if kind == KindApp {
+		// fs is most urgent first, so the first entry found is the one of the
+		// most urgent finding that has one.
+		for _, f := range fs {
+			if f.App != nil {
+				t.Description, t.ReleaseNotesURL, t.HomepageURL = f.App.Description, f.App.ReleaseNotesURL, f.App.HomepageURL
+				updates = f.App.Updates
+				break
+			}
+		}
+	}
+	e := effort(t.Action, kind, top.Component, t.Plan, onlyAdvisory, updates)
 	t.Effort = Label{Code: e, Label: effortLabels[e]}
 
 	flaws, critical := map[string]bool{}, map[string]bool{}
@@ -679,7 +702,7 @@ func sameAction(a, b finding.Action) bool {
 // of a host browser is a check for an update: its type is update_app, so the
 // component of the most urgent finding, top, tells it apart. Otherwise the
 // kind decides.
-func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder, onlyAdvisory bool) string {
+func effort(a finding.Action, kind string, top inventory.Component, plan []PlanFolder, onlyAdvisory bool, updates string) string {
 	if kind == KindRepo {
 		if onlyAdvisory {
 			return EffortCheckAdvisory
@@ -706,6 +729,18 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 	}
 	if a.Type == finding.ActionUpdateApp && top.App != nil && top.App.HostProduct != "" {
 		return EffortCheckUpdate
+	}
+	// How an app updates decides the effort of its main update (R507). A
+	// homebrew_only app is one command only when the action has one.
+	if kind == KindApp && a.Type == finding.ActionUpdateApp {
+		switch {
+		case updates == feed.UpdatesAppStore:
+			return EffortAppStore
+		case updates == feed.UpdatesVendorDownload:
+			return EffortDownload
+		case updates == feed.UpdatesHomebrewOnly && a.Command != "":
+			return EffortOneCommand
+		}
 	}
 	switch kind {
 	case KindHomebrew:

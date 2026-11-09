@@ -541,6 +541,60 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 	}
 }
 
+func TestAnAppThingTakesTheGuideOfItsEntry(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	guide := &feed.AppGuide{Description: "An editor.", ReleaseNotesURL: "https://zed.dev/releases", HomepageURL: "https://zed.dev"}
+	// The less urgent finding holds the entry; the thing still takes it.
+	withGuide := fnd(zed, "CVE-2", feed.SeverityHigh, func(f *finding.Finding) { f.App = guide })
+	got := Build([]finding.Finding{fnd(zed, "CVE-1", feed.SeverityCritical), withGuide})
+	if len(got) != 1 || got[0].Description != guide.Description || got[0].ReleaseNotesURL != guide.ReleaseNotesURL || got[0].HomepageURL != guide.HomepageURL {
+		t.Fatalf("things %+v, want one with the three fields of the entry", got)
+	}
+	got = Build([]finding.Finding{fnd(zed, "CVE-1", feed.SeverityHigh)})
+	if got[0].Description != "" || got[0].ReleaseNotesURL != "" || got[0].HomepageURL != "" {
+		t.Errorf("an app with no entry has %+v, want no guide fields", got[0])
+	}
+	// A repo never takes a guide, even if a finding carried one.
+	got = Build([]finding.Finding{fnd(pkg("/r/api", "left-pad"), "CVE-1", feed.SeverityHigh, func(f *finding.Finding) { f.App = guide })})
+	if len(got) != 1 || got[0].Kind != KindRepo || got[0].Description != "" || got[0].ReleaseNotesURL != "" {
+		t.Errorf("things %+v, want one repo with no guide fields", got)
+	}
+}
+
+func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	with := func(updates, command string, changes ...func(*finding.Finding)) finding.Finding {
+		return fnd(zed, "CVE-1", feed.SeverityHigh, append(changes, func(f *finding.Finding) {
+			f.App = &feed.AppGuide{Updates: updates}
+			f.Action.Command = command
+		})...)
+	}
+	host := fnd(engineOf("/Applications/Arc.app", "arc"), "CVE-1", feed.SeverityHigh, func(f *finding.Finding) {
+		f.App = &feed.AppGuide{Updates: feed.UpdatesVendorDownload}
+	})
+	tests := []struct {
+		name string
+		f    finding.Finding
+		want string
+	}{
+		{"app store", with(feed.UpdatesAppStore, ""), EffortAppStore},
+		{"vendor download", with(feed.UpdatesVendorDownload, ""), EffortDownload},
+		{"homebrew only with a command", with(feed.UpdatesHomebrewOnly, "brew upgrade --cask zed"), EffortOneCommand},
+		{"homebrew only without a command", with(feed.UpdatesHomebrewOnly, ""), EffortUpdate},
+		{"self with a command", with(feed.UpdatesSelf, "brew upgrade --cask zed"), EffortUpdate},
+		{"app store with a relaunch", with(feed.UpdatesAppStore, "", action(finding.ActionRelaunch)), EffortRelaunch},
+		{"host engine with vendor download", host, EffortCheckUpdate},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{tt.f})
+			if len(got) != 1 || got[0].Effort.Code != tt.want || got[0].Effort.Label == "" {
+				t.Fatalf("things %+v, want one with effort %q and a label", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHiddenFindingsMakeNoThing(t *testing.T) {
 	zed := app("/Applications/Zed.app", "1")
 	low := fnd(zed, "CVE-1", feed.SeverityLow)
