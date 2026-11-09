@@ -71,7 +71,7 @@ public struct DetailView: View {
             let target = openTarget(for: thing, exists: exists)
             let notes = releaseNotesLink(for: thing)
             if target != nil || notes != nil {
-                HStack {
+                HStack(spacing: 12) {
                     if let target {
                         OpenButton(target: target)
                     }
