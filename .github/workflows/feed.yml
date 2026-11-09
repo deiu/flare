@@ -1,0 +1,198 @@
+# The feed workflow: the only writer of the public signed feed. The job holds
+# the signing key, so it uses no action except the two of GitHub that are
+# pinned to a commit, and no step prints a secret. A secret goes into a step
+# only through env:, never into the script text.
+name: feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      new_store:
+        description: "Start a new store after the bucket's seq and accept the shard drops of a reset; only when the state is lost or behind"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time, and a run that waits is never cancelled: a cancelled run
+# could stop between the upload and the save of the state.
+concurrency:
+  group: flare-feed
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.new_store && 150 || 90 }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: |
+          set -eu
+          pkgs=$(go list -deps ./cmd/flare-pipeline | grep '^github.com/deiu/flare/')
+          go vet $pkgs
+          go test $pkgs
+
+      - name: Build
+        run: |
+          set -eu
+          go build -trimpath -o "$RUNNER_TEMP/flare-pipeline" ./cmd/flare-pipeline
+
+      - name: Write the secrets
+        env:
+          FLARE_SIGNING_KEY: ${{ secrets.FLARE_SIGNING_KEY }}
+          FLARE_R2_CREDENTIALS: ${{ secrets.FLARE_R2_CREDENTIALS }}
+          FLARE_STATE_CREDENTIALS: ${{ secrets.FLARE_STATE_CREDENTIALS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir ~/flare-secrets
+          printf '%s\n' "$FLARE_SIGNING_KEY" > ~/flare-secrets/feed.key
+          printf '%s\n' "$FLARE_R2_CREDENTIALS" > ~/flare-secrets/r2.credentials
+          printf '%s\n' "$FLARE_STATE_CREDENTIALS" > ~/flare-secrets/state.credentials
+
+      # state.sh needs aws (on the runner image) and zstd; the install runs
+      # only when the image lacks zstd.
+      - name: Restore the state
+        id: state
+        env:
+          NEW_STORE: ${{ inputs.new_store }}
+          FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -eu
+          command -v aws >/dev/null
+          command -v zstd >/dev/null || sudo apt-get install -y zstd
+          export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
+          if [ "$NEW_STORE" = "true" ]; then
+            mkdir -p ~/flare/data
+            exit 0
+          fi
+          code=0
+          deploy/ci/state.sh get ~/flare/data || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "No state in flare-state. Start the workflow by hand with new_store only when the state is lost (deploy/ci/README.md)."
+            exit 1
+          fi
+          exit "$code"
+
+      - name: Run the pipeline
+        id: run
+        continue-on-error: true
+        env:
+          NEW_STORE: ${{ inputs.new_store }}
+          FLARE_NVD_API_KEY: ${{ secrets.FLARE_NVD_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          timeout=60m
+          extra=""
+          if [ "$NEW_STORE" = "true" ]; then
+            timeout=120m
+            extra="--accept-drops"
+          fi
+          set +e
+          # $extra is empty or one flag, so it is left unquoted on purpose.
+          "$RUNNER_TEMP/flare-pipeline" run --config deploy/ci/pipeline.yaml --timeout "$timeout" $extra 2>&1 | tee "$RUNNER_TEMP/run.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Check the bucket
+        id: check
+        if: steps.run.outputs.code == '0'
+        run: |
+          set +e
+          "$RUNNER_TEMP/flare-pipeline" upload --check --config deploy/ci/pipeline.yaml
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      # The state is saved after every run that has a database, also after a
+      # failed one, so that the next run starts where this one ended.
+      - name: Save the state
+        id: save
+        if: always() && steps.state.outcome == 'success'
+        env:
+          FLARE_STATE_LABEL: ${{ github.run_id }}-${{ github.run_attempt }}
+          FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -eu
+          if [ ! -f ~/flare/data/pipeline.db ]; then
+            echo "No pipeline.db, so there is no state to save."
+            exit 0
+          fi
+          export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
+          deploy/ci/state.sh put ~/flare/data
+          deploy/ci/state.sh prune
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/run.log" ]; then
+            {
+              echo '```'
+              grep -v '^time=' "$RUNNER_TEMP/run.log" || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Result
+        if: always()
+        env:
+          RUN_CODE: ${{ steps.run.outputs.code }}
+          CHECK_CODE: ${{ steps.check.outputs.code }}
+          SAVE_OUTCOME: ${{ steps.save.outcome }}
+        run: |
+          meaning() {
+            case "$1" in
+            0) echo "the run is complete" ;;
+            1) echo "fatal error, deadline or stop; see the lines above" ;;
+            2) echo "one or more sources failed; the feed was published" ;;
+            3) echo "another run holds the lock; this run did nothing" ;;
+            4) echo "the publish or the upload was refused because shards lost many records" ;;
+            5) echo "the feed was published in the local folder, but the upload failed" ;;
+            64) echo "usage error" ;;
+            *) echo "unknown exit code" ;;
+            esac
+          }
+          failed=0
+          if [ -z "$RUN_CODE" ]; then
+            echo "The run did not start; see the failed step above."
+            failed=1
+          elif [ "$RUN_CODE" != "0" ]; then
+            echo "The run ended with exit code $RUN_CODE ($(meaning "$RUN_CODE"))."
+            failed=1
+          fi
+          if [ -n "$CHECK_CODE" ] && [ "$CHECK_CODE" != "0" ]; then
+            echo "The check of the bucket ended with exit code $CHECK_CODE ($(meaning "$CHECK_CODE"))."
+            failed=1
+          fi
+          if [ "$SAVE_OUTCOME" = "failure" ]; then
+            echo "The state was not saved."
+            failed=1
+          fi
+          exit "$failed"
+
+      - name: Clean up
+        if: always()
+        run: rm -rf ~/flare-secrets
