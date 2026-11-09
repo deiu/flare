@@ -53,7 +53,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
 // fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 22
+const cacheVersion = 23
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -1286,7 +1286,9 @@ func areaOf(k inventory.Kind) string {
 // finding, the mapping resolves the products, and the eol data gives the
 // end-of-life findings. A missing or stale one of the three signal shards
 // turns coverage off. Ruling R36b applies to each of them as it did to the
-// legacy signals shard (R386): every finding depends on them.
+// legacy signals shard (R386): every finding depends on them. The apps shard
+// is guidance only and no finding depends on it, so it is not core, and a
+// missing or stale one keeps the coverage (R508).
 func coreShard(shard string) bool {
 	switch shard {
 	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL:
