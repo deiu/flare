@@ -340,6 +340,7 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	seen := map[string]bool{}
 	var comps []inventory.Component
 	unparsed, noRelease := false, false
+	var headers []string
 	for _, j := range jobs {
 		pkgs, err := extract(ctx, fsys, j.path, j.ex)
 		if cerr := ctx.Err(); cerr != nil {
@@ -364,6 +365,12 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 				noRelease = true
 				continue
 			}
+			if isKernelHeaders(p) {
+				if !slices.Contains(headers, p.binary) {
+					headers = append(headers, p.binary)
+				}
+				continue
+			}
 			key := p.ecosystem + "\x00" + name + "\x00" + version
 			if seen[key] {
 				continue
@@ -385,6 +392,15 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	if unparsed {
 		notChecked(inventory.ReasonUnparsed)
 	}
+	if len(headers) > 0 {
+		// One entry for the image, with the package names, so that the
+		// person can see what was left out.
+		slices.Sort(headers)
+		nc = append(nc, inventory.NotChecked{
+			Kind: inventory.KindImagePackage, Name: imageRef + ": " + strings.Join(headers, ", "),
+			Location: digest, Reason: inventory.ReasonKernelHeaders,
+		})
+	}
 	slices.SortFunc(comps, func(a, b inventory.Component) int {
 		if c := strings.Compare(a.Name, b.Name); c != 0 {
 			return c
@@ -401,6 +417,29 @@ func exists(fsys scalibrfs.FS, p string) bool {
 
 type osPackage struct {
 	ecosystem, name, version string
+	// binary is the name of the package as the database lists it, before it
+	// is turned into its source name.
+	binary string
+}
+
+// isKernelHeaders says whether a package is a kernel header package of a
+// Debian or Ubuntu image. These are built from the source package linux, so
+// the CVEs of the kernel would match them, but a container runs on the host's
+// kernel and headers hold no running code (ruling R517). The rule reads the
+// binary name and also needs a source that starts with linux, so a real
+// kernel (linux-image-*) and a package of another source are never skipped.
+// Alpine is left alone: its linux-headers package comes from its own origin
+// linux-headers, and its kernel CVEs name linux-lts and the other kernels.
+func isKernelHeaders(p osPackage) bool {
+	if !strings.HasPrefix(p.ecosystem, "Debian:") && !strings.HasPrefix(p.ecosystem, "Ubuntu:") {
+		return false
+	}
+	if !strings.HasPrefix(p.name, "linux") {
+		return false
+	}
+	return p.binary == "linux-libc-dev" ||
+		strings.HasPrefix(p.binary, "linux-headers-") ||
+		strings.HasPrefix(p.binary, "linux-kbuild-")
 }
 
 // extract runs one extractor on one database file and maps each package to
@@ -425,7 +464,7 @@ func extract(ctx context.Context, fsys scalibrfs.FS, p string, ex filesystem.Ext
 	}
 	out := make([]osPackage, 0, len(inv.Packages))
 	for _, pkg := range inv.Packages {
-		op := osPackage{ecosystem: pkg.Ecosystem().String(), name: pkg.Name, version: pkg.Version}
+		op := osPackage{ecosystem: pkg.Ecosystem().String(), name: pkg.Name, version: pkg.Version, binary: pkg.Name}
 		switch m := pkg.Metadata.(type) {
 		case *dpkgmeta.Metadata:
 			if m.SourceName != "" {

@@ -275,6 +275,11 @@ const (
 	// ReasonScanBudget marks an image that the scan had no time left to read
 	// (ruling R47). A later scan reads it; its stored findings stay.
 	ReasonScanBudget = "scan_budget"
+	// ReasonKernelHeaders marks the kernel header packages of an image
+	// (linux-libc-dev and the like). They are built from the source package
+	// linux, so the kernel's CVEs would match them, but a container runs on
+	// the host's kernel and headers hold no running code (ruling R517).
+	ReasonKernelHeaders = "kernel_headers"
 )
 
 // Reasons lists every reason code above. The MCP tool flare_not_checked
@@ -286,4 +291,5 @@ var Reasons = []string{
 	ReasonDockerNotRunning, ReasonImageTooLarge, ReasonLinkNotFollowed, ReasonGoCallCheckFailed,
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
+	ReasonKernelHeaders,
 }

@@ -213,6 +213,24 @@ func TestComponentsFromImageFS(t *testing.T) {
 			notChecked: inventory.ReasonDistroNotInFeed,
 		},
 		{
+			// The kernel headers of an image are built from the source
+			// package linux, but a container runs on the host's kernel, so
+			// a kernel flaw says nothing about the image. Only the openssl
+			// package stays; the headers are listed once.
+			name:       "kernel headers are skipped",
+			dir:        "testdata/debian13kernelheaders",
+			want:       []string{"Debian:13 openssl 3.0.11-1~deb12u2"},
+			notChecked: inventory.ReasonKernelHeaders,
+		},
+		{
+			// A kernel image holds running code, so its source package stays
+			// a component, even beside the headers that are skipped.
+			name:       "a kernel image is never skipped",
+			dir:        "testdata/debian13kernelimage",
+			want:       []string{"Debian:13 linux 6.12.115-2"},
+			notChecked: inventory.ReasonKernelHeaders,
+		},
+		{
 			// An image with no dpkg or apk database (distroless static,
 			// scratch, an RPM distro) must be listed, never read as safe.
 			name:       "no package database",
@@ -853,4 +871,19 @@ func TestScanImagesStoppedInsideExtractionGivesNoInput(t *testing.T) {
 			t.Errorf("inputs %d, components %d, not checked %+v; want nothing", len(res.Inputs), len(res.Components), res.NotChecked)
 		}
 	})
+}
+
+func TestKernelHeadersAreListedOncePerImageWithTheirNames(t *testing.T) {
+	_, nc, err := componentsFromFS(context.Background(), scalibrfs.DirFS("testdata/debian13kernelheaders"), "golang:1.26", "sha256:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nc) != 1 {
+		t.Fatalf("got %d not checked entries, want one for the image", len(nc))
+	}
+	for _, name := range []string{"golang:1.26", "linux-libc-dev", "linux-headers-6.12.0-1-common", "linux-kbuild-6.12.0-1"} {
+		if !strings.Contains(nc[0].Name, name) {
+			t.Errorf("entry name %q lacks %q", nc[0].Name, name)
+		}
+	}
 }

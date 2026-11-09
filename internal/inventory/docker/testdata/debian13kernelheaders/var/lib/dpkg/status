@@ -1,0 +1,36 @@
+Package: linux-libc-dev
+Status: install ok installed
+Priority: optional
+Section: devel
+Architecture: arm64
+Multi-Arch: foreign
+Source: linux
+Version: 6.12.115-2
+Description: Linux support headers for userspace development
+
+Package: linux-headers-6.12.0-1-common
+Status: install ok installed
+Priority: optional
+Section: kernel
+Architecture: all
+Source: linux
+Version: 6.12.115-2
+Description: Common header files for Linux 6.12.0-1
+
+Package: linux-kbuild-6.12.0-1
+Status: install ok installed
+Priority: optional
+Section: kernel
+Architecture: arm64
+Source: linux
+Version: 6.12.115-2
+Description: Kbuild infrastructure for Linux 6.12.0-1
+
+Package: libssl3
+Status: install ok installed
+Priority: optional
+Section: libs
+Architecture: arm64
+Source: openssl
+Version: 3.0.11-1~deb12u2
+Description: Secure Sockets Layer toolkit - shared libraries

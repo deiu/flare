@@ -594,6 +594,16 @@ On 2026-11-09 the owner decided that the app connects Claude Desktop with one bu
 
 Tell the agent what looks wrong.
 
+## 4k. Kernel headers of an image, please verify
+
+On 2026-11-09 the owner decided that Flare skips the kernel header packages of an image (`docs/DECISIONS.md` section 3, ruling R517). An agent tested it with fake image files only. Do these steps **(owner)** with Docker running, after `make app` and `make install`.
+
+1. **The false findings are gone.** Scan, then look at the images `golang:1.26` and `golang:1.25`. They no longer show 325 findings on `linux`.
+2. **The list.** Open the "not checked" list. Each of these images has one line with the reason "Kernel headers: a container uses the host's kernel", and the package names (`linux-libc-dev`) in its name.
+3. **Other findings stay.** The other packages of those images (for example `openssl`) still show their findings.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

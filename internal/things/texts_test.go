@@ -41,6 +41,7 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		inventory.ReasonFolderNotReadable,
 		inventory.ReasonCloudFolderNotWalked,
 		inventory.ReasonScanBudget,
+		inventory.ReasonKernelHeaders,
 		// Hints that a feed record carries into the reasons of a match.
 		"mapping_not_exact",
 		"no_version_range",
