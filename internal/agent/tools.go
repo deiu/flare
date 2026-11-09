@@ -31,13 +31,13 @@ import (
 const scanTimeout = 10 * time.Minute
 
 // keyParam describes the key parameter of the tools that take one.
-const keyParam = "The finding key, as flare_thing, flare_actions or flare_marked gives it."
+const keyParam = "The finding key, as flare_update, flare_actions or flare_marked gives it."
 
-// thingParam and repoParam describe the thing ID parameter of flare_thing
+// updateParam and repoParam describe the update ID parameter of flare_update
 // and of flare_repo_plan.
 const (
-	thingParam = "The ID of a thing, as flare_things gives it."
-	repoParam  = "The ID of a repo thing, as flare_things gives it (repo|<path>)."
+	updateParam = "The ID of an update, as flare_updates gives it."
+	repoParam   = "The ID of a repo update, as flare_updates gives it (repo|<path>)."
 )
 
 // namedTool is one tool with its body. A read tool answers from the saved
@@ -65,13 +65,13 @@ var statusFields = fields{
 }
 
 // toolTitles are the names that a client shows for the tools. Without a title
-// a client turns flare_thing into "Flare thing". The tool names stay as they
+// a client turns flare_update into "Flare update". The tool names stay as they
 // are, because agents and configs use them.
 var toolTitles = map[string]string{
 	"flare_status":          "Flare status",
 	"flare_actions":         "Fix actions",
-	"flare_things":          "Things to update",
-	"flare_thing":           "Details of one update",
+	"flare_updates":         "Updates to do",
+	"flare_update":          "Details of one update",
 	"flare_findings":        "Findings by key",
 	"flare_repo_plan":       "Repo fix plan",
 	"flare_finding":         "Details of one finding",
@@ -91,24 +91,24 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
 			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors and whether agent access is on."}, s.status, true, statusFields},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: schema(
-			text("thing_id", "Only the actions of this thing, as flare_things gives its ID.", false),
+			text("update_id", "Only the actions of this update, as flare_updates gives its ID.", false),
 			text("tier", "Only the actions of this tier: notify, top or list.", false),
 			limitParam, cursorParam),
-			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its thing, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_thing with the thing ID gives every finding of the thing, and flare_finding or flare_findings the details of a finding."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
-		{&mcp.Tool{Name: "flare_things", Annotations: read, InputSchema: schema(
-			text("when", "Only the things of this time word: today, this_week or later.", false),
-			text("place", "Only the things of this place: mac (apps and tools) or code.", false),
-			text("kind", "Only the things of this kind: app, macos, safari, homebrew, runtime, extension, image or repo.", false),
+			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its update, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_update with the update ID gives every finding of the update, and flare_finding or flare_findings the details of a finding."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
+		{&mcp.Tool{Name: "flare_updates", Annotations: read, InputSchema: schema(
+			text("when", "Only the updates of this time word: today, this_week or later.", false),
+			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
+			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image or repo.", false),
 			limitParam, cursorParam),
-			Description: "The things to do, in the order of the app, one page at a time: each thing with its ID, place, kind, time word (today, this_week, later), reason (a reachable thing also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. A repo thing also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_thing gives it). Every page also gives the things done since the last summary and the progress counts. flare_thing with a thing ID gives the actions and the findings of the thing, and flare_repo_plan the fix plan of a repo. A thing with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put a thing aside until tomorrow."}, s.things, true, join(scanField, pageField, fields{"things": "array", "done": "array", "progress": "object"})},
-		{&mcp.Tool{Name: "flare_thing", Annotations: read, InputSchema: schema(text("thing_id", thingParam, true), limitParam, cursorParam),
-			Description: "One thing with every field except its flaw list and its fix plan: its actions (the first 25 and their count; flare_actions with the thing ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo."}, s.thing, true, join(scanField, pageField, fields{"thing": "object", "findings": "array"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). Every page also gives the updates done since the last summary and the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
+			Description: "One update with every field except its flaw list and its fix plan: its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo."}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
-			"description": "1 to 50 finding keys, as flare_thing or flare_actions gives them."}}),
+			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
 			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found. An answer is at most 24,000 bytes: when the findings do not fit, the keys left out are in not_given; ask for them again."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array", "not_given": "array", "page_note": "string"})},
-		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("thing_id", repoParam, true), planLimitParam, cursorParam),
-			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"thing_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
+		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("update_id", repoParam, true), planLimitParam, cursorParam),
+			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"update_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(text("key", keyParam, true)),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix. flare_findings gives up to 50 at once."}, s.finding, true, fields{"finding": "object"}},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
@@ -321,11 +321,11 @@ func (s *server) status(_ context.Context, a toolArgs) (map[string]any, error) {
 // actionEntry is one action with the most urgent findings that it fixes.
 // An action of a browser or of macOS fixes hundreds of findings, so the
 // entry names only topFindings of them and counts the rest (ruling R446);
-// flare_thing with the thing ID gives every finding of the thing.
+// flare_update with the update ID gives every finding of the update.
 type actionEntry struct {
 	Action       finding.Action `json:"action"`
 	Tier         string         `json:"tier"`
-	ThingID      string         `json:"thing_id"`
+	UpdateID     string         `json:"update_id"`
 	FindingCount int            `json:"finding_count"`
 	TopFindings  []brief        `json:"top_findings"`
 }
@@ -338,9 +338,9 @@ const topFindings = 3
 var groupTiers = []string{finding.Notify, finding.Top, finding.List}
 
 // actions gives the actions of the saved scan, most urgent first, one page
-// at a time, and only those of one thing or one tier when the agent asks.
-// The thing of an action comes from the saved things and not from the
-// components, so that the ID is the one that flare_things gave the agent.
+// at a time, and only those of one update or one tier when the agent asks.
+// The update of an action comes from the saved updates and not from the
+// components, so that the ID is the one that flare_updates gave the agent.
 func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err := oneOf("tier", a.Tier, groupTiers); err != nil {
 		return nil, err
@@ -357,32 +357,32 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if a.ThingID != "" && thingByID(list, a.ThingID) == nil {
-		return nil, noThing(a.ThingID)
+	if a.UpdateID != "" && thingByID(list, a.UpdateID) == nil {
+		return nil, noThing(a.UpdateID)
 	}
 	thingOf := thingOfKeys(list)
 	type picked struct {
-		g     finding.ActionGroup
-		thing string
+		g      finding.ActionGroup
+		update string
 	}
 	var groups []picked
 	for _, g := range out.Actions {
 		if a.Tier != "" && g.Tier != a.Tier {
 			continue
 		}
-		// An action belongs to the thing of its findings. The findings of
-		// one action are of one component, so they share a thing; the first
-		// key that has a thing names it.
-		thing, in := "", a.ThingID == ""
+		// An action belongs to the update of its findings. The findings of
+		// one action are of one component, so they share an update; the first
+		// key that has an update names it.
+		update, in := "", a.UpdateID == ""
 		for _, k := range g.FindingKeys {
 			id := thingOf[k]
-			if thing == "" {
-				thing = id
+			if update == "" {
+				update = id
 			}
-			in = in || id == a.ThingID
+			in = in || id == a.UpdateID
 		}
 		if in {
-			groups = append(groups, picked{g, thing})
+			groups = append(groups, picked{g, update})
 		}
 	}
 	page, fields := paged(groups, p)
@@ -395,7 +395,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 				fs = append(fs, f)
 			}
 		}
-		e := actionEntry{Action: p.g.Action, Tier: p.g.Tier, ThingID: p.thing, FindingCount: len(p.g.FindingKeys), TopFindings: briefs(mostUrgent(fs), topFindings)}
+		e := actionEntry{Action: p.g.Action, Tier: p.g.Tier, UpdateID: p.update, FindingCount: len(p.g.FindingKeys), TopFindings: briefs(mostUrgent(fs), topFindings)}
 		entries = append(entries, e)
 	}
 	fields["last_scan"], fields["actions"] = out.Generated, entries
@@ -424,8 +424,8 @@ func findingsByKey(fs ...[]finding.Finding) map[string]finding.Finding {
 	return out
 }
 
-// mostUrgent sorts fs most urgent first, in the order in which the thing
-// builder picked the main action of a thing.
+// mostUrgent sorts fs most urgent first, in the order in which the update
+// builder picked the main action of an update.
 func mostUrgent(fs []finding.Finding) []finding.Finding {
 	slices.SortFunc(fs, func(a, b finding.Finding) int {
 		switch {
@@ -453,7 +453,7 @@ func briefs(fs []finding.Finding, n int) []brief {
 }
 
 // thingWhens, thingPlaces and thingKinds are the values that the filters of
-// flare_things take. They are the strings that the app switches on, so they
+// flare_updates take. They are the strings that the app switches on, so they
 // do not change (the plan of 2026-11-08, global constraints).
 var (
 	thingWhens  = []string{things.Today, things.ThisWeek, things.Later}
@@ -462,38 +462,38 @@ var (
 		things.KindRuntime, things.KindExtension, things.KindImage, things.KindRepo}
 )
 
-// smallFields are the fields that a thing keeps in flare_things (ruling
-// R443). The list is closed: the dry run of 2026-11-08 read 763 KB of things
-// on the owner's Mac, and one monorepo thing alone was 136 KB with its 193
+// smallFields are the fields that an update keeps in flare_updates (ruling
+// R443). The list is closed: the dry run of 2026-11-08 read 763 KB of updates
+// on the owner's Mac, and one monorepo update alone was 136 KB with its 193
 // actions and 312 finding keys, more than a client takes. So a field that
 // the scan adds later reaches the agent only when it is added here, and the
-// lists of a thing come from flare_thing, one page at a time. detail stays
-// beside reason, because it is one sentence and says why a thing is
+// lists of an update come from flare_update, one page at a time. detail stays
+// beside reason, because it is one sentence and says why an update is
 // reachable.
 var smallFields = []string{
 	"id", "name", "kind", "place", "location", "when", "reason", "detail", "effort", "action", "counts",
 	"critical", "not_sure", "flaws", "note", "not_checked", "tomorrow_until", "dependabot_url",
 }
 
-// bigFields are the fields of a thing that flare_thing leaves out or gives
+// bigFields are the fields of an update that flare_update leaves out or gives
 // in another form: the flaw list and the plan are too big (ruling R147), the
 // finding keys are in the findings of the page, and the actions are cut to
 // thingActions (ruling R447).
 var bigFields = []string{"flaw_list", "plan", "finding_keys", "actions"}
 
-// thingActions is how many actions flare_thing gives. A monorepo has an
+// thingActions is how many actions flare_update gives. A monorepo has an
 // action for each package (193 on the owner's Mac); flare_actions with the
-// thing ID gives all of them, one page at a time.
+// update ID gives all of them, one page at a time.
 const thingActions = 25
 
-// things gives the things of the saved scan in their order, each in its
-// small form, one page at a time, with the done things and the progress
+// updates gives the updates of the saved scan in their order, each in its
+// small form, one page at a time, with the done updates and the progress
 // counts on every page. The small form is about 450 to 700 bytes, so a scan
-// of 180 things went over 100 KB in one answer. The agent only
+// of 180 updates went over 100 KB in one answer. The agent only
 // reads them: it has no tool for the "Tomorrow" mark, because an agent that
 // hides an alert for a day hides it from the person (things design,
 // section 5).
-func (s *server) things(_ context.Context, a toolArgs) (map[string]any, error) {
+func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) {
 	for _, f := range []struct {
 		name, value string
 		known       []string
@@ -533,28 +533,28 @@ func (s *server) things(_ context.Context, a toolArgs) (map[string]any, error) {
 		addCounts(m, t, false)
 		small = append(small, m)
 	}
-	fields["last_scan"], fields["things"] = out.Generated, small
+	fields["last_scan"], fields["updates"] = out.Generated, small
 	fields["done"], fields["progress"] = orEmpty(out.Done, `[]`), orEmpty(out.Progress, `{}`)
 	return fields, nil
 }
 
 // firstCommand is the first command of the fix plan of a repo, with the
-// folder to run it in. In flare_things, a command longer than
+// folder to run it in. In flare_updates, a command longer than
 // longCommand is left out and Long is set: the update step joins the
 // packages of a folder in one command, which is 11 KB for 300 packages, and
-// a cut command would be wrong to run. flare_thing always gives it whole.
+// a cut command would be wrong to run. flare_update always gives it whole.
 type firstCommand struct {
 	Folder  string `json:"folder"`
 	Command string `json:"command,omitempty"`
 	Long    bool   `json:"long,omitempty"`
 }
 
-// longCommand is the longest first command that flare_things gives, in
+// longCommand is the longest first command that flare_updates gives, in
 // bytes. A longer command is left out and marked `long`, because a cut
-// command is unsafe to run; flare_thing gives the long one whole.
+// command is unsafe to run; flare_update gives the long one whole.
 const longCommand = 400
 
-// addCounts adds to the agent's form of a thing the number of its findings
+// addCounts adds to the agent's form of an update the number of its findings
 // and, for a repo, the number of steps of its plan and its first command
 // (ruling R449). The agent then sees the next command without the plan,
 // which flare_repo_plan gives. The scan output does not change: the app
@@ -585,12 +585,12 @@ func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) {
 	}
 }
 
-// thing gives one thing of the saved scan with its actions and its
+// update gives one update of the saved scan with its actions and its
 // findings, most urgent first, one page at a time.
-func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
-	id := strings.TrimSpace(a.ThingID)
+func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
+	id := strings.TrimSpace(a.UpdateID)
 	if id == "" {
-		return nil, fail(codeBadRequest, "thing_id is required")
+		return nil, fail(codeBadRequest, "update_id is required")
 	}
 	out, err := s.lastOutput(a)
 	if err != nil {
@@ -628,7 +628,7 @@ func (s *server) thing(_ context.Context, a toolArgs) (map[string]any, error) {
 		}
 	}
 	page, fields := paged(mostUrgent(fs), p)
-	fields["last_scan"], fields["thing"], fields["findings"] = out.Generated, m, briefs(page, 0)
+	fields["last_scan"], fields["update"], fields["findings"] = out.Generated, m, briefs(page, 0)
 	return fields, nil
 }
 
@@ -679,30 +679,30 @@ func (s *server) findings(_ context.Context, a toolArgs) (map[string]any, error)
 	return data, nil
 }
 
-// thingsOf reads the things of the saved scan field by field.
+// thingsOf reads the updates of the saved scan field by field.
 func thingsOf(raw json.RawMessage) ([]map[string]json.RawMessage, error) {
 	var list []map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf("read the things of the saved scan: %w", err)
+		return nil, fmt.Errorf("read the updates of the saved scan: %w", err)
 	}
 	return list, nil
 }
 
-// field returns a string field of a saved thing, or "" when it has none.
+// field returns a string field of a saved update, or "" when it has none.
 func field(t map[string]json.RawMessage, name string) string {
 	var v string
 	_ = json.Unmarshal(t[name], &v)
 	return v
 }
 
-// keysOf returns the finding keys of a saved thing.
+// keysOf returns the finding keys of a saved update.
 func keysOf(t map[string]json.RawMessage) []string {
 	var keys []string
 	_ = json.Unmarshal(t["finding_keys"], &keys)
 	return keys
 }
 
-// thingByID returns the saved thing with the ID, or nil.
+// thingByID returns the saved update with the ID, or nil.
 func thingByID(list []map[string]json.RawMessage, id string) map[string]json.RawMessage {
 	for _, t := range list {
 		if field(t, "id") == id {
@@ -712,7 +712,7 @@ func thingByID(list []map[string]json.RawMessage, id string) map[string]json.Raw
 	return nil
 }
 
-// thingOfKeys maps each finding key of the saved things to its thing ID.
+// thingOfKeys maps each finding key of the saved updates to its update ID.
 func thingOfKeys(list []map[string]json.RawMessage) map[string]string {
 	out := map[string]string{}
 	for _, t := range list {
@@ -724,12 +724,12 @@ func thingOfKeys(list []map[string]json.RawMessage) map[string]string {
 	return out
 }
 
-// noThing is the error for a thing ID that the saved scan does not have.
+// noThing is the error for an update ID that the saved scan does not have.
 func noThing(id string) error {
-	return fail(codeNotFound, "the last scan has no thing with ID %q; call flare_things for the IDs", id)
+	return fail(codeNotFound, "the last scan has no update with ID %q; call flare_updates for the IDs", id)
 }
 
-// repoPlan gives the plan of one repo thing of the saved scan, as the scan
+// repoPlan gives the plan of one repo update of the saved scan, as the scan
 // wrote it, a few folders at a time, with its name, location and Dependabot
 // page (repo fix plan design, section 3). A monorepo plan has a folder for
 // each lock file, and the whole plan of the test of a big Mac was 313 KB,
@@ -737,9 +737,9 @@ func noThing(id string) error {
 // and paths of the Mac, so the handler adds the privacy note as it does to
 // every result.
 func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error) {
-	id := strings.TrimSpace(a.ThingID)
+	id := strings.TrimSpace(a.UpdateID)
 	if id == "" {
-		return nil, fail(codeBadRequest, "thing_id is required")
+		return nil, fail(codeBadRequest, "update_id is required")
 	}
 	out, err := s.lastOutput(a)
 	if err != nil {
@@ -754,7 +754,7 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, noThing(id)
 	}
 	if field(t, "kind") != things.KindRepo {
-		return nil, fail(codeBadRequest, "the thing %q is not a repo; only a repo has a fix plan", id)
+		return nil, fail(codeBadRequest, "the update %q is not a repo; only a repo has a fix plan", id)
 	}
 	p, err := pageSized(a, scanStamp(out.Generated), planLimit, planMaxLimit)
 	if err != nil {
@@ -765,13 +765,13 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, fmt.Errorf("read the plan of %s: %w", id, err)
 	}
 	page, fields := paged(folders, p)
-	fields["last_scan"], fields["thing_id"], fields["name"], fields["location"] = out.Generated, id, field(t, "name"), field(t, "location")
+	fields["last_scan"], fields["update_id"], fields["name"], fields["location"] = out.Generated, id, field(t, "name"), field(t, "location")
 	fields["plan"], fields["dependabot_url"] = page, field(t, "dependabot_url")
 	return fields, nil
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the
-// field. An output saved before schema 3 has no things, done or progress,
+// field. An output saved before schema 3 has no updates, done or progress,
 // and the agent must get the empty list or object that finding.NewOutput
 // gives, not null.
 func orEmpty(raw json.RawMessage, empty string) json.RawMessage {

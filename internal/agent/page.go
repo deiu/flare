@@ -62,7 +62,7 @@ var (
 //
 // It also holds the tool and a hash of the filters that made the list
 // (ruling R467): the offset counts entries of that list only, so a cursor
-// sent to another tool or with another tier or thing would give a wrong page
+// sent to another tool or with another tier or update would give a wrong page
 // without a word.
 type cursor struct {
 	Tool   string `json:"tool"`

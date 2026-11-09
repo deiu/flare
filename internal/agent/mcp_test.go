@@ -91,9 +91,9 @@ func inFolder(f finding.Finding, sub string) finding.Finding {
 // largeScan is the saved scan of a big Mac: 25 repos with 300 vulnerable
 // packages each, a monorepo with 60 lock files of 50 packages each, 25 apps
 // with 300 flaws each and 250 apps with one flaw (18250 findings in 301
-// things, more than the owner's Mac), 600 Cargo.lock files and 50 unmapped
+// updates, more than the owner's Mac), 600 Cargo.lock files and 50 unmapped
 // apps that Flare could not check, and a notification for every finding.
-// The actions, the things and the plans come from the real builders, so
+// The actions, the updates and the plans come from the real builders, so
 // each tool answers from the sizes that a scan writes.
 func largeScan(t *testing.T) (engine.Options, finding.Output) {
 	t.Helper()
@@ -168,7 +168,7 @@ func scanOfSize(t *testing.T, sz scanSize) (engine.Options, finding.Output) {
 	return o, out
 }
 
-// biggest returns the ID of the thing of kind with the most findings.
+// biggest returns the ID of the update of kind with the most findings.
 func biggest(t *testing.T, out finding.Output, kind string) string {
 	t.Helper()
 	list, err := thingsOf(out.Things)
@@ -182,12 +182,12 @@ func biggest(t *testing.T, out finding.Output, kind string) string {
 		}
 	}
 	if id == "" {
-		t.Fatalf("no %s thing", kind)
+		t.Fatalf("no %s update", kind)
 	}
 	return id
 }
 
-// biggestPlan returns the ID of the repo thing whose plan has the most
+// biggestPlan returns the ID of the repo update whose plan has the most
 // folders.
 func biggestPlan(t *testing.T, out finding.Output) string {
 	t.Helper()
@@ -210,7 +210,7 @@ func biggestPlan(t *testing.T, out finding.Output) string {
 }
 
 // defaultArgs are the arguments of the default call of each tool on a saved
-// scan: only what the tool requires, from the biggest thing and the first
+// scan: only what the tool requires, from the biggest update and the first
 // findings.
 func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 	keys := []string{}
@@ -218,8 +218,8 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 		keys = append(keys, f.Key)
 	}
 	return map[string]map[string]any{
-		"flare_thing":     {"thing_id": biggest(t, out, "repo")},
-		"flare_repo_plan": {"thing_id": biggestPlan(t, out)},
+		"flare_update":     {"update_id": biggest(t, out, "repo")},
+		"flare_repo_plan": {"update_id": biggestPlan(t, out)},
 		"flare_finding":   {"key": out.Findings[0].Key},
 		"flare_findings":  {"keys": keys},
 	}
@@ -230,7 +230,7 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 // reason with the most inputs.
 func largestArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 	args := defaultArgs(t, out)
-	for _, name := range []string{"flare_actions", "flare_things", "flare_thing", "flare_marked", "flare_notifications"} {
+	for _, name := range []string{"flare_actions", "flare_updates", "flare_update", "flare_marked", "flare_notifications"} {
 		if args[name] == nil {
 			args[name] = map[string]any{}
 		}
@@ -264,7 +264,7 @@ func answerEntries(t *testing.T, body string) int {
 // text and its structured copy together stay under the 50,000 characters
 // after which Claude Code saves a result to a file. A page of one entry may
 // be bigger, because a page never gives none (rulings R479 and R490). The scan has 301
-// things, so flare_things must page, and flare_repo_plan reads the monorepo
+// updates, so flare_updates must page, and flare_repo_plan reads the monorepo
 // with 60 plan folders, so the plan must page too.
 func TestEveryReadToolStaysInTheAnswerBudget(t *testing.T) {
 	o, out := largeScan(t)
@@ -370,11 +370,11 @@ func TestACutPageStillWalksEveryEntryOnce(t *testing.T) {
 		// so their pages fit and the walk only checks the paging.
 		cuts bool
 	}{
-		{"flare_actions", "actions", map[string]any{"thing_id": oneRepo}, true},
-		{"flare_things", "things", map[string]any{}, true},
-		{"flare_thing", "findings", map[string]any{"thing_id": oneRepo}, true},
+		{"flare_actions", "actions", map[string]any{"update_id": oneRepo}, true},
+		{"flare_updates", "updates", map[string]any{}, true},
+		{"flare_update", "findings", map[string]any{"update_id": oneRepo}, true},
 		{"flare_not_checked", "not_checked", map[string]any{"reason": inventory.ReasonEcosystemNotInFeed}, false},
-		{"flare_repo_plan", "plan", map[string]any{"thing_id": biggestPlan(t, out)}, true},
+		{"flare_repo_plan", "plan", map[string]any{"update_id": biggestPlan(t, out)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.tool, func(t *testing.T) {
@@ -499,10 +499,10 @@ func TestAPageSaysWhenItIsShorterThanAsked(t *testing.T) {
 		note       bool
 	}{
 		{"a list with no limit", "flare_actions", map[string]any{}, defaultLimit, false},
-		{"a plan with no limit", "flare_repo_plan", map[string]any{"thing_id": plan}, planLimit, false},
+		{"a plan with no limit", "flare_repo_plan", map[string]any{"update_id": plan}, planLimit, false},
 		{"a limit in range", "flare_actions", map[string]any{"limit": 7}, 7, false},
 		{"a limit above the cap", "flare_actions", map[string]any{"limit": maxLimit + 1}, maxLimit, true},
-		{"a plan limit above the cap", "flare_repo_plan", map[string]any{"thing_id": plan, "limit": planMaxLimit + 1}, planMaxLimit, true},
+		{"a plan limit above the cap", "flare_repo_plan", map[string]any{"update_id": plan, "limit": planMaxLimit + 1}, planMaxLimit, true},
 	}
 	for _, tt := range tests {
 		r := c.tool(tt.tool, tt.args)
@@ -671,7 +671,7 @@ func listTool(n, entryBytes, fixedBytes int, calls *int) toolFunc {
 		for i := range entries {
 			entries[i] = strings.Repeat("e", entryBytes)
 		}
-		return map[string]any{"things": entries, "thing": strings.Repeat("f", fixedBytes)}, nil
+		return map[string]any{"updates": entries, "update": strings.Repeat("f", fixedBytes)}, nil
 	}
 }
 
@@ -687,7 +687,7 @@ func TestAFailureInALaterPassGivesTheErrorBody(t *testing.T) {
 		if calls > 1 {
 			return nil, fail(codeStaleCursor, "the cursor belongs to an older scan")
 		}
-		return map[string]any{"things": []string{strings.Repeat("e", answerBudget), strings.Repeat("e", 100)}}, nil
+		return map[string]any{"updates": []string{strings.Repeat("e", answerBudget), strings.Repeat("e", 100)}}, nil
 	})
 	if !res.IsError {
 		t.Error("isError is false, want true")
@@ -703,8 +703,8 @@ func TestAFailureInALaterPassGivesTheErrorBody(t *testing.T) {
 }
 
 // TestAFixedPartOverTheBudgetNeedsFewPasses checks the budget loop: the fit
-// comes from the bytes of the entries only, so a fixed part (the thing of
-// flare_thing, with its actions) is not cut again and again. A fixed part
+// comes from the bytes of the entries only, so a fixed part (the update of
+// flare_update, with its actions) is not cut again and again. A fixed part
 // that is over the budget alone gives one entry at once, and the number of
 // passes never goes over maxPasses.
 func TestAFixedPartOverTheBudgetNeedsFewPasses(t *testing.T) {
@@ -721,17 +721,17 @@ func TestAFixedPartOverTheBudgetNeedsFewPasses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
 			res, body := callHandler(t, listTool(200, tt.entryBytes, tt.fixed, &calls))
-			var things []string
-			_ = json.Unmarshal(body["things"], &things)
+			var updates []string
+			_ = json.Unmarshal(body["updates"], &updates)
 			size := len(res.Content[0].(*mcp.TextContent).Text)
 			if calls > 1+maxPasses || (tt.wantCalls < 1+maxPasses && calls != tt.wantCalls) {
 				t.Errorf("the tool ran %d times, want %d", calls, tt.wantCalls)
 			}
-			if tt.wantFinal > 0 && len(things) != tt.wantFinal {
-				t.Errorf("%d entries, want %d", len(things), tt.wantFinal)
+			if tt.wantFinal > 0 && len(updates) != tt.wantFinal {
+				t.Errorf("%d entries, want %d", len(updates), tt.wantFinal)
 			}
-			if size > answerBudget && len(things) > 1 {
-				t.Errorf("%d bytes with %d entries, want at most %d", size, len(things), answerBudget)
+			if size > answerBudget && len(updates) > 1 {
+				t.Errorf("%d bytes with %d entries, want at most %d", size, len(updates), answerBudget)
 			}
 		})
 	}
@@ -801,15 +801,15 @@ func TestTheLastPassGivesOneEntry(t *testing.T) {
 		for i := range entries {
 			entries[i] = strings.Repeat("e", 1000)
 		}
-		return map[string]any{"things": entries}, nil
+		return map[string]any{"updates": entries}, nil
 	})
-	var things []string
-	_ = json.Unmarshal(body["things"], &things)
+	var updates []string
+	_ = json.Unmarshal(body["updates"], &updates)
 	if calls != 1+maxPasses {
 		t.Errorf("the tool ran %d times, want %d", calls, 1+maxPasses)
 	}
-	if len(things) != 1 {
-		t.Errorf("%d entries, want 1", len(things))
+	if len(updates) != 1 {
+		t.Errorf("%d entries, want 1", len(updates))
 	}
 	if res.IsError {
 		t.Error("isError is true, want false")
@@ -860,8 +860,8 @@ func TestTheServerAnnouncesTheAppIconAsDataURIs(t *testing.T) {
 
 func TestEveryToolHasATitleInPlainWords(t *testing.T) {
 	want := map[string]string{
-		"flare_status": "Flare status", "flare_actions": "Fix actions", "flare_things": "Things to update",
-		"flare_thing": "Details of one update", "flare_findings": "Findings by key", "flare_repo_plan": "Repo fix plan",
+		"flare_status": "Flare status", "flare_actions": "Fix actions", "flare_updates": "Updates to do",
+		"flare_update": "Details of one update", "flare_findings": "Findings by key", "flare_repo_plan": "Repo fix plan",
 		"flare_finding": "Details of one finding", "flare_marked": "Marked findings",
 		"flare_not_checked": "What Flare could not check", "flare_notifications": "Flare notifications",
 		"flare_scan": "Run a Flare scan", "flare_mark_irrelevant": "Mark a finding as not relevant", "flare_unmark": "Remove a mark",
@@ -891,5 +891,60 @@ func TestEveryToolHasATitleInPlainWords(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tool titles = %v, want %v", got, want)
+	}
+}
+
+// TestTheServerNamesNoToolOrFieldAfterAThing checks the owner's decision of
+// 2026-11-09: a client sees "update" for what the engine calls a thing, in
+// every tool name, parameter and top-level answer field.
+func TestTheServerNamesNoToolOrFieldAfterAThing(t *testing.T) {
+	o := testOptions(t)
+	enable(t, o)
+	var list struct {
+		Tools []struct {
+			Name         string          `json:"name"`
+			InputSchema  json.RawMessage `json:"inputSchema"`
+			OutputSchema json.RawMessage `json:"outputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(startServer(t, o).call("tools/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tools) == 0 {
+		t.Fatal("the server lists no tool")
+	}
+	// names collects every property name of a schema, at any depth, so that
+	// a parameter inside an object or an array is found too.
+	var names func(v any, into *[]string)
+	names = func(v any, into *[]string) {
+		switch x := v.(type) {
+		case map[string]any:
+			if props, ok := x["properties"].(map[string]any); ok {
+				for k := range props {
+					*into = append(*into, k)
+				}
+			}
+			for _, child := range x {
+				names(child, into)
+			}
+		case []any:
+			for _, child := range x {
+				names(child, into)
+			}
+		}
+	}
+	for _, tl := range list.Tools {
+		all := []string{tl.Name}
+		for _, raw := range []json.RawMessage{tl.InputSchema, tl.OutputSchema} {
+			var v any
+			if len(raw) > 0 && json.Unmarshal(raw, &v) == nil {
+				names(v, &all)
+			}
+		}
+		for _, n := range all {
+			if strings.Contains(strings.ToLower(n), "thing") {
+				t.Errorf("%s: %q says thing; the agent surface says update", tl.Name, n)
+			}
+		}
 	}
 }

@@ -30,7 +30,7 @@ const (
 	codeAccessOff   = "access_off"   // agent access is off
 	codeScanRunning = "scan_running" // engine.lock is held by another engine process
 	codeRefused     = "refused"      // engine design 12.5 does not allow the change
-	codeNotFound    = "not_found"    // no finding, mark or thing with this key or ID
+	codeNotFound    = "not_found"    // no finding, mark or update with this key or ID
 	codeNoScan      = "no_scan"      // no scan has finished yet
 	codeBadRequest  = "bad_request"  // a parameter is missing or has a value that the tool does not know
 	codeStaleCursor = "stale_cursor" // the cursor belongs to an older scan
@@ -70,16 +70,16 @@ type toolFunc func(ctx context.Context, args toolArgs) (map[string]any, error)
 // its own; the filters and the page fields are empty when the agent leaves
 // them out.
 type toolArgs struct {
-	Key     string   `json:"key"`
-	Keys    []string `json:"keys"`
-	Reason  string   `json:"reason"`
-	ThingID string   `json:"thing_id"`
-	When    string   `json:"when"`
-	Place   string   `json:"place"`
-	Kind    string   `json:"kind"`
-	Tier    string   `json:"tier"`
-	Limit   int      `json:"limit"`
-	Cursor  string   `json:"cursor"`
+	Key      string   `json:"key"`
+	Keys     []string `json:"keys"`
+	Reason   string   `json:"reason"`
+	UpdateID string   `json:"update_id"`
+	When     string   `json:"when"`
+	Place    string   `json:"place"`
+	Kind     string   `json:"kind"`
+	Tier     string   `json:"tier"`
+	Limit    int      `json:"limit"`
+	Cursor   string   `json:"cursor"`
 	// tool is the name of the called tool. The handler sets it, so that a
 	// cursor names the tool that gave it (ruling R467).
 	tool string
@@ -126,7 +126,7 @@ func NewServer(o engine.Options) *mcp.Server {
 	s := &server{o: o}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1", Icons: serverIcons()}, &mcp.ServerOptions{
 		Instructions: "Flare tells which known vulnerabilities affect the apps, tools, code dependencies and images on this Mac, " +
-			"how urgent each one is and what to do. Start with flare_things, then flare_thing for the details of one thing. Flare never runs a fix: show the user the fix command. " +
+			"how urgent each one is and what to do. Start with flare_updates, then flare_update for the details of one update. Flare never runs a fix: show the user the fix command. " +
 			PrivacyNote,
 	})
 	for _, t := range s.tools() {
@@ -201,7 +201,7 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 		// it fits or has one entry (ruling R479). A tool that cannot cut has
 		// no entries to count, so it is never made again. The fit comes from
 		// the bytes of the entries only: the fixed part of the answer (the
-		// thing of flare_thing, the errors) is never cut, so counting it
+		// update of flare_update, the errors) is never cut, so counting it
 		// would make each pass remove about one entry. After maxPasses the
 		// answer gets one entry.
 		for pass := 1; merr == nil && err == nil && read && len(text) > answerBudget; pass++ {
@@ -247,7 +247,7 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 const maxPasses = 4
 
 // listFields are the top-level fields of an answer that hold its entries.
-var listFields = []string{"actions", "things", "findings", "marked", "notifications", "not_checked", "plan"}
+var listFields = []string{"actions", "updates", "findings", "marked", "notifications", "not_checked", "plan"}
 
 // fitOf is how many of the n entries of data the budget allows, when the
 // text of the answer is size bytes: the room left by the fixed part, shared
