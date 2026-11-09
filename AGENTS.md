@@ -37,7 +37,8 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   check in section 4b, the app stages 3 and 4 check in section 4c, the
   feed decoupling check in section 4d, the Docker feed service check in
   section 4e, the feed hosting phases 2 and 3 check in section 4f,
-  parts A and B, and the agent dry run fixes check in section 4g), the
+  parts A and B, the agent dry run fixes check in section 4g, and the
+  macOS 15 support check in section 4h), the
   owner's "please verify" lists
   and the decisions that wait for the owner.
 

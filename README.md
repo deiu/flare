@@ -12,10 +12,10 @@ The app reads the feed from an address that is built into it. The address comes 
 
 ## What you need
 
-- macOS 26.
+- macOS 15 or later.
 - Git, and a clone of this repo (the build reads its commit).
 - Go 1.26.3 or later.
-- Xcode 26 or its Command Line Tools, with Swift 6.2 (`swift --version`).
+- Xcode 16.4 or later, or its Command Line Tools, with Swift 6.1 or later (`swift --version`).
 - Node, only for the docs check (`make docs`).
 - Docker Desktop, to run the feed service in Docker.
 - An "Apple Development" signing identity in your keychain. Without one, the app is signed ad hoc, and the app cannot turn on agent access or set the code folders by itself. Then use `flare-engine agent enable` and `flare-engine folders set <folder>` in a terminal (each asks you to type `yes`).

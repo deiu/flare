@@ -1,5 +1,11 @@
 import Foundation
-import UserNotifications
+// Swift 6.1 with the macOS 15 SDK does not mark UNNotificationSettings and
+// UNUserNotificationCenter Sendable, so strict checking refuses to hand
+// them between the main actor and the center's async calls (the build
+// fails). The app keeps the center on the main actor and reads only enum
+// values of the settings, so the import turns off the Sendable checks of
+// the UserNotifications types, in this file only (ruling R492).
+@preconcurrency import UserNotifications
 
 /// SystemNotifier is the real notifier: macOS notifications through
 /// UNUserNotificationCenter. It is also the delegate of the center, so it

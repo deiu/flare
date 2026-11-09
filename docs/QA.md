@@ -553,6 +553,20 @@ On 2026-11-08 an agent read your real data through the Flare MCP server, with th
 
 Tell the agent what looks wrong.
 
+## 4h. macOS 15 support, please verify
+
+On 2026-11-09 the app was changed to build and run on macOS 15 with Swift 6.1 (`docs/DECISIONS.md`, section 3; rulings R492 to R494). An agent built it and ran the tests on macOS 15.5 with Xcode 16.4. It did not build the bundle, install the app or run it. Do these steps **(owner)**.
+
+1. **Build on macOS 15.** On the macOS 15 Mac, run `make app`, then `make install`. Flare must open with no message that it needs a newer macOS.
+2. **Menu bar icon.** The Flare icon shows in the menu bar, dim before the first scan and plain or with the orange dot after it.
+3. **Popover.** Click the icon. The popover opens with the header, "Scan now" and the lists. Press "Scan now" and wait for the result. The things show, with the time of the last scan. If the popover says that it cannot read the output, tell the agent (R493).
+4. **Start at login.** Open Settings (the gear), General. Turn on "Start at login", and look in System Settings, General, Login Items: Flare is there. Turn it off again if you do not want it.
+5. **Notifications link.** In Settings, General, turn off Flare's notifications in System Settings first, then click the button next to the notification state. System Settings must open at Notifications, with Flare selected or in the list.
+6. **A notification.** Turn the notifications on again. Wait for the daily summary, or a scan with a due thing. A Flare notification shows, and a click on it opens the popover.
+7. **Build on macOS 26.** On the macOS 26 Mac, pull and run `make app`. It must build. Swift 6.2 can warn that the `@preconcurrency` attribute of `SystemNotifier.swift` has no effect. That warning does no harm (R492); an error does.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

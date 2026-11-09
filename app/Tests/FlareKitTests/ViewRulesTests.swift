@@ -145,7 +145,10 @@ func aRepoWithManyFoldersOpensOnlyTheFirst(
 
 // Only a repo with a plan shows the plan in place of its action block; a repo
 // from an older engine keeps its actions, and a plan field on another kind is
-// not shown (repo fix plan design, section 4.0).
+// not shown (repo fix plan design, section 4.0). The test runs on the main
+// actor because showsPlan is a member of a view, and Swift 6.1 does not let
+// a nonisolated test call it.
+@MainActor
 @Test(arguments: [
     ("a repo with a plan", "repo", true, true),
     ("a repo with no plan", "repo", false, false),
@@ -165,7 +168,9 @@ func onlyARepoWithAPlanShowsThePlan(name: String, kind: String, hasPlan: Bool, w
 
 // The engine joins every package of a step into one command, so a refresh of
 // 85 packages is one line of about 1,200 characters. A long command or
-// snippet shows four lines and a button; a short one shows in full.
+// snippet shows four lines and a button; a short one shows in full. The
+// test runs on the main actor because isLong is a member of a view.
+@MainActor
 @Test(arguments: [
     ("a short command", "npm install 'lodash@4.17.21'", false),
     ("a command of 85 packages", "npm update " + (1...85).map { "'pkg-\($0)'" }.joined(separator: " "), true),

@@ -307,7 +307,9 @@ func theHealthTabRenders(output: String, name: String) async throws {
     #expect(size.width == settingsWidth)
     // The last scan part; and the clear line or at least one more part,
     // except before an output and on old data with nothing else to say.
-    #expect(size.height >= 60 + (output == "none" || output == "fixture" ? 0 : 44))
+    // CGFloat makes the sum a size: Swift 6.1 infers an Int for it and then
+    // cannot compare it with a CGFloat.
+    #expect(size.height >= CGFloat(60 + (output == "none" || output == "fixture" ? 0 : 44)))
     if output == "long" {
         // The tab scrolls at its cap, where the parts below the last scan
         // add 500 points (R380): more than 500, which a scroll that never

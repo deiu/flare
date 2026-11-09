@@ -27,7 +27,7 @@
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Flare reads the lock files in the code folders that you chose, to check your dependencies.</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>26.0</string>
+	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

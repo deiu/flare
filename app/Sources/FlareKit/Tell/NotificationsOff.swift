@@ -40,7 +40,7 @@ public enum NotificationsOff: Sendable, Equatable {
 }
 
 /// The Notifications pane of System Settings. On macOS 13 and later the
-/// panes are extensions with these IDs; the app needs macOS 26.
+/// panes are extensions with these IDs; the app needs macOS 15.
 private let notificationsPane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
 
 /// openNotificationSettings opens the notification settings of the app with

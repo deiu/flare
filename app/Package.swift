@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.1
 
 // The app is a Swift package and not an Xcode project (app stages design,
 // section 3), so `swift build` and `swift test` work from the terminal and
@@ -7,8 +7,10 @@ import PackageDescription
 
 let package = Package(
     name: "Flare",
-    // The owner's Mac runs macOS 26; the app needs nothing older.
-    platforms: [.macOS(.v26)],
+    // The owner's Macs run macOS 15 and macOS 26 (owner decision of
+    // 2026-11-09), so the app builds with Swift 6.1 and runs on macOS 15
+    // and later.
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "Flare", targets: ["Flare"]),
     ],

@@ -447,14 +447,19 @@ public func decodeScanOutput(_ data: Data) throws -> ScanOutput {
 }
 
 /// decodeEngineDate reads a Go time.Time, which is RFC 3339 with a zone and
-/// with fractional seconds only when the time has them. ISO8601FormatStyle
-/// reads both forms and keeps the fraction; ISO8601DateFormatter does not,
-/// because one set of its options reads only one of the two forms.
+/// with fractional seconds only when the time has them. On macOS 26 one
+/// ISO8601FormatStyle reads both forms, but on macOS 15 the style with
+/// fractional seconds refuses a time without them and the style without
+/// refuses a fraction, so the app tries one style and then the other
+/// (ruling R493). The fractional style goes first, so a fraction is kept.
 @Sendable
 func decodeEngineDate(_ decoder: any Decoder) throws -> Date {
     let text = try decoder.singleValueContainer().decode(String.self)
+    if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+        return date
+    }
     do {
-        return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        return try Date(text, strategy: Date.ISO8601FormatStyle())
     } catch {
         throw DecodingError.dataCorrupted(
             .init(codingPath: decoder.codingPath, debugDescription: "not an RFC 3339 time: \(text)"))
