@@ -239,7 +239,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		return rep, err
 	}
 	// A bad apps file stops the run here, before any download, so the old
-	// feed stays (R503).
+	// feed stays, as with a bad mapping.
 	apps, err := loadApps(cfg.AppsFile)
 	if err != nil {
 		return rep, err

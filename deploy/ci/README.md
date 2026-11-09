@@ -93,6 +93,8 @@ No writer runs between the hand-started run and Task 5: Docker is stopped, the w
 
 `docs/QA.md` section 4i has the checks of this handover as a list.
 
+The first publish that carries the shard `apps` (the app guidance of `mapping/apps.yaml`) needs a pipeline that knows the shard. The workflow builds the pipeline from the commit that it runs, so it needs no rebuild. The Docker service does: before the handover, or before you use the fallback in section 6, run `make docker-rebuild`, or an older Docker pipeline drops the shard and the drop check refuses its run. The app must also be rebuilt and installed (`make app`, `make install`), so that its engine reads the shard.
+
 ## 4. Check the Actions minutes
 
 The repo is private. All the private repos of the account share 2,000 free Actions minutes a month. The spec expects 2 runs a day at 20 to 25 minutes each, about 1,200 to 1,500 minutes a month.

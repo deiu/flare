@@ -604,6 +604,21 @@ On 2026-11-09 the owner decided that Flare skips the kernel header packages of a
 
 Tell the agent what looks wrong.
 
+## 4l. App guidance, please verify
+
+On 2026-11-09 the owner decided that the signed feed carries the update steps, a description and links of each known app (`docs/DECISIONS.md` section 3). An agent tested it with fakes and the test feed only. It ran no live feed. Do these steps **(owner)**. Rulings R503 to R516 are in `docs/superpowers/rulings.md`.
+
+1. **The test feed, with no live feed.** Make a temp folder `<tmp>` and `mkdir -p <tmp>/home`, and give every path below as an absolute path, as `scripts/app-fixture.sh` does. `--data` in `<tmp>` keeps the scan off `~/Library/Application Support/Flare/`, and `--feed` with `--pubkey` keep it off the real feed. Run `make engine`, then `go run ./scripts/build-test-feed <tmp>/feed`, then `bin/flare-engine scan --format json --areas mac --data <tmp>/data --feed <tmp>/feed --pubkey <repo>/testdata/golden/feed/test.key.pub --root <repo>/testdata/golden/layer1/mac-apps/input/root --home <tmp>/home`. The Google Chrome thing has the steps of the test entry, its description and both links. Run it again with the root of `mac-firefox-channels`: Firefox, which the test file does not name, has the three default steps.
+2. **The first publish.** The Docker service must be rebuilt first (`make docker-rebuild`; see `deploy/docker/README.md`), or an older pipeline drops the shard `apps` and the drop check refuses the run. After the commits reach the writer of the feed (the CI workflow or `make docker-rebuild`), the run summary has the source `apps` with 11 puts, and `flare-pipeline runs --sources` shows it.
+3. **The app.** Build and install the app (`make app`, `make install`), so that its engine reads the new shard. After a scan, the detail view of Chrome and of Arc shows numbered steps, the description under the name and "Release notes". The link opens in the default browser. An app that Homebrew installed shows the `brew upgrade --cask` command as the last way; an app with an update that waits shows only the relaunch step.
+4. **The agent.** `flare_updates` gives the description of the app updates; `flare_update` on Chrome gives the steps, the description and both links; `flare_actions` gives the steps.
+5. **A change with no new build.** Change one step of the Chrome entry in `mapping/apps.yaml`, run `go test ./internal/appguide/`, commit and push. After the next publish and one scan, the app shows the new step; the app was not built again. Then undo the change the same way.
+6. **An older feed.** Nothing to do: Task 5 and Task 6 test it. Tell the agent if an app update ever shows no steps.
+7. **The entries that nobody verified.** The comments in `mapping/apps.yaml` mark the steps of these entries UNVERIFIED: Firefox, Zen, Zoom and iTerm2 (their help pages did not load, or the app is not on the Mac that wrote the file). For each app that you have, open its menu and check that the steps name the real menu item. Tell the agent each step that is wrong.
+8. **The Arc menu item.** Open Arc, open the Arc menu and read the name of the update item. The entry says "Check for Updates". The nib of the app may say "Check for Updates..." with an ellipsis (three dots). Tell the agent which one you see, and it changes the entry.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
