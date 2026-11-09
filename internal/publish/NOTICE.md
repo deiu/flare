@@ -44,6 +44,7 @@ example `ubuntu-24.04-lts`, `ubuntu-pro-18.04-lts` or `alpine-v3.20`.
   an older build.
 - `eol`: endoflife.date.
 - `mapping`: Flare's own product mapping. It holds no data of a source.
+- `apps`: Flare's own app guidance (`mapping/apps.yaml`). It holds no data of a source.
 
 ## Sources
 

@@ -91,6 +91,7 @@ type Config struct {
 	DBPath          string        `yaml:"db_path"`
 	SigningKey      string        `yaml:"signing_key"`
 	MappingFile     string        `yaml:"mapping_file"`
+	AppsFile        string        `yaml:"apps_file"`
 	OSVEcosystems   []string      `yaml:"osv_ecosystems"`
 	EOLProducts     []string      `yaml:"eol_products"`
 	Workers         int           `yaml:"workers"`
@@ -180,7 +181,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("find home folder: %w", err)
 	}
-	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile, &cfg.NextKey, &cfg.Upload.CredentialsFile} {
+	for _, p := range []*string{&cfg.CacheDir, &cfg.OutDir, &cfg.DBPath, &cfg.SigningKey, &cfg.MappingFile, &cfg.AppsFile, &cfg.NextKey, &cfg.Upload.CredentialsFile} {
 		*p = expandHome(*p, home)
 	}
 	return cfg, nil

@@ -5,6 +5,7 @@ out_dir: ~/Library/Application Support/flare-pipeline/feed
 db_path: ~/Library/Application Support/flare-pipeline/pipeline.db
 signing_key: ~/Library/Application Support/flare-pipeline/feed.key
 mapping_file: ""
+apps_file: ""
 osv_ecosystems: [npm, PyPI, Go, crates.io, Maven, RubyGems, Packagist, VSCode, Debian, Ubuntu, Alpine]
 eol_products: [nodejs, python, go, debian, ubuntu, alpine]
 workers: 0            # 0 means max(1, min(4, NumCPU/2))

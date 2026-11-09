@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/deiu/flare/internal/appguide"
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/publish"
@@ -582,7 +583,7 @@ func TestSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"mapping", "cvelist", "osv:npm", "osv:PyPI", "homebrew", "nodejs", "sofa", "kev", "epss", "nvd", "eol", "chromerel", "signals"}
+	want := []string{"mapping", "apps", "cvelist", "osv:npm", "osv:PyPI", "homebrew", "nodejs", "sofa", "kev", "epss", "nvd", "eol", "chromerel", "signals"}
 	if !slices.Equal(all, want) {
 		t.Fatalf("Sources = %v, want %v", all, want)
 	}
@@ -647,6 +648,68 @@ func TestLoadMapping(t *testing.T) {
 	}
 	if _, err := loadMapping(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
 		t.Fatal("missing mapping_file: err = nil")
+	}
+}
+
+func TestLoadApps(t *testing.T) {
+	g, err := loadApps("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := appguide.Parse(mappingdata.Apps, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Entries()) == 0 || len(g.Entries()) != len(want.Entries()) {
+		t.Fatal("empty apps_file did not use the embedded file")
+	}
+	path := filepath.Join(t.TempDir(), "apps.yaml")
+	body := "apps:\n  - {id: default, name: A, update_steps: [\"Open {name}.\"]}\n  - {id: default-relaunch, name: A, update_steps: [\"Quit {name}.\"]}\n  - {id: only-one, name: One, bundle_ids: [com.example.one], description: One., updates: self, update_steps: [\"Open {name}.\"]}\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g, err = loadApps(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(g.Entries(), func(e feed.AppGuide) bool { return e.ID == "only-one" }) {
+		t.Fatal("a set apps_file was not loaded")
+	}
+	if _, err := loadApps(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
+		t.Fatal("missing apps_file: err = nil")
+	}
+}
+
+// ran records that it was synced.
+type ran struct{ did *bool }
+
+func (ran) Name() string { return "ran" }
+
+func (r ran) Sync(context.Context, *source.Env) (source.Stats, error) {
+	*r.did = true
+	return source.Stats{}, nil
+}
+
+func TestRunWithABadAppsFileStopsBeforeAnySource(t *testing.T) {
+	w := newWorld(t)
+	path := filepath.Join(t.TempDir(), "apps.yaml")
+	body := "apps:\n  - {id: default, name: A, update_steps: [\"Open {name}.\"]}\n  - {id: default-relaunch, name: A, update_steps: [\"Quit {name}.\"]}\n  - {id: bad, name: B, bundle_ids: [com.example.bad], description: Bad., updates: self, update_steps: [\"Open {name}.\"], homepage_url: \"http://example.com\"}\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.cfg.AppsFile = path
+	var did bool
+	h := testHooks()
+	h.sources = func(config.Config) []source.Source { return []source.Source{ran{&did}, signals.New()} }
+	_, err := run(context.Background(), w.cfg, Options{}, h)
+	if !errors.Is(err, appguide.ErrInvalid) {
+		t.Fatalf("err = %v, want appguide.ErrInvalid", err)
+	}
+	if did {
+		t.Error("a source ran with a bad apps file")
+	}
+	if _, err := os.Stat(filepath.Join(w.cfg.OutDir, "manifest.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("manifest: %v, want none published", err)
 	}
 }
 

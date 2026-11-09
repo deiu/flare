@@ -202,6 +202,17 @@ func TestNextKeyPathExpandsTilde(t *testing.T) {
 	}
 }
 
+func TestAppsFilePathExpandsTilde(t *testing.T) {
+	cfg, err := Load(writeYAML(t, "apps_file: ~/apps.yaml\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	if cfg.AppsFile != filepath.Join(home, "apps.yaml") {
+		t.Errorf("AppsFile = %q", cfg.AppsFile)
+	}
+}
+
 func TestLegacySignalsIsTrueUnlessTheFileSaysFalse(t *testing.T) {
 	rows := []struct {
 		name string

@@ -25,7 +25,7 @@ mkdir -p ~/Library/Application\ Support/flare-pipeline
 cp pipeline.example.yaml ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
 ```
 
-Edit the copy if you need other values. The defaults are correct for most users. An empty `mapping_file` uses the product mapping that is built into the binary.
+Edit the copy if you need other values. The defaults are correct for most users. An empty `mapping_file` uses the product mapping that is built into the binary. An empty `apps_file` uses the app guidance that is built into the binary.
 
 ## 3. Make the signing key
 

@@ -15,12 +15,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/deiu/flare/internal/appguide"
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/fetch"
 	"github.com/deiu/flare/internal/mapping"
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/source"
+	"github.com/deiu/flare/internal/source/appsrc"
 	"github.com/deiu/flare/internal/source/chromerel"
 	"github.com/deiu/flare/internal/source/cvelist"
 	"github.com/deiu/flare/internal/source/eol"
@@ -123,7 +125,7 @@ func defaultHooks() hooks {
 
 // allSources returns every source in run order.
 func allSources(cfg config.Config) []source.Source {
-	out := []source.Source{mappingsrc.New(), cvelist.New()}
+	out := []source.Source{mappingsrc.New(), appsrc.New(), cvelist.New()}
 	for _, eco := range cfg.OSVEcosystems {
 		out = append(out, osv.New(eco))
 	}
@@ -173,10 +175,19 @@ func loadMapping(path string) (*mapping.Mapping, error) {
 	return mapping.Load(path)
 }
 
+// loadApps loads the app guidance file at path, or the file built into the
+// binary when path is empty.
+func loadApps(path string) (*appguide.Guides, error) {
+	if path == "" {
+		return appguide.Parse(mappingdata.Apps, "built-in apps.yaml")
+	}
+	return appguide.Load(path)
+}
+
 // Run syncs the selected sources into the store at cfg.DBPath, then publishes
 // the feed to cfg.OutDir.
 //
-// The signing key and the mapping are loaded first, so a bad key fails the run
+// The signing key, the mapping and the app guidance are loaded first, so a bad key fails the run
 // before any download. A source error is logged and recorded in
 // Report.Errors, and the run goes on; the source keeps what it stored before.
 // If the store fails its check after a source error, or ctx ends, the run
@@ -224,6 +235,12 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		return rep, err
 	}
 	m, err := loadMapping(cfg.MappingFile)
+	if err != nil {
+		return rep, err
+	}
+	// A bad apps file stops the run here, before any download, so the old
+	// feed stays (R503).
+	apps, err := loadApps(cfg.AppsFile)
 	if err != nil {
 		return rep, err
 	}
@@ -347,6 +364,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		}),
 		Cfg:     cfg,
 		Mapping: m,
+		Apps:    apps,
 		Seq:     seq,
 		Full:    o.Full,
 		Log:     h.log,

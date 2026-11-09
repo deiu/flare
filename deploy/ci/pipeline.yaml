@@ -11,6 +11,7 @@ out_dir: ~/flare/data/feed
 db_path: ~/flare/data/pipeline.db
 signing_key: ~/flare-secrets/feed.key
 mapping_file: ""
+apps_file: ""
 # The list of the owner's feed. Fewer ecosystems make a smaller feed.
 osv_ecosystems: [npm, PyPI, Go, VSCode, Debian, Alpine]
 eol_products: [nodejs, python, go, debian, ubuntu, alpine]

@@ -10,6 +10,7 @@ out_dir: /data/feed
 db_path: /data/pipeline.db
 signing_key: /run/secrets/feed_key
 mapping_file: ""
+apps_file: ""
 # You can cut this list down, as in pipeline.local.yaml, for example to
 # [npm, PyPI, Go, Debian, Alpine]. Fewer ecosystems make a smaller feed.
 osv_ecosystems: [npm, PyPI, Go, crates.io, Maven, RubyGems, Packagist, VSCode, Debian, Ubuntu, Alpine]

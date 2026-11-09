@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/deiu/flare/internal/appguide"
 	"github.com/deiu/flare/internal/config"
 	"github.com/deiu/flare/internal/fetch"
 	"github.com/deiu/flare/internal/mapping"
@@ -17,8 +18,9 @@ type Env struct {
 	Fetch   *fetch.Client
 	Cfg     config.Config
 	Mapping *mapping.Mapping
-	Seq     int64 // sequence number of this run, from Store.BeginRun
-	Full    bool  // force a full sync
+	Apps    *appguide.Guides // the app guidance of this run, loaded before any source
+	Seq     int64            // sequence number of this run, from Store.BeginRun
+	Full    bool             // force a full sync
 	Log     *slog.Logger
 	Workers int // decode worker count
 }
