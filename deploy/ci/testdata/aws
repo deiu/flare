@@ -1,0 +1,96 @@
+#!/bin/sh
+# A fake AWS CLI for the tests of state.sh. It keeps a bucket as a folder:
+# s3://<bucket>/<key> is $FAKE_S3_ROOT/<bucket>/<key>. It knows only the three
+# calls that state.sh makes: "s3 cp", "s3 ls" and "s3 rm". Every call goes to
+# $FAKE_S3_ROOT/calls.log with the three settings that R2 needs, so a test can
+# see that state.sh sent them. With FAKE_S3_FAIL set, a cp whose destination
+# contains that text writes half of the bytes and exits 1, like a lost
+# connection in the middle of an upload.
+set -u
+
+root="${FAKE_S3_ROOT:?FAKE_S3_ROOT is not set}"
+echo "$* | request=${AWS_REQUEST_CHECKSUM_CALCULATION:-} response=${AWS_RESPONSE_CHECKSUM_VALIDATION:-} region=${AWS_DEFAULT_REGION:-}" >>"$root/calls.log"
+
+[ "${1:-}" = s3 ] || { echo "fake aws: only s3 is known" >&2; exit 2; }
+cmd="${2:-}"
+shift 2
+
+# The endpoint is required, as in the real calls of state.sh; its value is
+# not used.
+a=""
+b=""
+have_endpoint=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--endpoint-url)
+		have_endpoint=1
+		shift
+		;;
+	-?*)
+		;;
+	*)
+		if [ -z "$a" ]; then a="$1"; else b="$1"; fi
+		;;
+	esac
+	shift
+done
+[ -n "$have_endpoint" ] || { echo "fake aws: no --endpoint-url" >&2; exit 2; }
+
+path() {
+	echo "$root/${1#s3://}"
+}
+
+case "$cmd" in
+cp)
+	case "$a" in
+	s3://*)
+		[ -f "$(path "$a")" ] || { echo "fake aws: no such key $a" >&2; exit 1; }
+		if [ "$b" = - ]; then cat "$(path "$a")"; else cat "$(path "$a")" >"$b"; fi
+		;;
+	*)
+		dst="$(path "$b")"
+		mkdir -p "$(dirname "$dst")"
+		if [ "$a" = - ]; then cat >"$dst.in"; else cp "$a" "$dst.in"; fi
+		if [ -n "${FAKE_S3_FAIL:-}" ] && case "$b" in *"$FAKE_S3_FAIL"*) true ;; *) false ;; esac; then
+			size=$(wc -c <"$dst.in" | tr -d ' ')
+			head -c $((size / 2)) "$dst.in" >"$dst"
+			rm -f "$dst.in"
+			echo "fake aws: connection lost" >&2
+			exit 1
+		fi
+		mv "$dst.in" "$dst"
+		;;
+	esac
+	;;
+ls)
+	# The real CLI lists the objects below a prefix, the name after the
+	# prefix at the end of each line, and exits 1 with no output when
+	# nothing matches.
+	case "$a" in
+	*/)
+		dir="$(path "$a")"
+		base=""
+		;;
+	*)
+		dir="$(dirname "$(path "$a")")"
+		base="$(basename "$(path "$a")")"
+		;;
+	esac
+	found=1
+	if [ -d "$dir" ]; then
+		for f in "$dir"/"$base"*; do
+			[ -f "$f" ] || continue
+			echo "2026-01-01 00:00:00 $(wc -c <"$f" | tr -d ' ') $(basename "$f")"
+			found=0
+		done
+	fi
+	exit $found
+	;;
+rm)
+	rm -f "$(path "$a")"
+	;;
+*)
+	echo "fake aws: unknown command $cmd" >&2
+	exit 2
+	;;
+esac

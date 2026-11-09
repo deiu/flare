@@ -1,0 +1,68 @@
+# flare-pipeline configuration of the feed workflow
+# (.github/workflows/feed.yml). The workflow runs on a fresh runner: the data
+# is in ~/flare/data (restored from the state bucket and saved back by
+# deploy/ci/state.sh), and the keys are in ~/flare-secrets, outside the data
+# folder, so that a state archive never holds a secret.
+# The shards that this file publishes must match the writer before it (the
+# launchd job or the container): a shard that one run drops is refused by the
+# drop check (spec 5.1).
+cache_dir: ~/flare/data/cache
+out_dir: ~/flare/data/feed
+db_path: ~/flare/data/pipeline.db
+signing_key: ~/flare-secrets/feed.key
+mapping_file: ""
+# The list of the owner's feed. Fewer ecosystems make a smaller feed.
+osv_ecosystems: [npm, PyPI, Go, Debian, Alpine]
+eol_products: [nodejs, python, go, debian, ubuntu, alpine]
+workers: 0            # 0 means max(1, min(4, NumCPU/2))
+http_concurrency: 8
+delta_retention: 168h
+# How long a manifest says the feed is valid. The signed "expires" is the
+# publish time plus this. An app shows the feed as expired after that time.
+manifest_valid_for: 48h
+# The path of a public key file. The manifest announces it as the next
+# signing key, so an app learns it with no new build. Empty means none.
+# In the container, the file must be there too: copy it into the volume with
+# "docker compose cp", or bind-mount it in a compose override file.
+next_key: ""
+# The base URL where the feed now lives (http:// or https://, no user, no
+# query). The manifest tells every app to read the feed there. Empty means
+# no move.
+moved_to: ""
+# Keep the old "signals" shard next to the "kev", "epss" and "severity"
+# shards. Apps of an older build still read it. Set this to false to end the
+# old shard: those apps then lose their KEV data until they are rebuilt.
+legacy_signals: false
+nvd:
+  enabled: true
+  api_key_env: FLARE_NVD_API_KEY
+  max_lookups_per_run: 1500
+sources:
+  osv: https://storage.googleapis.com/osv-vulnerabilities
+  cve_list_releases_api: https://api.github.com/repos/CVEProject/cvelistV5/releases
+  kev: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  epss: https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+  sofa_macos: https://sofafeed.macadmins.io/v2/macos_data_feed.json
+  sofa_safari: https://sofafeed.macadmins.io/v2/safari_data_feed.json
+  homebrew_git: https://github.com/Homebrew/advisory-database.git
+  node_security_git: https://github.com/nodejs/security-wg.git
+  node_dist_index: https://nodejs.org/dist/index.json
+  eol: https://endoflife.date/api/v1/products
+  nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
+  chrome_releases: https://chromereleases.googleblog.com/feeds/posts/default?max-results=100
+# Copy the published feed to the public Cloudflare R2 bucket after each run.
+# Never put a key here: the keys are in the credentials file, and this file
+# holds its path. The workflow writes that file from a secret.
+upload:
+  enabled: true
+  account_id: "927519f42875083d0eb4d3c8cbe4a1e1"
+  bucket: flare-feed
+  # The S3 address. Empty means https://<account_id>.r2.cloudflarestorage.com.
+  endpoint: ""
+  # The public address of the feed. "upload --check" prints curl lines for
+  # it. The pipeline never requests it.
+  public_url: https://feed.flarescan.dev/
+  credentials_file: ~/flare-secrets/r2.credentials
+  # How long a file stays in the bucket after the manifest stops naming it.
+  # At least 25h: readers may still hold an older manifest.
+  delete_grace: 48h
