@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
-# One run at a time, and a run that waits is never cancelled: a cancelled run
-# could stop between the upload and the save of the state.
+# One run at a time. With cancel-in-progress false GitHub never cancels the
+# run in progress (a cancel could stop it between the upload and the save of
+# the state), but a pending run is replaced when a newer one queues.
 concurrency:
   group: flare-feed
   cancel-in-progress: false
@@ -32,6 +33,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -55,8 +58,14 @@ jobs:
           FLARE_SIGNING_KEY: ${{ secrets.FLARE_SIGNING_KEY }}
           FLARE_R2_CREDENTIALS: ${{ secrets.FLARE_R2_CREDENTIALS }}
           FLARE_STATE_CREDENTIALS: ${{ secrets.FLARE_STATE_CREDENTIALS }}
+          FLARE_NVD_API_KEY: ${{ secrets.FLARE_NVD_API_KEY }}
         run: |
           set -eu
+          # An unset secret would write an empty file and fail much later
+          # with an unrelated message.
+          for name in FLARE_SIGNING_KEY FLARE_R2_CREDENTIALS FLARE_STATE_CREDENTIALS FLARE_NVD_API_KEY; do
+            [ -n "${!name}" ] || { echo "$name is not set"; exit 1; }
+          done
           umask 077
           mkdir ~/flare-secrets
           printf '%s\n' "$FLARE_SIGNING_KEY" > ~/flare-secrets/feed.key
@@ -75,8 +84,11 @@ jobs:
           AWS_DEFAULT_REGION: auto
         run: |
           set -eu
-          command -v aws >/dev/null
-          command -v zstd >/dev/null || sudo apt-get install -y zstd
+          command -v aws >/dev/null || { echo "aws is not on this runner image"; exit 1; }
+          if ! command -v zstd >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y zstd
+          fi
           export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
           if [ "$NEW_STORE" = "true" ]; then
             mkdir -p ~/flare/data
@@ -177,14 +189,14 @@ jobs:
           }
           failed=0
           if [ -z "$RUN_CODE" ]; then
-            echo "The run did not start; see the failed step above."
+            echo "The run step has no exit code: it did not start, or it was cancelled or timed out; see the steps above."
             failed=1
           elif [ "$RUN_CODE" != "0" ]; then
             echo "The run ended with exit code $RUN_CODE ($(meaning "$RUN_CODE"))."
             failed=1
           fi
           if [ -n "$CHECK_CODE" ] && [ "$CHECK_CODE" != "0" ]; then
-            echo "The check of the bucket ended with exit code $CHECK_CODE ($(meaning "$CHECK_CODE"))."
+            echo "The check of the bucket ended with exit code $CHECK_CODE (exit 1: a file is missing, holds other bytes, or the bucket cannot be read)."
             failed=1
           fi
           if [ "$SAVE_OUTCOME" = "failure" ]; then

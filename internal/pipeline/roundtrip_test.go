@@ -1,3 +1,9 @@
+//go:build darwin
+
+// This test drives the engine, whose port scan builds only on macOS (it calls
+// unix.SysctlRaw), so the test cannot be compiled on the Linux runner of the
+// feed workflow.
+
 package pipeline
 
 import (
