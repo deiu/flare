@@ -284,15 +284,15 @@ The full design, with the calls the author made, is in the spec. Each item there
    - R547 is narrowed (builder): a failed Undo of a `written` entry keeps it `written`; a failed Show again or Undo adds no entry.
    - R544 is narrowed (builder): the card has no step lines for a `check_advisory` action, and a step line with a vulnerability ID or "://" is left out.
    - R552 is narrowed (builder): the group of the not sure things has the title "Not sure".
-   - Spec 3.2 says "then that tab shows"; R542 shows the most urgent tab with things after a new result clears the choice.
+   - R542 changes spec 3.2 ("then that tab shows"): after a new result clears the choice, the most urgent tab with things shows.
    - R535 uses `finding.MarkPlace`, not "the lock file" only: a new package or file with the same flaw brings the thing back (owner, "bring it back").
    - The spec's list of approved rules that change (section 7): board D points 2 and 7, "Tomorrow" in the UI README, the This week and Later strip, the filled or dashed square, "No brand logos", "Skip this version", and the stage 2 words. They are changed in `docs/design/ui/README.md`.
 19. **Engine words that read wrong next to Urgent, High and Low** (the popover redesign, spec section 6; each is the builder's list for the owner to decide, and no engine text changed). The app says Urgent, High and Low; these texts still use the old time words:
    - `internal/finding/banner.go`, line 36: the banner title "Flare found N problems that need action today." (the notification of a scan). "Today" now reads like a time and not like the Urgent tab.
-   - `internal/agent/tools.go`, lines 99 and 103: the `when` filter and the `flare_updates` description use the codes `today`, `this_week` and `later`. A client of the MCP server sees these words, and the app does not. Changing the codes also changes the output field `when`, which the app and the harness read (R542), so the cost is higher than a text.
+   - `internal/agent/tools.go`, lines 99 and 103: the `when` filter and the `flare_updates` description use the codes `today`, `this_week` and `later`. A client of the MCP server sees these words, and the app does not. Changing the codes also changes the output field `when`, which the app reads (R542), so the cost is higher than a text.
    - `internal/engine/summary.go`, line 123: "Weekly reminder: N problems are still open." has no time word of the tabs and reads correctly; listed only so that nobody searches for it again.
    - `internal/things/texts.go` and `internal/finding/summary.go` have no text that says "today", "this week" or "later" to the person (the summary comments only say "Today" findings).
-   Recommendation: change the banner to "need action now" (one string and its test), and keep the MCP codes until an MCP client asks for new words.
+   Recommendation (builder): change the banner to "need action now" (one string and its test), and keep the MCP codes until an MCP client asks for new words.
 
 ## 5. Decisions for the engine plan
 
