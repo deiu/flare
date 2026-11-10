@@ -1,6 +1,7 @@
-// Package signals writes the signal shards (kev, epss, severity, and the
-// legacy signals shard while legacy_signals is true) from the CVE facts.
-// It downloads nothing and must run after every other source.
+// Package signals writes the signal shards (kev, epss, severity, their
+// Debian and Alpine pairs, and the legacy signals shard while legacy_signals
+// is true) from the CVE facts. It downloads nothing and must run after every
+// other source.
 package signals
 
 import (
@@ -19,17 +20,22 @@ const name = "signals"
 type signalsSource struct{}
 
 // New returns the signals source. Its name and store source are "signals".
-// It writes the shards kev, epss and severity, and the shard signals while
-// legacy_signals is true.
+// It writes the shards kev, epss and severity, the four distro signal
+// shards, and the shard signals while legacy_signals is true.
 func New() source.Source { return signalsSource{} }
 
 func (signalsSource) Name() string { return name }
 
-// Sync writes the parts of a Signal for each CVE the store knows facts about
-// into the kev, epss and severity shards, and deletes the parts of CVEs that
-// no longer have data for a shard. While legacy_signals is true it also
-// writes the old signals shard, whole, as before. Stats count only real
-// changes, summed over every shard written.
+// Sync writes the parts of a Signal for each CVE the store knows facts about.
+// The kev part goes into kev. The epss and severity parts go only to a CVE
+// that a record names, and only into the pairs of its homes (R524): the
+// general epss and severity when a record of a shard with no distro names
+// it, else the -debian pair, the -alpine pair or both (feed.SignalHomes). A
+// CVE that only KEV names gets its kev row alone (R522). Sync deletes the
+// parts of CVEs that no longer belong in a shard, so a CVE whose homes change
+// moves with one put and one delete. While legacy_signals is true it also
+// writes the old signals shard, one whole row per CVE, as before. Stats count
+// only real changes, summed over every shard written.
 func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, error) {
 	log := env.Log
 	if log == nil {
@@ -39,7 +45,7 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 	// With legacy_signals false the source does not touch the signals shard
 	// at all: the pipeline retires it, and a DeleteMissing here would write
 	// 86,000 deletes into a shard that is leaving (R383).
-	shards := slices.Clone(feed.SignalShards)
+	shards := append(slices.Clone(feed.SignalShards), feed.DistroSignalShards...)
 	if env.Cfg.LegacySignals {
 		shards = append(shards, feed.ShardSignals)
 	}
@@ -70,21 +76,7 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 			Percentile:      f.Percentile,
 		}
 		cves++
-		for _, sh := range shards {
-			part := sig
-			// A CVE that no record names gets only its kev row: nothing can
-			// match an EPSS score or a severity of it (R522). The legacy
-			// shard keeps its old rule.
-			if len(f.Shards) == 0 && sh != feed.ShardKEV && sh != feed.ShardSignals {
-				continue
-			}
-			if sh != feed.ShardSignals {
-				p, ok := feed.SignalPart(sh, sig)
-				if !ok {
-					continue
-				}
-				part = p
-			}
+		put := func(sh string, part feed.Signal) error {
 			seen[sh][f.CVE] = struct{}{}
 			changed, err := env.Store.Put(name, sh,
 				feed.Entry{Op: feed.OpPut, ID: f.CVE, Signal: &part}, env.Seq)
@@ -96,6 +88,32 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 			}
 			if _, had := kevBefore[f.CVE]; sh == feed.ShardKEV && changed && !had {
 				entered = append(entered, f.CVE)
+			}
+			return nil
+		}
+		if part, ok := feed.SignalPart(feed.ShardKEV, sig); ok {
+			if err := put(feed.ShardKEV, part); err != nil {
+				return err
+			}
+		}
+		// The homes are nil for a CVE that no record names, so it gets no
+		// epss or severity row: nothing can match a score of it (R522). A
+		// CVE that only distro records name goes to the pairs of those
+		// distros, which only an engine with such an image reads (R524).
+		for _, home := range feed.SignalHomes(f.Shards) {
+			for _, base := range []string{feed.ShardEPSS, feed.ShardSeverity} {
+				sh := feed.SignalShard(base, home)
+				if part, ok := feed.SignalPart(sh, sig); ok {
+					if err := put(sh, part); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		// The legacy shard keeps its old rule: one whole row per CVE.
+		if env.Cfg.LegacySignals {
+			if err := put(feed.ShardSignals, sig); err != nil {
+				return err
 			}
 		}
 		return nil

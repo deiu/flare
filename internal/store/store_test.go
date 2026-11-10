@@ -302,8 +302,12 @@ func TestCVEFactsNameTheShardsThatReferenceEachCVE(t *testing.T) {
 	if err := s.SetCVESeverities([]CVESeverity{{CVE: "CVE-1", CNA: feed.Severity{Level: "high", Source: "cna"}}}); err != nil {
 		t.Fatal(err)
 	}
-	s.Put("osv", "npm", vuln("GHSA-1", time.Unix(1, 0).UTC(), "x", "CVE-1"), 1)
-	s.Put("osv", "debian-12", vuln("DSA-1", time.Unix(1, 0).UTC(), "x", "CVE-1"), 1)
+	// Two records of one shard name CVE-1, so the shard is named once.
+	for _, r := range []struct{ shard, id string }{{"npm", "GHSA-1"}, {"npm", "GHSA-2"}, {"debian-12", "DSA-1"}} {
+		if _, err := s.Put("osv", r.shard, vuln(r.id, time.Unix(1, 0).UTC(), "x", "CVE-1"), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2": {DateAdded: "2024-01-01"}}); err != nil {
 		t.Fatal(err)
 	}

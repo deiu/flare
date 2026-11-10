@@ -5,10 +5,13 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -334,8 +337,9 @@ func (s *shardStats) zstdBytes() (int, error) {
 	return buf.Len(), nil
 }
 
-// measure converts the records of one base and logs one line for each shard.
-func measure(t *testing.T, source, base string, each func(func(Vuln))) {
+// measure converts the records of one base, logs one line for each shard and
+// adds the CVEs of the records to homes.
+func measure(t *testing.T, source, base string, homes cveShards, each func(func(Vuln))) {
 	t.Helper()
 	shards := map[string]*shardStats{}
 	each(func(v Vuln) {
@@ -345,6 +349,7 @@ func measure(t *testing.T, source, base string, each func(func(Vuln))) {
 				shards[id] = &shardStats{}
 			}
 			shards[id].add(rec)
+			homes.add(id, rec)
 		}
 	})
 	ids := make([]string, 0, len(shards))
@@ -359,6 +364,123 @@ func measure(t *testing.T, source, base string, each func(func(Vuln))) {
 			t.Fatal(err)
 		}
 		t.Logf("%-6s %-22s records=%d entries=%d versions=%d json=%d zstd=%d", source, id, s.records, s.entries, s.versions, s.jsonBytes, z)
+	}
+}
+
+// cveShards maps each CVE to the record shards whose records name it, as
+// store.CVEFacts gives them to the signals source.
+type cveShards map[string][]string
+
+// add notes the CVEs that rec names, by its ID and aliases as the store does.
+func (c cveShards) add(shard string, rec feed.Record) {
+	for _, id := range append([]string{rec.ID}, rec.Aliases...) {
+		if strings.HasPrefix(id, "CVE-") && !slices.Contains(c[id], shard) {
+			c[id] = append(c[id], shard)
+		}
+	}
+}
+
+// homeName is the log name of the homes that feed.SignalHomes gives.
+func homeName(homes []string) string {
+	switch {
+	case len(homes) == 0:
+		return "none"
+	case homes[0] == "":
+		return "general"
+	}
+	return strings.Join(homes, "+")
+}
+
+// logHomes logs the count of CVEs for each home (R524).
+func (c cveShards) logHomes(t *testing.T, source string) {
+	t.Helper()
+	n := map[string]int{}
+	for _, shards := range c {
+		n[homeName(feed.SignalHomes(shards))]++
+	}
+	// Every CVE here comes from a record, so none is 0: only a CVE that KEV
+	// alone names has no home. The tool sees only OSV records, so a CVE that
+	// a CVE List or Homebrew record also names would be general in the
+	// feed: the distro counts are an upper bound.
+	t.Logf("%-6s cve homes (OSV records only, so the distro counts are an upper bound): none=%d general=%d debian=%d alpine=%d debian+alpine=%d",
+		source, n["none"], n["general"], n["debian"], n["alpine"], n["alpine+debian"])
+}
+
+// goldenFeedDir is the first publish of the frozen test feed.
+const goldenFeedDir = "../../testdata/golden/feed/seq1"
+
+// zstdOf is the size of entries, sorted by ID, in the snapshot format.
+func zstdOf(entries []feed.Entry) (int, error) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	var buf bytes.Buffer
+	w, err := feed.NewWriter(&buf)
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range entries {
+		if err := w.Write(e); err != nil {
+			return 0, err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return 0, err
+	}
+	return buf.Len(), nil
+}
+
+// measureGoldenSplit logs the zstd bytes of the golden epss and severity rows
+// in one general file each, and after a split by feed.SignalHomes of the
+// golden records.
+func measureGoldenSplit(t *testing.T) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(goldenFeedDir, "*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	homes := cveShards{}
+	rows := map[string][]feed.Entry{} // base to its rows over every split
+	for _, path := range files {
+		shard := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+			var e feed.Entry
+			if err := json.Unmarshal(line, &e); err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+			switch base := feed.SignalBase(shard); {
+			case e.Vuln != nil:
+				homes.add(shard, *e.Vuln)
+			case base == feed.ShardEPSS || base == feed.ShardSeverity:
+				rows[base] = append(rows[base], e)
+			}
+		}
+	}
+	for _, base := range []string{feed.ShardEPSS, feed.ShardSeverity} {
+		before, err := zstdOf(slices.Clone(rows[base]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		split := map[string][]feed.Entry{}
+		for _, e := range rows[base] {
+			for _, home := range feed.SignalHomes(homes[e.ID]) {
+				sh := feed.SignalShard(base, home)
+				split[sh] = append(split[sh], e)
+			}
+		}
+		line := fmt.Sprintf("golden %-8s one file: rows=%d zstd=%d; split:", base, len(rows[base]), before)
+		total := 0
+		for _, sh := range slices.Sorted(maps.Keys(split)) {
+			z, err := zstdOf(split[sh])
+			if err != nil {
+				t.Fatal(err)
+			}
+			total += z
+			line += fmt.Sprintf(" %s rows=%d zstd=%d", sh, len(split[sh]), z)
+		}
+		t.Logf("%s total zstd=%d", line, total)
 	}
 }
 
@@ -398,29 +520,36 @@ func readZip(t *testing.T, path string, fn func(Vuln)) {
 // TestMeasureConvertedShards is the measurement tool of the feed noise
 // filters (R526). It runs only with FLARE_MEASURE=1, converts the sample and,
 // when FLARE_MEASURE_OSV names a folder with <Ecosystem>/all.zip, the whole
-// cache, and logs the size of each converted shard. It writes no file.
+// cache, and logs the size of each converted shard and the count of CVEs of
+// each signal home. It also logs the bytes of the golden epss and severity
+// rows before and after the split of R524. It writes no file.
 func TestMeasureConvertedShards(t *testing.T) {
 	if os.Getenv("FLARE_MEASURE") != "1" {
 		t.Skip("set FLARE_MEASURE=1 to measure the converted shards")
 	}
+	measureGoldenSplit(t)
 	sample := readSample(t)
+	homes := cveShards{}
 	for _, base := range sampleBases {
-		measure(t, "sample", base, func(fn func(Vuln)) {
+		measure(t, "sample", base, homes, func(fn func(Vuln)) {
 			for _, v := range sample[base] {
 				fn(v)
 			}
 		})
 	}
+	homes.logHomes(t, "sample")
 	dir := os.Getenv("FLARE_MEASURE_OSV")
 	if dir == "" {
 		return
 	}
+	homes = cveShards{}
 	for _, base := range sampleBases {
 		path := filepath.Join(dir, base, "all.zip")
 		if _, err := os.Stat(path); err != nil {
 			t.Logf("cache %s: %v", base, err)
 			continue
 		}
-		measure(t, "cache", base, func(fn func(Vuln)) { readZip(t, path, fn) })
+		measure(t, "cache", base, homes, func(fn func(Vuln)) { readZip(t, path, fn) })
 	}
+	homes.logHomes(t, "cache")
 }

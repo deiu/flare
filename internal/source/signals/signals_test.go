@@ -2,8 +2,10 @@ package signals
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,11 +40,18 @@ func run(t *testing.T, env *source.Env) source.Stats {
 	return stats
 }
 
-// addRecord makes a record that references cves, so CVEFacts lists them.
+// addRecord makes a record in the npm shard that references cves, so
+// CVEFacts lists them.
 func addRecord(t *testing.T, env *source.Env, id string, cves ...string) {
 	t.Helper()
+	addRecordIn(t, env, "npm", id, cves...)
+}
+
+// addRecordIn makes a record in shard that references cves.
+func addRecordIn(t *testing.T, env *source.Env, shard, id string, cves ...string) {
+	t.Helper()
 	rec := feed.Record{ID: id, Aliases: cves, Kind: feed.KindVuln}
-	if _, err := env.Store.Put("osv", "npm", feed.Entry{Op: feed.OpPut, ID: id, Vuln: &rec}, 1); err != nil {
+	if _, err := env.Store.Put("osv", shard, feed.Entry{Op: feed.OpPut, ID: id, Vuln: &rec}, 1); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -375,5 +384,105 @@ func TestAKEVCVEThatNoRecordNamesGetsOnlyItsKEVRow(t *testing.T) {
 		if shardIDs(t, env, sh)["CVE-2026-0009"] {
 			t.Fatalf("shard %s kept the row after the last record left", sh)
 		}
+	}
+}
+
+// allSignalShards are the shards that a part of a CVE can be in, the legacy
+// shard left out.
+func allSignalShards() []string {
+	return append(slices.Clone(feed.SignalShards), feed.DistroSignalShards...)
+}
+
+// setAllFacts gives cve a KEV entry, an EPSS score and a known severity.
+func setAllFacts(t *testing.T, env *source.Env, cve string) {
+	t.Helper()
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{cve: {DateAdded: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.ReplaceEPSS([]store.EPSSRow{{CVE: cve, EPSS: 0.5, Percentile: 0.9}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: cve, CNA: lvl(feed.SeverityHigh)}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSignalsWritesEachCVEToTheShardsOfItsHomes(t *testing.T) {
+	const cve = "CVE-2026-0001"
+	general := []string{feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity}
+	debian := []string{feed.ShardKEV, feed.ShardEPSSDebian, feed.ShardSeverityDebian}
+	alpine := []string{feed.ShardKEV, feed.ShardEPSSAlpine, feed.ShardSeverityAlpine}
+	rows := []struct {
+		name   string
+		shards []string // the record shards that name the CVE, one record each
+		want   []string // the signal shards that hold the CVE
+	}{
+		{"npm only", []string{"npm"}, general},
+		{"Debian only", []string{"debian-12"}, debian},
+		{"Alpine only", []string{"alpine-v3.20"}, alpine},
+		{"Debian and Alpine", []string{"debian-12", "alpine-v3.20"},
+			[]string{feed.ShardKEV, feed.ShardEPSSDebian, feed.ShardSeverityDebian, feed.ShardEPSSAlpine, feed.ShardSeverityAlpine}},
+		{"Debian and npm", []string{"debian-12", "npm"}, general},
+		{"Ubuntu counts as no distro", []string{"ubuntu-24.04-lts"}, general},
+		{"no record, KEV", nil, []string{feed.ShardKEV}},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			env := setup(t)
+			for i, sh := range r.shards {
+				addRecordIn(t, env, sh, fmt.Sprintf("REC-%d", i), cve)
+			}
+			setAllFacts(t, env, cve)
+			run(t, env)
+			for _, sh := range allSignalShards() {
+				want := slices.Contains(r.want, sh)
+				if got := shardIDs(t, env, sh)[cve]; got != want {
+					t.Errorf("shard %s holds the CVE = %v, want %v", sh, got, want)
+				}
+			}
+			// The legacy shard keeps one whole row per CVE, as before.
+			if s := signalOf(t, env, cve); s == nil || s.KEV == nil || s.EPSS != 0.5 || s.Severity.Level != feed.SeverityHigh {
+				t.Errorf("legacy signal = %+v, want the whole signal", s)
+			}
+		})
+	}
+}
+
+func TestACVEThatGainsANonDistroRecordMovesToTheGeneralShards(t *testing.T) {
+	const cve = "CVE-2026-0001"
+	env := setup(t)
+	addRecordIn(t, env, "debian-12", "DSA-1", cve)
+	// EPSS only, so each run changes one pair of shards and nothing else.
+	if err := env.Store.ReplaceEPSS([]store.EPSSRow{{CVE: cve, EPSS: 0.5, Percentile: 0.9}}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if !shardIDs(t, env, feed.ShardEPSSDebian)[cve] || shardIDs(t, env, feed.ShardEPSS)[cve] {
+		t.Fatal("a CVE that only a Debian record names is not in epss-debian alone")
+	}
+	addRecordIn(t, env, "npm", "GHSA-1", cve)
+	stats := run(t, env)
+	if stats.Puts != 1 || stats.Deletes != 1 {
+		t.Fatalf("stats = %+v, want one put in epss and one delete in epss-debian", stats)
+	}
+	if !shardIDs(t, env, feed.ShardEPSS)[cve] {
+		t.Error("epss lacks the CVE that an npm record now names")
+	}
+	if shardIDs(t, env, feed.ShardEPSSDebian)[cve] {
+		t.Error("epss-debian kept the CVE that an npm record now names")
+	}
+	// The change log of the second run holds the put and the delete, so the
+	// engine sees the move.
+	changes := map[string]string{}
+	for _, sh := range []string{feed.ShardEPSS, feed.ShardEPSSDebian} {
+		if err := env.Store.Changes(sh, env.Seq-1, env.Seq, func(e feed.Entry) error {
+			changes[sh] = e.Op
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changes[feed.ShardEPSS] != feed.OpPut || changes[feed.ShardEPSSDebian] != feed.OpDel {
+		t.Errorf("changes of the second run = %v, want a put in epss and a del in epss-debian", changes)
 	}
 }
