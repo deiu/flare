@@ -23,7 +23,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 8. Short effort words, reason signs, app icons | Done, reviewed | `2b91d35`, `b7e1d44` |
 | 9. Tabs, card window, progress, icon count (presenter) | Done, reviewed | `2ede934` |
 | 10. The main view and the app wiring | Done, reviewed | `77cda19`, `074aadb` |
-| 11. The whole list and the ignored list | Not started | |
+| 11. The whole list and the ignored list | Done, reviewed | `3816e76`, `7b970cf` |
 | 12. Docs (rulings R534 to R552, QA 4o, DECISIONS, UI README, AGENTS.md) | Not started | |
 
 The engine part is complete: an app that runs the new engine can already ignore and show again from the command line; nothing in the app uses it yet.
@@ -59,11 +59,12 @@ Task 12 writes R534 to R552 as the plan says, with these changes and additions:
 - **R543, Task 9.** After an Ignore on a stepped card, the card keeps its index (clamped), so it shows the next thing. `showOnCard` of a thing in another tab chooses that tab. The presenter keeps the time of the last result and never reads the clock.
 - **R544, narrowed (Task 10).** The card shows no step lines for an action whose code is `check_advisory`, and for any other action it leaves out a step line that holds an ID of the thing's flaws or "://"; a command is never left out, and the steps that show are numbered with no gaps. Why: the engine's advisory step names a record ID or a link, and the main view never shows vulnerability IDs. Cost if wrong: an advisory card shows no steps. Say to the owner that this narrows R544.
 - **Task 10, wiring.** `IgnoreController` gets a Gregorian calendar in the Mac's time zone. After an Undo, `showOnCard(id)` runs only when the thing is back in the shown tab, so no tab choice is made for the person. `Route.ignored` had a header only and `TimeList` had `urgent`, `thisWeek` and `later`; Task 11 built the rows of `.ignored` and replaced `TimeList` with `.list(UrgencyTab)`.
+- **R552, Task 11.** The group of the not sure things has the title "Not sure" (the sign's words), because the group mixes reason codes; other groups use the engine's reason label of their first thing. **This narrows R552** ("the engine's reason label"); say so to the owner. An ignored row has no icon. A thing that is both in the output's `ignored` and pending shows once. `ignoredRows` also leaves out output rows that a pending entry asks back. `ReasonPill` is gone; its color rule is `ReasonColor.of(_:)`.
+- **R542, Task 9 (also for the owner).** The tab rule compares with the tabs shown before the result, so a thing that comes back after its Tomorrow time counts as new and clears the choice.
 - **R546, Task 8.** `IconSource` is `Sendable`. The shared tile is `GlyphTile`; `ThingTile` adds the severity square for the detail view, and `ThingIcon` falls back to `GlyphTile` with no square.
 
-### 1.4 Notes for Tasks 6 to 12
+### 1.4 Notes for Task 12
 
-- Task 10 (wiring in `FlareApp`): give `IgnoreController` a Gregorian calendar in the Mac's time zone (`var c = Calendar(identifier: .gregorian); c.timeZone = .current`), not `.autoupdatingCurrent`. Call `ignore.scanStarted()` from `scheduler.onScanStart` and `ignore.scanEnded(result)` from `onResult`; never pass the result of `flare-engine last` to `scanEnded`. Run `presenter.setPending(ignore.entries)` before `scheduler.start()` and on each change. Set `.environment(\.iconSource, WorkspaceIcons())` on the popover. After an Undo on a stepped card, call `presenter.showOnCard(id)` if the thing must come back to the card.
 - Task 12: the `app/` row of `AGENTS.md` must name `Ignore/`; `docs/QA.md` (about line 303) still has the old VoiceOver words "things today"; section 4o says that the words changed.
 - The plan's text of R535 says only "the lock file"; the code uses `MarkPlace`. Task 12 writes the ruling of section 1.3, not the plan's text.
 - The first recording scan after the update to `cacheVersion` 25 reads every input again and records no done rows (R541). QA 4o says so.
