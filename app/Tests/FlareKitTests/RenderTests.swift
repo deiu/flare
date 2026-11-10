@@ -45,7 +45,7 @@ private func render(_ view: some View, name: String) throws -> CGImage {
 /// turns to measure itself (CappedScroll sets its height in a second pass).
 @MainActor
 private func renderInWindow(_ view: some View, name: String) async throws -> CGImage {
-    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+    let hosting = NSHostingView(rootView: view.frame(width: popoverWidth).environment(\.colorScheme, .dark))
     hosting.sizingOptions = [.intrinsicContentSize]
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 100), styleMask: [.borderless],
@@ -283,9 +283,9 @@ private func flawsOutput() throws -> ScanOutput {
 // An app with flaws: the open button under the title, the counts line, the
 // first three flaws and "Show all".
 @MainActor
-@Test func theDetailOfAnAppWithFlawsRenders() throws {
+@Test func theDetailOfAnAppWithFlawsRenders() async throws {
     let output = try flawsOutput()
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "detail-flaws")
     expectPopoverSized(image, minHeight: 450)
@@ -294,7 +294,7 @@ private func flawsOutput() throws -> ScanOutput {
 // An app with a description, a release notes link and three steps: the
 // description under the title, the button and the link in one row.
 @MainActor
-@Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() throws {
+@Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() async throws {
     let json = """
         {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
@@ -312,7 +312,7 @@ private func flawsOutput() throws -> ScanOutput {
         "texts": {"critical": "A serious flaw. Update soon."}}
         """
     let output = try decodeScanOutput(Data(json.utf8))
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "detail-app-guide")
     expectPopoverSized(image, minHeight: 300)
@@ -321,9 +321,9 @@ private func flawsOutput() throws -> ScanOutput {
 // A host browser like Arc: "Check for an update", the note under the counts,
 // the engine fixes named as Chrome versions and its own fix as its own.
 @MainActor
-@Test func theDetailOfAHostBrowserRenders() throws {
+@Test func theDetailOfAHostBrowserRenders() async throws {
     let output = try flawsOutput()
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "detail-browser")
     expectPopoverSized(image, minHeight: 450)
@@ -346,19 +346,35 @@ private func flawsOutput() throws -> ScanOutput {
     #expect(image.height <= 720 * 2)
 }
 
+// A thing with 60 flaws and a long note: the content is longer than the
+// popover, so the top (header, button, reason, effort) stays and the part
+// from "What this fixes" down is cut at the bottom of the scroll area.
 @MainActor
-@Test func theDetailOfAReachableThingRenders() throws {
+@Test func theDetailOfAThingWithManyFlawsKeepsItsTopAndScrollsTheRest() async throws {
+    let output = try flawsOutput()
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let id = output.things[1].id
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id)]), now: now, scanNow: {}),
+        name: "detail-many-flaws")
+    #expect(image.height <= 720 * 2)
+}
+
+@MainActor
+@Test func theDetailOfAReachableThingRenders() async throws {
     let output = try detailOutput()
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "detail-reachable")
     expectPopoverSized(image, minHeight: 250)
 }
 
 @MainActor
-@Test func theDetailOfAThingFlareDidNotCheckRenders() throws {
+@Test func theDetailOfAThingFlareDidNotCheckRenders() async throws {
     let output = try detailOutput()
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}), name: "detail-not-checked")
     expectPopoverSized(image, minHeight: 250)
 }
@@ -436,10 +452,10 @@ func theMenuIconRenders(state: IconState, name: String) throws {
 // The fixture's python 3.9 is not sure: its tile has the dashed square and
 // its reason the dashed pill (board D, the Arc row).
 @MainActor
-@Test func theDetailOfANotSureThingRenders() throws {
+@Test func theDetailOfANotSureThingRenders() async throws {
     let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
     let thing = try #require(output.things.first { $0.notSure })
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: thing, sentence: { output.texts[$0] }, back: {}), name: "detail-not-sure")
     expectPopoverSized(image, minHeight: 200)
 }
@@ -598,14 +614,14 @@ private func planOutput(folders: Int) throws -> ScanOutput {
 // folder open with every step kind, the override snippet open, and the
 // second folder folded.
 @MainActor
-@Test func theDetailOfARepoWithAPlanRenders() throws {
+@Test func theDetailOfARepoWithAPlanRenders() async throws {
     let output = try planOutput(folders: 2)
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             overridesOpen: true),
         name: "repo-plan")
-    expectPopoverSized(image, minHeight: 900)
+    expectPopoverSized(image, minHeight: 560)
 }
 
 // A monorepo with 24 lock folders: only the first folder is open, and the
@@ -613,9 +629,9 @@ private func planOutput(folders: Int) throws -> ScanOutput {
 // folder (review focus 1). With every folder open it would be more than
 // 3,000 points tall.
 @MainActor
-@Test func theDetailOfAMonorepoFoldsItsFolders() throws {
+@Test func theDetailOfAMonorepoFoldsItsFolders() async throws {
     let output = try planOutput(folders: 24)
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "repo-plan-folded")
     expectPopoverSized(image, minHeight: 400)
@@ -653,10 +669,10 @@ private func longStepOutput() throws -> ScanOutput {
 // lines each with a button, and the step shows five packages, so the view
 // stays under 1,000 points. Without the caps it is more than 2,500 points.
 @MainActor
-@Test func aStepOf85PackagesIsCapped() throws {
+@Test func aStepOf85PackagesIsCapped() async throws {
     let output = try longStepOutput()
     #expect(output.things[0].plan[0].steps[0].commands[0].count > 1_000)
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             overridesOpen: true),
@@ -687,7 +703,7 @@ private func longStepOutput() throws -> ScanOutput {
             chooser: chooser
         ).frame(width: popoverWidth),
         name: "repo-buttons")
-    expectPopoverSized(image, minHeight: 900)
+    expectPopoverSized(image, minHeight: 560)
 }
 
 // A pip folder (ruling R176): the step changes the pins and has no command,
@@ -695,7 +711,7 @@ private func longStepOutput() throws -> ScanOutput {
 // button as a command has. The picture is about 680 points tall; without the
 // check block it is under 600.
 @MainActor
-@Test func theCheckOfAPipStepRenders() throws {
+@Test func theCheckOfAPipStepRenders() async throws {
     let json = """
         {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "repo|/Users/me/dev/api", "place": "code", "kind": "repo", "name": "api",
@@ -716,8 +732,8 @@ private func longStepOutput() throws -> ScanOutput {
         "texts": {"critical": "A flaw here is very serious. Update soon."}}
         """
     let output = try decodeScanOutput(Data(json.utf8))
-    let image = try render(
+    let image = try await renderInWindow(
         DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
         name: "repo-plan-pip")
-    expectPopoverSized(image, minHeight: 640)
+    expectPopoverSized(image, minHeight: 560)
 }

@@ -102,11 +102,11 @@ public struct PopoverView: View {
                 listView(list)
             case .detail(let id):
                 if let thing = presenter.thing(id) {
-                    CappedScroll(maxHeight: Self.maxScrollHeight) {
-                        DetailView(
-                            thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
-                            showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser)
-                    }
+                    // The detail view scrolls its lower part itself and keeps
+                    // its top in place.
+                    DetailView(
+                        thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
+                        showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser)
                 } else {
                     gone
                 }
@@ -415,7 +415,7 @@ public struct PopoverView: View {
     private static let rowLimit = 3
     /// The most that a list or a detail view grows before it scrolls, so the
     /// popover stays on a 13 inch screen.
-    private static let maxScrollHeight: CGFloat = 560
+    static let maxScrollHeight: CGFloat = 560
 }
 
 /// TimeList is a list that the popover can open: a whole Today section, or

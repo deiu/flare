@@ -31,6 +31,8 @@ public struct DetailView: View {
     /// Launch Services lookup, so it is made when the view appears and when
     /// the place changes, never in `body`.
     @State private var editors: [EditorApp] = []
+    /// The height of the part that stays, which the scroll area gives up.
+    @State private var pinnedHeight: CGFloat = 0
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
@@ -65,6 +67,33 @@ public struct DetailView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The top stays in place and only what the update fixes, and
+            // what comes below it, scrolls (owner, 2026-11-10). The top is
+            // measured, so the scroll area takes the rest of the height
+            // that the popover has always had, and the popover does not
+            // grow.
+            pinned
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedHeight = $0 }
+            CappedScroll(maxHeight: max(PopoverView.maxScrollHeight - pinnedHeight, Self.minScrollHeight)) {
+                scrolling
+            }
+        }
+        .background(Theme.surface)
+        .task(id: repoPlace(for: thing, open: folding.open)) { loadEditors() }
+        // A new plan starts with its first folder open, as the plan section
+        // starts again; an old index could name another folder.
+        .onChange(of: thing.plan) { folding = PlanFolding() }
+    }
+
+    /// The least height of the scroll area, so a pinned top that grows
+    /// (a long title, a long reason) never leaves a strip with no room.
+    static let minScrollHeight: CGFloat = 120
+
+    /// The part that stays: the header, the open button and the link, the
+    /// repo buttons, and why the thing is on the list, with the rule that
+    /// closes it.
+    private var pinned: some View {
+        VStack(alignment: .leading, spacing: 0) {
             header
             // The open button sits right under the title, so the person can
             // act at once (owner, stage 1 polish), before reading why.
@@ -91,15 +120,22 @@ public struct DetailView: View {
             }
             Rule()
             why
-            if thing.flaws > 0 {
-                Rule()
-                FlawsSection(thing: thing, showAll: showFlaws)
-            }
             Rule()
+        }
+    }
+
+    /// The part that scrolls: what the update fixes, the fix, and the
+    /// closing line.
+    private var scrolling: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if thing.flaws > 0 {
+                FlawsSection(thing: thing, showAll: showFlaws)
+                Rule()
+            }
             if Self.showsPlan(thing) {
                 // A new scan can change the plan while the view is open; the
                 // id gives the section new state then, and the folding starts
-                // again (onChange below), so an open folder or override never
+                // again (onChange above), so an open folder or override never
                 // points at another folder or step.
                 PlanSection(thing: thing, folding: $folding, editor: editors.first, overridesOpen: overridesOpen)
                     .id(thing.plan)
@@ -117,11 +153,6 @@ public struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
         }
-        .background(Theme.surface)
-        .task(id: repoPlace(for: thing, open: folding.open)) { loadEditors() }
-        // A new plan starts with its first folder open, as the plan section
-        // starts again; an old index could name another folder.
-        .onChange(of: thing.plan) { folding = PlanFolding() }
     }
 
     /// loadEditors asks for the editor list of the place of a repo. Any other
@@ -165,7 +196,9 @@ public struct DetailView: View {
                     Text(about)
                         .font(Theme.font(12))
                         .foregroundStyle(Theme.soft)
-                        .lineLimit(3)
+                        // Two lines: the top stays in place, so a long
+                        // description would take the room of the scroll.
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let subtitle = detailSubtitle(thing) {
