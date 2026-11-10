@@ -347,19 +347,39 @@ private func flawsOutput() throws -> ScanOutput {
 }
 
 // A thing with 60 flaws and a long note: the content is longer than the
-// popover, so the top (header, button, reason, effort) stays and the part
-// from "What this fixes" down is cut at the bottom of the scroll area.
+// popover, so the view is as tall as the popover cap and no taller. Then a
+// cap far below the height of the top: the top is outside the scroll, so it
+// keeps its whole height and only the scroll area shrinks, to its floor.
+// A view whose whole content scrolls would be as tall as that cap. The
+// picture shows the top, then the part from "What this fixes" down cut at
+// the bottom of the scroll area.
 @MainActor
 @Test func theDetailOfAThingWithManyFlawsKeepsItsTopAndScrollsTheRest() async throws {
     let output = try flawsOutput()
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    let id = output.things[1].id
-    let image = try await renderInWindow(
-        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id)]), now: now, scanNow: {}),
-        name: "detail-many-flaws")
-    #expect(image.height <= 720 * 2)
+    let thing = output.things[1]
+    func detail(cap: CGFloat) -> DetailView {
+        DetailView(
+            thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            heightCap: cap)
+    }
+    let capped = try await renderInWindow(detail(cap: PopoverView.maxScrollHeight), name: "detail-many-flaws")
+    #expect(capped.height == Int(PopoverView.maxScrollHeight) * 2)
+    let whole = try await renderInWindow(detail(cap: uncapped), name: "detail-many-flaws-whole")
+    #expect(whole.height > capped.height)
+    let tiny = try await renderInWindow(detail(cap: 100), name: "detail-many-flaws-tiny")
+    // The top here is about 260 points; the floor adds 120.
+    #expect(tiny.height > 340 * 2)
+    #expect(tiny.height < 460 * 2)
+}
+
+// scrollCap gives the scroll area what the pinned top leaves of the popover
+// cap, and never less than the floor, so a very tall top still leaves room
+// to scroll (ruling R532; the view then grows past the cap).
+@Test(arguments: [
+    (560.0, 240.0, 320.0), (560.0, 441.0, 120.0), (560.0, 600.0, 120.0), (560.0, 0.0, 560.0),
+])
+@MainActor func theScrollAreaTakesWhatTheTopLeaves(total: CGFloat, pinned: CGFloat, want: CGFloat) {
+    #expect(DetailView.scrollCap(total: total, pinned: pinned) == want)
 }
 
 @MainActor
@@ -635,6 +655,11 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     return try decodeScanOutput(Data(json.utf8))
 }
 
+/// uncapped is the height cap of a render that measures how long the content
+/// is. The popover cap would cut the picture at 560 points, and a bound on
+/// the length of the content would then pass whatever the content is.
+private let uncapped: CGFloat = 100_000
+
 // A repo with a fix plan: the plan in place of the action block, the first
 // folder open with every step kind, the override snippet open, and the
 // second folder folded.
@@ -644,9 +669,9 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true),
+            overridesOpen: true, heightCap: uncapped),
         name: "repo-plan")
-    expectPopoverSized(image, minHeight: 560)
+    expectPopoverSized(image, minHeight: 900)
 }
 
 // A monorepo with 24 lock folders: only the first folder is open, and the
@@ -657,7 +682,9 @@ private func planOutput(folders: Int) throws -> ScanOutput {
 @Test func theDetailOfAMonorepoFoldsItsFolders() async throws {
     let output = try planOutput(folders: 24)
     let image = try await renderInWindow(
-        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            heightCap: uncapped),
         name: "repo-plan-folded")
     expectPopoverSized(image, minHeight: 400)
     #expect(image.height <= 800 * 2)
@@ -700,7 +727,7 @@ private func longStepOutput() throws -> ScanOutput {
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true),
+            overridesOpen: true, heightCap: uncapped),
         name: "repo-plan-long")
     expectPopoverSized(image, minHeight: 500)
     #expect(image.height <= 1_200 * 2)
@@ -725,15 +752,15 @@ private func longStepOutput() throws -> ScanOutput {
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            chooser: chooser
+            chooser: chooser, heightCap: uncapped
         ).frame(width: popoverWidth),
         name: "repo-buttons")
-    expectPopoverSized(image, minHeight: 560)
+    expectPopoverSized(image, minHeight: 900)
 }
 
 // A pip folder (ruling R176): the step changes the pins and has no command,
 // and its check shows after the notes under "Optional check", with a Copy
-// button as a command has. The picture is about 680 points tall; without the
+// button as a command has. The picture, with no height cap, is about 680 points tall; without the
 // check block it is under 600.
 @MainActor
 @Test func theCheckOfAPipStepRenders() async throws {
@@ -758,7 +785,9 @@ private func longStepOutput() throws -> ScanOutput {
         """
     let output = try decodeScanOutput(Data(json.utf8))
     let image = try await renderInWindow(
-        DetailView(thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            heightCap: uncapped),
         name: "repo-plan-pip")
-    expectPopoverSized(image, minHeight: 560)
+    expectPopoverSized(image, minHeight: 640)
 }

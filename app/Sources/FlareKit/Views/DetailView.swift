@@ -23,6 +23,10 @@ public struct DetailView: View {
     let exists: (String) -> Bool
     let overridesOpen: Bool
     let chooser: EditorChooser?
+    /// The height that the whole view may take before its lower part
+    /// scrolls. The popover gives its own cap; a test that measures the
+    /// length of the content gives a very large one.
+    let heightCap: CGFloat
 
     /// Which folder of the plan is open. The detail view keeps it, and not
     /// the plan section, because the editor button opens that folder.
@@ -54,8 +58,9 @@ public struct DetailView: View {
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
-        chooser: EditorChooser? = nil
+        chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight
     ) {
+        self.heightCap = heightCap
         self.thing = thing
         self.sentence = sentence
         self.back = back
@@ -70,11 +75,11 @@ public struct DetailView: View {
             // The top stays in place and only what the update fixes, and
             // what comes below it, scrolls (owner, 2026-11-10). The top is
             // measured, so the scroll area takes the rest of the height
-            // that the popover has always had, and the popover does not
-            // grow.
+            // cap. Only a top so tall that less than `minScrollHeight` is
+            // left makes the view taller than the cap (ruling R532).
             pinned
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedHeight = $0 }
-            CappedScroll(maxHeight: max(PopoverView.maxScrollHeight - pinnedHeight, Self.minScrollHeight)) {
+            CappedScroll(maxHeight: Self.scrollCap(total: heightCap, pinned: pinnedHeight)) {
                 scrolling
             }
         }
@@ -88,6 +93,12 @@ public struct DetailView: View {
     /// The least height of the scroll area, so a pinned top that grows
     /// (a long title, a long reason) never leaves a strip with no room.
     static let minScrollHeight: CGFloat = 120
+
+    /// scrollCap is the height of the scroll area: what is left of `total`
+    /// under the pinned top, and never less than `minScrollHeight`.
+    static func scrollCap(total: CGFloat, pinned: CGFloat) -> CGFloat {
+        max(total - pinned, minScrollHeight)
+    }
 
     /// The part that stays: the header, the open button and the link, the
     /// repo buttons, and why the thing is on the list, with the rule that
