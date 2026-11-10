@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -672,7 +673,13 @@ func dockerEntry(id, kind, name string, fs []finding.Finding) (things.Thing, fin
 	t := things.Thing{
 		ID: id, Place: things.PlaceMac, Kind: things.KindDockerEntry, Name: name, When: things.Today,
 		Action: act, Actions: []finding.Action{act}, FindingKeys: keys, FlawList: []things.Flaw{},
-		Entry: &things.DockerEntry{Entry: kind, Ref: name, Commands: []things.DockerCommand{{Command: "docker pull '" + name + "'"}}},
+		Entry: &things.DockerEntry{Entry: kind, Ref: name, Commands: []things.DockerCommand{{Folder: "/Users/dev/" + name, Command: "docker pull '" + name + "'"}}},
+	}
+	switch kind {
+	case things.EntryContainers:
+		t.Entry.Containers = []inventory.ContainerRef{{Name: name, State: "running"}}
+	case things.EntryUnused:
+		t.Entry.Images = []string{"old:1", "old:2", "old:3"}
 	}
 	return t, finding.ActionGroup{Action: act, Tier: fs[0].Tier, FindingKeys: keys}
 }
@@ -738,8 +745,8 @@ func TestUpdatesGivesTheDockerGroupInSmallForm(t *testing.T) {
 		t.Errorf("entry_count = %s, want 4", g["entry_count"])
 	}
 	var sum things.DockerSummary
-	if err := json.Unmarshal(g["summary"], &sum); err != nil || sum != saved[0].Docker.Summary {
-		t.Errorf("summary = %s (%v), want the summary of the saved group %+v", g["summary"], err, saved[0].Docker.Summary)
+	if err := json.Unmarshal(g["summary"], &sum); err != nil || sum != saved[0].Docker.Summary || sum.Running != 2 || sum.UnusedImages != 3 {
+		t.Errorf("summary = %s (%v), want 2 running containers and 3 unused images, as the saved group %+v", g["summary"], err, saved[0].Docker.Summary)
 	}
 	for _, big := range []string{"docker", "docker_entry", "finding_keys", "actions", "flaw_list"} {
 		if _, ok := g[big]; ok {
@@ -781,8 +788,8 @@ func TestUpdateOfTheGroupPagesItsEntries(t *testing.T) {
 		t.Fatalf("page 1 has %d entries, cursor %v, total %d; want 5, a cursor and 7", len(p1), next, total)
 	}
 	for _, e := range p1 {
-		if len(e.Findings) != 3 || e.FindingCount != 5 || len(e.Commands) == 0 || e.Section == "" || e.Title == "" {
-			t.Errorf("entry %s = %+v, want 3 brief findings of 5, commands, a section and a title", e.ID, e)
+		if len(e.Findings) != 3 || e.FindingCount != 5 || len(e.Commands) == 0 || e.Commands[0].Folder == "" || e.Section == "" || e.Title == "" {
+			t.Errorf("entry %s = %+v, want 3 brief findings of 5, commands with their folder, a section and a title", e.ID, e)
 		}
 	}
 	var group map[string]json.RawMessage
@@ -885,8 +892,8 @@ func TestTheActionsOfAnEntryAndFlareActionsAgree(t *testing.T) {
 			t.Fatalf("entry %s: %d actions of flare_actions and %d of flare_update", e.ID, len(as), len(e.Actions))
 		}
 		for i := range as {
-			if as[i].Action.Title != e.Actions[i].Title {
-				t.Errorf("entry %s action %d: %q against %q", e.ID, i, as[i].Action.Title, e.Actions[i].Title)
+			if !reflect.DeepEqual(as[i].Action, e.Actions[i]) {
+				t.Errorf("entry %s action %d: flare_actions gives %+v, flare_update gives %+v", e.ID, i, as[i].Action, e.Actions[i])
 			}
 		}
 	}
