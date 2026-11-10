@@ -185,6 +185,14 @@ func areaOf(k inventory.Kind) string {
 	return areaMac
 }
 
+// IDOf returns the thing ID, place and kind of a finding. Every caller that
+// has a finding uses it, not ID of its component, because a later rule (R555)
+// needs the whole finding to decide the ID: the image a finding belongs to and
+// how that image is used are not part of the component alone.
+func IDOf(f finding.Finding) (id, place, kind string) {
+	return ID(f.Component)
+}
+
 // ID returns the thing ID, place and kind of a component (things design,
 // section 3.1). The ID never holds the installed version, so an update keeps
 // the ID and the next scan can say that the thing is done.
@@ -304,7 +312,7 @@ func Build(active []finding.Finding) []Thing {
 		if f.Tier == finding.Hidden {
 			continue
 		}
-		id, _, _ := ID(f.Component)
+		id, _, _ := IDOf(f)
 		byID[id] = append(byID[id], f)
 	}
 	type built struct {
@@ -348,7 +356,7 @@ func Merge(built, kept []Thing) []Thing {
 // makeThing makes one thing from its findings, most urgent first.
 func makeThing(id string, fs []finding.Finding) Thing {
 	top := fs[0]
-	_, place, kind := ID(top.Component)
+	_, place, kind := IDOf(top)
 	t := Thing{
 		ID:          id,
 		Place:       place,

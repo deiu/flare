@@ -182,7 +182,7 @@ func decideTomorrows(marks map[string]edb.TomorrowRow, fs []finding.Finding, now
 		if f.Tier == finding.Hidden {
 			continue
 		}
-		id, _, _ := things.ID(f.Component)
+		id, _, _ := things.IDOf(f)
 		if _, ok := marks[id]; ok {
 			byThing[id] = append(byThing[id], f)
 		}
@@ -221,7 +221,7 @@ func withoutHeld(fs []finding.Finding, held map[string]bool) []finding.Finding {
 	}
 	out := make([]finding.Finding, 0, len(fs))
 	for _, f := range fs {
-		if id, _, _ := things.ID(f.Component); !held[id] {
+		if id, _, _ := things.IDOf(f); !held[id] {
 			out = append(out, f)
 		}
 	}
@@ -275,7 +275,7 @@ func tomorrowStep(db *edb.DB, list []things.Thing, active []finding.Finding, now
 	}
 	returning = map[string]bool{}
 	for _, f := range active {
-		if id, _, _ := things.ID(f.Component); endedSet[id] {
+		if id, _, _ := things.IDOf(f); endedSet[id] {
 			returning[f.Key] = true
 		}
 	}

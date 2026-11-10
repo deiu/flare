@@ -97,13 +97,13 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	quiet := map[string]bool{}
 	present := map[string]bool{}
 	for _, f := range marked {
-		id, _, _ := things.ID(f.Component)
+		id, _, _ := things.IDOf(f)
 		quiet[id] = true
 		present[f.Key] = true
 	}
 	for _, f := range active {
 		if f.Tier == finding.Hidden {
-			id, _, _ := things.ID(f.Component)
+			id, _, _ := things.IDOf(f)
 			quiet[id] = true
 		}
 		present[f.Key] = true

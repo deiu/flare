@@ -157,7 +157,7 @@ func UnignoreThing(o Options, thingID string, alsoAgent bool) error {
 			}
 		}
 		for _, f := range out.Marked {
-			if id, _, _ := things.ID(f.Component); id == thingID {
+			if id, _, _ := things.IDOf(f); id == thingID {
 				keys = append(keys, f.Key)
 			}
 		}
@@ -202,7 +202,7 @@ func followedFrom(thingID string, rows []edb.ThingMark, fs []finding.Finding) []
 		if f.Tier == finding.Hidden {
 			continue
 		}
-		id, _, _ := things.ID(f.Component)
+		id, _, _ := things.IDOf(f)
 		byThing[id] = append(byThing[id], f.Key)
 	}
 	found := map[string][]string{thingID: byThing[thingID]}
@@ -277,7 +277,7 @@ func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRec
 // expand and the refresh of the keys both call it, so that a row hides the
 // same findings whose keys it then stores.
 func thingFlawOf(f finding.Finding) edb.ThingFlaw {
-	id, _, _ := things.ID(f.Component)
+	id, _, _ := things.IDOf(f)
 	return edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}
 }
 
@@ -312,7 +312,7 @@ func followRows(rows []edb.ThingMark, fs []finding.Finding) ([]edb.ThingMark, ma
 		if f.Tier == finding.Hidden {
 			continue
 		}
-		id, _, _ := things.ID(f.Component)
+		id, _, _ := things.IDOf(f)
 		byThing[id] = append(byThing[id], f.Key)
 	}
 	orphans := map[string][]string{}

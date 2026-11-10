@@ -28,7 +28,7 @@ type Ignored struct {
 func IgnoredThings(marked []finding.Finding, shown map[string]bool) []Ignored {
 	byThing := map[string][]finding.Finding{}
 	for _, f := range marked {
-		id, _, _ := ID(f.Component)
+		id, _, _ := IDOf(f)
 		byThing[id] = append(byThing[id], f)
 	}
 	out := []Ignored{}
