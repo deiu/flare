@@ -908,10 +908,26 @@ func (d *DB) Signals(cves []string) (map[string]feed.Signal, error) {
 	return out, nil
 }
 
+// joinedPartsQuery reads the parts of one CVE with the distro signal shards
+// first and the general shards last, so that MergeSignalPart lets a general
+// part win when both hold a field of one CVE. A distro shard stops syncing
+// when the Mac has no image of that distro any more, and its rows stay until
+// a prune that saw every image (R525), while every sync keeps the general
+// shards current. A frozen distro part must not override a current general
+// part: it could lower a severity or an EPSS score (doubt-means-not-sure).
+// The list comes from feed.DistroSignalShards, so a new distro shard is
+// ordered with no change here.
+var joinedPartsQuery = `SELECT shard, json FROM signal_parts WHERE cve = ?
+	ORDER BY CASE WHEN shard IN (?` + strings.Repeat(", ?", len(feed.DistroSignalShards)-1) + `) THEN 0 ELSE 1 END, shard`
+
 // joinedSignal joins the stored parts of one CVE. The bool is false when the
 // CVE has no part.
 func (d *DB) joinedSignal(cve string) (feed.Signal, bool, error) {
-	rows, err := d.rd.Query(`SELECT shard, json FROM signal_parts WHERE cve = ?`, cve)
+	args := []any{cve}
+	for _, s := range feed.DistroSignalShards {
+		args = append(args, s)
+	}
+	rows, err := d.rd.Query(joinedPartsQuery, args...)
 	if err != nil {
 		return feed.Signal{}, false, err
 	}

@@ -254,3 +254,26 @@ func TestASnapshotOfEPSSDebianLeavesTheEPSSRows(t *testing.T) {
 		t.Errorf("CVE-3 = %+v, want no signal after the snapshot left it out", s)
 	}
 }
+
+// A distro signal shard stops syncing when the Mac has no image of that
+// distro any more, and its rows stay until a prune that saw every image. So
+// when a general shard and a distro shard both hold a part of one CVE, the
+// general part, which every sync keeps current, wins.
+func TestAGeneralSignalPartWinsOverAFrozenDistroPart(t *testing.T) {
+	const cve = "CVE-2025-0001"
+	high := feed.Severity{Level: feed.SeverityHigh, Source: "nvd"}
+	low := feed.Severity{Level: feed.SeverityLow, Source: "nvd"}
+	d := openTemp(t)
+	apply(t, d, feed.ShardEPSS, true, 1, partPut(cve, feed.Signal{EPSS: 0.7, Percentile: 0.95}))
+	apply(t, d, feed.ShardEPSSDebian, true, 1, partPut(cve, feed.Signal{EPSS: 0.2, Percentile: 0.5}))
+	apply(t, d, feed.ShardSeverity, true, 1, partPut(cve, feed.Signal{Severity: high}))
+	apply(t, d, feed.ShardSeverityAlpine, true, 1, partPut(cve, feed.Signal{Severity: low}))
+	got, err := d.Signals([]string{cve})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := feed.Signal{CVE: cve, Severity: high, EPSS: 0.7, Percentile: 0.95}
+	if !reflect.DeepEqual(got[cve], want) {
+		t.Errorf("joined signal = %+v, want %+v", got[cve], want)
+	}
+}
