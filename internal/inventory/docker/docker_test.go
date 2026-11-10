@@ -580,8 +580,15 @@ func TestParseStagesIgnoresTextInAHereDocumentAndFollowsTheEscapeDirective(t *te
 	if want := []string{"a", "c"}; !reflect.DeepEqual(refs, want) {
 		t.Errorf("stages = %q, want %q", refs, want)
 	}
-	if _, err := ParseStages(strings.NewReader("FROM a\nRUN <<EOF\nFROM b\n")); err == nil {
-		t.Error("an unclosed here-document gave no error")
+	if _, err := ParseStages(strings.NewReader("FROM a\nRUN <<EOF\nFROM b\n")); !errors.Is(err, errUnclosedHeredoc) {
+		t.Errorf("an unclosed here-document gave %v, want errUnclosedHeredoc", err)
+	}
+	// A here-string and a shift open no here-document.
+	for _, run := range []string{`RUN cat <<< "$x"`, `RUN tr a b <<<hello`, `RUN echo $((1 << n))`, `RUN echo $((1<<n))`} {
+		stages, err := ParseStages(strings.NewReader("FROM a\n" + run + "\nFROM c\n"))
+		if err != nil || len(stages) != 2 {
+			t.Errorf("%s: stages = %d, err = %v, want 2 stages and no error", run, len(stages), err)
+		}
 	}
 }
 
@@ -601,6 +608,7 @@ func TestAStageIsShippedUnlessProvenBuildOnly(t *testing.T) {
 		{"RUN --mount from", "FROM a AS b\nFROM c\nRUN --mount=type=bind,from=b,target=/x ls\n", nil, []bool{true, false}},
 		{"the same ref as a build stage and as the last stage is shipped", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\nFROM a\n", nil, []bool{true, false, false}},
 		{"a target that names no stage proves nothing", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\n", []string{"${T}"}, []bool{false, false}},
+		{"a stage that a stage nobody copies is built on is shipped", "FROM a AS deps\nFROM deps AS dev\nFROM c AS prod\nCOPY --from=deps /x /x\n", nil, []bool{false, false, false}},
 		{"a shipped stage on a variable may be built on a stage", "FROM a AS b\nFROM ${X}\nCOPY --from=b /x /x\n", nil, []bool{false, false}},
 	}
 	for _, tt := range tests {
@@ -1155,6 +1163,11 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 				f.Refs[i].Dockerfile, _ = filepath.Rel(root, f.Refs[i].Dockerfile)
 			}
 		}
+		for i := range f.Refs {
+			for j, c := range f.Refs[i].ComposeFiles {
+				f.Refs[i].ComposeFiles[j], _ = filepath.Rel(root, c)
+			}
+		}
 		if f.Repo != "" {
 			f.Repo = "repo"
 		}
@@ -1162,10 +1175,14 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 	}
 	want := []FileUse{
 		{Path: "docker-compose.yml", Kind: "compose", Repo: "repo", Refs: []RefUse{
-			{Ref: "app:dev", Role: "compose_image", Service: "app", Image: "app", Context: ".", Dockerfile: "Dockerfile", Target: "final"},
-			{Ref: "postgres:16", Role: "compose_image", Service: "db", Image: "postgres"},
+			{Ref: "app:dev", Role: "compose_image", Service: "app", Image: "app", Context: ".", Dockerfile: "Dockerfile", Target: "final", ComposeFiles: []string{"docker-compose.yml"}},
+			{Ref: "postgres:16", Role: "compose_image", Service: "db", Image: "postgres", ComposeFiles: []string{"docker-compose.yml"}},
 		}},
-		{Path: "tgt/compose.yaml", Kind: "compose", Repo: "repo"},
+		// A service with a build and no image still has a record, for the
+		// command that rebuilds its Dockerfile.
+		{Path: "tgt/compose.yaml", Kind: "compose", Repo: "repo", Refs: []RefUse{
+			{Role: "compose_build", Service: "web", Context: "tgt", Dockerfile: "tgt/Dockerfile", Target: "b", ComposeFiles: []string{"tgt/compose.yaml"}},
+		}},
 		{Path: "Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
 			{Ref: "docker.io/library/node:22", Role: "build_stage", Image: "docker.io/library/node"},
 			{Ref: "node:22@sha256:0123", Role: "shipped", Image: "node"},
@@ -1216,24 +1233,34 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 }
 
 // TestAFolderWithABrokenFileIsNotRead checks ruling R573: a folder is read in
-// full only when no file in it gave an error and nothing under it is not
-// checked, so a file that Flare did not understand never counts as "no use".
+// full only when no file in it gave an error, nothing under it is not
+// checked and no file names a use that Flare cannot read, so a file that
+// Flare did not understand never counts as "no use". When a Compose file
+// cannot be read or a folder cannot be listed, the Dockerfiles of that repo
+// count every stage as shipped, because the lost target could name any.
 func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
 	tests := []struct {
-		name  string
-		files map[string]string
-		setup func(t *testing.T, dir string)
+		name         string
+		files        map[string]string
+		setup        func(t *testing.T, dir string)
+		allShipped   bool
+		wantFromRefs int
 	}{
-		{"a Dockerfile over the size limit", map[string]string{"Dockerfile": strings.Repeat("# padding\n", maxDockerfileSize/10+1)}, nil},
-		{"a Compose file that does not parse", map[string]string{"compose.yaml": "services: [\n"}, nil},
-		{"a Dockerfile that does not parse", map[string]string{"Dockerfile": "FROM a\nRUN <<EOF\n"}, nil},
+		{"a Dockerfile over the size limit", map[string]string{"Dockerfile": strings.Repeat("# padding\n", maxDockerfileSize/10+1)}, nil, false, 0},
+		{"a Compose file that does not parse", map[string]string{"compose.yaml": "services: [\n"}, nil, true, 0},
+		{"a Dockerfile with a here-document that never closes", map[string]string{"Dockerfile": "FROM debian:12\nRUN <<EOF\n"}, nil, false, 1},
 		{"a subfolder that cannot be listed", map[string]string{"sub/Dockerfile": "FROM a:1\n"}, func(t *testing.T, dir string) {
 			p := filepath.Join(dir, "sub")
 			if err := os.Chmod(p, 0); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
-		}},
+		}, true, 0},
+		{"a FROM line whose image is a variable", map[string]string{"Dockerfile": "ARG B=debian:12\nFROM ${B}\n"}, nil, false, 0},
+		{"a Compose image with a variable", map[string]string{"compose.yaml": "services:\n  a:\n    image: app:${TAG}\n"}, nil, false, 0},
+		{"a Compose service that extends another", map[string]string{"compose.yaml": "services:\n  a:\n    extends:\n      file: other.yaml\n      service: b\n"}, nil, false, 0},
+		{"a Compose include", map[string]string{"compose.yaml": "include:\n  - other.yaml\n"}, nil, false, 0},
+		{"a Compose build of a Dockerfile that the walk does not read", map[string]string{"compose.yaml": "services:\n  a:\n    build:\n      context: .\n      dockerfile: Containerfile\n"}, nil, false, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1243,6 +1270,8 @@ func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
 			}
 			bad, good := filepath.Join(top, "bad"), filepath.Join(top, "good")
 			writeTree(t, bad, tt.files)
+			// A copied stage that a lost Compose target could name.
+			writeTree(t, bad, map[string]string{"app/Dockerfile": "FROM a:1 AS b\nFROM c:1\nCOPY --from=b /x /x\n"})
 			writeTree(t, good, map[string]string{"Dockerfile": "FROM debian:12\n"})
 			if tt.setup != nil {
 				tt.setup(t, bad)
@@ -1254,6 +1283,92 @@ func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
 			if !reflect.DeepEqual(res.Read, []string{good}) {
 				t.Errorf("Read = %q, want only %q", res.Read, good)
 			}
+			for _, f := range res.Files {
+				if f.Path != filepath.Join(bad, "app", "Dockerfile") {
+					continue
+				}
+				for _, r := range f.Refs {
+					if tt.allShipped && r.Role != RoleShipped {
+						t.Errorf("%s is %s, want shipped after a lost Compose target", r.Ref, r.Role)
+					}
+				}
+			}
+			if tt.wantFromRefs > 0 {
+				found := false
+				for _, c := range res.Components {
+					found = found || c.Name == "debian" && c.Location.Path == filepath.Join(bad, "Dockerfile")
+				}
+				if !found {
+					t.Error("the base image of the file with an unclosed here-document is lost")
+				}
+			}
 		})
+	}
+}
+
+// TestEveryComposeTargetOfAServiceKeepsItsStageShipped checks that two
+// override files with two targets for one service keep both stages shipped,
+// because each file may be used alone with -f.
+func TestEveryComposeTargetOfAServiceKeepsItsStageShipped(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, root, map[string]string{
+		"Dockerfile":        "FROM node:22 AS builder\nFROM alpine:3.20 AS prod\nCOPY --from=builder /x /x\n",
+		"compose.yaml":      "services:\n  web:\n    build: .\n",
+		"compose.dev.yaml":  "services:\n  web:\n    build:\n      target: builder\n",
+		"compose.prod.yaml": "services:\n  web:\n    build:\n      target: prod\n",
+	})
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range res.Components {
+		if c.BaseImage.Stage != inventory.StageShipped {
+			t.Errorf("%s is %s, want shipped", c.Name, c.BaseImage.Stage)
+		}
+	}
+	// The record of the service names every file in merge order.
+	var files []string
+	for _, f := range res.Files {
+		for _, r := range f.Refs {
+			if r.Role == RoleComposeBuild {
+				for _, c := range r.ComposeFiles {
+					files = append(files, filepath.Base(c))
+				}
+			}
+		}
+	}
+	if want := []string{"compose.yaml", "compose.dev.yaml", "compose.prod.yaml"}; !reflect.DeepEqual(files, want) {
+		t.Errorf("compose files = %q, want %q", files, want)
+	}
+}
+
+// TestATargetOfABuildThatTheWalkDidNotReadCountsOnlyForStagesItNames checks
+// the wildcard target: a build of a Dockerfile that is not among the scanned
+// ones may name a stage of any Dockerfile, but it must not make the stages
+// of a Dockerfile that has no stage of that name shipped.
+func TestATargetOfABuildThatTheWalkDidNotReadCountsOnlyForStagesItNames(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, root, map[string]string{
+		"compose.yaml":   "services:\n  web:\n    build:\n      context: .\n      dockerfile: Containerfile\n      target: b\n",
+		"one/Dockerfile": "FROM python:3.9 AS b\nFROM node:22\nCOPY --from=b /x /x\n",
+		"two/Dockerfile": "FROM debian:12 AS x\nFROM alpine:3.20\nCOPY --from=x /x /x\n",
+	})
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]string{}
+	for _, c := range res.Components {
+		roles[c.Name] = c.BaseImage.Stage
+	}
+	want := map[string]string{"python": "shipped", "node": "shipped", "debian": "build", "alpine": "shipped"}
+	if !reflect.DeepEqual(roles, want) {
+		t.Errorf("roles = %v, want %v", roles, want)
 	}
 }

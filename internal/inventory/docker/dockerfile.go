@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -47,18 +48,32 @@ type Stage struct {
 	CopiedFrom bool
 }
 
-// heredoc finds the word that ends each here-document that an instruction
-// opens ("RUN <<EOF", "COPY <<-'END' /x").
-var heredoc = regexp.MustCompile(`<<-?\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))`)
+// heredocWord finds the word that ends the here-document that a word of an
+// instruction opens: "<<EOF", "<<-'END'" or "2<<EOF". Only a word that is
+// "<<" or "<<-" followed at once by a name or a quoted name opens one, as in
+// BuildKit, so "<<<" (a here-string), "<<" with a space after it and a shift
+// in "$((1 << n))" do not.
+var heredocWord = regexp.MustCompile(`^[0-9]*<<-?(?:"([^"<]+)"|'([^'<]+)'|([A-Za-z_][A-Za-z0-9_]*))$`)
+
+// errUnclosedHeredoc says that a here-document has no closing line, so its
+// body could hold any text.
+var errUnclosedHeredoc = errors.New("here-document is not closed")
 
 // ParseStages returns the stages of a Dockerfile, in order. Comment lines are
 // dropped and continuation lines joined as Docker does (the escape character
 // is the one of an "escape" directive in the first comment lines), the lines
 // of a here-document are skipped, and a variable in the image is kept as
 // written; the caller reports it as not checked. A here-document that is
-// never closed is an error, because its body could hold any text. A line
-// longer than maxDockerfileSize is an error too.
+// never closed is the error errUnclosedHeredoc. A line longer than
+// maxDockerfileSize is an error too.
 func ParseStages(r io.Reader) ([]Stage, error) {
+	return parseStages(r, true)
+}
+
+// parseStages is ParseStages with the skip of here-documents switched. A file
+// with an unclosed here-document is read again with it off, so that its
+// base images are still found.
+func parseStages(r io.Reader, heredocs bool) ([]Stage, error) {
 	var stages []Stage
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), maxDockerfileSize)
@@ -77,10 +92,16 @@ func ParseStages(r io.Reader) ([]Stage, error) {
 		}
 		switch strings.ToUpper(fields[0]) {
 		case "RUN", "COPY", "ADD":
-			for _, m := range heredoc.FindAllStringSubmatch(text, -1) {
-				pending = append(pending, m[1]+m[2]+m[3])
+			if !heredocs {
+				return
 			}
-			dash = strings.Contains(text, "<<-")
+			dash = false
+			for _, w := range fields[1:] {
+				if m := heredocWord.FindStringSubmatch(w); m != nil {
+					pending = append(pending, m[1]+m[2]+m[3])
+					dash = dash || strings.Contains(w, "<<-")
+				}
+			}
 		}
 	}
 	for sc.Scan() {
@@ -135,7 +156,7 @@ func ParseStages(r io.Reader) ([]Stage, error) {
 		finish()
 	}
 	if len(pending) > 0 {
-		return stages, fmt.Errorf("here-document %q is not closed", pending[0])
+		return stages, fmt.Errorf("%w: %q", errUnclosedHeredoc, pending[0])
 	}
 	return stages, nil
 }
@@ -220,7 +241,8 @@ func stageNamed(stages []Stage, name string) int {
 
 // BuildOnly says for each stage whether Flare proves that it is only a build
 // stage (ruling R559): it is not the last stage, a later stage copies from
-// it, no shipped stage is built on it, and no target names it. targets are
+// it, no shipped stage is built on it (a stage that nothing copies counts as
+// shipped, so it holds its parents), and no target names it. targets are
 // the build targets that Compose files give for this Dockerfile. A stage
 // whose role is not proven is not build only, because it counts as shipped.
 // A target that is a variable or that names no stage, and a shipped stage
@@ -232,8 +254,12 @@ func BuildOnly(stages []Stage, targets []string) []bool {
 	if n == 0 {
 		return out
 	}
+	// A stage that nothing copies, the last stage and a target ship, on
+	// their own; the stages that they are built on ship too.
 	shipped := make([]bool, n)
-	shipped[n-1] = true
+	for i, s := range stages {
+		shipped[i] = !s.CopiedFrom || i == n-1
+	}
 	for _, t := range targets {
 		if t == "" {
 			continue
@@ -422,7 +448,7 @@ func isDockerfile(base string) bool {
 // FileUse is what one Dockerfile or Compose file says about the images that
 // it uses: the input of the use of each image (spec 3.3 and 6). Kind is
 // KindFileDockerfile or KindFileCompose; Repo is Location.Group, else
-// Location.Repo, as the base images have.
+// Location.Repo, as the base images have. Refs is never nil.
 type FileUse struct {
 	Path string   `json:"path"`
 	Kind string   `json:"kind"`
@@ -437,42 +463,66 @@ const (
 	RoleShipped        = "shipped"
 	RoleBuildStage     = "build_stage"
 	RoleComposeImage   = "compose_image"
+	RoleComposeBuild   = "compose_build"
 )
 
 // RefUse is one use of an image reference. Ref is the reference as written
 // (digest included) and Image its name without tag or digest. Role is
-// shipped or build_stage for a FROM line, and compose_image for an image:
-// line, which also gives the Service and, when the service has a build:, the
-// Context, Dockerfile and Target (absolute paths, as written when they hold
-// a variable).
+// shipped or build_stage for a FROM line. A Compose service gives
+// compose_image for each image: value, or compose_build when it has a build:
+// and no image: (Ref is then empty); both give the Service and, when the
+// service has a build:, the Context, Dockerfile and Target (absolute paths,
+// as written when they hold a variable). ComposeFiles lists the Compose
+// files of the folder that give a field of the service, in merge order: a
+// later "docker compose -f a -f b" command must name every one of them,
+// because an override file can hold the build fields. Later tasks look a
+// build up by its Dockerfile path.
 type RefUse struct {
-	Ref        string `json:"ref"`
-	Role       string `json:"role"`
-	Service    string `json:"service,omitempty"`
-	Image      string `json:"image,omitempty"`
-	Context    string `json:"context,omitempty"`
-	Dockerfile string `json:"dockerfile,omitempty"`
-	Target     string `json:"target,omitempty"`
+	Ref          string   `json:"ref"`
+	Role         string   `json:"role"`
+	Service      string   `json:"service,omitempty"`
+	Image        string   `json:"image,omitempty"`
+	Context      string   `json:"context,omitempty"`
+	Dockerfile   string   `json:"dockerfile,omitempty"`
+	Target       string   `json:"target,omitempty"`
+	ComposeFiles []string `json:"compose_files,omitempty"`
 }
 
-// composeFiles holds what the Compose files of a walk say: the services of
-// each file, and for each Dockerfile the build targets that name a stage
-// of it.
-type composeFiles struct {
+// composeInfo holds what the Compose files of a walk say.
+type composeInfo struct {
 	uses []FileUse
-	// targets maps a Dockerfile path to the targets of the builds that use
-	// it. wildcard holds the targets of builds whose Dockerfile is not among
-	// the scanned ones (a variable, a remote context, another folder):
-	// each one may name a stage of any Dockerfile.
+	// targets maps a Dockerfile path to every target of the builds that use
+	// it, from every file (not only the merged one: each file may be used
+	// alone with -f). wildcard holds the targets of builds whose Dockerfile
+	// is not among the scanned ones: each may name a stage of any Dockerfile.
 	targets  map[string][]string
 	wildcard []string
+	// bad holds the Compose files that could not be read or parsed.
+	bad map[string]error
+	// unproven holds the Compose files that name a use that Flare cannot
+	// read: an image with a variable, extends, include, and a build whose
+	// Dockerfile the walk did not read.
+	unproven []string
+}
+
+// composeKey is the service of a folder across its Compose files.
+type composeKey struct{ dir, name string }
+
+// composeMerge is one service across the Compose files of a folder.
+type composeMerge struct {
+	images  []string
+	build   *ComposeBuild
+	targets []string
+	files   []string
 }
 
 // readCompose reads the Compose files of a walk. A service is merged across
 // the files of one folder, the base file first, so that an override that
-// only sets "target" is tied to the build of the base file. A file that
-// cannot be read or parsed is in bad, with its error.
-func readCompose(paths []string, repoOf func(string) string) (composeFiles, map[string]error) {
+// only sets "target" is tied to the build of the base file; its images and
+// targets are the union over the files, because each file may be used alone.
+// scanned holds the Dockerfiles that the walk read. repoOf gives the Repo of
+// a file use.
+func readCompose(paths []string, scanned map[string]bool, repoOf func(string) string) composeInfo {
 	sort.SliceStable(paths, func(i, j int) bool {
 		di, dj := filepath.Dir(paths[i]), filepath.Dir(paths[j])
 		if di != dj {
@@ -484,29 +534,42 @@ func readCompose(paths []string, repoOf func(string) string) (composeFiles, map[
 		}
 		return paths[i] < paths[j]
 	})
-	bad := map[string]error{}
-	parsed := map[string][]ComposeService{}
-	merged := map[string]ComposeService{} // dir + "\x00" + service
+	ci := composeInfo{targets: map[string][]string{}, bad: map[string]error{}}
+	parsed := map[string]bool{}
+	merged := map[composeKey]*composeMerge{}
+	var order []composeKey
 	for _, p := range paths {
-		svcs, err := readComposeFile(p)
+		svcs, include, err := readComposeFile(p)
 		if err != nil {
-			bad[p] = err
+			ci.bad[p] = err
 			continue
 		}
-		parsed[p] = svcs
+		parsed[p] = true
+		if include {
+			ci.unproven = append(ci.unproven, p)
+		}
 		for _, s := range svcs {
-			k := filepath.Dir(p) + "\x00" + s.Name
-			m, ok := merged[k]
-			if !ok {
-				m = ComposeService{Name: s.Name}
+			if s.Extends || strings.Contains(s.Image, "$") {
+				ci.unproven = append(ci.unproven, p)
 			}
-			if s.Image != "" {
-				m.Image = s.Image
+			if s.Image == "" && s.Build == nil {
+				continue
+			}
+			k := composeKey{filepath.Dir(p), s.Name}
+			m := merged[k]
+			if m == nil {
+				m = &composeMerge{}
+				merged[k] = m
+				order = append(order, k)
+			}
+			m.files = append(m.files, p)
+			if s.Image != "" && !slices.Contains(m.images, s.Image) {
+				m.images = append(m.images, s.Image)
 			}
 			if s.Build != nil {
 				b := ComposeBuild{}
-				if m.Build != nil {
-					b = *m.Build
+				if m.build != nil {
+					b = *m.build
 				}
 				if s.Build.Context != "" {
 					b.Context = s.Build.Context
@@ -516,66 +579,82 @@ func readCompose(paths []string, repoOf func(string) string) (composeFiles, map[
 				}
 				if s.Build.Target != "" {
 					b.Target = s.Build.Target
+					if !slices.Contains(m.targets, b.Target) {
+						m.targets = append(m.targets, b.Target)
+					}
 				}
-				m.Build = &b
+				m.build = &b
 			}
-			merged[k] = m
 		}
 	}
-	cf := composeFiles{targets: map[string][]string{}}
-	for k, m := range merged {
-		if m.Build == nil || m.Build.Target == "" {
+	fileUse := map[string]*FileUse{}
+	for _, p := range paths {
+		if parsed[p] {
+			fileUse[p] = &FileUse{Path: p, Kind: KindFileCompose, Repo: repoOf(p), Refs: []RefUse{}}
+		}
+	}
+	for _, k := range order {
+		m := merged[k]
+		ru := RefUse{Role: RoleComposeBuild, Service: k.name, ComposeFiles: m.files}
+		if m.build != nil {
+			ru.Context, ru.Dockerfile, ru.Target = m.build.Context, m.build.Dockerfile, m.build.Target
+			if ctx, df, ok := resolveBuild(k.dir, *m.build); ok {
+				ru.Context, ru.Dockerfile = ctx, df
+				for _, t := range m.targets {
+					if scanned[df] {
+						ci.targets[df] = append(ci.targets[df], t)
+					} else {
+						ci.wildcard = append(ci.wildcard, t)
+					}
+				}
+				if !scanned[df] {
+					ci.unproven = append(ci.unproven, m.files...)
+				}
+			} else {
+				ci.wildcard = append(ci.wildcard, m.targets...)
+				ci.unproven = append(ci.unproven, m.files...)
+			}
+		}
+		first := fileUse[m.files[0]]
+		if len(m.images) == 0 {
+			first.Refs = append(first.Refs, ru)
 			continue
 		}
-		dir, _, _ := strings.Cut(k, "\x00")
-		if _, df, ok := resolveBuild(dir, *m.Build); ok {
-			cf.targets[df] = append(cf.targets[df], m.Build.Target)
-		} else {
-			cf.wildcard = append(cf.wildcard, m.Build.Target)
+		for _, img := range m.images {
+			r := ru
+			r.Role, r.Ref = RoleComposeImage, img
+			r.Image, _ = splitRef(img)
+			first.Refs = append(first.Refs, r)
 		}
 	}
 	for _, p := range paths {
-		svcs, ok := parsed[p]
-		if !ok {
-			continue
+		if f := fileUse[p]; f != nil {
+			ci.uses = append(ci.uses, *f)
 		}
-		dir := filepath.Dir(p)
-		use := FileUse{Path: p, Kind: KindFileCompose, Repo: repoOf(p)}
-		for _, s := range svcs {
-			if s.Image == "" {
-				continue
-			}
-			name, _ := splitRef(s.Image)
-			ru := RefUse{Ref: s.Image, Role: RoleComposeImage, Service: s.Name, Image: name}
-			if m := merged[dir+"\x00"+s.Name]; m.Build != nil {
-				ru.Context, ru.Dockerfile, ru.Target = m.Build.Context, m.Build.Dockerfile, m.Build.Target
-				if ctx, df, ok := resolveBuild(dir, *m.Build); ok {
-					ru.Context, ru.Dockerfile = ctx, df
-				}
-			}
-			use.Refs = append(use.Refs, ru)
-		}
-		cf.uses = append(cf.uses, use)
 	}
-	return cf, bad
+	return ci
 }
 
 // readComposeFile reads one Compose file, with the size check before the
 // read.
-func readComposeFile(path string) ([]ComposeService, error) {
+func readComposeFile(path string) ([]ComposeService, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
-	return ParseCompose(f)
+	return parseCompose(f)
 }
+
+// lostTargetName is a target that names no stage: with it every stage of a
+// Dockerfile counts as shipped (BuildOnly).
+const lostTargetName = "$lost"
 
 // targetsFor returns the targets that apply to a Dockerfile. A target of a
 // build whose Dockerfile is not known counts only when it names a stage of
 // this file or holds a variable, so that a build elsewhere does not make
 // every stage here shipped.
-func (c composeFiles) targetsFor(path string, stages []Stage) []string {
+func (c composeInfo) targetsFor(path string, stages []Stage) []string {
 	out := slices.Clone(c.targets[path])
 	for _, t := range c.wildcard {
 		if strings.Contains(t, "$") || stageNamed(stages, t) >= 0 {
@@ -602,11 +681,16 @@ func (c composeFiles) targetsFor(path string, stages []Stage) []string {
 //
 // Files holds the use of each file, the Compose files first. Read holds each
 // chosen folder that the walk read in full (ruling R573): no file under it
-// gave an error or was left out for its size, and no folder under it could
-// not be listed. A folder that is not in Read may hold a file that Flare did
-// not understand, so no caller may take the absence of a use there as proof.
-// The Compose files are read before the Dockerfiles, because a build target
-// that a Compose file names decides which stage of a Dockerfile is shipped.
+// gave an error or was left out for its size, no folder under it could not
+// be listed, and no file names a use that Flare cannot read (a FROM or
+// Compose image with a variable, extends, include, a build of a Dockerfile
+// that the walk did not read). A folder that is not in Read may hold a use
+// that Flare did not understand, so no caller may take the absence of a use
+// there as proof. The Compose files are read before the Dockerfiles, because
+// a build target that a Compose file names decides which stage of a
+// Dockerfile is shipped; when a Compose file cannot be read, or a folder
+// cannot be listed, every stage of every Dockerfile of the same repo counts
+// as shipped, because the lost target could name any stage.
 func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	var res Result
 	// The stored paths are absolute: the engine decides by folder which
@@ -638,37 +722,35 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	// broken holds each path that Flare could not read in full.
-	var broken []string
 	repoOf := func(path string) string { return inventory.RepoOf(path, resolved, repos) }
 	groupOf := func(path string) string {
 		return inventory.GroupOf(path, repoOf(path), resolved, folders.Home(), groups)
 	}
-	cf, bad := readCompose(composes, func(p string) string {
+	scanned := map[string]bool{}
+	for _, p := range dockerfiles {
+		scanned[p] = true
+	}
+	ci := readCompose(composes, scanned, func(p string) string {
 		if g := groupOf(p); g != "" {
 			return g
 		}
 		return repoOf(p)
 	})
+	// broken holds each path that Flare could not read in full, and lost
+	// each repo that has a Compose file or a folder that Flare could not
+	// read (a target there could name any stage).
+	broken, lost := slices.Clone(ci.unproven), map[string]bool{}
 	for _, p := range composes {
-		if err, ok := bad[p]; ok {
+		if err, ok := ci.bad[p]; ok {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", p, err))
 			broken = append(broken, p)
+			lost[repoOf(p)] = true
 		}
 	}
-	res.Files = append(res.Files, cf.uses...)
-	scanned := map[string]bool{}
-	for _, p := range dockerfiles {
-		scanned[p] = true
+	for _, p := range unreadFolders(unread) {
+		lost[repoOf(filepath.Join(p, "x"))] = true
 	}
-	// A build of a Dockerfile that the walk did not find (another folder, a
-	// link) cannot be tied to a file here: its target counts as a wildcard.
-	for df, ts := range cf.targets {
-		if !scanned[df] {
-			cf.wildcard = append(cf.wildcard, ts...)
-			delete(cf.targets, df)
-		}
-	}
+	res.Files = append(res.Files, ci.uses...)
 	for _, path := range dockerfiles {
 		d, err := fileEntry(path)
 		if err != nil {
@@ -678,28 +760,45 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		}
 		repo := repoOf(path)
 		loc := inventory.Location{Path: path, Repo: repo, Group: groupOf(path)}
-		in, use, err := scanDockerfile(path, d, loc, cf)
+		r, err := scanDockerfile(path, d, loc, ci, lost[repo])
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
 			broken = append(broken, path)
 			continue
 		}
-		if len(in.NotChecked) > 0 && in.Fingerprint == "" {
-			// Left out for its size: its use is unknown.
+		if r.problem != "" {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s", path, r.problem))
+		}
+		if r.unreadable {
 			broken = append(broken, path)
 		}
-		res.Inputs = append(res.Inputs, in)
-		res.Components = append(res.Components, in.Components...)
-		res.NotChecked = append(res.NotChecked, in.NotChecked...)
-		if use != nil {
-			res.Files = append(res.Files, *use)
+		res.Inputs = append(res.Inputs, r.in)
+		res.Components = append(res.Components, r.in.Components...)
+		res.NotChecked = append(res.NotChecked, r.in.NotChecked...)
+		if r.use != nil {
+			res.Files = append(res.Files, *r.use)
 		}
 	}
 	res.Read = readInFull(resolved, broken, unread)
 	return res, nil
 }
 
-// fileEntry returns the directory entry of a path.
+// unreadFolders lists the folders that a walk could not list, except the
+// cloud folders that it does not enter (ruling R574).
+func unreadFolders(unread inventory.Folders) []string {
+	out := append(slices.Clone(unread.Missing), unread.Unreadable...)
+	for _, line := range unread.Errors {
+		// The line names the folder first, then ": ".
+		if p, _, ok := strings.Cut(line, ": "); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// fileEntry returns the directory entry of a path that the walk found. The
+// walk gave only the path, and the scan of one file needs the size, which
+// the entry holds.
 func fileEntry(path string) (fs.DirEntry, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -713,16 +812,7 @@ func fileEntry(path string) (fs.DirEntry, error) {
 // listed. A cloud folder that the walk does not enter does not count, because
 // Flare reads it only when the person chooses it (ruling R574).
 func readInFull(chosen, broken []string, unread inventory.Folders) []string {
-	var notRead []string
-	notRead = append(notRead, broken...)
-	notRead = append(notRead, unread.Missing...)
-	notRead = append(notRead, unread.Unreadable...)
-	for _, line := range unread.Errors {
-		// The line names the folder first, then ": ".
-		if p, _, ok := strings.Cut(line, ": "); ok {
-			notRead = append(notRead, p)
-		}
-	}
+	notRead := append(slices.Clone(broken), unreadFolders(unread)...)
 	var out []string
 	for _, root := range chosen {
 		ok := true
@@ -739,34 +829,60 @@ func readInFull(chosen, broken []string, unread inventory.Folders) []string {
 	return out
 }
 
+// dockerfileScan is what scanDockerfile read from one Dockerfile.
+type dockerfileScan struct {
+	in  inventory.Input
+	use *FileUse // nil for a file that was left out for its size
+	// unreadable says that the file's use is not known in full: it was left
+	// out for its size, its here-document never closes, or a FROM names an
+	// image with a variable.
+	unreadable bool
+	// problem is an error line for a file that was still read.
+	problem string
+}
+
 // scanDockerfile reads one Dockerfile. loc is the location of its base
-// images and cf the Compose files of the walk, for the targets of its
-// builds. The scan reads every Dockerfile again in each scan (it takes no
-// cache), so a repo or group that changed with the chosen folders is never
-// stale, and the fingerprint needs only the bytes. The FileUse is nil for a
-// file that was left out for its size.
-func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, cf composeFiles) (inventory.Input, *FileUse, error) {
+// images and ci the Compose files of the walk, for the targets of its
+// builds; lostTarget says that a Compose file or folder of its repo could
+// not be read, so every stage counts as shipped. The scan reads every
+// Dockerfile again in each scan (it takes no cache), so a repo or group that
+// changed with the chosen folders is never stale, and the fingerprint needs
+// only the bytes.
+func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci composeInfo, lostTarget bool) (dockerfileScan, error) {
 	info, err := d.Info()
 	if err != nil {
-		return inventory.Input{}, nil, err
+		return dockerfileScan{}, err
 	}
 	if info.Size() > maxDockerfileSize {
-		return inventory.Input{Path: path, Kind: KindDockerfile, NotChecked: []inventory.NotChecked{{
+		return dockerfileScan{unreadable: true, in: inventory.Input{Path: path, Kind: KindDockerfile, NotChecked: []inventory.NotChecked{{
 			Kind: inventory.KindBaseImage, Name: d.Name(), Location: path, Reason: inventory.ReasonUnparsed,
-		}}}, nil, nil
+		}}}}, nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return inventory.Input{}, nil, err
+		return dockerfileScan{}, err
 	}
 	sum := sha256.Sum256(data)
-	in := inventory.Input{Path: path, Kind: KindDockerfile, Fingerprint: hex.EncodeToString(sum[:])}
+	out := dockerfileScan{in: inventory.Input{Path: path, Kind: KindDockerfile, Fingerprint: hex.EncodeToString(sum[:])}}
+	in := &out.in
 	stages, err := ParseStages(strings.NewReader(string(data)))
-	if err != nil {
-		return inventory.Input{}, nil, err
+	if errors.Is(err, errUnclosedHeredoc) {
+		// Read again as ParseFrom did, so that no base image and no
+		// end-of-life finding is lost, and call every stage shipped.
+		out.unreadable, out.problem = true, err.Error()
+		lostTarget = true
+		stages, err = parseStages(strings.NewReader(string(data)), false)
 	}
-	buildOnly := BuildOnly(stages, cf.targetsFor(path, stages))
-	use := &FileUse{Path: path, Kind: KindFileDockerfile, Repo: loc.Group}
+	if err != nil {
+		return dockerfileScan{}, err
+	}
+	targets := ci.targetsFor(path, stages)
+	if lostTarget {
+		targets = append(targets, lostTargetName)
+	}
+	buildOnly := BuildOnly(stages, targets)
+	use := &FileUse{Path: path, Kind: KindFileDockerfile, Repo: loc.Group, Refs: []RefUse{}}
+	out.use = use
 	if use.Repo == "" {
 		use.Repo = loc.Repo
 	}
@@ -778,6 +894,11 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, cf compo
 			// "scratch" or an earlier stage: no image from a registry.
 			continue
 		}
+		if strings.Contains(s.Image, "$") {
+			// The image is known only at build time: a use that Flare
+			// cannot name.
+			out.unreadable = true
+		}
 		role := RoleShipped
 		if buildOnly[i] {
 			role = RoleBuildStage
@@ -788,9 +909,8 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, cf compo
 		}
 		key := s.Image + ":" + s.Tag
 		if j, dup := seen[key]; dup {
-			// One component for each reference as the line writes the name
-			// and the tag; a line with the same name and tag is shipped when
-			// any of its lines is.
+			// One component for each name and tag, so that its finding key
+			// stays one; it is shipped when any of its lines is.
 			if role == RoleShipped {
 				in.Components[j].BaseImage.Stage = inventory.StageShipped
 			}
@@ -820,5 +940,5 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, cf compo
 			},
 		})
 	}
-	return in, use, nil
+	return out, nil
 }

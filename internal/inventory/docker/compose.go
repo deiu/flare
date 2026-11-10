@@ -19,6 +19,9 @@ type ComposeService struct {
 	Name  string
 	Image string
 	Build *ComposeBuild
+	// Extends says that the service takes fields from another service or
+	// file, so its image and build may not be the ones written here.
+	Extends bool
 }
 
 // ComposeBuild is the build of a service. ParseCompose gives the values as
@@ -30,9 +33,11 @@ type ComposeBuild struct {
 
 // composeFile is the part of a Compose file that Flare reads.
 type composeFile struct {
+	Include  any `yaml:"include"`
 	Services map[string]struct {
-		Image string       `yaml:"image"`
-		Build *composeSpec `yaml:"build"`
+		Image   string       `yaml:"image"`
+		Build   *composeSpec `yaml:"build"`
+		Extends any          `yaml:"extends"`
 	} `yaml:"services"`
 }
 
@@ -56,27 +61,34 @@ func (b *composeSpec) UnmarshalYAML(n *yaml.Node) error {
 // and for one that is not valid YAML or whose services do not have the shape
 // that Compose requires: the caller never reads such a file as "no use".
 func ParseCompose(r io.Reader) ([]ComposeService, error) {
+	svcs, _, err := parseCompose(r)
+	return svcs, err
+}
+
+// parseCompose is ParseCompose that also says whether the file has a
+// top-level "include", which adds services from other files.
+func parseCompose(r io.Reader) (svcs []ComposeService, include bool, err error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxDockerfileSize+1))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(data) > maxDockerfileSize {
-		return nil, fmt.Errorf("compose file is over the size limit of %d bytes", maxDockerfileSize)
+		return nil, false, fmt.Errorf("compose file is over the size limit of %d bytes", maxDockerfileSize)
 	}
 	var f composeFile
 	if err := yaml.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("compose file: %w", err)
+		return nil, false, fmt.Errorf("compose file: %w", err)
 	}
 	var out []ComposeService
 	for name, s := range f.Services {
-		svc := ComposeService{Name: name, Image: s.Image}
+		svc := ComposeService{Name: name, Image: s.Image, Extends: s.Extends != nil}
 		if s.Build != nil {
 			svc.Build = &ComposeBuild{Context: s.Build.Context, Dockerfile: s.Build.Dockerfile, Target: s.Build.Target}
 		}
 		out = append(out, svc)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out, f.Include != nil, nil
 }
 
 var composeOverride = regexp.MustCompile(`^(docker-)?compose\..+\.ya?ml$`)
