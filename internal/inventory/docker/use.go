@@ -244,10 +244,11 @@ func containersOf(id string, all []Container) []Container {
 
 // containerRef is the part of a container that the entries show and that
 // their commands may use after the checks of ruling R562. trustCompose is
-// false when the image itself carries a Compose label: a container inherits
-// every LABEL of its image, so its Compose labels may come from the image,
-// and an up -d in the folder that they name would be a command for the
-// wrong place (anti-goal 1, R561). The container then has no Compose
+// false when the image itself carries a Compose folder or files label
+// (Image.ComposeLabels): a container inherits every LABEL of its image, so
+// its Compose labels may come from the image, and an up -d in the folder
+// that they name would be a command for the wrong place (anti-goal 1,
+// R561). The container then has no Compose
 // project, and its entry says to start it again by hand.
 func containerRef(c Container, trustCompose bool) inventory.ContainerRef {
 	ref := inventory.ContainerRef{Name: c.Name, State: c.State}

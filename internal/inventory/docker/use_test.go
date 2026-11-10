@@ -103,8 +103,9 @@ func TestUseOfFindsEachKindOfUse(t *testing.T) {
 		{
 			// A container inherits every LABEL of its image, so an image
 			// can carry Compose labels that name another folder. They are
-			// trusted only when the image has none of its own (anti-goal 1).
-			name:  "a container whose image carries Compose labels has no Compose folder",
+			// trusted only when the image names no Compose folder or files
+			// of its own (anti-goal 1).
+			name:  "a container whose image names a Compose folder has no Compose folder",
 			image: withComposeLabels(pulled),
 			containers: []Container{
 				{Name: "web", State: "running", ImageRef: "node:22", ImageID: pulled.ID, Project: "other", WorkingDir: "/code/other", ConfigFiles: "/code/other/compose.yaml"},
@@ -446,9 +447,13 @@ func TestAFromLineTakesTheComposeBuildOfItsStage(t *testing.T) {
 				t.Errorf("build service = %q, want %q", got, tt.wantService)
 			}
 			// The line keeps its first stage, the stage part of the ID of
-			// its entry.
-			if want := ""; len(tt.stages) > 0 && froms[0].Stage != tt.stages[0] || len(tt.stages) == 0 && froms[0].Stage != want {
-				t.Errorf("stage = %q, want the first of %q", froms[0].Stage, tt.stages)
+			// its entry, and no stage when its lines have none.
+			wantStage := ""
+			if len(tt.stages) > 0 {
+				wantStage = tt.stages[0]
+			}
+			if froms[0].Stage != wantStage {
+				t.Errorf("stage = %q, want %q", froms[0].Stage, wantStage)
 			}
 		})
 	}

@@ -1071,10 +1071,18 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 					"maintainer":                      "someone",
 				},
 			}, {
-				// An image with a Compose label of its own: only that it
-				// has one is kept, never its text.
+				// An image with a Compose folder label of its own: only
+				// that it has one is kept, never its text.
 				"Id": "sha256:b", "RepoTags": []string{"evil:1"},
 				"Labels": map[string]string{"com.docker.compose.project.working_dir": "/Users/me/dev/other"},
+			}, {
+				"Id": "sha256:c", "RepoTags": []string{"evil:2"},
+				"Labels": map[string]string{"com.docker.compose.project.config_files": "/Users/me/dev/other/compose.yaml"},
+			}, {
+				// Compose puts these on every image that it builds, so they
+				// say nothing against the labels of its containers.
+				"Id": "sha256:d", "RepoTags": []string{"app-web:latest"},
+				"Labels": map[string]string{"com.docker.compose.project": "app", "com.docker.compose.service": "web", "com.docker.compose.version": "5.3.1"},
 			}})
 		default:
 			http.NotFound(w, r)
@@ -1089,7 +1097,8 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Image{{ID: "sha256:a", Digest: "sha256:d1", Digests: []string{"app@sha256:d1", "mirror/app@sha256:d2"},
-		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}, {ID: "sha256:b", Tags: []string{"evil:1"}, ComposeLabels: true}}
+		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}, {ID: "sha256:b", Tags: []string{"evil:1"}, ComposeLabels: true},
+		{ID: "sha256:c", Tags: []string{"evil:2"}, ComposeLabels: true}, {ID: "sha256:d", Tags: []string{"app-web:latest"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("images = %+v, want %+v", got, want)
 	}
