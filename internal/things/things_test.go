@@ -550,6 +550,13 @@ func TestAnAppThingTakesTheGuideOfItsEntry(t *testing.T) {
 	if len(got) != 1 || got[0].Description != guide.Description || got[0].ReleaseNotesURL != guide.ReleaseNotesURL || got[0].HomepageURL != guide.HomepageURL {
 		t.Fatalf("things %+v, want one with the three fields of the entry", got)
 	}
+	// An app with only advisory findings still shows its entry, and its
+	// effort stays a check of the advisory.
+	advisory := fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionCheckAdvisory), func(f *finding.Finding) { f.App = guide })
+	got = Build([]finding.Finding{advisory})
+	if len(got) != 1 || got[0].Description != guide.Description || got[0].ReleaseNotesURL != guide.ReleaseNotesURL || got[0].Effort.Code != EffortCheckAdvisory {
+		t.Fatalf("things %+v, want the entry fields and effort %q", got, EffortCheckAdvisory)
+	}
 	got = Build([]finding.Finding{fnd(zed, "CVE-1", feed.SeverityHigh)})
 	if got[0].Description != "" || got[0].ReleaseNotesURL != "" || got[0].HomepageURL != "" {
 		t.Errorf("an app with no entry has %+v, want no guide fields", got[0])
@@ -584,6 +591,10 @@ func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
 		{"self with a command", with(feed.UpdatesSelf, "brew upgrade --cask zed"), EffortUpdate},
 		{"app store with a relaunch", with(feed.UpdatesAppStore, "", action(finding.ActionRelaunch)), EffortRelaunch},
 		{"host engine with vendor download", host, EffortCheckUpdate},
+		// R507 limits the entry's update mode to the update action: an
+		// entry on a check_advisory, no fix or relaunch thing keeps its effort.
+		{"vendor download entry with an unknown fix", with(feed.UpdatesVendorDownload, "", action(finding.ActionCheckAdvisory)), EffortCheckAdvisory},
+		{"app store entry with no fix", with(feed.UpdatesAppStore, "", action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

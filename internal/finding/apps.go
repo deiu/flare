@@ -117,8 +117,10 @@ func (g AppGuides) Entry(c inventory.Component) (feed.AppGuide, bool) {
 // Homebrew command when a cask of the app is installed (spec 5.3 and 5.4). It
 // is a pass over the built findings, not a part of buildAction, so Build
 // keeps its signature and every reader of Finding.Action sees the result
-// (R511). Only update_app and relaunch change: with no fix or an unknown fix
-// an update would not help, or Flare cannot name one (R514). The type and
+// (R511). Only the steps and the command of update_app and relaunch change:
+// with no fix or an unknown fix an update would not help, or Flare cannot
+// name one (R514). Finding.App is set on every finding of an app with an
+// entry, whatever its action. The type and
 // the title stay, because Group joins actions by type and the title names
 // the version.
 func ApplyAppGuides(fs []Finding, g AppGuides) {
@@ -129,10 +131,18 @@ func ApplyAppGuides(fs []Finding, g AppGuides) {
 		if c.Kind != inventory.KindApp && host == "" {
 			continue
 		}
+		entry, named := g.Entry(c)
+		// The entry describes the app, so every finding of the app carries
+		// it, also one whose action stays as it is (R514): the thing reads
+		// its description and links from it.
+		f.App = nil
+		if named {
+			e := entry
+			f.App = &e
+		}
 		if f.Action.Type != ActionUpdateApp && f.Action.Type != ActionRelaunch {
 			continue
 		}
-		entry, named := g.Entry(c)
 		// In a default step {name} is the app's own name, the one the title
 		// uses; in a named entry it is the entry's name (R504).
 		fill := entry.Name
@@ -179,11 +189,6 @@ func ApplyAppGuides(fs []Finding, g AppGuides) {
 		}
 		f.Action.Steps = filled
 		f.Action.Command = command
-		f.App = nil
-		if named {
-			e := entry
-			f.App = &e
-		}
 	}
 }
 

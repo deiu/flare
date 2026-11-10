@@ -216,15 +216,26 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			wantSteps: []string{"Open Google Chrome.", "Choose Google Chrome, then About."}, wantApp: "chrome",
 		},
 		{
-			// R514: an update would not help, so the action stays.
+			// R514: an update would not help, so the action stays, but the
+			// entry is still set for the description and the links.
 			name: "chrome with no fix keeps its action", comp: chrome,
 			action:   Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove Google Chrome or limit its use", Steps: []string{}},
-			caskroom: []string{"google-chrome"}, unchanged: true,
+			caskroom: []string{"google-chrome"}, unchanged: true, wantApp: "chrome",
 		},
 		{
 			name: "chrome with an unknown fix keeps its action", comp: chrome,
 			action:   Action{Type: ActionCheckAdvisory, Title: "Flare cannot tell", Steps: []string{"Read the advisory."}},
-			caskroom: []string{"google-chrome"}, unchanged: true,
+			caskroom: []string{"google-chrome"}, unchanged: true, wantApp: "chrome",
+		},
+		{
+			name: "the host engine of Arc with an unknown fix keeps its action", comp: arcEngine,
+			action:   Action{Type: ActionCheckAdvisory, Title: "Flare cannot tell", Steps: []string{"Read the advisory."}},
+			caskroom: []string{"arc"}, unchanged: true, wantApp: "arc",
+		},
+		{
+			name: "a mapped app with no entry and an unknown fix keeps its action", comp: app("mystery", "com.example.mystery", "/Applications/Mystery.app"),
+			action:   Action{Type: ActionCheckAdvisory, Title: "Flare cannot tell", Steps: []string{"Read the advisory."}},
+			caskroom: []string{"mystery"}, unchanged: true,
 		},
 		{
 			// The kind decides, not the action type: only an app or the
@@ -253,8 +264,11 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 				if got.Action.Command != before.Command || got.Action.Title != before.Title || !slices.Equal(got.Action.Steps, before.Steps) || got.Action.Type != before.Type {
 					t.Errorf("action = %+v, want it unchanged: %+v", got.Action, before)
 				}
-				if got.App != nil {
+				switch {
+				case tc.wantApp == "" && got.App != nil:
 					t.Errorf("App = %s, want nil", got.App.ID)
+				case tc.wantApp != "" && (got.App == nil || got.App.ID != tc.wantApp):
+					t.Errorf("App = %+v, want %s", got.App, tc.wantApp)
 				}
 				return
 			}
