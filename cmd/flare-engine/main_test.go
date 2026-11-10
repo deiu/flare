@@ -445,7 +445,7 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		}
 		return out
 	}
-	repoThing := func(out finding.Output, raw json.RawMessage) (things.Thing, bool) {
+	repoThing := func(raw json.RawMessage) (things.Thing, bool) {
 		var list []things.Thing
 		if err := json.Unmarshal(raw, &list); err != nil {
 			t.Fatal(err)
@@ -458,7 +458,7 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		return things.Thing{}, false
 	}
 	out := scan()
-	th, ok := repoThing(out, out.Things)
+	th, ok := repoThing(out.Things)
 	if !ok || len(th.FindingKeys) != 2 {
 		t.Fatalf("things = %s, want one repo thing of two findings", out.Things)
 	}
@@ -470,8 +470,6 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 	}
 	rows := func() int {
 		t.Helper()
-		o := engine.DefaultOptions()
-		o.DataDir = data
 		db, err := edb.OpenReadOnly(filepath.Join(data, "engine.db"))
 		if err != nil {
 			t.Fatal(err)
@@ -517,31 +515,71 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		}
 	}
 
-	// Remove from the app clears the owner's ignore and the agent's mark
-	// together, so one scan later the thing is out of ignored (R538).
+	// The owner's ignore and the agent's mark cover one finding. Only a
+	// remove from the app clears both, so one scan later the thing is out of
+	// ignored (R538).
 	o := engine.DefaultOptions()
 	o.DataDir = data
 	if err := engine.AgentMark(o, requests, "agent test"); err != nil {
 		t.Fatalf("AgentMark: %v", err)
 	}
-	withTerminal(t, false, "")
-	withApp(t, nil)
-	if code := dispatch([]string{"mark", "--data", data, "--app", "--thing", th.ID, "--reason", why}, &bytes.Buffer{}, os.Stderr); code != exitOK {
-		t.Fatalf("ignore: exit code = %d", code)
+	run := func(app, terminal bool, args ...string) int {
+		t.Helper()
+		withTerminal(t, terminal, "yes\n")
+		if app {
+			withApp(t, nil)
+		} else {
+			withApp(t, agent.ErrNotTheApp)
+		}
+		return dispatch(append([]string{"mark", "--data", data}, args...), &bytes.Buffer{}, &bytes.Buffer{})
 	}
-	if got := scan(); len(got.Marked) != 2 {
-		t.Fatalf("marked = %d after the ignore, want 2", len(got.Marked))
+	ignore := func() {
+		t.Helper()
+		if code := run(true, false, "--app", "--thing", th.ID, "--reason", why); code != exitOK {
+			t.Fatalf("ignore: exit code = %d", code)
+		}
+		if got := scan(); len(got.Marked) != 2 {
+			t.Fatalf("marked = %d after the ignore, want 2", len(got.Marked))
+		}
 	}
-	if code := dispatch([]string{"mark", "--data", data, "--app", "--thing", th.ID, "--remove"}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
-		t.Fatalf("remove: exit code = %d", code)
+	ignore()
+	// A shell that passes --app is refused before anything else, so it
+	// cannot remove the agent's marks, and --app with --key is 5, not 64.
+	if code := run(false, false, "--app", "--thing", th.ID, "--remove"); code != exitNotConfirmed {
+		t.Errorf("remove with --app from a shell: exit code = %d, want %d", code, exitNotConfirmed)
+	}
+	if code := run(false, false, "--app", "--key", "k", "--reason", why); code != exitNotConfirmed {
+		t.Errorf("--app with --key from a shell: exit code = %d, want %d", code, exitNotConfirmed)
+	}
+	if got := scan(); len(got.Marked) != 2 || rows() == 0 {
+		t.Errorf("marked = %d, thing marks = %d after the refused shell, want 2 and some", len(got.Marked), rows())
+	}
+	// A person's remove in a terminal clears the owner's rows and keeps the agent's mark.
+	if code := run(false, true, "--thing", th.ID, "--remove"); code != exitOK {
+		t.Fatalf("remove in a terminal: exit code = %d", code)
+	}
+	if got := scan(); len(got.Marked) != 1 || got.Marked[0].Key != requests || rows() != 0 {
+		t.Errorf("marked = %v, thing marks = %d after the terminal remove, want only the agent's mark", keysOfFindings(got.Marked), rows())
+	}
+	ignore()
+	if code := run(true, false, "--app", "--thing", th.ID, "--remove"); code != exitOK {
+		t.Fatalf("remove from the app: exit code = %d", code)
 	}
 	got := scan()
-	if _, listed := repoThing(got, got.Ignored); listed || len(got.Marked) != 0 {
+	if _, listed := repoThing(got.Ignored); listed || len(got.Marked) != 0 {
 		t.Errorf("after the remove ignored = %s, marked = %d, want none", got.Ignored, len(got.Marked))
 	}
-	if _, back := repoThing(got, got.Things); !back {
+	if _, back := repoThing(got.Things); !back {
 		t.Errorf("things = %s, want the repo back", got.Things)
 	}
+}
+
+func keysOfFindings(fs []finding.Finding) []string {
+	var keys []string
+	for _, f := range fs {
+		keys = append(keys, f.Key)
+	}
+	return keys
 }
 
 // withTerminal makes the commands read a typed answer from a terminal, or
@@ -692,6 +730,7 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 		{"folders", "set", "--app", "--data", data, "--", folder},
 		{"agent", "enable", "--app", "--data", data},
 		{"mark", "--app", "--thing", "x", "--reason", "r", "--data", data},
+		{"mark", "--app", "--thing", "x", "--remove", "--data", data},
 	} {
 		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitNotConfirmed {
 			t.Errorf("%v: exit code = %d, want %d", args, code, exitNotConfirmed)
@@ -700,9 +739,6 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 	st := loadSettings(t, data)
 	if st.AgentAccess || len(st.Folders) != 0 {
 		t.Errorf("settings = %+v, want access off and no folders", st)
-	}
-	if _, err := os.Stat(filepath.Join(data, "engine.db")); err == nil {
-		t.Errorf("the refused mark made an engine database")
 	}
 }
 

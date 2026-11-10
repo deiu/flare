@@ -61,14 +61,14 @@ func markCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "flare-engine mark: --reason is required")
 		return exitUsage
 	}
+	target := *key
+	if *thing != "" {
+		target = *thing
+	}
 	// Engine design 12.6: a mark acts for the owner, so a person confirms it,
 	// and an agent that runs this command by mistake is stopped here. The
 	// app already confirmed in its own window.
 	if !*app {
-		target := *key
-		if *thing != "" {
-			target = *thing
-		}
 		prompt := fmt.Sprintf("Mark %s as irrelevant for you? Type yes: ", target)
 		if *remove {
 			prompt = fmt.Sprintf("Remove your mark on %s? Type yes: ", target)
@@ -102,10 +102,6 @@ func markCmd(args []string, stdout, stderr io.Writer) int {
 			return exitLocked
 		}
 		return exitFatal
-	}
-	target := *key
-	if *thing != "" {
-		target = *thing
 	}
 	if *remove {
 		fmt.Fprintf(stdout, "removed the mark on %s\n", target)

@@ -26,7 +26,7 @@ var (
 )
 
 // fromApp says whether the Flare app started this engine, which `--app` on
-// `folders set` and `agent enable` needs in place of the typed yes (ruling
+// `folders set`, `agent enable` and `mark --thing` needs in place of the typed yes (ruling
 // R189). Tests replace it, because the test binary is never the app.
 var fromApp = agent.FromApp
 
