@@ -98,6 +98,11 @@ func isUnknown(s feed.Severity) bool { return s.Level == "" || s.Level == "unkno
 func candidates(st *store.Store, now time.Time, limit int) ([]store.CVEFacts, error) {
 	var out []store.CVEFacts
 	err := st.CVEFacts(func(f store.CVEFacts) error {
+		// No record names a CVE that only KEV lists, so no severity of it is
+		// published, and the lookup would cost a rate limited request (R522).
+		if len(f.Shards) == 0 {
+			return nil
+		}
 		if !isUnknown(f.CNA) || !isUnknown(f.ADP) {
 			return nil
 		}

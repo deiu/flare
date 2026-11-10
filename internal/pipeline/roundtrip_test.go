@@ -165,12 +165,13 @@ func TestThePipelineFeedIsReadByTheEngine(t *testing.T) {
 		t.Fatalf("first scan: feed seq %d (want %d), stale %v, missing %v, errors %q",
 			out.FeedSeq, first.Seq, out.Stale, out.Missing, out.Errors)
 	}
-	pkg, ok := findingFor(out.Findings, "GHSA-test-1", isPkg1)
+	// The finding is keyed by the CVE that GHSA-test-1 names (see npmRecord).
+	pkg, ok := findingFor(out.Findings, kevCVE, isPkg1)
 	if !ok {
-		t.Fatalf("first scan: no GHSA-test-1 finding on pkg-GHSA-test-1 in %v", findingKeys(out.Findings))
+		t.Fatalf("first scan: no %s finding on pkg-GHSA-test-1 in %v", kevCVE, findingKeys(out.Findings))
 	}
 	if pkg.Confidence != match.Certain || pkg.Fix.Version != "1.0.0" {
-		t.Errorf("GHSA-test-1: confidence %s, fix %q; want certain and 1.0.0", pkg.Confidence, pkg.Fix.Version)
+		t.Errorf("%s: confidence %s, fix %q; want certain and 1.0.0", kevCVE, pkg.Confidence, pkg.Fix.Version)
 	}
 	// The Chrome rule may make the match not sure, so any confidence will do.
 	if _, ok := findingFor(out.Findings, "CVE-2024-7971", isChrome); !ok {
@@ -198,8 +199,8 @@ func TestThePipelineFeedIsReadByTheEngine(t *testing.T) {
 	if out.FeedSeq != second.Seq || len(out.Stale) != 0 || len(out.Errors) != 0 {
 		t.Errorf("second scan: feed seq %d (want %d), stale %v, errors %q", out.FeedSeq, second.Seq, out.Stale, out.Errors)
 	}
-	if f, ok := findingFor(out.Findings, "GHSA-test-1", isPkg1); ok {
-		t.Errorf("second scan: the fixed GHSA-test-1 is still a finding: %s", f.Key)
+	if f, ok := findingFor(out.Findings, kevCVE, isPkg1); ok {
+		t.Errorf("second scan: the fixed %s is still a finding: %s", kevCVE, f.Key)
 	}
 	if _, ok := findingFor(out.Findings, "CVE-2024-7971", isChrome); !ok {
 		t.Errorf("second scan: the Chrome finding is gone from %v", findingKeys(out.Findings))
@@ -346,16 +347,8 @@ func TestTheSignalsReachTheEngineThroughTheThreeShards(t *testing.T) {
 	day := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
 	w := newWorld(t)
 
-	// The KEV and EPSS fixtures name kevCVE and no fixture record has that
-	// CVE, so an npm record takes it as an alias. The record has no severity
-	// of its own, so the finding's level can only come from the severity shard.
-	rec := strings.Replace(string(npmRecord("GHSA-test-1", t0, "1.0.0")),
-		`"summary"`, `"aliases":["`+kevCVE+`"],"summary"`, 1)
-	// The world's server already runs, so the write takes its lock, as
-	// setNPM does.
-	w.mu.Lock()
-	w.npm["GHSA-test-1"] = []byte(rec)
-	w.mu.Unlock()
+	// GHSA-test-1 names kevCVE (see npmRecord). The record has no severity of
+	// its own, so the finding's level can only come from the severity shard.
 
 	// The SOFA Safari fixture says Apple saw CVE-2026-112626 exploited. A
 	// server of its own says the same of kevCVE, because the source replaces

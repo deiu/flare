@@ -72,6 +72,12 @@ func (signalsSource) Sync(ctx context.Context, env *source.Env) (source.Stats, e
 		cves++
 		for _, sh := range shards {
 			part := sig
+			// A CVE that no record names gets only its kev row: nothing can
+			// match an EPSS score or a severity of it (R522). The legacy
+			// shard keeps its old rule.
+			if len(f.Shards) == 0 && sh != feed.ShardKEV && sh != feed.ShardSignals {
+				continue
+			}
 			if sh != feed.ShardSignals {
 				p, ok := feed.SignalPart(sh, sig)
 				if !ok {

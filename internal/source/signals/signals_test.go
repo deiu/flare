@@ -334,3 +334,46 @@ func TestLegacySignalsDecidesTheOldShard(t *testing.T) {
 		}
 	})
 }
+
+func TestAKEVCVEThatNoRecordNamesGetsOnlyItsKEVRow(t *testing.T) {
+	env := setup(t)
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2026-0009": {DateAdded: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.ReplaceEPSS([]store.EPSSRow{{CVE: "CVE-2026-0009", EPSS: 0.3, Percentile: 0.7}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.SetCVESeverities([]store.CVESeverity{{CVE: "CVE-2026-0009", CNA: lvl("high")}}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if !shardIDs(t, env, feed.ShardKEV)["CVE-2026-0009"] {
+		t.Fatal("the kev shard lost the KEV-only CVE")
+	}
+	for _, sh := range []string{feed.ShardEPSS, feed.ShardSeverity} {
+		if shardIDs(t, env, sh)["CVE-2026-0009"] {
+			t.Fatalf("shard %s holds a CVE that no record names", sh)
+		}
+	}
+	// A record names the CVE: it gets its rows. The record then leaves: the
+	// rows go and the kev row stays.
+	addRecord(t, env, "GHSA-1", "CVE-2026-0009")
+	run(t, env)
+	for _, sh := range []string{feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity} {
+		if !shardIDs(t, env, sh)["CVE-2026-0009"] {
+			t.Fatalf("shard %s lacks the CVE that a record names", sh)
+		}
+	}
+	if _, err := env.Store.Delete("osv", "npm", "GHSA-1", 2); err != nil {
+		t.Fatal(err)
+	}
+	run(t, env)
+	if !shardIDs(t, env, feed.ShardKEV)["CVE-2026-0009"] {
+		t.Fatal("the kev row left with the record")
+	}
+	for _, sh := range []string{feed.ShardEPSS, feed.ShardSeverity} {
+		if shardIDs(t, env, sh)["CVE-2026-0009"] {
+			t.Fatalf("shard %s kept the row after the last record left", sh)
+		}
+	}
+}

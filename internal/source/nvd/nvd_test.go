@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -63,6 +64,15 @@ func setup(t *testing.T, cves ...string) (*source.Env, *fake) {
 	}
 	if err := st.ReplaceKEV(kev); err != nil {
 		t.Fatal(err)
+	}
+	// A record names each CVE, as in the feed: NVD skips a CVE that only KEV
+	// lists (R522).
+	for i, c := range cves {
+		id := "GHSA-" + strconv.Itoa(i)
+		rec := feed.Record{ID: id, Aliases: []string{c}, Kind: feed.KindVuln}
+		if _, err := st.Put("osv", "npm", feed.Entry{Op: feed.OpPut, ID: id, Vuln: &rec}, 1); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return &source.Env{Store: st, Fetch: fetch.New(fetch.Options{Retries: -1}),
 		Cfg: config.Config{
@@ -345,5 +355,18 @@ func TestNVDBadVectorRecordedAsUnknown(t *testing.T) {
 	}
 	if len(f.queries) != n {
 		t.Fatal("rechecked within 7 days")
+	}
+}
+
+func TestNVDSkipsACVEThatNoRecordNames(t *testing.T) {
+	env, f := setup(t)
+	if err := env.Store.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2026-1001": {DateAdded: "2026-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New().Sync(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.queries) != 0 {
+		t.Fatalf("queried %v for a CVE that only KEV names", f.queries)
 	}
 }

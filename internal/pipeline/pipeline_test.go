@@ -50,7 +50,8 @@ var wantShards = []string{"npm", "flare-macapp", "flare-apple-os", "flare-runtim
 // epssFixture is the EPSS fixture with one more row, for kevCVE. The fixture
 // names no CVE that a fixture record references, so without the row the
 // signals source has no CVE to put in the epss shard, the feed has no such
-// shard, and the engine reports it as missing and covers nothing.
+// shard, and the engine reports it as missing and covers nothing. The record
+// GHSA-test-1 names kevCVE (see npmRecord).
 func epssFixture(t *testing.T) []byte {
 	t.Helper()
 	zr, err := gzip.NewReader(bytes.NewReader(fixture(t, "epss/testdata/epss.csv.gz")))
@@ -138,7 +139,14 @@ func gitRepo(t *testing.T, files map[string][]byte) string {
 // npmRecord is an OSV npm record. The details make each record large, so with
 // many records the snapshot is larger than a one-record delta.
 func npmRecord(id string, modified time.Time, fixed string) []byte {
-	return []byte(fmt.Sprintf(`{"id":%q,"modified":%q,"summary":"Issue in pkg-%s",
+	// GHSA-test-1 names kevCVE, which the KEV and EPSS fixtures list. Only a
+	// CVE that a record names gets an epss or severity row (R522), so without
+	// this alias the epss shard would be empty.
+	aliases := ""
+	if id == "GHSA-test-1" {
+		aliases = fmt.Sprintf(`"aliases":[%q],`, kevCVE)
+	}
+	return []byte(fmt.Sprintf(`{"id":%q,"modified":%q,`+aliases+`"summary":"Issue in pkg-%s",
 "details":%q,
 "affected":[{"package":{"ecosystem":"npm","name":"pkg-%s"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":%q}]}]}]}`,
 		id, modified.Format(time.RFC3339Nano), id, strings.Repeat("Details of "+id+". ", 40), id, fixed))

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -293,6 +294,28 @@ func TestCVEFactsOnlyReferencedOrKEV(t *testing.T) {
 	s.CVEFacts(func(CVEFacts) error { n++; return nil })
 	if n != 0 {
 		t.Fatalf("facts after clearing = %d", n)
+	}
+}
+
+func TestCVEFactsNameTheShardsThatReferenceEachCVE(t *testing.T) {
+	s := openTemp(t)
+	if err := s.SetCVESeverities([]CVESeverity{{CVE: "CVE-1", CNA: feed.Severity{Level: "high", Source: "cna"}}}); err != nil {
+		t.Fatal(err)
+	}
+	s.Put("osv", "npm", vuln("GHSA-1", time.Unix(1, 0).UTC(), "x", "CVE-1"), 1)
+	s.Put("osv", "debian-12", vuln("DSA-1", time.Unix(1, 0).UTC(), "x", "CVE-1"), 1)
+	if err := s.ReplaceKEV(map[string]feed.KEVInfo{"CVE-2": {DateAdded: "2024-01-01"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]CVEFacts{}
+	if err := s.CVEFacts(func(f CVEFacts) error { got[f.CVE] = f; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"debian-12", "npm"}; !slices.Equal(got["CVE-1"].Shards, want) {
+		t.Fatalf("CVE-1 shards = %v, want %v", got["CVE-1"].Shards, want)
+	}
+	if got["CVE-2"].CVE == "" || got["CVE-2"].Shards != nil {
+		t.Fatalf("CVE-2 = %+v, want its facts with nil shards", got["CVE-2"])
 	}
 }
 

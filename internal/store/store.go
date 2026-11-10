@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,6 +63,10 @@ type CVEFacts struct {
 	GoogleExploited bool
 	EPSS            float64
 	Percentile      float64
+	// Shards are the sorted, distinct record shards whose records name the
+	// CVE. It is nil when only KEV names the CVE: the signals source then
+	// writes only its kev row and NVD does not look it up (R522).
+	Shards []string
 }
 
 // PublishState is the publish progress of one shard.
@@ -713,7 +718,8 @@ func (s *Store) AddGoogleExploited(cves []string) error {
 
 // CVEFacts calls fn for each CVE that a record references or that is in KEV.
 func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
-	rows, err := s.rd.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, google, epss, percentile
+	rows, err := s.rd.Query(`SELECT cve, cna, adp, nvd, nvd_checked, kev, apple, google, epss, percentile,
+		(SELECT group_concat(DISTINCT shard) FROM aliases a WHERE a.cve = f.cve)
 		FROM cve_facts f WHERE kev IS NOT NULL OR EXISTS (SELECT 1 FROM aliases a WHERE a.cve=f.cve)
 		ORDER BY cve`)
 	if err != nil {
@@ -724,9 +730,14 @@ func (s *Store) CVEFacts(fn func(CVEFacts) error) error {
 		var f CVEFacts
 		var cna, adp, nvd string
 		var checked, apple, google int64
-		var kev sql.NullString
-		if err := rows.Scan(&f.CVE, &cna, &adp, &nvd, &checked, &kev, &apple, &google, &f.EPSS, &f.Percentile); err != nil {
+		var kev, shards sql.NullString
+		if err := rows.Scan(&f.CVE, &cna, &adp, &nvd, &checked, &kev, &apple, &google, &f.EPSS, &f.Percentile, &shards); err != nil {
 			return err
+		}
+		if shards.Valid && shards.String != "" {
+			// Shard names hold no comma.
+			f.Shards = strings.Split(shards.String, ",")
+			slices.Sort(f.Shards)
 		}
 		for _, p := range []struct {
 			raw string
