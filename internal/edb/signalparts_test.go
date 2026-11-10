@@ -279,7 +279,7 @@ func TestAGeneralSignalPartWinsOverAFrozenDistroPart(t *testing.T) {
 }
 
 // A distro shard that no longer syncs keeps its rows for up to 30 days. When
-// two distro shards hold a part of one CVE, the one that was applied last is
+// two distro shards hold a part of one CVE, the one whose shard changed last is
 // current, whatever the order of the shard names.
 func TestTheNewerDistroSignalPartWinsOverTheOlderOne(t *testing.T) {
 	const cve = "CVE-2025-0001"
