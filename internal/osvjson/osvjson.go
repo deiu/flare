@@ -110,10 +110,9 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 // TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in internal/finding proves
 // this (R527), so every change here must keep it green.
 //
-// The Homebrew source converts its advisories with Convert too, so B2 runs
-// on Homebrew records, in the Homebrew compare that the matcher uses for
-// them. On 2026-11-10 no advisory of Homebrew's database had a versions
-// list, so there it changes nothing yet.
+// The Homebrew source converts its advisories with Convert too, but
+// match.TrimCoveredVersions leaves a Homebrew entry as it is, so B2 never
+// changes a Homebrew record, also when an advisory gets a versions list.
 func Slim(r feed.Record) feed.Record {
 	// A new array: the caller may keep the full record beside this one,
 	// and an entry written in place would change both.

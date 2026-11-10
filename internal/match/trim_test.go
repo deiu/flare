@@ -43,8 +43,16 @@ var trimRows = []struct {
 		Ranges: []feed.Range{rng("SEMVER", intro("0"), fixed("not-a-version")), rng("SEMVER", intro("0"), fixed("2.0.0"))}, Versions: []string{"1.0.0", "3.0.0"}}, []string{"3.0.0"}},
 	{"an entry with no ranges is unchanged", feed.Affected{Ecosystem: "npm", Package: "p",
 		Versions: []string{"1.0.0", "2.0.0"}}, []string{"1.0.0", "2.0.0"}},
-	{"a Go stdlib entry is trimmed in the Go:stdlib line", feed.Affected{Ecosystem: "Go", Package: "stdlib",
+	{"a Go stdlib version below the fix goes and the fix stays", feed.Affected{Ecosystem: "Go", Package: "stdlib",
 		Ranges: []feed.Range{rng("SEMVER", intro("0"), fixed("1.22.3"))}, Versions: []string{"1.22.2", "1.22.3"}}, []string{"1.22.3"}},
+	{"a version below a limit goes and the limit itself stays", feed.Affected{Ecosystem: "npm", Package: "p",
+		Ranges: []feed.Range{rng("SEMVER", intro("0"), limit("2.0.0"))}, Versions: []string{"1.0.0", "2.0.0"}}, []string{"2.0.0"}},
+	{"an entry with only a GIT range keeps its list", feed.Affected{Ecosystem: "npm", Package: "p",
+		Ranges: []feed.Range{rng("GIT", intro("0"), fixed("abc123"))}, Versions: []string{"1.0.0", "2.0.0"}}, []string{"1.0.0", "2.0.0"}},
+	{"an entry of an ecosystem that no compare reads keeps its list", feed.Affected{Ecosystem: "Hackage", Package: "p",
+		Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2.0"))}, Versions: []string{"1.0", "3.0"}}, []string{"1.0", "3.0"}},
+	{"a Homebrew entry keeps its list", feed.Affected{Ecosystem: "Homebrew", Package: "p",
+		Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2.0"))}, Versions: []string{"1.0", "3.0"}}, []string{"1.0", "3.0"}},
 }
 
 func TestTrimCoveredVersionsKeepsOnlyWhatTheRangesCannotProve(t *testing.T) {
@@ -219,11 +227,12 @@ func TestTheTrimmedEntryAnswersEveryVersionAsTheFullEntry(t *testing.T) {
 			dropped := 0
 			seen := map[string]bool{}
 			for i, a := range sampleEntries(t, base) {
-				// Debian copies one entry into each release it names, and
-				// every Debian release has the same compare, so a copy
-				// asks the same questions again. Its long list makes it
-				// the slowest part of the test under -race.
-				key, err := json.Marshal([]any{a.Package, a.Ranges, a.Versions})
+				// A Debian record can name one entry twice in a release,
+				// and a copy asks the same questions again. Its long
+				// list makes it the slowest part of the test under
+				// -race. The ecosystem is part of the key, so an entry
+				// is never skipped for a copy that another compare reads.
+				key, err := json.Marshal([]any{a.Ecosystem, a.Package, a.Ranges, a.Versions})
 				if err != nil {
 					t.Fatal(err)
 				}

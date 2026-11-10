@@ -1,6 +1,10 @@
 package match
 
-import "github.com/deiu/flare/internal/feed"
+import (
+	"strings"
+
+	"github.com/deiu/flare/internal/feed"
+)
 
 // TrimCoveredVersions returns a copy of a without each listed version that
 // the ranges of a already prove affected (design 5.2, B2). A version goes
@@ -18,8 +22,18 @@ import "github.com/deiu/flare/internal/feed"
 // ranges comes back unchanged, because with no ranges Affects says every
 // version and would drop the whole list. The kept versions keep their order,
 // and an empty list becomes nil, so the JSON field is left out.
+//
+// A Homebrew entry comes back unchanged too. The Homebrew compare cannot
+// order two versions that differ only in a suffix (1.1.1w and 1.1.1x), so
+// in an inverted range a dropped listed version could turn the doubt
+// version_not_comparable into range_inverted. Both are not sure, but B must
+// never change a reason, and no Homebrew advisory has a versions list to
+// trim.
 func TrimCoveredVersions(a feed.Affected) feed.Affected {
 	if len(a.Ranges) == 0 || len(a.Versions) == 0 {
+		return a
+	}
+	if base, _, _ := strings.Cut(a.Ecosystem, ":"); base == "Homebrew" {
 		return a
 	}
 	eco := compareEcosystem(a)
