@@ -277,3 +277,37 @@ func TestAGeneralSignalPartWinsOverAFrozenDistroPart(t *testing.T) {
 		t.Errorf("joined signal = %+v, want %+v", got[cve], want)
 	}
 }
+
+// A distro shard that no longer syncs keeps its rows for up to 30 days. When
+// two distro shards hold a part of one CVE, the one that was applied last is
+// current, whatever the order of the shard names.
+func TestTheNewerDistroSignalPartWinsOverTheOlderOne(t *testing.T) {
+	const cve = "CVE-2025-0001"
+	high := feed.Severity{Level: feed.SeverityHigh, Source: "nvd"}
+	low := feed.Severity{Level: feed.SeverityLow, Source: "nvd"}
+	cases := []struct {
+		name              string
+		debianSeq, alpSeq int64
+		wantEPSS          float64
+		wantSeverity      feed.Severity
+	}{
+		{"alpine is newer", 1, 2, 0.2, low},
+		{"debian is newer", 2, 1, 0.7, high},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := openTemp(t)
+			apply(t, d, feed.ShardEPSSDebian, true, c.debianSeq, partPut(cve, feed.Signal{EPSS: 0.7, Percentile: 0.95}))
+			apply(t, d, feed.ShardSeverityDebian, true, c.debianSeq, partPut(cve, feed.Signal{Severity: high}))
+			apply(t, d, feed.ShardEPSSAlpine, true, c.alpSeq, partPut(cve, feed.Signal{EPSS: 0.2, Percentile: 0.5}))
+			apply(t, d, feed.ShardSeverityAlpine, true, c.alpSeq, partPut(cve, feed.Signal{Severity: low}))
+			got, err := d.Signals([]string{cve})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got[cve].EPSS != c.wantEPSS || got[cve].Severity != c.wantSeverity {
+				t.Errorf("joined signal = %+v, want EPSS %v and severity %+v", got[cve], c.wantEPSS, c.wantSeverity)
+			}
+		})
+	}
+}
