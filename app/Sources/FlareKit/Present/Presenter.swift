@@ -183,6 +183,10 @@ public enum IconState: Sendable, Equatable {
         return Set(screen.ignored.map(\.id)).union(pendingIDs).count
     }
 
+    /// pendingIgnores gives the pending entries to the lists of ignored
+    /// things, which draw the ones that no scan has applied yet (R552).
+    var pendingIgnores: [PendingIgnore] { pending }
+
     /// setPending gives the presenter the pending ignores of the app and
     /// makes the screen again from the last output (ruling R547). It is not
     /// a new result: the tab choice stays (ruling R542), and the scan state

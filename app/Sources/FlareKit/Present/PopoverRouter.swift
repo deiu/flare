@@ -34,7 +34,8 @@ import Foundation
 
 /// Route is one view opened on top of the main view.
 public enum Route: Equatable {
-    case list(TimeList)
+    /// The whole list of one tab, from "N more after these ›" (R552).
+    case list(UrgencyTab)
     case detail(Thing.ID)
     /// Every flaw of a thing, opened from its detail view.
     case flaws(Thing.ID)

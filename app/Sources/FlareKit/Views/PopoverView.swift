@@ -104,8 +104,8 @@ public struct PopoverView: View {
             switch router.stack.last {
             case nil:
                 main
-            case .list(let list):
-                listView(list)
+            case .list(let tab):
+                listView(tab)
             case .detail(let id):
                 if let thing = presenter.thing(id) {
                     // The detail view scrolls its lower part itself and keeps
@@ -127,12 +127,7 @@ public struct PopoverView: View {
                     gone
                 }
             case .ignored:
-                // Task 11 of the popover redesign draws the list of the
-                // ignored things here, with "Show again"; until then the
-                // route only has its header, so the link of the main view
-                // already has a place to go.
-                header(back: true, title: "Ignored", count: presenter.ignoredCount)
-                Rule()
+                ignoredView
             }
             // The note shows above the footer in every view (ruling R550):
             // an Undo is still in reach when the Ignore emptied the main
@@ -216,7 +211,7 @@ public struct PopoverView: View {
             let window = presenter.cardWindow
             ThenList(
                 things: window.then.compactMap(presenter.thing), linkWords: thenLinkWords(moreAfter: window.moreAfter),
-                select: presenter.showOnCard, openList: { router.stack.append(.list(TimeList(tab))) })
+                select: presenter.showOnCard, openList: { router.stack.append(.list(tab)) })
         } else {
             let link = emptyTabLink(from: tab, tabs: tabs)
             EmptyTabBlock(
@@ -249,30 +244,57 @@ public struct PopoverView: View {
 
     // MARK: Lists
 
-    private func listView(_ list: TimeList) -> some View {
-        let ids = ids(of: list)
+    private func listView(_ tab: UrgencyTab) -> some View {
+        let ids = presenter.screen.tabs[tab] ?? []
+        let things = ids.compactMap(presenter.thing)
         return VStack(alignment: .leading, spacing: 0) {
-            header(back: true, title: list.title, count: ids.count)
+            header(back: true, title: tab.title, count: ids.count)
             Rule()
             CappedScroll(maxHeight: Self.maxScrollHeight) {
-                VStack(spacing: 0) {
-                    ForEach(ids, id: \.self) { id in
-                        if let thing = presenter.thing(id) {
-                            ThingRow(thing: thing) { router.stack.append(.detail(id)) }
-                        }
-                    }
-                }
+                WholeListView(
+                    things: things, cardID: presenter.stepper(for: tab).current,
+                    ignored: ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: tab),
+                    select: openOnCard, showAgain: showAgainAction)
+            }
+        }
+    }
+
+    /// The list of every ignored thing, most urgent tab first (ruling R549).
+    private var ignoredView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header(back: true, title: "Ignored", count: presenter.ignoredCount)
+            Rule()
+            CappedScroll(maxHeight: Self.maxScrollHeight) {
+                IgnoredSection(
+                    title: nil,
+                    rows: ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil),
+                    showTab: true, showAgain: showAgainAction
+                )
                 .padding(.vertical, 6)
             }
         }
     }
 
-    private func ids(of list: TimeList) -> [Thing.ID] {
-        let tabs = presenter.screen.tabs
-        switch list {
-        case .urgent: return tabs[.urgent] ?? []
-        case .thisWeek: return tabs[.high] ?? []
-        case .later: return tabs[.low] ?? []
+    /// A click on a row of the whole list moves the card to that thing and
+    /// goes back to the main view; it counts as a step (ruling R543).
+    private func openOnCard(_ id: Thing.ID) {
+        presenter.showOnCard(id)
+        router.stack.removeAll()
+    }
+
+    /// "Show again" of a row: Undo for an entry that no scan has applied,
+    /// else a remove of the marks. Nil with no controller, so the button
+    /// does not show.
+    private var showAgainAction: ((IgnoredRow) -> Void)? {
+        guard let ignore else { return nil }
+        return { row in
+            Task {
+                if row.pending {
+                    await ignore.undo(row.id)
+                } else if let item = presenter.screen.ignored.first(where: { $0.id == row.id }) {
+                    await ignore.showAgain(item)
+                }
+            }
         }
     }
 
@@ -410,53 +432,6 @@ public struct PopoverView: View {
     /// The most that a list or a detail view grows before it scrolls, so the
     /// popover stays on a 13 inch screen.
     static let maxScrollHeight: CGFloat = 560
-}
-
-/// TimeList is a list that the popover can open: the whole list of one tab.
-/// Task 11 of the popover redesign replaces it with the tab itself
-/// (`.list(UrgencyTab)`); until then each case is one tab, named as the tab.
-public enum TimeList: Equatable {
-    case urgent, thisWeek, later
-
-    init(_ tab: UrgencyTab) {
-        switch tab {
-        case .urgent: self = .urgent
-        case .high: self = .thisWeek
-        case .low: self = .later
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .urgent: UrgencyTab.urgent.title
-        case .thisWeek: UrgencyTab.high.title
-        case .later: UrgencyTab.low.title
-        }
-    }
-}
-
-/// StripHalf is one half of the This week and Later strip.
-struct StripHalf: View {
-    let title: String
-    let count: Int
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Text("\(Text(title).foregroundStyle(Theme.soft)) \(Text("· \(count)").foregroundStyle(Theme.quiet))")
-                    .font(Theme.font(13))
-                Spacer(minLength: 0)
-                if count > 0 { Chevron() }
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(count == 0)
-    }
 }
 
 /// ScanNowButton starts a scan, and while one runs it shows a spinner and

@@ -459,3 +459,71 @@ func theCardSaysDoThisFirstOnlyOnTheFirstUrgentThing(name: String, tab: UrgencyT
 func theLinkUnderThenCountsTheThingsAfterItsRows(moreAfter: Int, want: String) {
     #expect(thenLinkWords(moreAfter: moreAfter) == want)
 }
+
+private func listThing(_ id: String, code: String, label: String, notSure: Bool = false) throws -> Thing {
+    let json = """
+        {"id": "\(id)", "place": "mac", "kind": "app", "name": "\(id)", "location": "", "when": "today",
+         "reason": {"code": "\(code)", "label": "\(label)"}, "not_sure": \(notSure),
+         "effort": {"code": "update", "label": "Update"}, "action": {"type": "update_app", "title": "Update"},
+         "flaws": 1, "critical": 1}
+        """
+    return try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
+}
+
+// Ruling R552: the whole list groups the things of a tab by the sign of their
+// reason, in the order in which each group first appears. A thing in doubt
+// goes to the "Not sure" group, whatever its reason code, and a code that
+// this app does not know makes a group of its own, titled with the engine's
+// words, so a newer engine still reads.
+@Test func wholeListGroupsFollowR552() throws {
+    let things = [
+        try listThing("a", code: "critical", label: "Critical flaw"),
+        try listThing("b", code: "exploited", label: "Used in real attacks"),
+        try listThing("c", code: "critical", label: "Critical flaw", notSure: true),
+        try listThing("d", code: "critical", label: "Critical flaw"),
+        try listThing("e", code: "brand_new", label: "A new reason"),
+        try listThing("f", code: "may_be_behind", label: "May be behind", notSure: true),
+        try listThing("g", code: "exploited", label: "Used in real attacks"),
+    ]
+    let groups = wholeListGroups(things)
+    #expect(groups.map(\.ids) == [["a", "d"], ["b", "g"], ["c", "f"], ["e"]])
+    #expect(groups.map(\.title) == ["Critical flaw", "Used in real attacks", "Not sure", "A new reason"])
+    #expect(groups[3].sign.code == "brand_new")
+}
+
+private func ignoredThing(_ id: String, when: String, byAgent: Bool = false) throws -> IgnoredThing {
+    let json = """
+        {"id": "\(id)", "place": "mac", "kind": "app", "name": "\(id)", "location": "/Applications/\(id).app",
+         "when": "\(when)", "ignored_at": "2026-11-05T14:00:00Z", "by_agent": \(byAgent)}
+        """
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return try decoder.decode(IgnoredThing.self, from: Data(json.utf8))
+}
+
+private func pendingIgnore(_ id: String, when: String, _ state: PendingIgnore.State) -> PendingIgnore {
+    PendingIgnore(
+        thingID: id, name: id, when: when, kind: "app", location: "/Applications/\(id).app",
+        pressedAt: Date(timeIntervalSince1970: 0), findingKeys: [], state: state)
+}
+
+// The ignored rows of a tab are the output's rows of that `when` and the
+// pending entries that hide their thing; an entry that asks a thing back
+// leaves it out, also when the output still lists it. With no tab the rows
+// of every tab come most urgent tab first (ruling R549).
+@Test func ignoredRowsOfATab() throws {
+    let output = [
+        try ignoredThing("low1", when: "later"), try ignoredThing("urgent1", when: "today", byAgent: true),
+        try ignoredThing("high1", when: "this_week"), try ignoredThing("urgent2", when: "today"),
+    ]
+    let pending = [
+        pendingIgnore("urgent3", when: "today", .toWrite), pendingIgnore("high2", when: "this_week", .written(at: Date())),
+        pendingIgnore("urgent2", when: "today", .toRemove), pendingIgnore("gone", when: "today", .removed(at: Date())),
+    ]
+    let urgent = ignoredRows(output: output, pending: pending, tab: .urgent)
+    #expect(urgent.map(\.id) == ["urgent1", "urgent3"])
+    #expect(urgent.map(\.pending) == [false, true])
+    #expect(urgent.map(\.byAgent) == [true, false])
+    #expect(ignoredRows(output: output, pending: pending, tab: .low).map(\.id) == ["low1"])
+    #expect(ignoredRows(output: output, pending: pending, tab: nil).map(\.id) == ["urgent1", "urgent3", "high1", "high2", "low1"])
+}

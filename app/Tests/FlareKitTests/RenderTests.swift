@@ -725,7 +725,7 @@ private struct MainThing {
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
 private func mainOutput(
-    _ things: [MainThing], ignored: [(String, String)] = [], progress: String = "{}"
+    _ things: [MainThing], ignored: [(String, String)] = [], progress: String = "{}", byAgent: Set<String> = []
 ) throws -> ScanOutput {
     let rows: [[String: Any]] = things.map { t in
         ["id": t.id, "place": t.kind == "repo" || t.kind == "image" ? "code" : "mac", "kind": t.kind, "name": t.name,
@@ -737,7 +737,7 @@ private func mainOutput(
     }
     let hidden: [[String: Any]] = ignored.map { name, when in
         ["id": "app|/Applications/\(name).app", "place": "mac", "kind": "app", "name": name,
-         "location": "/Applications/\(name).app", "when": when, "ignored_at": "2026-11-05T14:00:00Z", "by_agent": false]
+         "location": "/Applications/\(name).app", "when": when, "ignored_at": "2026-11-05T14:00:00Z", "by_agent": byAgent.contains(name)]
     }
     let body: [String: Any] = [
         "schema": 3, "generated": "2026-11-05T14:50:00Z", "things": rows, "ignored": hidden,
@@ -950,4 +950,73 @@ private func differentPixels(_ a: CGImage, _ b: CGImage) throws -> Int {
         }
     }
     return count
+}
+
+// The whole list of the Urgent tab (spec 3.6): groups by sign with their
+// counts, the thing of the card marked with the accent bar, and at the end
+// "Ignored" with a row of the agent and a row of the person, each with
+// "Show again". The fake engine writes at once; the pending row is the
+// person's press that no scan has applied yet.
+@MainActor
+@Test func theWholeListWithAnIgnoredThingRenders() async throws {
+    let output = try mainOutput(
+        Array(nineUrgentThings().prefix(6)), ignored: [("Example Editor", "today"), ("Example Mail", "later")],
+        byAgent: ["Example Editor"])
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    presenter.stepCard(.next)
+    let sleep = ManualSleep()
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { try await sleep.sleep($0) }, scanNow: {})
+    await ignore.ignore(output.things[5])
+    presenter.setPending(ignore.entries)
+    let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: .urgent)
+    #expect(rows.map(\.byAgent) == [true, false])
+    #expect(rows.map(\.pending) == [false, true])
+    let image = try await renderInWindow(
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(stack: [.list(.urgent)]), now: now, scanNow: {},
+            ignore: ignore),
+        name: "list-urgent")
+    expectPopoverSized(image, minHeight: 500)
+}
+
+// A long tab is drawn and stops at the cap of the scroll area, as the lists
+// of stage 1 did: a list that never measured its rows would be empty.
+@MainActor
+@Test func aLongWholeListIsCappedAndNotEmpty() async throws {
+    let things = (0..<40).map {
+        MainThing(id: "app|\($0)", name: "Example App \($0)", title: "Update Example App \($0) to 2.0")
+    }
+    let output = try mainOutput(things)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.list(.urgent)]), now: now, scanNow: {}),
+        name: "list-long")
+    #expect(image.height >= 560 * 2)
+    #expect(image.height <= 720 * 2)
+}
+
+// The list of every ignored thing, most urgent tab first, with the tab of
+// each row (ruling R549).
+@MainActor
+@Test func theListOfIgnoredThingsRenders() async throws {
+    let output = try mainOutput(
+        [MainThing(id: "app|a", name: "Example Notes", title: "Update Example Notes to 2.0")],
+        ignored: [("Example Maps", "later"), ("Example Editor", "today"), ("Example Mail", "this_week")],
+        byAgent: ["Example Mail"])
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { _ in }, scanNow: {})
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.ignored]), now: now, scanNow: {}, ignore: ignore),
+        name: "list-ignored")
+    expectPopoverSized(image, minHeight: 170)
 }

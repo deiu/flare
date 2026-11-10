@@ -10,7 +10,7 @@ import Testing
 
 @MainActor
 @Test func aClickOnAThingOpensItsDetail() {
-    let router = PopoverRouter(stack: [.list(.thisWeek)])
+    let router = PopoverRouter(stack: [.list(.high)])
     router.show(thing: "app|chrome")
     // Back from the detail goes to the main view, not to the list that was
     // open before the click.
@@ -19,7 +19,7 @@ import Testing
 
 @MainActor
 @Test func aClickWithNoThingOpensTheMainView() {
-    let router = PopoverRouter(stack: [.list(.later), .detail("repo|/src/app")])
+    let router = PopoverRouter(stack: [.list(.low), .detail("repo|/src/app")])
     router.show(thing: nil)
     #expect(router.stack.isEmpty)
 }
