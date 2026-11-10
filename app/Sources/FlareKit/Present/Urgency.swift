@@ -84,9 +84,11 @@ struct UrgentProgress: Equatable {
 
 /// urgentProgress gives the progress line of the Urgent tab, or nil when M
 /// is 0 (ruling R548). N is the `done` of every place of the engine's
-/// `progress`, which counts only Today things. M is the Urgent things shown,
-/// after the Tomorrow and pending filters, plus N; the ignored things are
-/// not part of M (spec 3.3). K counts each Urgent thing once: those of the
+/// `progress`, which counts only Today things. M is `shownUrgent` plus N:
+/// the Urgent things shown, after the Tomorrow and pending filters, with the
+/// Docker group counted by its Urgent entries that show (ruling R571, which
+/// changes R548), because N counts entries; the ignored things are not part
+/// of M (spec 3.3). K counts each Urgent thing once: those of the
 /// output's `ignored` list with an `ignored_at` on the local day of `now`,
 /// and those that a pending Ignore hides. A thing that a pending Show again
 /// or Undo asks back is no longer ignored, as in `Screen.ignored`.

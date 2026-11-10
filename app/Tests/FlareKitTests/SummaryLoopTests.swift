@@ -87,7 +87,7 @@ private func quietSummary() throws -> SummaryOutput {
 /// A scan output made at `generated`, with no things.
 private func output(at generated: Date) throws -> ScanOutput {
     let time = ISO8601DateFormatter().string(from: generated)
-    return try decodeScanOutput(Data(#"{"schema": 3, "generated": "\#(time)", "things": []}"#.utf8))
+    return try decodeScanOutput(Data(#"{"schema": 4, "generated": "\#(time)", "things": []}"#.utf8))
 }
 
 /// Rig holds one summary loop and every fake around it.
@@ -473,4 +473,29 @@ func aNewTimeAfterTodaysRunWaitsForTomorrow(name: String, hour: Int, minute: Int
     rig.now.date = at(6, 14, 5)
     rig.clock.advance(by: .seconds(5 * 60))
     await eventually("the summary at the new time") { rig.summaries.calls == 1 }
+}
+
+// Ruling R571: the click on a daily summary of one Docker flaw opens the
+// entry that holds it. The output holds the entry only inside the group
+// thing, so the loop must give the summary every thing, entries included.
+@MainActor
+@Test func aSummaryOfADockerFlawOpensItsEntry() async throws {
+    let rig = try Rig(now: at(6, 9), lastRun: at(5, 9), fallback: .summary(try dueSummary()))
+    let key = "vuln|chrome|1.0|CVE-2026-0001"
+    let thing = { (id: String, kind: String, extra: String) in
+        """
+        {"id": "\(id)", "place": "mac", "kind": "\(kind)", "name": "\(id)", "location": "", "when": "today",
+         "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+         "effort": {"code": "pull", "label": "Pull"}, "action": {"type": "pull", "title": "Pull"},
+         "flaws": 1, "critical": 1, "finding_keys": ["\(key)"]\(extra)}
+        """
+    }
+    let entry = thing("docker|containers|web:1", "docker_entry", "")
+    let group = thing("docker", "docker", #", "docker": {"containers": [\#(entry)]}"#)
+    let time = ISO8601DateFormatter().string(from: at(6, 8))
+    rig.presenter.apply(
+        .output(try decodeScanOutput(Data(#"{"schema": 4, "generated": "\#(time)", "things": [\#(group)]}"#.utf8))),
+        now: rig.now.date)
+    await rig.loop.check()
+    #expect(rig.notifier.posted.map(\.thingID) == ["docker|containers|web:1"])
 }

@@ -55,7 +55,7 @@ private func todayOutput(_ ids: [String], high: [String] = []) throws -> ScanOut
          "flaws": 1, "critical": 1}
         """
     }
-    let json = #"{"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [\#(rows.joined(separator: ","))]}"#
+    let json = #"{"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [\#(rows.joined(separator: ","))]}"#
     return try decodeScanOutput(Data(json.utf8))
 }
 

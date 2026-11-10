@@ -136,7 +136,10 @@ struct PendingIgnoreStore {
 /// "After" is strictly after, as R547 says it; a scan that started at the
 /// same instant proves nothing.
 func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedAt: Date) -> [PendingIgnore] {
-    let keys = Dictionary(output.things.map { ($0.id, $0.findingKeys) }, uniquingKeysWith: +)
+    // The entries of the Docker group are things of their own that the
+    // output holds only inside the group (ruling R568), and an ignore acts
+    // on one entry (R577), so the entries count as listed too.
+    let keys = Dictionary(output.allThings.map { ($0.id, $0.findingKeys) }, uniquingKeysWith: +)
     let active = Set(keys.keys)
     let ignored = Set(output.ignored.map(\.id))
     return entries.filter { entry in

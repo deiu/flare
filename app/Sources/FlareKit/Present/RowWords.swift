@@ -18,6 +18,9 @@ func shortEffort(_ effort: CodedLabel) -> String {
     case "download": "Download"
     case "check_update": "Check"
     case "check_advisory": "Advisory"
+    // The efforts of the Docker entries (ruling R563).
+    case "pull": "Pull"
+    case "remove": "Remove"
     default: effort.label
     }
 }
@@ -44,6 +47,11 @@ struct ReasonSign: Equatable {
         case "critical": return ReasonSign(symbol: "exclamationmark", words: "Critical", code: code)
         case "out_of_support": return ReasonSign(symbol: "clock", words: "No support", code: code)
         case "security_fix": return ReasonSign(symbol: "checkmark.shield", words: "Fix", code: code)
+        // The reasons of a Docker image that nothing uses, or that only a
+        // build stage uses (ruling R563, and the controller ruling on Task
+        // 7). Both are never urgent, so they keep the calm default color.
+        case "unused": return ReasonSign(symbol: "archivebox", words: "Unused", code: code)
+        case "build_only": return ReasonSign(symbol: "hammer", words: "Build only", code: code)
         default: return ReasonSign(symbol: "info.circle", words: thing.reason.label, code: code)
         }
     }

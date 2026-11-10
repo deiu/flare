@@ -168,9 +168,15 @@ public enum IconState: Sendable, Equatable {
     /// has nothing to count (ruling R548).
     var progress: UrgentProgress? {
         guard let output, let resultTime, screen.state != .needsUpdate else { return nil }
-        return urgentProgress(
-            output: output, shownUrgent: screen.tabs[.urgent]?.count ?? 0, pending: pending, now: resultTime,
-            calendar: calendar)
+        // The Docker group counts its Urgent entries that show in place of
+        // its one row, because N, the engine's done count, counts entries
+        // (ruling R571, which changes R548: "M is the Urgent things shown
+        // plus N"). The icon and the tab still count the row once.
+        let shown = (screen.tabs[.urgent] ?? []).reduce(0) { count, id in
+            guard let group = dockerGroup(id) else { return count + 1 }
+            return count + group.entries.filter { UrgencyTab.of(when: $0.when) == .urgent }.count
+        }
+        return urgentProgress(output: output, shownUrgent: shown, pending: pending, now: resultTime, calendar: calendar)
     }
 
     /// ignoredCount is the N of "Ignored · N ›" (ruling R549): every
@@ -350,8 +356,29 @@ public enum IconState: Sendable, Equatable {
         return "\(trimmed). \(line)"
     }
 
+    /// thing gives the thing of the last output with this ID: a thing of
+    /// the main list, or an entry of the Docker group, whose detail and
+    /// Ignore work as for any thing (ruling R577).
     public func thing(_ id: Thing.ID) -> Thing? {
-        output?.things.first { $0.id == id }
+        output?.allThings.first { $0.id == id }
+    }
+
+    /// dockerGroup gives the Docker group of the last output as the main
+    /// view shows it now: without the entries that a pending ignore hides,
+    /// with the counts and the main entry of those that show (ruling R571).
+    /// It is nil for an ID that is not the group, and when no entry shows.
+    public func dockerGroup(_ id: Thing.ID) -> ShownDockerGroup? {
+        guard let output, let resultTime, let group = output.things.first(where: { $0.id == id }) else { return nil }
+        return Self.shownGroup(group, pending: pending, now: resultTime)
+    }
+
+    /// shownGroup gives the shown group of a group thing, or nil for any
+    /// other thing. The screen uses the same time as the tabs, the time of
+    /// the result, so the group view and its row agree.
+    private static func shownGroup(_ thing: Thing, pending: [PendingIgnore], now: Date) -> ShownDockerGroup? {
+        guard thing.kind == dockerGroupKind, let docker = thing.docker else { return nil }
+        let hidden = Set(pending.filter(\.state.hidesThing).map(\.thingID))
+        return shownDockerGroup(docker, of: thing, hidden: hidden, now: now)
     }
 
     public func sentence(for code: String) -> String? {
@@ -375,6 +402,17 @@ public enum IconState: Sendable, Equatable {
         // (ruling R131).
         var tabs = Screen.emptyTabs
         for thing in visible {
+            // The Docker group goes to the tab of its most urgent entry that
+            // shows, and hides when none does (ruling R571), so an Ignore of
+            // its one Urgent entry moves the row at once. A group with no
+            // entry to read, which the engine never writes, keeps its own
+            // time word, so that it never drops out without a word.
+            if thing.kind == dockerGroupKind, thing.docker?.entries.isEmpty == false {
+                if let group = shownGroup(thing, pending: pending, now: now) {
+                    tabs[group.tab, default: []].append(thing.id)
+                }
+                continue
+            }
             tabs[UrgencyTab.of(when: thing.when), default: []].append(thing.id)
         }
 

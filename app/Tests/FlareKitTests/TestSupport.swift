@@ -35,7 +35,7 @@ func scratchFolder() throws -> URL {
 /// smallOutput is a valid scan output with no things, for tests where only
 /// the kind of the result counts.
 func smallOutput() throws -> ScanOutput {
-    try decodeScanOutput(Data(#"{"schema": 3, "generated": "2026-11-04T12:00:00Z", "things": []}"#.utf8))
+    try decodeScanOutput(Data(#"{"schema": 4, "generated": "2026-11-04T12:00:00Z", "things": []}"#.utf8))
 }
 
 // ScanResult has no Equatable, because ScanOutput has none; these give the

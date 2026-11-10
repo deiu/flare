@@ -20,7 +20,7 @@ public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
         return NotificationContent(
             id: "alert." + alert.vulnID, thread: "alerts",
             title: banner.title, body: banner.body,
-            thingID: thing(for: alert.findingKeys, in: output.things))
+            thingID: thing(for: alert.findingKeys, in: output.allThings))
     }
     // A banner of several alerts is new news each time; the scan time keeps
     // it from replacing an earlier one that the person has not read.
@@ -31,7 +31,8 @@ public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
 
 /// summaryNotification is the notification of a daily summary, or nil when
 /// the summary is not due or has no banner. `things` are the things of the
-/// scan that the person sees now, because the summary output has none.
+/// scan that the person sees now (`allThings`, with the entries of the
+/// Docker group), because the summary output has none.
 public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> NotificationContent? {
     guard summary.due, let banner = summary.banner else { return nil }
     // The thing comes from the new items and never from the banner count:
@@ -64,8 +65,13 @@ public func blindNotification(days: Int) -> NotificationContent {
 /// with an alert (ruling R182). The engine output has no thing ID on a
 /// notification. An alert with no keys, such as the engine's blind alert,
 /// has no thing, and its click opens the main view.
+///
+/// `things` is `allThings` of the output. The Docker group holds every key
+/// of its entries and sits before them, so it is skipped here, and a Docker
+/// alert opens the entry that holds its flaw (ruling R571). The skip is in
+/// this one place, so no caller can forget it.
 public func thing(for findingKeys: [String], in things: [Thing]) -> Thing.ID? {
     let keys = Set(findingKeys)
     guard !keys.isEmpty else { return nil }
-    return things.first { !keys.isDisjoint(with: $0.findingKeys) }?.id
+    return things.first { $0.kind != dockerGroupKind && !keys.isDisjoint(with: $0.findingKeys) }?.id
 }

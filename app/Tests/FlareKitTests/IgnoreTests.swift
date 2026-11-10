@@ -130,7 +130,7 @@ private func output(
     let hidden = ignored.map { ignoredJSON($0, name: "Example") }.joined(separator: ",")
     return try decodeScanOutput(Data(
         """
-        {"schema": 3, "generated": "2026-11-10T12:00:00Z", "things": [\(active)], "ignored": [\(hidden)]}
+        {"schema": 4, "generated": "2026-11-10T12:00:00Z", "things": [\(active)], "ignored": [\(hidden)]}
         """.utf8))
 }
 
@@ -518,4 +518,28 @@ func aRetriedWriteThatMeetsTheLockAgainWaits(end: RetryEnd) async throws {
     #expect(PendingIgnoreStore(store: h.store).load() == [entry(.toWrite)])
     #expect(h.controller.note == nil)
     #expect(h.scans == 0)
+}
+
+// An entry of the Docker group is in the output only inside the group thing
+// (ruling R568), and an Ignore acts on the entry (R577). A pending ignore of
+// an entry must be found there, or the first scan result would drop it as
+// "gone" and show the entry again before the marks are written.
+@Test func reconcileFindsAnEntryInTheGroup() throws {
+    let entryID = "docker|containers|web:1"
+    func result(keys: [String]) throws -> ScanOutput {
+        let entry = thingJSON(entryID, name: "web:1", keys: keys)
+        let group = """
+            {"id": "docker", "place": "mac", "kind": "docker", "name": "Docker images", "location": "",
+             "when": "today", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+             "effort": {"code": "pull", "label": "Pull"}, "action": {"type": "pull", "title": "Pull"},
+             "flaws": 1, "critical": 1, "finding_keys": [\(keys.map { "\"\($0)\"" }.joined(separator: ","))],
+             "docker": {"containers": [\(entry)]}}
+            """
+        return try decodeScanOutput(Data(
+            #"{"schema": 4, "generated": "2026-11-10T12:00:00Z", "things": [\#(group)]}"#.utf8))
+    }
+    let waiting = entry(.toWrite, id: entryID)
+    #expect(reconcile([waiting], with: try result(keys: [pressKey]), scanStartedAt: start + 60) == [waiting])
+    // A new flaw of the entry drops the waiting write, as for any thing.
+    #expect(reconcile([waiting], with: try result(keys: [pressKey, "new"]), scanStartedAt: start + 60) == [])
 }

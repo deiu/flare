@@ -43,7 +43,7 @@ private func scanOutput(generated: String = "2026-11-06T09:00:00Z", alerts: [Str
     let bannerField = banner.map { #", "banner": \#($0)"# } ?? ""
     return try decodeScanOutput(Data(
         """
-        {"schema": 3, "generated": "\(generated)",
+        {"schema": 4, "generated": "\(generated)",
          "things": [\(things.joined(separator: ", "))],
          "notifications": [\(alerts.joined(separator: ", "))]\(bannerField)}
         """.utf8))
@@ -185,4 +185,19 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
     status: UNAuthorizationStatus, style: UNAlertStyle, want: NotifyPermission
 ) {
     #expect(SystemNotifier.permission(status: status, alertStyle: style) == want)
+}
+
+// The Docker group holds every finding key of its entries (ruling R568), and
+// it is first in the main list, so a lookup that did not skip it would open
+// the group for every Docker alert. The click opens the entry that holds the
+// flaw (R571), in the scan notification and in the daily summary.
+@Test func aDockerAlertOpensItsEntry() throws {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    let output = try decodeScanOutput(Data(contentsOf: url))
+    let alert = try #require(output.notifications.first)
+    let entries = try #require(output.things.first { $0.kind == "docker" }?.docker?.entries)
+    let holder = try #require(entries.first { !Set($0.findingKeys).isDisjoint(with: alert.findingKeys) })
+    #expect(scanNotification(output)?.thingID == holder.id)
+    #expect(thing(for: alert.findingKeys, in: output.allThings) == holder.id)
 }

@@ -21,6 +21,7 @@ private func thing(kind: String = "app", location: String = "", reason: String =
     ("relaunch", "1 min"), ("update", "A few min"), ("restart", "20 min"), ("one_command", "1 command"),
     ("code_change", "Code change"), ("rebuild", "Rebuild"), ("no_fix", "No fix yet"), ("app_store", "App Store"),
     ("download", "Download"), ("check_update", "Check"), ("check_advisory", "Advisory"),
+    ("pull", "Pull"), ("remove", "Remove"),
     ("brand_new", "The engine's words"),
 ])
 func shortEffortWordsFollowTheTable(code: String, want: String) throws {
@@ -35,6 +36,8 @@ func shortEffortWordsFollowTheTable(code: String, want: String) throws {
     ("critical", false, "exclamationmark", "Critical", "critical"),
     ("out_of_support", false, "clock", "No support", "out_of_support"),
     ("security_fix", false, "checkmark.shield", "Fix", "security_fix"),
+    ("unused", false, "archivebox", "Unused", "unused"),
+    ("build_only", false, "hammer", "Build only", "build_only"),
     ("exploited", true, "questionmark", "Not sure", "not_sure"),
     ("may_be_behind", true, "questionmark", "Not sure", "not_sure"),
     ("may_be_behind", false, "questionmark", "Not sure", "not_sure"),

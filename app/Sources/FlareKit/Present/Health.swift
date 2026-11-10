@@ -125,7 +125,14 @@ public func healthPage(_ output: ScanOutput?) -> HealthPage {
     var items: [[NotCheckedEntry]] = []
     for entry in output.notChecked {
         if let at = index[entry.reason] {
-            items[at].append(entry)
+            // The engine gives a Docker FROM line that it cannot check once
+            // for each stage that names it, and the app shows no stage, so
+            // the same line twice would read as a mistake. Only a base image
+            // line is merged: other inputs can differ by fields that the app
+            // does not read, such as the version, and each must show.
+            if entry.kind != "base_image" || !items[at].contains(entry) {
+                items[at].append(entry)
+            }
         } else {
             index[entry.reason] = items.count
             items.append([entry])

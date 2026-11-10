@@ -14,7 +14,7 @@ import Testing
     // and Go writes a nil key list as null.
     let data = Data(
         """
-        {"schema": 3, "generated": "2026-11-06T09:00:00Z",
+        {"schema": 4, "generated": "2026-11-06T09:00:00Z",
          "things": [{
            "id": "app|/Applications/Example.app", "place": "mac", "kind": "app",
            "name": "Example", "location": "/Applications/Example.app", "when": "today",

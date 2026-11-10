@@ -80,7 +80,7 @@ private func expectPopoverSized(_ image: CGImage, minHeight: Int) {
 /// because the PNG files go into Git (inventory-stays-on-the-mac).
 private func detailOutput() throws -> ScanOutput {
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "app|/Applications/Example Browser.app", "place": "mac", "kind": "app",
            "name": "Example Browser", "location": "/Applications/Example Browser.app", "when": "today",
            "reason": {"code": "reachable", "label": "Reachable from the internet"},
@@ -242,7 +242,7 @@ private func flawsOutput() throws -> ScanOutput {
     let editorCounts = try countsJSON(editorFlaws)
     let browserCounts = try countsJSON(browserFlaws)
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
            "name": "Example Editor", "location": "/Applications/Example Editor.app", "when": "today",
            "reason": {"code": "exploited", "label": "Used in real attacks"}, "not_sure": false,
@@ -285,7 +285,7 @@ private func flawsOutput() throws -> ScanOutput {
 @MainActor
 @Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() async throws {
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "app|/Applications/Example Editor.app", "place": "mac", "kind": "app",
            "name": "Example Editor", "location": "/Applications/Example Editor.app", "when": "today",
            "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
@@ -551,7 +551,7 @@ private func planOutput(folders: Int) throws -> ScanOutput {
     }
     let plan = folders <= 2 ? Array([root, docker].prefix(folders)) : (1...folders).map(member)
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "repo|/Users/me/dev/web", "place": "code", "kind": "repo", "name": "web",
            "location": "/Users/me/dev/web", "when": "today",
            "reason": {"code": "malicious", "label": "Malicious package"}, "not_sure": false,
@@ -610,7 +610,7 @@ private func longStepOutput() throws -> ScanOutput {
     let command = "npm update " + names.map { "'\($0)'" }.joined(separator: " ")
     let override = #"\"overrides\": {\n"# + names.map { #"  \"\#($0)\": \"1.0.1\""# }.joined(separator: #",\n"#) + #"\n}"#
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "repo|/Users/me/dev/web", "place": "code", "kind": "repo", "name": "web",
            "location": "/Users/me/dev/web", "when": "this_week",
            "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
@@ -676,7 +676,7 @@ private func longStepOutput() throws -> ScanOutput {
 @MainActor
 @Test func theCheckOfAPipStepRenders() async throws {
     let json = """
-        {"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [
+        {"schema": 4, "generated": "2026-11-05T14:50:00Z", "things": [
           {"id": "repo|/Users/me/dev/api", "place": "code", "kind": "repo", "name": "api",
            "location": "/Users/me/dev/api", "when": "this_week",
            "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
@@ -740,7 +740,7 @@ private func mainOutput(
          "location": "/Applications/\(name).app", "when": when, "ignored_at": "2026-11-05T14:00:00Z", "by_agent": byAgent.contains(name)]
     }
     let body: [String: Any] = [
-        "schema": 3, "generated": "2026-11-05T14:50:00Z", "things": rows, "ignored": hidden,
+        "schema": 4, "generated": "2026-11-05T14:50:00Z", "things": rows, "ignored": hidden,
         "progress": try JSONSerialization.jsonObject(with: Data(progress.utf8)),
     ]
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))

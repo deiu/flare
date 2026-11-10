@@ -221,7 +221,7 @@ public final class SummaryLoop {
             // A summary that the engine says is not due shows nothing and
             // counts too (ruling R69).
             store.set(String(now().timeIntervalSince1970), forKey: Self.lastRunKey)
-            guard let content = summaryNotification(summary, things: presenter.output?.things ?? []) else {
+            guard let content = summaryNotification(summary, things: presenter.output?.allThings ?? []) else {
                 return
             }
             // The run can take a minute, and a person who turned banners off

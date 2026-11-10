@@ -125,7 +125,7 @@ func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [
-    ("a newer schema", #"{"schema": 4, "things": "changed shape"}"#, 4 as Int?),
+    ("a newer schema", #"{"schema": 5, "things": "changed shape"}"#, 5 as Int?),
     ("not JSON", "flare-engine: no such folder", nil),
 ])
 func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema: Int?) async throws {
@@ -150,7 +150,7 @@ func theOutputOfAResultIsReadOrRefused(name: String, stdout: String, wantSchema:
     ("a saved scan", 0, "fixture", "output"),
     ("no scan has finished", 6, nil, "none"),
     ("a failure", 1, nil, "failed"),
-    ("a newer schema", 0, #"{"schema": 4, "things": "changed shape"}"#, "failed"),
+    ("a newer schema", 0, #"{"schema": 5, "things": "changed shape"}"#, "failed"),
 ] as [(String, Int, String?, String)])
 func theLastCommandGivesTheSavedScanOrSaysThereIsNone(name: String, code: Int, stdout: String?, want: String) async throws {
     let folder = try scratchFolder()

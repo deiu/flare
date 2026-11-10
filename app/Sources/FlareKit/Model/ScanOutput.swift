@@ -7,7 +7,10 @@ import Foundation
 
 /// The schema version of the engine output that this app knows. Any other
 /// version gives "Flare needs an update" (app stages design, section 3).
-let knownSchema = 3
+/// Schema 4 put the Docker things into one group thing (Docker group design,
+/// ruling R568), a change that is not additive: an app of schema 3 would
+/// show the group as one thing with no entries.
+let knownSchema = 4
 
 /// ScanOutput is one scan of the engine, as the app reads it.
 public struct ScanOutput: Decodable, Sendable {
@@ -95,6 +98,17 @@ public struct ScanOutput: Decodable, Sendable {
         // Things stay required: an output without them would show the
         // all-clear view for a scan that the app cannot read.
         things = try c.decode([Thing].self, forKey: .things)
+    }
+}
+
+extension ScanOutput {
+    /// Every thing of the output that the app can find by its ID: the
+    /// things of the main list, then the entries of the Docker group. An
+    /// entry is a thing of its own (ruling R553) that the output holds only
+    /// inside the group (R568), and its detail view, its Ignore and the
+    /// click on a notification of its flaws all find it by its ID.
+    public var allThings: [Thing] {
+        things + things.flatMap { $0.docker?.entries ?? [] }
     }
 }
 
@@ -187,6 +201,12 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// The keys of the active findings of the thing. A notification has no
     /// thing ID, so the app finds its thing by a shared key (ruling R182).
     public let findingKeys: [String]
+    /// The sections and entries of the Docker group; nil for every thing
+    /// that is not the group (kind `docker`, ruling R568).
+    public let docker: DockerGroup?
+    /// What an entry of the Docker group says on top of its thing; nil for
+    /// every thing that is not an entry (kind `docker_entry`).
+    public let dockerEntry: DockerEntry?
 
     enum CodingKeys: String, CodingKey {
         case id, place, kind, name, location, when, reason, detail, effort
@@ -199,6 +219,8 @@ public struct Thing: Decodable, Sendable, Identifiable {
         case notChecked = "not_checked"
         case flawList = "flaw_list"
         case findingKeys = "finding_keys"
+        case docker
+        case dockerEntry = "docker_entry"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -231,6 +253,9 @@ public struct Thing: Decodable, Sendable, Identifiable {
         releaseNotesURL = webLink(try c.decodeIfPresent(String.self, forKey: .releaseNotesURL) ?? "")
         // An engine older than the alerts leaves the keys out.
         findingKeys = try c.decodeIfPresent([String].self, forKey: .findingKeys) ?? []
+        // The engine leaves both out of every other thing (omitempty).
+        docker = try c.decodeIfPresent(DockerGroup.self, forKey: .docker)
+        dockerEntry = try c.decodeIfPresent(DockerEntry.self, forKey: .dockerEntry)
     }
 }
 
@@ -460,6 +485,260 @@ public struct Action: Decodable, Sendable {
         command = try c.decodeIfPresent(String.self, forKey: .command) ?? ""
         // Go writes a nil list as null; an action without steps has none.
         steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
+    }
+}
+
+/// DockerGroup is the view of the Docker group (internal/things/compose.go,
+/// ruling R569): the Dockerfiles by repo, the containers and the Compose
+/// lines that no container runs, the images built on this Mac with no repo,
+/// the packages with no fix, the images whose use Flare cannot tell, the
+/// unused images, and the FROM lines that Flare cannot check. Each entry is
+/// a whole thing. Every list reads as none when it is missing, so a group
+/// from a later engine with a section less still shows.
+public struct DockerGroup: Decodable, Sendable {
+    public let summary: DockerSummary
+    public let repos: [DockerRepo]
+    public let containers: [Thing]
+    public let built: [Thing]
+    public let noFix: [Thing]
+    public let other: [Thing]
+    public let unused: [Thing]
+    public let notChecked: [DockerFrom]
+    /// True when Docker did not answer in the scan: the image entries are
+    /// the kept ones of the last scan that saw them, and the view says
+    /// "Docker is not running" in place of the FROM lines not pulled.
+    public let dockerOff: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case summary, repos, containers, built, other, unused
+        case noFix = "no_fix"
+        case notChecked = "not_checked"
+        case dockerOff = "docker_off"
+    }
+}
+
+// The decoders sit in extensions, so each type keeps its memberwise init,
+// which shownDockerGroup uses to make a group without the entries of the
+// pending ignores.
+extension DockerGroup {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        summary = try c.decodeIfPresent(DockerSummary.self, forKey: .summary) ?? DockerSummary()
+        repos = try c.decodeIfPresent([DockerRepo].self, forKey: .repos) ?? []
+        containers = try c.decodeIfPresent([Thing].self, forKey: .containers) ?? []
+        built = try c.decodeIfPresent([Thing].self, forKey: .built) ?? []
+        noFix = try c.decodeIfPresent([Thing].self, forKey: .noFix) ?? []
+        other = try c.decodeIfPresent([Thing].self, forKey: .other) ?? []
+        unused = try c.decodeIfPresent([Thing].self, forKey: .unused) ?? []
+        notChecked = try c.decodeIfPresent([DockerFrom].self, forKey: .notChecked) ?? []
+        dockerOff = try c.decodeIfPresent(Bool.self, forKey: .dockerOff) ?? false
+    }
+
+    /// The entries of the group in the order of its view (ruling R569):
+    /// each repo with its FROM lines and then the images built from it,
+    /// then the containers, the images built with no repo, the packages
+    /// with no fix, the other images and the unused images. It is the order
+    /// of `Flatten` in internal/things/compose.go.
+    public var entries: [Thing] {
+        repos.flatMap { $0.lines.flatMap(\.entries) + $0.built } + containers + built + noFix + other + unused
+    }
+}
+
+/// DockerSummary holds the counts of the short line of the group row
+/// (ruling R569): the Dockerfiles and the repos with an entry, the running
+/// and the stopped containers of the containers entries, and the images of
+/// the unused entry.
+public struct DockerSummary: Decodable, Sendable, Equatable {
+    public var dockerfiles = 0
+    public var repos = 0
+    public var running = 0
+    public var stopped = 0
+    public var unusedImages = 0
+
+    enum CodingKeys: String, CodingKey {
+        case dockerfiles, repos, running, stopped
+        case unusedImages = "unused_images"
+    }
+}
+
+extension DockerSummary {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dockerfiles = try c.decodeIfPresent(Int.self, forKey: .dockerfiles) ?? 0
+        repos = try c.decodeIfPresent(Int.self, forKey: .repos) ?? 0
+        running = try c.decodeIfPresent(Int.self, forKey: .running) ?? 0
+        stopped = try c.decodeIfPresent(Int.self, forKey: .stopped) ?? 0
+        unusedImages = try c.decodeIfPresent(Int.self, forKey: .unusedImages) ?? 0
+    }
+}
+
+/// DockerRepo is one repo of the "Dockerfiles" section: its FROM lines, and
+/// the images built on this Mac that Flare links to it (ruling R561).
+public struct DockerRepo: Decodable, Sendable {
+    public let name: String
+    /// The absolute path of the repo folder.
+    public let location: String
+    public let lines: [DockerLine]
+    public let built: [Thing]
+
+    enum CodingKeys: String, CodingKey {
+        case name, location, lines, built
+    }
+}
+
+extension DockerRepo {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        location = try c.decodeIfPresent(String.self, forKey: .location) ?? ""
+        lines = try c.decodeIfPresent([DockerLine].self, forKey: .lines) ?? []
+        built = try c.decodeIfPresent([Thing].self, forKey: .built) ?? []
+    }
+}
+
+/// DockerLine is one FROM line of a Dockerfile with its tag and pull
+/// entries (ruling R554). Two stages that start from one ref are two lines,
+/// so a view keys a line by its Dockerfile, its stage ID and its ref.
+public struct DockerLine: Decodable, Sendable {
+    public let dockerfile: String
+    /// The stage of the line, its name else its index; "" from an engine
+    /// that does not write it.
+    public let stageID: String
+    /// The reference as the line writes it.
+    public let ref: String
+    /// `shipped`, or `build` for a stage that only builds ("Build stage, not
+    /// shipped").
+    public let stage: String
+    public let entries: [Thing]
+
+    enum CodingKeys: String, CodingKey {
+        case dockerfile, ref, stage, entries
+        case stageID = "stage_id"
+    }
+}
+
+extension DockerLine {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dockerfile = try c.decodeIfPresent(String.self, forKey: .dockerfile) ?? ""
+        stageID = try c.decodeIfPresent(String.self, forKey: .stageID) ?? ""
+        ref = try c.decodeIfPresent(String.self, forKey: .ref) ?? ""
+        stage = try c.decodeIfPresent(String.self, forKey: .stage) ?? ""
+        entries = try c.decodeIfPresent([Thing].self, forKey: .entries) ?? []
+    }
+}
+
+/// DockerFrom is a FROM line whose image is not on this Mac (ruling R565),
+/// with the `docker pull` that lets the next scan check it. The engine gives
+/// one row for each stage, so two rows can name the same Dockerfile and ref:
+/// they are no identity for a view.
+public struct DockerFrom: Decodable, Sendable, Equatable {
+    public let dockerfile: String
+    public let ref: String
+    public let repo: String
+    /// The command, or "" when the ref fails the check of ruling R562.
+    public let command: String
+
+    enum CodingKeys: String, CodingKey {
+        case dockerfile, ref, repo, command
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dockerfile = try c.decodeIfPresent(String.self, forKey: .dockerfile) ?? ""
+        ref = try c.decodeIfPresent(String.self, forKey: .ref) ?? ""
+        repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
+        command = try c.decodeIfPresent(String.self, forKey: .command) ?? ""
+    }
+}
+
+/// DockerEntry is what an entry of the Docker group says on top of its
+/// thing (internal/things/docker.go): which FROM line, image or package it
+/// is about, the containers of its image, the other entries that use its
+/// images (ruling R555), and its commands. The app never runs a command.
+public struct DockerEntry: Decodable, Sendable {
+    /// The entry kind: from_tag, from_pull, containers, compose, built,
+    /// no_fix, image or unused. It stays a string, so a kind that a later
+    /// engine adds still shows.
+    public let entry: String
+    public let dockerfile: String
+    public let repo: String
+    public let ref: String
+    /// `shipped` or `build` for a FROM line entry, "" for the others.
+    public let stage: String
+    /// The stage of a FROM line entry, its name else its index, or "".
+    public let stageID: String
+    /// The source package of a no_fix entry, or "".
+    public let package: String
+    public let images: [String]
+    /// The IDs of the entries that own the findings of this entry's images.
+    public let alsoUsedBy: [String]
+    public let containers: [DockerContainer]
+    public let commands: [DockerCommand]
+
+    enum CodingKeys: String, CodingKey {
+        case entry, dockerfile, repo, ref, stage, package, images, containers, commands
+        case stageID = "stage_id"
+        case alsoUsedBy = "also_used_by"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // The engine leaves every empty field out (omitempty), and Go
+        // writes a nil list as null; both read as none.
+        entry = try c.decodeIfPresent(String.self, forKey: .entry) ?? ""
+        dockerfile = try c.decodeIfPresent(String.self, forKey: .dockerfile) ?? ""
+        repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
+        ref = try c.decodeIfPresent(String.self, forKey: .ref) ?? ""
+        stage = try c.decodeIfPresent(String.self, forKey: .stage) ?? ""
+        stageID = try c.decodeIfPresent(String.self, forKey: .stageID) ?? ""
+        package = try c.decodeIfPresent(String.self, forKey: .package) ?? ""
+        images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+        alsoUsedBy = try c.decodeIfPresent([String].self, forKey: .alsoUsedBy) ?? []
+        containers = try c.decodeIfPresent([DockerContainer].self, forKey: .containers) ?? []
+        commands = try c.decodeIfPresent([DockerCommand].self, forKey: .commands) ?? []
+    }
+}
+
+/// DockerContainer is one container of the image of an entry.
+public struct DockerContainer: Decodable, Sendable, Equatable {
+    public let name: String
+    /// The state that Docker gives, such as `running` or `exited`.
+    public let state: String
+    /// The folder of its Compose project, or "".
+    public let folder: String
+    /// True when the container listens on an address other than loopback.
+    public let exposed: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case name, state, folder, exposed
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
+        folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? ""
+        exposed = try c.decodeIfPresent(Bool.self, forKey: .exposed) ?? false
+    }
+}
+
+/// DockerCommand is one command of an entry and the folder to run it in.
+/// The folder is never part of the command: the app copies the two as
+/// `cd '<folder>' && <command>`, as for a plan (ruling R562).
+public struct DockerCommand: Decodable, Sendable, Equatable {
+    /// The folder, or "" for a command that runs anywhere.
+    public let folder: String
+    public let command: String
+
+    enum CodingKeys: String, CodingKey {
+        case folder, command
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? ""
+        command = try c.decodeIfPresent(String.self, forKey: .command) ?? ""
     }
 }
 

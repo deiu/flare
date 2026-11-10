@@ -413,7 +413,7 @@ private func healthOutput(
     checked: String? = nil, source: String? = nil
 ) throws -> ScanOutput {
     var json: [String: Any] = [
-        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
         "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
         "not_checked": (0..<items).map {
             ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
@@ -441,7 +441,7 @@ private func healthProblemsOutput() throws -> ScanOutput {
         ["kind": "lockfile", "name": "/Users/me/dev/old", "version": "", "location": "/Users/me/dev/old",
          "reason": "folder_not_found"], at: 2)
     let json: [String: Any] = [
-        "schema": 3, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-10-30T01:00:00Z",
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-10-30T01:00:00Z",
         "things": [], "failed_areas": ["docker"], "stale": ["npm": "download failed: connection reset"],
         "errors": [
             "code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input",

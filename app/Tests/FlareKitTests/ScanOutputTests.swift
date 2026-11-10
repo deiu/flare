@@ -26,12 +26,12 @@ private func thingJSON(kind: String = "app", extra: String = "") -> String {
     """
 }
 
-/// An output of schema 3 that has none of the fields that later engines
-/// added, as an older engine build writes it.
+/// An output of the known schema that has none of the optional fields, as
+/// an engine build that leaves them out writes it.
 private func outputJSON(things: String) -> Data {
     Data(
         """
-        {"schema": 3, "generated": "2026-11-04T12:00:00Z", "things": [\(things)],
+        {"schema": 4, "generated": "2026-11-04T12:00:00Z", "things": [\(things)],
          "not_checked": [{"kind": "app", "name": "com.example.mystery", "version": "2.0",
                           "location": "/Applications/Mystery.app", "reason": "not_in_mapping"}],
          "errors": null}
@@ -40,7 +40,7 @@ private func outputJSON(things: String) -> Data {
 
 @Test func decodesTheEngineFixture() throws {
     let output = try decodeScanOutput(engineFixture())
-    #expect(output.schema == 3)
+    #expect(output.schema == 4)
     #expect(!output.things.isEmpty)
     for thing in output.things {
         #expect(!thing.id.isEmpty)
@@ -70,8 +70,75 @@ private func outputJSON(things: String) -> Data {
 @Test func refusesAnUnknownSchema() {
     // Only the schema field: a newer engine may change every other field,
     // and the app must still say "Flare needs an update", not "unreadable".
-    #expect(throws: OutputError.unknownSchema(4)) {
-        try decodeScanOutput(Data(#"{"schema": 4}"#.utf8))
+    #expect(throws: OutputError.unknownSchema(5)) {
+        try decodeScanOutput(Data(#"{"schema": 5}"#.utf8))
+    }
+}
+
+// Schema 4 moved the Docker things into one group (ruling R568), so an output
+// of schema 3, such as the one that `flare-engine last` prints after the app
+// update and before the first scan, is not read as a list without Docker.
+@Test func anOlderSchemaIsUnknown() {
+    #expect(throws: OutputError.unknownSchema(3)) {
+        try decodeScanOutput(Data(#"{"schema": 3, "generated": "2026-11-04T12:00:00Z", "things": []}"#.utf8))
+    }
+}
+
+/// The output of a scan with a fake Docker, written by
+/// TestWriteTheAppDockerFixture in internal/engine (ruling R572).
+private func dockerFixture() throws -> ScanOutput {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    return try decodeScanOutput(Data(contentsOf: url))
+}
+
+// The group is the one place where the engine nests things, so a JSON name
+// that the app reads wrong shows as an empty section or an entry with no
+// command, not as an error.
+@Test func theDockerFixtureDecodesTheGroup() throws {
+    let output = try dockerFixture()
+    let group = try #require(output.things.first { $0.kind == "docker" })
+    let docker = try #require(group.docker)
+    #expect(group.dockerEntry == nil)
+    #expect(docker.summary == DockerSummary(dockerfiles: 1, repos: 1, running: 1, stopped: 1, unusedImages: 2))
+    #expect(!docker.dockerOff)
+
+    let repo = try #require(docker.repos.first)
+    #expect(repo.name == "app")
+    let dockerfile = repo.location + "/Dockerfile"
+    #expect(repo.lines.map { [$0.dockerfile, $0.stageID, $0.ref, $0.stage] } == [
+        [dockerfile, "1", "worker:1", "shipped"], [dockerfile, "build", "node:16-alpine", "build"],
+    ])
+    #expect(docker.notChecked.map(\.command) == ["docker pull 'node:16-alpine'"])
+
+    // The entries in the order of the group view (ruling R569), which is
+    // also the order after the main list in allThings.
+    let ids = [
+        "docker|from|\(dockerfile)|1|worker|pull", "docker|from|\(dockerfile)|build|node|tag",
+        "docker|containers|web:1", "docker|compose|db:1", "docker|no_fix|Debian|glibc", "docker|unused",
+    ]
+    #expect(docker.entries.map(\.id) == ids)
+    #expect(output.allThings.map(\.id) == output.things.map(\.id) + ids)
+
+    let containers = try #require(docker.containers.first?.dockerEntry)
+    #expect(containers.entry == "containers")
+    #expect(containers.containers.map { [$0.name, $0.state] } == [["api", "running"], ["api-old", "exited"]])
+    #expect(containers.containers.map(\.folder) == [repo.location, ""])
+    #expect(containers.containers.map(\.exposed) == [true, false])
+    #expect(containers.commands.map { [$0.folder, $0.command] } == [
+        ["", "docker pull 'web:1'"], [repo.location, "docker compose -p 'app' -f 'compose.yaml' up -d"],
+    ])
+    #expect(docker.entries.contains { $0.dockerEntry?.alsoUsedBy.isEmpty == false })
+    let compose = try #require(docker.containers.last?.dockerEntry)
+    #expect(compose.commands.contains { !$0.folder.isEmpty })
+    #expect(docker.noFix.first?.dockerEntry?.package == "glibc")
+    #expect(docker.unused.first?.dockerEntry?.images.count == 2)
+    for entry in docker.entries {
+        #expect(entry.kind == "docker_entry")
+        #expect(entry.dockerEntry != nil, "\(entry.id)")
+        // The app shows the sentence of each reason; the new Docker
+        // reasons need theirs too.
+        #expect(output.texts[entry.reason.code] != nil, "\(entry.reason.code)")
     }
 }
 
@@ -138,7 +205,7 @@ func readsTheNotCheckedCodeOfAThing(name: String, extra: String, want: String?) 
     // read as "none" and pass every other test.
     let data = Data(
         """
-        {"schema": 3, "generated": "2026-11-04T12:00:00Z",
+        {"schema": 4, "generated": "2026-11-04T12:00:00Z",
          "feed_generated": "2026-11-04T14:00:00+02:00",
          "failed_areas": ["docker"], "errors": ["code: a lock file cannot be read"],
          "texts": {"reachable": "Anyone on the internet can reach it."},
@@ -270,7 +337,7 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
 @Test func anOutputWithIgnoredThingsDecodes() throws {
     let data = Data(
         """
-        {"schema": 3, "generated": "2026-11-10T12:00:00Z", "things": [],
+        {"schema": 4, "generated": "2026-11-10T12:00:00Z", "things": [],
          "progress": {"mac": {"done": 2, "left": 3}, "code": {"done": 0, "left": 1}},
          "ignored": [
            {"id": "app|/Applications/Old.app", "place": "mac", "kind": "app", "name": "Old",

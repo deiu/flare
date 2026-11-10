@@ -1,8 +1,9 @@
 #!/bin/sh
 # Writes app/Tests/FlareKitTests/Fixtures/output.json: the JSON of a real
 # flare-engine scan, so the app's decode tests read what the engine writes and
-# not what someone thinks it writes. Run it from anywhere; run it again when
-# the engine output changes, and commit the new fixture.
+# not what someone thinks it writes. Then it writes the Docker fixture,
+# docker-output.json, through a Go test (see the end). Run it from anywhere;
+# run it again when the engine output changes, and commit the new fixtures.
 #
 # The scan reads only golden layer 1 inputs and the frozen test feed, never
 # this Mac and never ~/Library/Application Support/Flare/:
@@ -75,3 +76,9 @@ if grep -q -e '/Users/' -e '/private/' -e '/var/folders' -e "$HOME" "$out"; then
 	exit 1
 fi
 echo "wrote $out"
+
+# The Docker fixture needs a fake Docker, which the CLI never uses, so a Go
+# test of the engine writes it with the same path rewrite and guard (ruling
+# R572). -count=1 keeps go test from giving a cached pass that writes no file.
+(cd "$repo" && FLARE_WRITE_FIXTURE=1 go test -count=1 ./internal/engine/ -run '^TestWriteTheAppDockerFixture$')
+echo "wrote $repo/app/Tests/FlareKitTests/Fixtures/docker-output.json"

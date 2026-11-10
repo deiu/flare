@@ -39,7 +39,7 @@ private func output(
     }.joined(separator: ",")
     let errs = errors.map { "\"\($0)\"" }.joined(separator: ",")
     let json = """
-        {"schema": 3, "generated": "\(generated)", "things": [\(things.joined(separator: ","))],
+        {"schema": 4, "generated": "\(generated)", "things": [\(things.joined(separator: ","))],
          "texts": {"may_be_behind": "It may be behind."}, "failed_areas": [\(areas)],
          "not_checked": [\(checked)], "errors": [\(errs)], "ignored": [\(ignored.joined(separator: ","))],
          "progress": \(progress)\(feed)}
@@ -76,7 +76,7 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
         want = .noResult
     case "needs update after a result":
         presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
-        presenter.apply(.needsUpdate(schema: 4), now: now)
+        presenter.apply(.needsUpdate(schema: 5), now: now)
         want = .noResult
     case "result with nothing today":
         presenter.apply(.output(try output(things: [thingJSON("w", when: "this_week")])), now: now)
@@ -386,7 +386,7 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
 @Test func anUnknownSchemaNeedsAnUpdate() throws {
     let presenter = shown(try output(things: [thingJSON("a")]))
     presenter.apply(.failed("boom"), now: now)
-    presenter.apply(.needsUpdate(schema: 4), now: now)
+    presenter.apply(.needsUpdate(schema: 5), now: now)
     #expect(presenter.screen.state == .needsUpdate)
     #expect(presenter.output == nil)
     #expect(presenter.screen.footerError == nil)
@@ -407,7 +407,7 @@ func aMissedNotificationShowsInTheFooterUntilTheNextOutput(kind: String) throws 
         switch kind {
         case "output": .output(try output(things: [thingJSON("a")]))
         case "failed": .failed("Flare could not read the scan result")
-        default: .needsUpdate(schema: 4)
+        default: .needsUpdate(schema: 5)
         }
     presenter.apply(result, now: now)
     let before = presenter.screen.footerError
@@ -449,7 +449,7 @@ func everyResultEndsTheScanningState(kind: String) throws {
         case "output": .output(try output())
         case "locked": .locked
         case "failed": .failed("boom")
-        default: .needsUpdate(schema: 4)
+        default: .needsUpdate(schema: 5)
         }
     presenter.apply(result, now: now)
     #expect(!presenter.screen.scanning)
@@ -480,7 +480,7 @@ func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
     let result: ScanResult =
         switch kind {
         case "output": .output(try output(things: [thingJSON("new")]))
-        case "needsUpdate": .needsUpdate(schema: 4)
+        case "needsUpdate": .needsUpdate(schema: 5)
         case "failed": .failed("boom")
         default: .locked
         }
@@ -564,4 +564,112 @@ func theIgnoredCountHoldsEachIgnoredThingOnce(name: String, pending: [PendingIgn
         things: [thingJSON("c", when: "later")], ignored: [ignoredJSON("a"), ignoredJSON("b", when: "this_week")]))
     presenter.setPending(pending)
     #expect(presenter.ignoredCount == want, "\(name)")
+}
+
+/// entryJSON is one entry of the Docker group with its time word and the
+/// IDs of its flaws, all high.
+private func entryJSON(_ id: String, when: String, flaws: [String] = []) -> String {
+    let list = flaws.map { #"{"id": "\#($0)", "title": "t", "level": "high"}"# }.joined(separator: ",")
+    return """
+        {"id": "\(id)", "place": "mac", "kind": "docker_entry", "name": "\(id)", "location": "",
+         "when": "\(when)", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+         "effort": {"code": "pull", "label": "Pull a new copy"}, "action": {"type": "pull", "title": "Pull \(id)"},
+         "flaws": \(flaws.count), "critical": 0, "flaw_list": [\(list)],
+         "docker_entry": {"entry": "image", "commands": []}}
+        """
+}
+
+/// groupJSON is the group thing of the entries, with the time word and the
+/// action of its first entry, as the engine gives its main entry's.
+private func groupJSON(_ entries: [(id: String, when: String)]) -> String {
+    let first = entries[0]
+    return """
+        {"id": "docker", "place": "mac", "kind": "docker", "name": "Docker images", "location": "",
+         "when": "\(first.when)", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+         "effort": {"code": "pull", "label": "Pull a new copy"}, "action": {"type": "pull", "title": "Pull \(first.id)"},
+         "flaws": 0, "critical": 0,
+         "docker": {"summary": {}, "repos": [], "containers": [], "built": [], "no_fix": [],
+                    "other": [\(entries.map { entryJSON($0.id, when: $0.when) }.joined(separator: ","))],
+                    "unused": [], "not_checked": [], "docker_off": false}}
+        """
+}
+
+/// GroupRowRow is one row of the rule that places the group row.
+struct GroupRowRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let pending: [String]
+    /// The tab of the group row, or nil when it shows in none.
+    let tab: UrgencyTab?
+    var testDescription: String { name }
+}
+
+// Ruling R571: a pending ignore hides one entry, and the group row goes to
+// the tab of the most urgent entry that still shows; with none, the row
+// hides. The icon counts the row once.
+@MainActor
+@Test(arguments: [
+    GroupRowRow(name: "nothing pending keeps the engine's tab", pending: [], tab: .urgent),
+    GroupRowRow(name: "the only Urgent entry pending moves the row to High", pending: ["u"], tab: .high),
+    GroupRowRow(name: "every entry pending hides the row", pending: ["u", "h", "l"], tab: nil),
+    GroupRowRow(name: "an entry of Low pending keeps the row in Urgent", pending: ["l"], tab: .urgent),
+])
+func aPendingIgnoreOfAnEntryMovesTheGroupRow(row: GroupRowRow) throws {
+    let out = try output(things: [
+        groupJSON([("u", "today"), ("h", "this_week"), ("l", "later")]), thingJSON("a", when: "later"),
+    ])
+    let presenter = shown(out)
+    presenter.setPending(row.pending.map { pendingEntry($0, .toWrite) })
+    let tabs = presenter.screen.tabs
+    #expect(UrgencyTab.allCases.filter { tabs[$0]?.contains("docker") == true } == (row.tab.map { [$0] } ?? []))
+    #expect(presenter.screen.icon == (row.tab == .urgent ? .attention(count: 1) : .idle))
+    #expect(presenter.dockerGroup("docker")?.tab == row.tab)
+}
+
+// Ruling R571 (which changes R548): M of the progress line counts the
+// Urgent entries of the group in place of its one row, so that it counts
+// the same units as N, the done entries of the engine.
+@MainActor
+@Test(arguments: [
+    ("two Urgent entries count for the one row", [] as [String], UrgentProgress(fixed: 1, total: 4, ignoredToday: 0)),
+    ("a pending entry leaves M and counts as ignored", ["u1"], UrgentProgress(fixed: 1, total: 3, ignoredToday: 1)),
+])
+func theProgressCountsTheEntriesOfTheGroup(name: String, pending: [String], want: UrgentProgress) throws {
+    let out = try output(
+        things: [groupJSON([("u1", "today"), ("u2", "today"), ("h", "this_week")]), thingJSON("a")],
+        progress: #"{"mac": {"done": 1, "left": 3}}"#)
+    let presenter = shown(out)
+    presenter.setPending(pending.map { pendingEntry($0, .toWrite) })
+    #expect(presenter.progress == want, "\(name)")
+}
+
+// The card and the row of the group must not count the flaws, containers
+// or images of an entry that the person just ignored, nor take its words.
+// With nothing pending, the app's count is the engine's.
+@MainActor
+@Test func aPendingEntryLeavesTheCountsAndTheWordsOfTheGroup() throws {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    let presenter = shown(try decodeScanOutput(Data(contentsOf: url)))
+    let group = try #require(presenter.thing("docker"))
+    let all = try #require(presenter.dockerGroup("docker"))
+    #expect(all.flaws == group.flaws)
+    #expect(all.counts == group.counts)
+    #expect(all.sections.summary == group.docker?.summary)
+    #expect(all.main.action.title == group.action.title)
+    #expect(all.tab == .urgent)
+
+    // Both entries of the musl flaw used in real attacks: the one image of
+    // a Dockerfile and the image of the two containers.
+    let musl = all.entries.filter { $0.flawList.contains { $0.exploited } }.map(\.id)
+    #expect(musl.count == 2)
+    presenter.setPending(musl.map { pendingEntry($0, .toWrite) })
+    let left = try #require(presenter.dockerGroup("docker"))
+    #expect(left.flaws == group.flaws - 1)
+    #expect(left.counts.exploited == 0)
+    #expect(left.sections.summary.running == 0 && left.sections.summary.stopped == 0)
+    #expect(left.sections.summary.unusedImages == 2)
+    #expect(left.sections.entries.map(\.id) == left.entries.map(\.id))
+    #expect(!left.entries.map(\.id).contains { musl.contains($0) })
+    #expect(left.main.when == "this_week")
+    #expect(presenter.screen.tabs[.high]?.contains("docker") == true)
 }

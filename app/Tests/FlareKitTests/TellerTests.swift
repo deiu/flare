@@ -16,7 +16,7 @@ private func bannerOutput(banner: Bool = true) throws -> ScanOutput {
     let bannerField = banner ? #", "banner": {"title": "Chrome has a flaw used in attacks", "body": "Update Chrome", "count": 1}"# : ""
     return try decodeScanOutput(Data(
         """
-        {"schema": 3, "generated": "2026-11-06T09:00:00Z", "things": [],
+        {"schema": 4, "generated": "2026-11-06T09:00:00Z", "things": [],
          "notifications": [{"vuln_id": "CVE-2026-0001", "title": "A flaw used in attacks",
            "action": "Update Chrome", "finding_keys": ["vuln|chrome|1.0|CVE-2026-0001"]}]\(bannerField)}
         """.utf8))
@@ -112,7 +112,7 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
 @MainActor
 @Test(arguments: [
     ("a recorded failure", ScanResult.failed("Flare could not read the scan result"), true, false),
-    ("a recorded unknown schema", ScanResult.needsUpdate(schema: 4), true, false),
+    ("a recorded unknown schema", ScanResult.needsUpdate(schema: 5), true, false),
     ("a recorded lock", ScanResult.locked, true, true),
     ("a dry failure", ScanResult.failed("boom"), false, true),
 ])

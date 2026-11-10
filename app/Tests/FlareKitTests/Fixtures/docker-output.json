@@ -1,0 +1,1678 @@
+{
+  "schema": 4,
+  "generated": "2026-11-04T13:00:00Z",
+  "feed_seq": 1,
+  "feed_generated": "2026-11-01T01:00:00Z",
+  "feed_checked": "2026-11-04T13:00:00Z",
+  "feed_source": "folder",
+  "stale": {},
+  "missing": [
+    "epss-debian",
+    "severity-debian"
+  ],
+  "actions": [
+    {
+      "action": {
+        "type": "rebuild_image",
+        "title": "Pull web:1 and start api, api-old again",
+        "command": "docker pull 'web:1'",
+        "steps": [
+          "Stop api-old and start it again from the new image."
+        ]
+      },
+      "tier": "notify",
+      "finding_keys": [
+        "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302"
+      ]
+    },
+    {
+      "action": {
+        "type": "rebuild_image",
+        "title": "Pull worker:1 again and rebuild",
+        "command": "",
+        "steps": [
+          "Rebuild the image of /tmp/flare-fixture/002/app/Dockerfile with docker build --pull, in the folder that you build it from."
+        ]
+      },
+      "tier": "notify",
+      "finding_keys": [
+        "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302"
+      ]
+    },
+    {
+      "action": {
+        "type": "rebuild_image",
+        "title": "Pull db:1 for db",
+        "command": "docker pull 'db:1'",
+        "steps": []
+      },
+      "tier": "top",
+      "finding_keys": [
+        "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-99301"
+      ]
+    },
+    {
+      "action": {
+        "type": "remove_package",
+        "title": "Remove the images that nothing uses",
+        "command": "docker rmi 'old:1' 'spare:1'",
+        "steps": [
+          "If you still need one, pull a new copy: docker pull \u003cref\u003e"
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-99301",
+        "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-99301"
+      ]
+    },
+    {
+      "action": {
+        "type": "remove_or_mitigate",
+        "title": "No fix yet for glibc",
+        "command": "",
+        "steps": [
+          "In db:1.",
+          "Wait for a fix, or move these images to another base image."
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|Debian:12|glibc|sha256:ddb|2.36-9+deb12u4|CVE-2024-99303"
+      ]
+    },
+    {
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild on node:22-alpine",
+        "command": "",
+        "steps": [
+          "Change FROM node:16-alpine to FROM node:22-alpine in /tmp/flare-fixture/002/app/Dockerfile.",
+          "Rebuild the image and test it: a new base image can change system libraries."
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "eol||node|/tmp/flare-fixture/002/app/Dockerfile|16-alpine|eol:nodejs:16"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "key": "eol||node|/tmp/flare-fixture/002/app/Dockerfile|16-alpine|eol:nodejs:16",
+      "component": {
+        "kind": "base_image",
+        "ecosystem": "",
+        "name": "node",
+        "version": "16-alpine",
+        "source_id": "node:16-alpine",
+        "location": {
+          "path": "/tmp/flare-fixture/002/app/Dockerfile",
+          "repo": "/tmp/flare-fixture/002/app",
+          "image_ref": "",
+          "image_digest": ""
+        },
+        "base_image": {
+          "product": "nodejs",
+          "cycle": "16",
+          "variant": "-alpine",
+          "stage": "build",
+          "ref": "node:16-alpine",
+          "stage_name": "build"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        }
+      },
+      "kind": "eol",
+      "vuln_id": "eol:nodejs:16",
+      "record_id": "eol:nodejs:16",
+      "aliases": [],
+      "summary": "nodejs 16 is out of support since 2023-09-11",
+      "severity": {
+        "level": "unknown",
+        "source": "endoflife.date"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [],
+      "fix": {
+        "version": "22-alpine",
+        "other_major": true,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild on node:22-alpine",
+        "command": "",
+        "steps": [
+          "Change FROM node:16-alpine to FROM node:22-alpine in /tmp/flare-fixture/002/app/Dockerfile.",
+          "Rebuild the image and test it: a new base image can change system libraries."
+        ]
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Alpine:v3.20",
+        "name": "musl",
+        "version": "1.2.5-r0",
+        "source_id": "web:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "web:1",
+          "image_digest": "sha256:dweb"
+        },
+        "exposure": {
+          "exposed": true,
+          "reason": "container publishes port 8080",
+          "port": 8080
+        },
+        "docker": {
+          "use": "used",
+          "tags": [
+            "web:1"
+          ],
+          "containers": [
+            {
+              "name": "api",
+              "state": "running",
+              "folder": "/tmp/flare-fixture/002/app",
+              "project": "app",
+              "config_files": [
+                "/tmp/flare-fixture/002/app/compose.yaml"
+              ],
+              "exposed": true
+            },
+            {
+              "name": "api-old",
+              "state": "exited"
+            }
+          ],
+          "pull": "web:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99302",
+      "record_id": "ALPINE-CVE-2024-99302",
+      "aliases": [
+        "CVE-2024-99302"
+      ],
+      "summary": "musl: test flaw in the KEV list for the golden Docker image case",
+      "severity": {
+        "level": "high",
+        "source": "nvd"
+      },
+      "kev": {
+        "date_added": "2024-09-02",
+        "required_action": "Apply updates per vendor instructions."
+      },
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0.5,
+      "percentile": 0.9,
+      "exposed": true,
+      "exposed_reason": "container publishes port 8080",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "1.2.5-r1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "1.2.5-r1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild web:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "notify",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 2,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Alpine:v3.20",
+        "name": "musl",
+        "version": "1.2.5-r0",
+        "source_id": "worker:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "worker:1",
+          "image_digest": "sha256:dworker"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "used",
+          "tags": [
+            "worker:1"
+          ],
+          "froms": [
+            {
+              "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+              "repo": "/tmp/flare-fixture/002/app",
+              "ref": "worker:1",
+              "shipped": true,
+              "stage": "1"
+            }
+          ],
+          "pull": "worker:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99302",
+      "record_id": "ALPINE-CVE-2024-99302",
+      "aliases": [
+        "CVE-2024-99302"
+      ],
+      "summary": "musl: test flaw in the KEV list for the golden Docker image case",
+      "severity": {
+        "level": "high",
+        "source": "nvd"
+      },
+      "kev": {
+        "date_added": "2024-09-02",
+        "required_action": "Apply updates per vendor instructions."
+      },
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0.5,
+      "percentile": 0.9,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "1.2.5-r1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "1.2.5-r1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild worker:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "notify",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 2,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|glibc|sha256:ddb|2.36-9+deb12u4|CVE-2024-99303",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "glibc",
+        "version": "2.36-9+deb12u4",
+        "source_id": "db:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "db:1",
+          "image_digest": "sha256:ddb"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "used",
+          "tags": [
+            "db:1"
+          ],
+          "compose": [
+            {
+              "files": [
+                "/tmp/flare-fixture/002/app/compose.yaml"
+              ],
+              "service": "db",
+              "image": "db:1"
+            }
+          ],
+          "pull": "db:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99303",
+      "record_id": "DEBIAN-CVE-2024-99303",
+      "aliases": [
+        "CVE-2024-99303"
+      ],
+      "summary": "glibc: test flaw with no fixed version for the Docker group tests",
+      "severity": {
+        "level": "high",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "",
+        "other_major": false,
+        "no_fix": true
+      },
+      "action": {
+        "type": "remove_or_mitigate",
+        "title": "No fix exists: remove glibc or limit its use",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 1,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-5535",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "db:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "db:1",
+          "image_digest": "sha256:ddb"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "used",
+          "tags": [
+            "db:1"
+          ],
+          "compose": [
+            {
+              "files": [
+                "/tmp/flare-fixture/002/app/compose.yaml"
+              ],
+              "service": "db",
+              "image": "db:1"
+            }
+          ],
+          "pull": "db:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-5535",
+      "record_id": "DEBIAN-CVE-2024-5535",
+      "aliases": [
+        "CVE-2024-5535"
+      ],
+      "summary": "openssl: SSL_select_next_proto buffer overread",
+      "severity": {
+        "level": "medium",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.14-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.14-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild db:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-99301",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "db:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "db:1",
+          "image_digest": "sha256:ddb"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "used",
+          "tags": [
+            "db:1"
+          ],
+          "compose": [
+            {
+              "files": [
+                "/tmp/flare-fixture/002/app/compose.yaml"
+              ],
+              "service": "db",
+              "image": "db:1"
+            }
+          ],
+          "pull": "db:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99301",
+      "record_id": "DEBIAN-CVE-2024-99301",
+      "aliases": [
+        "CVE-2024-99301"
+      ],
+      "summary": "openssl: test critical flaw for the golden Docker image case",
+      "severity": {
+        "level": "critical",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.15-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.15-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild db:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "top",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-5535",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "old:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "old:1",
+          "image_digest": "sha256:dold"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "unused",
+          "tags": [
+            "old:1"
+          ],
+          "pull": "old:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-5535",
+      "record_id": "DEBIAN-CVE-2024-5535",
+      "aliases": [
+        "CVE-2024-5535"
+      ],
+      "summary": "openssl: SSL_select_next_proto buffer overread",
+      "severity": {
+        "level": "medium",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.14-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.14-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild old:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-99301",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "old:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "old:1",
+          "image_digest": "sha256:dold"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "unused",
+          "tags": [
+            "old:1"
+          ],
+          "pull": "old:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99301",
+      "record_id": "DEBIAN-CVE-2024-99301",
+      "aliases": [
+        "CVE-2024-99301"
+      ],
+      "summary": "openssl: test critical flaw for the golden Docker image case",
+      "severity": {
+        "level": "critical",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.15-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.15-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild old:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-5535",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "spare:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "spare:1",
+          "image_digest": "sha256:dspare"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "unused",
+          "tags": [
+            "spare:1"
+          ],
+          "pull": "spare:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-5535",
+      "record_id": "DEBIAN-CVE-2024-5535",
+      "aliases": [
+        "CVE-2024-5535"
+      ],
+      "summary": "openssl: SSL_select_next_proto buffer overread",
+      "severity": {
+        "level": "medium",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.14-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.14-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild spare:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    },
+    {
+      "key": "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-99301",
+      "component": {
+        "kind": "image_package",
+        "ecosystem": "Debian:12",
+        "name": "openssl",
+        "version": "3.0.11-1~deb12u2",
+        "source_id": "spare:1",
+        "location": {
+          "path": "",
+          "repo": "",
+          "image_ref": "spare:1",
+          "image_digest": "sha256:dspare"
+        },
+        "exposure": {
+          "exposed": false,
+          "reason": "",
+          "port": 0
+        },
+        "docker": {
+          "use": "unused",
+          "tags": [
+            "spare:1"
+          ],
+          "pull": "spare:1"
+        }
+      },
+      "kind": "vuln",
+      "vuln_id": "CVE-2024-99301",
+      "record_id": "DEBIAN-CVE-2024-99301",
+      "aliases": [
+        "CVE-2024-99301"
+      ],
+      "summary": "openssl: test critical flaw for the golden Docker image case",
+      "severity": {
+        "level": "critical",
+        "source": "osv"
+      },
+      "kev": null,
+      "apple_exploited": false,
+      "google_exploited": false,
+      "epss": 0,
+      "percentile": 0,
+      "exposed": false,
+      "exposed_reason": "",
+      "confidence": "certain",
+      "reasons": [],
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "3.0.15-1~deb12u1"
+            }
+          ]
+        }
+      ],
+      "fix": {
+        "version": "3.0.15-1~deb12u1",
+        "other_major": false,
+        "no_fix": false
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Rebuild spare:1 on a newer tag",
+        "command": "",
+        "steps": []
+      },
+      "proof": [],
+      "first_seen": "2026-11-04T13:00:00Z",
+      "tier": "list",
+      "blast": {
+        "direct": false,
+        "direct_known": false,
+        "dev": false,
+        "chain": [],
+        "places": 3,
+        "go_called": null
+      }
+    }
+  ],
+  "marked": [],
+  "not_checked": [
+    {
+      "kind": "base_image",
+      "name": "worker",
+      "version": "1",
+      "location": "/tmp/flare-fixture/002/app/Dockerfile",
+      "reason": "eol_product_unknown",
+      "stage": "1"
+    },
+    {
+      "kind": "base_image",
+      "name": "node:16-alpine",
+      "version": "",
+      "location": "/tmp/flare-fixture/002/app/Dockerfile",
+      "reason": "image_not_pulled"
+    }
+  ],
+  "notifications": [
+    {
+      "vuln_id": "CVE-2024-99302",
+      "title": "musl: test flaw in the KEV list for the golden Docker image case",
+      "severity": "high",
+      "kev": true,
+      "action": "Rebuild web:1 on a newer tag",
+      "finding_keys": [
+        "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302",
+        "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302"
+      ],
+      "exploited": true
+    }
+  ],
+  "banner": {
+    "title": "musl: test flaw in the KEV list for the golden Docker image case",
+    "body": "Rebuild web:1 on a newer tag",
+    "count": 1
+  },
+  "errors": [],
+  "failed_areas": [],
+  "storage": {
+    "data_bytes": 411072,
+    "limit_bytes": 524288000
+  },
+  "things": [
+    {
+      "id": "docker",
+      "place": "mac",
+      "kind": "docker",
+      "name": "Docker images",
+      "location": "",
+      "when": "today",
+      "reason": {
+        "code": "exploited",
+        "label": "Used in real attacks"
+      },
+      "not_sure": false,
+      "effort": {
+        "code": "pull",
+        "label": "Pull a new copy"
+      },
+      "action": {
+        "type": "rebuild_image",
+        "title": "Pull web:1 and start api, api-old again",
+        "command": "docker pull 'web:1'",
+        "steps": [
+          "Stop api-old and start it again from the new image."
+        ]
+      },
+      "actions": [
+        {
+          "type": "rebuild_image",
+          "title": "Pull web:1 and start api, api-old again",
+          "command": "docker pull 'web:1'",
+          "steps": [
+            "Stop api-old and start it again from the new image."
+          ]
+        },
+        {
+          "type": "rebuild_image",
+          "title": "Pull worker:1 again and rebuild",
+          "command": "",
+          "steps": [
+            "Rebuild the image of /tmp/flare-fixture/002/app/Dockerfile with docker build --pull, in the folder that you build it from."
+          ]
+        },
+        {
+          "type": "rebuild_image",
+          "title": "Pull db:1 for db",
+          "command": "docker pull 'db:1'",
+          "steps": []
+        },
+        {
+          "type": "remove_package",
+          "title": "Remove the images that nothing uses",
+          "command": "docker rmi 'old:1' 'spare:1'",
+          "steps": [
+            "If you still need one, pull a new copy: docker pull \u003cref\u003e"
+          ]
+        },
+        {
+          "type": "remove_or_mitigate",
+          "title": "No fix yet for glibc",
+          "command": "",
+          "steps": [
+            "In db:1.",
+            "Wait for a fix, or move these images to another base image."
+          ]
+        },
+        {
+          "type": "rebuild_image",
+          "title": "Rebuild on node:22-alpine",
+          "command": "",
+          "steps": [
+            "Change FROM node:16-alpine to FROM node:22-alpine in /tmp/flare-fixture/002/app/Dockerfile.",
+            "Rebuild the image and test it: a new base image can change system libraries."
+          ]
+        }
+      ],
+      "flaws": 5,
+      "critical": 1,
+      "finding_keys": [
+        "eol||node|/tmp/flare-fixture/002/app/Dockerfile|16-alpine|eol:nodejs:16",
+        "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302",
+        "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302",
+        "vuln|Debian:12|glibc|sha256:ddb|2.36-9+deb12u4|CVE-2024-99303",
+        "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-99301",
+        "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-99301",
+        "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-5535",
+        "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-99301"
+      ],
+      "counts": {
+        "exploited": 1,
+        "likely": 0,
+        "critical": 1,
+        "high": 2,
+        "medium": 1,
+        "low": 0,
+        "unknown": 1
+      },
+      "flaw_list": [],
+      "docker": {
+        "summary": {
+          "dockerfiles": 1,
+          "repos": 1,
+          "running": 1,
+          "stopped": 1,
+          "unused_images": 2
+        },
+        "repos": [
+          {
+            "name": "app",
+            "location": "/tmp/flare-fixture/002/app",
+            "lines": [
+              {
+                "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+                "stage_id": "1",
+                "ref": "worker:1",
+                "stage": "shipped",
+                "entries": [
+                  {
+                    "id": "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull",
+                    "place": "code",
+                    "kind": "docker_entry",
+                    "name": "worker:1",
+                    "location": "/tmp/flare-fixture/002/app/Dockerfile",
+                    "when": "today",
+                    "reason": {
+                      "code": "exploited",
+                      "label": "Used in real attacks"
+                    },
+                    "not_sure": false,
+                    "effort": {
+                      "code": "pull",
+                      "label": "Pull a new copy"
+                    },
+                    "action": {
+                      "type": "rebuild_image",
+                      "title": "Pull worker:1 again and rebuild",
+                      "command": "",
+                      "steps": [
+                        "Rebuild the image of /tmp/flare-fixture/002/app/Dockerfile with docker build --pull, in the folder that you build it from."
+                      ]
+                    },
+                    "actions": [
+                      {
+                        "type": "rebuild_image",
+                        "title": "Pull worker:1 again and rebuild",
+                        "command": "",
+                        "steps": [
+                          "Rebuild the image of /tmp/flare-fixture/002/app/Dockerfile with docker build --pull, in the folder that you build it from."
+                        ]
+                      }
+                    ],
+                    "flaws": 1,
+                    "critical": 0,
+                    "finding_keys": [
+                      "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302"
+                    ],
+                    "counts": {
+                      "exploited": 1,
+                      "likely": 0,
+                      "critical": 0,
+                      "high": 1,
+                      "medium": 0,
+                      "low": 0,
+                      "unknown": 0
+                    },
+                    "flaw_list": [
+                      {
+                        "id": "CVE-2024-99302",
+                        "title": "musl: test flaw in the KEV list for the golden Docker image case",
+                        "level": "high",
+                        "exploited": true,
+                        "likely": false,
+                        "fixed": "1.2.5-r1",
+                        "url": "",
+                        "attack_url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2024-99302"
+                      }
+                    ],
+                    "docker_entry": {
+                      "entry": "from_pull",
+                      "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+                      "repo": "/tmp/flare-fixture/002/app",
+                      "ref": "worker:1",
+                      "stage": "shipped",
+                      "stage_id": "1",
+                      "images": [
+                        "worker:1"
+                      ],
+                      "commands": []
+                    }
+                  }
+                ]
+              },
+              {
+                "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+                "stage_id": "build",
+                "ref": "node:16-alpine",
+                "stage": "build",
+                "entries": [
+                  {
+                    "id": "docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag",
+                    "place": "code",
+                    "kind": "docker_entry",
+                    "name": "node:16-alpine",
+                    "location": "/tmp/flare-fixture/002/app/Dockerfile",
+                    "when": "later",
+                    "reason": {
+                      "code": "out_of_support",
+                      "label": "Out of support"
+                    },
+                    "not_sure": false,
+                    "effort": {
+                      "code": "code_change",
+                      "label": "Code change"
+                    },
+                    "action": {
+                      "type": "rebuild_image",
+                      "title": "Rebuild on node:22-alpine",
+                      "command": "",
+                      "steps": [
+                        "Change FROM node:16-alpine to FROM node:22-alpine in /tmp/flare-fixture/002/app/Dockerfile.",
+                        "Rebuild the image and test it: a new base image can change system libraries."
+                      ]
+                    },
+                    "actions": [
+                      {
+                        "type": "rebuild_image",
+                        "title": "Rebuild on node:22-alpine",
+                        "command": "",
+                        "steps": [
+                          "Change FROM node:16-alpine to FROM node:22-alpine in /tmp/flare-fixture/002/app/Dockerfile.",
+                          "Rebuild the image and test it: a new base image can change system libraries."
+                        ]
+                      }
+                    ],
+                    "flaws": 1,
+                    "critical": 0,
+                    "finding_keys": [
+                      "eol||node|/tmp/flare-fixture/002/app/Dockerfile|16-alpine|eol:nodejs:16"
+                    ],
+                    "counts": {
+                      "exploited": 0,
+                      "likely": 0,
+                      "critical": 0,
+                      "high": 0,
+                      "medium": 0,
+                      "low": 0,
+                      "unknown": 1
+                    },
+                    "flaw_list": [
+                      {
+                        "id": "eol:nodejs:16",
+                        "title": "nodejs 16 is out of support since 2023-09-11",
+                        "level": "unknown",
+                        "exploited": false,
+                        "likely": false,
+                        "fixed": "22-alpine",
+                        "url": "",
+                        "attack_url": ""
+                      }
+                    ],
+                    "docker_entry": {
+                      "entry": "from_tag",
+                      "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+                      "repo": "/tmp/flare-fixture/002/app",
+                      "ref": "node:16-alpine",
+                      "stage": "build",
+                      "stage_id": "build",
+                      "commands": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "built": []
+          }
+        ],
+        "containers": [
+          {
+            "id": "docker|containers|web:1",
+            "place": "mac",
+            "kind": "docker_entry",
+            "name": "web:1",
+            "location": "api, api-old",
+            "when": "today",
+            "reason": {
+              "code": "exploited",
+              "label": "Used in real attacks"
+            },
+            "not_sure": false,
+            "effort": {
+              "code": "pull",
+              "label": "Pull a new copy"
+            },
+            "action": {
+              "type": "rebuild_image",
+              "title": "Pull web:1 and start api, api-old again",
+              "command": "docker pull 'web:1'",
+              "steps": [
+                "Stop api-old and start it again from the new image."
+              ]
+            },
+            "actions": [
+              {
+                "type": "rebuild_image",
+                "title": "Pull web:1 and start api, api-old again",
+                "command": "docker pull 'web:1'",
+                "steps": [
+                  "Stop api-old and start it again from the new image."
+                ]
+              }
+            ],
+            "flaws": 1,
+            "critical": 0,
+            "finding_keys": [
+              "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302"
+            ],
+            "counts": {
+              "exploited": 1,
+              "likely": 0,
+              "critical": 0,
+              "high": 1,
+              "medium": 0,
+              "low": 0,
+              "unknown": 0
+            },
+            "flaw_list": [
+              {
+                "id": "CVE-2024-99302",
+                "title": "musl: test flaw in the KEV list for the golden Docker image case",
+                "level": "high",
+                "exploited": true,
+                "likely": false,
+                "fixed": "1.2.5-r1",
+                "url": "",
+                "attack_url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2024-99302"
+              }
+            ],
+            "docker_entry": {
+              "entry": "containers",
+              "ref": "web:1",
+              "images": [
+                "web:1"
+              ],
+              "containers": [
+                {
+                  "name": "api",
+                  "state": "running",
+                  "folder": "/tmp/flare-fixture/002/app",
+                  "project": "app",
+                  "config_files": [
+                    "/tmp/flare-fixture/002/app/compose.yaml"
+                  ],
+                  "exposed": true
+                },
+                {
+                  "name": "api-old",
+                  "state": "exited"
+                }
+              ],
+              "commands": [
+                {
+                  "command": "docker pull 'web:1'"
+                },
+                {
+                  "folder": "/tmp/flare-fixture/002/app",
+                  "command": "docker compose -p 'app' -f 'compose.yaml' up -d"
+                }
+              ]
+            }
+          },
+          {
+            "id": "docker|compose|db:1",
+            "place": "mac",
+            "kind": "docker_entry",
+            "name": "db:1",
+            "location": "/tmp/flare-fixture/002/app/compose.yaml",
+            "when": "this_week",
+            "reason": {
+              "code": "critical",
+              "label": "Critical flaw"
+            },
+            "not_sure": false,
+            "effort": {
+              "code": "pull",
+              "label": "Pull a new copy"
+            },
+            "action": {
+              "type": "rebuild_image",
+              "title": "Pull db:1 for db",
+              "command": "docker pull 'db:1'",
+              "steps": []
+            },
+            "actions": [
+              {
+                "type": "rebuild_image",
+                "title": "Pull db:1 for db",
+                "command": "docker pull 'db:1'",
+                "steps": []
+              }
+            ],
+            "flaws": 2,
+            "critical": 1,
+            "finding_keys": [
+              "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-5535",
+              "vuln|Debian:12|openssl|sha256:ddb|3.0.11-1~deb12u2|CVE-2024-99301"
+            ],
+            "counts": {
+              "exploited": 0,
+              "likely": 0,
+              "critical": 1,
+              "high": 0,
+              "medium": 1,
+              "low": 0,
+              "unknown": 0
+            },
+            "flaw_list": [
+              {
+                "id": "CVE-2024-99301",
+                "title": "openssl: test critical flaw for the golden Docker image case",
+                "level": "critical",
+                "exploited": false,
+                "likely": false,
+                "fixed": "3.0.15-1~deb12u1",
+                "url": "",
+                "attack_url": ""
+              },
+              {
+                "id": "CVE-2024-5535",
+                "title": "openssl: SSL_select_next_proto buffer overread",
+                "level": "medium",
+                "exploited": false,
+                "likely": false,
+                "fixed": "3.0.14-1~deb12u1",
+                "url": "",
+                "attack_url": ""
+              }
+            ],
+            "docker_entry": {
+              "entry": "compose",
+              "ref": "db:1",
+              "images": [
+                "db:1"
+              ],
+              "commands": [
+                {
+                  "command": "docker pull 'db:1'"
+                },
+                {
+                  "folder": "/tmp/flare-fixture/002/app",
+                  "command": "docker compose -f 'compose.yaml' up -d 'db'"
+                }
+              ]
+            }
+          }
+        ],
+        "built": [],
+        "no_fix": [
+          {
+            "id": "docker|no_fix|Debian|glibc",
+            "place": "mac",
+            "kind": "docker_entry",
+            "name": "glibc",
+            "location": "Debian",
+            "when": "later",
+            "reason": {
+              "code": "security_fix",
+              "label": "Security fix"
+            },
+            "not_sure": false,
+            "effort": {
+              "code": "no_fix",
+              "label": "No fix yet"
+            },
+            "action": {
+              "type": "remove_or_mitigate",
+              "title": "No fix yet for glibc",
+              "command": "",
+              "steps": [
+                "In db:1.",
+                "Wait for a fix, or move these images to another base image."
+              ]
+            },
+            "actions": [
+              {
+                "type": "remove_or_mitigate",
+                "title": "No fix yet for glibc",
+                "command": "",
+                "steps": [
+                  "In db:1.",
+                  "Wait for a fix, or move these images to another base image."
+                ]
+              }
+            ],
+            "flaws": 1,
+            "critical": 0,
+            "finding_keys": [
+              "vuln|Debian:12|glibc|sha256:ddb|2.36-9+deb12u4|CVE-2024-99303"
+            ],
+            "counts": {
+              "exploited": 0,
+              "likely": 0,
+              "critical": 0,
+              "high": 1,
+              "medium": 0,
+              "low": 0,
+              "unknown": 0
+            },
+            "flaw_list": [
+              {
+                "id": "CVE-2024-99303",
+                "title": "glibc: test flaw with no fixed version for the Docker group tests",
+                "level": "high",
+                "exploited": false,
+                "likely": false,
+                "fixed": "",
+                "url": "",
+                "attack_url": ""
+              }
+            ],
+            "docker_entry": {
+              "entry": "no_fix",
+              "images": [
+                "db:1"
+              ],
+              "package": "glibc",
+              "also_used_by": [
+                "docker|compose|db:1"
+              ],
+              "commands": []
+            }
+          }
+        ],
+        "other": [],
+        "unused": [
+          {
+            "id": "docker|unused",
+            "place": "mac",
+            "kind": "docker_entry",
+            "name": "Unused images",
+            "location": "",
+            "when": "later",
+            "reason": {
+              "code": "unused",
+              "label": "Not used on this Mac"
+            },
+            "not_sure": false,
+            "effort": {
+              "code": "remove",
+              "label": "Remove the images"
+            },
+            "action": {
+              "type": "remove_package",
+              "title": "Remove the images that nothing uses",
+              "command": "docker rmi 'old:1' 'spare:1'",
+              "steps": [
+                "If you still need one, pull a new copy: docker pull \u003cref\u003e"
+              ]
+            },
+            "actions": [
+              {
+                "type": "remove_package",
+                "title": "Remove the images that nothing uses",
+                "command": "docker rmi 'old:1' 'spare:1'",
+                "steps": [
+                  "If you still need one, pull a new copy: docker pull \u003cref\u003e"
+                ]
+              }
+            ],
+            "flaws": 2,
+            "critical": 1,
+            "finding_keys": [
+              "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-5535",
+              "vuln|Debian:12|openssl|sha256:dold|3.0.11-1~deb12u2|CVE-2024-99301",
+              "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-5535",
+              "vuln|Debian:12|openssl|sha256:dspare|3.0.11-1~deb12u2|CVE-2024-99301"
+            ],
+            "counts": {
+              "exploited": 0,
+              "likely": 0,
+              "critical": 1,
+              "high": 0,
+              "medium": 1,
+              "low": 0,
+              "unknown": 0
+            },
+            "flaw_list": [
+              {
+                "id": "CVE-2024-99301",
+                "title": "openssl: test critical flaw for the golden Docker image case",
+                "level": "critical",
+                "exploited": false,
+                "likely": false,
+                "fixed": "3.0.15-1~deb12u1",
+                "url": "",
+                "attack_url": ""
+              },
+              {
+                "id": "CVE-2024-5535",
+                "title": "openssl: SSL_select_next_proto buffer overread",
+                "level": "medium",
+                "exploited": false,
+                "likely": false,
+                "fixed": "3.0.14-1~deb12u1",
+                "url": "",
+                "attack_url": ""
+              }
+            ],
+            "docker_entry": {
+              "entry": "unused",
+              "images": [
+                "old:1",
+                "spare:1"
+              ],
+              "commands": [
+                {
+                  "command": "docker rmi 'old:1' 'spare:1'"
+                }
+              ]
+            }
+          }
+        ],
+        "not_checked": [
+          {
+            "dockerfile": "/tmp/flare-fixture/002/app/Dockerfile",
+            "ref": "node:16-alpine",
+            "repo": "/tmp/flare-fixture/002/app",
+            "command": "docker pull 'node:16-alpine'"
+          }
+        ],
+        "docker_off": false
+      }
+    }
+  ],
+  "done": [],
+  "progress": {
+    "code": {
+      "done": 0,
+      "left": 1
+    },
+    "mac": {
+      "done": 0,
+      "left": 1
+    }
+  },
+  "ignored": [],
+  "texts": {
+    "critical": "A flaw here is very serious. Update soon.",
+    "eol_product_unknown": "Flare does not know when support ends for this base image, so it could not check it.",
+    "exploited": "Attackers already use this flaw. Update as soon as you can.",
+    "image_not_pulled": "Image not pulled: Flare has no package data for this image. Pull it with docker pull, and the next scan checks it.",
+    "out_of_support": "The maker no longer gives security fixes for this version. Move to a version that is still supported.",
+    "security_fix": "This has a known security flaw. Update when you can.",
+    "unused": "Not used on this Mac: no container, Compose file or shipped Dockerfile uses this image, so its flaws cannot do harm now. Remove it, or pull a new copy before you use it."
+  }
+}

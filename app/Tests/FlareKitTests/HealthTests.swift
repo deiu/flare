@@ -18,7 +18,7 @@ private func healthOutput(
     feedExpires: String? = nil, feedChecked: String? = nil, feedSource: String? = nil
 ) throws -> ScanOutput {
     var json: [String: Any] = [
-        "schema": 3, "generated": "2026-11-04T12:00:00Z", "things": [],
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "things": [],
         "failed_areas": failedAreas, "errors": errors, "not_checked": notChecked, "texts": texts,
         "stale": stale,
     ]
@@ -75,6 +75,25 @@ private func entry(_ name: String, _ reason: String, location: String = "/Applic
     #expect(page.notChecked[0].items.map(\.name) == ["com.example.one", "com.example.two"])
     #expect(page.notChecked[1].items == [output.notChecked[1]])
     #expect(!page.isClear)
+}
+
+// The engine gives a FROM line that it cannot check once for each stage of
+// the Dockerfile (NotChecked.Stage), so one ref in two stages comes twice.
+// The person sees the line once, because the app shows no stage.
+@Test func aFromLineOfTwoStagesIsListedOnce() throws {
+    var first = entry("node:16-alpine", "image_not_pulled", location: "/Users/me/app/Dockerfile")
+    first["kind"] = "base_image"
+    var second = first
+    second["stage"] = "1"
+    // Two other inputs that the app reads as equal, such as two versions of
+    // one app, both stay.
+    var newer = entry("com.example.one", "image_not_pulled")
+    newer["version"] = "2.0"
+    let page = healthPage(try healthOutput(notChecked: [
+        first, second, entry("com.example.one", "image_not_pulled"), newer,
+    ]))
+    #expect(page.notChecked.map(\.reason) == ["image_not_pulled"])
+    #expect(page.notChecked[0].items.map(\.name) == ["node:16-alpine", "com.example.one", "com.example.one"])
 }
 
 @Test func aReasonWithoutASentenceGetsTheGeneralOne() throws {
