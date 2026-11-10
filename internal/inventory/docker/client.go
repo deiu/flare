@@ -62,6 +62,12 @@ type Image struct {
 	Tags    []string
 	Size    int64
 	Source  string
+	// ComposeLabels says that the image itself carries a Compose project
+	// label. A container inherits every LABEL of its image, so its Compose
+	// labels then may come from the image and not from Compose: they are
+	// not trusted (anti-goal 1 of the Docker group design, R561). Only the
+	// fact is kept, never the text of the label.
+	ComposeLabels bool
 }
 
 // Container is one container in any state and the ports it maps. State is as
@@ -187,6 +193,10 @@ func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	return nil
 }
 
+// composeLabels are the labels that Compose puts on the containers of a
+// project, which the use of an image reads.
+var composeLabels = []string{"com.docker.compose.project", "com.docker.compose.project.working_dir", "com.docker.compose.project.config_files"}
+
 // Images lists the local images (GET /images/json).
 func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	var raw []struct {
@@ -202,6 +212,14 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	out := make([]Image, 0, len(raw))
 	for _, r := range raw {
 		img := Image{ID: r.ID, Size: r.Size, Source: r.Labels["org.opencontainers.image.source"]}
+		// Any of the three Compose labels on the image makes the labels of
+		// its containers untrusted (Image.ComposeLabels). Only the fact is
+		// kept.
+		for _, l := range composeLabels {
+			if _, ok := r.Labels[l]; ok {
+				img.ComposeLabels = true
+			}
+		}
 		for _, t := range r.RepoTags {
 			// Docker lists an image without a tag as "<none>:<none>".
 			if t != "" && t != "<none>:<none>" {

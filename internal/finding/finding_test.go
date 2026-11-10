@@ -761,4 +761,29 @@ func TestMarkPlaceOfAnImagePackageNamesTheImage(t *testing.T) {
 	if MarkPlace(pkg("node:22", "sha256:a")) != MarkPlace(pkg("node:22", "sha256:b")) {
 		t.Error("a new digest of one tag gives a new place, want the same place")
 	}
+	// An ignore holds when the version changes (popover spec 4.2), and the
+	// tag of an image is its version.
+	if MarkPlace(pkg("node:22", "sha256:a")) != MarkPlace(pkg("node:24", "sha256:b")) {
+		t.Error("a new tag of one image gives a new place, want the same place")
+	}
+	if MarkPlace(pkg("localhost:5000/app:1", "sha256:a")) == MarkPlace(pkg("localhost:5001/app:1", "sha256:a")) {
+		t.Error("two registries give one place, want two")
+	}
+}
+
+func TestImageNameDropsTheTagAndTheDigest(t *testing.T) {
+	tests := []struct{ ref, want string }{
+		{"node:22", "node"},
+		{"node", "node"},
+		{"node:22@sha256:abc", "node"},
+		{"node@sha256:abc", "node"},
+		{"docker.io/library/node:22-alpine", "docker.io/library/node"},
+		{"localhost:5000/app:1", "localhost:5000/app"},
+		{"localhost:5000/app", "localhost:5000/app"},
+	}
+	for _, tt := range tests {
+		if got := ImageName(tt.ref); got != tt.want {
+			t.Errorf("ImageName(%q) = %q, want %q", tt.ref, got, tt.want)
+		}
+	}
 }

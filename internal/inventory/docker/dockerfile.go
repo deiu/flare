@@ -48,6 +48,16 @@ type Stage struct {
 	CopiedFrom bool
 }
 
+// StageID names a stage as COPY --from does: its name, else its index in
+// the file. A Docker stage name starts with a letter, so the two never
+// meet.
+func (s Stage) StageID() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return strconv.Itoa(s.Index)
+}
+
 // heredocWord finds the word that ends the here-document that a word of an
 // instruction opens: "<<EOF", "<<-'END'" or "2<<EOF". Only a word that is
 // "<<" or "<<-" followed at once by a name or a quoted name opens one, as in
@@ -476,9 +486,11 @@ const (
 // files of the folder that give a field of the service, in merge order: a
 // later "docker compose -f a -f b" command must name every one of them,
 // because an override file can hold the build fields. Later tasks look a
-// build up by its Dockerfile path. Stages are the names of the stages that
-// the FROM lines of the reference start (AS <name>), so that the rebuild of
-// a line can pick the Compose service whose target is one of them.
+// build up by its Dockerfile path. Stages names the stages that the FROM
+// lines of the reference start, in file order (Stage.StageID: the name, else
+// the index), so that the rebuild of a line can pick the Compose service
+// whose target is one of them, and the entry of the line keeps its ID when
+// its tag changes.
 type RefUse struct {
 	Ref          string   `json:"ref"`
 	Role         string   `json:"role"`
@@ -913,8 +925,8 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 			seenRole[k] = j
 			use.Refs = append(use.Refs, RefUse{Ref: s.Ref, Role: role, Image: s.Image})
 		}
-		if s.Name != "" && !slices.ContainsFunc(use.Refs[j].Stages, func(n string) bool { return strings.EqualFold(n, s.Name) }) {
-			use.Refs[j].Stages = append(use.Refs[j].Stages, s.Name)
+		if id := s.StageID(); !slices.ContainsFunc(use.Refs[j].Stages, func(n string) bool { return strings.EqualFold(n, id) }) {
+			use.Refs[j].Stages = append(use.Refs[j].Stages, id)
 		}
 		key := s.Image + ":" + s.Tag
 		if j, dup := seen[key]; dup {
@@ -944,8 +956,9 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 			Location: loc,
 			BaseImage: &inventory.BaseImageInfo{
 				Product: b.Product, Cycle: b.Cycle, Variant: b.Variant, CycleIn: b.CycleIn,
-				Stage: stageOf[role],
-				Ref:   s.Ref,
+				Stage:     stageOf[role],
+				Ref:       s.Ref,
+				StageName: s.StageID(),
 			},
 		})
 	}

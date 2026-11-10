@@ -124,7 +124,8 @@ var reasonLabels = map[string]string{
 	ReasonSecurityFix:  "Security fix",
 	// Not a board D word: the Docker group plan gives it (ruling R563), and
 	// the owner checks it.
-	ReasonUnused: "Not used on this Mac",
+	ReasonUnused:    "Not used on this Mac",
+	ReasonBuildOnly: "Used only to build",
 }
 
 // Effort codes (things design, section 3.3).
@@ -578,16 +579,22 @@ func topTier(fs []finding.Finding) []finding.Finding {
 // 7.2), and "Reachable from the internet" beside "later" would say that it
 // is urgent while the time word says it is not (agent dry run, T6).
 //
-// A flaw of an image that nothing uses gives none of the first four
-// reasons: nothing runs it and nothing ships it, so "Used in real attacks"
-// would say that it can do harm now (spec 2, anti-goal 2). A thing whose
-// findings of this tier all are such flaws is unused (ruling R563).
+// A flaw of an image that nothing runs and nothing ships gives none of the
+// first four reasons, so "Used in real attacks" never says that it can do
+// harm now (spec 2, anti-goal 2). A thing whose findings of this tier all
+// are such flaws, with no doubt among them, is unused when every image is
+// unused, else used only to build (ruling R563, as the controller narrowed
+// it on Task 7).
 func reason(fs []finding.Finding) string {
-	if len(fs) > 0 && !slices.ContainsFunc(fs, func(f finding.Finding) bool { return !finding.FactsOf(f).ImageUnused }) {
-		return ReasonUnused
-	}
 	var malicious, exploited, reachable, critical, doubt bool
-	onlyEOL := true
+	onlyEOL, notRun, buildOnly := true, len(fs) > 0, false
+	for _, f := range fs {
+		if !finding.FactsOf(f).ImageUnused {
+			notRun = false
+		} else if f.Component.Docker.Use == inventory.UseBuildStage {
+			buildOnly = true
+		}
+	}
 	for _, f := range fs {
 		if f.Kind != finding.KindEOL {
 			onlyEOL = false
@@ -617,6 +624,10 @@ func reason(fs []finding.Finding) string {
 		return ReasonCritical
 	case doubt:
 		return ReasonMayBeBehind
+	case notRun && buildOnly:
+		return ReasonBuildOnly
+	case notRun:
+		return ReasonUnused
 	case onlyEOL:
 		return ReasonOutOfSupport
 	}

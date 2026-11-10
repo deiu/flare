@@ -202,6 +202,11 @@ type BaseImageInfo struct {
 	// line writes it, digest included (R554); it is no part of the key.
 	Stage string `json:"stage,omitempty"`
 	Ref   string `json:"ref,omitempty"`
+	// StageName names the stage of the first FROM line of the component:
+	// its name (AS <name>), else its index in the file. It is part of the
+	// ID of the entry of the line, so that a new tag or digest on the line
+	// keeps the entry (controller ruling on Task 7, which narrows R553).
+	StageName string `json:"stage_name,omitempty"`
 }
 
 // The values of BaseImageInfo.Stage.
@@ -278,6 +283,9 @@ type FromRef struct {
 	Ref        string      `json:"ref"`
 	Shipped    bool        `json:"shipped,omitempty"`
 	Build      *ComposeRef `json:"build,omitempty"`
+	// Stage names the stage of the first line of the reference in the
+	// Dockerfile, as BaseImageInfo.StageName does.
+	Stage string `json:"stage,omitempty"`
 }
 
 // ComposeRef is one service of a Compose file: every Compose file of its

@@ -61,6 +61,7 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		ReasonOutOfSupport,
 		ReasonSecurityFix,
 		ReasonUnused,
+		ReasonBuildOnly,
 	}
 	got := Texts(codes)
 	for _, c := range codes {

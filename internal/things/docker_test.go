@@ -33,9 +33,10 @@ func unknownFix(f *finding.Finding) {
 	f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "Check the advisory of " + f.Component.Name, Steps: []string{"Read the advisory."}}
 }
 
-// fromLine is a FROM line of a Dockerfile of the repo /code/app.
+// fromLine is a FROM line of the first stage of a Dockerfile of the repo
+// /code/app.
 func fromLine(dockerfile, ref string, shipped bool) inventory.FromRef {
-	return inventory.FromRef{Dockerfile: dockerfile, Repo: "/code/app", Ref: ref, Shipped: shipped}
+	return inventory.FromRef{Dockerfile: dockerfile, Repo: "/code/app", Ref: ref, Shipped: shipped, Stage: "0"}
 }
 
 // fromBase is the end-of-life component of one FROM line of the repo
@@ -44,7 +45,7 @@ func fromBase(dockerfile, ref, stage string) inventory.Component {
 	return inventory.Component{
 		Kind: inventory.KindBaseImage, Name: "node", Version: "16", SourceID: "node:16",
 		Location:  inventory.Location{Path: dockerfile, Repo: "/code/app"},
-		BaseImage: &inventory.BaseImageInfo{Product: "nodejs", Cycle: "16", Stage: stage, Ref: ref},
+		BaseImage: &inventory.BaseImageInfo{Product: "nodejs", Cycle: "16", Stage: stage, Ref: ref, StageName: "0"},
 	}
 }
 
@@ -61,10 +62,10 @@ func TestEachFindingHasOneOwnerEntry(t *testing.T) {
 	}{
 		{"a FROM end-of-life finding goes to the tag entry of its line",
 			fnd(fromBase(df, "node:16@sha256:abc", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol),
-			"docker|from|" + df + "|node:16@sha256:abc|tag", PlaceCode},
-		{"a base image of an older build takes its ref from the tag it names",
+			"docker|from|" + df + "|0|node|tag", PlaceCode},
+		{"a base image of an older build has no stage in its ID",
 			fnd(baseImage("/code/app", df), "eol:nodejs:16", feed.SeverityUnknown, eol),
-			"docker|from|" + df + "|node:16|tag", PlaceCode},
+			"docker|from|" + df + "||node|tag", PlaceCode},
 		{"an image that nothing uses goes to unused",
 			fnd(used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
 			"docker|unused", PlaceMac},
@@ -80,10 +81,10 @@ func TestEachFindingHasOneOwnerEntry(t *testing.T) {
 			"docker|containers|node:22", PlaceMac},
 		{"a shipped FROM line wins over a container",
 			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{running}, Froms: []inventory.FromRef{fromLine(df, "node:22", true)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
-			"docker|from|" + df + "|node:22|pull", PlaceCode},
+			"docker|from|" + df + "|0|node|pull", PlaceCode},
 		{"two shipped FROM lines take the first",
 			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{fromLine(df2, "node:22", true), fromLine(df, "node:22", true)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
-			"docker|from|" + df + "|node:22|pull", PlaceCode},
+			"docker|from|" + df + "|0|node|pull", PlaceCode},
 		{"a container wins over a build-stage FROM line",
 			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{running}, Froms: []inventory.FromRef{fromLine(df, "node:22", false)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
 			"docker|containers|node:22", PlaceMac},
@@ -95,7 +96,7 @@ func TestEachFindingHasOneOwnerEntry(t *testing.T) {
 			"docker|built|app:dev", PlaceMac},
 		{"an image of only a build stage goes to its FROM line",
 			fnd(used("golang:1.25", "openssl", inventory.DockerUse{Use: inventory.UseBuildStage, Froms: []inventory.FromRef{fromLine(df, "golang:1.25", false)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
-			"docker|from|" + df + "|golang:1.25|pull", PlaceCode},
+			"docker|from|" + df + "|0|golang|pull", PlaceCode},
 		{"a built image with no repo goes to built",
 			fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
 			"docker|built|app:dev", PlaceMac},
@@ -148,6 +149,45 @@ func TestTheTagAndPullEntriesOfOneLineNameTheSameLine(t *testing.T) {
 	want := line{df, "node:16-alpine", "/code/app", inventory.StageShipped}
 	if lines[0] != want || lines[1] != want {
 		t.Errorf("lines = %+v, want both %+v", lines, want)
+	}
+}
+
+// TestANewTagOrDigestOnAFromLineKeepsItsEntry checks that the ID of a FROM
+// line entry holds no version: an ignore and a "Tomorrow" mark hold when the
+// tag or the digest of the line changes, and no false done row comes
+// (popover spec 4.2).
+func TestANewTagOrDigestOnAFromLineKeepsItsEntry(t *testing.T) {
+	const df = "/code/app/Dockerfile"
+	tagID := func(ref, stage string) string {
+		c := fromBase(df, ref, inventory.StageShipped)
+		c.BaseImage.StageName = stage
+		id, _, _ := ID(c)
+		return id
+	}
+	pullID := func(ref, stage string) string {
+		f := fromLine(df, ref, true)
+		f.Stage = stage
+		id, _, _ := ID(used(ref, "openssl", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{f}}))
+		return id
+	}
+	tests := []struct {
+		name string
+		a, b string
+		same bool
+	}{
+		{"a new tag keeps the tag entry", tagID("node:16", "build"), tagID("node:18", "build"), true},
+		{"a new digest keeps the tag entry", tagID("node:16@sha256:a", "build"), tagID("node:16@sha256:b", "build"), true},
+		{"a new tag keeps the pull entry", pullID("node:22", "0"), pullID("node:24", "0"), true},
+		{"a new digest keeps the pull entry", pullID("node:22@sha256:a", "0"), pullID("node:22@sha256:b", "0"), true},
+		{"another stage is another entry", tagID("node:16", "build"), tagID("node:16", "test"), false},
+		{"another image is another entry", tagID("node:16", "build"), tagID("python:3.12", "build"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if (tt.a == tt.b) != tt.same {
+				t.Errorf("IDs %q and %q, want same = %v", tt.a, tt.b, tt.same)
+			}
+		})
 	}
 }
 
@@ -231,6 +271,11 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 			[]finding.Finding{fnd(used("me/web:1", "openssl", containers("", inventory.ContainerRef{Name: "db", State: "running"})), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryContainers, "Pull me/web:1 and start db again", EffortPull, nil,
 			[]string{"Pull a new copy of the image from the registry that it came from.", "Stop db and start it again from the new image."}},
+		// An up -d with no new image first starts the old image again.
+		{"a Compose container of an image with no pull ref gets no up -d",
+			[]finding.Finding{fnd(used("me/web:1", "openssl", containers("", withFiles("web-1", "app", filepath.Join(project, "compose.yaml")))), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull me/web:1 and start web-1 again", EffortPull, nil,
+			[]string{"Pull a new copy of the image from the registry that it came from.", "Stop web-1 and start it again from the new image."}},
 		{"a built image that a container runs is rebuilt and never pulled",
 			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: finalBuild,
 				Containers: []inventory.ContainerRef{{Name: "app", State: "running"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
@@ -241,6 +286,17 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 				Compose: []inventory.ComposeRef{{Files: []string{"/code/app/compose.yaml", "/code/app/compose.override.yaml"}, Service: "cache", Image: "redis:7"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryCompose, "Pull redis:7 for cache", EffortPull,
 			[]DockerCommand{{Command: "docker pull 'redis:7'"}, {Folder: "/code/app", Command: "docker compose -f 'compose.yaml' -f 'compose.override.yaml' up -d 'cache'"}}, nil},
+		{"a Compose line named twice gives one up -d",
+			[]finding.Finding{fnd(used("redis:7", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{
+				{Files: []string{"/code/app/compose.yaml"}, Service: "cache", Image: "redis:7"}, {Files: []string{"/code/app/compose.yaml"}, Service: "cache", Image: "redis:7"}}}),
+				"CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryCompose, "Pull redis:7 for cache", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'redis:7'"}, {Folder: "/code/app", Command: "docker compose -f 'compose.yaml' up -d 'cache'"}}, nil},
+		{"a Compose line of an image with no pull ref gets no up -d",
+			[]finding.Finding{fnd(used("me/cache:1", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Compose: []inventory.ComposeRef{
+				{Files: []string{"/code/app/compose.yaml"}, Service: "cache", Image: "me/cache:1"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryCompose, "Pull me/cache:1 for cache", EffortPull, nil,
+			[]string{"Pull a new copy of the image from the registry that it came from."}},
 		{"unused with two images removes every tag",
 			[]finding.Finding{
 				fnd(used("b:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused, Tags: []string{"b:1"}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
@@ -390,6 +446,62 @@ func TestAnUnusedEntryNeverSaysUsedInRealAttacks(t *testing.T) {
 	}
 }
 
+// TestTheReasonOfAnImageThatNothingRunsOrShips checks the reasons of
+// images whose flaws are capped (R558, R563): unused only when nothing uses
+// the image, build_only when a build stage runs it, and doubt first.
+func TestTheReasonOfAnImageThatNothingRunsOrShips(t *testing.T) {
+	const df = "/code/app/Dockerfile"
+	unused := used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused})
+	buildStage := used("golang:1.25", "openssl", inventory.DockerUse{Use: inventory.UseBuildStage, Froms: []inventory.FromRef{fromLine(df, "golang:1.25", false)}})
+	other := used("rust:1", "glibc", inventory.DockerUse{Use: inventory.UseUnused})
+	tests := []struct {
+		name    string
+		fs      []finding.Finding
+		want    string
+		notSure bool
+	}{
+		{"an image that nothing uses", []finding.Finding{fnd(unused, "CVE-1", feed.SeverityCritical, kev, fix("3.0.13"))}, ReasonUnused, false},
+		{"an image that only a build stage uses", []finding.Finding{fnd(buildStage, "CVE-1", feed.SeverityCritical, kev, fix("3.0.13"))}, ReasonBuildOnly, false},
+		{"a no-fix flaw in two build-stage images", []finding.Finding{
+			fnd(buildStage, "CVE-1", feed.SeverityHigh, noFixYet), fnd(used("rust:1", "openssl", inventory.DockerUse{Use: inventory.UseBuildStage}), "CVE-1", feed.SeverityHigh, noFixYet),
+		}, ReasonBuildOnly, false},
+		{"two unused images", []finding.Finding{fnd(unused, "CVE-1", feed.SeverityHigh, fix("3.0.13")), fnd(other, "CVE-2", feed.SeverityHigh, fix("2.36"))}, ReasonUnused, false},
+		{"a not sure flaw of an unused image may be behind", []finding.Finding{fnd(unused, "CVE-1", feed.SeverityHigh, notSure, fix("3.0.13"))}, ReasonMayBeBehind, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			if got[0].Reason.Code != tt.want || got[0].Reason.Label == "" || got[0].NotSure != tt.notSure {
+				t.Errorf("reason %+v, not sure %v; want %q with its label, %v", got[0].Reason, got[0].NotSure, tt.want, tt.notSure)
+			}
+		})
+	}
+}
+
+// TestAnotherEntryOfAnImageNamesItsOwner checks also_used_by (R555): an
+// entry that holds flaws of an image whose other flaws an owner holds names
+// that owner, and the owner names none.
+func TestAnotherEntryOfAnImageNamesItsOwner(t *testing.T) {
+	const df = "/code/app/Dockerfile"
+	img := used("node:22", "glibc", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{fromLine(df, "node:22", true)},
+		Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}})
+	fixed := img
+	fixed.Name = "openssl"
+	got := Build([]finding.Finding{fnd(img, "CVE-1", feed.SeverityHigh, noFixYet), fnd(fixed, "CVE-2", feed.SeverityHigh, fix("3.0.13"))})
+	also := map[string][]string{}
+	for _, th := range got {
+		also[th.ID] = th.Entry.AlsoUsedBy
+	}
+	owner := "docker|from|" + df + "|0|node|pull"
+	want := map[string][]string{"docker|no_fix|Debian|glibc": {owner}, owner: nil}
+	if !reflect.DeepEqual(also, want) {
+		t.Errorf("also used by = %v, want %v", also, want)
+	}
+}
+
 func TestARepoKeepsOnlyItsCodePackages(t *testing.T) {
 	const repo = "/code/app"
 	code := fnd(dep(repo, "package-lock.json", "lodash", "4.17.0", direct), "CVE-1", feed.SeverityHigh, bump("4.17.21"))
@@ -414,7 +526,7 @@ func TestARepoKeepsOnlyItsCodePackages(t *testing.T) {
 	if _, ok := r.Paths["docker"]; ok {
 		t.Errorf("repo paths = %v, want no Dockerfile", r.Paths)
 	}
-	tag := byID["docker|from|"+repo+"/Dockerfile|node:16|tag"]
+	tag := byID["docker|from|"+repo+"/Dockerfile|0|node|tag"]
 	if !slices.Equal(tag.FindingKeys, []string{base.Key}) || tag.Place != PlaceCode {
 		t.Errorf("tag entry = %+v, want the end-of-life finding in the code place", tag)
 	}

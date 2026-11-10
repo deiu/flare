@@ -408,13 +408,13 @@ func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
 		{"a code dependency", pkg("/r/app", "lodash"), "repo|/r/app", PlaceCode, KindRepo},
 		// A base image is an entry of the Docker group, in the code place
 		// (ruling R553).
-		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "docker|from|/r/app/api/Dockerfile|node:16|tag", PlaceCode, KindDockerEntry},
+		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "docker|from|/r/app/api/Dockerfile||node|tag", PlaceCode, KindDockerEntry},
 		// The group of a linked worktree is its main folder, and the group of
 		// a project in the home folder kept in Git is the project folder
 		// (ruling R436). The things use it in place of the repo.
 		{"a code dependency of a linked worktree", grouped(pkg("/r/app/.claude/worktrees/x", "lodash"), "/r/app"), "repo|/r/app", PlaceCode, KindRepo},
 		{"a Dockerfile base image of a project in the home repo", grouped(baseImage("/Users/me", "/Users/me/dev/proj/Dockerfile"), "/Users/me/dev/proj"),
-			"docker|from|/Users/me/dev/proj/Dockerfile|node:16|tag", PlaceCode, KindDockerEntry},
+			"docker|from|/Users/me/dev/proj/Dockerfile||node|tag", PlaceCode, KindDockerEntry},
 		{"a package in a Docker image", imagePkg("api:latest", "openssl"), "image|api:latest", PlaceMac, KindImage},
 	}
 	for _, tt := range tests {

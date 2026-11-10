@@ -279,13 +279,18 @@ func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
 		return inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: name, Version: version,
 			Location: inventory.Location{Path: repo + "/" + lock, Repo: repo}, Dep: &inventory.DepInfo{LockFile: lock}}
 	}
+	// base is the base image of the first stage of a Dockerfile, with its
+	// FROM line as written.
+	base := func(ref, dockerfile string) inventory.Component {
+		name, tag, _ := strings.Cut(strings.SplitN(ref, "@", 2)[0], ":")
+		return inventory.Component{Kind: inventory.KindBaseImage, Name: name, Version: tag,
+			Location:  inventory.Location{Path: repo + "/" + dockerfile, Repo: repo},
+			BaseImage: &inventory.BaseImageInfo{Product: "nodejs", Cycle: "18", Ref: ref, StageName: "0"}}
+	}
 	find := func(c inventory.Component, kind, id string) finding.Finding {
 		return finding.Finding{Key: finding.Key(c, kind, id), Component: c, Kind: kind, VulnID: id, Tier: finding.List}
 	}
-	// A base image is no row here: the Dockerfile and the ref of its FROM
-	// line are part of the ID of its entry (R553), so two of its findings
-	// in two places are never one thing.
-	const cve, ghsa = "CVE-2024-0001", "GHSA-aaaa-bbbb-cccc"
+	const cve, ghsa, eol = "CVE-2024-0001", "GHSA-aaaa-bbbb-cccc", "eol:nodejs:18"
 	tests := []struct {
 		name          string
 		ignored, seen finding.Finding
@@ -301,6 +306,12 @@ func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
 			find(npm("left", "1.0.1", "package-lock.json"), finding.KindVuln, ghsa), true},
 		{"another package of the lock file with the same flaw shows", find(npm("left", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa),
 			find(npm("right", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa), false},
+		// The entry of a FROM line holds no tag and no digest in its ID, so
+		// its ignore holds when the line moves to a new version.
+		{"a new tag of the base image in the same Dockerfile stays hidden", find(base("node:18.1", "Dockerfile"), finding.KindEOL, eol),
+			find(base("node:18.2", "Dockerfile"), finding.KindEOL, eol), true},
+		{"a new digest of the base image in the same Dockerfile stays hidden", find(base("node:18@sha256:aaa", "Dockerfile"), finding.KindEOL, eol),
+			find(base("node:18@sha256:bbb", "Dockerfile"), finding.KindEOL, eol), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

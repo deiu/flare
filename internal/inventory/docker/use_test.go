@@ -69,6 +69,11 @@ func composeUse(path, repo string, refs ...RefUse) FileUse {
 	return FileUse{Path: path, Kind: KindFileCompose, Repo: repo, Refs: refs}
 }
 
+func withComposeLabels(img Image) Image {
+	img.ComposeLabels = true
+	return img
+}
+
 func TestUseOfFindsEachKindOfUse(t *testing.T) {
 	pulled := Image{ID: "sha256:node", Tags: []string{"node:22-bookworm", "node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
 	untagged := Image{ID: "sha256:old", Digests: []string{"node@sha256:old"}, Digest: "sha256:old"}
@@ -94,6 +99,18 @@ func TestUseOfFindsEachKindOfUse(t *testing.T) {
 				{Name: "web", State: "running", Folder: "/code/app", Project: "app", ConfigFiles: []string{"/code/app/compose.yaml", "/code/app/compose.override.yaml"}, Exposed: true},
 				{Name: "a-worker", State: "exited"},
 			}},
+		},
+		{
+			// A container inherits every LABEL of its image, so an image
+			// can carry Compose labels that name another folder. They are
+			// trusted only when the image has none of its own (anti-goal 1).
+			name:  "a container whose image carries Compose labels has no Compose folder",
+			image: withComposeLabels(pulled),
+			containers: []Container{
+				{Name: "web", State: "running", ImageRef: "node:22", ImageID: pulled.ID, Project: "other", WorkingDir: "/code/other", ConfigFiles: "/code/other/compose.yaml"},
+			},
+			complete: true,
+			want:     inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}},
 		},
 		{
 			// The tag went to a newer pull, but the stopped container still
@@ -402,6 +419,8 @@ func TestAFromLineTakesTheComposeBuildOfItsStage(t *testing.T) {
 		builds      []RefUse
 		wantService string
 	}{
+		// An unnamed stage is named by its index, which no target can name.
+		{"a stage with no name is its index", []string{"2"}, []RefUse{build("web", ""), build("two", "2")}, "web"},
 		{"the service whose target names the stage", []string{"deps"}, []RefUse{build("web", ""), build("deps", "deps")}, "deps"},
 		{"a target is compared as Docker does, with no case", []string{"Deps"}, []RefUse{build("web", ""), build("deps", "deps")}, "deps"},
 		{"else the service with no target", []string{"deps"}, []RefUse{build("test", "test"), build("web", "")}, "web"},
@@ -425,6 +444,11 @@ func TestAFromLineTakesTheComposeBuildOfItsStage(t *testing.T) {
 			}
 			if got != tt.wantService {
 				t.Errorf("build service = %q, want %q", got, tt.wantService)
+			}
+			// The line keeps its first stage, the stage part of the ID of
+			// its entry.
+			if want := ""; len(tt.stages) > 0 && froms[0].Stage != tt.stages[0] || len(tt.stages) == 0 && froms[0].Stage != want {
+				t.Errorf("stage = %q, want the first of %q", froms[0].Stage, tt.stages)
 			}
 		})
 	}

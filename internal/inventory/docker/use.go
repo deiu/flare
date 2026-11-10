@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/deiu/flare/internal/inventory"
@@ -129,7 +130,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		}
 		containers := containersOf(img.ID, in.Containers)
 		for _, c := range containers {
-			u.Containers = append(u.Containers, containerRef(c))
+			u.Containers = append(u.Containers, containerRef(c, !img.ComposeLabels))
 		}
 		shipped := false
 		stages := map[fromKey][]string{}
@@ -149,7 +150,11 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 			}
 		}
 		for i := range u.Froms {
-			u.Froms[i].Build = buildOf(builds[u.Froms[i].Dockerfile], stages[fromKey{u.Froms[i].Dockerfile, u.Froms[i].Ref}])
+			st := stages[fromKey{u.Froms[i].Dockerfile, u.Froms[i].Ref}]
+			u.Froms[i].Build = buildOf(builds[u.Froms[i].Dockerfile], st)
+			if len(st) > 0 {
+				u.Froms[i].Stage = st[0]
+			}
 		}
 		slices.SortFunc(u.Froms, func(a, b inventory.FromRef) int {
 			return cmp.Or(strings.Compare(a.Dockerfile, b.Dockerfile), strings.Compare(a.Ref, b.Ref))
@@ -238,14 +243,22 @@ func containersOf(id string, all []Container) []Container {
 }
 
 // containerRef is the part of a container that the entries show and that
-// their commands may use after the checks of ruling R562.
-func containerRef(c Container) inventory.ContainerRef {
-	ref := inventory.ContainerRef{Name: c.Name, State: c.State, Folder: c.WorkingDir, Project: c.Project}
-	// Compose writes the config files of a project as one label, joined
-	// with commas, in the order of its -f flags.
-	for _, part := range strings.Split(c.ConfigFiles, ",") {
-		if p := strings.TrimSpace(part); p != "" {
-			ref.ConfigFiles = append(ref.ConfigFiles, p)
+// their commands may use after the checks of ruling R562. trustCompose is
+// false when the image itself carries a Compose label: a container inherits
+// every LABEL of its image, so its Compose labels may come from the image,
+// and an up -d in the folder that they name would be a command for the
+// wrong place (anti-goal 1, R561). The container then has no Compose
+// project, and its entry says to start it again by hand.
+func containerRef(c Container, trustCompose bool) inventory.ContainerRef {
+	ref := inventory.ContainerRef{Name: c.Name, State: c.State}
+	if trustCompose {
+		ref.Folder, ref.Project = c.WorkingDir, c.Project
+		// Compose writes the config files of a project as one label,
+		// joined with commas, in the order of its -f flags.
+		for _, part := range strings.Split(c.ConfigFiles, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				ref.ConfigFiles = append(ref.ConfigFiles, p)
+			}
 		}
 	}
 	if c.State == stateRunning {
@@ -283,10 +296,11 @@ func addFrom(froms []inventory.FromRef, f FileUse, r RefUse) []inventory.FromRef
 // target, which builds the last stage. A service whose target names another
 // stage may never build the line, so with only such services there is no
 // build, and the entry gives no command (controller ruling on Task 7; spec
-// 2, anti-goal 1). Stage names are not case sensitive in Docker.
+// 2, anti-goal 1). Stage names are not case sensitive in Docker. A stage
+// with no name is listed by its index, which no target can name.
 func buildOf(builds []inventory.ComposeRef, stages []string) *inventory.ComposeRef {
 	for _, b := range builds {
-		if b.Target != "" && slices.ContainsFunc(stages, func(s string) bool { return strings.EqualFold(s, b.Target) }) {
+		if b.Target != "" && slices.ContainsFunc(stages, func(s string) bool { return !stageIndex(s) && strings.EqualFold(s, b.Target) }) {
 			return &b
 		}
 	}
@@ -321,6 +335,12 @@ func compareCompose(a, b inventory.ComposeRef) int {
 // them as written when it holds a variable), and neither of any other.
 func hasBuild(r RefUse) bool {
 	return r.Context != "" || r.Dockerfile != ""
+}
+
+// stageIndex says whether a stage is named by its index (Stage.StageID).
+func stageIndex(s string) bool {
+	_, err := strconv.Atoi(s)
+	return err == nil
 }
 
 // buildsByDockerfile maps each Dockerfile that a Compose service builds to

@@ -1070,6 +1070,11 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 					"org.opencontainers.image.source": "https://github.com/o/r",
 					"maintainer":                      "someone",
 				},
+			}, {
+				// An image with a Compose label of its own: only that it
+				// has one is kept, never its text.
+				"Id": "sha256:b", "RepoTags": []string{"evil:1"},
+				"Labels": map[string]string{"com.docker.compose.project.working_dir": "/Users/me/dev/other"},
 			}})
 		default:
 			http.NotFound(w, r)
@@ -1084,7 +1089,7 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Image{{ID: "sha256:a", Digest: "sha256:d1", Digests: []string{"app@sha256:d1", "mirror/app@sha256:d2"},
-		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}}
+		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}, {ID: "sha256:b", Tags: []string{"evil:1"}, ComposeLabels: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("images = %+v, want %+v", got, want)
 	}
@@ -1186,16 +1191,16 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 		{Path: "Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
 			{Ref: "docker.io/library/node:22", Role: "build_stage", Stages: []string{"build"}, Image: "docker.io/library/node"},
 			{Ref: "node:22@sha256:0123", Role: "shipped", Stages: []string{"final"}, Image: "node"},
-			{Ref: "node", Role: "shipped", Image: "node"},
+			{Ref: "node", Role: "shipped", Stages: []string{"2"}, Image: "node"},
 		}},
 		{Path: "dup/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
 			{Ref: "debian:12", Role: "build_stage", Stages: []string{"b"}, Image: "debian"},
-			{Ref: "alpine:3.20", Role: "shipped", Image: "alpine"},
-			{Ref: "debian:12", Role: "shipped", Image: "debian"},
+			{Ref: "alpine:3.20", Role: "shipped", Stages: []string{"1"}, Image: "alpine"},
+			{Ref: "debian:12", Role: "shipped", Stages: []string{"2"}, Image: "debian"},
 		}},
 		{Path: "tgt/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
 			{Ref: "python:3.12", Role: "shipped", Stages: []string{"b"}, Image: "python"},
-			{Ref: "alpine:3.19", Role: "shipped", Image: "alpine"},
+			{Ref: "alpine:3.19", Role: "shipped", Stages: []string{"1"}, Image: "alpine"},
 		}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -1205,26 +1210,28 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 		t.Errorf("Read = %q, want the chosen folder", res.Read)
 	}
 	// Each component carries the ref of its FROM line and the role of it.
-	type cs struct{ Name, Version, Ref, Stage string }
+	type cs struct{ Name, Version, Ref, Stage, StageName string }
 	var comps []cs
 	for _, c := range res.Components {
 		rel, _ := filepath.Rel(root, c.Location.Path)
 		if c.BaseImage.Ref == "" {
 			t.Errorf("%s %s has no ref", rel, c.Name)
 		}
-		comps = append(comps, cs{rel + " " + c.Name, c.Version, c.BaseImage.Ref, c.BaseImage.Stage})
+		comps = append(comps, cs{rel + " " + c.Name, c.Version, c.BaseImage.Ref, c.BaseImage.Stage, c.BaseImage.StageName})
 	}
 	// "FROM node" names no tag, so it is not checked and has no component.
 	// The two other lines name node 22 with different spellings of the
 	// name, so each has a component. debian:12 is a build stage and the last
 	// stage of its file: shipped (R559).
 	wantComps := []cs{
-		{"Dockerfile node", "22", "docker.io/library/node:22", "build"},
-		{"Dockerfile node", "22", "node:22@sha256:0123", "shipped"},
-		{"dup/Dockerfile alpine", "3.20", "alpine:3.20", "shipped"},
-		{"dup/Dockerfile debian", "12", "debian:12", "shipped"},
-		{"tgt/Dockerfile alpine", "3.19", "alpine:3.19", "shipped"},
-		{"tgt/Dockerfile python", "3.12", "python:3.12", "shipped"},
+		{"Dockerfile node", "22", "docker.io/library/node:22", "build", "build"},
+		{"Dockerfile node", "22", "node:22@sha256:0123", "shipped", "final"},
+		{"dup/Dockerfile alpine", "3.20", "alpine:3.20", "shipped", "1"},
+		// One component of debian:12 for its two lines keeps the stage of
+		// the first line.
+		{"dup/Dockerfile debian", "12", "debian:12", "shipped", "b"},
+		{"tgt/Dockerfile alpine", "3.19", "alpine:3.19", "shipped", "1"},
+		{"tgt/Dockerfile python", "3.12", "python:3.12", "shipped", "b"},
 	}
 	slices.SortFunc(comps, func(a, b cs) int { return strings.Compare(a.Name+a.Ref, b.Name+b.Ref) })
 	if !reflect.DeepEqual(comps, wantComps) {

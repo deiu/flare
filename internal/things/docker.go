@@ -50,8 +50,14 @@ const (
 )
 
 // ReasonUnused is the reason of an entry whose most urgent findings are all
-// in images that nothing uses (ruling R563).
-const ReasonUnused = "unused"
+// in images that nothing uses (ruling R563). ReasonBuildOnly is the reason
+// when some of those images are used only by a build stage: such an image
+// runs while the person builds, so "cannot do harm now" would be false
+// (controller ruling on Task 7). The cap of R558 is the same for both.
+const (
+	ReasonUnused    = "unused"
+	ReasonBuildOnly = "build_only"
+)
 
 // The effort codes of the entries that no other thing has (ruling R563).
 const (
@@ -61,7 +67,8 @@ const (
 
 // DockerEntry is what an entry of the Docker group says on top of its
 // thing: which FROM line, image or package it is about, the containers of
-// its image, the other entries that use the same image, and its commands.
+// its image, the owners of its images when they are other entries
+// (AlsoUsedBy, R555), and its commands.
 // Commands is never nil, so the JSON is [] for an entry with only steps.
 type DockerEntry struct {
 	Entry      string                   `json:"entry"`
@@ -116,12 +123,15 @@ func entryOf(c inventory.Component, noFix bool) (entryKey, bool) {
 	switch {
 	case c.Kind == inventory.KindBaseImage:
 		ref := fromRefOf(c)
-		stage := inventory.StageShipped
-		if c.BaseImage != nil && c.BaseImage.Stage == inventory.StageBuild {
-			stage = inventory.StageBuild
+		stage, stageName := inventory.StageShipped, ""
+		if c.BaseImage != nil {
+			stageName = c.BaseImage.StageName
+			if c.BaseImage.Stage == inventory.StageBuild {
+				stage = inventory.StageBuild
+			}
 		}
 		return entryKey{
-			id: "docker|from|" + c.Location.Path + "|" + ref + "|tag", place: PlaceCode, entry: EntryFromTag,
+			id: fromID(c.Location.Path, stageName, ref, "tag"), place: PlaceCode, entry: EntryFromTag,
 			dockerfile: c.Location.Path, repo: dockerRepo(c.Location), ref: ref, stage: stage,
 		}, true
 	case c.Kind != inventory.KindImagePackage || c.Docker == nil:
@@ -180,9 +190,22 @@ func pullEntry(from inventory.FromRef) entryKey {
 		stage = inventory.StageShipped
 	}
 	return entryKey{
-		id: "docker|from|" + from.Dockerfile + "|" + from.Ref + "|pull", place: PlaceCode, entry: EntryFromPull,
+		id: fromID(from.Dockerfile, from.Stage, from.Ref, "pull"), place: PlaceCode, entry: EntryFromPull,
 		dockerfile: from.Dockerfile, repo: from.Repo, ref: from.Ref, stage: stage, from: &from,
 	}
+}
+
+// fromID is the ID of an entry of a FROM line: the Dockerfile, the stage of
+// the line (its name, else its index) and the image name with no tag and no
+// digest. The tag and the digest are the version of the line, so a new tag
+// or a Renovate digest bump keeps the entry, with its ignore, its
+// "Tomorrow" mark and no false done row (controller ruling on Task 7, which
+// narrows R553: popover spec 4.2, "the ignore holds when the version
+// changes"). Two lines of one image name in one stage would share an entry;
+// a stage has one FROM line, so only a stored row of an older build, with
+// no stage, can do that.
+func fromID(dockerfile, stage, ref, part string) string {
+	return "docker|from|" + dockerfile + "|" + stage + "|" + finding.ImageName(ref) + "|" + part
 }
 
 // firstFrom returns the first FROM line, by Dockerfile and then ref, whose
@@ -228,32 +251,6 @@ func dockerRepo(l inventory.Location) string {
 		return l.Group
 	}
 	return l.Repo
-}
-
-// usesOf returns the IDs of every entry that uses the image of a component,
-// for also_used_by: each FROM line, the containers, a Compose line and the
-// built image. The owner of its findings is one of them (entryOf); the
-// others name it without counting its findings (spec 6, point 4).
-func usesOf(c inventory.Component) []string {
-	d := c.Docker
-	if c.Kind != inventory.KindImagePackage || d == nil || d.Use == inventory.UseUnused {
-		return nil
-	}
-	var out []string
-	for _, f := range d.Froms {
-		out = append(out, pullEntry(f).id)
-	}
-	ref := c.Location.ImageRef
-	switch {
-	case len(d.Containers) > 0:
-		out = append(out, "docker|"+EntryContainers+"|"+ref)
-	case len(d.Compose) > 0:
-		out = append(out, "docker|"+EntryCompose+"|"+ref)
-	}
-	if d.Built {
-		out = append(out, "docker|"+EntryBuilt+"|"+ref)
-	}
-	return out
 }
 
 // entryName returns the name and location of an entry: the ref and the
@@ -306,8 +303,7 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 	case EntryBuilt:
 		entry.Repo = top.Component.Docker.Repo
 	}
-	switch e.entry {
-	case EntryFromPull, EntryContainers, EntryCompose, EntryBuilt:
+	if e.entry != EntryFromTag {
 		entry.AlsoUsedBy = alsoUsedBy(e.id, fs)
 	}
 
@@ -413,9 +409,13 @@ func containersAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (f
 		a.Title = "Pull " + e.ref + " and start " + names + " again"
 		a.Steps = pull(d, entry, a.Steps)
 	}
+	// An up -d with no new image first only starts the old image again, and
+	// as the first command it would be the action of the entry. With no
+	// command for the image, each container gets the step.
+	image := len(entry.Commands) > 0
 	var done []string
 	for _, c := range d.Containers {
-		if cmd, ok := projectUp(c); ok {
+		if cmd, ok := projectUp(c); ok && image {
 			key := cmd.Folder + "\x00" + cmd.Command
 			if !slices.Contains(done, key) {
 				done = append(done, key)
@@ -449,8 +449,13 @@ func composeAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (find
 		a.Title = "Pull " + e.ref + " for " + strings.Join(services, ", ")
 		a.Steps = pull(d, entry, a.Steps)
 	}
+	// As for containers, an up -d comes only after a command that gives the
+	// new image. A service that two records name gives one command.
+	if len(entry.Commands) == 0 {
+		return a, effort
+	}
 	for _, c := range d.Compose {
-		if cmd, ok := composeService(c, "up -d"); ok {
+		if cmd, ok := composeService(c, "up -d"); ok && !slices.Contains(entry.Commands, cmd) {
 			entry.Commands = append(entry.Commands, cmd)
 		}
 	}
@@ -579,15 +584,19 @@ func imageRefs(fs []finding.Finding) []string {
 	return out
 }
 
-// alsoUsedBy returns the other entries that use the images of an entry,
-// sorted, without the entry itself.
+// alsoUsedBy returns the owners of the images of an entry that are not the
+// entry itself, sorted (R555: "the other entries that use the same image
+// name the owner"). The owner of an image is the entry of its findings that
+// have a fix (entryOf), so a no_fix entry names the FROM line or the
+// containers that hold the rest of the flaws of each of its images.
 func alsoUsedBy(id string, fs []finding.Finding) []string {
 	var out []string
 	for _, f := range fs {
-		for _, u := range usesOf(f.Component) {
-			if u != id && !slices.Contains(out, u) {
-				out = append(out, u)
-			}
+		if f.Component.Kind != inventory.KindImagePackage {
+			continue
+		}
+		if o, ok := entryOf(f.Component, false); ok && o.id != id && !slices.Contains(out, o.id) {
+			out = append(out, o.id)
 		}
 	}
 	slices.Sort(out)

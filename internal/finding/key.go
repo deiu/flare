@@ -80,12 +80,27 @@ func MarkPlace(f Finding) string {
 	case c.Kind == inventory.KindBaseImage:
 		parts = append(parts, c.Location.Path)
 	case c.Kind == inventory.KindImagePackage:
-		// R567 changes R535: the image reference (never the digest) so that
-		// an ignore of an entry that spans images hides a flaw only in the
-		// images that it saw, and a new pull of the same tag stays hidden.
-		parts = append(parts, c.Location.ImageRef)
+		// R567 changes R535: the image name, so that an ignore of an entry
+		// that spans images hides a flaw only in the images that it saw.
+		// The controller narrowed it on Task 7: the name holds no tag and
+		// no digest, so a new pull or a new tag of the image stays hidden,
+		// as the owner asked for a version change (popover spec 4.2).
+		parts = append(parts, ImageName(c.Location.ImageRef))
 	}
 	return strings.Join(parts, "|")
+}
+
+// ImageName returns an image reference without its tag and its digest, as
+// written: node:22@sha256:… gives node, localhost:5000/app:1 gives
+// localhost:5000/app. A colon before the last "/" is a registry port, not a
+// tag.
+func ImageName(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	slash := strings.LastIndex(ref, "/")
+	if i := strings.LastIndex(ref, ":"); i > slash {
+		return ref[:i]
+	}
+	return ref
 }
 
 // locationOf returns where a component lives: the image digest, else the
