@@ -174,7 +174,7 @@ func TestTheFlawCountsCountEachFlawOnce(t *testing.T) {
 		fnd(pkg(repo, "qs"), "CVE-2026-2006", feed.SeverityMedium, epss(0.0999)),
 		fnd(pkg(repo, "qs"), "CVE-2026-2007", feed.SeverityLow, kev),
 		fnd(pkg(repo, "ws"), "CVE-2026-2008", feed.SeverityHigh, kev, epss(0.4)),
-		fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol),
+		fnd(pkg(repo, "ws"), "CVE-2026-2009", feed.SeverityUnknown),
 	}
 	got := Build(fs)
 	if len(got) != 1 {

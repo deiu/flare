@@ -117,11 +117,18 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 		if l := levelOf(f); severityRank[l] > severityRank[e.flaw.Level] {
 			e.flaw.Level = l
 		}
-		e.flaw.Exploited = e.flaw.Exploited || finding.Exploited(finding.FactsOf(f))
+		// A flaw in an image that nothing uses is neither used in real
+		// attacks nor likely to be used here: nothing runs it and nothing
+		// ships it (spec 2, anti-goal 2; ruling R563). The finding keeps its
+		// KEV data, so the catalog link stays.
+		facts := finding.FactsOf(f)
+		if !facts.ImageUnused {
+			e.flaw.Exploited = e.flaw.Exploited || finding.Exploited(facts)
+			e.epss = max(e.epss, f.EPSS)
+		}
 		if f.KEV != nil && e.flaw.AttackURL == "" {
 			e.flaw.AttackURL = kevCatalog + url.QueryEscape(cveOf(f))
 		}
-		e.epss = max(e.epss, f.EPSS)
 		for _, r := range f.Proof {
 			if !slices.Contains(e.refs, r) {
 				e.refs = append(e.refs, r)

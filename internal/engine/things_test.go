@@ -312,12 +312,12 @@ func TestEachThingCountsAsDoneOnceAScanCheckedItWithTheNewFilterSet(t *testing.T
 			o.Docker = f.connect
 			first, _, _ := outThings(t, mustRun(t, at(o, 0)))
 			repoThing := thingOfKind(t, first, things.KindRepo)
-			image := thingOfKind(t, first, things.KindImage)
+			image := thingOfKind(t, first, things.KindDockerEntry)
 			stampFeed(t, o.FeedURL, "1")
 
 			o.Docker = dockerStopped
 			list, done, _ := outThings(t, mustRun(t, at(o, 1)))
-			if kept := thingOfKind(t, list, things.KindImage); kept.NotChecked != inventory.ReasonDockerNotRunning || len(done) != 0 {
+			if kept := thingOfKind(t, list, things.KindDockerEntry); kept.NotChecked != inventory.ReasonDockerNotRunning || len(done) != 0 {
 				t.Fatalf("image %+v and done %+v after the first scan, want the image not checked and nothing done", kept, done)
 			}
 
@@ -457,12 +457,12 @@ func TestDockerOffKeepsTheImageThingAsNotChecked(t *testing.T) {
 	o := thingOptions(t, AreaDocker)
 	o.Docker = f.connect
 	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
-	image := thingOfKind(t, first, things.KindImage)
+	image := thingOfKind(t, first, things.KindDockerEntry)
 
 	o.Docker = dockerStopped
 	out := mustRun(t, at(o, 1))
 	list, done, _ := outThings(t, out)
-	kept := thingOfKind(t, list, things.KindImage)
+	kept := thingOfKind(t, list, things.KindDockerEntry)
 	if kept.ID != image.ID || kept.NotChecked != inventory.ReasonDockerNotRunning || kept.Flaws != image.Flaws {
 		t.Errorf("thing with Docker off = %+v, want %s with its last flaws and not checked %s", kept, image.ID, inventory.ReasonDockerNotRunning)
 	}
@@ -478,20 +478,22 @@ func TestDockerOffKeepsTheImageThingAsNotChecked(t *testing.T) {
 	}
 }
 
-// TestAnImageWithANewFirstTagIsNotDone checks ruling R102. The ID of an
-// image thing holds its first tag, so a new tag that sorts first gives the
-// same image a new ID. Its findings (keyed by digest) are still there, so the
-// thing under the old ID must not show as done.
+// TestAnImageWithANewFirstTagIsNotDone checks ruling R102. The ID of the
+// containers entry of an image holds its first tag (R553), so a new tag
+// that sorts first gives the same image a new ID. Its findings (keyed by
+// digest) are still there, so the thing under the old ID must not show as
+// done.
 func TestAnImageWithANewFirstTagIsNotDone(t *testing.T) {
 	dir := filepath.Join(resolved(t, t.TempDir()), "image")
 	writeDebianImage(t, dir)
 	f := &fakeDocker{
-		images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
-		fs:     map[string]string{"sha256:a": dir},
+		images:     []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+		fs:         map[string]string{"sha256:a": dir},
+		containers: []docker.Container{{Name: "web", State: "running", ImageRef: "web:1", ImageID: "sha256:a"}},
 	}
 	o := thingOptions(t, AreaDocker)
 	o.Docker = f.connect
-	before := thingOfKind(t, mustThings(t, mustRun(t, at(o, 0))), things.KindImage)
+	before := thingOfKind(t, mustThings(t, mustRun(t, at(o, 0))), things.KindDockerEntry)
 
 	// The image gets a tag that sorts first. The scan cache keeps the old
 	// ref until the image is read again, which a new engine build does when
@@ -506,7 +508,7 @@ func TestAnImageWithANewFirstTagIsNotDone(t *testing.T) {
 	}
 	db.Close()
 	list, done, _ := outThings(t, mustRun(t, at(o, 1)))
-	after := thingOfKind(t, list, things.KindImage)
+	after := thingOfKind(t, list, things.KindDockerEntry)
 	if after.ID == before.ID || !slices.Equal(after.FindingKeys, before.FindingKeys) {
 		t.Fatalf("image after the new tag = %+v, want a new ID with the same finding keys as %s", after, before.ID)
 	}

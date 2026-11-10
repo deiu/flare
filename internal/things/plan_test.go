@@ -101,9 +101,6 @@ func names(ps []PlanPackage) []string {
 
 func TestAPlanHasOneFolderPerLockFile(t *testing.T) {
 	const repo = "/r/mono"
-	rebuild := func(f *finding.Finding) {
-		f.Action = finding.Action{Type: finding.ActionRebuildImage, Title: "Rebuild on node:22", Steps: []string{"Change FROM node:16 to FROM node:22 in /r/mono/Dockerfile."}}
-	}
 	plan := planOf(t,
 		fnd(dep(repo, "package-lock.json", "lodash", "4.17.0", direct), "CVE-1", feed.SeverityHigh, bump("4.17.21")),
 		fnd(dep(repo, "apps/web/pnpm-lock.yaml", "next", "14.0.0", direct), "CVE-2", feed.SeverityCritical, bump("14.2.0")),
@@ -112,8 +109,6 @@ func TestAPlanHasOneFolderPerLockFile(t *testing.T) {
 		// pin to change in each.
 		fnd(dep(repo, "requirements.txt", "flask", "2.0.0", direct), "CVE-4", feed.SeverityMedium, bump("2.0.3"), epss(0.02)),
 		fnd(dep(repo, "requirements-dev.txt", "pytest", "7.0.0", direct), "CVE-5", feed.SeverityMedium, bump("7.2.0"), epss(0.01)),
-		// A Dockerfile next to a lock file is a folder of its own kind.
-		fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
 	)
 	type folder struct{ Folder, Relative, Tool, LockFile string }
 	var got []folder
@@ -126,7 +121,6 @@ func TestAPlanHasOneFolderPerLockFile(t *testing.T) {
 		{repo, "", "npm", "package-lock.json"},
 		{repo, "", "pip", "requirements.txt"},
 		{repo, "", "pip", "requirements-dev.txt"},
-		{repo, "", "docker", ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("folders = %+v\nwant %+v", got, want)
@@ -653,8 +647,6 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 		// A pip step has no command: the fix is the pin in the file.
 		{"a pip update", []finding.Finding{
 			fnd(dep(repo, "requirements.txt", "f", "1.0.0", direct), "CVE-6", feed.SeverityHigh, bump("1.0.1"))}, EffortCodeChange},
-		{"a Dockerfile step", []finding.Finding{update,
-			fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage))}, EffortCodeChange},
 		// With only flaws whose fix Flare cannot tell, the person can only
 		// read the advisories, as for any other thing (ruling R464).
 		{"only flaws with an unknown fix", []finding.Finding{
@@ -722,16 +714,9 @@ func TestNotesThatDifferOnlyInTheNameAreJoined(t *testing.T) {
 // TestTheClosingLineNamesEveryFileToCommit checks the last line of a folder:
 // it names each file that the steps change, once. A step that writes the
 // manifest (an npm update, major or remove; pipenv install) adds the
-// manifest to the lock file, and a multi-stage Dockerfile, which has a row
-// for each FROM line, is named once.
+// manifest to the lock file.
 func TestTheClosingLineNamesEveryFileToCommit(t *testing.T) {
 	const repo = "/r/app"
-	rebuild := action(finding.ActionRebuildImage)
-	stage := func(dockerfile, name string) inventory.Component {
-		c := baseImage(repo, dockerfile)
-		c.Name, c.SourceID = name, name+":16"
-		return c
-	}
 	tests := []struct {
 		name string
 		fs   []finding.Finding
@@ -755,15 +740,6 @@ func TestTheClosingLineNamesEveryFileToCommit(t *testing.T) {
 		{"go names go.mod and go.sum", []finding.Finding{
 			fnd(dep(repo, "go.mod", "golang.org/x/net", "0.30.0", direct), "GO-1", feed.SeverityHigh, bump("0.38.0")),
 		}, "Then run your tests, commit go.mod and go.sum, and press Scan now."},
-		{"a multi-stage Dockerfile is named once", []finding.Finding{
-			fnd(stage(repo+"/Dockerfile", "golang"), "eol:go:1.16", feed.SeverityUnknown, eol, rebuild),
-			fnd(stage(repo+"/Dockerfile", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
-		}, "Then rebuild and test the image, commit Dockerfile, and press Scan now."},
-		// Two Dockerfiles come in the order of the findings, which is stable.
-		{"two Dockerfiles are both named", []finding.Finding{
-			fnd(stage(repo+"/Dockerfile", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
-			fnd(stage(repo+"/Dockerfile.dev", "node"), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild),
-		}, "Then rebuild and test the image, commit Dockerfile.dev and Dockerfile, and press Scan now."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

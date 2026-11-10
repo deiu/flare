@@ -279,14 +279,13 @@ func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
 		return inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: name, Version: version,
 			Location: inventory.Location{Path: repo + "/" + lock, Repo: repo}, Dep: &inventory.DepInfo{LockFile: lock}}
 	}
-	base := func(tag, dockerfile string) inventory.Component {
-		return inventory.Component{Kind: inventory.KindBaseImage, Name: "node", Version: tag,
-			Location: inventory.Location{Path: repo + "/" + dockerfile, Repo: repo}}
-	}
 	find := func(c inventory.Component, kind, id string) finding.Finding {
 		return finding.Finding{Key: finding.Key(c, kind, id), Component: c, Kind: kind, VulnID: id, Tier: finding.List}
 	}
-	const cve, ghsa, eol = "CVE-2024-0001", "GHSA-aaaa-bbbb-cccc", "eol:nodejs:18"
+	// A base image is no row here: the Dockerfile and the ref of its FROM
+	// line are part of the ID of its entry (R553), so two of its findings
+	// in two places are never one thing.
+	const cve, ghsa = "CVE-2024-0001", "GHSA-aaaa-bbbb-cccc"
 	tests := []struct {
 		name          string
 		ignored, seen finding.Finding
@@ -302,10 +301,6 @@ func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
 			find(npm("left", "1.0.1", "package-lock.json"), finding.KindVuln, ghsa), true},
 		{"another package of the lock file with the same flaw shows", find(npm("left", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa),
 			find(npm("right", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa), false},
-		{"a new tag of the base image in the same Dockerfile stays hidden", find(base("18.1", "Dockerfile"), finding.KindEOL, eol),
-			find(base("18.2", "Dockerfile"), finding.KindEOL, eol), true},
-		{"a second Dockerfile with the same base image cycle shows", find(base("18.1", "Dockerfile"), finding.KindEOL, eol),
-			find(base("18.1", "web/Dockerfile"), finding.KindEOL, eol), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -18,8 +18,9 @@ import (
 	"github.com/deiu/flare/internal/version"
 )
 
-// PlanFolder is the plan of one project folder: one lock file, one go.mod, or
-// the Dockerfiles of one folder. The JSON names are the contract that the app
+// PlanFolder is the plan of one project folder: one lock file or one go.mod.
+// The base images of Dockerfiles are entries of the Docker group, not steps
+// of a plan (ruling R566). The JSON names are the contract that the app
 // and flare_repo_plan read.
 type PlanFolder struct {
 	// Folder is the absolute path of the folder, and Relative that folder
@@ -28,10 +29,10 @@ type PlanFolder struct {
 	// the main folder, has its absolute path in Relative too.
 	Folder   string `json:"folder"`
 	Relative string `json:"relative"`
-	// Tool is npm, pnpm, yarn, uv, poetry, pipenv, pip, go or docker, or ""
-	// for a lock file whose tool Flare does not know.
+	// Tool is npm, pnpm, yarn, uv, poetry, pipenv, pip or go, or "" for a
+	// lock file whose tool Flare does not know.
 	Tool string `json:"tool"`
-	// LockFile is the base name of the lock file, "" for a Dockerfile folder.
+	// LockFile is the base name of the lock file.
 	LockFile string     `json:"lock_file"`
 	Steps    []PlanStep `json:"steps"`
 	// Closing is the last line of the folder: test, commit and scan again.
@@ -48,8 +49,8 @@ const (
 )
 
 // stepOrder ranks the step kinds (design section 3: remove, update direct
-// packages, refresh indirect packages, new majors, then the Dockerfile and Go
-// version steps as they were).
+// packages, refresh indirect packages, new majors, then the Go version steps
+// as they were).
 var stepOrder = map[string]int{StepRemove: 0, StepUpdate: 1, StepRefresh: 2, StepMajor: 3, StepOther: 4}
 
 // PlanStep is one step of a folder.
@@ -105,9 +106,6 @@ type PlanPackage struct {
 	ReleaseURL string `json:"release_url,omitempty"`
 }
 
-// toolDocker is the tool of a folder of Dockerfiles.
-const toolDocker = "docker"
-
 // planRow is one name and installed version in one folder, with its
 // findings, most urgent first.
 type planRow struct {
@@ -121,12 +119,11 @@ type planRow struct {
 
 // planGroup is the rows of one folder while the plan is built.
 type planGroup struct {
-	folder     PlanFolder
-	top        finding.Finding
-	rows       []*planRow
-	byKey      map[string]*planRow
-	lockFile   string   // absolute, for the manifest
-	dockerfile []string // base names, for the closing line
+	folder   PlanFolder
+	top      finding.Finding
+	rows     []*planRow
+	byKey    map[string]*planRow
+	lockFile string // absolute, for the manifest
 }
 
 // buildPlan makes the plan of a repo from its findings, most urgent first.
@@ -168,17 +165,10 @@ func buildPlan(fs []finding.Finding) []PlanFolder {
 	return out
 }
 
-// groupOf returns the folder key of a finding and a new group for it. A
-// Dockerfile goes in a folder of its own kind, so a Dockerfile next to a lock
-// file does not mix with the lock file's steps.
+// groupOf returns the folder key of a finding and a new group for it.
 func groupOf(f finding.Finding) (string, *planGroup) {
 	c := f.Component
 	g := &planGroup{top: f, byKey: map[string]*planRow{}}
-	if c.Kind == inventory.KindBaseImage {
-		dir := filepath.Dir(c.Location.Path)
-		g.folder = PlanFolder{Folder: dir, Relative: relativeTo(repoOf(c), dir), Tool: toolDocker}
-		return dir + "\x00" + toolDocker, g
-	}
 	p := finding.FixOfDep(c, c.Name, f.Fix.Version)
 	lock := c.Location.Path
 	base := ""
@@ -228,11 +218,6 @@ func (g *planGroup) add(f finding.Finding) {
 		r = &planRow{c: c}
 		g.byKey[key] = r
 		g.rows = append(g.rows, r)
-		// A multi-stage Dockerfile has a row for each FROM line, but the
-		// person commits the file once, so the closing line names it once.
-		if base := filepath.Base(c.Location.Path); c.Kind == inventory.KindBaseImage && !slices.Contains(g.dockerfile, base) {
-			g.dockerfile = append(g.dockerfile, base)
-		}
 	}
 	r.fs = append(r.fs, f)
 }
@@ -241,10 +226,10 @@ func (g *planGroup) add(f finding.Finding) {
 // strongest step of its findings: a malicious record is removed, a flaw with
 // no fix makes the package one to remove or limit, and a fix in another
 // major makes it a new major. The fixed version is the highest that any
-// finding needs, because one update must fix them all. A Dockerfile base
-// image and the Go version keep the action they have today.
+// finding needs, because one update must fix them all. The Go version keeps
+// the action it has today.
 func (r *planRow) classify() {
-	if r.c.Kind == inventory.KindBaseImage || goVersion(r.c) {
+	if goVersion(r.c) {
 		r.kind, r.action = StepOther, highestAction(r.fs)
 		r.to = r.action.fix
 		return
@@ -303,9 +288,8 @@ type otherAction struct {
 }
 
 // highestAction returns the action of the finding with the highest fix: one
-// new Go or one new base image fixes every finding below it, so the Go
-// version of a go.mod is one step and not one step for each release. With no
-// fix, the action of the most urgent finding stays, except that the
+// new Go fixes every finding below it, so the Go version of a go.mod is one
+// step and not one step for each release. With no fix, the action of the most urgent finding stays, except that the
 // highest last_affected bound wins.
 func highestAction(fs []finding.Finding) otherAction {
 	best := fs[0]
@@ -379,7 +363,7 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
 	slices.SortStableFunc(f.Steps, func(a, b PlanStep) int { return stepOrder[a.Kind] - stepOrder[b.Kind] })
 	lastCheck(f.Steps)
-	f.Closing = closing(f, g.dockerfile)
+	f.Closing = closing(f)
 	return f
 }
 
@@ -770,7 +754,7 @@ func replaceToken(s, tok, repl string, inside, after func(byte) bool) string {
 	return b.String()
 }
 
-// otherSteps are the Dockerfile and Go version steps, with the action that
+// otherSteps are the Go version steps, with the action that
 // they have today: its title, its command and its steps. Two rows with the
 // same action are one step.
 func otherSteps(rows []*planRow, pkgOf func(*planRow) PlanPackage) []PlanStep {
@@ -1036,14 +1020,10 @@ func releaseURL(tool, name string) string {
 }
 
 // closing is the last line of a folder. go get changes go.sum too, so a Go
-// folder names both files; a Dockerfile folder names its Dockerfiles. The
-// folder's steps must be set first, because some steps change the manifest
-// too (changesManifest), and a commit of the lock file alone would leave
-// that change out.
-func closing(f PlanFolder, dockerfiles []string) string {
-	if f.Tool == toolDocker {
-		return "Then rebuild and test the image, commit " + strings.Join(dockerfiles, " and ") + ", and press Scan now."
-	}
+// folder names both files. The folder's steps must be set first, because
+// some steps change the manifest too (changesManifest), and a commit of the
+// lock file alone would leave that change out.
+func closing(f PlanFolder) string {
 	files := f.LockFile
 	switch {
 	case f.Tool == finding.ToolGo:

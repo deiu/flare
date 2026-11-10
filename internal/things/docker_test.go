@@ -1,0 +1,424 @@
+package things
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
+)
+
+// used is an image package of ref with a Docker use, as the engine puts it
+// on each component of the image after the scan.
+func used(ref, name string, u inventory.DockerUse) inventory.Component {
+	c := imagePkg(ref, name)
+	c.Docker = &u
+	return c
+}
+
+// noFixYet gives a finding no fixed version, as finding.Build does.
+func noFixYet(f *finding.Finding) {
+	f.Fix = match.Fix{NoFix: true}
+	f.Action = finding.Action{Type: finding.ActionRemoveOrMitigate, Title: "No fix exists", Steps: []string{}}
+}
+
+func unknownFix(f *finding.Finding) {
+	f.Fix = match.Fix{Unknown: true}
+	f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "Check the advisory of " + f.Component.Name, Steps: []string{"Read the advisory."}}
+}
+
+// fromLine is a FROM line of a Dockerfile of the repo /code/app.
+func fromLine(dockerfile, ref string, shipped bool) inventory.FromRef {
+	return inventory.FromRef{Dockerfile: dockerfile, Repo: "/code/app", Ref: ref, Shipped: shipped}
+}
+
+// fromBase is the end-of-life component of one FROM line of the repo
+// /code/app, as the Dockerfile scan gives it.
+func fromBase(dockerfile, ref, stage string) inventory.Component {
+	return inventory.Component{
+		Kind: inventory.KindBaseImage, Name: "node", Version: "16", SourceID: "node:16",
+		Location:  inventory.Location{Path: dockerfile, Repo: "/code/app"},
+		BaseImage: &inventory.BaseImageInfo{Product: "nodejs", Cycle: "16", Stage: stage, Ref: ref},
+	}
+}
+
+func TestEachFindingHasOneOwnerEntry(t *testing.T) {
+	const df, df2 = "/code/app/Dockerfile", "/code/web/Dockerfile"
+	running := inventory.ContainerRef{Name: "web-1", State: "running"}
+	compose := inventory.ComposeRef{Files: []string{"/code/app/compose.yaml"}, Service: "cache", Image: "redis:7"}
+	build := &inventory.ComposeRef{Files: []string{"/code/app/compose.yaml"}, Service: "web", Image: "app:dev", Context: "/code/app", Dockerfile: df}
+	tests := []struct {
+		name  string
+		f     finding.Finding
+		id    string
+		place string
+	}{
+		{"a FROM end-of-life finding goes to the tag entry of its line",
+			fnd(fromBase(df, "node:16@sha256:abc", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol),
+			"docker|from|" + df + "|node:16@sha256:abc|tag", PlaceCode},
+		{"a base image of an older build takes its ref from the tag it names",
+			fnd(baseImage("/code/app", df), "eol:nodejs:16", feed.SeverityUnknown, eol),
+			"docker|from|" + df + "|node:16|tag", PlaceCode},
+		{"an image that nothing uses goes to unused",
+			fnd(used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|unused", PlaceMac},
+		{"a no-fix finding of an unused image goes to unused",
+			fnd(used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused}), "CVE-1", feed.SeverityHigh, noFixYet),
+			"docker|unused", PlaceMac},
+		{"a no-fix finding of a shipped image goes to no_fix",
+			fnd(used("node:22", "glibc", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{fromLine(df, "node:22", true)}}), "CVE-1", feed.SeverityHigh, noFixYet),
+			"docker|no_fix|Debian|glibc", PlaceMac},
+		// "Wait for a fix" is the wrong step for a package made to do harm.
+		{"a malicious package with no fix stays with the use of its image",
+			fnd(used("node:22", "evil", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{running}}), "MAL-1", feed.SeverityCritical, malicious, noFixYet),
+			"docker|containers|node:22", PlaceMac},
+		{"a shipped FROM line wins over a container",
+			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{running}, Froms: []inventory.FromRef{fromLine(df, "node:22", true)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|from|" + df + "|node:22|pull", PlaceCode},
+		{"two shipped FROM lines take the first",
+			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{fromLine(df2, "node:22", true), fromLine(df, "node:22", true)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|from|" + df + "|node:22|pull", PlaceCode},
+		{"a container wins over a build-stage FROM line",
+			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{running}, Froms: []inventory.FromRef{fromLine(df, "node:22", false)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|containers|node:22", PlaceMac},
+		{"an image that only a Compose line uses goes to compose",
+			fnd(used("redis:7", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Compose: []inventory.ComposeRef{compose}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|compose|redis:7", PlaceMac},
+		{"a built image with a proven repo goes to built",
+			fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: build, Froms: []inventory.FromRef{fromLine(df, "app:dev", false)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|built|app:dev", PlaceMac},
+		{"an image of only a build stage goes to its FROM line",
+			fnd(used("golang:1.25", "openssl", inventory.DockerUse{Use: inventory.UseBuildStage, Froms: []inventory.FromRef{fromLine(df, "golang:1.25", false)}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|from|" + df + "|golang:1.25|pull", PlaceCode},
+		{"a built image with no repo goes to built",
+			fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|built|app:dev", PlaceMac},
+		{"an image whose use Flare cannot tell goes to image",
+			fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"docker|image|node:22", PlaceMac},
+		{"an old finding with no Docker use keeps image|ref",
+			fnd(imagePkg("node:22", "openssl"), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+			"image|node:22", PlaceMac},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, place, kind := IDOf(tt.f)
+			wantKind := KindDockerEntry
+			if strings.HasPrefix(tt.id, "image|") {
+				wantKind = KindImage
+			}
+			if id != tt.id || place != tt.place || kind != wantKind {
+				t.Errorf("IDOf = %q %q %q, want %q %q %q", id, place, kind, tt.id, tt.place, wantKind)
+			}
+			got := Build([]finding.Finding{tt.f})
+			if len(got) != 1 || got[0].ID != tt.id || !slices.Equal(got[0].FindingKeys, []string{tt.f.Key}) {
+				t.Errorf("things = %q, want the one thing %q with the finding", ids(got), tt.id)
+			}
+		})
+	}
+}
+
+// TestTheTagAndPullEntriesOfOneLineNameTheSameLine checks that the two
+// entries of one FROM line agree on the Dockerfile, the ref and the repo:
+// the group shows them under one heading keyed by these fields (R554).
+func TestTheTagAndPullEntriesOfOneLineNameTheSameLine(t *testing.T) {
+	const df = "/code/app/Dockerfile"
+	got := Build([]finding.Finding{
+		fnd(fromBase(df, "node:16-alpine", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage)),
+		fnd(used("node:16-alpine", "musl", inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{fromLine(df, "node:16-alpine", true)}}),
+			"CVE-1", feed.SeverityHigh, fix("1.2.5-r1")),
+	})
+	if len(got) != 2 {
+		t.Fatalf("things = %q, want a tag and a pull entry", ids(got))
+	}
+	type line struct{ Dockerfile, Ref, Repo, Stage string }
+	var lines []line
+	for _, th := range got {
+		if th.Entry == nil {
+			t.Fatalf("thing %s has no entry", th.ID)
+		}
+		lines = append(lines, line{th.Entry.Dockerfile, th.Entry.Ref, th.Entry.Repo, th.Entry.Stage})
+	}
+	want := line{df, "node:16-alpine", "/code/app", inventory.StageShipped}
+	if lines[0] != want || lines[1] != want {
+		t.Errorf("lines = %+v, want both %+v", lines, want)
+	}
+}
+
+func TestEachEntryGivesItsCommands(t *testing.T) {
+	const df = "/code/app/Dockerfile"
+	// A container's Compose folder must exist and hold its config files, so
+	// those rows use real folders.
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "compose.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "compose.prod.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	moved := t.TempDir()
+	withFiles := func(name, proj string, files ...string) inventory.ContainerRef {
+		return inventory.ContainerRef{Name: name, State: "running", Folder: project, Project: proj, ConfigFiles: files}
+	}
+	appBuild := &inventory.ComposeRef{
+		Files: []string{"/code/app/compose.yaml", "/code/app/compose.override.yaml"}, Service: "web", Context: "/code/app", Dockerfile: df,
+	}
+	finalBuild := &inventory.ComposeRef{Files: []string{"/code/app/compose.yaml"}, Service: "web", Image: "app:dev", Context: "/code/app", Dockerfile: df, Target: "final"}
+	pullLine := func(b *inventory.ComposeRef) inventory.DockerUse {
+		f := fromLine(df, "node:22", true)
+		f.Build = b
+		return inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Froms: []inventory.FromRef{f}}
+	}
+	containers := func(pull string, cs ...inventory.ContainerRef) inventory.DockerUse {
+		return inventory.DockerUse{Use: inventory.UseUsed, Pull: pull, Containers: cs}
+	}
+	tests := []struct {
+		name   string
+		fs     []finding.Finding
+		entry  string
+		title  string
+		effort string
+		want   []DockerCommand
+		steps  []string
+	}{
+		{"a FROM line keeps the rebuild action of its end of life",
+			[]finding.Finding{fnd(fromBase(df, "node:16", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol, func(f *finding.Finding) {
+				f.Action = finding.Action{Type: finding.ActionRebuildImage, Title: "Rebuild on node:22", Steps: []string{"Change FROM node:16 to FROM node:22 in " + df + "."}}
+			})},
+			EntryFromTag, "Rebuild on node:22", EffortCodeChange, nil, []string{"Change FROM node:16 to FROM node:22 in " + df + "."}},
+		{"a pull with a Compose build names each Compose file",
+			[]finding.Finding{fnd(used("node:22", "openssl", pullLine(appBuild)), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryFromPull, "Pull node:22 again and rebuild", EffortPull,
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' -f 'compose.override.yaml' build --pull 'web'"}}, nil},
+		{"a pull with no Compose build has no command",
+			[]finding.Finding{fnd(used("node:22", "openssl", pullLine(nil)), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryFromPull, "Pull node:22 again and rebuild", EffortPull, nil,
+			[]string{"Rebuild the image of " + df + " with docker build --pull, in the folder that you build it from."}},
+		{"a Compose build with a target gives docker compose build --pull",
+			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: finalBuild}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryBuilt, "Rebuild app:dev", EffortRebuild,
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull 'web'"}}, nil},
+		{"a built image with no proven build gives the step",
+			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryBuilt, "Rebuild app:dev", EffortRebuild, nil,
+			[]string{"Rebuild app:dev with docker build --pull in the folder that builds it."}},
+		{"containers of a Compose project",
+			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", withFiles("app-web-1", "app", filepath.Join(project, "compose.yaml"), filepath.Join(project, "compose.prod.yaml")),
+				withFiles("app-worker-1", "app", filepath.Join(project, "compose.yaml"), filepath.Join(project, "compose.prod.yaml")))), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull node:22 and start app-web-1, app-worker-1 again", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'node:22'"}, {Folder: project, Command: "docker compose -p 'app' -f 'compose.yaml' -f 'compose.prod.yaml' up -d"}}, nil},
+		{"a container started with -p keeps that project",
+			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", withFiles("web-1", "custom", filepath.Join(project, "compose.yaml")))), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull node:22 and start web-1 again", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'node:22'"}, {Folder: project, Command: "docker compose -p 'custom' -f 'compose.yaml' up -d"}}, nil},
+		{"a container whose project folder no longer holds its config file gets no up -d",
+			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", inventory.ContainerRef{
+				Name: "web-1", State: "running", Folder: moved, Project: "app", ConfigFiles: []string{filepath.Join(moved, "compose.yaml")},
+			})), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull node:22 and start web-1 again", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'node:22'"}}, []string{"Stop web-1 and start it again from the new image."}},
+		{"a container with no project",
+			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", inventory.ContainerRef{Name: "db", State: "exited"})), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull node:22 and start db again", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'node:22'"}}, []string{"Stop db and start it again from the new image."}},
+		{"a container of an image with no pull ref gets no docker pull",
+			[]finding.Finding{fnd(used("me/web:1", "openssl", containers("", inventory.ContainerRef{Name: "db", State: "running"})), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Pull me/web:1 and start db again", EffortPull, nil,
+			[]string{"Pull a new copy of the image from the registry that it came from.", "Stop db and start it again from the new image."}},
+		{"a built image that a container runs is rebuilt and never pulled",
+			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: finalBuild,
+				Containers: []inventory.ContainerRef{{Name: "app", State: "running"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryContainers, "Rebuild app:dev and start app again", EffortRebuild,
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull 'web'"}}, []string{"Stop app and start it again from the new image."}},
+		{"a Compose image line that no container runs",
+			[]finding.Finding{fnd(used("redis:7", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7",
+				Compose: []inventory.ComposeRef{{Files: []string{"/code/app/compose.yaml", "/code/app/compose.override.yaml"}, Service: "cache", Image: "redis:7"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryCompose, "Pull redis:7 for cache", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'redis:7'"}, {Folder: "/code/app", Command: "docker compose -f 'compose.yaml' -f 'compose.override.yaml' up -d 'cache'"}}, nil},
+		{"unused with two images removes every tag",
+			[]finding.Finding{
+				fnd(used("b:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused, Tags: []string{"b:1"}}), "CVE-1", feed.SeverityHigh, fix("3.0.13")),
+				fnd(used("a:2", "glibc", inventory.DockerUse{Use: inventory.UseUnused, Tags: []string{"a:2", "a:latest"}}), "CVE-2", feed.SeverityHigh, noFixYet),
+			},
+			EntryUnused, "Remove the images that nothing uses", EffortRemove,
+			[]DockerCommand{{Command: "docker rmi 'a:2' 'a:latest' 'b:1'"}}, []string{"If you still need one, pull a new copy: docker pull <ref>"}},
+		{"an image whose use Flare cannot tell",
+			[]finding.Finding{fnd(used("node:22", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22"}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
+			EntryImage, "Pull a new copy of node:22", EffortPull,
+			[]DockerCommand{{Command: "docker pull 'node:22'"}}, []string{"Flare cannot tell what uses this image."}},
+		{"no fix yet across images",
+			[]finding.Finding{
+				fnd(used("node:22", "glibc", inventory.DockerUse{Use: inventory.UseUsed}), "CVE-1", feed.SeverityHigh, noFixYet),
+				fnd(used("debian:12", "glibc", inventory.DockerUse{Use: inventory.UseUsed}), "CVE-1", feed.SeverityHigh, noFixYet),
+			},
+			EntryNoFix, "No fix yet for glibc", EffortNoFix, nil,
+			[]string{"In debian:12, node:22.", "Wait for a fix, or move these images to another base image."}},
+		// A pull would promise a fix that the data does not name (R562).
+		{"an entry whose fixes are all unknown checks the advisory",
+			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", inventory.ContainerRef{Name: "db", State: "running"})), "CVE-1", feed.SeverityHigh, unknownFix)},
+			EntryContainers, "Check the advisory of openssl", EffortCheckAdvisory, nil, []string{"Read the advisory."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 || got[0].Entry == nil {
+				t.Fatalf("things = %q, want one entry", ids(got))
+			}
+			th := got[0]
+			if th.Entry.Entry != tt.entry || th.Action.Title != tt.title || th.Effort.Code != tt.effort {
+				t.Errorf("entry %q, title %q, effort %q; want %q, %q, %q", th.Entry.Entry, th.Action.Title, th.Effort.Code, tt.entry, tt.title, tt.effort)
+			}
+			if th.Effort.Label == "" {
+				t.Errorf("effort %q has no label", th.Effort.Code)
+			}
+			want := tt.want
+			if want == nil {
+				want = []DockerCommand{}
+			}
+			if !reflect.DeepEqual(th.Entry.Commands, want) {
+				t.Errorf("commands =\n%+v\nwant\n%+v", th.Entry.Commands, want)
+			}
+			steps := tt.steps
+			if steps == nil {
+				steps = []string{}
+			}
+			if !slices.Equal(th.Action.Steps, steps) {
+				t.Errorf("steps = %q, want %q", th.Action.Steps, steps)
+			}
+			// The action of the entry is its first command, and its one
+			// action.
+			first := DockerCommand{}
+			if len(want) > 0 {
+				first = want[0]
+			}
+			if th.Action.Command != first.Command || th.Action.Folder != first.Folder || len(th.Actions) != 1 {
+				t.Errorf("action command %q in %q with %d actions, want %q in %q and one", th.Action.Command, th.Action.Folder, len(th.Actions), first.Command, first.Folder)
+			}
+		})
+	}
+}
+
+// TestNoCommandHoldsAnUnsafeValue checks that text from Docker or a Compose
+// file goes into a command only when it has the form of its kind of value:
+// a quote, a line end or a leading "-" could end the quoted text, run a line
+// early or read as an option (Review Focus 5).
+func TestNoCommandHoldsAnUnsafeValue(t *testing.T) {
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "compose.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	quoted := filepath.Join(t.TempDir(), "it's")
+	if err := os.Mkdir(quoted, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(quoted, "compose.yaml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		use  inventory.DockerUse
+		bad  string
+		want int // the commands that stay
+	}{
+		{"a ref with a quote", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22'; rm -rf ~ #"}, "rm -rf", 0},
+		{"a ref that starts with -", inventory.DockerUse{Use: inventory.UseUsed, Pull: "-rf"}, "-rf", 0},
+		{"a ref with two digests", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node@sha256:a@sha256:b"}, "@sha256:b", 0},
+		{"a Compose path with a line end", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{
+			{Files: []string{"/code/app/compose\n.yaml"}, Service: "cache", Image: "redis:7"}}}, "\n", 1},
+		{"a service name with a space", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{
+			{Files: []string{"/code/app/compose.yaml"}, Service: "cache; rm", Image: "redis:7"}}}, "rm", 1},
+		{"a Compose file in another folder", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{
+			{Files: []string{"/code/app/compose.yaml", "/tmp/other/compose.yaml"}, Service: "cache", Image: "redis:7"}}}, "compose", 1},
+		{"a container name with ;", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Containers: []inventory.ContainerRef{
+			{Name: "web;rm -rf ~", State: "running", Folder: project, Project: "app", ConfigFiles: []string{filepath.Join(project, "compose.yaml")}}}}, ";", 2},
+		{"a project name with a quote", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Containers: []inventory.ContainerRef{
+			{Name: "web", State: "running", Folder: project, Project: "app'x", ConfigFiles: []string{filepath.Join(project, "compose.yaml")}}}}, "app'x", 1},
+		{"a project folder with a quote", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Containers: []inventory.ContainerRef{
+			{Name: "web", State: "running", Folder: quoted, Project: "app", ConfigFiles: []string{filepath.Join(quoted, "compose.yaml")}}}}, "it's", 1},
+		{"a config file outside the project folder", inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Containers: []inventory.ContainerRef{
+			{Name: "web", State: "running", Folder: project, Project: "app", ConfigFiles: []string{filepath.Join(quoted, "compose.yaml")}}}}, "compose", 1},
+		{"an unused image with a quote in a tag", inventory.DockerUse{Use: inventory.UseUnused, Tags: []string{"ok:1", "x:1'; rm"}}, "x:1", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{fnd(used("node:22", "openssl", tt.use), "CVE-1", feed.SeverityHigh, fix("3.0.13"))})
+			if len(got) != 1 || got[0].Entry == nil {
+				t.Fatalf("things = %q, want one entry", ids(got))
+			}
+			cmds := got[0].Entry.Commands
+			for _, c := range cmds {
+				if strings.Contains(c.Command, tt.bad) || strings.Contains(c.Folder, tt.bad) {
+					t.Errorf("command %q in %q holds %q", c.Command, c.Folder, tt.bad)
+				}
+			}
+			if len(cmds) != tt.want {
+				t.Errorf("commands = %+v, want %d", cmds, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnUnusedEntryNeverSaysUsedInRealAttacks(t *testing.T) {
+	f := fnd(used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUnused}), "CVE-2026-1", feed.SeverityCritical, kev, epss(0.6), fix("3.0.13"))
+	got := Build([]finding.Finding{f})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one", ids(got))
+	}
+	th := got[0]
+	if th.Reason.Code != ReasonUnused || th.Reason.Label == "" {
+		t.Errorf("reason = %+v, want %q with its label", th.Reason, ReasonUnused)
+	}
+	if len(th.FlawList) != 1 || th.FlawList[0].Exploited || th.FlawList[0].Likely {
+		t.Errorf("flaw list = %+v, want one flaw not exploited and not likely", th.FlawList)
+	}
+	if th.Counts.Exploited != 0 || th.Counts.Likely != 0 || th.Counts.Critical != 1 {
+		t.Errorf("counts = %+v, want no exploited or likely flaw and one critical", th.Counts)
+	}
+	// The same flaw in an image that a container runs is used in real
+	// attacks.
+	f.Component = used("old:1", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "db", State: "running"}}})
+	f.Facts = finding.FactsOf(f)
+	f.Tier = finding.Tier(f.Facts)
+	if th := Build([]finding.Finding{f})[0]; th.Reason.Code != ReasonExploited || th.Counts.Exploited != 1 {
+		t.Errorf("used image: reason %q, counts %+v; want exploited with one exploited flaw", th.Reason.Code, th.Counts)
+	}
+}
+
+func TestARepoKeepsOnlyItsCodePackages(t *testing.T) {
+	const repo = "/code/app"
+	code := fnd(dep(repo, "package-lock.json", "lodash", "4.17.0", direct), "CVE-1", feed.SeverityHigh, bump("4.17.21"))
+	base := fnd(fromBase(repo+"/Dockerfile", "node:16", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage))
+	got := Build([]finding.Finding{code, base})
+	byID := map[string]Thing{}
+	for _, th := range got {
+		byID[th.ID] = th
+	}
+	r, ok := byID["repo|"+repo]
+	if !ok || len(got) != 2 {
+		t.Fatalf("things = %q, want the repo and the tag entry", ids(got))
+	}
+	if !slices.Equal(r.FindingKeys, []string{code.Key}) {
+		t.Errorf("repo keys = %q, want only the code package", r.FindingKeys)
+	}
+	for _, f := range r.Plan {
+		if f.Folder != repo || f.LockFile != "package-lock.json" {
+			t.Errorf("plan folder %+v, want only the lock file folder", f)
+		}
+	}
+	if _, ok := r.Paths["docker"]; ok {
+		t.Errorf("repo paths = %v, want no Dockerfile", r.Paths)
+	}
+	tag := byID["docker|from|"+repo+"/Dockerfile|node:16|tag"]
+	if !slices.Equal(tag.FindingKeys, []string{base.Key}) || tag.Place != PlaceCode {
+		t.Errorf("tag entry = %+v, want the end-of-life finding in the code place", tag)
+	}
+	if want := map[string][]string{"docker": {repo + "/Dockerfile"}}; !reflect.DeepEqual(tag.Paths, want) {
+		t.Errorf("tag paths = %v, want %v", tag.Paths, want)
+	}
+}

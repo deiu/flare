@@ -91,9 +91,11 @@ type Thing struct {
 	Description     string `json:"description,omitempty"`
 	ReleaseNotesURL string `json:"release_notes_url,omitempty"`
 	HomepageURL     string `json:"homepage_url,omitempty"`
+	// Entry is what an entry of the Docker group says on top of its thing
+	// (ruling R553). It is nil for every other thing.
+	Entry *DockerEntry `json:"docker_entry,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
-	// component to its paths. A repo can have two areas (code for its lock
-	// files, docker for its Dockerfiles). It is stored, not shown.
+	// component to its paths. It is stored, not shown.
 	Paths map[string][]string `json:"-"`
 }
 
@@ -120,6 +122,9 @@ var reasonLabels = map[string]string{
 	ReasonMayBeBehind:  "May be behind on security fixes",
 	ReasonOutOfSupport: "Out of support",
 	ReasonSecurityFix:  "Security fix",
+	// Not a board D word: the Docker group plan gives it (ruling R563), and
+	// the owner checks it.
+	ReasonUnused: "Not used on this Mac",
 }
 
 // Effort codes (things design, section 3.3).
@@ -161,6 +166,9 @@ var effortLabels = map[string]string{
 	EffortCheckUpdate: "Check for an update",
 	// Not a board D word: the agent dry run fixes plan, Task 5, gives it.
 	EffortCheckAdvisory: "Check the advisory",
+	// Not board D words: the Docker group plan gives them (ruling R563).
+	EffortPull:   "Pull a new copy",
+	EffortRemove: "Remove the images",
 }
 
 // Scan areas, as the engine names them (engine.AreaMac, AreaCode and
@@ -186,17 +194,26 @@ func areaOf(k inventory.Kind) string {
 }
 
 // IDOf returns the thing ID, place and kind of a finding. Every caller that
-// has a finding uses it, not ID of its component, because a later rule (R555)
-// needs the whole finding to decide the ID: the image a finding belongs to and
-// how that image is used are not part of the component alone.
+// has a finding uses it, not ID of its component, because the entry of a
+// Docker finding depends on the finding too: a flaw with no fix goes to the
+// no_fix entry of its package (ruling R555, entryOf).
 func IDOf(f finding.Finding) (id, place, kind string) {
+	if e, ok := entryOfFinding(f); ok {
+		return e.id, e.place, KindDockerEntry
+	}
 	return ID(f.Component)
 }
 
 // ID returns the thing ID, place and kind of a component (things design,
 // section 3.1). The ID never holds the installed version, so an update keeps
-// the ID and the next scan can say that the thing is done.
+// the ID and the next scan can say that the thing is done. A Dockerfile base
+// image and an image package with a Docker use are entries of the Docker
+// group (ruling R553); ID gives the entry of a finding with a fix, and IDOf
+// the one of any finding.
 func ID(c inventory.Component) (id, place, kind string) {
+	if e, ok := entryOf(c, false); ok {
+		return e.id, e.place, KindDockerEntry
+	}
 	switch {
 	case c.Kind == inventory.KindApp || c.App != nil && c.App.HostProduct != "":
 		// The engine component of a host browser has the path of the host
@@ -216,11 +233,13 @@ func ID(c inventory.Component) (id, place, kind string) {
 		return "runtime|" + manager(c) + "|" + c.Name + "|" + majorLine(c), PlaceMac, KindRuntime
 	case c.Kind == inventory.KindExtension:
 		return "extension|" + extensionHost(c) + "|" + sourceOr(c), PlaceMac, KindExtension
-	case c.Kind == inventory.KindPackage, c.Kind == inventory.KindBaseImage:
+	case c.Kind == inventory.KindPackage:
 		return "repo|" + repoOf(c), PlaceCode, KindRepo
 	case c.Kind == inventory.KindImagePackage:
-		// A Docker image is on this Mac, not in the code (the things design
-		// left the place open; my call).
+		// An image package with no Docker use was stored by an older build:
+		// it keeps the image thing of that build (ruling R555). A Docker
+		// image is on this Mac, not in the code (the things design left the
+		// place open; my call).
 		return "image|" + c.Location.ImageRef, PlaceMac, KindImage
 	}
 	// A component kind that a later scan adds still makes a thing, because a
@@ -284,15 +303,15 @@ func sourceOr(c inventory.Component) string {
 	return c.Name
 }
 
-// repoOf returns the folder of the repo thing of a package or base image:
-// its group when the scan set one, else its repo. The group is the main
-// folder of a linked Git worktree, or a project folder in the home folder
-// kept in Git (inventory.GroupOf, ruling R436): the person sees one repo
-// with two working folders as one thing, and the projects of a home repo as
-// many. Location.Repo stays in the finding key, so marks keep their findings.
-// The lock file and Dockerfile scans set Location.Repo with
-// inventory.RepoOf. A base image stored by a scan before that has none until
-// the next Dockerfile scan; its folder then stands in.
+// repoOf returns the folder of the repo thing of a package: its group when
+// the scan set one, else its repo. The group is the main folder of a linked
+// Git worktree, or a project folder in the home folder kept in Git
+// (inventory.GroupOf, ruling R436): the person sees one repo with two
+// working folders as one thing, and the projects of a home repo as many.
+// Location.Repo stays in the finding key, so marks keep their findings. The
+// lock file scan sets Location.Repo with inventory.RepoOf; a component with
+// none has its folder in its place. A Dockerfile is no part of a repo
+// thing: its base images are entries of the Docker group (ruling R566).
 func repoOf(c inventory.Component) string {
 	if c.Location.Group != "" {
 		return c.Location.Group
@@ -366,6 +385,10 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		Paths:       map[string][]string{},
 	}
 	t.Name, t.Location = describe(top.Component, kind)
+	entry, isEntry := entryOfFinding(top)
+	if isEntry {
+		t.Name, t.Location = entryName(entry, top.Component)
+	}
 	// The reason names why the thing has its time word, so it comes only
 	// from the findings that gave that word (agent dry run, T6).
 	why := topTier(fs)
@@ -441,6 +464,12 @@ func makeThing(id string, fs []finding.Finding) Thing {
 	}
 	e := effort(t.Action, kind, top.Component, t.Plan, onlyAdvisory, updates)
 	t.Effort = Label{Code: e, Label: effortLabels[e]}
+	if isEntry {
+		// An entry has one action, whatever its findings: the one step that
+		// the person does for the FROM line, the containers or the images
+		// (rulings R562 and R564). It takes the place of the actions above.
+		fillEntry(&t, entry, fs)
+	}
 
 	flaws, critical := map[string]bool{}, map[string]bool{}
 	paths := map[string]map[string]bool{}
@@ -548,7 +577,15 @@ func topTier(fs []finding.Finding) []finding.Finding {
 // tier top or notify: a high flaw is listed even when exposed (main design
 // 7.2), and "Reachable from the internet" beside "later" would say that it
 // is urgent while the time word says it is not (agent dry run, T6).
+//
+// A flaw of an image that nothing uses gives none of the first four
+// reasons: nothing runs it and nothing ships it, so "Used in real attacks"
+// would say that it can do harm now (spec 2, anti-goal 2). A thing whose
+// findings of this tier all are such flaws is unused (ruling R563).
 func reason(fs []finding.Finding) string {
+	if len(fs) > 0 && !slices.ContainsFunc(fs, func(f finding.Finding) bool { return !finding.FactsOf(f).ImageUnused }) {
+		return ReasonUnused
+	}
 	var malicious, exploited, reachable, critical, doubt bool
 	onlyEOL := true
 	for _, f := range fs {
@@ -557,6 +594,9 @@ func reason(fs []finding.Finding) string {
 		}
 		if f.Confidence != match.Certain {
 			doubt = true
+			continue
+		}
+		if finding.FactsOf(f).ImageUnused {
 			continue
 		}
 		// The malicious test is the one of finding.buildAction: the kind
@@ -694,8 +734,8 @@ func sameAction(a, b finding.Action) bool {
 // A repo takes its effort from its plan before anything else (repo fix plan
 // design, section 3): "One command" when the plan has only update and
 // refresh steps and each has a command, else "Code change". A remove step, a
-// new major, a step with no command or a Dockerfile asks the person to change
-// code, and so does a pip step, whose fix is the pin in the requirements file
+// new major, a step with no command or a Go version step asks the person to
+// change code, and so does a pip step, whose fix is the pin in the requirements file
 // and which has only an optional check, no command (ruling R176). A repo
 // whose most urgent package has no fix is "Code change" too, because its
 // plan can still hold updates that the person can do now (review of the
@@ -705,8 +745,10 @@ func sameAction(a, b finding.Action) bool {
 // change" would ask for a change that Flare cannot name (ruling R464).
 //
 // For any other thing the type of the main action comes first, because the
-// main action fixes the most urgent finding: an image whose most urgent
-// finding has no fix has "No fix yet", not "Rebuild". An update of the engine
+// main action fixes the most urgent finding: an image of an older build
+// whose most urgent finding has no fix has "No fix yet", not "Rebuild". An
+// entry of the Docker group gets its effort from its entry kind
+// (fillEntry). An update of the engine
 // of a host browser is a check for an update: its type is update_app, so the
 // component of the most urgent finding, top, tells it apart. Otherwise the
 // kind decides.

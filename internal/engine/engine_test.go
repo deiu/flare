@@ -23,6 +23,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
+	"github.com/deiu/flare/internal/things"
 	_ "modernc.org/sqlite" // the driver that edb registers, for a raw read in a test
 )
 
@@ -452,15 +453,21 @@ func TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo(t *testing.T) {
 			}
 			reason, kept := "", false
 			for _, th := range list {
-				if th.Location == place {
+				if thingAt(th, place) {
 					reason, kept = th.NotChecked, true
 				}
 			}
 			if !kept || reason != tc.reason {
-				t.Errorf("repo of the lost folder kept = %v with not checked %q, want kept with %s", kept, reason, tc.reason)
+				t.Errorf("thing of the lost folder kept = %v with not checked %q, want kept with %s", kept, reason, tc.reason)
 			}
 		})
 	}
+}
+
+// thingAt says whether a thing is at a folder: a repo thing there, or the
+// entry of a Dockerfile in it, whose location is the Dockerfile (R553).
+func thingAt(th things.Thing, folder string) bool {
+	return th.Location == folder || th.Kind == things.KindDockerEntry && filepath.Dir(th.Location) == folder
 }
 
 // TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo
@@ -505,12 +512,13 @@ func TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo(t 
 			first := mustRun(t, at(o, 0))
 			fixedKey, shutKey := keyUnder(t, first.Findings, fixed), keyUnder(t, first.Findings, shut)
 			list, _, _ := outThings(t, first)
-			fixedID := ""
+			var fixedIDs []string
 			for _, th := range list {
-				if th.Location == fixed {
-					fixedID = th.ID
+				if thingAt(th, fixed) {
+					fixedIDs = append(fixedIDs, th.ID)
 				}
 			}
+			slices.Sort(fixedIDs)
 
 			// The fixed repo drops the files that gave its findings, and the
 			// other repo can no longer be listed.
@@ -547,17 +555,27 @@ func TestAFolderInsideACodeFolderThatCannotBeListedKeepsItsFindingsAndItsRepo(t 
 				t.Errorf("the finding of the fixed repo is still stored")
 			}
 			list, done, _ := outThings(t, out)
-			reason, kept := "", false
+			// Each thing of the shut folder (its repo, the entry of its
+			// Dockerfile) stays, and each thing of the fixed one is done.
+			kept := 0
 			for _, th := range list {
-				if th.Location == shut {
-					reason, kept = th.NotChecked, true
+				if thingAt(th, shut) {
+					kept++
+					if th.NotChecked != inventory.ReasonFolderNotReadable {
+						t.Errorf("thing %s of the shut folder has not checked %q, want %s", th.ID, th.NotChecked, inventory.ReasonFolderNotReadable)
+					}
 				}
 			}
-			if !kept || reason != inventory.ReasonFolderNotReadable {
-				t.Errorf("repo of the shut folder kept = %v with not checked %q, want kept with %s", kept, reason, inventory.ReasonFolderNotReadable)
+			if kept != len(fixedIDs) {
+				t.Errorf("things of the shut folder kept = %d, want %d", kept, len(fixedIDs))
 			}
-			if len(done) != 1 || done[0].ID != fixedID {
-				t.Errorf("done = %+v, want only the fixed repo %s", done, fixedID)
+			var doneIDs []string
+			for _, d := range done {
+				doneIDs = append(doneIDs, d.ID)
+			}
+			slices.Sort(doneIDs)
+			if len(fixedIDs) == 0 || !slices.Equal(doneIDs, fixedIDs) {
+				t.Errorf("done = %q, want only the things of the fixed folder %q", doneIDs, fixedIDs)
 			}
 		})
 	}
@@ -673,12 +691,12 @@ func TestACloudFolderInTheHomeKeepsItsFindingsAndItsRepo(t *testing.T) {
 			list, done, _ := outThings(t, out)
 			reason, kept := "", false
 			for _, th := range list {
-				if th.Location == repo {
+				if thingAt(th, repo) {
 					reason, kept = th.NotChecked, true
 				}
 			}
 			if !kept || reason != inventory.ReasonCloudFolderNotWalked {
-				t.Errorf("repo of the cloud folder kept = %v with not checked %q, want kept with %s", kept, reason, inventory.ReasonCloudFolderNotWalked)
+				t.Errorf("thing of the cloud folder kept = %v with not checked %q, want kept with %s", kept, reason, inventory.ReasonCloudFolderNotWalked)
 			}
 			if len(done) != 0 {
 				t.Errorf("done = %+v, want none", done)

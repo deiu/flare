@@ -1,0 +1,634 @@
+package things
+
+// This file holds the entries of the Docker group (Docker group design,
+// sections 3 and 6): which entry owns each Docker finding, and the title,
+// steps, commands and effort of each entry. Inside the engine each entry is
+// a thing of its own (ruling R553), so done rows, kept bodies, ignores and
+// "Tomorrow" marks work per entry; the output puts them into one group.
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+)
+
+// The kind of the group thing, the kind of every entry, and the ID of the
+// group (ruling R568).
+const (
+	KindDocker      = "docker"
+	KindDockerEntry = "docker_entry"
+	GroupID         = "docker"
+)
+
+// Entry kinds: what the person changes for the entry (spec 3, rulings R554,
+// R555, R564 and R576).
+const (
+	// EntryFromTag is the end-of-life finding of a FROM line: change its
+	// tag.
+	EntryFromTag = "from_tag"
+	// EntryFromPull is the image package findings of the local image that a
+	// FROM line names: pull it again and rebuild.
+	EntryFromPull = "from_pull"
+	// EntryContainers is an image that containers run.
+	EntryContainers = "containers"
+	// EntryCompose is an image that a Compose image: line names and no
+	// container runs.
+	EntryCompose = "compose"
+	// EntryBuilt is an image built on this Mac.
+	EntryBuilt = "built"
+	// EntryNoFix is one source package with no fix, across every image.
+	EntryNoFix = "no_fix"
+	// EntryImage is an image whose use Flare cannot tell.
+	EntryImage = "image"
+	// EntryUnused is every image that nothing uses.
+	EntryUnused = "unused"
+)
+
+// ReasonUnused is the reason of an entry whose most urgent findings are all
+// in images that nothing uses (ruling R563).
+const ReasonUnused = "unused"
+
+// The effort codes of the entries that no other thing has (ruling R563).
+const (
+	EffortPull   = "pull"
+	EffortRemove = "remove"
+)
+
+// DockerEntry is what an entry of the Docker group says on top of its
+// thing: which FROM line, image or package it is about, the containers of
+// its image, the other entries that use the same image, and its commands.
+// Commands is never nil, so the JSON is [] for an entry with only steps.
+type DockerEntry struct {
+	Entry      string                   `json:"entry"`
+	Dockerfile string                   `json:"dockerfile,omitempty"`
+	Repo       string                   `json:"repo,omitempty"`
+	Ref        string                   `json:"ref,omitempty"`
+	Stage      string                   `json:"stage,omitempty"`
+	Images     []string                 `json:"images,omitempty"`
+	Package    string                   `json:"package,omitempty"`
+	Containers []inventory.ContainerRef `json:"containers,omitempty"`
+	AlsoUsedBy []string                 `json:"also_used_by,omitempty"`
+	Commands   []DockerCommand          `json:"commands"`
+}
+
+// DockerCommand is one command of an entry and the folder to run it in. The
+// folder is never part of the command: the app copies it as
+// cd '<folder>' && <command>, as it does for a plan (ruling R562).
+type DockerCommand struct {
+	Folder  string `json:"folder,omitempty"`
+	Command string `json:"command"`
+}
+
+// entryKey is the entry of one finding, with the fields that every finding
+// of the entry shares. The ID is never split again to read them back,
+// because a path may hold "|".
+type entryKey struct {
+	id, place, entry string
+	// dockerfile, repo, ref and stage are the FROM line of a from_tag or
+	// from_pull entry; ref is the image ref of any other image entry.
+	dockerfile, repo, ref, stage string
+	// from is the FROM line of a from_pull entry.
+	from *inventory.FromRef
+	// distro and pkg are the source package of a no_fix entry.
+	distro, pkg string
+}
+
+// entryOf returns the entry of a component, and false for a component that
+// is not part of the Docker group. noFix says that the finding has no fix
+// (ownsNoFix): only that part of the order of ruling R555 needs the finding
+// and not its component.
+//
+// An image package finding goes, in this order, to: unused, when the image
+// is proven unused, also with no fix, so that the one docker rmi of the
+// unused entry removes every image it lists; no_fix; the pull entry of the
+// first shipped FROM line that names the image; the containers of the
+// image; a Compose image: line; a built image with a proven repo; the pull
+// entry of the first build-stage FROM line; a built image with no repo; and
+// last the image itself, "Flare cannot tell what uses it". An image package
+// with no Docker use was stored by an older build and keeps its image thing
+// (ruling R555).
+func entryOf(c inventory.Component, noFix bool) (entryKey, bool) {
+	switch {
+	case c.Kind == inventory.KindBaseImage:
+		ref := fromRefOf(c)
+		stage := inventory.StageShipped
+		if c.BaseImage != nil && c.BaseImage.Stage == inventory.StageBuild {
+			stage = inventory.StageBuild
+		}
+		return entryKey{
+			id: "docker|from|" + c.Location.Path + "|" + ref + "|tag", place: PlaceCode, entry: EntryFromTag,
+			dockerfile: c.Location.Path, repo: dockerRepo(c.Location), ref: ref, stage: stage,
+		}, true
+	case c.Kind != inventory.KindImagePackage || c.Docker == nil:
+		return entryKey{}, false
+	}
+	d, ref := c.Docker, c.Location.ImageRef
+	image := func(entry string) entryKey {
+		return entryKey{id: "docker|" + entry + "|" + ref, place: PlaceMac, entry: entry, ref: ref}
+	}
+	switch {
+	case d.Use == inventory.UseUnused:
+		return entryKey{id: "docker|unused", place: PlaceMac, entry: EntryUnused}, true
+	case noFix:
+		distro, _, _ := strings.Cut(c.Ecosystem, ":")
+		return entryKey{id: "docker|no_fix|" + distro + "|" + c.Name, place: PlaceMac, entry: EntryNoFix, distro: distro, pkg: c.Name}, true
+	}
+	if from, ok := firstFrom(d.Froms, true); ok {
+		return pullEntry(from), true
+	}
+	switch {
+	case len(d.Containers) > 0:
+		return image(EntryContainers), true
+	case len(d.Compose) > 0:
+		return image(EntryCompose), true
+	case d.Built && d.Repo != "":
+		return image(EntryBuilt), true
+	}
+	if from, ok := firstFrom(d.Froms, false); ok {
+		return pullEntry(from), true
+	}
+	if d.Built {
+		return image(EntryBuilt), true
+	}
+	return image(EntryImage), true
+}
+
+// entryOfFinding is entryOf with the no-fix part of the order read from the
+// finding.
+func entryOfFinding(f finding.Finding) (entryKey, bool) {
+	return entryOf(f.Component, ownsNoFix(f))
+}
+
+// ownsNoFix says whether a finding goes to the no_fix entry of its package.
+// A malicious package has no fix either, but "Wait for a fix" is the wrong
+// step for it and the no_fix entry is never urgent: it stays with the use of
+// its image and keeps its tier, as the cap of ruling R558 lets it (builder
+// ruling on Task 7, after the controller ruling on Task 5).
+func ownsNoFix(f finding.Finding) bool {
+	return f.Fix.NoFix && f.Kind != finding.KindMalicious
+}
+
+// pullEntry is the from_pull entry of one FROM line.
+func pullEntry(from inventory.FromRef) entryKey {
+	stage := inventory.StageBuild
+	if from.Shipped {
+		stage = inventory.StageShipped
+	}
+	return entryKey{
+		id: "docker|from|" + from.Dockerfile + "|" + from.Ref + "|pull", place: PlaceCode, entry: EntryFromPull,
+		dockerfile: from.Dockerfile, repo: from.Repo, ref: from.Ref, stage: stage, from: &from,
+	}
+}
+
+// firstFrom returns the first FROM line, by Dockerfile and then ref, whose
+// stage is shipped (or only a build stage, with shipped false). UseOf sorts
+// the lines already; the minimum is taken again so that a stored use in
+// another order still gives the same owner.
+func firstFrom(froms []inventory.FromRef, shipped bool) (inventory.FromRef, bool) {
+	var best inventory.FromRef
+	found := false
+	for _, f := range froms {
+		if f.Shipped != shipped {
+			continue
+		}
+		if !found || f.Dockerfile < best.Dockerfile || f.Dockerfile == best.Dockerfile && f.Ref < best.Ref {
+			best, found = f, true
+		}
+	}
+	return best, found
+}
+
+// fromRefOf returns the reference of a FROM line as the line writes it
+// (BaseImageInfo.Ref, ruling R554). A component of an older build has none;
+// its SourceID, else its name and tag, stands in, so that the ID keeps the
+// tag and never panics on a component with no base image data.
+func fromRefOf(c inventory.Component) string {
+	if c.BaseImage != nil && c.BaseImage.Ref != "" {
+		return c.BaseImage.Ref
+	}
+	if c.SourceID != "" {
+		return c.SourceID
+	}
+	if c.Version == "" {
+		return c.Name
+	}
+	return c.Name + ":" + c.Version
+}
+
+// dockerRepo is the repo of a Dockerfile as the file use gives it (the
+// group, else the repo), so that the tag and pull entries of one line name
+// the same repo.
+func dockerRepo(l inventory.Location) string {
+	if l.Group != "" {
+		return l.Group
+	}
+	return l.Repo
+}
+
+// usesOf returns the IDs of every entry that uses the image of a component,
+// for also_used_by: each FROM line, the containers, a Compose line and the
+// built image. The owner of its findings is one of them (entryOf); the
+// others name it without counting its findings (spec 6, point 4).
+func usesOf(c inventory.Component) []string {
+	d := c.Docker
+	if c.Kind != inventory.KindImagePackage || d == nil || d.Use == inventory.UseUnused {
+		return nil
+	}
+	var out []string
+	for _, f := range d.Froms {
+		out = append(out, pullEntry(f).id)
+	}
+	ref := c.Location.ImageRef
+	switch {
+	case len(d.Containers) > 0:
+		out = append(out, "docker|"+EntryContainers+"|"+ref)
+	case len(d.Compose) > 0:
+		out = append(out, "docker|"+EntryCompose+"|"+ref)
+	}
+	if d.Built {
+		out = append(out, "docker|"+EntryBuilt+"|"+ref)
+	}
+	return out
+}
+
+// entryName returns the name and location of an entry: the ref and the
+// Dockerfile of a FROM line, the image ref and its container names, the
+// image ref and its Compose file, the image ref of a built image or an
+// image, the package and the distro of no_fix, and the words of the
+// unused entry.
+func entryName(e entryKey, top inventory.Component) (name, location string) {
+	switch e.entry {
+	case EntryFromTag, EntryFromPull:
+		return e.ref, e.dockerfile
+	case EntryContainers:
+		return e.ref, strings.Join(containerNames(top.Docker.Containers), ", ")
+	case EntryCompose:
+		if c := top.Docker.Compose; len(c) > 0 && len(c[0].Files) > 0 {
+			return e.ref, c[0].Files[0]
+		}
+		return e.ref, ""
+	case EntryNoFix:
+		return e.pkg, e.distro
+	case EntryUnused:
+		return "Unused images", ""
+	}
+	return e.ref, ""
+}
+
+func containerNames(cs []inventory.ContainerRef) []string {
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// fillEntry sets the entry, the action and the effort of an entry thing
+// from its findings, most urgent first (rulings R562 to R564).
+func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
+	top := fs[0]
+	entry := &DockerEntry{
+		Entry: e.entry, Dockerfile: e.dockerfile, Repo: e.repo, Ref: e.ref, Stage: e.stage, Commands: []DockerCommand{},
+	}
+	if e.entry != EntryFromTag {
+		entry.Images = imageRefs(fs)
+	}
+	switch e.entry {
+	case EntryNoFix:
+		entry.Package = e.pkg
+	case EntryContainers:
+		entry.Containers = slices.Clone(top.Component.Docker.Containers)
+	case EntryBuilt:
+		entry.Repo = top.Component.Docker.Repo
+	}
+	switch e.entry {
+	case EntryFromPull, EntryContainers, EntryCompose, EntryBuilt:
+		entry.AlsoUsedBy = alsoUsedBy(e.id, fs)
+	}
+
+	var a finding.Action
+	var effort string
+	switch e.entry {
+	case EntryFromTag:
+		// The action of finding.rebuildAction (ruling R457) stands: the
+		// person changes the tag on the line.
+		a, effort = top.Action, EffortCodeChange
+	case EntryFromPull:
+		a, effort = pullAction(e, top.Component.Docker, entry)
+	case EntryContainers:
+		a, effort = containersAction(e, top.Component.Docker, entry)
+	case EntryCompose:
+		a, effort = composeAction(e, top.Component.Docker, entry)
+	case EntryBuilt:
+		a = finding.Action{Type: finding.ActionRebuildImage, Title: "Rebuild " + e.ref, Steps: []string{}}
+		a.Steps = rebuild(e.ref, top.Component.Docker, entry, a.Steps)
+		effort = EffortRebuild
+	case EntryImage:
+		a = finding.Action{Type: finding.ActionRebuildImage, Title: "Pull a new copy of " + e.ref, Steps: []string{}}
+		a.Steps = pull(top.Component.Docker, entry, a.Steps)
+		a.Steps = append(a.Steps, "Flare cannot tell what uses this image.")
+		effort = EffortPull
+	case EntryNoFix:
+		a = finding.Action{
+			Type: finding.ActionRemoveOrMitigate, Title: "No fix yet for " + e.pkg,
+			Steps: []string{"In " + strings.Join(entry.Images, ", ") + ".", "Wait for a fix, or move these images to another base image."},
+		}
+		effort = EffortNoFix
+	case EntryUnused:
+		a = finding.Action{
+			Type: finding.ActionRemovePackage, Title: "Remove the images that nothing uses",
+			Steps: []string{"If you still need one, pull a new copy: docker pull <ref>"},
+		}
+		if refs := unusedRefs(fs); len(refs) > 0 {
+			entry.Commands = append(entry.Commands, DockerCommand{Command: "docker rmi " + strings.Join(quoteAll(refs), " ")})
+		}
+		effort = EffortRemove
+	}
+	// With only flaws whose fix the data cannot tell, a pull or a rebuild
+	// would promise a fix that Flare cannot name, so the entry asks the
+	// person to read the advisory, as a repo does (rulings R464 and R562).
+	// The unused entry keeps its docker rmi: a removed image has no flaw,
+	// whatever the advisory says.
+	if e.entry != EntryUnused && !slices.ContainsFunc(fs, func(f finding.Finding) bool { return !f.Fix.Unknown }) {
+		a, effort = top.Action, EffortCheckAdvisory
+		entry.Commands = []DockerCommand{}
+	}
+	if len(entry.Commands) > 0 {
+		a.Command, a.Folder = entry.Commands[0].Command, entry.Commands[0].Folder
+	}
+	if a.Steps == nil {
+		a.Steps = []string{}
+	}
+	t.Entry = entry
+	t.Action = a
+	t.Actions = []finding.Action{a}
+	t.Effort = Label{Code: effort, Label: effortLabels[effort]}
+}
+
+// pullAction is the action of a FROM line whose local image has findings:
+// build --pull through the Compose service that builds the Dockerfile, so
+// that Compose applies its own context, target and arguments. A bare
+// docker build would drop the target and build another stage under the
+// Compose tag, and without Compose Flare cannot prove the build folder
+// (ruling R562, which changes spec 3.1). The FromRef holds the service of
+// the stage of the line (docker.UseOf). An image built on this Mac came
+// from no registry, so --pull of it could fetch an unrelated image of that
+// name (spec 6, point 8): the person rebuilds it first, with no command.
+func pullAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (finding.Action, string) {
+	if d.Built {
+		return finding.Action{
+			Type: finding.ActionRebuildImage, Title: "Rebuild " + e.ref + " and then the image of " + filepath.Base(e.dockerfile),
+			Steps: []string{"Rebuild " + e.ref + " in the folder that builds it, then rebuild the image of " + e.dockerfile + "."},
+		}, EffortRebuild
+	}
+	a := finding.Action{Type: finding.ActionRebuildImage, Title: "Pull " + e.ref + " again and rebuild", Steps: []string{}}
+	if cmd, ok := composeBuild(e.from.Build); ok {
+		entry.Commands = append(entry.Commands, cmd)
+	} else {
+		a.Steps = append(a.Steps, "Rebuild the image of "+e.dockerfile+" with docker build --pull, in the folder that you build it from.")
+	}
+	return a, EffortPull
+}
+
+// containersAction is the action of an image that containers use: a new
+// copy of the image, then each container started again. A Compose project
+// is started again with docker compose up -d in its folder, with -p for
+// its name and -f for each of its config files, only when that folder still
+// holds every config file (spec 2, anti-goal 1: a moved folder gets no
+// command). A built image is rebuilt, never pulled (spec 6, point 8).
+func containersAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (finding.Action, string) {
+	names := strings.Join(containerNames(d.Containers), ", ")
+	a := finding.Action{Type: finding.ActionRebuildImage, Steps: []string{}}
+	effort := EffortPull
+	if d.Built {
+		a.Title = "Rebuild " + e.ref + " and start " + names + " again"
+		a.Steps = rebuild(e.ref, d, entry, a.Steps)
+		effort = EffortRebuild
+	} else {
+		a.Title = "Pull " + e.ref + " and start " + names + " again"
+		a.Steps = pull(d, entry, a.Steps)
+	}
+	var done []string
+	for _, c := range d.Containers {
+		if cmd, ok := projectUp(c); ok {
+			key := cmd.Folder + "\x00" + cmd.Command
+			if !slices.Contains(done, key) {
+				done = append(done, key)
+				entry.Commands = append(entry.Commands, cmd)
+			}
+			continue
+		}
+		a.Steps = append(a.Steps, "Stop "+c.Name+" and start it again from the new image.")
+	}
+	return a, effort
+}
+
+// composeAction is the action of an image that only Compose image: lines
+// use: a new copy, then docker compose up -d of each service in the folder
+// of its Compose files, which the walk read (ruling R576). A built image is
+// rebuilt instead of pulled, as for its containers.
+func composeAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (finding.Action, string) {
+	var services []string
+	for _, c := range d.Compose {
+		if !slices.Contains(services, c.Service) {
+			services = append(services, c.Service)
+		}
+	}
+	a := finding.Action{Type: finding.ActionRebuildImage, Steps: []string{}}
+	effort := EffortPull
+	if d.Built {
+		a.Title = "Rebuild " + e.ref + " for " + strings.Join(services, ", ")
+		a.Steps = rebuild(e.ref, d, entry, a.Steps)
+		effort = EffortRebuild
+	} else {
+		a.Title = "Pull " + e.ref + " for " + strings.Join(services, ", ")
+		a.Steps = pull(d, entry, a.Steps)
+	}
+	for _, c := range d.Compose {
+		if cmd, ok := composeService(c, "up -d"); ok {
+			entry.Commands = append(entry.Commands, cmd)
+		}
+	}
+	return a, effort
+}
+
+// pull adds docker pull of the ref that a container or a registry names
+// (ruling R575), or the step that says to pull from where the image came
+// from when no such ref is proven or it fails the check of ruling R562.
+func pull(d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
+	if safeRef(d.Pull) {
+		entry.Commands = append(entry.Commands, DockerCommand{Command: "docker pull " + quote(d.Pull)})
+		return steps
+	}
+	return append(steps, "Pull a new copy of the image from the registry that it came from.")
+}
+
+// rebuild adds the Compose rebuild of a built image whose service is proven
+// (DockerUse.Build, ruling R561), or the step that names docker build --pull
+// with no folder.
+func rebuild(ref string, d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
+	if cmd, ok := composeBuild(d.Build); ok {
+		entry.Commands = append(entry.Commands, cmd)
+		return steps
+	}
+	return append(steps, "Rebuild "+ref+" with docker build --pull in the folder that builds it.")
+}
+
+// composeBuild is docker compose build --pull of one service.
+func composeBuild(b *inventory.ComposeRef) (DockerCommand, bool) {
+	if b == nil {
+		return DockerCommand{}, false
+	}
+	return composeService(*b, "build --pull")
+}
+
+// composeService is one docker compose command of one service, run in the
+// folder of its Compose files, with -f for each file in merge order: with
+// -f, Compose reads no override file by itself, and an override can hold
+// the build, its target or the ports (controller ruling on Task 4, which
+// amends R562 and R576). The files of one service are in one folder; a
+// file elsewhere or any value that fails the checks gives no command.
+func composeService(c inventory.ComposeRef, verb string) (DockerCommand, bool) {
+	if !serviceRe.MatchString(c.Service) || len(c.Files) == 0 {
+		return DockerCommand{}, false
+	}
+	dir := filepath.Dir(c.Files[0])
+	if !safeFolder(dir) {
+		return DockerCommand{}, false
+	}
+	var b strings.Builder
+	b.WriteString("docker compose")
+	for _, f := range c.Files {
+		name := filepath.Base(f)
+		if filepath.Dir(f) != dir || !finding.SafeInQuotes(name) {
+			return DockerCommand{}, false
+		}
+		b.WriteString(" -f " + quote(name))
+	}
+	b.WriteString(" " + verb + " " + quote(c.Service))
+	return DockerCommand{Folder: dir, Command: b.String()}, true
+}
+
+// projectUp is docker compose up -d of the Compose project of a container,
+// in the working folder that its labels name. It is given only when that
+// folder exists and holds every config file of the label, so the command
+// loads the project that started the container; -p keeps a project that
+// was started with another name than its folder (ruling R562). A file is
+// named relative to the folder, and a file outside it gives no command.
+func projectUp(c inventory.ContainerRef) (DockerCommand, bool) {
+	if !projectRe.MatchString(c.Project) || len(c.ConfigFiles) == 0 || !safeFolder(c.Folder) {
+		return DockerCommand{}, false
+	}
+	if fi, err := os.Stat(c.Folder); err != nil || !fi.IsDir() {
+		return DockerCommand{}, false
+	}
+	var b strings.Builder
+	b.WriteString("docker compose -p " + quote(c.Project))
+	for _, f := range c.ConfigFiles {
+		p := f
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(c.Folder, p)
+		}
+		rel, err := filepath.Rel(c.Folder, p)
+		if err != nil || !filepath.IsLocal(rel) || !finding.SafeInQuotes(rel) {
+			return DockerCommand{}, false
+		}
+		if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
+			return DockerCommand{}, false
+		}
+		b.WriteString(" -f " + quote(rel))
+	}
+	b.WriteString(" up -d")
+	return DockerCommand{Folder: c.Folder, Command: b.String()}, true
+}
+
+// unusedRefs returns every tag of every image of the unused entry that
+// passes the check of ruling R562, sorted. docker rmi of one tag of an
+// image with two tags only removes that tag, so every tag is named.
+func unusedRefs(fs []finding.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		tags := []string{f.Component.Location.ImageRef}
+		if d := f.Component.Docker; d != nil && len(d.Tags) > 0 {
+			tags = d.Tags
+		}
+		for _, t := range tags {
+			if safeRef(t) && !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// imageRefs returns the image refs of the findings of an entry, sorted.
+func imageRefs(fs []finding.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		if r := f.Component.Location.ImageRef; r != "" && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// alsoUsedBy returns the other entries that use the images of an entry,
+// sorted, without the entry itself.
+func alsoUsedBy(id string, fs []finding.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		for _, u := range usesOf(f.Component) {
+			if u != id && !slices.Contains(out, u) {
+				out = append(out, u)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// The checks of ruling R562 for a value from Docker, a Compose file or a
+// Dockerfile that goes into a command. Docker refs and Compose names have
+// these forms; a value of any other form gives no command, never a quoted
+// guess. A value never starts with "-", so none reads as an option.
+var (
+	refRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]*$`)
+	serviceRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	// projectRe is the rule of Compose for a project name.
+	projectRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+)
+
+// safeRef reports whether an image reference may go into a command: the
+// form of ruling R562, with at most one "@" (the digest).
+func safeRef(ref string) bool {
+	return refRe.MatchString(ref) && strings.Count(ref, "@") <= 1
+}
+
+// safeFolder reports whether a folder may be the folder of a command: an
+// absolute path that is safe in single quotes, because the app copies it as
+// cd '<folder>'.
+func safeFolder(dir string) bool {
+	return filepath.IsAbs(dir) && finding.SafeInQuotes(dir)
+}
+
+// quote puts a checked value in single quotes. Every value of a command is
+// quoted, also a ref whose form needs none, so that no later change of a
+// check can let a value split into two words (controller ruling on Task 7).
+func quote(s string) string {
+	return "'" + s + "'"
+}
+
+func quoteAll(ss []string) []string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = quote(s)
+	}
+	return out
+}

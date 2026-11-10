@@ -96,6 +96,7 @@ var reasonSentences = map[string]string{
 	ReasonMayBeBehind:  "Flare cannot tell if this has the latest security fixes. It may be behind.",
 	ReasonOutOfSupport: "The maker no longer gives security fixes for this version. Move to a version that is still supported.",
 	ReasonSecurityFix:  "This has a known security flaw. Update when you can.",
+	ReasonUnused:       "Not used on this Mac: no container, Compose file or shipped Dockerfile uses this image, so its flaws cannot do harm now. Remove it, or pull a new copy before you use it.",
 }
 
 // Texts gives the sentence of each code it knows. A code that it does not

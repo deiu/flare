@@ -224,21 +224,28 @@ func TestAScanWithNoCoverageChecksNothing(t *testing.T) {
 	checkThing(t, check, thingOf(t, appComp("/Applications/Arc.app")), checkWant{reason: things.NotCheckedScanIncomplete})
 }
 
-// TestARepoIsCheckedOnlyWhenEveryAreaOfItIs covers a repo with a lock file
-// (code area) and a Dockerfile (docker area): an error in either part keeps
-// the repo from being done.
-func TestARepoIsCheckedOnlyWhenEveryAreaOfItIs(t *testing.T) {
+// TestADockerfileErrorStopsItsEntryAndNotTheRepoBesideIt covers a repo
+// with a lock file (code area) and a Dockerfile (docker area). The base
+// image is an entry of the Docker group (R566), so an error of the
+// Dockerfile keeps that entry from being done and leaves the repo checked.
+func TestADockerfileErrorStopsItsEntryAndNotTheRepoBesideIt(t *testing.T) {
 	f1 := finding.Finding{Key: finding.Key(lockPkg("/f/app/package-lock.json"), finding.KindVuln, "CVE-1"),
 		Component: lockPkg("/f/app/package-lock.json"), Kind: finding.KindVuln, VulnID: "CVE-1", Tier: finding.Top}
 	f2 := finding.Finding{Key: finding.Key(baseImage("/f/app/Dockerfile"), finding.KindEOL, "eol:node:16"),
 		Component: baseImage("/f/app/Dockerfile"), Kind: finding.KindEOL, VulnID: "eol:node:16", Tier: finding.Top}
 	got := things.Build([]finding.Finding{f1, f2})
-	if len(got) != 1 {
-		t.Fatalf("Build gave %d things, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("Build gave %d things, want the repo and the entry of the Dockerfile", len(got))
 	}
 	errs := errsOf(map[string][]string{AreaDocker: {"/f/app/Dockerfile: cannot read"}})
 	check := checkedPlace(coversAll, nil, errs, nil)
-	checkThing(t, check, got[0], checkWant{reason: things.NotCheckedScanIncomplete})
+	for _, th := range got {
+		want := checkWant{ok: true}
+		if th.Kind == things.KindDockerEntry {
+			want = checkWant{reason: things.NotCheckedScanIncomplete}
+		}
+		checkThing(t, check, th, want)
+	}
 }
 
 // TestThingsGivesEachComponentKindTheEnginesArea keeps the copy of areaOf in

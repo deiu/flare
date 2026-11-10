@@ -516,7 +516,7 @@ func TestAMarkThatEndsWhileDockerIsOffAlertsWhenDockerComesBack(t *testing.T) {
 	o := tomorrowOptions(t)
 	o.Docker = running.connect
 	out := scanAt(t, o, 1, false)
-	th := thingOfKind(t, mustThings(t, out), things.KindImage)
+	th := thingOfKind(t, mustThings(t, out), things.KindDockerEntry)
 	if got := alertKeys(out, th.FindingKeys...); len(got) == 0 || !slices.Equal(got, th.FindingKeys) {
 		t.Fatalf("alert keys at hour 1 = %v, want %v", got, th.FindingKeys)
 	}
@@ -527,7 +527,7 @@ func TestAMarkThatEndsWhileDockerIsOffAlertsWhenDockerComesBack(t *testing.T) {
 	// Cleanup.
 	o.Docker = dockerStopped
 	for _, h := range []int{2, 10 + 7*24 + 1} {
-		got := thingOfKind(t, mustThings(t, scanAt(t, o, h, false)), things.KindImage)
+		got := thingOfKind(t, mustThings(t, scanAt(t, o, h, false)), things.KindDockerEntry)
 		if got.NotChecked != inventory.ReasonDockerNotRunning {
 			t.Fatalf("hour %d: image = %+v, want it kept as not checked", h, got)
 		}

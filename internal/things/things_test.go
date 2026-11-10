@@ -1,7 +1,6 @@
 package things
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -364,32 +363,6 @@ func TestTheActionsOfAThingAreTheMergedGroups(t *testing.T) {
 	}
 }
 
-func TestARepoHoldsItsPackagesAndItsDockerfileBaseImage(t *testing.T) {
-	const repo = "/r/app"
-	got := Build([]finding.Finding{
-		fnd(pkg(repo, "lodash"), "CVE-2026-30", feed.SeverityHigh, action(finding.ActionBumpDependency)),
-		fnd(pkg(repo, "minimist"), "CVE-2026-31", feed.SeverityCritical, action(finding.ActionBumpDependency)),
-		fnd(baseImage(repo, repo+"/Dockerfile"), "eol:nodejs:16", feed.SeverityUnknown, eol, action(finding.ActionRebuildImage)),
-	})
-	if len(got) != 1 {
-		t.Fatalf("things = %q, want one repo thing", ids(got))
-	}
-	th := got[0]
-	if th.ID != "repo|"+repo || th.Place != PlaceCode || th.Kind != KindRepo {
-		t.Errorf("thing = %s %s %s, want repo|%s in your code", th.ID, th.Place, th.Kind, repo)
-	}
-	if th.Effort.Code != EffortCodeChange || th.Action.Type != finding.ActionBumpDependency {
-		t.Errorf("effort %q, action %q; want %q and bump_dependency", th.Effort.Code, th.Action.Type, EffortCodeChange)
-	}
-	wantPaths := map[string][]string{
-		"code":   {repo + "/package-lock.json"},
-		"docker": {repo + "/Dockerfile"},
-	}
-	if !reflect.DeepEqual(th.Paths, wantPaths) {
-		t.Errorf("paths = %v, want %v", th.Paths, wantPaths)
-	}
-}
-
 func TestTheThingIDDoesNotChangeWhenTheVersionChanges(t *testing.T) {
 	const vscode = "/Users/me/.vscode/extensions"
 	tests := []struct {
@@ -433,13 +406,15 @@ func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
 		{"a Firefox extension", extension("/Users/me/Firefox/Profiles/a.default/extensions", "ublock@example", "1.0"),
 			"extension|/Users/me/Firefox/Profiles/a.default|ublock@example", PlaceMac, KindExtension},
 		{"a code dependency", pkg("/r/app", "lodash"), "repo|/r/app", PlaceCode, KindRepo},
-		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "repo|/r/app", PlaceCode, KindRepo},
+		// A base image is an entry of the Docker group, in the code place
+		// (ruling R553).
+		{"a Dockerfile base image", baseImage("/r/app", "/r/app/api/Dockerfile"), "docker|from|/r/app/api/Dockerfile|node:16|tag", PlaceCode, KindDockerEntry},
 		// The group of a linked worktree is its main folder, and the group of
 		// a project in the home folder kept in Git is the project folder
 		// (ruling R436). The things use it in place of the repo.
 		{"a code dependency of a linked worktree", grouped(pkg("/r/app/.claude/worktrees/x", "lodash"), "/r/app"), "repo|/r/app", PlaceCode, KindRepo},
 		{"a Dockerfile base image of a project in the home repo", grouped(baseImage("/Users/me", "/Users/me/dev/proj/Dockerfile"), "/Users/me/dev/proj"),
-			"repo|/Users/me/dev/proj", PlaceCode, KindRepo},
+			"docker|from|/Users/me/dev/proj/Dockerfile|node:16|tag", PlaceCode, KindDockerEntry},
 		{"a package in a Docker image", imagePkg("api:latest", "openssl"), "image|api:latest", PlaceMac, KindImage},
 	}
 	for _, tt := range tests {
