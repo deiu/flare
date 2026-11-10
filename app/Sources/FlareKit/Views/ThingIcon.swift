@@ -50,6 +50,7 @@ struct NoIcons: IconSource {
 /// WorkspaceIcons reads icons from this Mac with NSWorkspace. Both calls are
 /// local lookups; none makes a network request.
 public struct WorkspaceIcons: IconSource {
+    /// Makes the source; it holds no state.
     public init() {}
 
     public func icon(for thing: Thing) -> NSImage? {
@@ -65,15 +66,10 @@ public struct WorkspaceIcons: IconSource {
     }
 }
 
-private struct IconSourceKey: EnvironmentKey {
-    static let defaultValue: any IconSource = NoIcons()
-}
-
 extension EnvironmentValues {
-    var iconSource: any IconSource {
-        get { self[IconSourceKey.self] }
-        set { self[IconSourceKey.self] = newValue }
-    }
+    /// iconSource gives the icons of the rows. The default has none, so every
+    /// thing shows its glyph tile, in a test or a preview.
+    @Entry public var iconSource: any IconSource = NoIcons()
 }
 
 /// ThingIcon is the icon of a thing: the image of the source, else the glyph
@@ -90,15 +86,7 @@ struct ThingIcon: View {
                 .interpolation(.high)
                 .frame(width: size, height: size)
         } else {
-            let glyph = Glyph.of(kind: thing.kind, name: thing.name)
-            RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-                .fill(glyph.tint.opacity(0.14))
-                .frame(width: size, height: size)
-                .overlay {
-                    Image(systemName: glyph.symbol)
-                        .font(.system(size: size * 0.5, weight: .regular))
-                        .foregroundStyle(glyph.tint)
-                }
+            GlyphTile(thing: thing, size: size)
         }
     }
 }

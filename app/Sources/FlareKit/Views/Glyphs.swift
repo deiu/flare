@@ -62,6 +62,25 @@ enum Glyph: Equatable, Sendable {
     }
 }
 
+/// GlyphTile is the rounded tile with the glyph of a thing and no marker.
+/// ThingTile and ThingIcon both draw it, so the two never drift apart.
+struct GlyphTile: View {
+    let thing: Thing
+    let size: CGFloat
+
+    var body: some View {
+        let glyph = Glyph.of(kind: thing.kind, name: thing.name)
+        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
+            .fill(glyph.tint.opacity(0.14))
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: glyph.symbol)
+                    .font(.system(size: size * 0.5, weight: .regular))
+                    .foregroundStyle(glyph.tint)
+            }
+    }
+}
+
 /// ThingTile is the rounded tile with the glyph of a thing and its severity
 /// marker in the lower right corner, as on board D.
 struct ThingTile: View {
@@ -74,15 +93,7 @@ struct ThingTile: View {
     var behind: Color = Theme.surface
 
     var body: some View {
-        let glyph = Glyph.of(kind: thing.kind, name: thing.name)
-        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-            .fill(glyph.tint.opacity(0.14))
-            .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: glyph.symbol)
-                    .font(.system(size: size * 0.5, weight: .regular))
-                    .foregroundStyle(glyph.tint)
-            }
+        GlyphTile(thing: thing, size: size)
             .overlay(alignment: .bottomTrailing) {
                 SeverityMarker(notSure: thing.notSure, side: size >= 36 ? 10 : 9, behind: behind)
                     .offset(x: 3, y: 3)
