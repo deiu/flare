@@ -36,7 +36,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 6. The use in a scan, and the stored use of files | Done, reviewed | `ce21d1a`, `ad0b2c1` |
 | 7. The entries of the group | Done, reviewed | `9fbc28b`, `186a68b`, `de68864`, `48ae6cf`, `a0e5e2a` |
 | 8. The group in the output, and Ignore on one entry | Done, reviewed | `c39c43b`, `7d01709`, `83c30bb` |
-| 9. The group in the MCP tools | Not started | |
+| 9. The group in the MCP tools | Done, reviewed | `db7e10e`, `5d511cb` |
 | 10. The app reads the group | Not started | |
 | 11. The group view, its row and its card | Not started | |
 | 12. Docs | Not started | |
