@@ -1,0 +1,54 @@
+{
+  "Records": {
+    "alpine-v3.20": {
+      "id": "ALPINE-CVE-2099-90002",
+      "aliases": [
+        "CVE-2099-90002"
+      ],
+      "modified": "2026-11-01T00:00:00Z",
+      "kind": "vuln",
+      "summary": "A hand-written flaw in yt-dlp.",
+      "severity": {
+        "level": "unknown",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Alpine:v3.20",
+          "package": "yt-dlp",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "0-r0"
+                },
+                {
+                  "introduced": "2021.04.11-r0"
+                },
+                {
+                  "fixed": "2023.09.24-r0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "0-r0",
+              "2023.09.24-r0"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/ALPINE-CVE-2099-90002",
+        "https://security.alpinelinux.org/vuln/CVE-2099-90002"
+      ]
+    }
+  },
+  "Warnings": null
+}

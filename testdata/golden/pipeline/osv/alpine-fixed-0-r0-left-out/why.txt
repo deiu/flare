@@ -1,0 +1,2 @@
+The yt-dlp entries of Alpine v3.20 to v3.24, whose only fix is 0-r0 (Alpine writes it for "never affected in this branch"), leave, also with an introduced version that is not 0 (design 4.4, ruling R520), and the v3.19 entry with the real fix 2023.09.24-r0 stays in the alpine-v3.19 record.
+source: cache osv/Alpine all.zip

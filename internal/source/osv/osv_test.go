@@ -512,6 +512,11 @@ func (h *harness) setExtra(extra string) {
 	}
 }
 
+// TestOSVConverterVersionChangeForcesFull covers R519: a run whose stored
+// converter version differs from the code is full, so every record is
+// converted by the current rules, and the run after it is incremental again.
+// A bare array is the state of a build before the version, which reads as
+// version 1.
 func TestOSVConverterVersionChangeForcesFull(t *testing.T) {
 	cursorIDs := `"A-4"`
 	rows := []struct {
@@ -519,7 +524,7 @@ func TestOSVConverterVersionChangeForcesFull(t *testing.T) {
 		extra    string
 		wantFull bool
 	}{
-		{"a state from before the field (a bare array)", `[` + cursorIDs + `]`, false},
+		{"a state from before the field (a bare array)", `[` + cursorIDs + `]`, converterVersion != 1},
 		{"the current version", fmt.Sprintf(`{"at_cursor":[%s],"converter_version":%d}`, cursorIDs, converterVersion), false},
 		{"another version", fmt.Sprintf(`{"at_cursor":[%s],"converter_version":%d}`, cursorIDs, converterVersion+1), true},
 	}
@@ -540,18 +545,52 @@ func TestOSVConverterVersionChangeForcesFull(t *testing.T) {
 					t.Fatalf("stored converter version %d, want %d", got, converterVersion)
 				}
 			}
+			// The state that the run wrote holds the current version, so the
+			// next run is incremental, not full at every run.
+			h.f.zipHits.Store(0)
+			h.sync()
+			if n := h.f.zipHits.Load(); n != 0 {
+				t.Fatalf("the run after it requested all.zip %d times, want an incremental run", n)
+			}
 		})
 	}
 }
 
-func TestOSVKeepsTheIDsAtTheCursorOfAnOldState(t *testing.T) {
-	h := newHarness(t)
-	h.seedFour()
-	h.sync()
-	h.setExtra(`["A-4"]`)
-	h.f.recordHits.Store(0)
-	h.sync()
-	if h.f.recordHits.Load() != 0 {
-		t.Fatalf("fetched %d record files, want 0: the ID at the cursor was read again", h.f.recordHits.Load())
+// TestOSVFullRunWithNoNewerRecordKeepsTheCursor covers the full run that
+// reads no line of modified_id.csv: it keeps the old cursor and the IDs at
+// that cursor, also those of a bare array, and still writes the version, so
+// the next run neither reads those IDs again nor runs full again.
+func TestOSVFullRunWithNoNewerRecordKeepsTheCursor(t *testing.T) {
+	rows := []struct{ name, extra string }{
+		{"a state from before the field (a bare array)", `["A-4"]`},
+		{"another version", fmt.Sprintf(`{"at_cursor":["A-4"],"converter_version":%d}`, converterVersion+1)},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.seedFour()
+			h.sync()
+			before := h.cursor()
+			h.setExtra(row.extra)
+			h.f.mu.Lock()
+			h.f.csv = nil
+			h.f.mu.Unlock()
+			h.f.zipHits.Store(0)
+			h.sync()
+			if h.f.zipHits.Load() == 0 {
+				t.Fatal("the run was not full")
+			}
+			st, err := h.st.SourceState("osv:npm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Cursor != before {
+				t.Fatalf("cursor %q, want the old cursor %q", st.Cursor, before)
+			}
+			got := readExtra(st.Extra)
+			if got.ConverterVersion != converterVersion || len(got.AtCursor) != 1 || got.AtCursor[0] != "A-4" {
+				t.Fatalf("state extra %+v, want the IDs [A-4] and version %d", got, converterVersion)
+			}
+		})
 	}
 }

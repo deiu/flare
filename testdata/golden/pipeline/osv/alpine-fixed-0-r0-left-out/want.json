@@ -1,0 +1,48 @@
+{
+  "Records": {
+    "alpine-v3.19": {
+      "id": "ALPINE-CVE-2023-40581",
+      "aliases": [
+        "CVE-2023-40581"
+      ],
+      "modified": "2026-11-03T06:32:02.643021524Z",
+      "kind": "vuln",
+      "summary": "yt-dlp is a youtube-dl fork with additional features and fixes. yt-dlp allows the user to provide shell command lines to be executed at various stages in its download steps through the `--exec` flag.…",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Alpine:v3.19",
+          "package": "yt-dlp",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "2021.04.11"
+                },
+                {
+                  "fixed": "2023.09.24-r0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2023.09.24-r0"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/ALPINE-CVE-2023-40581",
+        "https://security.alpinelinux.org/vuln/CVE-2023-40581"
+      ]
+    }
+  },
+  "Warnings": null
+}

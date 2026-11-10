@@ -1,0 +1,2 @@
+A record that names the linux kernel and bluez in Debian 12, 13 and 14 keeps one record in each release shard with only the bluez entry: the kernel entry leaves (design 4.1), and the real package beside it stays in the same shard.
+source: cache osv/Debian all.zip

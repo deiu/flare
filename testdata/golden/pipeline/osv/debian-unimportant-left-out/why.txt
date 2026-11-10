@@ -1,0 +1,2 @@
+The botan entry of Debian:13, which Debian rates unimportant, leaves (design 4.3), and the botan entry of Debian:12, rated not yet assigned, stays in the debian-12 record, because a flaw with no rating yet is a real flaw.
+source: cache osv/Debian all.zip

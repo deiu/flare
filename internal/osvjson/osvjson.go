@@ -90,7 +90,9 @@ func Parse(b []byte) (Vuln, error) {
 
 // Convert returns one record per shard, keyed by shard ID, for the affected
 // entries whose ecosystem base (text before the first ":") equals base. It
-// also returns human-readable warnings. It does not look at Withdrawn.
+// also returns human-readable warnings. It does not look at Withdrawn. It
+// leaves out each entry that leftOut names, and a shard with no entry left
+// gets no record.
 func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 	var warns []string
 	out := map[string]feed.Record{}
@@ -99,6 +101,11 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 	for _, a := range v.Affected {
 		eco := a.Package.Ecosystem
 		if b, _, _ := strings.Cut(eco, ":"); b != base {
+			continue
+		}
+		// The check comes before the template, so that a record whose
+		// entries all leave builds nothing and gives no warning.
+		if leftOut(a) {
 			continue
 		}
 		if template == nil {
@@ -134,6 +141,64 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 		out[shard] = rec
 	}
 	return out, warns
+}
+
+// leftOut reports whether the feed leaves out the affected entry, because the
+// source data shows that it can never apply to a container or a Mac
+// (hide-only-on-evidence.md, ruling R520). Each filter reads only a fact of
+// the entry, never a guess. An entry that leaves is skipped before the record
+// is built, so a shard with no entry left gets no record, and the sweep of a
+// full run or the shard delete of an incremental run removes its stored copy.
+func leftOut(a Affected) bool {
+	eco := a.Package.Ecosystem
+	if feed.LeftOutSource(eco, a.Package.Name) {
+		return true
+	}
+	if strings.HasPrefix(eco, "Debian:") && debianUrgency(a.EcosystemSpecific) == "unimportant" {
+		return true
+	}
+	if strings.HasPrefix(eco, "Alpine:") && alpineNeverAffected(a) {
+		return true
+	}
+	return false
+}
+
+// alpineNeverAffected reports whether the only fix of the entry is "0-r0",
+// which Alpine's security tracker writes for "never affected in this branch"
+// (design 4.4). Any other version data makes the entry stay, because then
+// the 0-r0 is not the whole story (R520): a versions list, a second fixed
+// event, or a last_affected or limit event. It reads the raw ranges, so a
+// range that convertAffected later drops still counts.
+func alpineNeverAffected(a Affected) bool {
+	if len(a.Versions) > 0 {
+		return false
+	}
+	var fixes []string
+	for _, r := range a.Ranges {
+		for _, e := range r.Events {
+			if e.LastAffected != "" || e.Limit != "" {
+				return false
+			}
+			if e.Fixed != "" {
+				fixes = append(fixes, e.Fixed)
+			}
+		}
+	}
+	return len(fixes) == 1 && fixes[0] == "0-r0"
+}
+
+// debianUrgency is the urgency that the Debian security tracker gives the
+// entry. Debian rates a flaw "unimportant" when it does not matter in Debian
+// (design 4.3); "end-of-life" and "not yet assigned" are real flaws and stay.
+// A block that does not parse gives "", so the entry stays (R520).
+func debianUrgency(raw json.RawMessage) string {
+	var es struct {
+		Urgency string `json:"urgency"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &es) != nil {
+		return ""
+	}
+	return es.Urgency
 }
 
 func kind(id string) string {

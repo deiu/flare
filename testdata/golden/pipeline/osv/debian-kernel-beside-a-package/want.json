@@ -1,0 +1,134 @@
+{
+  "Records": {
+    "debian-12": {
+      "id": "DEBIAN-CVE-2021-0129",
+      "aliases": [
+        "CVE-2021-0129"
+      ],
+      "modified": "2026-10-23T18:04:48.741136276Z",
+      "kind": "vuln",
+      "summary": "Improper access control in BlueZ may allow an authenticated user to potentially enable information disclosure via adjacent access.",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:12",
+          "package": "bluez",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "5.55-3.1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "5.55-3.1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-2021-0129",
+        "https://security-tracker.debian.org/tracker/CVE-2021-0129"
+      ]
+    },
+    "debian-13": {
+      "id": "DEBIAN-CVE-2021-0129",
+      "aliases": [
+        "CVE-2021-0129"
+      ],
+      "modified": "2026-10-23T18:04:48.741136276Z",
+      "kind": "vuln",
+      "summary": "Improper access control in BlueZ may allow an authenticated user to potentially enable information disclosure via adjacent access.",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:13",
+          "package": "bluez",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "5.55-3.1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "5.55-3.1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-2021-0129",
+        "https://security-tracker.debian.org/tracker/CVE-2021-0129"
+      ]
+    },
+    "debian-14": {
+      "id": "DEBIAN-CVE-2021-0129",
+      "aliases": [
+        "CVE-2021-0129"
+      ],
+      "modified": "2026-10-23T18:04:48.741136276Z",
+      "kind": "vuln",
+      "summary": "Improper access control in BlueZ may allow an authenticated user to potentially enable information disclosure via adjacent access.",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:14",
+          "package": "bluez",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "5.55-3.1"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "5.55-3.1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-2021-0129",
+        "https://security-tracker.debian.org/tracker/CVE-2021-0129"
+      ]
+    }
+  },
+  "Warnings": null
+}

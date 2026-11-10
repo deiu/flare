@@ -1,0 +1,2 @@
+The linux entry of Debian:13 and the linux-6.12 backport entry of Debian:12 both leave, because a container runs on the host kernel and a Mac never runs a Debian kernel (design 4.1, the exact pattern ^linux(-[0-9]+\.[0-9]+)?$), so the record has no shard.
+source: cache osv/Debian all.zip

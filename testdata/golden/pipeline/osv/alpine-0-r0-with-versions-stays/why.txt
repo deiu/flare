@@ -1,0 +1,2 @@
+An Alpine entry whose only fix is 0-r0 but that also lists a version stays, with its range and its versions list, because the list says that a version is affected, so the 0-r0 is not the whole story (ruling R520).
+source: hand-written; the OSV cache has no Alpine entry with 0-r0 and a versions list

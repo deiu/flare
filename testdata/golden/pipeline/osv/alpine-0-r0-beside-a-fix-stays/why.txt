@@ -1,0 +1,2 @@
+An Alpine entry with 0-r0 and a real fix (2023.09.24-r0) in the same entry stays as it is, because only an entry whose one fix is 0-r0 means "never affected in this branch" (ruling R520).
+source: hand-written; the OSV cache has no Alpine entry with 0-r0 beside another fix

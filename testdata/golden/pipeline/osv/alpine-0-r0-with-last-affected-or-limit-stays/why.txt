@@ -1,0 +1,2 @@
+Two Alpine entries whose only fix is 0-r0 stay, one with a last_affected bound (alpine-v3.20) and one with a limit (alpine-v3.21), because that bound is version data that the 0-r0 rule does not explain (ruling R520).
+source: hand-written; the OSV cache has no Alpine entry with 0-r0 and last_affected or limit

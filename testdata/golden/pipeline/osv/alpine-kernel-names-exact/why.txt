@@ -1,0 +1,2 @@
+The linux-virt and linux-edge entries leave, because they are Alpine kernels (design 4.4b, exact names), and the linux-headers entry stays in the alpine-v3.20 record, because in Alpine it is a package of its own, not a kernel.
+source: hand-written; the OSV cache has no Alpine linux-virt, linux-edge or linux-headers entry

@@ -1,0 +1,2 @@
+The linux-lts entries of Alpine v3.18 to v3.23 leave, because linux-lts is an Alpine kernel and a container runs on the host kernel (design 4.4b), so the record has no shard.
+source: cache osv/Alpine all.zip

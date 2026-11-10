@@ -1,0 +1,2 @@
+The shim entry of Debian:10 leaves, because shim is the boot loader, code that a container never runs (design 4.2), so the record has no shard.
+source: cache osv/Debian all.zip

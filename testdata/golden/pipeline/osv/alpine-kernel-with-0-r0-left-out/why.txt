@@ -1,0 +1,2 @@
+Both linux-lts entries leave, the one with 0-r0 (alpine-v3.20) and the one with a real fix (alpine-v3.21), because linux-lts is an Alpine kernel and a container runs on the host kernel (design 4.4b); the kernel name decides before the fix does, so the record has no shard.
+source: hand-written; the OSV cache has no Alpine kernel entry with 0-r0

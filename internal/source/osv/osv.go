@@ -139,7 +139,9 @@ func (r *run) csvLines(ctx context.Context, fn func(ts time.Time, id string) boo
 // converted again, as for cvelist (R427). Raise it with every change to the
 // conversion that changes a record (R519). A full run downloads all.zip of
 // each OSV ecosystem again, so the first run after a change is long.
-const converterVersion = 1
+// Version 2 is the feed noise filters (design 4.1 to 4.4b, ruling R520),
+// whose set feed.FilterSet "1" names (R521).
+const converterVersion = 2
 
 // stateExtra is the shape of State.Extra of an OSV source.
 type stateExtra struct {

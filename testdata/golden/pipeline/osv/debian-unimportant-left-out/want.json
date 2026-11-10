@@ -1,0 +1,51 @@
+{
+  "Records": {
+    "debian-12": {
+      "id": "DEBIAN-CVE-2024-50382",
+      "aliases": [
+        "CVE-2024-50382"
+      ],
+      "modified": "2026-11-02T12:03:06.787248018Z",
+      "kind": "vuln",
+      "summary": "Botan before 3.6.0, when certain LLVM versions are used, has compiler-induced secret-dependent control flow in lib/utils/ghash/ghash.cpp in GHASH in AES-GCM. There is a branch instead of an XOR with…",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "Debian:12",
+          "package": "botan",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.19.3+dfsg-1+deb12u1"
+                }
+              ]
+            }
+          ],
+          "versions": [
+            "2.19.3+dfsg-1"
+          ],
+          "action": {
+            "type": "rebuild_image",
+            "fixed_versions": [
+              "2.19.3+dfsg-1+deb12u1"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/DEBIAN-CVE-2024-50382",
+        "https://security-tracker.debian.org/tracker/CVE-2024-50382"
+      ]
+    }
+  },
+  "Warnings": null
+}

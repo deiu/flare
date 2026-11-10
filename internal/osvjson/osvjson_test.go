@@ -288,3 +288,103 @@ func TestConvertGoImports(t *testing.T) {
 		t.Fatalf("bad ecosystem_specific: %+v warns=%v", bad, warns)
 	}
 }
+
+// TestConvertLeavesOutTheEntriesThatCanNeverApply covers the filters of
+// design sections 4.1 to 4.4b and ruling R520: an entry that a filter names
+// is skipped, a record keeps its other entries in each shard, and a shard
+// with no entry left gets no record. Each row lists the entries it expects
+// by shard, as "<ecosystem>/<package>".
+func TestConvertLeavesOutTheEntriesThatCanNeverApply(t *testing.T) {
+	rng := func(events ...Event) []Range { return []Range{{Type: "ECOSYSTEM", Events: events}} }
+	intro := func(v string) Event { return Event{Introduced: v} }
+	fixed := func(v string) Event { return Event{Fixed: v} }
+	entry := func(eco, name string, ranges []Range) Affected {
+		return Affected{Package: Package{Ecosystem: eco, Name: name}, Ranges: ranges}
+	}
+	urgency := func(a Affected, raw string) Affected {
+		a.EcosystemSpecific = []byte(raw)
+		return a
+	}
+	versions := func(a Affected, vs ...string) Affected {
+		a.Versions = vs
+		return a
+	}
+	debFix := rng(intro("0"), fixed("1.0-1"))
+	alpFix := rng(intro("0"), fixed("1.2-r0"))
+	zero := rng(intro("0"), fixed("0-r0"))
+
+	rows := []struct {
+		name     string
+		base     string
+		affected []Affected
+		want     map[string][]string
+	}{
+		{"kernel entry alone", "Debian", []Affected{entry("Debian:12", "linux", debFix)}, nil},
+		{"versioned kernel entry alone", "Debian", []Affected{entry("Debian:12", "linux-6.12", debFix)}, nil},
+		{"kernel entry beside a real package", "Debian", []Affected{
+			entry("Debian:12", "linux", debFix), entry("Debian:12", "openssl", debFix),
+		}, map[string][]string{"debian-12": {"Debian:12/openssl"}}},
+		{"kernel entry in one release, a real package in another", "Debian", []Affected{
+			entry("Debian:12", "linux", debFix), entry("Debian:13", "openssl", debFix),
+		}, map[string][]string{"debian-13": {"Debian:13/openssl"}}},
+		{"intel-microcode", "Debian", []Affected{entry("Debian:12", "intel-microcode", debFix)}, nil},
+		{"amd64-microcode", "Debian", []Affected{entry("Debian:12", "amd64-microcode", debFix)}, nil},
+		{"firmware-nonfree", "Debian", []Affected{entry("Debian:12", "firmware-nonfree", debFix)}, nil},
+		{"shim", "Debian", []Affected{entry("Debian:12", "shim", debFix)}, nil},
+		{"zfs-linux", "Debian", []Affected{entry("Debian:12", "zfs-linux", debFix)}, nil},
+		{"nvidia-open-gpu-kernel-modules", "Debian", []Affected{entry("Debian:12", "nvidia-open-gpu-kernel-modules", debFix)}, nil},
+		{"qemu stays", "Debian", []Affected{entry("Debian:12", "qemu", debFix)},
+			map[string][]string{"debian-12": {"Debian:12/qemu"}}},
+		{"unimportant", "Debian", []Affected{
+			urgency(entry("Debian:12", "botan", debFix), `{"urgency":"unimportant"}`),
+			urgency(entry("Debian:13", "botan", debFix), `{"urgency":"low"}`),
+		}, map[string][]string{"debian-13": {"Debian:13/botan"}}},
+		{"end-of-life stays", "Debian", []Affected{urgency(entry("Debian:12", "botan", debFix), `{"urgency":"end-of-life"}`)},
+			map[string][]string{"debian-12": {"Debian:12/botan"}}},
+		{"not yet assigned stays", "Debian", []Affected{urgency(entry("Debian:12", "botan", debFix), `{"urgency":"not yet assigned"}`)},
+			map[string][]string{"debian-12": {"Debian:12/botan"}}},
+		{"an ecosystem_specific that does not parse stays", "Debian", []Affected{urgency(entry("Debian:12", "botan", debFix), `["unimportant"]`)},
+			map[string][]string{"debian-12": {"Debian:12/botan"}}},
+		{"Alpine introduced 0, fixed 0-r0", "Alpine", []Affected{entry("Alpine:v3.20", "yt-dlp", zero)}, nil},
+		{"Alpine introduced 2021.04.11, fixed 0-r0", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", rng(intro("2021.04.11"), fixed("0-r0"))),
+		}, nil},
+		{"Alpine fixed 0-r0 and fixed 1.2-r0 stays", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", []Range{zero[0], alpFix[0]}),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine fixed 0-r0 with a versions list stays", "Alpine", []Affected{
+			versions(entry("Alpine:v3.20", "yt-dlp", zero), "2021.04.11-r0"),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine fixed 0-r0 with last_affected stays", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", []Range{zero[0], {Type: "ECOSYSTEM", Events: []Event{intro("2"), {LastAffected: "2.1-r0"}}}}),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine fixed 0-r0 with limit stays", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", rng(intro("0"), fixed("0-r0"), Event{Limit: "3-r0"})),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine linux-lts", "Alpine", []Affected{entry("Alpine:v3.20", "linux-lts", alpFix)}, nil},
+		{"Ubuntu linux stays", "Ubuntu", []Affected{entry("Ubuntu:24.04:LTS", "linux", debFix)},
+			map[string][]string{"ubuntu-24.04-lts": {"Ubuntu:24.04:LTS/linux"}}},
+		{"Ubuntu unimportant stays", "Ubuntu", []Affected{urgency(entry("Ubuntu:24.04:LTS", "botan", debFix), `{"urgency":"unimportant"}`)},
+			map[string][]string{"ubuntu-24.04-lts": {"Ubuntu:24.04:LTS/botan"}}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			recs, _ := Convert(Vuln{ID: "X-1", Affected: row.affected}, row.base)
+			got := map[string][]string{}
+			for shard, rec := range recs {
+				// A shard with a record and no entry still shows.
+				got[shard] = nil
+				for _, a := range rec.Affected {
+					got[shard] = append(got[shard], a.Ecosystem+"/"+a.Package)
+				}
+			}
+			want := row.want
+			if want == nil {
+				want = map[string][]string{}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("entries by shard = %v, want %v", got, want)
+			}
+		})
+	}
+}

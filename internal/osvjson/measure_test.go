@@ -16,7 +16,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 )
 
-// sampleDir holds about 200 real OSV records picked by shape from the
+// sampleDir holds 184 real OSV records picked by shape from the
 // pipeline's OSV cache (why.txt there says how). One file for each ecosystem
 // base, one upstream record on each line.
 const sampleDir = "../../testdata/golden/pipeline/sample"
