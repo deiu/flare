@@ -455,7 +455,9 @@ func findProofShapes(in proofInputs) proofShapes {
 	sh := proofShapes{variantBases: map[string]bool{}}
 	listed, slimListed := map[string][]string{}, map[string][]string{}
 	for _, r := range in.records {
-		for _, a := range osvjson.Slim(r.rec).Affected {
+		// The expanded form, as the engine reads it: the compact form
+		// (R529) keeps every entry, but its one entry has no action.
+		for _, a := range feed.ExpandRecord(osvjson.Slim(r.rec)).Affected {
 			slimListed[a.Ecosystem+"|"+a.Package] = append(slimListed[a.Ecosystem+"|"+a.Package], a.Versions...)
 		}
 		if r.rec.Kind == feed.KindMalicious && r.shard == "npm" && len(r.rec.Affected) >= 2 {

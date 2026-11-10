@@ -47,12 +47,21 @@ const (
 
 // Record is a slim form of an OSV vulnerability record.
 type Record struct {
-	ID              string     `json:"id"`
-	Aliases         []string   `json:"aliases,omitempty"`
-	Modified        time.Time  `json:"modified"`
-	Kind            string     `json:"kind"`
-	Summary         string     `json:"summary,omitempty"`
-	Severity        Severity   `json:"severity"`
+	ID       string    `json:"id"`
+	Aliases  []string  `json:"aliases,omitempty"`
+	Modified time.Time `json:"modified"`
+	Kind     string    `json:"kind"`
+	// Compact marks the compact form of a malicious record (design 5.3,
+	// R529): CompactRecord left out the fields that equal their derived
+	// value, and ExpandRecord writes them back. The engine database stores
+	// the compact form and expands each record that it reads, so no reader
+	// of the engine sees the flag.
+	Compact bool   `json:"compact,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	// Severity has omitzero for the compact form. Every full record of the
+	// OSV and CVE List converters has a level, so their bytes do not change
+	// (R529).
+	Severity        Severity   `json:"severity,omitzero"`
 	Affected        []Affected `json:"affected,omitempty"`
 	ConfidenceHints []string   `json:"confidence_hints,omitempty"`
 	Refs            []string   `json:"refs,omitempty"`
@@ -67,7 +76,8 @@ type Affected struct {
 	// Imports holds the vulnerable import paths and symbols of a Go record,
 	// so the engine can check whether code calls the vulnerable function.
 	Imports []GoImport `json:"imports,omitempty"`
-	Action  Action     `json:"action"`
+	// Action has omitzero for the compact form, as Record.Severity has.
+	Action Action `json:"action,omitzero"`
 }
 
 // GoImport is one vulnerable Go package. When Symbols is empty, any importer

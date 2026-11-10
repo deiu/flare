@@ -368,3 +368,70 @@ func TestInputsCachedCountsOnlyReturnedInputs(t *testing.T) {
 		t.Errorf("cached with the input returned = %d, want 1", n)
 	}
 }
+
+// maliciousFull and maliciousCompact are one malicious record of one npm
+// package in the full form and in the compact form that the feed ships
+// (design 5.3, R529). The compact line is written by hand, so it is the
+// contract as an engine reads it, not what this build's CompactRecord
+// happens to write.
+const (
+	maliciousFull    = `{"op":"put","id":"MAL-2099-7","vuln":{"id":"MAL-2099-7","modified":"2099-01-01T00:00:00Z","kind":"malicious","summary":"Malicious code in proof-evil (npm)","severity":{"level":"unknown","source":"osv"},"affected":[{"ecosystem":"npm","package":"proof-evil","ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}],"action":{"type":"remove_package"}}],"refs":["https://osv.dev/vulnerability/MAL-2099-7","https://example.com/report"]}}`
+	maliciousCompact = `{"op":"put","id":"MAL-2099-7","vuln":{"id":"MAL-2099-7","modified":"2099-01-01T00:00:00Z","kind":"malicious","compact":true,"affected":[{"ecosystem":"npm","package":"proof-evil","ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]}],"refs":["https://example.com/report"]}}`
+)
+
+// TestACompactRecordGivesTheFindingOfTheFullRecordThroughTheMatchCache
+// checks the one reader of a record that does not go through
+// edb.decodeRecord on its next use: the match cache stores the matched
+// record as JSON and the next scan reads it back with json.Unmarshal. A
+// compact record must give the same finding as the full record in the scan
+// that matches it and in the scan that reuses the stored match, so nothing
+// may act on a leftover compact flag or a field that the expansion fills.
+func TestACompactRecordGivesTheFindingOfTheFullRecordThroughTheMatchCache(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	files := map[string]string{
+		"package.json": `{"name":"app","dependencies":{"proof-evil":"1.0.0"}}`,
+		"package-lock.json": `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+			"":{"name":"app","dependencies":{"proof-evil":"1.0.0"}},
+			"node_modules/proof-evil":{"version":"1.0.0","resolved":"https://registry.npmjs.org/proof-evil/-/proof-evil-1.0.0.tgz","integrity":"sha512-e"}}}`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findings := func(form string) [2][]byte {
+		o := codeOptions(t, builtFeed(t, "seq1", seqFolder(t, "npm", form)), repo)
+		var out [2][]byte
+		for i := range out {
+			res, st, _ := runJSON(t, o)
+			if i == 1 && (st.Matched != 0 || st.Reused == 0) {
+				t.Fatalf("the second scan matched again: %+v", st)
+			}
+			var mal []finding.Finding
+			for _, f := range res.Findings {
+				if f.RecordID == "MAL-2099-7" {
+					mal = append(mal, f)
+				}
+			}
+			if len(mal) != 1 || mal[0].Kind != feed.KindMalicious || mal[0].Summary != "Malicious code in proof-evil (npm)" ||
+				mal[0].Action.Type != feed.ActionRemovePackage || len(mal[0].Proof) == 0 || mal[0].Proof[0] != feed.OSVLinkPrefix+"MAL-2099-7" {
+				t.Fatalf("scan %d: the malicious findings are %+v, want one with the derived title, action and link", i+1, mal)
+			}
+			body, err := json.Marshal(mal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[i] = body
+		}
+		return out
+	}
+	full, compact := findings(maliciousFull), findings(maliciousCompact)
+	for i, name := range []string{"the scan that matches", "the scan that reuses the stored match"} {
+		if !bytes.Equal(compact[i], full[i]) {
+			t.Errorf("%s gives another finding for the compact record:\n got %s\nwant %s", name, compact[i], full[i])
+		}
+	}
+	if !bytes.Equal(full[1], full[0]) {
+		t.Errorf("the full record gives another finding from the match cache:\n got %s\nwant %s", full[1], full[0])
+	}
+}

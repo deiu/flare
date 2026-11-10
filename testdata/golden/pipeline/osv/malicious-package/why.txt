@@ -1,2 +1,2 @@
-A MAL- record is kind malicious, its range has an introduced event and no end, its action is remove_package, and its severity is unknown.
+A MAL- record of one package is kind malicious, its range has an introduced event and no end, and the feed ships it in the compact form (R529): "compact" is true, and the summary "Malicious code in cxp-jquery (npm)", the severity unknown from osv, the action remove_package and the first ref (its osv.dev link) are left out, because each equals the value that the engine derives again when it reads the record.
 source: cache osv/npm all.zip

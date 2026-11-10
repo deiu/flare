@@ -59,8 +59,13 @@ func TestConvertMalicious(t *testing.T) {
 	if !ok || r.Kind != feed.KindMalicious {
 		t.Fatalf("%+v", recs)
 	}
-	if r.Affected[0].Action.Type != feed.ActionRemovePackage {
-		t.Fatalf("action %+v", r.Affected[0].Action)
+	// The feed ships the record in the compact form (R529), so the action
+	// is what an engine reads after the expansion.
+	if !r.Compact {
+		t.Fatalf("the record is not compact: %+v", r)
+	}
+	if a := feed.ExpandRecord(r).Affected[0].Action; a.Type != feed.ActionRemovePackage {
+		t.Fatalf("action %+v", a)
 	}
 }
 

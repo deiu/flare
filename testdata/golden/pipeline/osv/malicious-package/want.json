@@ -4,11 +4,7 @@
       "id": "MAL-2021-1",
       "modified": "2023-09-01T20:12:58Z",
       "kind": "malicious",
-      "summary": "Malicious code in cxp-jquery (npm)",
-      "severity": {
-        "level": "unknown",
-        "source": "osv"
-      },
+      "compact": true,
       "affected": [
         {
           "ecosystem": "npm",
@@ -22,14 +18,10 @@
                 }
               ]
             }
-          ],
-          "action": {
-            "type": "remove_package"
-          }
+          ]
         }
       ],
       "refs": [
-        "https://osv.dev/vulnerability/MAL-2021-1",
         "https://medium.com/checkmarx-security/an-ongoing-open-source-attack-reveals-roots-dating-back-to-2021-4a511979fd98"
       ]
     }

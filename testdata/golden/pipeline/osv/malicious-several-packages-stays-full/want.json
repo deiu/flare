@@ -1,0 +1,65 @@
+{
+  "Records": {
+    "npm": {
+      "id": "MAL-2099-3",
+      "modified": "2099-01-01T00:00:00Z",
+      "kind": "malicious",
+      "summary": "Malicious code in proof-mal-a (npm)",
+      "severity": {
+        "level": "unknown",
+        "source": "osv"
+      },
+      "affected": [
+        {
+          "ecosystem": "npm",
+          "package": "proof-mal-a",
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_package"
+          }
+        },
+        {
+          "ecosystem": "npm",
+          "package": "proof-mal-b",
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_package"
+          }
+        },
+        {
+          "ecosystem": "npm",
+          "package": "proof-mal-c",
+          "versions": [
+            "1.0.0"
+          ],
+          "action": {
+            "type": "remove_package"
+          }
+        }
+      ],
+      "refs": [
+        "https://osv.dev/vulnerability/MAL-2099-3",
+        "https://example.com/campaign"
+      ]
+    }
+  },
+  "Warnings": null
+}

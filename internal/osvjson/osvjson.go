@@ -104,9 +104,11 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 // that the ranges of the same entry already prove affected; only the
 // matcher's own range check may decide that, so it is
 // match.TrimCoveredVersions and not a compare of this package (R528). B3
-// (design 5.3, R529) will write a malicious record in its compact form. Slim
-// may change bytes only, never what the engine finds: the same findings,
-// keys, confidence, reasons, tiers and actions.
+// (design 5.3, R529) then writes a malicious record in its compact form
+// (feed.CompactRecord), after the trim, so the compact entry keeps the
+// trimmed list; the engine expands it when it reads it. Slim may change
+// bytes only, never what the engine finds: the same findings, keys,
+// confidence, reasons, tiers and actions.
 // TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in internal/finding proves
 // this (R527), so every change here must keep it green.
 //
@@ -121,7 +123,7 @@ func Slim(r feed.Record) feed.Record {
 		affected[i] = match.TrimCoveredVersions(affected[i])
 	}
 	r.Affected = affected
-	return r
+	return feed.CompactRecord(r)
 }
 
 // ConvertFull returns one record per shard, keyed by shard ID, for the
@@ -268,7 +270,9 @@ func summary(v Vuln) string {
 }
 
 func refs(v Vuln) []string {
-	first := "https://osv.dev/vulnerability/" + v.ID
+	// The link comes first in every record: the compact form of a
+	// malicious record leaves out exactly this ref (feed.CompactRecord).
+	first := feed.OSVLinkPrefix + v.ID
 	out := []string{first}
 	seen := map[string]bool{first: true}
 	add := func(wantPriority bool) {

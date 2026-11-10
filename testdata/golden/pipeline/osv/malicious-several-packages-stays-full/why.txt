@@ -1,0 +1,2 @@
+A MAL- record that names three packages stays in the full form (R529): the compact form derives one summary and one action from one entry, so a record of several entries keeps its summary, severity, actions and osv.dev link, and has no "compact" flag.
+source: hand-written; the OSV cache has no npm MAL record with three or more affected entries

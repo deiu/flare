@@ -142,8 +142,10 @@ func (r *run) csvLines(ctx context.Context, fn func(ts time.Time, id string) boo
 // Version 2 is the feed noise filters (design 4.1 to 4.4b, ruling R520),
 // whose set feed.FilterSet "1" names (R521). Version 3 leaves out the
 // listed versions that the ranges of the same entry prove (design 5.2,
-// R528); it changes bytes only, so FilterSet stays.
-const converterVersion = 3
+// R528); it changes bytes only, so FilterSet stays. Version 4 writes a
+// malicious record of one entry in its compact form (design 5.3, R529); it
+// changes bytes only too.
+const converterVersion = 4
 
 // stateExtra is the shape of State.Extra of an OSV source.
 type stateExtra struct {

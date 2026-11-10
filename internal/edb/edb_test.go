@@ -112,6 +112,40 @@ func TestApplySnapshotThenDelta(t *testing.T) {
 	}
 }
 
+// TestACompactRecordReadsBackInFull checks that a record which the feed
+// ships in the compact form (R529) is stored as it came and read back with
+// the fields that the engine derives, so that no reader of the database sees
+// an empty title, severity, action or link. The record ID is a malicious
+// one, so the stored row is a real feed shape.
+func TestACompactRecordReadsBackInFull(t *testing.T) {
+	d := openTemp(t)
+	full := feed.Record{
+		ID:       "MAL-2024-7",
+		Modified: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC),
+		Kind:     feed.KindMalicious,
+		Summary:  "Malicious code in evil-pkg (npm)",
+		Severity: feed.Severity{Level: feed.SeverityUnknown, Source: "osv"},
+		Affected: []feed.Affected{{
+			Ecosystem: "npm", Package: "evil-pkg",
+			Ranges: []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}}}},
+			Action: feed.Action{Type: feed.ActionRemovePackage},
+		}},
+		Refs: []string{feed.OSVLinkPrefix + "MAL-2024-7"},
+	}
+	compact := feed.CompactRecord(full)
+	if !compact.Compact {
+		t.Fatalf("the record did not take the compact form: %+v", compact)
+	}
+	apply(t, d, "npm", true, 1, put(compact))
+	got, err := d.RecordsFor("npm", "evil-pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], full) {
+		t.Fatalf("RecordsFor = %+v, want %+v", got, full)
+	}
+}
+
 func TestApplyRollsBackOnError(t *testing.T) {
 	d := openTemp(t)
 	apply(t, d, "npm", true, 3, put(rec("A", "npm", "lodash", "0", "1")))

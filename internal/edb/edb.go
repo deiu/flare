@@ -849,15 +849,22 @@ func applyRecord(tx *sql.Tx, shard string, put bool, e feed.Entry, ch *Changes) 
 	return nil
 }
 
-// decodeRecord reads a record from its stored compressed blob.
+// decodeRecord reads a record from its stored compressed blob. The database
+// keeps a record in the form that the feed shipped, so a compact malicious
+// record stays small here too, and this is the one place that writes back
+// its derived fields (feed.ExpandRecord, R529): every reader of the
+// database, and the match cache that stores what they read, sees the full
+// record.
 func decodeRecord(blob []byte) (feed.Record, error) {
 	var rec feed.Record
 	body, err := feed.DecompressBlob(blob)
 	if err != nil {
 		return rec, err
 	}
-	err = json.Unmarshal(body, &rec)
-	return rec, err
+	if err := json.Unmarshal(body, &rec); err != nil {
+		return rec, err
+	}
+	return feed.ExpandRecord(rec), nil
 }
 
 // RecordsFor returns the records that list the package, found through the

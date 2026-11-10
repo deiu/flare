@@ -1,0 +1,1 @@
+{"op":"put","id":"MAL-2021-1","vuln":{"id":"MAL-2021-1","modified":"2023-09-01T20:12:58Z","kind":"malicious","compact":true,"affected":[{"ecosystem":"npm","package":"cxp-jquery","ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]}],"refs":["https://example.com/report"]}}
