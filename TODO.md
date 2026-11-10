@@ -21,7 +21,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 6. The app reads `ignored` and `progress` and runs the mark commands | Done, reviewed | `2e27000` |
 | 7. Pending ignores, Undo, retry after a locked engine | Done, reviewed | `5a870bc`, `5fcf4e7` |
 | 8. Short effort words, reason signs, app icons | Done, reviewed | `2b91d35`, `b7e1d44` |
-| 9. Tabs, card window, progress, icon count (presenter) | Built, in review | `2ede934` |
+| 9. Tabs, card window, progress, icon count (presenter) | Done, reviewed | `2ede934` |
 | 10. The main view and the app wiring | Not started | |
 | 11. The whole list and the ignored list | Not started | |
 | 12. Docs (rulings R534 to R552, QA 4o, DECISIONS, UI README, AGENTS.md) | Not started | |
