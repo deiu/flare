@@ -8,7 +8,7 @@ import (
 )
 
 // ThingFlaw names one row of the thing marks: a flaw in a thing, in one
-// place when the place is a lock file (R535).
+// place, which finding.MarkPlace gives (R535).
 type ThingFlaw struct{ ThingID, FlawID, Place string }
 
 // ThingMark is the owner's ignore of one flaw in one thing (R534). Tier and

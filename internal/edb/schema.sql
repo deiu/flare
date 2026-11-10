@@ -223,10 +223,11 @@ CREATE TABLE IF NOT EXISTS things_tomorrow (
     created  TEXT NOT NULL
 ) WITHOUT ROWID;
 
--- The thing marks: one row for each flaw (and, for a code package, each lock
--- file) that the owner ignored in one thing, with the tier and facts of the
--- most urgent finding then, so that a worse fact brings the thing back (R534,
--- R535). Only the owner makes them, so there is no who. keys holds the finding
+-- The thing marks: one row for each flaw and place (the package, and its
+-- lock file or Dockerfile; finding.MarkPlace) that the owner ignored in one
+-- thing, with the tier and facts of the most urgent finding then, so that a
+-- worse fact brings the thing back (R534, R535). Only the owner makes them,
+-- so there is no who. keys holds the finding
 -- keys that the last recording scan hid with the row, as a JSON array, so
 -- that a thing that gets a new ID can take its rows (R537). The table has no
 -- schema version of its own, as app_guides (R509).

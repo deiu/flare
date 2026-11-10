@@ -12,6 +12,7 @@ import (
 
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/things"
 )
 
@@ -167,16 +168,104 @@ func TestTheSummaryLeavesOutAnIgnoredThing(t *testing.T) {
 	}
 }
 
-func TestIgnoreRefusesAThingThatIsNotInTheLastScan(t *testing.T) {
+func TestIgnoreRefusesWhatItCannotMark(t *testing.T) {
 	repo := resolved(t, t.TempDir())
 	writePillow(t, repo)
 	o := tomorrowOptions(t, repo)
-	scanAt(t, o, 1, true)
-	if err := IgnoreThing(o, "repo|/nowhere", ignoreReason); !errors.Is(err, ErrBadOptions) {
-		t.Errorf("IgnoreThing = %v, want ErrBadOptions", err)
+	th := repoThing(t, scanAt(t, o, 1, true), repo)
+	// A database with no saved scan, and a data folder with no database.
+	noScan := o
+	noScan.DataDir = t.TempDir()
+	if err := withDB(noScan, func(*edb.DB) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	noDB := o
+	noDB.DataDir = t.TempDir()
+	tests := []struct {
+		name       string
+		o          Options
+		id, reason string
+		want       error
+	}{
+		{"a thing that is not in the last scan", o, "repo|/nowhere", ignoreReason, ErrBadOptions},
+		{"an empty reason", o, th.ID, " ", ErrBadOptions},
+		{"no saved scan", noScan, th.ID, ignoreReason, ErrNoScan},
+		{"no database", noDB, th.ID, ignoreReason, ErrNoScan},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := IgnoreThing(tt.o, tt.id, tt.reason); !errors.Is(err, tt.want) {
+				t.Errorf("IgnoreThing = %v, want %v", err, tt.want)
+			}
+		})
 	}
 	if rows := thingMarks(t, o); len(rows) != 0 {
 		t.Errorf("rows = %+v, want none", rows)
+	}
+	if _, err := os.Stat(filepath.Join(noDB.DataDir, "engine.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the ignore made a database in an empty data folder: %v", err)
+	}
+}
+
+// TestANewPackageWithTheSameFlawBringsTheThingBack checks the place of a
+// thing mark on findings built by hand, because the test feed has no two
+// packages of one thing that share a flaw ID (R535, widened for Task 2).
+func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
+	const repo = "/code/app"
+	formula := func(name, version string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: name, Version: version,
+			Location: inventory.Location{Path: "/opt/homebrew/Cellar/" + name + "/" + version}}
+	}
+	runtime := func(formula, version string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindRuntime, Ecosystem: "CPython", Name: "python", Version: version,
+			Runtime:  &inventory.RuntimeInfo{Manager: "homebrew"},
+			Location: inventory.Location{Path: "/opt/homebrew/Cellar/" + formula + "/" + version}}
+	}
+	npm := func(name, version, lock string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: name, Version: version,
+			Location: inventory.Location{Path: repo + "/" + lock, Repo: repo}, Dep: &inventory.DepInfo{LockFile: lock}}
+	}
+	base := func(tag, dockerfile string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindBaseImage, Name: "node", Version: tag,
+			Location: inventory.Location{Path: repo + "/" + dockerfile, Repo: repo}}
+	}
+	find := func(c inventory.Component, kind, id string) finding.Finding {
+		return finding.Finding{Key: finding.Key(c, kind, id), Component: c, Kind: kind, VulnID: id, Tier: finding.List}
+	}
+	const cve, ghsa, eol = "CVE-2024-0001", "GHSA-aaaa-bbbb-cccc", "eol:nodejs:18"
+	tests := []struct {
+		name          string
+		ignored, seen finding.Finding
+		hidden        bool
+	}{
+		{"a new version of the formula stays hidden", find(formula("python@3.12", "3.12.1"), finding.KindVuln, cve),
+			find(formula("python@3.12", "3.12.2"), finding.KindVuln, cve), true},
+		{"another formula with the same flaw shows", find(formula("python@3.12", "3.12.1"), finding.KindVuln, cve),
+			find(formula("python@3.13", "3.13.0"), finding.KindVuln, cve), false},
+		{"the Homebrew runtime of the ignored formula stays hidden", find(formula("python@3.12", "3.12.2"), finding.KindVuln, cve),
+			find(runtime("python@3.12", "3.12.2"), finding.KindVuln, cve), true},
+		{"a new version in the same lock file stays hidden", find(npm("left", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa),
+			find(npm("left", "1.0.1", "package-lock.json"), finding.KindVuln, ghsa), true},
+		{"another package of the lock file with the same flaw shows", find(npm("left", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa),
+			find(npm("right", "1.0.0", "package-lock.json"), finding.KindVuln, ghsa), false},
+		{"a new tag of the base image in the same Dockerfile stays hidden", find(base("18.1", "Dockerfile"), finding.KindEOL, eol),
+			find(base("18.2", "Dockerfile"), finding.KindEOL, eol), true},
+		{"a second Dockerfile with the same base image cycle shows", find(base("18.1", "Dockerfile"), finding.KindEOL, eol),
+			find(base("18.1", "web/Dockerfile"), finding.KindEOL, eol), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, _, _ := things.ID(tt.ignored.Component)
+			if seen, _, _ := things.ID(tt.seen.Component); seen != id {
+				t.Fatalf("thing %s, want the ignored thing %s", seen, id)
+			}
+			rows := []edb.ThingMark{{ThingID: id, FlawID: tt.ignored.VulnID, Place: finding.MarkPlace(tt.ignored),
+				Reason: ignoreReason, Tier: finding.List, Facts: json.RawMessage("{}")}}
+			got := expandThingMarks(rows, []finding.Finding{tt.seen})
+			if hidden := len(got) == 1 && got[0].Value == tt.seen.Key; hidden != tt.hidden || len(got) > 1 {
+				t.Errorf("marks %+v, want hidden %v", got, tt.hidden)
+			}
+		})
 	}
 }
 
@@ -211,8 +300,8 @@ func TestIgnoreStoresOneRowForEachFlawAndLockFile(t *testing.T) {
 			t.Errorf("row %+v names a key of no finding", r)
 			continue
 		}
-		if r.FlawID != f.VulnID || r.Place != finding.LockPlace(f.Component) {
-			t.Errorf("row %+v, want flaw %s in place %s", r, f.VulnID, finding.LockPlace(f.Component))
+		if r.FlawID != f.VulnID || r.Place != finding.MarkPlace(f) {
+			t.Errorf("row %+v, want flaw %s in place %s", r, f.VulnID, finding.MarkPlace(f))
 		}
 		var facts finding.Facts
 		if err := json.Unmarshal(r.Facts, &facts); err != nil || r.Tier != f.Tier || !reflect.DeepEqual(facts, finding.FactsOf(f)) {

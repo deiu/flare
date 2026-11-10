@@ -59,17 +59,27 @@ func EOLID(product, cycle string) string {
 	return "eol:" + product + ":" + cycle
 }
 
-// LockPlace returns the place of a code package in a thing mark (R535): the
-// location part of its key, which names the repository and the lock file,
-// when the component comes from a lock file, and "" for every other kind. A
-// new lock file is a new place where a flaw can do harm, so an ignore must
-// not cover it; the ignore and the scan both call this, so the place they
-// compare is the same.
-func LockPlace(c inventory.Component) string {
-	if c.Dep == nil || c.Dep.LockFile == "" {
-		return ""
+// MarkPlace returns the place of a finding in a thing mark (R535, as the
+// controller widened it for Task 2 of the popover redesign):
+// kind|ecosystem|name, after FormulaIdentity so that a Homebrew runtime and
+// its formula agree, then the <repo>:<lock file> part of the key for a code
+// package and the Dockerfile path for a base image. An ignore hides only
+// the flaws of the packages and files that it saw: a new package, lock file
+// or Dockerfile with the same flaw is a new place where the flaw can do
+// harm. The place never holds the version, an image digest or a versioned
+// path (a Cellar path holds the version), so an ignore holds when the
+// version changes. The ignore and the scan both call this, so the place
+// that they compare is the same.
+func MarkPlace(f Finding) string {
+	c := FormulaIdentity(f.Component)
+	parts := []string{f.Kind, c.Ecosystem, c.Name}
+	switch {
+	case c.Dep != nil && c.Dep.LockFile != "":
+		parts = append(parts, locationOf(c))
+	case c.Kind == inventory.KindBaseImage:
+		parts = append(parts, c.Location.Path)
 	}
-	return locationOf(FormulaIdentity(c))
+	return strings.Join(parts, "|")
 }
 
 // locationOf returns where a component lives: the image digest, else the

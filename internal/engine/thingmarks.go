@@ -63,7 +63,7 @@ func IgnoreThing(o Options, thingID, reason string) error {
 		keys := map[edb.ThingFlaw][]string{}
 		var order []edb.ThingFlaw
 		for _, f := range fs {
-			k := edb.ThingFlaw{ThingID: thingID, FlawID: f.VulnID, Place: finding.LockPlace(f.Component)}
+			k := edb.ThingFlaw{ThingID: thingID, FlawID: f.VulnID, Place: finding.MarkPlace(f)}
 			cur, seen := top[k]
 			if !seen {
 				order = append(order, k)
@@ -95,8 +95,10 @@ func IgnoreThing(o Options, thingID, reason string) error {
 // UnignoreThing removes the owner's ignore of one thing: its rows, and the
 // owner's irrelevant key marks on the finding keys of the thing in the last
 // saved scan, active or marked (R538), so that "Show again" shows every flaw
-// again. With alsoAgent it removes the agent's key marks there too, which
-// only the app may ask for (R538 changes engine design 12.5 for it). A thing
+// again. With alsoAgent it removes the agent's key marks there too (R538
+// changes engine design 12.5 for it). This function cannot tell who calls
+// it: the CLI sets alsoAgent only for --app, after the R189 check (Task 5),
+// so an agent or a script never removes the agent's marks this way. A thing
 // with nothing to remove is no error, because the state is the one asked
 // for. A data folder with no engine database gives ErrNoScan, as
 // ClearTomorrow does.
@@ -164,8 +166,9 @@ func savedThings(db *edb.DB) (finding.Output, []things.Thing, error) {
 // expandThingMarks turns the thing marks into owner key marks on the
 // findings of a scan, so that finding.ApplyMarks hides them by the rule of
 // every mark: a finding hides while it is not more urgent than the row
-// (R535). A finding matches a row by its thing, its flaw and its place,
-// whatever its version.
+// (R535). A finding matches a row by its thing, its flaw and its place
+// (finding.MarkPlace: the package and the lock file or Dockerfile), whatever
+// its version.
 func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRecord {
 	if len(marks) == 0 {
 		return nil
@@ -177,7 +180,7 @@ func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRec
 	var out []edb.MarkRecord
 	for _, f := range fs {
 		id, _, _ := things.ID(f.Component)
-		m, ok := rows[edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.LockPlace(f.Component)}]
+		m, ok := rows[edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}]
 		if !ok {
 			continue
 		}
