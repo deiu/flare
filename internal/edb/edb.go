@@ -492,9 +492,11 @@ func (d *DB) MarkShardsNeeded(shards []string, at time.Time) error {
 }
 
 // prunable says whether PruneShards may drop a shard: only the package and
-// distro shards. The kev, epss and severity shards, mapping, eol and the
-// flare-* shards serve every finding, so they are never dropped. The apps
-// shard is needed by every scan (R508), so it is never dropped either.
+// distro shards, the distro signal shards included. The kev, epss and
+// severity shards, mapping, eol and the flare-* shards serve every finding,
+// so they are never dropped. The apps shard is needed by every scan (R508),
+// so it is never dropped either. A distro signal shard serves only the
+// images of its distro (R525), so it goes as a distro record shard does.
 func prunable(shard string) bool {
 	switch shard {
 	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity, feed.ShardMapping, feed.ShardEOL, feed.ShardApps:
@@ -508,7 +510,9 @@ func prunable(shard string) bool {
 // not in needed and was last needed more than unusedFor before now. A distro
 // shard (one whose records list an OS release such as Debian:12) is a
 // candidate only when withDistro is true: the caller knows whether it saw
-// every image, and without that the need of a distro shard is unknown. It
+// every image, and without that the need of a distro shard is unknown. A
+// distro signal shard (epss-debian and the others) has no records, so its
+// name says that it is one (R525). It
 // returns the shards it dropped, sorted. A shard whose last_needed is NULL is kept:
 // nothing says how long it was unused, and the next sync that needs it marks
 // it. Findings are not touched; the next scan removes those whose records
@@ -547,6 +551,11 @@ func (d *DB) PruneShards(needed []string, now time.Time, unusedFor time.Duration
 	if !withDistro {
 		kept := gone[:0]
 		for _, shard := range gone {
+			// A distro signal shard stays. It is the only kind of shard
+			// with a base that prunable lets through.
+			if feed.SignalBase(shard) != "" {
+				continue
+			}
 			var distro int
 			err := tx.QueryRow(`SELECT count(*) FROM affected WHERE shard = ? AND ecosystem LIKE '%:%'`, shard).Scan(&distro)
 			if err != nil {
@@ -602,10 +611,10 @@ func (d *DB) ShardSeq(shard string) (int64, bool, error) {
 // A put inserts or replaces, a del removes. If entries or any write fails,
 // nothing changes.
 //
-// The shard name tells the kind of its entries: kev, epss, severity,
-// eol and mapping are fixed names; any other shard holds vulnerability
-// records. Entries are handled as they arrive, so a shard never has to fit in
-// memory.
+// The shard name tells the kind of its entries: kev, epss, severity, the
+// four distro signal shards (epss-debian and the others), eol, mapping and
+// apps are fixed names; any other shard holds vulnerability records.
+// Entries are handled as they arrive, so a shard never has to fit in memory.
 func (d *DB) ApplyShard(shard string, snapshot bool, toSeq int64, entries func(fn func(feed.Entry) error) error) (Changes, error) {
 	ch := Changes{Packages: map[PkgKey]bool{}, CVEs: map[string]bool{}}
 	tx, err := d.db.Begin()
@@ -640,10 +649,12 @@ func (d *DB) ApplyShard(shard string, snapshot bool, toSeq int64, entries func(f
 // clearShard deletes every row of a shard. It first reports the packages and
 // CVEs it removes, because a snapshot may drop a package that no entry names.
 func clearShard(tx *sql.Tx, shard string, ch *Changes) error {
-	switch shard {
-	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
-		// Only the rows of this shard go: the other two shards keep their
-		// parts of the same CVEs (spec 5.7).
+	// A signal shard has a base: kev, epss, severity and the distro signal
+	// shards (R524).
+	if feed.SignalBase(shard) != "" {
+		// Only the rows of this shard go: the other signal shards keep their
+		// parts of the same CVEs (spec 5.7), so a snapshot of epss-debian
+		// leaves the epss row of a CVE that both name.
 		rows, err := tx.Query(`SELECT cve FROM signal_parts WHERE shard = ?`, shard)
 		if err != nil {
 			return err
@@ -661,6 +672,8 @@ func clearShard(tx *sql.Tx, shard string, ch *Changes) error {
 		}
 		_, err = tx.Exec(`DELETE FROM signal_parts WHERE shard = ?`, shard)
 		return err
+	}
+	switch shard {
 	case feed.ShardEOL:
 		_, err := tx.Exec(`DELETE FROM eol`)
 		return err
@@ -708,10 +721,14 @@ func applyEntry(tx *sql.Tx, shard string, e feed.Entry, ch *Changes) error {
 		return fmt.Errorf("edb: entry %q has unknown op %q", e.ID, e.Op)
 	}
 	put := e.Op == feed.OpPut
-	switch shard {
-	case feed.ShardKEV, feed.ShardEPSS, feed.ShardSeverity:
+	// The rows are keyed by CVE and shard, so a CVE that moves from epss to
+	// epss-debian (a del in one, a put in the other) keeps its score in
+	// either apply order (R524).
+	if feed.SignalBase(shard) != "" {
 		ch.CVEs[e.ID] = true
 		return applySignalPart(tx, shard, put, e)
+	}
+	switch shard {
 	case feed.ShardEOL:
 		if put && e.EOL == nil {
 			return fmt.Errorf("edb: put %q in shard %s has no eol", e.ID, shard)

@@ -164,3 +164,93 @@ func TestAJoinedSignalEqualsTheLegacySignal(t *testing.T) {
 		}
 	}
 }
+
+// A distro signal shard holds the fields of its base (R524), so its part
+// joins with the parts of the other shards as the base part would, and a
+// field of another shard in it is dropped as it is in the base.
+func TestADistroSignalShardJoinsLikeItsBase(t *testing.T) {
+	const cve = "CVE-2025-0001"
+	kev := &feed.KEVInfo{DateAdded: "2025-01-01"}
+	high := feed.Severity{Level: feed.SeverityHigh, Source: "nvd"}
+	d := openTemp(t)
+	apply(t, d, feed.ShardKEV, false, 1, partPut(cve, feed.Signal{KEV: kev}))
+	ch := apply(t, d, feed.ShardEPSSDebian, false, 1, partPut(cve, feed.Signal{EPSS: 0.5, Percentile: 0.9, Severity: high}))
+	if !ch.CVEs[cve] {
+		t.Errorf("a put in a distro signal shard must report its CVE: %+v", ch)
+	}
+	apply(t, d, feed.ShardSeverityAlpine, false, 1, partPut(cve, feed.Signal{Severity: high, KEV: &feed.KEVInfo{DateAdded: "1999-01-01"}}))
+	got, err := d.Signals([]string{cve})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := feed.Signal{CVE: cve, Severity: high, KEV: kev, EPSS: 0.5, Percentile: 0.9}
+	if !reflect.DeepEqual(got[cve], want) {
+		t.Errorf("joined signal = %+v, want %+v", got[cve], want)
+	}
+}
+
+// On the first split publish one sync deletes a CVE from epss and puts it in
+// epss-debian, and the two shards may be applied in either order (review
+// focus 2). Each step reports the CVE, so its matches are built again, and
+// the score is there after both.
+func TestACVEThatMovesFromEPSSToEPSSDebianKeepsItsScore(t *testing.T) {
+	const cve = "CVE-2025-0001"
+	moved := partPut(cve, feed.Signal{EPSS: 0.5, Percentile: 0.9})
+	type step struct {
+		shard string
+		e     feed.Entry
+	}
+	orders := map[string][]step{
+		"the del first": {{feed.ShardEPSS, del(cve)}, {feed.ShardEPSSDebian, moved}},
+		"the put first": {{feed.ShardEPSSDebian, moved}, {feed.ShardEPSS, del(cve)}},
+	}
+	for name, steps := range orders {
+		t.Run(name, func(t *testing.T) {
+			d := openTemp(t)
+			apply(t, d, feed.ShardEPSS, true, 1, moved)
+			for _, s := range steps {
+				if ch := apply(t, d, s.shard, false, 2, s.e); !ch.CVEs[cve] {
+					t.Errorf("%s %s must report its CVE: %+v", s.shard, s.e.Op, ch)
+				}
+			}
+			got, err := d.Signals([]string{cve})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := got[cve]; s.EPSS != 0.5 || s.Percentile != 0.9 {
+				t.Errorf("joined signal = %+v, want EPSS 0.5 and percentile 0.9", s)
+			}
+		})
+	}
+}
+
+// A snapshot clears only the rows of its own shard: the epss rows of other
+// CVEs, and of the same CVE, stay.
+func TestASnapshotOfEPSSDebianLeavesTheEPSSRows(t *testing.T) {
+	d := openTemp(t)
+	apply(t, d, feed.ShardEPSS, true, 1,
+		partPut("CVE-1", feed.Signal{EPSS: 0.1}), partPut("CVE-2", feed.Signal{EPSS: 0.2}))
+	apply(t, d, feed.ShardEPSSDebian, true, 1,
+		partPut("CVE-2", feed.Signal{EPSS: 0.2}), partPut("CVE-3", feed.Signal{EPSS: 0.3}))
+
+	// The new epss-debian snapshot names CVE-4 only.
+	ch := apply(t, d, feed.ShardEPSSDebian, true, 2, partPut("CVE-4", feed.Signal{EPSS: 0.4}))
+	for _, cve := range []string{"CVE-2", "CVE-3", "CVE-4"} {
+		if !ch.CVEs[cve] {
+			t.Errorf("%s must be in Changes.CVEs: %+v", cve, ch.CVEs)
+		}
+	}
+	got, err := d.Signals([]string{"CVE-1", "CVE-2", "CVE-3", "CVE-4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"CVE-1": 0.1, "CVE-2": 0.2, "CVE-4": 0.4}
+	for cve, epss := range want {
+		if got[cve].EPSS != epss {
+			t.Errorf("%s EPSS = %v, want %v", cve, got[cve].EPSS, epss)
+		}
+	}
+	if s, ok := got["CVE-3"]; ok {
+		t.Errorf("CVE-3 = %+v, want no signal after the snapshot left it out", s)
+	}
+}

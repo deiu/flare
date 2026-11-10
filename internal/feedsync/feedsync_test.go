@@ -595,8 +595,13 @@ func TestNeededShards(t *testing.T) {
 		want []string
 	}{
 		"no inventory":                                {nil, always},
-		"ecosystem names map to shards":               {[]string{"PyPI", "Debian:12", "npm"}, slices.Concat(always, []string{"debian-12", "npm", "pypi"})},
+		"ecosystem names map to shards":               {[]string{"PyPI", "Debian:12", "npm"}, slices.Concat(always, []string{"debian-12", "epss-debian", "npm", "pypi", "severity-debian"})},
 		"duplicates and shards that are always there": {[]string{"npm", "npm", "Homebrew"}, slices.Concat(always, []string{"npm"})},
+		// A distro ecosystem also needs the signal shards of its distro
+		// (R525); any other ecosystem needs no distro signal shard.
+		"a Debian release adds the Debian signal shards":  {[]string{"Debian:12"}, slices.Concat(always, []string{"debian-12", "epss-debian", "severity-debian"})},
+		"an Alpine release adds the Alpine signal shards": {[]string{"Alpine:v3.20"}, slices.Concat(always, []string{"alpine-v3.20", "epss-alpine", "severity-alpine"})},
+		"npm adds no distro signal shard":                 {[]string{"npm"}, slices.Concat(always, []string{"npm"})},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := NeededShards(tc.in)

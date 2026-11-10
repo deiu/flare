@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 )
@@ -323,6 +325,44 @@ func TestANewerDatabaseIsRefusedAndLeftAsItIs(t *testing.T) {
 			}
 			if v != newer {
 				t.Errorf("user_version = %d, want %d: the refusal changed the database", v, newer)
+			}
+		})
+	}
+}
+
+// A distro signal shard is needed only by the images of its distro, so it is
+// known to be unused only when the caller saw every image, as for a distro
+// record shard (R525). Its drop leaves the parts of the other signal shards.
+func TestPruneDropsADistroSignalShardOnlyWithDistro(t *testing.T) {
+	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	for _, withDistro := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withDistro=%v", withDistro), func(t *testing.T) {
+			d := openTemp(t)
+			apply(t, d, feed.ShardEPSS, true, 1, partPut("CVE-1", feed.Signal{EPSS: 0.1}))
+			apply(t, d, feed.ShardSeverityDebian, true, 1, partPut("CVE-1", feed.Signal{Severity: feed.Severity{Level: feed.SeverityHigh}}))
+			mustMark(t, d, []string{feed.ShardEPSS, feed.ShardSeverityDebian}, now.Add(-40*24*time.Hour))
+
+			gone, err := d.PruneShards(nil, now, 30*24*time.Hour, withDistro)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if withDistro {
+				want = []string{feed.ShardSeverityDebian}
+			}
+			if !slices.Equal(gone, want) {
+				t.Fatalf("pruned %v, want %v", gone, want)
+			}
+			got, err := d.Signals([]string{"CVE-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLevel := feed.SeverityHigh
+			if withDistro {
+				wantLevel = feed.SeverityUnknown
+			}
+			if s := got["CVE-1"]; s.EPSS != 0.1 || s.Severity.Level != wantLevel {
+				t.Errorf("CVE-1 = %+v, want EPSS 0.1 and severity %s", s, wantLevel)
 			}
 		})
 	}

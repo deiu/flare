@@ -1696,3 +1696,45 @@ func TestANotNewerScanCoversAsAfterA304(t *testing.T) {
 		t.Errorf("Errors = %q, want one line for the older feed", out.Errors)
 	}
 }
+
+// TestCoverageOfTheDistroSignalShards checks ruling R525: a stale distro
+// signal shard keeps the stored findings of the ecosystems that read it, as a
+// stale package shard does (R36), and one that the feed does not list keeps
+// nothing, because an older feed holds those CVEs in epss and severity. The
+// gaps hold the missing shards too, as Run makes them.
+func TestCoverageOfTheDistroSignalShards(t *testing.T) {
+	const (
+		npmKey    = "vuln|npm|lodash|/r:package-lock.json|4.17.20|CVE-2021-23337"
+		debianKey = "vuln|Debian:12|openssl|sha256:d1|3.0.11-1~deb12u2|CVE-2024-5535"
+	)
+	clean := map[string]bool{AreaCode: true, AreaDocker: true}
+	dock := dockerCoverage{images: true}
+	repo := resolved(t, t.TempDir())
+	o := Options{Folders: []string{repo}}
+	tests := []struct {
+		name            string
+		gaps            map[string]string
+		missing         []string
+		wantNPM, wantDb bool // whether each stored finding may be deleted
+	}{
+		{"a stale epss-debian keeps only the Debian findings", map[string]string{"epss-debian": "hash"}, nil, true, false},
+		{"a stale severity-debian keeps only the Debian findings", map[string]string{"severity-debian": "hash"}, nil, true, false},
+		{"a stale epss-alpine keeps no Debian finding", map[string]string{"epss-alpine": "hash"}, nil, true, true},
+		{"a missing epss-debian keeps nothing", map[string]string{"epss-debian": "not in the feed"}, []string{"epss-debian"}, true, true},
+		{"a missing debian-12 still keeps its findings", map[string]string{"debian-12": "not in the feed"}, []string{"debian-12"}, true, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findingCoverage(coverage(o, inventory.ResolveFolders(o.Folders), clean, dock, tc.gaps, tc.missing), tc.gaps, tc.missing)
+			if got == nil {
+				t.Fatal("coverage is off, want on")
+			}
+			if g := got(npmKey, AreaCode, filepath.Join(repo, "package-lock.json")); g != tc.wantNPM {
+				t.Errorf("npm finding covered = %v, want %v", g, tc.wantNPM)
+			}
+			if g := got(debianKey, AreaDocker, ""); g != tc.wantDb {
+				t.Errorf("Debian image finding covered = %v, want %v", g, tc.wantDb)
+			}
+		})
+	}
+}

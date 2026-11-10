@@ -122,7 +122,10 @@ func (t Trust) has(k ed25519.PublicKey) bool {
 }
 
 // NeededShards returns the sorted shard names a scan needs: the shards that
-// every scan reads, plus the shard of each inventory ecosystem. Every scan
+// every scan reads, plus the shard of each inventory ecosystem and, for a
+// Debian or Alpine release, the signal shards of that distro (R525). A feed
+// that does not list them yet (it holds those CVEs in epss and severity)
+// makes them missing, which changes no coverage. Every scan
 // needs the apps shard, not only a scan that found an app, because the raw app
 // components have no ecosystem yet when the shards are chosen, and the shard
 // is small (R508).
@@ -141,6 +144,9 @@ func NeededShards(ecosystems []string) []string {
 	}
 	for _, e := range ecosystems {
 		set[feed.ShardID(e)] = true
+		for _, s := range feed.SignalShardsFor(e) {
+			set[s] = true
+		}
 	}
 	return slices.Sorted(maps.Keys(set))
 }

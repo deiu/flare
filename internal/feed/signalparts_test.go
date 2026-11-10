@@ -25,6 +25,17 @@ func fullSignal() Signal {
 	}
 }
 
+// partShards are the three base shards and one distro shard of each other
+// base. A distro shard takes the fields of its base (R524), so partBase maps
+// each to the shard whose fields it holds.
+var (
+	partShards = []string{ShardKEV, ShardEPSS, ShardSeverity, ShardEPSSDebian, ShardSeverityAlpine}
+	partBase   = map[string]string{
+		ShardKEV: ShardKEV, ShardEPSS: ShardEPSS, ShardSeverity: ShardSeverity,
+		ShardEPSSDebian: ShardEPSS, ShardSeverityAlpine: ShardSeverity,
+	}
+)
+
 func TestEachSignalShardTakesOnlyItsFields(t *testing.T) {
 	const cve = "CVE-2025-0002"
 	high := Severity{Level: "high", Source: "nvd"}
@@ -85,9 +96,9 @@ func TestEachSignalShardTakesOnlyItsFields(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, shard := range SignalShards {
+			for _, shard := range partShards {
 				got, ok := SignalPart(shard, tt.in)
-				want, wantOK := tt.want[shard]
+				want, wantOK := tt.want[partBase[shard]]
 				if ok != wantOK {
 					t.Fatalf("%s: ok = %v, want %v", shard, ok, wantOK)
 				}
@@ -116,11 +127,12 @@ func TestAnUnknownShardHasNoPartAndChangesNothing(t *testing.T) {
 
 func TestMergeIgnoresFieldsOfAnotherShard(t *testing.T) {
 	// A bad feed puts every field into each shard; only the fields of that
-	// shard may reach the joined signal.
-	for _, shard := range SignalShards {
+	// shard may reach the joined signal. The part of the base shard is the
+	// want, so a distro shard must merge as its base does.
+	for _, shard := range partShards {
 		t.Run(shard, func(t *testing.T) {
 			full := fullSignal()
-			want, ok := SignalPart(shard, full)
+			want, ok := SignalPart(partBase[shard], full)
 			if !ok {
 				t.Fatal("the full signal has no part")
 			}

@@ -35,6 +35,91 @@ func TestShardID(t *testing.T) {
 	}
 }
 
+// The base of a shard decides which fields of a signal it holds, so a shard
+// that is not a signal shard must give no base. The distro column is the
+// distro that SignalShard joins to the base to name the shard again.
+func TestSignalBaseNamesTheFieldsOfEachSignalShard(t *testing.T) {
+	tests := []struct {
+		shard, base, distro string
+	}{
+		{"kev", "kev", ""},
+		{"epss", "epss", ""},
+		{"severity", "severity", ""},
+		{"epss-debian", "epss", "debian"},
+		{"severity-debian", "severity", "debian"},
+		{"epss-alpine", "epss", "alpine"},
+		{"severity-alpine", "severity", "alpine"},
+		{"signals", "", ""},
+		{"npm", "", ""},
+		{"debian-12", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.shard, func(t *testing.T) {
+			if got := SignalBase(tt.shard); got != tt.base {
+				t.Fatalf("SignalBase(%q) = %q, want %q", tt.shard, got, tt.base)
+			}
+			if tt.base == "" {
+				return
+			}
+			if got := SignalShard(tt.base, tt.distro); got != tt.shard {
+				t.Errorf("SignalShard(%q, %q) = %q, want %q", tt.base, tt.distro, got, tt.shard)
+			}
+		})
+	}
+	// kev is one shard for every reader, so a distro never splits it.
+	if got := SignalShard(ShardKEV, DistroDebian); got != ShardKEV {
+		t.Errorf("SignalShard(kev, debian) = %q, want kev", got)
+	}
+}
+
+// A CVE goes where every engine that can match one of its records looks for
+// it (R524): the general shards when any record shard has no distro, else
+// the pair of each distro.
+func TestSignalHomesPutsACVEWhereEveryReaderFindsIt(t *testing.T) {
+	tests := []struct {
+		name   string
+		shards []string
+		want   []string
+	}{
+		{"no record names it", nil, nil},
+		{"a package shard", []string{"npm"}, []string{""}},
+		{"two Debian releases", []string{"debian-12", "debian-13"}, []string{"debian"}},
+		{"one Alpine release", []string{"alpine-v3.20"}, []string{"alpine"}},
+		{"Debian and Alpine", []string{"debian-12", "alpine-v3.20"}, []string{"alpine", "debian"}},
+		{"Debian and a package shard", []string{"debian-12", "npm"}, []string{""}},
+		{"Ubuntu counts as no distro", []string{"ubuntu-24.04"}, []string{""}},
+		{"Debian and Homebrew", []string{"debian-12", "homebrew"}, []string{""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SignalHomes(tt.shards); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("SignalHomes(%v) = %q, want %q", tt.shards, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSignalShardsForADistroEcosystem(t *testing.T) {
+	tests := []struct {
+		ecosystem string
+		want      []string
+	}{
+		{"Debian:12", []string{"epss-debian", "severity-debian"}},
+		{"Debian:13", []string{"epss-debian", "severity-debian"}},
+		{"Alpine:v3.20", []string{"epss-alpine", "severity-alpine"}},
+		{"Ubuntu:24.04", nil},
+		{"npm", nil},
+		{"Flare:macapp", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ecosystem, func(t *testing.T) {
+			if got := SignalShardsFor(tt.ecosystem); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("SignalShardsFor(%q) = %q, want %q", tt.ecosystem, got, tt.want)
+			}
+		})
+	}
+}
+
 func sampleEntries() []Entry {
 	mod := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	return []Entry{

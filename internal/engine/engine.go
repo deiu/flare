@@ -541,7 +541,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	finding.ApplyAppGuides(fs, finding.NewAppGuides(guides, products, homebrew.CaskTokens(comps, out.NotChecked)))
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
-	if err := storeFindings(db, fs, findingCoverage(covered, gaps)); err != nil {
+	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	// Inputs and matches are caches whose rows stay true on their own, so
@@ -1249,12 +1249,15 @@ func signalIDs(ms []match.Match) []string {
 //
 // A stale shard whose data every finding uses (kev, epss, severity, mapping,
 // eol, and the flare-* shards) covers nothing, because its old data may be why a
-// finding is gone; findingCoverage handles a stale package shard. A missing
+// finding is gone; findingCoverage handles a stale package shard and a stale
+// distro signal shard (epss-debian and the others), which only the findings
+// of one distro use, so it is not core (R525). A missing
 // shard (one the feed does not list) turns coverage off only when it is
 // kev, epss, severity, mapping or eol (ruling R36b): without it every finding that
 // depends on it would read as fixed. A missing package shard, flare-*
 // included, keeps only the findings of its ecosystem (findingCoverage), so
 // that one Ubuntu image does not stop every other finding from clearing. A
+// missing distro signal shard changes no coverage (R525). A
 // scan with NoSync covers nothing: the engine cannot know whether its stored
 // shards are current. It returns nil when nothing is covered.
 func coverage(o Options, folders inventory.Folders, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
@@ -1304,7 +1307,9 @@ func areaOf(k inventory.Kind) string {
 // finding, the mapping resolves the products, and the eol data gives the
 // end-of-life findings. A missing or stale one of the three signal shards
 // turns coverage off. Ruling R36b applies to each of them as it did to the
-// legacy signals shard (R386): every finding depends on them. The apps shard
+// legacy signals shard (R386): every finding depends on them. The distro
+// signal shards are not core: only the findings of one distro read them
+// (R525, findingCoverage). The apps shard
 // is guidance only and no finding depends on it, so it is not core, and a
 // missing or stale one keeps the coverage (R508).
 func coreShard(shard string) bool {
@@ -1325,9 +1330,14 @@ func globalShard(shard string) bool {
 // findingCoverage narrows the places covered for the stored findings: a
 // stored finding whose ecosystem has a stale or missing package shard is
 // kept, because the old or absent records may be why the scan did not find
-// it (ruling R36). The stored inputs and matches do not need this: they are
-// caches whose rows stay true on their own.
-func findingCoverage(place func(area, path string) bool, stale map[string]string) func(key, area, path string) bool {
+// it (ruling R36). A stale distro signal shard (epss-debian and the others)
+// keeps the stored findings of each ecosystem that reads it, in the same way,
+// but a missing one keeps nothing (R525): an older feed holds those CVEs in
+// epss and severity, so nothing is absent. stale holds the gaps as Run makes
+// them, the missing shards included, so missing tells the two apart. The
+// stored inputs and matches do not need this: they are caches whose rows
+// stay true on their own.
+func findingCoverage(place func(area, path string) bool, stale map[string]string, missing []string) func(key, area, path string) bool {
 	if place == nil {
 		return nil
 	}
@@ -1335,6 +1345,14 @@ func findingCoverage(place func(area, path string) bool, stale map[string]string
 		if eco := finding.KeyEcosystem(key); eco != "" {
 			if _, ok := stale[feed.ShardID(eco)]; ok {
 				return false
+			}
+			if slices.Contains(missing, feed.ShardID(eco)) {
+				return false
+			}
+			for _, s := range feed.SignalShardsFor(eco) {
+				if _, ok := stale[s]; ok && !slices.Contains(missing, s) {
+					return false
+				}
 			}
 		}
 		return place(area, path)

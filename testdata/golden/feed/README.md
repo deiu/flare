@@ -17,11 +17,14 @@ repo.
 
 - `seq1/` holds the first publish. One file per shard, named with the shard ID
   (`npm.jsonl`, `flare-macapp.jsonl`, `kev.jsonl`, `epss.jsonl`,
-  `severity.jsonl`, and so on).
+  `severity.jsonl`, `epss-alpine.jsonl`, `severity-alpine.jsonl`, and so on).
+  The `-alpine` pair holds the parts of the CVE that only an Alpine record
+  names (`CVE-2024-99302`). No CVE is named only by Debian records, so there
+  is no `-debian` pair.
 - Each line is one feed entry: `{"op":"put","id":...}` with a `vuln`, `signal`,
-  `eol`, `product` or `app` body (a `signal` is a part: `kev.jsonl`, `epss.jsonl` and
-  `severity.jsonl` each hold only their own fields, as `feed.SignalPart`
-  writes them), or `{"op":"del","id":...}`.
+  `eol`, `product` or `app` body (a `signal` is a part: each signal shard
+  file holds only the fields of its base shard, as `feed.SignalPart` writes
+  them), or `{"op":"del","id":...}`.
 - `seq2/` holds only the changes of the second publish (today one delete in
   `npm.jsonl`).
 

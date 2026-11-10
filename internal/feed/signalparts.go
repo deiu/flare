@@ -6,7 +6,8 @@ package feed
 // cannot drift apart.
 
 // SignalPart returns the part of s that belongs in shard, with CVE set and
-// every other field zero, and false when s has no data for that shard.
+// every other field zero, and false when s has no data for that shard. A
+// distro signal shard takes the fields of its base (SignalBase, R524).
 //
 // kev holds KEV, AppleExploited and GoogleExploited, because all three say
 // "attackers use this". epss holds EPSS and Percentile. severity holds
@@ -14,7 +15,7 @@ package feed
 // in no severity shard and the engine's join restores "unknown".
 func SignalPart(shard string, s Signal) (Signal, bool) {
 	part := Signal{CVE: s.CVE}
-	switch shard {
+	switch SignalBase(shard) {
 	case ShardKEV:
 		part.KEV = s.KEV
 		part.AppleExploited = s.AppleExploited
@@ -33,9 +34,10 @@ func SignalPart(shard string, s Signal) (Signal, bool) {
 
 // MergeSignalPart copies the fields of shard from part into dst and ignores
 // every other field of part, so a feed that puts a field in the wrong shard
-// cannot change the joined signal. An unknown shard changes nothing.
+// cannot change the joined signal. A distro signal shard merges the fields
+// of its base. An unknown shard changes nothing.
 func MergeSignalPart(dst *Signal, shard string, part Signal) {
-	switch shard {
+	switch SignalBase(shard) {
 	case ShardKEV:
 		dst.KEV = part.KEV
 		dst.AppleExploited = part.AppleExploited

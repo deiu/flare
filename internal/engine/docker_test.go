@@ -243,7 +243,7 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := findingCoverage(coverage(o, inventory.ResolveFolders(o.Folders), clean, dock, tc.stale, tc.missing), tc.stale)
+			got := findingCoverage(coverage(o, inventory.ResolveFolders(o.Folders), clean, dock, tc.stale, tc.missing), tc.stale, tc.missing)
 			if tc.wantNil {
 				if got != nil {
 					t.Fatal("coverage is on, want off")
