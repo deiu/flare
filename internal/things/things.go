@@ -94,6 +94,10 @@ type Thing struct {
 	// Entry is what an entry of the Docker group says on top of its thing
 	// (ruling R553). It is nil for every other thing.
 	Entry *DockerEntry `json:"docker_entry,omitempty"`
+	// Docker holds the sections of the group thing of the output, whose
+	// entries are whole things (ruling R568). It is nil for every other
+	// thing, and in the engine, which keeps the entries flat until Compose.
+	Docker *DockerGroup `json:"docker,omitempty"`
 	// Paths says where the scan looks for the thing: the area of each
 	// component to its paths. It is stored, not shown.
 	Paths map[string][]string `json:"-"`
