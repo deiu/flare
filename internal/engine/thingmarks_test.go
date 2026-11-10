@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -397,4 +398,133 @@ func TestUnignoreRemovesTheAgentsMarksOnlyWhenAsked(t *testing.T) {
 // sorted returns a sorted copy.
 func sorted(s []string) []string {
 	return slices.Sorted(slices.Values(s))
+}
+
+func TestFollowThingMarks(t *testing.T) {
+	cases := []struct {
+		name    string
+		orphans map[string][]string
+		found   map[string][]string
+		want    map[string]string
+	}{
+		{
+			name:    "a new ID whose keys are all in the orphan takes it",
+			orphans: map[string][]string{"repo|/old": {"k1", "k2"}},
+			found:   map[string][]string{"repo|/new": {"k1"}},
+			want:    map[string]string{"repo|/new": "repo|/old"},
+		},
+		{
+			name:    "one key outside the orphan takes nothing",
+			orphans: map[string][]string{"repo|/old": {"k1"}},
+			found:   map[string][]string{"repo|/new": {"k1", "k3"}},
+			want:    map[string]string{},
+		},
+		{
+			// The caller leaves an ID with rows of its own out of found, so
+			// a thing that keeps its ID never takes the rows of another.
+			name:    "an ID that has rows of its own is never in found",
+			orphans: map[string][]string{"repo|/old": {"k1"}},
+			found:   map[string][]string{},
+			want:    map[string]string{},
+		},
+		{
+			name:    "a split of one orphan gives both new IDs",
+			orphans: map[string][]string{"repo|/old": {"k1", "k2"}},
+			found:   map[string][]string{"repo|/a": {"k1"}, "repo|/b": {"k2"}},
+			want:    map[string]string{"repo|/a": "repo|/old", "repo|/b": "repo|/old"},
+		},
+		{
+			name:    "a new ID with no keys takes nothing",
+			orphans: map[string][]string{"repo|/old": {"k1"}},
+			found:   map[string][]string{"repo|/new": nil},
+			want:    map[string]string{},
+		},
+		{
+			name:    "two orphans that hold the keys give the smaller old ID",
+			orphans: map[string][]string{"repo|/z": {"k1"}, "repo|/m": {"k1", "k2"}},
+			found:   map[string][]string{"repo|/new": {"k1"}},
+			want:    map[string]string{"repo|/new": "repo|/m"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := followThingMarks(c.orphans, c.found); !maps.Equal(got, c.want) {
+				t.Errorf("followThingMarks = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// renameThingMarks stores the thing marks of from under the ID to, as if
+// the ignore was made while the thing had the ID to.
+func renameThingMarks(t *testing.T, o Options, from, to string) {
+	t.Helper()
+	if err := withDB(o, func(db *edb.DB) error {
+		rows, err := db.ThingMarks()
+		if err != nil {
+			return err
+		}
+		if _, err := db.DeleteThingMarks(from); err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].ThingID = to
+		}
+		return db.AddThingMarks(rows)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// thingIDsOf gives the thing IDs of the rows, sorted, with no duplicate.
+func thingIDsOf(rows []edb.ThingMark) []string {
+	var ids []string
+	for _, r := range rows {
+		if !slices.Contains(ids, r.ThingID) {
+			ids = append(ids, r.ThingID)
+		}
+	}
+	return sorted(ids)
+}
+
+func TestAnIgnoreFollowsItsThingToANewID(t *testing.T) {
+	o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
+	const oldID = "repo|/old/place"
+	renameThingMarks(t, o, th.ID, oldID)
+
+	out := scanAt(t, o, 2, true)
+	findingOf(t, out.Marked, "pillow")
+	if hasRepoThing(t, out, repo) {
+		t.Errorf("a dry scan lists the repo, want the ignore followed in memory")
+	}
+	if got := thingIDsOf(thingMarks(t, o)); !slices.Equal(got, []string{oldID}) {
+		t.Errorf("after a dry scan the rows have IDs %v, want only %s", got, oldID)
+	}
+
+	out = scanAt(t, o, 3, false)
+	findingOf(t, out.Marked, "pillow")
+	if hasRepoThing(t, out, repo) {
+		t.Errorf("a recording scan lists the repo, want it still ignored")
+	}
+	if got := thingIDsOf(thingMarks(t, o)); !slices.Equal(got, []string{th.ID}) {
+		t.Errorf("after a recording scan the rows have IDs %v, want only %s", got, th.ID)
+	}
+}
+
+func TestARecordingScanRefreshesTheKeysOfAThingMark(t *testing.T) {
+	o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
+	writeRequirements(t, repo, "pillow==9.6.0\n")
+
+	scanAt(t, o, 2, true)
+	rows := thingMarks(t, o)
+	if len(rows) != 1 || !slices.Equal(rows[0].Keys, th.FindingKeys) {
+		t.Fatalf("after a dry scan rows = %+v, want one row with the old keys %v", rows, th.FindingKeys)
+	}
+
+	out := scanAt(t, o, 3, false)
+	pillow := findingOf(t, out.Marked, "pillow")
+	rows = thingMarks(t, o)
+	if len(rows) != 1 || !slices.Equal(rows[0].Keys, []string{pillow.Key}) {
+		t.Errorf("after a recording scan rows = %+v, want one row with only the new key %s", rows, pillow.Key)
+	}
 }

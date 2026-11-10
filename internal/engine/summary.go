@@ -58,7 +58,7 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		// since then must count too, or the summary would show the finding
 		// that the person just marked as news. The marks compare facts, so
 		// they are applied after FactsOf.
-		active, _, err := applyMarks(db, out.Findings)
+		active, _, _, err := applyMarks(db, out.Findings)
 		if err != nil {
 			return err
 		}

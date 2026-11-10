@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -179,8 +181,7 @@ func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRec
 	}
 	var out []edb.MarkRecord
 	for _, f := range fs {
-		id, _, _ := things.ID(f.Component)
-		m, ok := rows[edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}]
+		m, ok := rows[thingFlawOf(f)]
 		if !ok {
 			continue
 		}
@@ -190,4 +191,128 @@ func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRec
 		})
 	}
 	return out
+}
+
+// thingFlawOf gives the row of the thing marks that covers a finding.
+func thingFlawOf(f finding.Finding) edb.ThingFlaw {
+	id, _, _ := things.ID(f.Component)
+	return edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}
+}
+
+// thingMarkState is what a recording scan stores of the thing marks
+// (R537): carry is new thing ID to old thing ID, and keys is, for each row
+// under its new ID, the finding keys that the row hid in this scan.
+type thingMarkState struct {
+	carry map[string]string
+	keys  map[edb.ThingFlaw][]string
+}
+
+// followRows applies the follow of R537 to the rows in memory: each new
+// thing ID of followThingMarks gets a copy of every row of its old ID, and
+// the old rows that gave a copy go, as UpdateThingMarks does in the
+// database, so that a dry scan hides what the recording scan hides. Hidden
+// findings are left out of the grouping, because they make no thing and
+// the ignore never saw their keys.
+func followRows(rows []edb.ThingMark, fs []finding.Finding) ([]edb.ThingMark, map[string]string) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	byThing := map[string][]string{}
+	for _, f := range fs {
+		if f.Tier == finding.Hidden {
+			continue
+		}
+		id, _, _ := things.ID(f.Component)
+		byThing[id] = append(byThing[id], f.Key)
+	}
+	orphans := map[string][]string{}
+	hasRows := map[string]bool{}
+	for _, m := range rows {
+		hasRows[m.ThingID] = true
+		if _, ok := byThing[m.ThingID]; !ok {
+			orphans[m.ThingID] = append(orphans[m.ThingID], m.Keys...)
+		}
+	}
+	if len(orphans) == 0 {
+		return rows, nil
+	}
+	found := map[string][]string{}
+	for id, keys := range byThing {
+		if !hasRows[id] {
+			found[id] = keys
+		}
+	}
+	carry := followThingMarks(orphans, found)
+	if len(carry) == 0 {
+		return rows, nil
+	}
+	gave := map[string]bool{}
+	for _, old := range carry {
+		gave[old] = true
+	}
+	out := make([]edb.ThingMark, 0, len(rows))
+	for _, m := range rows {
+		if !gave[m.ThingID] {
+			out = append(out, m)
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(carry)) {
+		for _, m := range rows {
+			if m.ThingID == carry[n] {
+				m.ThingID = n
+				out = append(out, m)
+			}
+		}
+	}
+	return out, carry
+}
+
+// followThingMarks gives, for each thing ID of found whose finding keys
+// are all among the keys of one orphan, that orphan's ID (R537, by the rule
+// of R474 and carryMark). orphans is an old thing ID with rows and no
+// finding in this scan, with the keys that its rows hid; found is a thing
+// ID with findings and no rows, with its finding keys. A thing that holds a
+// key that no orphan hid takes nothing, because the rows would then hide a
+// finding that the owner never ignored. When two orphans hold the keys, the
+// smaller old ID wins, so that two scans agree.
+func followThingMarks(orphans map[string][]string, found map[string][]string) map[string]string {
+	olds := slices.Sorted(maps.Keys(orphans))
+	held := make(map[string]map[string]bool, len(orphans))
+	for id, keys := range orphans {
+		set := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			set[k] = true
+		}
+		held[id] = set
+	}
+	carry := map[string]string{}
+	for id, keys := range found {
+		if len(keys) == 0 {
+			continue
+		}
+		for _, old := range olds {
+			if !slices.ContainsFunc(keys, func(k string) bool { return !held[old][k] }) {
+				carry[id] = old
+				break
+			}
+		}
+	}
+	return carry
+}
+
+// hiddenKeys gives, for each row, the keys of the findings that the row
+// itself hides, by the rule of finding.ApplyMarks. A finding that is more
+// urgent than its row is not hidden by it, and a row that hid nothing is
+// left out, so that its keys stay those of the last scan that it hid in.
+func hiddenKeys(fs []finding.Finding, byRows []edb.MarkRecord) map[edb.ThingFlaw][]string {
+	if len(byRows) == 0 {
+		return nil
+	}
+	_, hid := finding.ApplyMarks(fs, byRows)
+	keys := map[edb.ThingFlaw][]string{}
+	for _, f := range hid {
+		k := thingFlawOf(f)
+		keys[k] = append(keys[k], f.Key)
+	}
+	return keys
 }

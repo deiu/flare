@@ -26,18 +26,27 @@ var ErrNoFinding = errors.New("engine: no stored finding with this key")
 // list with the stored marks. The owner's thing marks count as key marks on
 // the findings that they cover (R535), so the scan and the summary hide an
 // ignored thing by the one rule of every mark.
-func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Finding, err error) {
+//
+// Before that the thing marks follow a thing whose ID changed (R537): the
+// rows of a thing with no finding go, in memory, to the new thing that holds
+// only findings that those rows hid. state says what a recording scan
+// stores: the moves, and for each row the finding keys that it hid in this
+// scan. applyMarks writes nothing, because a dry scan and the summary call
+// it too.
+func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Finding, state thingMarkState, err error) {
 	marks, err := db.Marks()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, state, err
 	}
 	tm, err := db.ThingMarks()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, state, err
 	}
-	marks = append(marks, expandThingMarks(tm, fs)...)
-	active, marked = finding.ApplyMarks(fs, marks)
-	return active, marked, nil
+	tm, state.carry = followRows(tm, fs)
+	byRows := expandThingMarks(tm, fs)
+	active, marked = finding.ApplyMarks(fs, append(marks, byRows...))
+	state.keys = hiddenKeys(fs, byRows)
+	return active, marked, state, nil
 }
 
 // notify returns the alerts of the active findings and records them as sent

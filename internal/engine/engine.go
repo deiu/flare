@@ -563,9 +563,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Marked findings are stored above like the others, so their first_seen
 	// survives and the mark command finds their key; they leave only the
 	// list and the notifications.
-	active, marked, err := applyMarks(db, fs)
+	active, marked, marksState, err := applyMarks(db, fs)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
+	}
+	// The thing marks already hid the findings in memory, so a failed write
+	// is an error line and not the end of the scan: the next recording scan
+	// follows the thing again from the same rows (R537).
+	if !o.NoNotifyState && (len(marksState.carry) > 0 || len(marksState.keys) > 0) {
+		if err := db.UpdateThingMarks(marksState.carry, marksState.keys); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("the thing marks were not updated: %v", err))
+		}
 	}
 	// The things come after the marks, because a marked finding makes no
 	// thing and its thing is never done, and before the notifications. The
