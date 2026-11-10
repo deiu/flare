@@ -1,17 +1,20 @@
 import Foundation
 
 /// NextUpStepper is which thing the Next up card shows, among the things it
-/// steps through (the most urgent first). It is view state only: the
-/// presenter makes a new one for each scan result and each time the popover
-/// opens, so the card starts at the first thing again.
+/// steps through (the most urgent first). It is view state only. The
+/// presenter makes a new one for each scan result and gives it the thing
+/// that the card showed: a new list that still holds that thing keeps it
+/// (owner, 2026-11-10: no reset when the popover opens), and one that does
+/// not shows the first thing. The popover opening changes nothing.
 struct NextUpStepper: Equatable {
     enum Direction { case previous, next }
 
     let ids: [Thing.ID]
-    private(set) var index = 0
+    private(set) var index: Int
 
-    init(ids: [Thing.ID]) {
+    init(ids: [Thing.ID], keeping previous: Thing.ID? = nil) {
         self.ids = ids
+        index = previous.flatMap { ids.firstIndex(of: $0) } ?? 0
     }
 
     var current: Thing.ID? {

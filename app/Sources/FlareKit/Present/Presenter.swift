@@ -81,7 +81,7 @@ public enum IconState: Sendable, Equatable {
     @Published public private(set) var screen = Screen.initial
     @Published public private(set) var output: ScanOutput?
     /// Which thing the Next up card shows. It is made again with each
-    /// output, so a new scan shows the first thing again.
+    /// output and keeps the shown thing when the new list still holds it.
     @Published private(set) var stepper = NextUpStepper(ids: [])
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
@@ -104,13 +104,6 @@ public enum IconState: Sendable, Equatable {
     var todayRows: (mac: [Thing.ID], code: [Thing.ID]) {
         let rest = screen.cycle.filter { $0 != stepper.current }
         return (rest.filter { thing($0)?.place != "code" }, rest.filter { thing($0)?.place == "code" })
-    }
-
-    /// popoverOpened shows the first thing in the Next up card again. The
-    /// app calls it when the popover's window opens, because that window
-    /// keeps its views between opens.
-    public func popoverOpened() {
-        stepper = NextUpStepper(ids: stepper.ids)
     }
 
     /// stepNextUp moves the Next up card one thing back or forward.
@@ -137,7 +130,7 @@ public enum IconState: Sendable, Equatable {
         case .output(let new):
             output = new
             screen = Self.screen(for: new, now: now)
-            stepper = NextUpStepper(ids: screen.cycle)
+            stepper = NextUpStepper(ids: screen.cycle, keeping: stepper.current)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.laterScanGaveNoOutput = true
@@ -173,7 +166,7 @@ public enum IconState: Sendable, Equatable {
             next.footerError = screen.footerError
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             screen = next
-            stepper = NextUpStepper(ids: next.cycle)
+            stepper = NextUpStepper(ids: next.cycle, keeping: stepper.current)
         case .noSavedScan:
             screen.noSavedScan = true
         case .failed:

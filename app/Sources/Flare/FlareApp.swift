@@ -177,9 +177,6 @@ final class AppModel: ObservableObject {
     private var wakeObserver: (any NSObjectProtocol)?
     /// The observers that read the notification permission and the login
     /// state again, kept for the life of the app.
-    /// The observer that shows the first thing in the Next up card again when
-    /// the popover opens, kept for the life of the app.
-    private var popoverOpenObserver: (any NSObjectProtocol)?
     private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
@@ -324,14 +321,6 @@ final class AppModel: ObservableObject {
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [teller] _ in
                     Task { @MainActor in await teller.refreshPermission() }
                 })
-        }
-        // The Next up card shows its first thing again each time the popover
-        // opens. A window that becomes key is the popover's panel opening
-        // (or the Settings window, where the reset does no harm).
-        popoverOpenObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
-        ) { [presenter] _ in
-            Task { @MainActor in presenter.popoverOpened() }
         }
         // The same holds for start at login: the person approves Flare in
         // Login Items and comes back to the Settings window, which still

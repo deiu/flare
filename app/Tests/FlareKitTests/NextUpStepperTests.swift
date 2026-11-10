@@ -40,10 +40,10 @@ import Testing
     #expect(stepper.current == "a")
 }
 
-// The presenter makes a new stepper for each result, so a new list starts at
-// the first thing, also when the shown thing is still in it.
+// A new result keeps the shown thing when the new list still holds it, and
+// shows the first thing when it does not. The popover opening resets nothing.
 @MainActor
-@Test func aNewScanOrAnOpenedPopoverStartsAtTheFirstThing() throws {
+@Test func aNewResultKeepsTheShownThingOnlyWhenItIsStillThere() throws {
     func today(_ ids: [String]) throws -> ScanOutput {
         let things = ids.map {
             """
@@ -62,12 +62,17 @@ import Testing
     #expect(presenter.screen.cycle == ["a", "b", "c"])
     presenter.stepNextUp(.next)
     #expect(presenter.stepper.current == "b")
-    presenter.popoverOpened()
-    #expect(presenter.stepper.current == "a")
-    presenter.stepNextUp(.next)
-    presenter.apply(.output(try today(["a", "b"])), now: now)
-    #expect(presenter.stepper.current == "a")
-    presenter.stepNextUp(.next)
-    presenter.apply(.output(try today(["x"])), now: now)
+    // The shown thing is still there, at another position.
+    presenter.apply(.output(try today(["c", "b"])), now: now)
+    #expect(presenter.stepper.current == "b")
+    #expect(presenter.stepper.position == "2 of 2")
+    // The shown thing left.
+    presenter.apply(.output(try today(["x", "y"])), now: now)
     #expect(presenter.stepper.current == "x")
+}
+
+@Test func aPreviousThingThatIsNotInTheListGivesTheFirst() {
+    #expect(NextUpStepper(ids: ["a", "b"], keeping: "gone").current == "a")
+    #expect(NextUpStepper(ids: ["a", "b"], keeping: nil).current == "a")
+    #expect(NextUpStepper(ids: [], keeping: "a").current == nil)
 }
