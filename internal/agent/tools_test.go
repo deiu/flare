@@ -648,3 +648,285 @@ func TestAnAppUpdateGivesItsDescriptionToTheAgent(t *testing.T) {
 		t.Errorf("actions = %+v, want one action with two steps", actions)
 	}
 }
+
+// dockerFinding is an image package finding of the entry with the given
+// ID. Only its key and tier matter to the tools.
+func dockerFinding(image, vuln, tier, level string) finding.Finding {
+	c := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "Debian:12", Name: "libssl", Version: "3.0.1",
+		Location: inventory.Location{Path: image, ImageRef: image}}
+	return withFix(finding.Finding{
+		Key: finding.Key(c, finding.KindVuln, vuln), Component: c, Kind: finding.KindVuln, VulnID: vuln, RecordID: vuln,
+		Aliases: []string{}, Summary: "A flaw in libssl of " + image + " lets a crafted request crash it.",
+		Severity: feed.Severity{Level: level}, Confidence: "certain", Reasons: []string{}, Tier: tier,
+	}, "3.0.2", finding.Action{Type: finding.ActionRebuildImage, Title: "Pull a new copy of " + image, Steps: []string{}})
+}
+
+// dockerEntry is one entry of the Docker group with the findings fs, and
+// the action group that the scan writes for it.
+func dockerEntry(id, kind, name string, fs []finding.Finding) (things.Thing, finding.ActionGroup) {
+	keys := make([]string, 0, len(fs))
+	for _, f := range fs {
+		keys = append(keys, f.Key)
+	}
+	act := finding.Action{Type: finding.ActionRebuildImage, Title: "Pull a new copy of " + name, Steps: []string{}}
+	t := things.Thing{
+		ID: id, Place: things.PlaceMac, Kind: things.KindDockerEntry, Name: name, When: things.Today,
+		Action: act, Actions: []finding.Action{act}, FindingKeys: keys, FlawList: []things.Flaw{},
+		Entry: &things.DockerEntry{Entry: kind, Ref: name, Commands: []things.DockerCommand{{Command: "docker pull '" + name + "'"}}},
+	}
+	return t, finding.ActionGroup{Action: act, Tier: fs[0].Tier, FindingKeys: keys}
+}
+
+// dockerScan saves a scan whose output holds the Docker group of the given
+// entries: a containers entry for each name of containers, each with
+// perEntry findings, one no_fix entry and one unused entry. The group is
+// made by things.Compose, so its shape is the scan's.
+func dockerScan(t *testing.T, containers []string, perEntry int) (engine.Options, finding.Output) {
+	t.Helper()
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	var list []things.Thing
+	add := func(id, kind, name string) {
+		var fs []finding.Finding
+		for i := range perEntry {
+			tier := finding.Top
+			if i%2 == 1 {
+				tier = finding.List
+			}
+			fs = append(fs, dockerFinding(name, fmt.Sprintf("CVE-2026-%s-%d", strings.ReplaceAll(id, "|", ""), i), tier, feed.SeverityHigh))
+		}
+		e, g := dockerEntry(id, kind, name, fs)
+		list = append(list, e)
+		out.Findings = append(out.Findings, fs...)
+		out.Actions = append(out.Actions, g)
+	}
+	for _, c := range containers {
+		add("docker|containers|"+c, things.EntryContainers, c)
+	}
+	add("docker|no_fix|libssl", things.EntryNoFix, "libssl")
+	add("docker|unused", things.EntryUnused, "old images")
+	body, err := json.Marshal(things.Compose(list, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Things = body
+	saveOutput(t, o, out)
+	return o, out
+}
+
+// TestUpdatesGivesTheDockerGroupInSmallForm checks that flare_updates gives
+// the group as one update with its entry count and summary, and no entry or
+// big field.
+func TestUpdatesGivesTheDockerGroupInSmallForm(t *testing.T) {
+	o, out := dockerScan(t, []string{"web", "db"}, 2)
+	c := startServer(t, o)
+	var saved []things.Thing
+	if err := json.Unmarshal(out.Things, &saved); err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]json.RawMessage
+	r := c.tool("flare_updates", map[string]any{"kind": "docker"})
+	decode(t, r, "updates", &list)
+	if len(list) != 1 {
+		t.Fatalf("%d updates of kind docker, want 1", len(list))
+	}
+	g := list[0]
+	var count int
+	if err := json.Unmarshal(g["entry_count"], &count); err != nil || count != 4 {
+		t.Errorf("entry_count = %s, want 4", g["entry_count"])
+	}
+	var sum things.DockerSummary
+	if err := json.Unmarshal(g["summary"], &sum); err != nil || sum != saved[0].Docker.Summary {
+		t.Errorf("summary = %s (%v), want the summary of the saved group %+v", g["summary"], err, saved[0].Docker.Summary)
+	}
+	for _, big := range []string{"docker", "docker_entry", "finding_keys", "actions", "flaw_list"} {
+		if _, ok := g[big]; ok {
+			t.Errorf("the small form of the group has %q", big)
+		}
+	}
+	if r := c.tool("flare_updates", map[string]any{"kind": "image"}); r.isError {
+		t.Errorf("kind image is refused: %s", r.body["error"])
+	}
+}
+
+// dockerEntryPage is the part of an entry of flare_update's group answer
+// that these tests read.
+type dockerEntryPage struct {
+	ID           string                 `json:"id"`
+	Section      string                 `json:"section"`
+	Title        string                 `json:"title"`
+	FindingCount int                    `json:"finding_count"`
+	Commands     []things.DockerCommand `json:"commands"`
+	Findings     []brief                `json:"top_findings"`
+	Entry        json.RawMessage        `json:"docker_entry"`
+}
+
+// TestUpdateOfTheGroupPagesItsEntries checks that flare_update of the group
+// gives its entries 5 at a time with a cursor, each with its commands and at
+// most 3 brief findings, and that a cursor of a new scan is stale.
+func TestUpdateOfTheGroupPagesItsEntries(t *testing.T) {
+	o, _ := dockerScan(t, []string{"a", "b", "c", "d", "e"}, 5) // 5 containers + no_fix + unused = 7
+	c := startServer(t, o)
+	args := map[string]any{"update_id": "docker"}
+	r1 := c.tool("flare_update", args)
+	var p1 []dockerEntryPage
+	decode(t, r1, "entries", &p1)
+	var next *string
+	decode(t, r1, "next_cursor", &next)
+	var total int
+	decode(t, r1, "total", &total)
+	if len(p1) != 5 || next == nil || total != 7 {
+		t.Fatalf("page 1 has %d entries, cursor %v, total %d; want 5, a cursor and 7", len(p1), next, total)
+	}
+	for _, e := range p1 {
+		if len(e.Findings) != 3 || e.FindingCount != 5 || len(e.Commands) == 0 || e.Section == "" || e.Title == "" {
+			t.Errorf("entry %s = %+v, want 3 brief findings of 5, commands, a section and a title", e.ID, e)
+		}
+	}
+	var group map[string]json.RawMessage
+	decode(t, r1, "update", &group)
+	for _, big := range []string{"docker", "flaw_list", "finding_keys", "actions"} {
+		if _, ok := group[big]; ok {
+			t.Errorf("the group of flare_update has %q", big)
+		}
+	}
+	r2 := c.tool("flare_update", map[string]any{"update_id": "docker", "cursor": *next})
+	var p2 []dockerEntryPage
+	decode(t, r2, "entries", &p2)
+	var next2 *string
+	decode(t, r2, "next_cursor", &next2)
+	if len(p2) != 2 || next2 != nil {
+		t.Errorf("page 2 has %d entries and cursor %v, want 2 and none", len(p2), next2)
+	}
+	sections := map[string]bool{}
+	for _, e := range append(p1, p2...) {
+		sections[e.Section] = true
+	}
+	if !sections["containers"] || !sections["no_fix"] || !sections["unused"] {
+		t.Errorf("sections = %v, want containers, no_fix and unused", sections)
+	}
+	// A new scan makes the cursor stale (R467 and the stamp of the scan).
+	saveOutput(t, o, func() finding.Output {
+		_, out := dockerScan(t, []string{"a"}, 1)
+		out.Generated = testNow.Add(time.Hour)
+		return out
+	}())
+	if r := c.tool("flare_update", map[string]any{"update_id": "docker", "cursor": *next}); !r.isError || r.code() != codeStaleCursor {
+		t.Errorf("a cursor of an older scan: error %v, code %q, want %s", r.isError, r.code(), codeStaleCursor)
+	}
+}
+
+// TestUpdateOfAnEntryGivesItsFindings checks that an entry ID gives that
+// entry as an update with its findings.
+func TestUpdateOfAnEntryGivesItsFindings(t *testing.T) {
+	o, _ := dockerScan(t, []string{"web"}, 4)
+	c := startServer(t, o)
+	r := c.tool("flare_update", map[string]any{"update_id": "docker|containers|web"})
+	var u struct {
+		ID           string `json:"id"`
+		Kind         string `json:"kind"`
+		FindingCount int    `json:"finding_count"`
+	}
+	decode(t, r, "update", &u)
+	var fs []brief
+	decode(t, r, "findings", &fs)
+	if u.ID != "docker|containers|web" || u.Kind != things.KindDockerEntry || u.FindingCount != 4 || len(fs) != 4 {
+		t.Errorf("update %+v with %d findings, want the entry with 4", u, len(fs))
+	}
+}
+
+// TestActionsTakeTheGroupOrAnEntry checks that flare_actions takes the group
+// ID (every entry's action), an entry ID (one) and refuses an unknown ID.
+func TestActionsTakeTheGroupOrAnEntry(t *testing.T) {
+	o, _ := dockerScan(t, []string{"web", "db"}, 2)
+	c := startServer(t, o)
+	ids := func(args map[string]any) []string {
+		var as []actionEntry
+		decode(t, c.tool("flare_actions", args), "actions", &as)
+		var got []string
+		for _, a := range as {
+			got = append(got, a.UpdateID)
+		}
+		slices.Sort(got)
+		return got
+	}
+	want := []string{"docker|containers|db", "docker|containers|web", "docker|no_fix|libssl", "docker|unused"}
+	if got := ids(map[string]any{"update_id": "docker"}); !slices.Equal(got, want) {
+		t.Errorf("the group gives the actions of %v, want %v", got, want)
+	}
+	if got := ids(map[string]any{"update_id": "docker|containers|web"}); !slices.Equal(got, []string{"docker|containers|web"}) {
+		t.Errorf("an entry gives the actions of %v, want only itself", got)
+	}
+	if r := c.tool("flare_actions", map[string]any{"update_id": "docker|containers|nope"}); !r.isError || r.code() != codeNotFound {
+		t.Errorf("an unknown entry: error %v, code %q, want %s", r.isError, r.code(), codeNotFound)
+	}
+}
+
+// TestTheActionsOfAnEntryAndFlareActionsAgree checks that the actions that
+// flare_update gives for an entry are the ones that flare_actions gives for
+// its ID.
+func TestTheActionsOfAnEntryAndFlareActionsAgree(t *testing.T) {
+	o, _ := dockerScan(t, []string{"web", "db"}, 2)
+	c := startServer(t, o)
+	var entries []struct {
+		ID      string           `json:"id"`
+		Actions []finding.Action `json:"actions"`
+	}
+	decode(t, c.tool("flare_update", map[string]any{"update_id": "docker"}), "entries", &entries)
+	if len(entries) != 4 {
+		t.Fatalf("%d entries, want 4", len(entries))
+	}
+	for _, e := range entries {
+		var as []actionEntry
+		decode(t, c.tool("flare_actions", map[string]any{"update_id": e.ID}), "actions", &as)
+		if len(as) != len(e.Actions) || len(as) == 0 {
+			t.Fatalf("entry %s: %d actions of flare_actions and %d of flare_update", e.ID, len(as), len(e.Actions))
+		}
+		for i := range as {
+			if as[i].Action.Title != e.Actions[i].Title {
+				t.Errorf("entry %s action %d: %q against %q", e.ID, i, as[i].Action.Title, e.Actions[i].Title)
+			}
+		}
+	}
+}
+
+// TestAGroupThatDoesNotFitGivesFewerEntries checks the budget (R479) on a
+// group whose entries are far bigger than one page can hold.
+func TestAGroupThatDoesNotFitGivesFewerEntries(t *testing.T) {
+	var names []string
+	for i := range 20 {
+		names = append(names, fmt.Sprintf("container-%02d-%s", i, strings.Repeat("x", 40)))
+	}
+	o, out := dockerScan(t, names, 3)
+	var list []things.Thing
+	if err := json.Unmarshal(out.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	g := list[0]
+	for i := range g.Docker.Containers {
+		for j := range 40 {
+			g.Docker.Containers[i].Entry.Commands = append(g.Docker.Containers[i].Entry.Commands,
+				things.DockerCommand{Folder: "/Users/dev/some/long/folder", Command: fmt.Sprintf("docker compose -f '/Users/dev/some/long/folder/compose.yaml' up -d service-%d", j)})
+		}
+	}
+	var err error
+	if out.Things, err = json.Marshal([]things.Thing{g}); err != nil {
+		t.Fatal(err)
+	}
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+	r := c.tool("flare_update", map[string]any{"update_id": "docker", "limit": 20})
+	var es []dockerEntryPage
+	decode(t, r, "entries", &es)
+	text, _ := json.Marshal(r.body)
+	if len(text) > answerBudget || len(es) >= 20 || len(es) == 0 {
+		t.Errorf("%d entries in %d bytes, want fewer than 20 and at most %d bytes", len(es), len(text), answerBudget)
+	}
+	var note string
+	decode(t, r, "page_note", &note)
+	if note == "" {
+		t.Error("a shortened page has no page_note")
+	}
+}

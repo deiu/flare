@@ -247,7 +247,7 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 const maxPasses = 4
 
 // listFields are the top-level fields of an answer that hold its entries.
-var listFields = []string{"actions", "updates", "findings", "marked", "notifications", "not_checked", "plan"}
+var listFields = []string{"actions", "updates", "findings", "entries", "marked", "notifications", "not_checked", "plan"}
 
 // fitOf is how many of the n entries of data the budget allows, when the
 // text of the answer is size bytes: the room left by the fixed part, shared

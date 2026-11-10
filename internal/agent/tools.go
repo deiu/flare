@@ -36,7 +36,7 @@ const keyParam = "The finding key, as flare_update, flare_actions or flare_marke
 // updateParam and repoParam describe the update ID parameter of flare_update
 // and of flare_repo_plan.
 const (
-	updateParam = "The ID of an update, as flare_updates gives it."
+	updateParam = "The ID of an update, as flare_updates gives it, or the ID of an entry of the Docker group, as flare_update of docker gives it."
 	repoParam   = "The ID of a repo update, as flare_updates gives it (repo|<path>)."
 )
 
@@ -94,15 +94,15 @@ func (s *server) tools() []namedTool {
 			text("update_id", "Only the actions of this update, as flare_updates gives its ID.", false),
 			text("tier", "Only the actions of this tier: notify, top or list.", false),
 			limitParam, cursorParam),
-			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its update, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_update with the update ID gives every finding of the update, and flare_finding or flare_findings the details of a finding."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
+			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its update, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_update with the update ID gives every finding of the update, and flare_finding or flare_findings the details of a finding. The ID of the Docker group (docker) gives the actions of every entry of the group, and the ID of an entry the actions of that entry."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
 		{&mcp.Tool{Name: "flare_updates", Annotations: read, InputSchema: schema(
 			text("when", "Only the updates of this time word: today, this_week or later.", false),
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
-			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image or repo.", false),
+			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). Every page also gives the updates done since the last summary and the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). Every page also gives the updates done since the last summary and the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
-			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo."}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array"})},
+			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings; the ID of an entry gives that entry as any update, with its findings."}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
@@ -357,10 +357,20 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if a.UpdateID != "" && thingByID(list, a.UpdateID) == nil {
+	// The group ID names every entry (R570); an entry ID names one.
+	flat := flattenRaw(list)
+	in := func(id string) bool { return id == a.UpdateID }
+	if g := thingByID(list, a.UpdateID); g != nil && field(g, "kind") == things.KindDocker {
+		members := map[string]bool{}
+		entries, _ := groupEntries(g)
+		for _, e := range entries {
+			members[field(e.thing, "id")] = true
+		}
+		in = func(id string) bool { return members[id] }
+	} else if a.UpdateID != "" && thingByID(flat, a.UpdateID) == nil {
 		return nil, noThing(a.UpdateID)
 	}
-	thingOf := thingOfKeys(list)
+	thingOf := thingOfKeys(flat)
 	type picked struct {
 		g      finding.ActionGroup
 		update string
@@ -373,15 +383,15 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 		// An action belongs to the update of its findings. The findings of
 		// one action are of one component, so they share an update; the first
 		// key that has an update names it.
-		update, in := "", a.UpdateID == ""
+		update, wanted := "", a.UpdateID == ""
 		for _, k := range g.FindingKeys {
 			id := thingOf[k]
 			if update == "" {
 				update = id
 			}
-			in = in || id == a.UpdateID
+			wanted = wanted || in(id)
 		}
-		if in {
+		if wanted {
 			groups = append(groups, picked{g, update})
 		}
 	}
@@ -459,7 +469,7 @@ var (
 	thingWhens  = []string{things.Today, things.ThisWeek, things.Later}
 	thingPlaces = []string{things.PlaceMac, things.PlaceCode}
 	thingKinds  = []string{things.KindApp, things.KindMacOS, things.KindSafari, things.KindHomebrew,
-		things.KindRuntime, things.KindExtension, things.KindImage, things.KindRepo}
+		things.KindRuntime, things.KindExtension, things.KindImage, things.KindDocker, things.KindRepo}
 )
 
 // smallFields are the fields that an update keeps in flare_updates (ruling
@@ -479,7 +489,7 @@ var smallFields = []string{
 // in another form: the flaw list and the plan are too big (ruling R147), the
 // finding keys are in the findings of the page, and the actions are cut to
 // thingActions (ruling R447).
-var bigFields = []string{"flaw_list", "plan", "finding_keys", "actions"}
+var bigFields = []string{"flaw_list", "plan", "finding_keys", "actions", "docker"}
 
 // thingActions is how many actions flare_update gives. A monorepo has an
 // action for each package (193 on the owner's Mac); flare_actions with the
@@ -561,6 +571,11 @@ const longCommand = 400
 // reads the plan itself.
 func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) {
 	m["finding_count"] = len(keysOf(t))
+	if field(t, "kind") == things.KindDocker {
+		_, g := groupEntries(t)
+		m["entry_count"], m["summary"] = len(g), orEmpty(dockerPart(t, "summary"), `{}`)
+		return
+	}
 	if field(t, "kind") != things.KindRepo {
 		return
 	}
@@ -606,7 +621,13 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	}
 	t := thingByID(list, id)
 	if t == nil {
+		t = thingByID(flattenRaw(list), id)
+	}
+	if t == nil {
 		return nil, noThing(id)
+	}
+	if field(t, "kind") == things.KindDocker {
+		return s.dockerGroup(a, out, t)
 	}
 	m := map[string]any{}
 	for name, v := range t {
@@ -722,6 +743,170 @@ func thingOfKeys(list []map[string]json.RawMessage) map[string]string {
 		}
 	}
 	return out
+}
+
+// groupEntry is one entry of the Docker group as saved, with the section of
+// the group view that it is in.
+type groupEntry struct {
+	section string
+	thing   map[string]json.RawMessage
+}
+
+// groupEntries returns the entries of a saved group thing in the order of
+// the group view (R569), and the same entries as the things of a flat list.
+// The sections are the machine names of the view: dockerfiles (the FROM
+// lines and the images built from a repo), containers, built, no_fix, other
+// and unused. The group is read from raw fields, so a field that a later
+// build adds to an entry reaches the agent only through the lists below.
+func groupEntries(g map[string]json.RawMessage) ([]groupEntry, []map[string]json.RawMessage) {
+	var d struct {
+		Repos []struct {
+			Lines []struct {
+				Entries []map[string]json.RawMessage `json:"entries"`
+			} `json:"lines"`
+			Built []map[string]json.RawMessage `json:"built"`
+		} `json:"repos"`
+		Containers []map[string]json.RawMessage `json:"containers"`
+		Built      []map[string]json.RawMessage `json:"built"`
+		NoFix      []map[string]json.RawMessage `json:"no_fix"`
+		Others     []map[string]json.RawMessage `json:"other"`
+		Unused     []map[string]json.RawMessage `json:"unused"`
+	}
+	_ = json.Unmarshal(g["docker"], &d)
+	var out []groupEntry
+	add := func(section string, list []map[string]json.RawMessage) {
+		for _, t := range list {
+			out = append(out, groupEntry{section, t})
+		}
+	}
+	for _, r := range d.Repos {
+		for _, l := range r.Lines {
+			add("dockerfiles", l.Entries)
+		}
+		add("dockerfiles", r.Built)
+	}
+	add("containers", d.Containers)
+	add("built", d.Built)
+	add("no_fix", d.NoFix)
+	add("other", d.Others)
+	add("unused", d.Unused)
+	flat := make([]map[string]json.RawMessage, 0, len(out))
+	for _, e := range out {
+		flat = append(flat, e.thing)
+	}
+	return out, flat
+}
+
+// dockerPart returns one field of the sections of a saved group thing.
+func dockerPart(g map[string]json.RawMessage, name string) json.RawMessage {
+	var d map[string]json.RawMessage
+	_ = json.Unmarshal(g["docker"], &d)
+	return d[name]
+}
+
+// flattenRaw returns the saved updates with the group thing replaced by its
+// entries, as things.Flatten does for the engine (R570), so that every
+// reader of an update by its ID finds an entry too.
+func flattenRaw(list []map[string]json.RawMessage) []map[string]json.RawMessage {
+	out := make([]map[string]json.RawMessage, 0, len(list))
+	for _, t := range list {
+		if field(t, "kind") != things.KindDocker || len(t["docker"]) == 0 {
+			out = append(out, t)
+			continue
+		}
+		_, flat := groupEntries(t)
+		out = append(out, flat...)
+	}
+	return out
+}
+
+// entryLimit is the number of entries that a page of the group gives when
+// the agent gives no limit, and entryMaxLimit the most it can ask for (R570).
+// An entry holds its commands, its actions and three findings, so it is far
+// bigger than one update of flare_updates, as a plan folder is (R468).
+const (
+	entryLimit    = 5
+	entryMaxLimit = 20
+)
+
+// notPulledLimit is how many FROM lines with an image that is not on the Mac
+// the group answer names; the count says how many there are (R565).
+const notPulledLimit = 20
+
+// dockerGroup gives the Docker group of the saved scan: the group without its
+// big fields, and its entries one page at a time, each with its section, its
+// commands, its actions and its 3 most urgent findings (R570). The entries are
+// the units the person fixes, so an agent that wants every finding of one
+// asks flare_update with the entry ID. Commands are the ones that the engine
+// built from checked values (R562); the agent only reads them.
+func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.RawMessage) (map[string]any, error) {
+	p, err := pageSized(a, scanStamp(out.Generated), entryLimit, entryMaxLimit)
+	if err != nil {
+		return nil, err
+	}
+	entries, _ := groupEntries(g)
+	m := map[string]any{}
+	for name, v := range g {
+		if !slices.Contains(bigFields, name) {
+			m[name] = v
+		}
+	}
+	var actions []json.RawMessage
+	_ = json.Unmarshal(g["actions"], &actions)
+	m["action_count"] = len(actions)
+	addCounts(m, g, true)
+	m["docker_off"] = string(dockerPart(g, "docker_off")) == "true"
+	var notPulled []json.RawMessage
+	_ = json.Unmarshal(dockerPart(g, "not_checked"), &notPulled)
+	m["not_pulled_count"] = len(notPulled)
+	m["not_pulled"] = notPulled[:min(len(notPulled), notPulledLimit)]
+	if notPulled == nil {
+		m["not_pulled"] = []json.RawMessage{}
+	}
+
+	byKey := findingsByKey(out.Findings, out.Marked)
+	page, fields := paged(entries, p)
+	list := make([]map[string]any, 0, len(page))
+	for _, e := range page {
+		list = append(list, entryOf(e, byKey))
+	}
+	fields["last_scan"], fields["update"], fields["entries"] = out.Generated, m, list
+	return fields, nil
+}
+
+// entryOf is the form of one entry in the page of the group: the small fields
+// of an update, its section, the title of its action, its commands apart from
+// the rest of what the entry says, its actions (as many as flare_update gives
+// of any update) and its three most urgent findings.
+func entryOf(e groupEntry, byKey map[string]finding.Finding) map[string]any {
+	t := e.thing
+	m := map[string]any{"section": e.section}
+	for _, name := range smallFields {
+		if v, ok := t[name]; ok {
+			m[name] = v
+		}
+	}
+	var act finding.Action
+	_ = json.Unmarshal(t["action"], &act)
+	m["title"] = act.Title
+	var detail map[string]json.RawMessage
+	_ = json.Unmarshal(t["docker_entry"], &detail)
+	m["commands"] = orEmpty(detail["commands"], `[]`)
+	delete(detail, "commands")
+	m["docker_entry"] = detail
+	actions := []json.RawMessage{}
+	_ = json.Unmarshal(t["actions"], &actions)
+	m["action_count"] = len(actions)
+	m["actions"] = actions[:min(len(actions), thingActions)]
+	m["finding_count"] = len(keysOf(t))
+	var fs []finding.Finding
+	for _, k := range keysOf(t) {
+		if f, ok := byKey[k]; ok {
+			fs = append(fs, f)
+		}
+	}
+	m["top_findings"] = briefs(mostUrgent(fs), topFindings)
+	return m
 }
 
 // noThing is the error for an update ID that the saved scan does not have.
