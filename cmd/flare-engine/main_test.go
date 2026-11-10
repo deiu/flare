@@ -25,6 +25,9 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/gocall"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
+	"github.com/deiu/flare/internal/inventory/macapps"
+	"github.com/deiu/flare/internal/inventory/ports"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
 	"github.com/deiu/flare/internal/things"
@@ -401,6 +404,146 @@ func TestMarkCommandExitCodes(t *testing.T) {
 	}
 }
 
+type noProcs struct{}
+
+func (noProcs) Running() ([]macapps.Process, error) { return nil, nil }
+
+type noPorts struct{}
+
+func (noPorts) Listening(context.Context) ([]ports.Listener, error) { return nil, nil }
+
+// TestMarkThingCommandExitCodes checks the --thing form of mark (R538, R539)
+// on one data folder after one whole scan of a repo with a pillow and a
+// requests pin.
+func TestMarkThingCommandExitCodes(t *testing.T) {
+	feedDir := t.TempDir()
+	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "requirements.txt"), []byte("pillow==9.5.0\nrequests==2.31.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	// Only a whole scan (every area, the stored folders) saves its output,
+	// which the thing marks read, so the folder is stored first.
+	withTerminal(t, false, "")
+	withApp(t, nil)
+	if code := dispatch([]string{"folders", "set", "--app", "--data", data, "--", repo}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("folders set: exit code = %d", code)
+	}
+	scan := func() finding.Output {
+		t.Helper()
+		o := engine.Options{
+			DataDir: data, FeedURL: feedDir, PubKeyPath: testfeed.PubKeyPath(), Workers: 1,
+			Home: t.TempDir(), Root: t.TempDir(), Areas: []string{engine.AreaMac, engine.AreaCode, engine.AreaDocker},
+			// No test reads the processes, the ports, the Docker or the Gos of this Mac.
+			Procs: noProcs{}, Ports: noPorts{}, LocalGos: func() []engine.LocalGo { return nil },
+			Docker: func(context.Context, string) (docker.API, error) { return nil, docker.ErrNotRunning },
+		}
+		out, _, err := engine.Run(context.Background(), o)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return out
+	}
+	repoThing := func(out finding.Output, raw json.RawMessage) (things.Thing, bool) {
+		var list []things.Thing
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range list {
+			if th.Kind == things.KindRepo {
+				return th, true
+			}
+		}
+		return things.Thing{}, false
+	}
+	out := scan()
+	th, ok := repoThing(out, out.Things)
+	if !ok || len(th.FindingKeys) != 2 {
+		t.Fatalf("things = %s, want one repo thing of two findings", out.Things)
+	}
+	var requests string
+	for _, f := range out.Findings {
+		if f.Component.Name == "requests" {
+			requests = f.Key
+		}
+	}
+	rows := func() int {
+		t.Helper()
+		o := engine.DefaultOptions()
+		o.DataDir = data
+		db, err := edb.OpenReadOnly(filepath.Join(data, "engine.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		marks, err := db.ThingMarks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(marks)
+	}
+	const why = "Ignored in the Flare app on 2026-11-10"
+	steps := []struct {
+		name     string
+		args     []string
+		terminal bool
+		app      bool
+		want     int
+		wantRows func() bool
+	}{
+		{"--key and --thing together is a usage error", []string{"--key", "k", "--thing", th.ID, "--reason", why}, true, false, exitUsage, nil},
+		{"--app with --key is a usage error", []string{"--app", "--key", "k", "--reason", why}, false, true, exitUsage, nil},
+		{"--thing with no reason is a usage error", []string{"--thing", th.ID}, true, false, exitUsage, nil},
+		{"--thing with no terminal is refused", []string{"--thing", th.ID, "--reason", why}, false, false, exitNotConfirmed, func() bool { return rows() == 0 }},
+		{"--thing from the app on an unknown thing is a usage error", []string{"--app", "--thing", "x", "--reason", why}, false, true, exitUsage, func() bool { return rows() == 0 }},
+		{"--thing from the app is done", []string{"--app", "--thing", th.ID, "--reason", why}, false, true, exitOK, func() bool { return rows() > 0 }},
+		{"remove from the app is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
+		{"remove with nothing to remove is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
+	}
+	for _, s := range steps {
+		withTerminal(t, s.terminal, "yes\n")
+		if s.app {
+			withApp(t, nil)
+		} else {
+			withApp(t, agent.ErrNotTheApp)
+		}
+		args := append([]string{"mark", "--data", data}, s.args...)
+		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != s.want {
+			t.Errorf("%s: exit code = %d, want %d", s.name, code, s.want)
+		}
+		if s.wantRows != nil && !s.wantRows() {
+			t.Errorf("%s: thing marks = %d, not the state that the step asks for", s.name, rows())
+		}
+	}
+
+	// Remove from the app clears the owner's ignore and the agent's mark
+	// together, so one scan later the thing is out of ignored (R538).
+	o := engine.DefaultOptions()
+	o.DataDir = data
+	if err := engine.AgentMark(o, requests, "agent test"); err != nil {
+		t.Fatalf("AgentMark: %v", err)
+	}
+	withTerminal(t, false, "")
+	withApp(t, nil)
+	if code := dispatch([]string{"mark", "--data", data, "--app", "--thing", th.ID, "--reason", why}, &bytes.Buffer{}, os.Stderr); code != exitOK {
+		t.Fatalf("ignore: exit code = %d", code)
+	}
+	if got := scan(); len(got.Marked) != 2 {
+		t.Fatalf("marked = %d after the ignore, want 2", len(got.Marked))
+	}
+	if code := dispatch([]string{"mark", "--data", data, "--app", "--thing", th.ID, "--remove"}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("remove: exit code = %d", code)
+	}
+	got := scan()
+	if _, listed := repoThing(got, got.Ignored); listed || len(got.Marked) != 0 {
+		t.Errorf("after the remove ignored = %s, marked = %d, want none", got.Ignored, len(got.Marked))
+	}
+	if _, back := repoThing(got, got.Things); !back {
+		t.Errorf("things = %s, want the repo back", got.Things)
+	}
+}
+
 // withTerminal makes the commands read a typed answer from a terminal, or
 // from no terminal, until the test ends.
 func withTerminal(t *testing.T, terminal bool, typed string) {
@@ -548,6 +691,7 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 	for _, args := range [][]string{
 		{"folders", "set", "--app", "--data", data, "--", folder},
 		{"agent", "enable", "--app", "--data", data},
+		{"mark", "--app", "--thing", "x", "--reason", "r", "--data", data},
 	} {
 		if code := dispatch(args, &bytes.Buffer{}, &bytes.Buffer{}); code != exitNotConfirmed {
 			t.Errorf("%v: exit code = %d, want %d", args, code, exitNotConfirmed)
@@ -556,6 +700,9 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 	st := loadSettings(t, data)
 	if st.AgentAccess || len(st.Folders) != 0 {
 		t.Errorf("settings = %+v, want access off and no folders", st)
+	}
+	if _, err := os.Stat(filepath.Join(data, "engine.db")); err == nil {
+		t.Errorf("the refused mark made an engine database")
 	}
 }
 
