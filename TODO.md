@@ -32,7 +32,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 3. Dockerfile stages and Compose files | Done, reviewed | `5b91be0`, `5bba8ce` |
 | 4. The use of each image | Done, reviewed | `4ad856f`, `4fa615c` |
 | 5. An unused image is never urgent | Done, reviewed | `ce04de5`, `52bfbc5` |
-| 6. The use in a scan, and the stored use of files | Not started | |
+| 6. The use in a scan, and the stored use of files | Done, reviewed | `ce21d1a`, `ad0b2c1` |
 | 7. The entries of the group | Not started | |
 | 8. The group in the output, and Ignore on one entry | Not started | |
 | 9. The group in the MCP tools | Not started | |
@@ -44,6 +44,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
   - Task 3 (R559, R573): a stage that no later stage copies from is shipped, and so is each stage a shipped stage is built on; the targets of a service are the union over its Compose files; a Compose file that does not parse, or a folder that cannot be listed, makes every stage of the same repo shipped; only `<<WORD` or `<<-WORD` opens a here-document, and an unclosed one keeps the `FROM` base images, makes every stage shipped and the folder not read in full; a variable `FROM` or Compose `image:`, Compose `extends` or `include`, and a `dockerfile:` the walk does not read leave the folder not read in full. A Compose service with `build:` gets a use record (`compose_build`) with or without `image:`. One component per name and tag, because two would share one finding key. Known gap: `<< EOF` with a space opens no here-document; the walk's skip list (`build/`, `dist/`, `vendor/`) is unchanged.
   - Task 4 (R556, R562, R575, R576): an image with a tag name that ends in `-<service>` or `_<service>` of a build-only Compose service counts as used, with no repo link (a guess leans to used). **This amends R562 and R576:** a Compose command names one `-f '<file>'` per Compose file of the service, in merge order (`ComposeRef.Files`, `ContainerRef.ConfigFiles`). **This tightens R575:** a tag is the ref to pull only when its name equals the name of one of the image's registry digests. `FROM node` with no tag is listed once, as `no_tag`.
   - Task 5 (R558): the cap is `ImageUnused || (NoFix && !Malicious)`, so a malicious package in a used image keeps its tier and alerts, and in an unused image it is capped and silent. The cap reads the class `image`, because only image packages get a Docker use. **Owner question:** a malicious package in a build stage can do harm during `docker build`, but the cap lowers it; keep or change?
+  - Task 6 (R556, R573, R574): a path is read in full only when it is under a folder read in full and the chosen folders cover it; a file read again in a folder not read in full keeps its stored refs; `image_not_pulled` is listed only for files this scan read; a stored row that does not decode makes the proof incomplete; a `--folders` scan writes no rows and drops only rows under no folder of the owner. `inventory.Folders.Chosen()` is new.
 - Points the plan settles: Ignore acts on one entry of the group, never on the whole group; the ignores of old image things and of repo things over Dockerfile findings show again once (R566, R567); "Skip this version" is dropped.
 
 ## 3. Scans that follow events
