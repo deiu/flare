@@ -18,6 +18,7 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   `subject`, `requirement`, `purpose`). Read the ones whose subject your change
   touches; the review pass checks every diff against them ("Conventions"
   below).
+- `TODO.md`: the work that is left and the build notes that a new session needs (the state of a running plan, its rulings and the names it made). Read it after `docs/DECISIONS.md`.
 - `docs/DECISIONS.md`: where the work is, the owner decisions, the decisions
   that wait for the owner, and how to continue on another Mac. Read it right
   after this file in a new session.
