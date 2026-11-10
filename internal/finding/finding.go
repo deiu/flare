@@ -262,6 +262,10 @@ func FactsOf(f Finding) Facts {
 		facts.Dev = d.Dev
 		facts.GoCalled = d.GoCalled
 	}
+	// Only a proven non-use counts (R556, R558); "" and "used" leave it false.
+	if d := f.Component.Docker; d != nil {
+		facts.ImageUnused = d.Use == inventory.UseBuildStage || d.Use == inventory.UseUnused
+	}
 	return facts
 }
 

@@ -78,6 +78,11 @@ func MarkPlace(f Finding) string {
 		parts = append(parts, locationOf(c))
 	case c.Kind == inventory.KindBaseImage:
 		parts = append(parts, c.Location.Path)
+	case c.Kind == inventory.KindImagePackage:
+		// R567 changes R535: the image reference (never the digest) so that
+		// an ignore of an entry that spans images hides a flaw only in the
+		// images that it saw, and a new pull of the same tag stays hidden.
+		parts = append(parts, c.Location.ImageRef)
 	}
 	return strings.Join(parts, "|")
 }

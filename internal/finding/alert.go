@@ -18,6 +18,13 @@ func Alerts(f Finding) bool {
 		return false
 	}
 	facts := f.Facts
+	// Ruling R558 changes the alert rule of R69 for an image that nothing
+	// uses: its flaws cannot do harm now, so none interrupts (the no fix case
+	// already waits by lacksFix). When the image comes into use the facts
+	// change and the finding alerts then.
+	if facts.ImageUnused {
+		return false
+	}
 	if facts.Confidence == certain && (facts.Malicious || Exploited(facts) && !lacksFix(facts)) {
 		return true
 	}

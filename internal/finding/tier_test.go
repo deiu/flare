@@ -75,6 +75,16 @@ func TestTier(t *testing.T) {
 		{"critical image exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical, Exposed: true}, Notify},
 		{"critical with no class never notifies", Facts{Confidence: "certain", Severity: feed.SeverityCritical, Exposed: true}, Top},
 
+		// Ruling R558: an unused image, or an image package flaw with no fix,
+		// is never urgent: the list tier at most.
+		{"an unused image with a KEV flaw is list", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityHigh, ImageUnused: true}, List},
+		{"a build stage only image with a critical exposed flaw is list", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical, Exposed: true, ImageUnused: true}, List},
+		{"an image package flaw with no fix and KEV is list", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityHigh, NoFix: true}, List},
+		{"an unused image with a low flaw stays hidden", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityLow, ImageUnused: true}, Hidden},
+		{"an image whose use is not proven keeps notify", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityHigh}, Notify},
+		{"an unused image with a not sure high flaw is list", Facts{Confidence: "not_sure", Class: "image", Severity: feed.SeverityHigh, ImageUnused: true}, List},
+		{"an unused tool flag never caps a tool", Facts{Confidence: "certain", KEV: true, Class: "tool", Severity: feed.SeverityHigh, ImageUnused: true}, Notify},
+
 		// Rule 7: the rest.
 		{"high tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityHigh, Exposed: true}, List},
 		{"high code runtime", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityHigh}, List},

@@ -231,3 +231,16 @@ func TestOnlyAnAlertRowStartsTheReminderClock(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnusedImageNeverAlerts(t *testing.T) {
+	build := func(unused bool) Finding {
+		facts := Facts{Confidence: certain, KEV: true, Class: ClassImage, Severity: feed.SeverityHigh, ImageUnused: unused}
+		return Finding{Facts: facts, Fix: match.Fix{Version: "2"}, Tier: Tier(facts)}
+	}
+	if !Alerts(build(false)) {
+		t.Error("a certain KEV image finding with a fix and no proof of non-use does not alert, want alert")
+	}
+	if Alerts(build(true)) {
+		t.Error("a finding of an unused image alerts, want none (R558)")
+	}
+}

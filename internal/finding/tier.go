@@ -57,6 +57,11 @@ type Facts struct {
 	// because the range closes with last_affected: the data then says that
 	// the installed version has the flaw (rulings R483 and R485). Tier reads it.
 	FixLastAffected bool `json:"fix_last_affected,omitempty"`
+	// ImageUnused is true when the data proves that nothing uses the image
+	// of an image package: no container, Compose file or shipped Dockerfile
+	// names it (DockerUse.Use is build_stage or unused, R556). A use that is
+	// not proven leaves it false. Tier and Alerts read it (R558).
+	ImageUnused bool `json:"image_unused,omitempty"`
 }
 
 // lacksFix reports whether the facts give no fix to install, proven or not.
@@ -88,6 +93,23 @@ func ClassOf(k inventory.Kind) string {
 // worst error (engine design 1), so the rules run in a fixed order and every
 // path that is not proven stops short of notify.
 func Tier(f Facts) string {
+	t := tierByRules(f)
+	// Ruling R558 changes the tier table of the engine design, section 3.3,
+	// which the owner approved ("KEV notifies at any severity"), as the
+	// owner chose in the Docker group design, section 6, points 5 and 9: an
+	// image that nothing uses, and an image package flaw with no fix, are
+	// never urgent. They are the list tier at most, with no notification and
+	// no daily summary. A hidden result stays hidden, and an unknown fix is
+	// not part of the cap (R450, R452 and R485 decide it). The cap comes
+	// last so that it holds for every rule above, a malicious package too.
+	if f.Class == ClassImage && (f.ImageUnused || f.NoFix) && (t == Notify || t == Top) {
+		return List
+	}
+	return t
+}
+
+// tierByRules is the tier before the cap of R558.
+func tierByRules(f Facts) string {
 	// Main design 7.4: a malicious package is treated like KEV, and main
 	// design 7.2 keeps a KEV match that is not certain out of the
 	// notifications. So a malicious match notifies only when it is certain:

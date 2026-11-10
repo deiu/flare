@@ -732,3 +732,33 @@ func TestAFixIsUnknownOnlyWhenTheDataCannotTell(t *testing.T) {
 		})
 	}
 }
+
+func TestFactsOfSetsImageUnusedOnlyOnProvenNonUse(t *testing.T) {
+	for use, want := range map[string]bool{
+		inventory.UseUnused: true, inventory.UseBuildStage: true,
+		inventory.UseUsed: false, "": false,
+	} {
+		c := inventory.Component{Kind: inventory.KindImagePackage, Docker: &inventory.DockerUse{Use: use}}
+		if got := FactsOf(Finding{Component: c}).ImageUnused; got != want {
+			t.Errorf("use %q: ImageUnused = %v, want %v", use, got, want)
+		}
+	}
+	if FactsOf(Finding{Component: inventory.Component{Kind: inventory.KindImagePackage}}).ImageUnused {
+		t.Error("an image package with no use data is unused, want used")
+	}
+}
+
+func TestMarkPlaceOfAnImagePackageNamesTheImage(t *testing.T) {
+	pkg := func(ref, digest string) Finding {
+		return Finding{Kind: KindVuln, Component: inventory.Component{
+			Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "glibc",
+			Location: inventory.Location{ImageRef: ref, ImageDigest: digest},
+		}}
+	}
+	if MarkPlace(pkg("node:22", "sha256:a")) == MarkPlace(pkg("redis:7", "sha256:a")) {
+		t.Error("two images give one place, want two")
+	}
+	if MarkPlace(pkg("node:22", "sha256:a")) != MarkPlace(pkg("node:22", "sha256:b")) {
+		t.Error("a new digest of one tag gives a new place, want the same place")
+	}
+}
