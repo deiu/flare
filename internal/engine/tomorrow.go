@@ -120,17 +120,31 @@ func ClearTomorrow(o Options, thingID string) error {
 // thingFacts gives the tier and facts of each finding key of a thing, which
 // the saved output does not hold. Each entry has the notify ID of its
 // finding as its VulnID, as a notified row has it, because the end rule
-// compares by notify ID (finding.EndsTomorrow). A key comes from the saved findings; a thing that the saved
-// scan could not check has keys whose findings only the store has, so the
-// store is read for those. A key that neither has is left out: the mark then
-// knows less, and a finding with no stored entry can end it early, which is
-// the safe side.
+// compares by notify ID (finding.EndsTomorrow). A key that thingFindings
+// cannot find is left out: the mark then knows less, and a finding with no
+// stored entry can end it early, which is the safe side.
 func thingFacts(db *edb.DB, saved []finding.Finding, keys []string) (map[string]finding.Sent, error) {
+	fs, err := thingFindings(db, saved, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]finding.Sent, len(fs))
+	for _, f := range fs {
+		out[f.Key] = finding.Sent{VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: f.Facts}
+	}
+	return out, nil
+}
+
+// thingFindings gives the findings of the finding keys of a thing, with
+// their facts. A key comes from the saved findings; a thing that the saved
+// scan could not check has keys whose findings only the store has, so the
+// store is read for those. A key that neither has is left out.
+func thingFindings(db *edb.DB, saved []finding.Finding, keys []string) ([]finding.Finding, error) {
 	byKey := make(map[string]finding.Finding, len(saved))
 	for _, f := range saved {
 		byKey[f.Key] = f
 	}
-	out := make(map[string]finding.Sent, len(keys))
+	out := make([]finding.Finding, 0, len(keys))
 	for _, key := range keys {
 		f, ok := byKey[key]
 		if !ok {
@@ -148,7 +162,7 @@ func thingFacts(db *edb.DB, saved []finding.Finding, keys []string) (map[string]
 		// The saved and stored JSON have no facts; FactsOf gives the ones
 		// Build gave.
 		f.Facts = finding.FactsOf(f)
-		out[key] = finding.Sent{VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: f.Facts}
+		out = append(out, f)
 	}
 	return out, nil
 }
