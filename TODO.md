@@ -29,7 +29,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 |---|---|---|
 | 1. The thing ID of a finding in one helper (refactor) | Done, reviewed | `90c679b` |
 | 2. Containers in every state, and every tag, digest and source label of an image | Done, reviewed | `d7ce248` |
-| 3. Dockerfile stages and Compose files | Not started | |
+| 3. Dockerfile stages and Compose files | Done, reviewed | `5b91be0`, `5bba8ce` |
 | 4. The use of each image | Not started | |
 | 5. An unused image is never urgent | Not started | |
 | 6. The use in a scan, and the stored use of files | Not started | |
