@@ -218,8 +218,9 @@ const (
 
 // DockerUse is how one local image is used on this Mac (spec 3 and 6;
 // rulings R556, R561 and R575). Use is UseUsed when a container of the image
-// exists in any state, a Compose image: line names it or a shipped FROM line
-// names it; UseBuildStage when only build-stage FROM lines name it; UseUnused
+// exists in any state, a Compose image: line names it, a shipped FROM line
+// names it, or one of its tags may be the image of a Compose service that
+// builds with no image: line; UseBuildStage when only build-stage FROM lines name it; UseUnused
 // when nothing does. The last two are set only when Flare read every file
 // that could name the image, so a use that is not proven counts as used;
 // "" (a component of an older build) counts as used too. Tags holds every tag
@@ -248,18 +249,21 @@ const (
 )
 
 // ContainerRef is one container of an image. State is as Docker says it
-// (running, exited, created, paused). Folder, Project and ConfigFile come
-// from the Compose labels of the container (the working folder, the project
-// name and the first of its config files); they are "" for a container that
-// Compose did not start. Exposed says that the container runs and publishes
-// a port on an address other than loopback.
+// (running, exited, created, paused). Folder, Project and ConfigFiles come
+// from the Compose labels of the container: the working folder, the project
+// name and every config file of the project in the order of the label. A
+// Compose command must name each of them with -f, in that order, or it
+// loads another config (an override file holds ports, environment and
+// build fields). They are empty for a container that Compose did not start.
+// Exposed says that the container runs and publishes a port on an address
+// other than loopback.
 type ContainerRef struct {
-	Name       string `json:"name"`
-	State      string `json:"state"`
-	Folder     string `json:"folder,omitempty"`
-	Project    string `json:"project,omitempty"`
-	ConfigFile string `json:"config_file,omitempty"`
-	Exposed    bool   `json:"exposed,omitempty"`
+	Name        string   `json:"name"`
+	State       string   `json:"state"`
+	Folder      string   `json:"folder,omitempty"`
+	Project     string   `json:"project,omitempty"`
+	ConfigFiles []string `json:"config_files,omitempty"`
+	Exposed     bool     `json:"exposed,omitempty"`
 }
 
 // FromRef is one FROM line that names an image: the Dockerfile, its repo
@@ -276,17 +280,20 @@ type FromRef struct {
 	Build      *ComposeRef `json:"build,omitempty"`
 }
 
-// ComposeRef is one service of a Compose file: the file that names it (the
-// first in merge order), the service, the image: value as written and, when
-// the service has a build:, its context, Dockerfile and target (absolute
-// paths, as written when they hold a variable).
+// ComposeRef is one service of a Compose file: every Compose file of its
+// folder that gives a field of the service, in merge order (the first is the
+// base file), the service, the image: value as written and, when the
+// service has a build:, its context, Dockerfile and target (absolute paths,
+// as written when they hold a variable). A Compose command must name each
+// file with -f, in that order: with -f, Compose reads no override file by
+// itself, and the override can hold the build or its target.
 type ComposeRef struct {
-	File       string `json:"file"`
-	Service    string `json:"service"`
-	Image      string `json:"image,omitempty"`
-	Context    string `json:"context,omitempty"`
-	Dockerfile string `json:"dockerfile,omitempty"`
-	Target     string `json:"target,omitempty"`
+	Files      []string `json:"files"`
+	Service    string   `json:"service"`
+	Image      string   `json:"image,omitempty"`
+	Context    string   `json:"context,omitempty"`
+	Dockerfile string   `json:"dockerfile,omitempty"`
+	Target     string   `json:"target,omitempty"`
 }
 
 // Exposure says whether a component is reachable from outside, and why.

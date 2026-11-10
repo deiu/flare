@@ -110,12 +110,15 @@ type UseInput struct {
 //
 // An image is used when a container of it exists in any state (a stopped
 // container keeps its image, and docker rmi would fail), a Compose image:
-// line names it or a shipped FROM line names it (ruling R556). It is a build
+// line names it or a shipped FROM line names it (ruling R556). It is also
+// used when one of its tags may be the image of a Compose service that
+// builds with no image: line (composeBuilt). It is a build
 // stage image or unused only on proof: when FilesComplete is false, a file
 // that Flare did not read could name it, so it counts as used
 // (docs/conventions/hide-only-on-evidence.md).
 func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked) {
 	builds := buildsByDockerfile(in.Files)
+	buildOnly := buildOnlyServices(in.Files)
 	pages := map[string]string{}
 	uses := make(map[string]inventory.DockerUse, len(in.Images))
 	for _, img := range in.Images {
@@ -148,7 +151,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		})
 		slices.SortFunc(u.Compose, compareCompose)
 		switch {
-		case len(u.Containers) > 0 || len(u.Compose) > 0 || shipped || !in.FilesComplete:
+		case len(u.Containers) > 0 || len(u.Compose) > 0 || shipped || !in.FilesComplete || composeBuilt(img.Tags, buildOnly):
 			u.Use = inventory.UseUsed
 		case len(u.Froms) > 0:
 			u.Use = inventory.UseBuildStage
@@ -166,6 +169,43 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		uses[img.ID] = u
 	}
 	return uses, notPulled(in)
+}
+
+// buildOnlyServices returns the names of the Compose services that build
+// with no image: line (a compose_build record with no reference).
+func buildOnlyServices(files []FileUse) []string {
+	var out []string
+	for _, f := range files {
+		for _, r := range f.Refs {
+			if f.Kind == KindFileCompose && r.Role == RoleComposeBuild && r.Ref == "" && r.Service != "" && !slices.Contains(out, r.Service) {
+				out = append(out, r.Service)
+			}
+		}
+	}
+	return out
+}
+
+// composeBuilt says whether one of the tags may be the image of a Compose
+// service that builds with no image: line. Compose names that image
+// <project>-<service> (version 1: <project>_<service>), and the project comes
+// from name:, COMPOSE_PROJECT_NAME or the folder, so Flare matches only the
+// end of the name, with any tag. docker compose up runs that image again with
+// its flaws, so a guess here leans to used (controller ruling on Task 4, I1;
+// docs/conventions/hide-only-on-evidence.md). It links no repo: R561 does not
+// let a guessed name prove which folder built the image.
+func composeBuilt(tags, services []string) bool {
+	for _, t := range tags {
+		name, _, _ := parseRef(t)
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		for _, svc := range services {
+			if strings.HasSuffix(name, "-"+svc) || strings.HasSuffix(name, "_"+svc) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // containersOf returns the containers of one image, running first, then by
@@ -197,9 +237,11 @@ func containersOf(id string, all []Container) []Container {
 func containerRef(c Container) inventory.ContainerRef {
 	ref := inventory.ContainerRef{Name: c.Name, State: c.State, Folder: c.WorkingDir, Project: c.Project}
 	// Compose writes the config files of a project as one label, joined
-	// with commas; the first is the file that the project was started from.
-	if first, _, _ := strings.Cut(c.ConfigFiles, ","); strings.TrimSpace(first) != "" {
-		ref.ConfigFile = strings.TrimSpace(first)
+	// with commas, in the order of its -f flags.
+	for _, part := range strings.Split(c.ConfigFiles, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			ref.ConfigFiles = append(ref.ConfigFiles, p)
+		}
 	}
 	if c.State == stateRunning {
 		for _, p := range c.Ports {
@@ -230,16 +272,22 @@ func addFrom(froms []inventory.FromRef, f FileUse, r RefUse, builds map[string]i
 	return append(froms, from)
 }
 
-// composeRef is one service of a Compose file as the use holds it.
+// composeRef is one service of a Compose file as the use holds it. The scan
+// puts the record of a service on the first of its files and lists them all
+// in ComposeFiles; a record with no list names its own file.
 func composeRef(f FileUse, r RefUse) inventory.ComposeRef {
+	files := slices.Clone(r.ComposeFiles)
+	if len(files) == 0 {
+		files = []string{f.Path}
+	}
 	return inventory.ComposeRef{
-		File: f.Path, Service: r.Service, Image: r.Ref,
+		Files: files, Service: r.Service, Image: r.Ref,
 		Context: r.Context, Dockerfile: r.Dockerfile, Target: r.Target,
 	}
 }
 
 func compareCompose(a, b inventory.ComposeRef) int {
-	return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Service, b.Service), strings.Compare(a.Image, b.Image))
+	return cmp.Or(slices.Compare(a.Files, b.Files), strings.Compare(a.Service, b.Service), strings.Compare(a.Image, b.Image))
 }
 
 // hasBuild says whether a Compose record comes from a service with a build:.
@@ -288,8 +336,9 @@ func betterBuild(a, b inventory.ComposeRef) bool {
 // that names one of its tags and a build:; it gives the repo of the Compose
 // file and the service. When services build the same tag in two ways (in
 // two folders, or from two Dockerfiles, contexts or targets), which one
-// built the image on this Mac is not proven, and the image gets no repo. Else the label org.opencontainers.image.source may pick the one repo
-// among those of the files whose GitHub page equals it. The label is only
+// built the image on this Mac is not proven, and the image gets no repo.
+// Else the label org.opencontainers.image.source may pick the one repo among
+// those of the files whose GitHub page equals it. The label is only
 // compared: its text never goes into the use, so it can never reach a
 // command, the output or a log.
 func linkBuilt(img Image, in UseInput, pages map[string]string) (string, *inventory.ComposeRef) {
@@ -361,23 +410,14 @@ func labelPage(source string) string {
 }
 
 // pullRef returns the reference that docker pull may fetch for a pulled
-// image (ruling R575): the tag that a container of the image was started
-// from, else the first tag whose name equals the name of one of its registry
-// digests, else "". The first sorted tag alone is not enough: it can be a
-// local alias, and docker pull of it fetches another image (spec 6, point 8).
-// The tag is given as Docker lists it.
+// image (ruling R575, as the controller tightened it on Task 4, I3): only a
+// tag whose name equals the name of one of the image's registry digests,
+// because a local alias (docker tag node:22 me/web:1) names a repository
+// that the image never came from, and docker pull of it fetches another
+// image (spec 6, point 8). Among those tags, the one that a container of the
+// image was started from comes first, then the first sorted one; with none
+// it returns "". The tag is given as Docker lists it.
 func pullRef(img Image, tags []string, containers []Container) string {
-	for _, c := range containers {
-		want := NormalizeRef(c.ImageRef)
-		if c.ImageRef == "" || strings.Contains(want, "$") {
-			continue
-		}
-		for _, t := range tags {
-			if NormalizeRef(t) == want {
-				return t
-			}
-		}
-	}
 	names := map[string]bool{}
 	for _, d := range img.Digests {
 		if n, _, ok := strings.Cut(d, "@"); ok {
@@ -385,18 +425,35 @@ func pullRef(img Image, tags []string, containers []Container) string {
 			names[name] = true
 		}
 	}
+	var pullable []string
 	for _, t := range tags {
 		if name, _, _ := parseRef(t); names[name] {
-			return t
+			pullable = append(pullable, t)
 		}
+	}
+	for _, c := range containers {
+		want := NormalizeRef(c.ImageRef)
+		if c.ImageRef == "" || strings.Contains(want, "$") {
+			continue
+		}
+		for _, t := range pullable {
+			if NormalizeRef(t) == want {
+				return t
+			}
+		}
+	}
+	if len(pullable) > 0 {
+		return pullable[0]
 	}
 	return ""
 }
 
 // notPulled lists each FROM reference of each Dockerfile that names no local
 // image, once for each Dockerfile and reference, sorted by Dockerfile and
-// reference (ruling R565). A reference with a variable is left out: the scan
-// lists that line already, and its image cannot be named.
+// reference (ruling R565). A reference that the scan lists as no_tag
+// already is left out (one with a variable, or one with no tag, such as
+// FROM node), so that one line is not listed twice; a variable also leaves
+// the image with no name.
 func notPulled(in UseInput) []inventory.NotChecked {
 	var out []inventory.NotChecked
 	seen := map[string]bool{}
@@ -406,6 +463,9 @@ func notPulled(in UseInput) []inventory.NotChecked {
 		}
 		for _, r := range f.Refs {
 			if (r.Role != RoleShipped && r.Role != RoleBuildStage) || r.Ref == "" || strings.Contains(r.Ref, "$") {
+				continue
+			}
+			if listedNoTag(r.Ref) {
 				continue
 			}
 			key := f.Path + "\x00" + r.Ref
@@ -422,4 +482,13 @@ func notPulled(in UseInput) []inventory.NotChecked {
 		return cmp.Or(strings.Compare(a.Location, b.Location), strings.Compare(a.Name, b.Name))
 	})
 	return out
+}
+
+// listedNoTag says whether the Dockerfile scan lists the line of a reference
+// as no_tag, with the same rule (ParseBaseImage on the name and tag as
+// written).
+func listedNoTag(ref string) bool {
+	name, tag := splitRef(ref)
+	_, reason := ParseBaseImage(name, tag)
+	return reason == inventory.ReasonNoTag
 }
