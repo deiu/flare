@@ -939,10 +939,12 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 		}
 		b, reason := ParseBaseImage(s.Image, s.Tag)
 		if reason != "" {
-			if !checked[key] {
-				checked[key] = true
+			// One entry for each stage, because the entry keeps from done
+			// only the entries of its own stage.
+			if k := key + "\x00" + s.StageID(); !checked[k] {
+				checked[k] = true
 				in.NotChecked = append(in.NotChecked, inventory.NotChecked{
-					Kind: inventory.KindBaseImage, Name: s.Image, Version: s.Tag, Location: path, Reason: reason,
+					Kind: inventory.KindBaseImage, Name: s.Image, Version: s.Tag, Location: path, Reason: reason, Stage: s.StageID(),
 				})
 			}
 			continue

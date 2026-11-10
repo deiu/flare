@@ -116,7 +116,7 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 					}
 				}
 				for _, e := range nc {
-					if blocksDone(e) && entryCovers(e, path) {
+					if blocksDone(e) && entryCovers(e, path) && stageCovers(e, t) {
 						return false, e.Reason
 					}
 				}
@@ -168,6 +168,29 @@ func blocksDone(e inventory.NotChecked) bool {
 		return e.Kind != inventory.KindPackage || e.Name == filepath.Base(e.Location)
 	}
 	return true
+}
+
+// stageCovers says whether a not checked FROM line (no_tag,
+// eol_product_unknown) is about a thing at its Dockerfile. It is only when
+// the thing is an entry of the same stage: a stage has one FROM line, so the
+// entry is one that this line gave before the person changed it, and doubt
+// keeps it. A line of another stage says nothing about the entry, and a
+// fixed line next to a line that Flare cannot check must be able to be done
+// (controller ruling on Task 8). An entry of an older build with no stage,
+// an entry with no stage in the not checked entry, and any thing that is not
+// a FROM line entry stay covered, as before, on the side of doubt.
+func stageCovers(e inventory.NotChecked, t things.Thing) bool {
+	if e.Kind != inventory.KindBaseImage || e.Reason != inventory.ReasonNoTag && e.Reason != inventory.ReasonEOLProductUnknown {
+		return true
+	}
+	en := t.Entry
+	if t.Kind != things.KindDockerEntry || en == nil || en.Entry != things.EntryFromTag && en.Entry != things.EntryFromPull {
+		return true
+	}
+	if e.Stage == "" || en.StageID == "" {
+		return true
+	}
+	return en.Dockerfile == e.Location && en.StageID == e.Stage
 }
 
 // entryCovers says whether a not checked entry is about the place of a

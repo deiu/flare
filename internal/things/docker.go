@@ -71,11 +71,16 @@ const (
 // (AlsoUsedBy, R555), and its commands.
 // Commands is never nil, so the JSON is [] for an entry with only steps.
 type DockerEntry struct {
-	Entry      string                   `json:"entry"`
-	Dockerfile string                   `json:"dockerfile,omitempty"`
-	Repo       string                   `json:"repo,omitempty"`
-	Ref        string                   `json:"ref,omitempty"`
-	Stage      string                   `json:"stage,omitempty"`
+	Entry      string `json:"entry"`
+	Dockerfile string `json:"dockerfile,omitempty"`
+	Repo       string `json:"repo,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	Stage      string `json:"stage,omitempty"`
+	// StageID is the stage of a FROM line, its name else its index: the
+	// part of the entry ID that tells two lines of one Dockerfile apart. A
+	// not checked line covers only the entries of its own stage, and the
+	// group view keys a line by it (controller ruling on Task 8).
+	StageID    string                   `json:"stage_id,omitempty"`
 	Images     []string                 `json:"images,omitempty"`
 	Package    string                   `json:"package,omitempty"`
 	Containers []inventory.ContainerRef `json:"containers,omitempty"`
@@ -99,6 +104,9 @@ type entryKey struct {
 	// dockerfile, repo, ref and stage are the FROM line of a from_tag or
 	// from_pull entry; ref is the image ref of any other image entry.
 	dockerfile, repo, ref, stage string
+	// stageID is the stage of the FROM line, its name else its index, as
+	// the entry ID holds it.
+	stageID string
 	// from is the FROM line of a from_pull entry.
 	from *inventory.FromRef
 	// distro and pkg are the source package of a no_fix entry.
@@ -132,7 +140,7 @@ func entryOf(c inventory.Component, noFix bool) (entryKey, bool) {
 		}
 		return entryKey{
 			id: fromID(c.Location.Path, stageName, ref, "tag"), place: PlaceCode, entry: EntryFromTag,
-			dockerfile: c.Location.Path, repo: dockerRepo(c.Location), ref: ref, stage: stage,
+			dockerfile: c.Location.Path, repo: dockerRepo(c.Location), ref: ref, stage: stage, stageID: stageName,
 		}, true
 	case c.Kind != inventory.KindImagePackage || c.Docker == nil:
 		return entryKey{}, false
@@ -191,7 +199,7 @@ func pullEntry(from inventory.FromRef) entryKey {
 	}
 	return entryKey{
 		id: fromID(from.Dockerfile, from.Stage, from.Ref, "pull"), place: PlaceCode, entry: EntryFromPull,
-		dockerfile: from.Dockerfile, repo: from.Repo, ref: from.Ref, stage: stage, from: &from,
+		dockerfile: from.Dockerfile, repo: from.Repo, ref: from.Ref, stage: stage, stageID: from.Stage, from: &from,
 	}
 }
 
@@ -290,7 +298,7 @@ func containerNames(cs []inventory.ContainerRef) []string {
 func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 	top := fs[0]
 	entry := &DockerEntry{
-		Entry: e.entry, Dockerfile: e.dockerfile, Repo: e.repo, Ref: e.ref, Stage: e.stage, Commands: []DockerCommand{},
+		Entry: e.entry, Dockerfile: e.dockerfile, Repo: e.repo, Ref: e.ref, Stage: e.stage, StageID: e.stageID, Commands: []DockerCommand{},
 	}
 	if e.entry != EntryFromTag {
 		entry.Images = imageRefs(fs)

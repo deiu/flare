@@ -952,3 +952,28 @@ func TestARepoIgnoreStaysOnItsCodeFlaws(t *testing.T) {
 		}
 	}
 }
+
+// TestShowAgainOfATagEntryRemovesTheRowsThatADryScanFollowed checks R577 for
+// an entry: with notifications off every scan is dry and leaves the rows of
+// the old repo thing in place, so Show again of the tag entry must remove
+// them too, or the next scan would follow them again and hide the entry.
+func TestShowAgainOfATagEntryRemovesTheRowsThatADryScanFollowed(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeFile(t, filepath.Join(repo, "Dockerfile"), "FROM node:16\n")
+	o := tomorrowOptions(t, repo)
+	base := findingOf(t, scanAt(t, o, 1, true).Findings, "node")
+	oldThingMarks(t, o, "repo|"+repo, []finding.Finding{base}, finding.MarkPlace)
+	if got := keysOf(scanAt(t, o, 2, true).Marked); !slices.Equal(got, []string{base.Key}) {
+		t.Fatalf("marked = %v, want the base image finding hidden by the followed rows", got)
+	}
+	id, _, _ := things.IDOf(base)
+	if err := UnignoreThing(at(o, 2), id, false); err != nil {
+		t.Fatal(err)
+	}
+	out := scanAt(t, o, 3, true)
+	if len(out.Marked) != 0 {
+		t.Errorf("marked = %v, want none after Show again", keysOf(out.Marked))
+	}
+	flat, _, _ := outThings(t, out)
+	entryWithID(t, flat, id)
+}

@@ -62,11 +62,14 @@ type DockerRepo struct {
 	Built    []Thing      `json:"built"`
 }
 
-// DockerLine is one FROM line, keyed by its Dockerfile and its reference as
-// written (ruling R554), with its tag and pull entries. Stage is shipped
-// when any entry of the line is shipped, else build.
+// DockerLine is one FROM line, keyed by its Dockerfile, its stage (StageID,
+// its name else its index) and its reference as written (ruling R554), with
+// its tag and pull entries. Two stages that start from one ref are two
+// lines, because each has its own role. Stage is shipped when any entry of
+// the line is shipped, else build.
 type DockerLine struct {
 	Dockerfile string  `json:"dockerfile"`
+	StageID    string  `json:"stage_id,omitempty"`
 	Ref        string  `json:"ref"`
 	Stage      string  `json:"stage"`
 	Entries    []Thing `json:"entries"`
@@ -83,7 +86,8 @@ type DockerFrom struct {
 }
 
 // Compose returns the list with the entries of the Docker group in one group
-// thing, at the place of its most urgent entry (ruling R568). Every other
+// thing, at the place of its main entry (mainEntry; ruling R568, as the
+// controller changed it on Task 8). Every other
 // thing keeps its place, an image thing of an older build too. A list with
 // no entry gets no group: the Docker not running line and the FROM lines
 // that are not pulled are in the not checked list of the output already,
@@ -92,22 +96,41 @@ type DockerFrom struct {
 func Compose(list []Thing, nc []inventory.NotChecked) []Thing {
 	out := make([]Thing, 0, len(list))
 	var entries []Thing
-	at := -1
+	var at []int // the place in out of each entry
 	for _, t := range list {
 		if t.Kind != KindDockerEntry {
 			out = append(out, t)
 			continue
 		}
-		if at < 0 {
-			at = len(out)
-			out = append(out, Thing{})
-		}
+		at = append(at, len(out))
 		entries = append(entries, t)
 	}
-	if at >= 0 {
-		out[at] = groupThing(entries, nc)
+	if len(entries) == 0 {
+		return out
 	}
-	return out
+	main := mainEntry(entries)
+	return slices.Insert(out, at[main], groupThing(entries, main, nc))
+}
+
+// mainEntry returns the index of the entry that gives the group row its time
+// word, its words and its action: the first entry in the order of the list
+// that is not put aside with "Tomorrow", else, when every entry is put
+// aside, the one whose mark ends first. Without this the row of the group
+// would stay in Today with the steps of an entry that the person put aside,
+// and the press would seem to do nothing (controller ruling on Task 8, which
+// changes the words of R568: "its first entry"). A thing has TomorrowUntil
+// only while its mark holds (tomorrowStep), so a set value is a mark of now.
+func mainEntry(entries []Thing) int {
+	first := -1
+	for i, e := range entries {
+		if e.TomorrowUntil == nil {
+			return i
+		}
+		if first < 0 || e.TomorrowUntil.Before(*entries[first].TomorrowUntil) {
+			first = i
+		}
+	}
+	return first
 }
 
 // Flatten returns the list with the group thing replaced by its entries, in
@@ -178,11 +201,14 @@ func (g *DockerGroup) entries() []Thing {
 
 // groupThing makes the group thing of the entries, which are in the order
 // of the list (ruling R568). The time word, the reason, the effort and the
-// action are those of the first entry; the flaws count each flaw ID once
-// over every entry, because one CVE can be in two images; the flaw list
-// stays empty, as each entry has its own.
-func groupThing(entries []Thing, nc []inventory.NotChecked) Thing {
-	top := entries[0]
+// action are those of the main entry (mainEntry), and so are not_sure and
+// the detail, so that the words of the row agree with each other; when
+// every entry is put aside, the group is put aside until the main entry's
+// mark ends. The flaws count each flaw ID once over every entry, because one
+// CVE can be in two images; the flaw list stays empty, as each entry has its
+// own.
+func groupThing(entries []Thing, main int, nc []inventory.NotChecked) Thing {
+	top := entries[main]
 	t := Thing{
 		ID: GroupID, Place: PlaceMac, Kind: KindDocker, Name: GroupName,
 		When: top.When, Reason: top.Reason, NotSure: top.NotSure, Detail: top.Detail,
@@ -197,6 +223,10 @@ func groupThing(entries []Thing, nc []inventory.NotChecked) Thing {
 	}
 	slices.Sort(t.FindingKeys)
 	t.FindingKeys = slices.Compact(t.FindingKeys)
+	if top.TomorrowUntil != nil {
+		until := *top.TomorrowUntil
+		t.TomorrowUntil = &until
+	}
 	// The group is not checked only when no entry was: one entry that this
 	// scan checked is enough for the row to show current data.
 	if allKept {
@@ -250,8 +280,9 @@ func groupCounts(entries []Thing) (flaws, critical int, c FlawCounts) {
 	return len(byID), c.Critical, c
 }
 
-// lineKey is a FROM line of the view: its Dockerfile and its ref as written.
-type lineKey struct{ dockerfile, ref string }
+// lineKey is a FROM line of the view: its Dockerfile, its stage and its ref
+// as written.
+type lineKey struct{ dockerfile, stage, ref string }
 
 // dockerGroup puts the entries into the sections of ruling R569. An entry
 // whose kind this build does not know, or that has no entry data, goes to
@@ -284,10 +315,10 @@ func dockerGroup(entries []Thing, nc []inventory.NotChecked) *DockerGroup {
 		case EntryFromTag, EntryFromPull:
 			loc := lineRepo(en)
 			repoOf(loc)
-			k := lineKey{en.Dockerfile, en.Ref}
+			k := lineKey{en.Dockerfile, en.StageID, en.Ref}
 			l, ok := lines[loc][k]
 			if !ok {
-				l = &DockerLine{Dockerfile: en.Dockerfile, Ref: en.Ref, Stage: inventory.StageBuild}
+				l = &DockerLine{Dockerfile: en.Dockerfile, StageID: en.StageID, Ref: en.Ref, Stage: inventory.StageBuild}
 				lines[loc][k] = l
 			}
 			if en.Stage != inventory.StageBuild {
@@ -338,7 +369,7 @@ func dockerGroup(entries []Thing, nc []inventory.NotChecked) *DockerGroup {
 		// by Dockerfile and then ref (ruling R569).
 		slices.SortFunc(r.Lines, func(a, b DockerLine) int {
 			return cmp.Or(cmp.Compare(stageRank(a.Stage), stageRank(b.Stage)),
-				strings.Compare(a.Dockerfile, b.Dockerfile), strings.Compare(a.Ref, b.Ref))
+				strings.Compare(a.Dockerfile, b.Dockerfile), strings.Compare(a.Ref, b.Ref), strings.Compare(a.StageID, b.StageID))
 		})
 		g.Repos = append(g.Repos, *r)
 	}

@@ -27,7 +27,8 @@
       "name": "${BASE}",
       "version": "",
       "location": "$INPUT/code/web/Dockerfile.prod",
-      "reason": "no_tag"
+      "reason": "no_tag",
+      "stage": "0"
     },
     {
       "kind": "image_package",

@@ -975,3 +975,96 @@ func TestDockerOffKeepsTheImageEntriesAndRecordsNoDone(t *testing.T) {
 		t.Errorf("done rows = %+v, want none", rows)
 	}
 }
+
+// TestAFixedFromLineIsDoneBesideALineThatCannotBeChecked checks the
+// controller ruling on Task 8: the FROM worker:1 line has no end-of-life
+// product, so Flare cannot check it, and that keeps from done only the
+// entries of its own stage. A fixed line of another stage is done, and a
+// line changed to one that Flare cannot check keeps its entry, on the side
+// of doubt.
+func TestAFixedFromLineIsDoneBesideALineThatCannotBeChecked(t *testing.T) {
+	unknown := func(out finding.Output, dockerfile string) bool {
+		return slices.ContainsFunc(out.NotChecked, func(e inventory.NotChecked) bool {
+			return e.Name == "worker" && e.Location == dockerfile && e.Reason == inventory.ReasonEOLProductUnknown && e.Stage == "1"
+		})
+	}
+	for _, tc := range []struct {
+		name, line string
+		done       bool
+	}{
+		{"a line moved to a supported tag is done", "FROM node:22-alpine AS build", true},
+		{"a line moved to an image that Flare cannot check is kept", "FROM mytool:1 AS build", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, repo, _ := groupMac(t)
+			dockerfile := filepath.Join(repo, "Dockerfile")
+			tag := "docker|from|" + dockerfile + "|build|node|tag"
+			first := scanAt(t, o, 1, false)
+			list, _, _ := outThings(t, first)
+			if e := entryWithID(t, list, tag); e.NotChecked != "" || !unknown(first, dockerfile) {
+				t.Fatalf("tag entry = %+v, not checked %+v; want it checked next to the worker:1 line", e, first.NotChecked)
+			}
+
+			writeFile(t, dockerfile, tc.line+"\nRUN true\n\nFROM worker:1\nCOPY --from=build /a /a\n")
+			out := scanAt(t, o, 2, false)
+			if !unknown(out, dockerfile) {
+				t.Errorf("not checked = %+v, want the worker:1 line still not checked", out.NotChecked)
+			}
+			list, done, _ := outThings(t, out)
+			isDone := slices.ContainsFunc(done, func(d things.Done) bool { return d.ID == tag })
+			if isDone != tc.done {
+				t.Errorf("done = %+v, want %s done %v", done, tag, tc.done)
+			}
+			if !tc.done {
+				if e := entryWithID(t, list, tag); e.NotChecked != inventory.ReasonEOLProductUnknown {
+					t.Errorf("tag entry = %+v, want it kept as not checked", e)
+				}
+			}
+		})
+	}
+}
+
+// TestTomorrowOnTheTodayEntriesMovesTheGroupOffToday checks the controller
+// ruling on Task 8: the group row takes its time word and action from its
+// first entry that is not put aside, so Tomorrow on every Today entry moves
+// the row out of Today.
+func TestTomorrowOnTheTodayEntriesMovesTheGroupOffToday(t *testing.T) {
+	o, _, _ := groupMac(t)
+	list, _, _ := outThings(t, scanAt(t, o, 1, true))
+	var today []string
+	for _, e := range list {
+		if e.When == things.Today {
+			today = append(today, e.ID)
+			markAt(t, o, 1, e.ID, 20)
+		}
+	}
+	if len(today) == 0 {
+		t.Fatal("no Today entry to put aside")
+	}
+	out := scanAt(t, o, 2, true)
+	top, group := outGroup(t, out)
+	if group == nil {
+		t.Fatalf("things = %v, want the group", thingIDs(top))
+	}
+	if group.When == things.Today || group.TomorrowUntil != nil {
+		t.Fatalf("group when %q, put aside %v; want it out of Today and not put aside", group.When, group.TomorrowUntil)
+	}
+	// The row's action is the action of an entry that is not put aside and
+	// has the row's time word.
+	rank := map[string]int{things.Later: 1, things.ThisWeek: 2, things.Today: 3}
+	var from []string
+	for _, e := range things.Flatten(top) {
+		if e.TomorrowUntil != nil {
+			continue
+		}
+		if rank[e.When] > rank[group.When] {
+			t.Errorf("entry %s is %q, above the row's %q", e.ID, e.When, group.When)
+		}
+		if e.When == group.When && e.Action.Title == group.Action.Title {
+			from = append(from, e.ID)
+		}
+	}
+	if len(from) == 0 {
+		t.Errorf("group action %q is the action of no entry of its time word that is not put aside", group.Action.Title)
+	}
+}

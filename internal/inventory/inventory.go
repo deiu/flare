@@ -314,12 +314,20 @@ type Exposure struct {
 // NotChecked is an input that Flare could not check, with the reason. It is
 // shown to the person, because no findings must never read as "safe" for an
 // input that was never checked (engine design, section 8, rule 5).
+//
+// Stage is set only for one FROM line of a Dockerfile that Flare cannot
+// check (no_tag, eol_product_unknown): the stage of the line, its name else
+// its index, as BaseImageInfo.StageName has it. Such a line keeps from done
+// only the entries of its own stage (controller ruling on Task 8 of the
+// Docker group), so one line that cannot be checked does not keep a fixed
+// line of the same file from being done.
 type NotChecked struct {
 	Kind     Kind   `json:"kind"`
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	Location string `json:"location"`
 	Reason   string `json:"reason"`
+	Stage    string `json:"stage,omitempty"`
 }
 
 // Reasons for a NotChecked entry.

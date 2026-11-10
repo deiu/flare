@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
@@ -170,6 +171,58 @@ func TestComposeMakesOneGroupInTheViewOrder(t *testing.T) {
 		}
 		if g := Compose(kept, nil); g[slices.Index(ids(g), GroupID)].NotChecked != inventory.ReasonDockerNotRunning {
 			t.Errorf("group = %+v, want it not checked when every entry is", g)
+		}
+	})
+	t.Run("an entry put aside with Tomorrow does not lead the group", func(t *testing.T) {
+		aside := slices.Clone(list)
+		first := slices.IndexFunc(aside, func(th Thing) bool { return th.Kind == KindDockerEntry })
+		until := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+		aside[first].TomorrowUntil = &until
+		next := first + 1 + slices.IndexFunc(aside[first+1:], func(th Thing) bool { return th.Kind == KindDockerEntry })
+		got := Compose(aside, nil)
+		g := got[slices.Index(ids(got), GroupID)]
+		if g.When != aside[next].When || !sameAction(g.Action, aside[next].Action) || g.TomorrowUntil != nil {
+			t.Errorf("group when %q, action %q, put aside %v; want those of %s, not put aside", g.When, g.Action.Title, g.TomorrowUntil, aside[next].ID)
+		}
+		// The group sits where its main entry was.
+		var before []string
+		for _, th := range aside[:next] {
+			if th.Kind != KindDockerEntry {
+				before = append(before, th.ID)
+			}
+		}
+		if at := slices.Index(ids(got), GroupID); !slices.Equal(ids(got)[:at], before) {
+			t.Errorf("things before the group = %v, want %v", ids(got)[:at], before)
+		}
+	})
+	t.Run("a group whose entries are all put aside ends with the first mark", func(t *testing.T) {
+		aside := slices.Clone(list)
+		late, early := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC), time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+		var last int
+		for i := range aside {
+			if aside[i].Kind == KindDockerEntry {
+				aside[i].TomorrowUntil, last = &late, i
+			}
+		}
+		aside[last].TomorrowUntil = &early
+		got := Compose(aside, nil)
+		g := got[slices.Index(ids(got), GroupID)]
+		if g.TomorrowUntil == nil || !g.TomorrowUntil.Equal(early) || g.When != aside[last].When || !sameAction(g.Action, aside[last].Action) {
+			t.Errorf("group put aside until %v, when %q, action %q; want %v and those of %s", g.TomorrowUntil, g.When, g.Action.Title, early, aside[last].ID)
+		}
+	})
+	t.Run("two stages that start from one ref are two lines", func(t *testing.T) {
+		a, b := fromBase(appDF, "node:18", inventory.StageShipped), fromBase(appDF, "node:18", inventory.StageBuild)
+		a.BaseImage.StageName, b.BaseImage.StageName = "a", "b"
+		got := Compose(Build([]finding.Finding{
+			fnd(a, "eol:nodejs:18", feed.SeverityUnknown, eol), fnd(b, "eol:nodejs:18b", feed.SeverityUnknown, eol),
+		}), nil)
+		var stages []string
+		for _, l := range got[0].Docker.Repos[0].Lines {
+			stages = append(stages, l.StageID+" "+l.Stage)
+		}
+		if want := []string{"a shipped", "b build"}; !slices.Equal(stages, want) {
+			t.Errorf("lines = %v, want %v", stages, want)
 		}
 	})
 	t.Run("a list with no entry has no group", func(t *testing.T) {
