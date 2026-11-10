@@ -7,6 +7,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 - Built, reviewed and pushed on 2026-11-10: Tasks 1 to 12 of `docs/superpowers/plans/2026-11-10-popover-redesign.md`, the final review of the whole change and its one fix wave (`67fe2d2`, `2ed2b7f`: an ignore from the app sends the keys the person saw, `--seen`, and exit 7 means the thing changed; Show again also removes the rows that a dry scan followed). Go, Swift and Docs pass.
 - The rulings of the build are in `docs/superpowers/rulings.md`, section "Popover redesign (plan 2026-11-10)", R534 to R552 with their additions. Those that change or narrow an approved rule are named there and in `docs/DECISIONS.md` (items 18 and 19).
 - **Owner:** run `make app` and `make install`, then `docs/QA.md` section 4o. The first scan after the update is slow and counts nothing as done (R541).
+- **Warning:** Docker group Task 8 raises the output `schema` to 4 and Task 10 raises the app's `knownSchema` to 4. Between those two commits a build of `main` gives an app that refuses the engine's output. Build the redesign check from commit `6c98002` (`git checkout 6c98002 && make app`), or from `main` once Task 10 is done (see the table in section 2).
 
 ### 1.1 Parked points of the redesign (small commits, or drop them)
 
