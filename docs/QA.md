@@ -300,7 +300,7 @@ Menu bar icon (R423 to R425):
     - The glyph reads as a spark with a trail at a glance, in a light and in a dark menu bar (R425). If it is hard to read, tell the agent.
     - The icon does not change its width between the three states, so the icons next to it do not move.
     - Open the popover (the icon is pressed): the dim and the plain glyph take the pressed color; the glyph with the dot keeps its colors. Tell the agent if it is hard to see then.
-    - With VoiceOver on, move to the icon. It reads "Flare" with nothing due, "Flare, 1 thing today" or "Flare, N things today" with things due, and "Flare, no scan result yet" before the first result.
+    - With VoiceOver on, move to the icon. It reads "Flare" with nothing due, "Flare, 1 urgent thing" or "Flare, N urgent things" with Urgent things shown (R551, section 4o), and "Flare, no scan result yet" before the first result. Before the popover redesign it read "Flare, N things today".
 
 Sources tab (R420):
 
@@ -621,14 +621,14 @@ Tell the agent what looks wrong.
 
 ## 4m. Next up card steps, please verify
 
-On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up card, to step through the most urgent things. An agent tested the stepping rule and drew the card with fakes. It did not open the installed app. Do these steps **(owner)** after `make app` and `make install`, with at least 3 Today things.
+On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up card, to step through the most urgent things. An agent tested the stepping rule and drew the card with fakes. It did not open the installed app. Do these steps **(owner)** after `make app` and `make install`, with at least 3 Today things. The popover redesign (section 4o) changed this card: "How to fix" is now "View finding", the card steps through the things of its own tab (R543), and "Then" shows the next 3 things. Section 4o checks the new card; read the steps below with these words.
 
-1. **The links.** Open the popover. The card shows the most urgent thing, and under "How to fix" the words "Previous", "1 of N" and "Next". "Previous" is grey.
-2. **Stepping.** Click "Next". The card shows the second thing, and the list below shows the first thing in its place. Press the right and left arrow keys: the card steps the same way. At the last thing "Next" is grey and does nothing (no wrap-around).
-3. **How to fix.** On the second thing, click "How to fix". The detail view is the one of the second thing.
+1. **The links.** Open the popover. The card shows the most urgent thing, and under "View finding" the words "Previous", "1 of N" and "Next". "Previous" is grey.
+2. **Stepping.** Click "Next". The card shows the second thing, and "Then" shows the 3 things after it. Press the right and left arrow keys: the card steps the same way. At the last thing "Next" is grey and does nothing (no wrap-around).
+3. **View finding.** On the second thing, click "View finding". The detail view is the one of the second thing.
 4. **Keep the place only if you moved.** Step to the second thing, close the popover and open it again: the card still shows the second thing. Click "Scan now" and wait: the card keeps that thing while it is in the new list, and shows the first thing when it is not. With the card on the first thing, a new more urgent thing after a scan shows at once.
-5. **One thing.** With only one Today thing, the card has no links.
-6. **No Today thing.** With no Today thing and a This week thing, the card shows that thing and no step buttons.
+5. **One thing.** With only one thing in the tab, the card has no links.
+6. **No Today thing.** With no Urgent thing and one High thing, the Urgent tab is empty and the High tab shows its card with no step buttons.
 
 Tell the agent what looks wrong.
 
@@ -646,6 +646,32 @@ On 2026-11-09 and 2026-11-10 the owner decided that the feed carries no data tha
 8. **A malicious package.** If an npm package of a code folder is malicious, its finding still has its title and the osv.dev link (`flare_finding` shows `summary` and `proof`). If the title is empty or the link is gone, the engine stored the record before step 2 (R529): run `flare-engine sync --reset` with the new engine, then scan again.
 9. **The harness.** Layer 2 (`debian:11.0`, `alpine:3.12.0`) now shows new "missed" differences for the filtered CVEs (kernel, firmware, `unimportant` and `0-r0`). They are expected, because Flare hides only on evidence; review them by hand once, and tell the agent if one is not a filtered CVE.
 10. **Only after this,** do the CI handover (section 4i).
+
+Tell the agent what looks wrong.
+
+## 4o. Popover redesign, please verify
+
+On 2026-11-10 the owner approved the redesign of the popover (`docs/superpowers/specs/2026-11-10-popover-redesign-design.md`) and an agent built it (plan `docs/superpowers/plans/2026-11-10-popover-redesign.md`, rulings R534 to R552). The agent tested it with fakes, a test engine database and drawn views (`docs/design/ui/renders/app-redesign-*.png`). It did not open the installed app. The words changed too: "How to fix" is "View finding", "Today", "This week" and "Later" are "Urgent", "High" and "Low", and the VoiceOver label of the menu bar icon is "Flare, N urgent things" (it was "Flare, N things today"; section 4c, step 31 has the old words). Do these steps **(owner)** after `make app` and `make install`, with some Urgent, High and Low things, and with a Mac that has Docker, VS Code or Cursor, Homebrew and a code folder if you can.
+
+1. **The first scan is slow.** The engine cache version went from 24 to 25 (R541), so the first scan after the update reads every input again and records no done things. The progress line shows no done things after it. That is expected.
+2. **The tabs.** Open the popover. The tabs "Urgent", "High" and "Low" show their counts. A small red dot shows next to "Urgent" while it has things. The popover opens on the most urgent tab with things.
+3. **The tab rule.** Choose "High", then click "Scan now". The popover stays on "High". When a scan finds a new Urgent thing, the popover goes to the most urgent tab with things (R542; the design said "that tab", and the rule shows the most urgent tab with things). Choose "High" and fix or ignore every High thing: the tab stays and shows "Nothing left in High." with a link to the next tab.
+4. **The card.** The card shows "Do this first", the icon, the name, the sign with its words, the effort, the steps and a command with "Copy". A repo shows its plan steps and its first commands. An advisory card ("Check the advisory") has no step lines and shows no vulnerability ID. "View finding" opens the detail view. Check that no step line shows an ID or a link.
+5. **Previous and Next.** Each tab steps through its own things. The links stop at the first and the last thing. The arrow keys step the same way. "1 of N" shows the place.
+6. **Then.** "Then" shows the next 3 things, each with its icon, name, sign and short effort. "N more after these ›" and "See the whole list ›" open the whole list. With nothing after the card, "Then" is not shown.
+7. **The whole list.** It has groups by sign with the sign, the reason words and a count. The group of not sure things is titled "Not sure". Each row has the icon, the name, the action, the short effort and a chevron. The thing on the card has a thin accent bar. Click a row: the card moves to that thing. The back arrow returns to the main view.
+8. **Ignore.** Click "Ignore" on the card. The thing leaves at once, and a note "<name> ignored" with "Undo" shows for 5 seconds. Click "Undo" within 5 seconds: the thing is back. Do it again and wait: the note goes. Scan: the thing stays out. Run `flare-engine last` and check that the thing is in `ignored` and not in `things`.
+9. **Ignore during a scan.** Click "Scan now", and while "Scanning…" shows, ignore a thing. The note shows. When the scan ends, the thing is still out, and after one more scan `flare-engine last` lists it in `ignored`.
+10. **Ignore during a scan that finds a new flaw.** Press Ignore on a thing while a scan runs, when that scan finds a new flaw in the same thing (this needs a feed change that reaches the thing; if you cannot make one, skip this step). When the scan ends, the thing shows again and the ignore is dropped, with no note (R547). Tell the agent if the thing stays hidden.
+11. **Show again.** Open the whole list. At its end, "Ignored" lists the thing with "Show again" (and "by your agent" when your agent marked it). Click "Show again": the thing comes back after a short scan.
+12. **Ignore holds.** Ignore a thing, then run a new scan: it stays out. A new version of the app or package with the same flaw stays ignored. A new flaw in the thing, a new package or a new lock file with the same flaw brings it back (R535).
+13. **One icon for each kind.** Check the icon of an app (its own icon), macOS, Safari, a Docker image (the Docker icon), a VS Code or Cursor extension (the icon of its editor), a Homebrew formula and a runtime (the terminal glyph), and a repo (the folder glyph). Check that no row shows a severity square.
+14. **The empty tab.** On an empty tab the block shows the sentence, "Fixed, or ignored by you.", a link to the next tab and "Ignored · N ›" when something is ignored. The link opens one list of every ignored thing. When nothing is left anywhere and you have ignored things, the view says "Nothing to fix" and shows "Ignored · N ›".
+15. **The progress line.** On "Urgent" the line says "N of M fixed" and "· K ignored" when you ignored something today. It shows only on "Urgent".
+16. **VoiceOver.** With VoiceOver on, move to the menu bar icon. It reads "Flare, N urgent things" ("Flare, 1 urgent thing"), where N counts the Urgent things shown.
+17. **Words.** The app has no "Tomorrow" button. "Skip this version" is not there either. The engine still has "Tomorrow" (`flare-engine tomorrow`).
+
+The engine texts say "today" in a place or two (the banner of a scan, the MCP `when` words): `docs/DECISIONS.md` section 4, item 19, lists them, and no text changed.
 
 Tell the agent what looks wrong.
 
