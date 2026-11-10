@@ -22,8 +22,24 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 ## 2. The Docker images group
 
 - Spec: `docs/superpowers/specs/2026-11-10-docker-group-design.md` (approved on 2026-11-10, with section 6, points 1 to 9). The owner chose layout A of the mockup (repos first: Dockerfiles by repo and `FROM` line, then running containers, then unused images).
-- Plan: `docs/superpowers/plans/2026-11-10-docker-group.md` (written on 2026-11-10 by an agent, `bb8084a` and `e075368`; 12 tasks; rulings R553 to R572; final values `cacheVersion` 26, output `schema` 4, the app's `knownSchema` 4). The owner has not read it; the owner asked the agents to go on alone. R558 changes the tier table of engine design 3.3 and the alert rule R69, as spec section 6 point 5 says.
-- State: a pre-flight review of the plan, then the build, subagent-driven as for the redesign. Each task's state goes in the table below when it is done.
+- Plan: `docs/superpowers/plans/2026-11-10-docker-group.md` (written on 2026-11-10 by an agent, `bb8084a`, `e075368` and `66916db`; 12 tasks; rulings R553 to R577; final values `cacheVersion` 26, output `schema` 4, the app's `knownSchema` 4). The owner has not read it; the owner asked the agents to go on alone. R558 changes the tier table of engine design 3.3 and the alert rule R69, as spec section 6 point 5 says.
+- State: a fresh reviewer checked the plan before the build (16 Important points, all settled in `66916db`, with rulings R573 to R577). The build runs subagent-driven, as for the redesign; the plan names the tasks likely to need Opus (4, 6, 7, 8 and 10).
+
+| Task | State | Commits |
+|---|---|---|
+| 1. The thing ID of a finding in one helper (refactor) | Not started | |
+| 2. Containers in every state, and every tag, digest and source label of an image | Not started | |
+| 3. Dockerfile stages and Compose files | Not started | |
+| 4. The use of each image | Not started | |
+| 5. An unused image is never urgent | Not started | |
+| 6. The use in a scan, and the stored use of files | Not started | |
+| 7. The entries of the group | Not started | |
+| 8. The group in the output, and Ignore on one entry | Not started | |
+| 9. The group in the MCP tools | Not started | |
+| 10. The app reads the group | Not started | |
+| 11. The group view, its row and its card | Not started | |
+| 12. Docs | Not started | |
+
 - Points the plan settles: Ignore acts on one entry of the group, never on the whole group; the ignores of old image things and of repo things over Dockerfile findings show again once (R566, R567); "Skip this version" is dropped.
 
 ## 3. Scans that follow events
