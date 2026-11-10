@@ -5,6 +5,11 @@
 name: feed
 
 on:
+  # Two runs a day, at 05:17 and 17:17 UTC (a minute off the hour, when
+  # GitHub queues fewer jobs). The feed is valid for 48 hours, so one missed
+  # run never makes it outdated.
+  schedule:
+    - cron: "17 5,17 * * *"
   workflow_dispatch:
     inputs:
       new_store:
@@ -113,7 +118,8 @@ jobs:
           fi
 
       # The step limit (70 minutes, 130 for a new store) is 10 minutes above
-      # --timeout and leaves the rest of the job for the Save step. A step
+      # --timeout and 4 minutes above the hard limit of timeout, and leaves the
+      # rest of the job for the Save step. A step
       # that hits it fails with no "code" output; the Save step still runs,
       # and the Result step says that the run step has no exit code.
       - name: Run the pipeline
@@ -127,14 +133,20 @@ jobs:
         run: |
           set -u
           timeout=60m
+          hard=66m
           extra=""
           if [ "$NEW_STORE" = "true" ]; then
             timeout=120m
+            hard=126m
             extra="--accept-drops"
           fi
           set +e
           # $extra is empty or one flag, so it is left unquoted on purpose.
-          "$RUNNER_TEMP/flare-pipeline" run --config deploy/ci/pipeline.yaml --timeout "$timeout" $extra 2>&1 | tee "$RUNNER_TEMP/run.log"
+          # timeout stops a run that ignores its own --timeout before the step
+          # limit does: the step limit would leave the pipeline running while
+          # the Save step archives pipeline.db. INT lets the run stop cleanly;
+          # KILL follows 2 minutes later, still under the step limit.
+          timeout --signal=INT -k 2m "$hard" "$RUNNER_TEMP/flare-pipeline" run --config deploy/ci/pipeline.yaml --timeout "$timeout" $extra 2>&1 | tee "$RUNNER_TEMP/run.log"
           code=${PIPESTATUS[0]}
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -211,6 +223,7 @@ jobs:
             4) echo "the publish or the upload was refused because shards lost many records" ;;
             5) echo "the feed was published in the local folder, but the upload failed" ;;
             64) echo "usage error" ;;
+            124) echo "the run passed its hard time limit and was stopped" ;;
             *) echo "unknown exit code" ;;
             esac
           }

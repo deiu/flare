@@ -58,10 +58,10 @@ Do this only after the first filtered publish of `docs/QA.md` section 4n (the fe
 
 1. **Install the tools** (one time): `brew install awscli zstd` (no harm when `zstd` is there).
 2. **Stop the Docker service after a run has ended.** In the repo folder, run `docker compose logs --tail 20 pipeline` and look for "run ended". Then run `make docker-stop`. The copy must run with the service stopped, so that `pipeline.db`, `-wal` and `-shm` match.
-3. **Check the config of the Docker copy.** The workflow must publish the same shards as the Docker service, or the drop check refuses the first run. Compare the three keys that decide the shards:
+3. **Check the config of the Docker copy.** The workflow must publish the same shards as the Docker service, or the drop check refuses the first run. Compare the three keys that decide the shards. The command names the config folder that `.env` sets in `FLARE_PIPELINE_CONFIG_DIR`, because the shell does not read `.env`; use your own folder if `.env` names another one:
 
    ```sh
-   diff <(grep -E '^(osv_ecosystems|eol_products|legacy_signals):' "${FLARE_PIPELINE_CONFIG_DIR:-deploy/docker}/pipeline.yaml") \
+   diff <(grep -E '^(osv_ecosystems|eol_products|legacy_signals):' "$HOME/Library/Application Support/flare-pipeline/docker/pipeline.yaml") \
         <(grep -E '^(osv_ecosystems|eol_products|legacy_signals):' deploy/ci/pipeline.yaml)
    ```
 
@@ -117,7 +117,8 @@ GitHub sends an email when a run fails. Open the run and read the "Result" step.
 - **"The state was not saved":** the run is fine, but the next one will start from an older state. Look at the "Save the state" step. First tell the agent: a newer good archive may still be among the newest 3 in `flare-state`, and pointing `current` at it recovers with no reset. The kept archives roll off after about 1.5 days at 2 runs a day. If the next run says the bucket holds a newer feed and no archive helps, start a `new_store` run.
 - **"The old states were not pruned" (a warning):** the new state is saved. Old archives stay a little longer. No action.
 - **"The check of the bucket ended with exit code 1 (exit 1: a file is missing, holds other bytes, or the bucket cannot be read)":** the feed was uploaded, but `upload --check` found a problem. Open the "Check the bucket" step. If the file is still missing after the next run, tell the agent.
-- **"The run step has no exit code: it did not start, or it was cancelled or timed out; see the steps above":** the limit of the run step (70 minutes) or a cancel stopped the step, or an earlier step failed. Read the steps above it. The state is still saved when the restore worked. A timeout means the run needs more than 60 minutes: tell the agent.
+- **Exit code 124:** the run passed its hard time limit (66 minutes, 126 for a `new_store` run) and `timeout` stopped it. The state is still saved. Tell the agent.
+- **"The run step has no exit code: it did not start, or it was cancelled or hit its time limit; see the steps above":** the limit of the run step (70 minutes) or a cancel stopped the step, or an earlier step failed. Read the steps above it. The state is still saved when the restore worked. A timeout means the run needs more than 60 minutes: tell the agent.
 - **The tests failed:** the job stopped before it downloaded the state and before it signed anything. The public feed stays as it was. Fix the tests.
 
 The `new_store` run: start it by hand with the input `new_store` on. It starts a new store after the seq of the bucket and makes a full run. It passes `--accept-drops`, because a new store has no NVD severities and its `severity` shard can lose more than 10%. A scheduled run never passes `--accept-drops`. Use it only when the state is lost or behind. It has 120 minutes of `--timeout` and a job limit of 150.
