@@ -31,24 +31,36 @@ let cardLineLimit = 4
 /// copied as the detail view copies it (`ActionBlock.copyText`). The step
 /// numbers go on across the folders, so the card never shows "1." twice. A
 /// list longer than the limit is cut there and ends with `.more`.
+///
+/// The main view never shows a vulnerability ID (spec 2), and the engine's
+/// advisory step names the advisory by its ID or its link
+/// (`advisoryStep` in internal/finding/actions.go). So a `check_advisory`
+/// action shows no step at all, and any other step that names a flaw of the
+/// thing or holds a link is left out (controller ruling, fix round 1 of
+/// Task 10, which narrows R544). "View finding" opens the detail view, which
+/// keeps those steps. A command is never left out: it is what the person
+/// copies, and the engine gives no command that names a flaw.
 func cardLines(_ thing: Thing) -> [CardLine] {
     var lines: [CardLine] = []
     var number = 0
-    if thing.kind == "repo" && !thing.plan.isEmpty {
+    let showsSteps = thing.action.type != "check_advisory"
+    let flawIDs = thing.flawList.map(\.id).filter { !$0.isEmpty }
+    func step(_ text: String) {
+        guard showsSteps, !text.contains("://"), !flawIDs.contains(where: text.contains) else { return }
+        number += 1
+        lines.append(.step(number: number, text: text))
+    }
+    if DetailView.showsPlan(thing) {
         for folder in thing.plan {
-            for (step, copies) in zip(folder.steps, planCopyLines(folder)) {
-                number += 1
-                lines.append(.step(number: number, text: step.title))
-                for (command, copy) in zip(step.commands, copies) {
+            for (planStep, copies) in zip(folder.steps, planCopyLines(folder)) {
+                step(planStep.title)
+                for (command, copy) in zip(planStep.commands, copies) {
                     lines.append(.command(text: command, copy: copy))
                 }
             }
         }
     } else {
-        for step in thing.action.steps {
-            number += 1
-            lines.append(.step(number: number, text: step))
-        }
+        thing.action.steps.forEach(step)
         if !thing.action.command.isEmpty {
             lines.append(.command(text: thing.action.command, copy: ActionBlock.copyText(thing.action)))
         }

@@ -323,13 +323,19 @@ func copyGivesExactlyTheCommandOfTheAction(name: String, command: String, want: 
 
 /// cardThing is a thing for the card step rules: an app with these action
 /// steps and command, or with `plan` a repo whose plan is these folders.
-private func cardThing(steps: [String] = [], command: String = "", plan: [[String: Any]]? = nil) throws -> Thing {
+private func cardThing(
+    steps: [String] = [], command: String = "", plan: [[String: Any]]? = nil, type: String = "x", flawIDs: [String] = []
+) throws -> Thing {
     var fields: [String: Any] = [
         "id": "x", "place": plan == nil ? "mac" : "code", "kind": plan == nil ? "app" : "repo", "name": "web",
         "location": "/r/web", "when": "today", "reason": ["code": "critical", "label": "Critical flaw"],
         "not_sure": false, "effort": ["code": "update", "label": "Update"],
-        "action": ["type": "x", "title": "Fix web", "steps": steps, "command": command],
+        "action": ["type": type, "title": "Fix web", "steps": steps, "command": command],
         "flaws": 1, "critical": 1,
+        "flaw_list": flawIDs.map {
+            ["id": $0, "title": "A flaw", "level": "high", "exploited": false, "likely": false, "fixed": "",
+             "url": "", "attack_url": "", "fixed_in": ""]
+        },
     ]
     if let plan { fields["plan"] = plan }
     return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -355,7 +361,11 @@ struct CardLinesRow: Sendable, CustomTestStringConvertible {
 // says that there is more. The step numbers go on across the folders, so
 // the card never shows "1." twice (Task 10 ruling). A plan command copies
 // the cd line of its folder, an action command copies itself, and a line
-// that is not safe to paste has no Copy (ruling R291).
+// that is not safe to paste has no Copy (ruling R291). The main view never
+// shows a vulnerability ID (spec 2), so a check_advisory action shows no
+// step, and any other step that names a flaw of the thing or a link is
+// left out; a command is never left out (controller ruling, fix round 1 of
+// Task 10, which narrows R544).
 @Test(arguments: [
     CardLinesRow(
         name: "an app with 2 steps and a command gives 3 lines",
@@ -381,6 +391,30 @@ struct CardLinesRow: Sendable, CustomTestStringConvertible {
         thing: { try cardThing(plan: [planFolder("/r/w\u{1B}eb", [("Update", ["c"])])]) },
         want: [.step(number: 1, text: "Update"), .command(text: "c", copy: nil)]),
     CardLinesRow(name: "no steps and no command gives none", thing: { try cardThing() }, want: []),
+    CardLinesRow(
+        name: "a check_advisory action gives no step and keeps its command",
+        thing: {
+            try cardThing(
+                steps: ["Look up the advisory of GHSA-x2m4-9fq7-w3hv: it says which versions have the flaw."],
+                command: "open -a Web", type: "check_advisory", flawIDs: ["GHSA-x2m4-9fq7-w3hv"])
+        },
+        want: [.command(text: "open -a Web", copy: "open -a Web")]),
+    CardLinesRow(
+        name: "a check_advisory action with no command gives no line",
+        thing: {
+            try cardThing(steps: ["Read the advisory at https://example.com/a: it says which versions have the flaw."],
+                          type: "check_advisory")
+        },
+        want: []),
+    CardLinesRow(
+        name: "a step with a flaw ID or a link is left out and the others stay",
+        thing: {
+            try cardThing(
+                steps: ["Update Web.", "Look up the advisory of CVE-2026-0001: it says which version fixes it.",
+                        "Read the advisory at https://example.com/a first.", "Relaunch Web."],
+                flawIDs: ["CVE-2026-0001"])
+        },
+        want: [.step(number: 1, text: "Update Web."), .step(number: 2, text: "Relaunch Web.")]),
 ])
 func cardLinesFollowR544(row: CardLinesRow) throws {
     #expect(cardLines(try row.thing()) == row.want)

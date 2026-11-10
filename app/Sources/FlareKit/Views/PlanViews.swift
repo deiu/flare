@@ -403,7 +403,9 @@ struct CodeBlock: View {
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(text: String, copyText: String?, moreWords: String, copiedWords: String, oneLine: Bool = false) {
+    /// `moreWords` is the button of a long text; a one-line block never
+    /// shows that button, so it leaves the words out.
+    init(text: String, copyText: String?, moreWords: String = "", copiedWords: String, oneLine: Bool = false) {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords

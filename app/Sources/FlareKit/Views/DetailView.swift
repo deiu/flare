@@ -331,8 +331,10 @@ public struct DetailView: View {
     /// the action block (repo fix plan design, section 4.0): only for a repo
     /// with a plan. A repo from an older engine has no plan and keeps the
     /// view it had; a plan on any other kind is not a repo plan, so it is
-    /// not shown.
-    static func showsPlan(_ thing: Thing) -> Bool {
+    /// not shown. The card of the main view asks it too (cardLines), so the
+    /// card and the detail view never disagree on what a plan is; it reads
+    /// only the thing, so it needs no actor.
+    nonisolated static func showsPlan(_ thing: Thing) -> Bool {
         thing.kind == "repo" && !thing.plan.isEmpty
     }
 

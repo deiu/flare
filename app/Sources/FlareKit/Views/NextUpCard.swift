@@ -158,9 +158,7 @@ struct CardStepLines: View {
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 case .command(let text, let copy):
-                    CodeBlock(
-                        text: text, copyText: copy, moreWords: "Show the full command",
-                        copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
+                    CodeBlock(text: text, copyText: copy, copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
                 case .more:
                     Text("…")
                         .font(Theme.font(12))
