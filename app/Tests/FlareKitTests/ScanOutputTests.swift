@@ -264,3 +264,40 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
     #expect(thing.about == about, "\(name)")
     #expect(thing.releaseNotesURL == notes, "\(name)")
 }
+
+// The things that the person ignored, and the progress counts, as the engine
+// writes them (internal/things/ignored.go and progress.go). Task 6 of the
+// popover redesign.
+@Test func anOutputWithIgnoredThingsDecodes() throws {
+    let data = Data(
+        """
+        {"schema": 3, "generated": "2026-11-10T12:00:00Z", "things": [],
+         "progress": {"mac": {"done": 2, "left": 3}, "code": {"done": 0, "left": 1}},
+         "ignored": [
+           {"id": "app|/Applications/Old.app", "place": "mac", "kind": "app", "name": "Old",
+            "location": "/Applications/Old.app", "when": "today",
+            "ignored_at": "2026-11-09T08:30:00Z", "by_agent": false},
+           {"id": "repo|/Users/me/dev/x", "place": "code", "kind": "repo", "name": "x",
+            "location": "/Users/me/dev/x", "when": "soon",
+            "ignored_at": "2026-11-08T08:30:00.5Z", "by_agent": true}
+         ]}
+        """.utf8)
+    let output = try decodeScanOutput(data)
+    #expect(output.ignored.map(\.id) == ["app|/Applications/Old.app", "repo|/Users/me/dev/x"])
+    let first = try #require(output.ignored.first)
+    #expect(first.place == "mac" && first.kind == "app" && first.name == "Old")
+    #expect(first.location == "/Applications/Old.app" && first.when == "today")
+    #expect(first.ignoredAt == Date(timeIntervalSince1970: 1_794_213_000))
+    #expect(!first.byAgent)
+    #expect(output.ignored.last?.byAgent == true)
+    #expect(output.progress["mac"] == PlaceProgress(done: 2, left: 3))
+    #expect(output.progress["code"] == PlaceProgress(done: 0, left: 1))
+}
+
+// `flare-engine last` prints the output saved before this build, which has
+// neither key, so both read as none.
+@Test func anOlderOutputHasNoIgnoredThingsAndNoProgress() throws {
+    let output = try decodeScanOutput(outputJSON(things: thingJSON()))
+    #expect(output.ignored.isEmpty)
+    #expect(output.progress.isEmpty)
+}

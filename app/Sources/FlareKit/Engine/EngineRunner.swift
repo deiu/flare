@@ -516,7 +516,7 @@ extension EngineRunner: SettingsRunning {
 
     /// commandResult reads how a settings change ended. `what` names the
     /// setting in a message for an engine that said nothing.
-    private func commandResult(_ end: RunEnd, what: String) -> CommandResult {
+    fileprivate func commandResult(_ end: RunEnd, what: String) -> CommandResult {
         switch end {
         case .exited(0, _, _):
             return .done
@@ -529,6 +529,34 @@ extension EngineRunner: SettingsRunning {
         case .failed(let message):
             return .failed(message)
         }
+    }
+}
+
+/// MarkRunning ignores a thing and shows it again (popover redesign, Task 6).
+/// The popover takes this protocol and not the runner, so its tests run no
+/// child process.
+public protocol MarkRunning: Sendable {
+    /// ignore marks the whole thing with `mark --app --thing <id> --reason <text>`.
+    func ignore(thing: Thing.ID, reason: String) async -> CommandResult
+    /// showAgain removes the mark of the thing with `mark --app --thing <id> --remove`.
+    func showAgain(thing: Thing.ID) async -> CommandResult
+}
+
+extension EngineRunner: MarkRunning {
+    /// The start of both mark commands. `--app` skips the typed yes, and
+    /// only the Flare app can use it (ruling R189); the person's press of
+    /// "Ignore" is the confirmation. The thing ID and the reason are each
+    /// one argument, so no part of them is read as a flag.
+    static let ignoreArguments = ["mark", "--app", "--thing"]
+
+    public func ignore(thing: Thing.ID, reason: String) async -> CommandResult {
+        let end = await run(Self.ignoreArguments + [thing, "--reason", reason], timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "the ignored things")
+    }
+
+    public func showAgain(thing: Thing.ID) async -> CommandResult {
+        let end = await run(Self.ignoreArguments + [thing, "--remove"], timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "the ignored things")
     }
 }
 

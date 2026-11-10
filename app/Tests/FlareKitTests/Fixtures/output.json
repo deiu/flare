@@ -1,9 +1,9 @@
 {
   "schema": 3,
-  "generated": "2026-11-08T17:20:24.959169+01:00",
+  "generated": "2026-11-10T17:19:38.088968+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
-  "feed_checked": "2026-11-08T16:20:24.9611Z",
+  "feed_checked": "2026-11-10T16:19:38.091093Z",
   "feed_source": "folder",
   "stale": {},
   "missing": [],
@@ -161,7 +161,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -246,7 +246,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -325,7 +325,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -407,7 +407,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "top",
       "blast": {
         "direct": false,
@@ -483,7 +483,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -582,7 +582,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -681,7 +681,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-08T17:20:24.959169+01:00",
+      "first_seen": "2026-11-10T17:19:38.088968+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -699,7 +699,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 671376,
+    "data_bytes": 708456,
     "limit_bytes": 524288000
   },
   "things": [
@@ -1209,6 +1209,7 @@
       "left": 0
     }
   },
+  "ignored": [],
   "texts": {
     "critical": "A flaw here is very serious. Update soon.",
     "malicious": "This software was made to do harm. Remove it now.",

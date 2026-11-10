@@ -45,12 +45,19 @@ public struct ScanOutput: Decodable, Sendable {
     public let banner: Banner?
     /// The alerts that the banner stands for; empty for a dry scan.
     public let notifications: [EngineNotification]
+    /// The things that the person ignored and that are not in `things`
+    /// (popover redesign, R540). Empty from an engine, or a saved output,
+    /// older than this field.
+    public let ignored: [IgnoredThing]
+    /// The Today things done and left, by place ("mac" and "code"). Empty
+    /// from an output that has none.
+    public let progress: [String: PlaceProgress]
 
     // The JSON names are written out and no key strategy is used, because
     // a key strategy of JSONDecoder may also rewrite the keys of the texts
     // map, which are reason codes such as "may_be_behind".
     enum CodingKeys: String, CodingKey {
-        case schema, generated, things, texts, errors, banner, notifications, stale
+        case schema, generated, things, texts, errors, banner, notifications, stale, ignored, progress
         case feedGenerated = "feed_generated"
         case feedExpires = "feed_expires"
         case feedChecked = "feed_checked"
@@ -81,9 +88,45 @@ public struct ScanOutput: Decodable, Sendable {
         // The engine leaves the banner out when no alert is due (omitempty).
         banner = try c.decodeIfPresent(Banner.self, forKey: .banner)
         notifications = try c.decodeIfPresent([EngineNotification].self, forKey: .notifications) ?? []
+        // `flare-engine last` prints an output saved before these keys, so a
+        // missing key, or a null, reads as none.
+        ignored = try c.decodeIfPresent([IgnoredThing].self, forKey: .ignored) ?? []
+        progress = try c.decodeIfPresent([String: PlaceProgress].self, forKey: .progress) ?? [:]
         // Things stay required: an output without them would show the
         // all-clear view for a scan that the app cannot read.
         things = try c.decode([Thing].self, forKey: .things)
+    }
+}
+
+/// IgnoredThing is a thing that the person (or their agent) ignored, shown
+/// in the "Ignored" list with "Show again" (internal/things/ignored.go).
+/// Strings stay strings, as for Thing, so a later kind still shows.
+public struct IgnoredThing: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let place: String
+    public let kind: String
+    public let name: String
+    public let location: String
+    public let when: String
+    /// The newest mark date of the thing.
+    public let ignoredAt: Date
+    public let byAgent: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, place, kind, name, location, when
+        case ignoredAt = "ignored_at"
+        case byAgent = "by_agent"
+    }
+}
+
+/// PlaceProgress counts the Today things of one place (internal/things/progress.go).
+public struct PlaceProgress: Decodable, Sendable, Equatable {
+    public let done: Int
+    public let left: Int
+
+    public init(done: Int, left: Int) {
+        self.done = done
+        self.left = left
     }
 }
 
