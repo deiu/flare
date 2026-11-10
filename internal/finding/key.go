@@ -59,6 +59,19 @@ func EOLID(product, cycle string) string {
 	return "eol:" + product + ":" + cycle
 }
 
+// LockPlace returns the place of a code package in a thing mark (R535): the
+// location part of its key, which names the repository and the lock file,
+// when the component comes from a lock file, and "" for every other kind. A
+// new lock file is a new place where a flaw can do harm, so an ignore must
+// not cover it; the ignore and the scan both call this, so the place they
+// compare is the same.
+func LockPlace(c inventory.Component) string {
+	if c.Dep == nil || c.Dep.LockFile == "" {
+		return ""
+	}
+	return locationOf(FormulaIdentity(c))
+}
+
 // locationOf returns where a component lives: the image digest, else the
 // repository with the lock file relative to it, else the path. A relative
 // lock file keeps the key the same when the repository moves on disk.

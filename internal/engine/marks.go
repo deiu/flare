@@ -23,12 +23,19 @@ import (
 var ErrNoFinding = errors.New("engine: no stored finding with this key")
 
 // applyMarks splits the findings of a scan into the active and the marked
-// list with the stored marks.
+// list with the stored marks. The owner's thing marks count as key marks on
+// the findings that they cover (R535), so the scan and the summary hide an
+// ignored thing by the one rule of every mark.
 func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Finding, err error) {
 	marks, err := db.Marks()
 	if err != nil {
 		return nil, nil, err
 	}
+	tm, err := db.ThingMarks()
+	if err != nil {
+		return nil, nil, err
+	}
+	marks = append(marks, expandThingMarks(tm, fs)...)
 	active, marked = finding.ApplyMarks(fs, marks)
 	return active, marked, nil
 }
