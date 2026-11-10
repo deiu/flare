@@ -387,6 +387,49 @@ func TestUseOfLinksABuiltImageOnlyOnEvidence(t *testing.T) {
 	}
 }
 
+// TestAFromLineTakesTheComposeBuildOfItsStage checks which Compose service
+// rebuilds a FROM line: build --pull of a service refreshes only the stages
+// that its target needs, so a service whose target names another stage
+// would rebuild the wrong thing (spec 2, anti-goal 1).
+func TestAFromLineTakesTheComposeBuildOfItsStage(t *testing.T) {
+	pulled := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
+	build := func(service, target string) RefUse {
+		return RefUse{Role: RoleComposeBuild, Service: service, Context: "/code/app", Dockerfile: appDockerfile, Target: target, ComposeFiles: []string{appCompose}}
+	}
+	tests := []struct {
+		name        string
+		stages      []string
+		builds      []RefUse
+		wantService string
+	}{
+		{"the service whose target names the stage", []string{"deps"}, []RefUse{build("web", ""), build("deps", "deps")}, "deps"},
+		{"a target is compared as Docker does, with no case", []string{"Deps"}, []RefUse{build("web", ""), build("deps", "deps")}, "deps"},
+		{"else the service with no target", []string{"deps"}, []RefUse{build("test", "test"), build("web", "")}, "web"},
+		{"a line with no stage name takes the service with no target", nil, []RefUse{build("test", "test"), build("web", "")}, "web"},
+		{"only a target of another stage gives no build", []string{"deps"}, []RefUse{build("test", "test")}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := []FileUse{
+				composeUse(appCompose, "/code/app", tt.builds...),
+				dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node:22", Role: RoleShipped, Stages: tt.stages}),
+			}
+			uses, _ := UseOf(UseInput{Images: []Image{pulled}, Files: files, FilesComplete: true})
+			froms := uses[pulled.ID].Froms
+			if len(froms) != 1 {
+				t.Fatalf("froms = %+v, want one", froms)
+			}
+			got := ""
+			if froms[0].Build != nil {
+				got = froms[0].Build.Service
+			}
+			if got != tt.wantService {
+				t.Errorf("build service = %q, want %q", got, tt.wantService)
+			}
+		})
+	}
+}
+
 func TestThePullRefIsOneThatAContainerOrARegistryNames(t *testing.T) {
 	pulled := Image{ID: "sha256:node", Tags: []string{"node:latest", "alias:1", "node:22"}, Digests: []string{"docker.io/library/node@sha256:aaa"}, Digest: "sha256:aaa"}
 	tests := []struct {

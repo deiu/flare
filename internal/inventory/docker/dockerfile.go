@@ -476,10 +476,13 @@ const (
 // files of the folder that give a field of the service, in merge order: a
 // later "docker compose -f a -f b" command must name every one of them,
 // because an override file can hold the build fields. Later tasks look a
-// build up by its Dockerfile path.
+// build up by its Dockerfile path. Stages are the names of the stages that
+// the FROM lines of the reference start (AS <name>), so that the rebuild of
+// a line can pick the Compose service whose target is one of them.
 type RefUse struct {
 	Ref          string   `json:"ref"`
 	Role         string   `json:"role"`
+	Stages       []string `json:"stages,omitempty"`
 	Service      string   `json:"service,omitempty"`
 	Image        string   `json:"image,omitempty"`
 	Context      string   `json:"context,omitempty"`
@@ -886,7 +889,7 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 	if use.Repo == "" {
 		use.Repo = loc.Repo
 	}
-	seen, seenRole := map[string]int{}, map[string]bool{}
+	seen, seenRole := map[string]int{}, map[string]int{}
 	stageOf := map[string]string{RoleShipped: inventory.StageShipped, RoleBuildStage: inventory.StageBuild}
 	checked := map[string]bool{}
 	for i, s := range stages {
@@ -903,9 +906,15 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 		if buildOnly[i] {
 			role = RoleBuildStage
 		}
-		if k := s.Ref + "\x00" + role; !seenRole[k] {
-			seenRole[k] = true
+		k := s.Ref + "\x00" + role
+		j, ok := seenRole[k]
+		if !ok {
+			j = len(use.Refs)
+			seenRole[k] = j
 			use.Refs = append(use.Refs, RefUse{Ref: s.Ref, Role: role, Image: s.Image})
+		}
+		if s.Name != "" && !slices.ContainsFunc(use.Refs[j].Stages, func(n string) bool { return strings.EqualFold(n, s.Name) }) {
+			use.Refs[j].Stages = append(use.Refs[j].Stages, s.Name)
 		}
 		key := s.Image + ":" + s.Tag
 		if j, dup := seen[key]; dup {

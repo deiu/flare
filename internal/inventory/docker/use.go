@@ -132,6 +132,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 			u.Containers = append(u.Containers, containerRef(c))
 		}
 		shipped := false
+		stages := map[fromKey][]string{}
 		for _, f := range in.Files {
 			for _, r := range f.Refs {
 				if !refMatches(r.Ref, img) {
@@ -139,12 +140,16 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 				}
 				switch r.Role {
 				case RoleShipped, RoleBuildStage:
-					u.Froms = addFrom(u.Froms, f, r, builds)
+					u.Froms = addFrom(u.Froms, f, r)
+					stages[fromKey{f.Path, r.Ref}] = append(stages[fromKey{f.Path, r.Ref}], r.Stages...)
 					shipped = shipped || r.Role == RoleShipped
 				case RoleComposeImage:
 					u.Compose = append(u.Compose, composeRef(f, r))
 				}
 			}
+		}
+		for i := range u.Froms {
+			u.Froms[i].Build = buildOf(builds[u.Froms[i].Dockerfile], stages[fromKey{u.Froms[i].Dockerfile, u.Froms[i].Ref}])
 		}
 		slices.SortFunc(u.Froms, func(a, b inventory.FromRef) int {
 			return cmp.Or(strings.Compare(a.Dockerfile, b.Dockerfile), strings.Compare(a.Ref, b.Ref))
@@ -254,10 +259,13 @@ func containerRef(c Container) inventory.ContainerRef {
 	return ref
 }
 
+// fromKey is one FROM reference of one Dockerfile, as a FromRef holds it.
+type fromKey struct{ dockerfile, ref string }
+
 // addFrom adds one FROM line to the list, once for each Dockerfile and
 // reference: a Dockerfile that names a reference in a shipped stage and in a
 // build stage ships it (ruling R559).
-func addFrom(froms []inventory.FromRef, f FileUse, r RefUse, builds map[string]inventory.ComposeRef) []inventory.FromRef {
+func addFrom(froms []inventory.FromRef, f FileUse, r RefUse) []inventory.FromRef {
 	shipped := r.Role == RoleShipped
 	for i := range froms {
 		if froms[i].Dockerfile == f.Path && froms[i].Ref == r.Ref {
@@ -265,11 +273,29 @@ func addFrom(froms []inventory.FromRef, f FileUse, r RefUse, builds map[string]i
 			return froms
 		}
 	}
-	from := inventory.FromRef{Dockerfile: f.Path, Repo: f.Repo, Ref: r.Ref, Shipped: shipped}
-	if b, ok := builds[f.Path]; ok {
-		from.Build = &b
+	return append(froms, inventory.FromRef{Dockerfile: f.Path, Repo: f.Repo, Ref: r.Ref, Shipped: shipped})
+}
+
+// buildOf picks the Compose service that rebuilds a FROM line from the
+// services that build its Dockerfile (sorted). build --pull refreshes only
+// the stages that the target of the service needs, so the first choice is a
+// service whose target is a stage of the line, then a service with no
+// target, which builds the last stage. A service whose target names another
+// stage may never build the line, so with only such services there is no
+// build, and the entry gives no command (controller ruling on Task 7; spec
+// 2, anti-goal 1). Stage names are not case sensitive in Docker.
+func buildOf(builds []inventory.ComposeRef, stages []string) *inventory.ComposeRef {
+	for _, b := range builds {
+		if b.Target != "" && slices.ContainsFunc(stages, func(s string) bool { return strings.EqualFold(s, b.Target) }) {
+			return &b
+		}
 	}
-	return append(froms, from)
+	for _, b := range builds {
+		if b.Target == "" {
+			return &b
+		}
+	}
+	return nil
 }
 
 // composeRef is one service of a Compose file as the use holds it. The scan
@@ -298,14 +324,12 @@ func hasBuild(r RefUse) bool {
 }
 
 // buildsByDockerfile maps each Dockerfile that a Compose service builds to
-// one such service, looked up by the Dockerfile path: a service with no
+// every such service, looked up by the Dockerfile path: a service with no
 // image: line has a compose_build record with no reference, and it still
-// builds the file. When several services build one Dockerfile, a service
-// with no target wins, because it builds the last stage, which is the one
-// that ships; then the first by file and service, so that the choice does not
-// depend on the order of the files.
-func buildsByDockerfile(files []FileUse) map[string]inventory.ComposeRef {
-	out := map[string]inventory.ComposeRef{}
+// builds the file. The services are sorted by file and service, so that
+// buildOf does not depend on the order of the files.
+func buildsByDockerfile(files []FileUse) map[string][]inventory.ComposeRef {
+	out := map[string][]inventory.ComposeRef{}
 	for _, f := range files {
 		if f.Kind != KindFileCompose {
 			continue
@@ -314,21 +338,13 @@ func buildsByDockerfile(files []FileUse) map[string]inventory.ComposeRef {
 			if (r.Role != RoleComposeImage && r.Role != RoleComposeBuild) || !hasBuild(r) || r.Dockerfile == "" {
 				continue
 			}
-			c := composeRef(f, r)
-			cur, ok := out[r.Dockerfile]
-			if !ok || betterBuild(c, cur) {
-				out[r.Dockerfile] = c
-			}
+			out[r.Dockerfile] = append(out[r.Dockerfile], composeRef(f, r))
 		}
 	}
-	return out
-}
-
-func betterBuild(a, b inventory.ComposeRef) bool {
-	if (a.Target == "") != (b.Target == "") {
-		return a.Target == ""
+	for _, list := range out {
+		slices.SortFunc(list, compareCompose)
 	}
-	return compareCompose(a, b) < 0
+	return out
 }
 
 // linkBuilt links a built image to the repo that builds it, only on evidence

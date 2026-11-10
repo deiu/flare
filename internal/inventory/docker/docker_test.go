@@ -1184,17 +1184,17 @@ func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
 			{Role: "compose_build", Service: "web", Context: "tgt", Dockerfile: "tgt/Dockerfile", Target: "b", ComposeFiles: []string{"tgt/compose.yaml"}},
 		}},
 		{Path: "Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
-			{Ref: "docker.io/library/node:22", Role: "build_stage", Image: "docker.io/library/node"},
-			{Ref: "node:22@sha256:0123", Role: "shipped", Image: "node"},
+			{Ref: "docker.io/library/node:22", Role: "build_stage", Stages: []string{"build"}, Image: "docker.io/library/node"},
+			{Ref: "node:22@sha256:0123", Role: "shipped", Stages: []string{"final"}, Image: "node"},
 			{Ref: "node", Role: "shipped", Image: "node"},
 		}},
 		{Path: "dup/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
-			{Ref: "debian:12", Role: "build_stage", Image: "debian"},
+			{Ref: "debian:12", Role: "build_stage", Stages: []string{"b"}, Image: "debian"},
 			{Ref: "alpine:3.20", Role: "shipped", Image: "alpine"},
 			{Ref: "debian:12", Role: "shipped", Image: "debian"},
 		}},
 		{Path: "tgt/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
-			{Ref: "python:3.12", Role: "shipped", Image: "python"},
+			{Ref: "python:3.12", Role: "shipped", Stages: []string{"b"}, Image: "python"},
 			{Ref: "alpine:3.19", Role: "shipped", Image: "alpine"},
 		}},
 	}
