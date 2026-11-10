@@ -1,0 +1,136 @@
+import Foundation
+
+// The pending ignores of the app (popover redesign, spec 4.3, ruling R547).
+// A mark takes effect only in the next scan, and `flare-engine last` prints
+// the saved scan as the scan saved it. So the app keeps its own small list of
+// the ignores and the Show agains that no scan has applied yet, and the views
+// use it to hide a thing at once, or to take it out of the ignored list at
+// once. The list sits in the app's own settings, so a relaunch that shows the
+// saved scan still hides the thing.
+
+/// PendingIgnore is one Ignore, Undo or Show again of the person that no
+/// scan has applied yet. The name, `when`, kind and location are copied from
+/// the thing at the press, so the views can name the thing while it is hidden
+/// from the output.
+public struct PendingIgnore: Codable, Sendable, Equatable {
+    public let thingID: Thing.ID
+    public let name: String
+    public let when: String
+    public let kind: String
+    public let location: String
+    /// The time of the press. The mark reason names its date (R538), also
+    /// when the write waits for a locked engine.
+    public let pressedAt: Date
+    public var state: State
+
+    /// State is how far the engine got with the press.
+    public enum State: Codable, Sendable, Equatable {
+        /// The person pressed Ignore, and the marks are not written yet: the
+        /// engine was locked, or it has not answered yet. The thing is hidden.
+        case toWrite
+        /// The engine wrote the marks at this time. The thing stays hidden
+        /// until a scan that started after this time applies them.
+        case written(at: Date)
+        /// The person asked to show the thing again, and the marks are not
+        /// removed yet, because the engine was locked. The thing is not
+        /// hidden, and it leaves the ignored list.
+        case toRemove
+        /// The engine removed the marks at this time. The thing leaves the
+        /// ignored list until a scan that started after this time shows it.
+        case removed(at: Date)
+    }
+
+    public init(
+        thingID: Thing.ID, name: String, when: String, kind: String, location: String,
+        pressedAt: Date, state: State
+    ) {
+        self.thingID = thingID
+        self.name = name
+        self.when = when
+        self.kind = kind
+        self.location = location
+        self.pressedAt = pressedAt
+        self.state = state
+    }
+}
+
+/// PendingIgnoreStore keeps the pending ignores in the app's settings as JSON.
+struct PendingIgnoreStore {
+    /// The settings key of the list.
+    static let key = "pendingIgnores"
+
+    private let store: any ChoiceStore
+
+    init(store: any ChoiceStore) {
+        self.store = store
+    }
+
+    /// load gives the stored list. A list that cannot be read gives none: the
+    /// things it hid then show until the next ignore, which shows more and
+    /// never hides a thing by a guess.
+    func load() -> [PendingIgnore] {
+        guard let text = store.string(forKey: Self.key) else { return [] }
+        return (try? JSONDecoder().decode([PendingIgnore].self, from: Data(text.utf8))) ?? []
+    }
+
+    /// save stores the list. It keeps the default Date coding (seconds as a
+    /// double), because reconcile compares these times with the start of a
+    /// scan after a relaunch, and ISO 8601 would cut the fraction of a second.
+    func save(_ entries: [PendingIgnore]) {
+        guard !entries.isEmpty else {
+            store.set(nil, forKey: Self.key)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        store.set(String(decoding: data, as: UTF8.self), forKey: Self.key)
+    }
+}
+
+/// reconcile drops each entry that a scan result makes useless (R547). It
+/// drops an entry on evidence only:
+///
+/// - `toWrite` and `written`: the result does not list the thing in
+///   `things` (it was fixed, or the marks hid it), or lists it in `ignored`
+///   (spec 4.3).
+/// - `written(at:)`: also when the scan started after that time. That scan
+///   applied the marks, so its answer is the truth, also for a thing that
+///   came back with a new flaw (spec 4.2).
+/// - `removed(at:)`: when the scan started after that time, so it read the
+///   thing with no marks.
+/// - `toRemove` stays: its remove waits, and the controller runs it after
+///   the reconcile (Ruling A of Task 7).
+///
+/// "After" is strictly after, as R547 says it; a scan that started at the
+/// same instant proves nothing.
+func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedAt: Date) -> [PendingIgnore] {
+    let active = Set(output.things.map(\.id))
+    let ignored = Set(output.ignored.map(\.id))
+    return entries.filter { entry in
+        let settled = !active.contains(entry.thingID) || ignored.contains(entry.thingID)
+        switch entry.state {
+        case .toWrite:
+            return !settled
+        case .written(let at):
+            return !settled && !(scanStartedAt > at)
+        case .toRemove:
+            return true
+        case .removed(let at):
+            return !(scanStartedAt > at)
+        }
+    }
+}
+
+/// ignoreReason gives the reason of the marks that the app writes (R538):
+/// "Ignored in the Flare app on 2026-11-10". The date is the year, month and
+/// day of `calendar` as zero-padded ASCII digits, never from a date formatter,
+/// so the words do not depend on the language of the Mac (Ruling E of Task
+/// 7). The caller passes a Gregorian calendar in the Mac's time zone; another
+/// calendar gives its own year.
+func ignoreReason(on date: Date, calendar: Calendar) -> String {
+    let parts = calendar.dateComponents([.year, .month, .day], from: date)
+    func padded(_ value: Int?, _ width: Int) -> String {
+        let digits = String(value ?? 0)
+        return String(repeating: "0", count: max(0, width - digits.count)) + digits
+    }
+    return "Ignored in the Flare app on \(padded(parts.year, 4))-\(padded(parts.month, 2))-\(padded(parts.day, 2))"
+}
