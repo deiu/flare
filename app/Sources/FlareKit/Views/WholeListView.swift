@@ -126,12 +126,7 @@ struct IgnoredSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
-                Text(title)
-                    .font(Theme.font(12, .medium))
-                    .foregroundStyle(Theme.quiet)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 4)
+                SectionLabel(title: title)
                     .accessibilityAddTraits(.isHeader)
             }
             ForEach(rows) { row in

@@ -85,17 +85,13 @@ struct GlyphTile: View {
 /// marker in the lower right corner, as on board D.
 struct ThingTile: View {
     let thing: Thing
-    /// The side of the tile: 28 in a row, 40 on the Next up card and 36 in
-    /// the detail header (board D).
+    /// The side of the tile: 36 in the detail header (board D).
     let size: CGFloat
-    /// The color around the marker, so the marker cuts into the tile as on
-    /// the board; it is the color of what is behind the tile.
-    var behind: Color = Theme.surface
 
     var body: some View {
         GlyphTile(thing: thing, size: size)
             .overlay(alignment: .bottomTrailing) {
-                SeverityMarker(notSure: thing.notSure, side: size >= 36 ? 10 : 9, behind: behind)
+                SeverityMarker(notSure: thing.notSure, side: size >= 36 ? 10 : 9, behind: Theme.surface)
                     .offset(x: 3, y: 3)
             }
     }
@@ -124,33 +120,12 @@ struct SeverityMarker: View {
     }
 }
 
-/// ReasonPill is the soft label of the reason of a thing. The words are the
-/// engine's label, so a reason code that this app does not know still shows
-/// its words, in the neutral color (Review Focus 5). A thing that Flare is
-/// not sure about gets a dashed border, as the Arc row of board D.
-struct ReasonPill: View {
-    let reason: CodedLabel
-    let notSure: Bool
-
-    var body: some View {
-        let color = notSure ? Theme.notSure : Self.color(of: reason.code)
-        Text(reason.label)
-            .font(Theme.font(11, .medium))
-            .lineLimit(1)
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(notSure ? 0.12 : 0.14)))
-            .overlay {
-                if notSure {
-                    Capsule().strokeBorder(color.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                }
-            }
-    }
-
-    /// color gives the color of a reason code. Warm red is only for what is
-    /// urgent: attacks and malicious software (README, "The urgent color").
-    static func color(of code: String) -> Color {
+/// ReasonColor gives the color of a reason code. Warm red is only for what is
+/// urgent: attacks and malicious software (README, "The urgent color"). A
+/// code that this app does not know gets the neutral color, so its words
+/// still show (Review Focus 5).
+enum ReasonColor {
+    static func of(_ code: String) -> Color {
         switch code {
         case "exploited", "malicious": Theme.urgent
         case "reachable": Color(hex: 0xA9C8F0)

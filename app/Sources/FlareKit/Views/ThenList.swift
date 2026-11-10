@@ -10,7 +10,7 @@ extension ReasonSign {
     /// `not_sure` and has no reason color of its own. It is on the main
     /// actor, as the label color that it reads.
     @MainActor var color: Color {
-        code == "not_sure" ? Theme.notSure : ReasonPill.color(of: code)
+        code == "not_sure" ? Theme.notSure : ReasonColor.of( code)
     }
 }
 

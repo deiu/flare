@@ -251,7 +251,7 @@ public struct DetailView: View {
     /// one (why a reachable thing is reachable), then the plain sentence of
     /// the reason code (plan task 6).
     private var reasonLine: some View {
-        let color = thing.notSure ? Theme.notSure : ReasonPill.color(of: thing.reason.code)
+        let color = thing.notSure ? Theme.notSure : ReasonColor.of( thing.reason.code)
         return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: color) {
             VStack(alignment: .leading, spacing: 3) {
                 if let detail = thing.detail, !detail.isEmpty {

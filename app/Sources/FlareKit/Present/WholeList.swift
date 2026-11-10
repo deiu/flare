@@ -9,8 +9,8 @@ import Foundation
 struct ReasonGroup: Equatable {
     let sign: ReasonSign
     /// The engine's reason label of the first thing of the group, or "Not
-    /// sure" for the group of things in doubt, which have no reason label of
-    /// their own.
+    /// sure" for the group of things in doubt: that group mixes reason codes,
+    /// so no one engine label fits it.
     let title: String
     let ids: [Thing.ID]
 }
@@ -68,6 +68,6 @@ func ignoredRows(output: [IgnoredThing], pending: [PendingIgnore], tab: UrgencyT
     if let tab {
         return rows.filter { UrgencyTab.of(when: $0.when) == tab }
     }
-    // A stable sort by tab keeps the order inside a tab.
+    // Filtering once per tab, in tab order, keeps the order inside a tab.
     return UrgencyTab.allCases.flatMap { tab in rows.filter { UrgencyTab.of(when: $0.when) == tab } }
 }
