@@ -55,9 +55,11 @@ var ErrBadOptions = errors.New("engine: bad options")
 // fills the fields of a Component or computes a fingerprint. Version 24: the
 // image scan lists the packages whose source the feed leaves out instead of
 // giving them as components (ruling R523), so every image is read again.
-// Version 25: the output lists the ignored things, and the version also
-// stamps the stored things, so the first recording scan records no done rows
-// (ruling R541).
+// Version 25: the output lists the ignored things. The stored things and the
+// saved output come from the rules of the build that made them, so an older
+// one has no ignored list and the bump makes the next scan build both again;
+// the version also stamps the stored things, so the first recording scan
+// records no done rows (ruling R541).
 const cacheVersion = 25
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}

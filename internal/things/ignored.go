@@ -38,7 +38,9 @@ func IgnoredThings(marked []finding.Finding, shown map[string]bool) []Ignored {
 		}
 		ig := Ignored{ID: t.ID, Place: t.Place, Kind: t.Kind, Name: t.Name, Location: t.Location, When: t.When}
 		for _, f := range byThing[t.ID] {
-			if f.Mark == nil {
+			// A hidden finding makes no thing in Build, so it gives no date
+			// and no agent flag either (R540).
+			if f.Mark == nil || f.Tier == finding.Hidden {
 				continue
 			}
 			if f.Mark.Date.After(ig.IgnoredAt) {
