@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -201,6 +202,9 @@ func TestRunPartialFailureExitCode(t *testing.T) {
 		{"upload failed", pipeline.Report{UploadErr: errors.New("PUT: status 500")}, nil, 5},
 		{"upload failed and a source failed gives 5", pipeline.Report{Errors: partial.Errors, UploadErr: errors.New("PUT: status 500")}, nil, 5},
 		{"upload drop refusal gives 4", pipeline.Report{UploadErr: &publish.DropError{}}, &publish.DropError{}, 4},
+		{"bucket ahead before the run gives 6", pipeline.Report{}, fmt.Errorf("%w: this run would be seq 35", upload.ErrBucketAhead), 6},
+		{"bucket ahead after a local publish gives 6", pipeline.Report{UploadErr: fmt.Errorf("%w: seq 35", upload.ErrBucketAhead)}, nil, 6},
+		{"bucket ahead beats a failed source", pipeline.Report{Errors: partial.Errors, UploadErr: fmt.Errorf("%w: seq 35", upload.ErrBucketAhead)}, nil, 6},
 		{"fatal error beats a failed upload", pipeline.Report{UploadErr: errors.New("PUT: status 500")}, errors.New("disk full"), 1},
 	}
 	for _, c := range cases {

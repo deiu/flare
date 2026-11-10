@@ -164,10 +164,12 @@ jobs:
           exit 0
 
       # The state is saved after every run that has a database, also after a
-      # failed one, so that the next run starts where this one ended.
+      # failed one, so that the next run starts where this one ended. Exit
+      # code 6 is the exception: the bucket holds a newer feed, so this state
+      # is behind it, and saving it would replace the good one.
       - name: Save the state
         id: save
-        if: always() && steps.state.outcome == 'success'
+        if: always() && steps.state.outcome == 'success' && steps.run.outputs.code != '6'
         env:
           FLARE_STATE_LABEL: ${{ github.run_id }}-${{ github.run_attempt }}
           FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
@@ -222,6 +224,7 @@ jobs:
             3) echo "another run holds the lock; this run did nothing" ;;
             4) echo "the publish or the upload was refused because shards lost many records" ;;
             5) echo "the feed was published in the local folder, but the upload failed" ;;
+            6) echo "the bucket holds a newer feed than the restored state; the state was not saved" ;;
             64) echo "usage error" ;;
             124) echo "the run passed its hard time limit and was stopped" ;;
             *) echo "unknown exit code" ;;
@@ -234,6 +237,9 @@ jobs:
           elif [ "$RUN_CODE" != "0" ]; then
             echo "The run ended with exit code $RUN_CODE ($(meaning "$RUN_CODE"))."
             failed=1
+          fi
+          if [ "$RUN_CODE" = "6" ]; then
+            echo "Restore the newest good state: see deploy/ci/README.md section 5."
           fi
           if [ -n "$CHECK_CODE" ] && [ "$CHECK_CODE" != "0" ]; then
             echo "The check of the bucket ended with exit code $CHECK_CODE (exit 1: a file is missing, holds other bytes, or the bucket cannot be read)."

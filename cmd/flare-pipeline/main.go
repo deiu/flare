@@ -30,12 +30,17 @@ import (
 
 // Exit codes.
 const (
-	exitOK            = 0
-	exitFatal         = 1  // store, signing key, config, mapping or publish error
-	exitSourceFailed  = 2  // the run published, but one or more sources failed
-	exitLocked        = 3  // another run holds the lock
-	exitShardDrop     = 4  // the publish or the upload was refused because shards lost many records
-	exitNotUploaded   = 5  // the run published the feed in the local folder, but the upload failed
+	exitOK           = 0
+	exitFatal        = 1 // store, signing key, config, mapping or publish error
+	exitSourceFailed = 2 // the run published, but one or more sources failed
+	exitLocked       = 3 // another run holds the lock
+	exitShardDrop    = 4 // the publish or the upload was refused because shards lost many records
+	exitNotUploaded  = 5 // the run published the feed in the local folder, but the upload failed
+	// exitBucketAhead: the store is behind the bucket (or the bucket holds
+	// other bytes at the same seq), so the local state has diverged from the
+	// public feed. The feed workflow must not save it: a save would replace
+	// the good state in the state bucket with a stale one.
+	exitBucketAhead   = 6
 	exitUsage         = 64 // no subcommand, unknown subcommand or bad flags
 	defaultServeAddr  = "127.0.0.1:8787"
 	defaultRunsLimit  = 20
@@ -421,6 +426,11 @@ func exitCode(rep pipeline.Report, err error) int {
 	// and launchd logs must tell the two apart.
 	case errors.Is(err, publish.ErrShardDrop):
 		return exitShardDrop
+	// Before the fatal and upload cases: the bucket is ahead before the run
+	// (err) or at the upload after a local publish (rep.UploadErr), and
+	// either way the local state is diverged and must not be saved.
+	case errors.Is(err, upload.ErrBucketAhead), errors.Is(rep.UploadErr, upload.ErrBucketAhead):
+		return exitBucketAhead
 	case err != nil:
 		return exitFatal
 	// Before the failed sources: a stuck public feed must show in the log

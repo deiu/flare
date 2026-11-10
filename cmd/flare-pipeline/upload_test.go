@@ -323,7 +323,7 @@ func TestUploadExitMapsEachOutcome(t *testing.T) {
 		{"notice late is no failure", fmt.Errorf("%w: boom", upload.ErrNoticeUpload), 0, "upload files=2 "},
 		{"drop refusal", drop, 4, "refused: shard npm has 20 records, the last publish had 150;"},
 		{"failed", errors.New("PUT shards/x: status 500"), 5, "upload error: PUT shards/x: status 500\n"},
-		{"a bucket that is ahead is a failed upload", fmt.Errorf("%w: seq 9", upload.ErrBucketAhead), 5, "upload error:"},
+		{"a bucket that is ahead keeps the state out of the save", fmt.Errorf("%w: seq 9", upload.ErrBucketAhead), 6, "upload error:"},
 		{"a local feed that does not match is a setup error", fmt.Errorf("%w: manifest.json", upload.ErrLocalFeed), 1, ""},
 	}
 	for _, c := range cases {
@@ -351,5 +351,45 @@ func TestHintsNameWhatARetryDoesNotFix(t *testing.T) {
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("hintFor(%v) = %q, want it to contain %q", c.err, got, c.want)
 		}
+	}
+}
+
+// A local feed that is behind the bucket makes "upload" exit 6, the code that
+// tells the workflow not to save the state, through the real command and the
+// real check against the bucket's manifest.
+func TestTheUploadCommandExitsSixWhenTheBucketIsAhead(t *testing.T) {
+	withNoRetries(t)
+	b := newFakeBucket(t, []string{"shards/x/snapshot-7.jsonl.zst"}) // the bucket is at seq 7
+	cfg, dir := writeConfig(t)
+	uploadConfig(t, cfg, b.srv.URL, true)
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"keygen", "--config", cfg}, &out, &errw); code != 0 {
+		t.Fatalf("keygen: %d %s", code, errw.String())
+	}
+	key, err := feed.LoadPrivateKey(filepath.Join(dir, "keys", "feed.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := []byte("abc")
+	sum := sha256.Sum256(snap)
+	const snapPath = "shards/kev/snapshot-1.jsonl.zst"
+	m := feed.Manifest{Version: 1, Seq: 1, Shards: map[string]feed.ShardInfo{
+		"kev": {Seq: 1, Records: 1, Snapshot: feed.FileRef{Path: snapPath, SHA256: hex.EncodeToString(sum[:]), Size: 3, Seq: 1}}}}
+	env, err := feed.SignManifest(m, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "feed")
+	if err := os.MkdirAll(filepath.Join(outDir, "shards", "kev"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{snapPath: snap, "manifest.json": env} {
+		if err := os.WriteFile(filepath.Join(outDir, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errw.Reset()
+	if code := dispatch([]string{"upload", "--config", cfg}, &out, &errw); code != exitBucketAhead {
+		t.Fatalf("exit code %d, want %d; stderr %q", code, exitBucketAhead, errw.String())
 	}
 }

@@ -146,6 +146,13 @@ func uploadExit(stdout, stderr io.Writer, stats upload.Stats, dur time.Duration,
 		}
 		fmt.Fprintf(stderr, "flare-pipeline upload: %v\n", err)
 		return exitShardDrop
+	case errors.Is(err, upload.ErrBucketAhead):
+		// The same code as the run, so that a caller can tell a diverged
+		// state from a plain failed upload.
+		printUpload(stdout, true, stats, dur, err)
+		fmt.Fprintf(stderr, "flare-pipeline upload: %v\n", err)
+		fmt.Fprintln(stderr, hintFor(err))
+		return exitBucketAhead
 	case errors.Is(err, upload.ErrLocalFeed):
 		// A setup error here: the local feed is missing or does not match
 		// its manifest, so no retry helps until the owner publishes. In a
