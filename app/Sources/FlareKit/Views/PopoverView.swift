@@ -191,10 +191,9 @@ public struct PopoverView: View {
         }
         // The card may show a later thing, and then the rows hold the first
         // one in its place, so no thing shows twice and none goes missing.
-        let shown = stepper.current
-        let rest = screen.cycle.filter { $0 != shown }
-        let todayMac = screen.cycle.isEmpty ? screen.todayMac : rest.filter { presenter.thing($0)?.place != "code" }
-        let todayCode = screen.cycle.isEmpty ? screen.todayCode : rest.filter { presenter.thing($0)?.place == "code" }
+        // The rows, the section counts, the "more" rows and the lists that
+        // they open all read the same two lists.
+        let (todayMac, todayCode) = presenter.todayRows
         if !todayMac.isEmpty {
             SectionLabel(title: "Apps and tools")
             rows(todayMac, more: .todayMac, moreWord: "more")
@@ -281,8 +280,8 @@ public struct PopoverView: View {
     private func ids(of list: TimeList) -> [Thing.ID] {
         let screen = presenter.screen
         switch list {
-        case .todayMac: return screen.todayMac
-        case .todayCode: return screen.todayCode
+        case .todayMac: return presenter.todayRows.mac
+        case .todayCode: return presenter.todayRows.code
         case .thisWeek: return screen.thisWeek
         case .later: return screen.later
         }

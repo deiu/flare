@@ -85,7 +85,7 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
     let presenter = shown(try output(things: [thingJSON("w", when: "this_week"), thingJSON("a"), thingJSON("b")]))
     #expect(presenter.screen.state == .things)
     #expect(presenter.screen.nextUp == "a")
-    #expect(presenter.screen.todayMac == ["b"])
+    #expect(presenter.todayRows.mac == ["b"])
     #expect(presenter.screen.thisWeek == ["w"])
 }
 
@@ -93,7 +93,7 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
 @Test func nextUpFallsBackToThisWeek() throws {
     let presenter = shown(try output(things: [thingJSON("l", when: "later"), thingJSON("w1", when: "this_week"), thingJSON("w2", when: "this_week")]))
     #expect(presenter.screen.nextUp == "w1")
-    #expect(presenter.screen.todayMac.isEmpty)
+    #expect(presenter.todayRows.mac.isEmpty)
     #expect(presenter.screen.icon == .idle)
 }
 
@@ -110,8 +110,8 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
         thingJSON("n"), thingJSON("m1"), thingJSON("c1", place: "code"), thingJSON("m2"), thingJSON("c2", place: "code"),
     ]))
     #expect(presenter.screen.nextUp == "n")
-    #expect(presenter.screen.todayMac == ["m1", "m2"])
-    #expect(presenter.screen.todayCode == ["c1", "c2"])
+    #expect(presenter.todayRows.mac == ["m1", "m2"])
+    #expect(presenter.todayRows.code == ["c1", "c2"])
 }
 
 @MainActor
@@ -152,8 +152,8 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
     let screen = presenter.screen
     #expect(screen.state == .things)
     #expect(screen.nextUp == "a")
-    #expect(screen.todayMac == ["y"])
-    #expect(screen.todayCode.isEmpty)
+    #expect(presenter.todayRows.mac == ["y"])
+    #expect(presenter.todayRows.code.isEmpty)
 }
 
 @MainActor
@@ -393,9 +393,28 @@ func theLastScanIsOverdueAfterFourAndAHalfHours(age: TimeInterval, overdue: Bool
     let today = presenter.output!.things.filter { $0.when == "today" }.map(\.id)
     #expect(screen.state == .things)
     #expect(screen.nextUp == today.first)
-    #expect(screen.todayCode == Array(today.dropFirst()))
-    #expect(screen.todayMac.isEmpty)
+    #expect(presenter.todayRows.code == Array(today.dropFirst()))
+    #expect(presenter.todayRows.mac.isEmpty)
     #expect(screen.thisWeek.count == 1)
     #expect(screen.later.count == 3)
     #expect(screen.icon == .attention(count: 2))
+}
+
+// The rows below the card hold Today minus the shown thing, so the card may
+// show any Today thing and no thing shows twice or goes missing. The engine
+// order is m1, m2 (apps), c1, c2 (code).
+@MainActor
+@Test(arguments: [
+    (0, ["m2"], ["c1", "c2"]),  // the shown thing is the first
+    (1, ["m1"], ["c1", "c2"]),  // the shown thing is in apps
+    (2, ["m1", "m2"], ["c2"]),  // the shown thing is in code
+])
+func theRowsHoldTodayMinusTheShownThing(steps: Int, mac: [String], code: [String]) throws {
+    let presenter = shown(
+        try output(things: [
+            thingJSON("m1"), thingJSON("m2"), thingJSON("c1", place: "code"), thingJSON("c2", place: "code"),
+        ]))
+    for _ in 0..<steps { presenter.stepNextUp(.next) }
+    #expect(presenter.todayRows.mac == mac)
+    #expect(presenter.todayRows.code == code)
 }

@@ -628,6 +628,7 @@ On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up car
 3. **How to fix.** On the second thing, click "How to fix". The detail view is the one of the second thing.
 4. **Start again.** Step to the second thing, close the popover and open it again: the card shows the first thing. Click "Scan now" and wait for the result with the card on the second thing: the card shows the first thing again.
 5. **One thing.** With only one Today thing, the card has no links.
+6. **No Today thing.** With no Today thing and a This week thing, the card shows that thing and no step buttons.
 
 Tell the agent what looks wrong.
 

@@ -8,20 +8,10 @@ struct NextUpStepper: Equatable {
     enum Direction { case previous, next }
 
     let ids: [Thing.ID]
-    private var shown: Thing.ID?
+    private(set) var index = 0
 
-    /// `shown` is only for a test: the presenter always starts at the first
-    /// thing, and the fallback below is a guard for a shown thing that the
-    /// list no longer holds.
-    init(ids: [Thing.ID], shown: Thing.ID? = nil) {
+    init(ids: [Thing.ID]) {
         self.ids = ids
-        self.shown = shown
-    }
-
-    /// The position of the shown thing. A thing that is not in the list (it
-    /// left it) falls back to the first one.
-    var index: Int {
-        shown.flatMap { ids.firstIndex(of: $0) } ?? 0
     }
 
     var current: Thing.ID? {
@@ -33,7 +23,7 @@ struct NextUpStepper: Equatable {
 
     // The steps stop at the ends and do not wrap around: "Previous" at the
     // first thing would jump to the least urgent one, which is not what the
-    // card is for (owner's request of 2026-11-10 left this open; my call).
+    // card is for. The owner's request left this open (ruling R533).
     var canGoPrevious: Bool { index > 0 }
     var canGoNext: Bool { index + 1 < ids.count }
 
@@ -41,8 +31,8 @@ struct NextUpStepper: Equatable {
 
     mutating func step(_ direction: Direction) {
         switch direction {
-        case .previous where canGoPrevious: shown = ids[index - 1]
-        case .next where canGoNext: shown = ids[index + 1]
+        case .previous where canGoPrevious: index -= 1
+        case .next where canGoNext: index += 1
         default: break
         }
     }

@@ -22,8 +22,6 @@ public struct Screen: Sendable, Equatable {
     /// the Today things in the engine order, so its first one is `nextUp`.
     /// With no Today thing it holds only the first This week thing.
     public var cycle: [Thing.ID]
-    public var todayMac: [Thing.ID]
-    public var todayCode: [Thing.ID]
     public var thisWeek: [Thing.ID]
     public var later: [Thing.ID]
     public var lastScan: Date?
@@ -46,7 +44,7 @@ public struct Screen: Sendable, Equatable {
     public var laterScanGaveNoOutput: Bool
 
     static let initial = Screen(
-        state: .firstScan, nextUp: nil, cycle: [], todayMac: [], todayCode: [], thisWeek: [], later: [],
+        state: .firstScan, nextUp: nil, cycle: [], thisWeek: [], later: [],
         lastScan: nil, footerWarning: nil, footerError: nil, icon: .noResult, scanning: false, noSavedScan: false,
         laterScanGaveNoOutput: false)
 
@@ -96,6 +94,17 @@ public enum IconState: Sendable, Equatable {
     nonisolated static let secondsPerDay: TimeInterval = 86_400
 
     public init() {}
+
+    /// todayRows are the Today things that the rows below the card hold: all
+    /// of the Today things but the one that the card shows, in the engine
+    /// order, split into "Apps and tools" and "In your code". A place that
+    /// this app does not know goes to "Apps and tools", for the same reason as
+    /// an unknown time word (ruling R131). With the card on the first thing
+    /// this is Today minus the first, as before the card could step.
+    var todayRows: (mac: [Thing.ID], code: [Thing.ID]) {
+        let rest = screen.cycle.filter { $0 != stepper.current }
+        return (rest.filter { thing($0)?.place != "code" }, rest.filter { thing($0)?.place == "code" })
+    }
 
     /// popoverOpened shows the first thing in the Next up card again. The
     /// app calls it when the popover's window opens, because that window
@@ -259,7 +268,6 @@ public enum IconState: Sendable, Equatable {
         // The engine order is the display order. Next up is a Today thing
         // when there is one, so the list never repeats it.
         let nextUp = today.first ?? thisWeek.first
-        let todayRest = today.dropFirst()
         let listed = nextUp.map { next in thisWeek.filter { $0.id != next.id } } ?? thisWeek
 
         var screen = Screen.initial
@@ -268,8 +276,6 @@ public enum IconState: Sendable, Equatable {
         screen.cycle = today.isEmpty ? (nextUp.map { [$0.id] } ?? []) : today.map(\.id)
         // A place that this app does not know goes to "Apps and tools", for the
         // same reason as an unknown time word (ruling R131).
-        screen.todayMac = todayRest.filter { $0.place != "code" }.map(\.id)
-        screen.todayCode = todayRest.filter { $0.place == "code" }.map(\.id)
         screen.thisWeek = listed.map(\.id)
         screen.later = later.map(\.id)
         screen.lastScan = output.generated

@@ -40,12 +40,6 @@ import Testing
     #expect(stepper.current == "a")
 }
 
-@Test func aShownThingThatLeftTheListFallsBackToTheFirst() {
-    let stepper = NextUpStepper(ids: ["a", "b"], shown: "gone")
-    #expect(stepper.current == "a")
-    #expect(stepper.position == "1 of 2")
-}
-
 // The presenter makes a new stepper for each result, so a new list starts at
 // the first thing, also when the shown thing is still in it.
 @MainActor
