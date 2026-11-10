@@ -632,6 +632,23 @@ On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up car
 
 Tell the agent what looks wrong.
 
+## 4n. Feed noise filters, please verify
+
+On 2026-11-09 and 2026-11-10 the owner decided that the feed carries no data that a person cannot act on, and approved the design (`docs/DECISIONS.md` section 3). An agent tested it with golden cases, the sample and the test feed only. It ran no live feed and did not touch Docker. The sizes it measured are in `docs/superpowers/reports/2026-11-10-feed-noise-filters-sizes.md`; rulings R519 to R530 are in `docs/superpowers/rulings.md`. Do these steps **(owner)**, in this order. The order matters: an engine built before this change reads a compact malicious record with an empty title and no link (R529), and keeps that until the record changes or you run `flare-engine sync --reset`.
+
+1. **Note the shard sizes now,** with the port of your `.env` (`FLARE_FEED_PORT`, 8787 by default): `curl -s http://127.0.0.1:8787/manifest.json | python3 -c 'import sys,json,base64; m=json.loads(base64.b64decode(json.load(sys.stdin)["body"])); [print(k, v["snapshot"]["size"]) for k,v in sorted(m["shards"].items())]'`.
+2. **Rebuild and install the app first** (`make app`, `make install`): its engine must know the new shards and the compact form. Until the first filtered publish, the health view may list `epss-debian` and the other new shards as missing; that is expected (R525).
+3. **Rebuild the Docker service:** `make docker-rebuild`. The next run converts every OSV record again (it downloads each `all.zip`, R519), so it is long and its delta is large, and the drop check refuses it (exit code 4; `docker compose logs pipeline` shows "refused: shard ... has N records") on the Debian shards and on `epss` and `severity`.
+4. **Run once:** `docker compose exec pipeline flare-pipeline run --accept-drops`. It is a run, not an upload: the publish check refuses before it writes. Exit code 3 means the hourly run holds the lock: run it again after that run ends. The run summary shows the publish and the upload.
+5. **Run the command of step 1 again.** `debian-*`, `npm`, `pypi`, `epss` and `severity` are smaller, and the four new shards (`epss-debian`, `severity-debian`, `epss-alpine`, `severity-alpine`) are listed. Compare with the report.
+6. **Scan.** `golang:1.26` and `golang:1.25` show no kernel findings and no Debian `unimportant` glibc findings; their real `glibc` and `openssl` findings stay. An image with `linux-perf` or `bpftool` has one "not checked" line with the reason "Kernel and firmware packages...".
+7. **The progress of the day** does not count the things that left in step 6 as done (R521).
+8. **A malicious package.** If an npm package of a code folder is malicious, its finding still has its title and the osv.dev link (`flare_finding` shows `summary` and `proof`). If the title is empty or the link is gone, the engine stored the record before step 2 (R529): run `flare-engine sync --reset` with the new engine, then scan again.
+9. **The harness.** Layer 2 (`debian:11.0`, `alpine:3.12.0`) now shows new "missed" differences for the filtered CVEs (kernel, firmware, `unimportant` and `0-r0`). They are expected, because Flare hides only on evidence; review them by hand once, and tell the agent if one is not a filtered CVE.
+10. **Only after this,** do the CI handover (section 4i).
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

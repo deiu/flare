@@ -54,7 +54,7 @@ You accepted that the signing key lives in GitHub Secrets (2026-11-09). Any chan
 
 ## 3. The handover from Docker
 
-Do this only when a run of the Docker service reports fewer NVD lookups than its limit of 1,000. Then no CVE waits for its first NVD check. The count is `lookups=N` in the log line `msg="nvd sync"` of the run (`docker compose logs pipeline`). The Docker service of this Mac keeps running until you stop it in step 2.
+Do this only after the first filtered publish of `docs/QA.md` section 4n (the feed noise filters, made by the Docker service with `--accept-drops`), and when a run of the Docker service reports fewer NVD lookups than its limit of 1,000. Then no CVE waits for its first NVD check. The count is `lookups=N` in the log line `msg="nvd sync"` of the run (`docker compose logs pipeline`). The Docker service of this Mac keeps running until you stop it in step 2.
 
 1. **Install the tools** (one time): `brew install awscli zstd` (no harm when `zstd` is there).
 2. **Stop the Docker service after a run has ended.** In the repo folder, run `docker compose logs --tail 20 pipeline` and look for "run ended". Then run `make docker-stop`. The copy must run with the service stopped, so that `pipeline.db`, `-wal` and `-shm` match.

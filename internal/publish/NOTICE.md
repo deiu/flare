@@ -37,14 +37,37 @@ example `ubuntu-24.04-lts`, `ubuntu-pro-18.04-lts` or `alpine-v3.20`.
 - `flare-apple-os`: SOFA.
 - `kev`: CISA KEV Catalog, SOFA (the notes that attackers use a flaw in
   Apple software) and Chrome Releases blog.
-- `epss`: EPSS.
-- `severity`: CVE List and NVD (the CVSS vectors as published, with Flare's
-  own severity level computed from them).
+- `epss` and `epss-debian`, `epss-alpine`: EPSS.
+- `severity` and `severity-debian`, `severity-alpine`: CVE List and NVD (the
+  CVSS vectors as published, with Flare's own severity level computed from
+  them). The `-debian` and `-alpine` shards hold the data of the CVEs that
+  only Debian or only Alpine records name.
 - `signals`: the data of `kev`, `epss` and `severity` together, for apps of
   an older build.
 - `eol`: endoflife.date.
 - `mapping`: Flare's own product mapping. It holds no data of a source.
 - `apps`: Flare's own app guidance (`mapping/apps.yaml`). It holds no data of a source.
+
+## Data that the feed leaves out
+
+The feed does not carry every entry of its sources. The pipeline leaves out
+an entry only when a fact of the source record shows that the entry cannot
+apply to a container or to the programs of a Mac. It never guesses.
+
+- Debian and Alpine entries for the Linux kernel and its tools (the sources
+  `linux`, `linux-<version>`, `linux-lts`, `linux-virt`, `linux-edge` and
+  `linux-grsec`). A container uses the kernel of its host.
+- Debian entries for firmware and boot loaders that a container does not
+  run (`intel-microcode`, `amd64-microcode`, `firmware-nonfree`, `shim`,
+  `zfs-linux` and `nvidia-open-gpu-kernel-modules`).
+- Debian entries that the Debian Security Tracker rates `unimportant`.
+- Alpine entries whose only fix is the version `0-r0`: the Alpine
+  Security Database says that no version of that release was ever affected.
+
+Flare also stores some entries in a shorter form, with the same meaning: a
+listed version that a range of the same entry already covers is not
+repeated, and a malicious package record leaves out the values that its ID
+gives. A CVE that no record in the feed names has no EPSS or severity row.
 
 ## Sources
 
