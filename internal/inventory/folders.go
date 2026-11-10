@@ -103,6 +103,23 @@ func (f Folders) All() []string {
 	return append(out, f.notRead...)
 }
 
+// Chosen returns each chosen folder of a ResolveFolders result once, in the
+// form its stored rows have: resolved when it was read, else where its files
+// were (gone, no permission, or another problem). The proof that nothing in
+// the chosen folders uses an image needs the folders that were not read too,
+// because a file there can still use one (ruling R574). A cloud folder that
+// SkipHomeData added is no chosen folder, so it is left out. Call it before
+// With, which adds the folders that a walk met inside the chosen ones.
+func (f Folders) Chosen() []string {
+	out := slices.Clone(f.Resolved)
+	for _, p := range f.notRead {
+		if !slices.Contains(f.Cloud, p) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // NotChecked returns the not checked entries of the folders that were not
 // read for a reason the person can act on, with kind as their kind: the
 // lock file scan and the Dockerfile scan each list them.

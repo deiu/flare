@@ -59,8 +59,11 @@ var ErrBadOptions = errors.New("engine: bad options")
 // saved output come from the rules of the build that made them, so an older
 // one has no ignored list and the bump makes the next scan build both again;
 // the version also stamps the stored things, so the first recording scan
-// records no done rows (ruling R541).
-const cacheVersion = 25
+// records no done rows (ruling R541). Version 26: the components carry the
+// Docker use and the base images their stage, and the things come from new
+// rules (R553, R566), so the first recording scan records no done rows
+// (R471).
+const cacheVersion = 26
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -89,6 +92,8 @@ type areaResult struct {
 	// images need a running Docker and the Dockerfiles do not, so an error
 	// in one must not keep the stored findings of the other.
 	docker dockerCoverage
+	// dockerRaw is what the docker area read for the use of each image.
+	dockerRaw dockerRaw
 	// notCovered is true when the area gave no error but did not read what
 	// it stands for (the code area with no folder). The area is then not
 	// clean, so the scan deletes none of its stored findings.
@@ -295,13 +300,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// owner's. The folders are resolved once, before anything scans, and
 	// that one resolve feeds the scanners and the coverage rules (R290).
 	wholeMac := len(o.Folders) == 0 && coversAllAreas(areas)
-	if len(o.Folders) == 0 {
-		st, err := db.Settings()
-		if err != nil {
-			return finding.Output{}, Stats{}, err
-		}
-		o.Folders = st.Folders
+	settings, err := db.Settings()
+	if err != nil {
+		return finding.Output{}, Stats{}, err
 	}
+	if len(o.Folders) == 0 {
+		o.Folders = settings.Folders
+	}
+	// A scan given other folders reads the owner's folders for the proof
+	// that nothing uses an image, and stores no use of files (R574).
+	ownFolders := slices.Equal(settings.Folders, o.Folders)
 
 	out := finding.NewOutput()
 	out.Generated = now()
@@ -350,6 +358,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// the home out (ruling R293). Home comes from the options, so that
 	// tests scan a fake home.
 	folders := inventory.ResolveFolders(o.Folders).SkipHomeData(o.Home)
+	chosen := folders
+	if !ownFolders {
+		chosen = inventory.ResolveFolders(settings.Folders)
+	}
+	var dockerRaw dockerRaw
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}, folders: folders}
 	kindArea := map[string]string{}
 	var comps []inventory.Component
@@ -372,7 +385,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			continue
 		}
 		if a.area == AreaDocker {
-			dockerCov = res.docker
+			dockerCov, dockerRaw = res.docker, res.dockerRaw
 		}
 		if res.notCovered {
 			clean[a.area], ran[a.area] = false, false
@@ -410,6 +423,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	stats.InputsRead, stats.InputsCached = len(inputs), env.cache.cached(inputs)
+	// The use of each image goes on its components before anything reads
+	// them. It is not part of the component's identity (componentID), so a
+	// reused match gets the use of now, and finding.Build gives the tier of
+	// now.
+	comps, dockerNC, dockerRows, err := applyDockerUse(db, o, chosen, dockerRaw, comps)
+	if err != nil {
+		return finding.Output{}, Stats{}, err
+	}
+	out.NotChecked = append(out.NotChecked, dockerNC...)
 
 	feedRes, err := syncFeed(ctx, o, db, comps, now())
 	if err != nil {
@@ -549,6 +571,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// The use of files is a cache of facts, as the inputs are, so every scan
+	// stores it. A scan of other folders stores no row (R574), and only drops
+	// the rows under no folder of the owner.
+	readInFull := func(p string) bool { return underAny(p, dockerRaw.read) }
+	if !ownFolders {
+		dockerRows, readInFull = nil, func(string) bool { return false }
+	}
+	if err := db.SaveDockerFiles(dockerRows, readInFull, chosen.All()); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	// Inputs and matches are caches whose rows stay true on their own, so
 	// they are stored after the findings, each in its own transaction: a
 	// crash between them costs only work that the next scan does again.
@@ -592,10 +624,6 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// read even when the scan was given others, because only a folder that
 	// the owner removed lets a repo leave with no word (things design,
 	// section 4).
-	settings, err := db.Settings()
-	if err != nil {
-		return finding.Output{}, Stats{}, err
-	}
 	checked := thingChecked(o, folders, ran, dockerCov, gaps, feedRes.missing, scanErrs, out.NotChecked)
 	// The owner's folders are the scan's folders, from the same resolve,
 	// unless the scan was given others.
@@ -1039,6 +1067,12 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 			budget.Limit = dockerBudgetBackground
 		}
 		res, err := docker.ScanImages(ctx, api, env.Cache(docker.KindImage), budget)
+		// Docker answered with every image and every container only when
+		// the scan returned no error (the lists come first).
+		if err == nil {
+			out.dockerRaw.answered = true
+			out.dockerRaw.images, out.dockerRaw.containers = res.Images, res.Containers
+		}
 		if err != nil {
 			// The images read before the error are kept for the cache, so a
 			// cancelled scan does not read them again (ruling R47). The error
@@ -1060,6 +1094,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
 			out.docker.dockerfiles = len(res.Errors) == 0
 			out.unread = res.Unread
+			out.dockerRaw.files, out.dockerRaw.read = res.Files, res.Read
 		}
 	}
 	return out, nil

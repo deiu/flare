@@ -155,6 +155,10 @@ func blocksDone(e inventory.NotChecked) bool {
 		// never gave a finding that is now gone. Say it here, so that the
 		// entry's name format is not what decides whether an image is done.
 		return false
+	case inventory.ReasonImageNotPulled:
+		// The image of the FROM line is not on this Mac, so it has no
+		// package to give a finding; the entry hides none (R565).
+		return false
 	case inventory.ReasonUnparsed, inventory.ReasonEcosystemNotInFeed:
 		// These reasons are used for a whole lock file and for one package in
 		// it. The lock file scan names a whole-file entry after the file

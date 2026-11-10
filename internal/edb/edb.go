@@ -174,10 +174,11 @@ func checkFileNotNewer(path string) error {
 // marks.gone_since and notified.gone_since. Version 4 adds notified.channel. Version 5 adds the three tables of the
 // things (things, things_done, things_tomorrow). Version 6 drops the legacy
 // signals table: the engine reads the kev, epss and severity parts of
-// signal_parts (spec 5.7). The app_guides table of the apps shard came after
-// version 6 without a new version (R509): CREATE TABLE IF NOT EXISTS makes it,
-// and an older engine ignores it and keeps reading the database, which a new
-// version would stop with ErrNewerSchema.
+// signal_parts (spec 5.7). The app_guides table of the apps shard, the
+// thing_marks table and the docker_files table of the stored use of files
+// (R557) came after version 6 without a new version (R509): CREATE TABLE IF
+// NOT EXISTS makes them, and an older engine ignores them and keeps reading
+// the database, which a new version would stop with ErrNewerSchema.
 const schemaVersion = 6
 
 // migrate changes the tables of an older database that CREATE TABLE IF NOT

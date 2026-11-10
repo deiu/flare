@@ -507,9 +507,11 @@ func TestTomorrowRefusesAnUnknownThingOrABadTime(t *testing.T) {
 func TestAMarkThatEndsWhileDockerIsOffAlertsWhenDockerComesBack(t *testing.T) {
 	dir := filepath.Join(resolved(t, t.TempDir()), "image")
 	writeAlpineImage(t, dir)
+	// A container uses the image, so its flaw may alert (R558).
 	running := &fakeDocker{
-		images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
-		fs:     map[string]string{"sha256:a": dir},
+		images:     []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+		fs:         map[string]string{"sha256:a": dir},
+		containers: []docker.Container{{Name: "web", State: "running", ImageRef: "web:1", ImageID: "sha256:a"}},
 	}
 	o := tomorrowOptions(t)
 	o.Docker = running.connect

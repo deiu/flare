@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -426,6 +427,266 @@ func TestImageScanStoppedInsideExtractionKeepsTheStoredImage(t *testing.T) {
 				if _, ok := seen[f.Key]; !ok {
 					t.Errorf("stored finding %s was deleted by a scan that did not finish reading the image", f.Key)
 				}
+			}
+		})
+	}
+}
+
+// alpineImage writes the Alpine image of writeAlpineImage to a temp folder:
+// its musl finding is certain, in KEV and has a fix, so it alerts when the
+// image is used.
+func alpineImage(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(resolved(t, t.TempDir()), "alpine")
+	writeAlpineImage(t, dir)
+	return dir
+}
+
+// workerDocker is a fake Docker with the pulled Alpine image worker:1 and
+// the given containers.
+func workerDocker(dir string, containers ...docker.Container) *fakeDocker {
+	return &fakeDocker{
+		images:     []docker.Image{{ID: "sha256:w", Digest: "sha256:dw", Digests: []string{"worker@sha256:dw"}, Tags: []string{"worker:1"}}},
+		fs:         map[string]string{"sha256:w": dir},
+		containers: containers,
+	}
+}
+
+// ownerDockerOptions gives the options of a docker area scan of the owner's
+// stored folders: the scan that stores the use of files, and whose folders
+// the proof that nothing uses an image reads (R574). A scan given folders
+// with none stored is a scan of other folders.
+func ownerDockerOptions(t *testing.T, folders ...string) Options {
+	t.Helper()
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaDocker}
+	if len(folders) > 0 {
+		if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: folders}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return o
+}
+
+// muslFinding returns the musl finding of the Alpine image.
+func muslFinding(t *testing.T, out finding.Output) finding.Finding {
+	t.Helper()
+	for _, f := range out.Findings {
+		if f.Component.Name == "musl" {
+			return f
+		}
+	}
+	t.Fatalf("findings = %v, want the musl finding", keysOf(out.Findings))
+	return finding.Finding{}
+}
+
+// writeFile writes a file and the folders above it.
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shut takes away the read access to a folder for the rest of the test.
+func shut(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+// TestAnUnusedImageNeverAlertsUntilAContainerUsesIt is Review Focus 2: an
+// image that nothing uses has a certain KEV finding with a fix, and it stays
+// in the list with no notification and no summary item. When a container of
+// the image exists, also a stopped one, the next recording scan alerts once.
+// The second scan reuses the stored match of the image, because the use is
+// not part of the component's identity, so the tier must come from the use
+// of now and not from the stored finding.
+func TestAnUnusedImageNeverAlertsUntilAContainerUsesIt(t *testing.T) {
+	d := workerDocker(alpineImage(t))
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	// A whole scan of the Mac saves the output that the summary reads.
+	o.Areas, o.NoNotifyState = nil, false
+	o.Docker = (&fakeDocker{}).connect
+	// The first scan never alerts (R69), so the test starts after it.
+	mustRun(t, o)
+
+	o.Docker = d.connect
+	o.Now = func() time.Time { return testNow.Add(time.Hour) }
+	out := mustRun(t, o)
+	f := muslFinding(t, out)
+	if f.Tier != finding.List {
+		t.Errorf("tier of the unused image = %q, want %q", f.Tier, finding.List)
+	}
+	if len(out.Notifications) != 0 {
+		t.Errorf("notifications = %+v, want none for an image that nothing uses", out.Notifications)
+	}
+	s, err := Summary(o, false, testNow.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range s.New {
+		if slices.Contains(n.FindingKeys, f.Key) {
+			t.Errorf("the summary names the unused image: %+v", n)
+		}
+	}
+
+	d.containers = []docker.Container{{Name: "worker", State: "exited", ImageRef: "worker:1", ImageID: "sha256:w"}}
+	o.Now = func() time.Time { return testNow.Add(3 * time.Hour) }
+	out, stats, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Reused == 0 {
+		t.Errorf("stats = %+v, want the stored match of the image reused", stats)
+	}
+	if got := muslFinding(t, out); got.Tier != finding.Notify {
+		t.Errorf("tier of the image with a container = %q, want %q", got.Tier, finding.Notify)
+	}
+	if len(out.Notifications) != 1 || !slices.Contains(out.Notifications[0].FindingKeys, f.Key) {
+		t.Errorf("notifications = %+v, want one for the musl finding", out.Notifications)
+	}
+}
+
+// TestAFolderThatCannotBeReadKeepsAnUnusedImageQuiet is Review Focus 3: a
+// chosen folder that one scan cannot read keeps the proof that an earlier
+// scan read in it, so an unused image with a KEV flaw stays quiet.
+func TestAFolderThatCannotBeReadKeepsAnUnusedImageQuiet(t *testing.T) {
+	root := resolved(t, t.TempDir())
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	writeFile(t, filepath.Join(a, "Dockerfile"), "FROM debian:12\n")
+	writeFile(t, filepath.Join(b, "Dockerfile"), "FROM debian:12\n")
+	o := ownerDockerOptions(t, a, b)
+	o.NoNotifyState = false
+	o.Docker = (&fakeDocker{}).connect
+	mustRun(t, o)
+
+	shut(t, b)
+	o.Docker = workerDocker(alpineImage(t)).connect
+	o.Now = func() time.Time { return testNow.Add(time.Hour) }
+	out := mustRun(t, o)
+	if f := muslFinding(t, out); f.Tier != finding.List {
+		t.Errorf("tier = %q, want %q: the stored files of the folder prove that nothing uses the image", f.Tier, finding.List)
+	}
+	if len(out.Notifications) != 0 {
+		t.Errorf("notifications = %+v, want none", out.Notifications)
+	}
+}
+
+// TestAFolderWithABrokenDockerfileKeepsItsStoredUse checks R573: a folder in
+// which a Dockerfile cannot be read is not read in full, so the use that an
+// earlier scan read in that file still holds.
+func TestAFolderWithABrokenDockerfileKeepsItsStoredUse(t *testing.T) {
+	a := filepath.Join(resolved(t, t.TempDir()), "a")
+	dockerfile := filepath.Join(a, "Dockerfile")
+	writeFile(t, dockerfile, "FROM worker:1\n")
+	writeFile(t, filepath.Join(a, "Dockerfile.dev"), "FROM debian:12\n")
+	o := ownerDockerOptions(t, a)
+	o.Docker = workerDocker(alpineImage(t)).connect
+	if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.Notify {
+		t.Fatalf("tier of the shipped image = %q, want %q", f.Tier, finding.Notify)
+	}
+
+	// The file that ships the image grows over the size limit, so the scan
+	// cannot read what it uses.
+	writeFile(t, dockerfile, "FROM worker:1\n"+strings.Repeat("# padding\n", 1<<17))
+	out := mustRun(t, o)
+	if f := muslFinding(t, out); f.Tier != finding.Notify {
+		t.Errorf("tier = %q, want %q: the stored use of the Dockerfile holds", f.Tier, finding.Notify)
+	}
+}
+
+// TestAnImageWhoseFilesWereNeverReadCountsAsUsed checks R556 and R574: a
+// chosen folder that no scan has read could hold a file that uses the
+// image, so the image counts as used; a cloud folder that the walk does not
+// enter is no chosen folder, so it does not block the proof.
+func TestAnImageWhoseFilesWereNeverReadCountsAsUsed(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, o *Options) []string // returns the chosen folders
+		want  string
+	}{
+		{"a chosen folder that no scan ever read", func(t *testing.T, o *Options) []string {
+			root := resolved(t, t.TempDir())
+			a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+			writeFile(t, filepath.Join(a, "Dockerfile"), "FROM debian:12\n")
+			writeFile(t, filepath.Join(b, "Dockerfile"), "FROM debian:12\n")
+			shut(t, a)
+			return []string{a, b}
+		}, finding.Notify},
+		{"a cloud folder that the walk does not enter does not block the proof", func(t *testing.T, o *Options) []string {
+			writeFile(t, filepath.Join(o.Home, "Library", "Mobile Documents", "com~apple~CloudDocs", "notes.txt"), "x")
+			writeFile(t, filepath.Join(o.Home, "code", "Dockerfile"), "FROM debian:12\n")
+			return []string{o.Home}
+		}, finding.List},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := ownerDockerOptions(t)
+			if err := withDB(o, func(db *edb.DB) error {
+				return db.SaveSettings(edb.Settings{Folders: tc.setup(t, &o)})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			o.Docker = workerDocker(alpineImage(t)).connect
+			if f := muslFinding(t, mustRun(t, o)); f.Tier != tc.want {
+				t.Errorf("tier = %q, want %q", f.Tier, tc.want)
+			}
+		})
+	}
+}
+
+// TestNoLabelTextReachesTheOutput checks R561: the source label of a built
+// image may pick a repo that Flare found, but its text never reaches the
+// output.
+func TestNoLabelTextReachesTheOutput(t *testing.T) {
+	const marker = "flare-label-marker-7f3a"
+	d := &fakeDocker{
+		images: []docker.Image{{ID: "sha256:b", Tags: []string{"app:dev"}, Source: "https://github.com/" + marker + "/app"}},
+		fs:     map[string]string{"sha256:b": alpineImage(t)},
+	}
+	o := ownerDockerOptions(t)
+	o.Docker = d.connect
+	out := mustRun(t, o)
+	if f := muslFinding(t, out); f.Component.Docker == nil || !f.Component.Docker.Built {
+		t.Fatalf("docker use = %+v, want the use of a built image", f.Component.Docker)
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), marker) {
+		t.Error("the output holds the text of the image label")
+	}
+}
+
+// TestAFromLineOfAnImageThatIsNotPulledIsNotChecked checks R565: a FROM line
+// whose image is not on this Mac is listed as not checked, but only when
+// Docker answered, because with Docker off Flare cannot tell.
+func TestAFromLineOfAnImageThatIsNotPulledIsNotChecked(t *testing.T) {
+	a := filepath.Join(resolved(t, t.TempDir()), "a")
+	dockerfile := filepath.Join(a, "Dockerfile")
+	writeFile(t, dockerfile, "FROM redis:7\n")
+	want := inventory.NotChecked{Kind: inventory.KindBaseImage, Name: "redis:7", Location: dockerfile, Reason: inventory.ReasonImageNotPulled}
+	for _, tc := range []struct {
+		name    string
+		connect func(context.Context, string) (docker.API, error)
+		want    bool
+	}{
+		{"Docker answered", (&fakeDocker{}).connect, true},
+		{"Docker stopped", dockerStopped, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := ownerDockerOptions(t, a)
+			o.Docker = tc.connect
+			out := mustRun(t, o)
+			if got := slices.Contains(out.NotChecked, want); got != tc.want {
+				t.Errorf("not checked = %+v, want the image_not_pulled entry %v", out.NotChecked, tc.want)
 			}
 		})
 	}

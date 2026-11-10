@@ -69,6 +69,7 @@ var sentences = map[string]string{
 	inventory.ReasonCloudFolderNotWalked:   "This is a cloud folder. Flare does not look inside cloud folders on its own, because that can download files. Add the folders with your code to Flare's code folders to check them.",
 	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
 	inventory.ReasonKernelHeaders:          "Kernel headers: a container uses the host's kernel. Flare did not check these packages of the image, because the headers hold no running code.",
+	inventory.ReasonImageNotPulled:         "Image not pulled: Flare has no package data for this image. Pull it with docker pull, and the next scan checks it.",
 	inventory.ReasonSourceLeftOut:          "Kernel and firmware packages: Flare leaves out their vulnerability data, because a container runs on the host's kernel. Some of these packages are tools that run in a container, such as perf or bpftool. Rebuild the image from a current base image to get their fixes.",
 
 	// Codes that only things use.
