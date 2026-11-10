@@ -211,7 +211,7 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 5. Read the "Next up" card. It must name the thing that matters most today, with the reason and the effort.
 6. Read the four sections: Today, This week, Later and the footer. Today shows 3 rows per section, then "N more" (R117). Open "This week" and "Later". Long lists must scroll and stop at about 560 points (R128).
 7. Hover over a row. It must show a fill.
-8. Click a row. The detail view opens. Check that the command text can be selected and copied by hand. The app never runs a command.
+8. Click a row. The detail view opens. Check that the command of the action shows in a block with a "Copy" button, and that Copy puts exactly that command on the clipboard (no `cd` line). The app never runs a command.
 9. Find a "May be behind on security fixes" row. Its effort text may be cut ("Relaun..."); the detail view shows it whole (R130).
 10. Read the header. The time of the last scan sits next to "Scan now" ("Checked 5 min ago"). The footer no longer shows it. A warning, for example a stale feed, sits in the footer on its own line (R116, R141).
 11. Press "Scan now". A spinner and "Scanning…" show while the scan runs. After about 10 to 30 seconds the header says "Checked just now". Check the spinner on a light appearance, and check that "Scanning…" is not too faint.

@@ -9,9 +9,9 @@ import SwiftUI
 // rows. The open button of an app opens the app or System Settings, which is
 // not a fix command (owner, stage 1 polish, point 3). A repo has its own
 // buttons in that place: an editor, the agent prompt and Dependabot (repo
-// fix plan design, section 4.0). Only the commands of a plan have "Copy";
-// other command text can be selected and copied by hand. Stage 1 has no
-// "Not relevant…" button.
+// fix plan design, section 4.0). Every command has "Copy", the commands of an
+// action and of a plan alike (owner decision, 2026-11-10; before it only the
+// commands of a plan had it). Stage 1 has no "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -308,7 +308,7 @@ public struct DetailView: View {
 }
 
 /// ActionBlock is one action: its title, its numbered steps and its command
-/// in a mono block whose text can be selected, when the engine gives them.
+/// in a code block with a Copy button (CodeBlock), when the engine gives them.
 struct ActionBlock: View {
     let action: Action
 
@@ -333,20 +333,22 @@ struct ActionBlock: View {
                 }
             }
             if !action.command.isEmpty {
-                Text(action.command)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
-                    // The padding keeps a command that wraps off the border;
-                    // with one line, the block is 44 points, as on board D.
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+                CodeBlock(
+                    text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command",
+                    copiedWords: "Copied. Paste it into a terminal.")
             }
         }
+    }
+
+    /// copyText is what Copy gives for the command of `action`: the command
+    /// as the engine gives it, or nil when it holds a control character,
+    /// which a terminal takes as a key when it is pasted (rulings R247 and
+    /// R291). The command still shows, with no Copy button.
+    nonisolated static func copyText(_ action: Action) -> String? {
+        guard !action.command.isEmpty, !Copied.holdsControl(action.command) else {
+            return nil
+        }
+        return action.command
     }
 }
 

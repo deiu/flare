@@ -292,6 +292,23 @@ func theEditorPlaceIsTheOpenFolder(name: String, kind: String, plan: Bool, open:
     #expect(planCopyLines(pip) == [[]])
 }
 
+// The command of an action has a Copy button that gives exactly that
+// command, with no cd line (an action has no folder). A command with a
+// control character gets none, because a terminal takes a pasted control
+// character as a key (rulings R247 and R291); an action with no command has
+// no block at all (owner decision, 2026-11-10).
+@Test(arguments: [
+    ("a plain command", "npm install 'lodash@4.17.21'", "npm install 'lodash@4.17.21'" as String?),
+    ("an escape character", "npm install \u{1B}[201~ 'x'", nil),
+    ("a line feed", "echo a\necho b", nil),
+    ("no command", "", nil),
+])
+func copyGivesExactlyTheCommandOfTheAction(name: String, command: String, want: String?) throws {
+    let json = try JSONSerialization.data(withJSONObject: ["type": "bump_dependency", "title": "Update", "command": command])
+    let action = try JSONDecoder().decode(Action.self, from: json)
+    #expect(ActionBlock.copyText(action) == want, "\(name)")
+}
+
 // Two apps with the same name show the folder that holds each in the menu,
 // the main button too, so the person can tell them apart; an app with a name
 // of its own shows the name alone.
