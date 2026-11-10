@@ -626,7 +626,7 @@ On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up car
 1. **The links.** Open the popover. The card shows the most urgent thing, and under "How to fix" the words "Previous", "1 of N" and "Next". "Previous" is grey.
 2. **Stepping.** Click "Next". The card shows the second thing, and the list below shows the first thing in its place. Press the right and left arrow keys: the card steps the same way. At the last thing "Next" is grey and does nothing (no wrap-around).
 3. **How to fix.** On the second thing, click "How to fix". The detail view is the one of the second thing.
-4. **Keep the place.** Step to the second thing, close the popover and open it again: the card still shows the second thing. Click "Scan now" and wait for the result: the card still shows the same thing while it is in the new list. A thing that is no longer in the list gives the first thing.
+4. **Keep the place only if you moved.** Step to the second thing, close the popover and open it again: the card still shows the second thing. Click "Scan now" and wait: the card keeps that thing while it is in the new list, and shows the first thing when it is not. With the card on the first thing, a new more urgent thing after a scan shows at once.
 5. **One thing.** With only one Today thing, the card has no links.
 6. **No Today thing.** With no Today thing and a This week thing, the card shows that thing and no step buttons.
 

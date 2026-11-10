@@ -130,7 +130,7 @@ public enum IconState: Sendable, Equatable {
         case .output(let new):
             output = new
             screen = Self.screen(for: new, now: now)
-            stepper = NextUpStepper(ids: screen.cycle, keeping: stepper.current)
+            stepper = NextUpStepper(ids: screen.cycle, keeping: stepper.keptThing)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.laterScanGaveNoOutput = true
@@ -166,7 +166,7 @@ public enum IconState: Sendable, Equatable {
             next.footerError = screen.footerError
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             screen = next
-            stepper = NextUpStepper(ids: next.cycle, keeping: stepper.current)
+            stepper = NextUpStepper(ids: next.cycle, keeping: stepper.keptThing)
         case .noSavedScan:
             screen.noSavedScan = true
         case .failed:

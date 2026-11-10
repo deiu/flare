@@ -3,9 +3,12 @@ import Foundation
 /// NextUpStepper is which thing the Next up card shows, among the things it
 /// steps through (the most urgent first). It is view state only. The
 /// presenter makes a new one for each scan result and gives it the thing
-/// that the card showed: a new list that still holds that thing keeps it
-/// (owner, 2026-11-10: no reset when the popover opens), and one that does
-/// not shows the first thing. The popover opening changes nothing.
+/// that the card showed, but only when the person stepped away from the
+/// first thing: then a new list that still holds it keeps it, and one that
+/// does not shows the first thing. Not stepped, a new result shows its first
+/// thing, so a new more urgent thing is never hidden behind a position that
+/// the person did not choose (owner, 2026-11-10). The popover opening
+/// changes nothing.
 struct NextUpStepper: Equatable {
     enum Direction { case previous, next }
 
@@ -15,6 +18,12 @@ struct NextUpStepper: Equatable {
     init(ids: [Thing.ID], keeping previous: Thing.ID? = nil) {
         self.ids = ids
         index = previous.flatMap { ids.firstIndex(of: $0) } ?? 0
+    }
+
+    /// The thing for a new list to keep: the shown one, only when the person
+    /// stepped away from the first.
+    var keptThing: Thing.ID? {
+        index == 0 ? nil : current
     }
 
     var current: Thing.ID? {
