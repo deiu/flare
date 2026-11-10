@@ -81,7 +81,7 @@ func uploadClient(configPath, name string, stderr io.Writer) (config.Config, *up
 // uploadCmd uploads the local feed to the bucket with no run. It takes the
 // run lock, so it never goes at the same time as a run, and it records no run
 // in the history. Exit codes: 0, 1 (set up or fatal), 3 (locked), 4 (drop
-// refusal) and 5 (the upload failed).
+// refusal), 5 (the upload failed) and 6 (the bucket is ahead).
 func uploadCmd(f cmdFlags, stdout, stderr io.Writer) int {
 	cfg, client, ok := uploadClient(f.config, "upload", stderr)
 	if !ok {

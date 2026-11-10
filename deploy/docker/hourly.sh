@@ -48,6 +48,7 @@ meaning() {
 	3) echo "another run holds the lock; this run did nothing" ;;
 	4) echo "the publish or the upload was refused because shards lost many records" ;;
 	5) echo "the feed was published in the local folder, but the upload failed" ;;
+	6) echo "the bucket holds a newer feed (or other bytes at the same seq) than the restored state; the state was not saved" ;;
 	64) echo "usage error" ;;
 	*) echo "unknown exit code" ;;
 	esac
