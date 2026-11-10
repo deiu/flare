@@ -1,10 +1,11 @@
 import Foundation
 
 // Ignore, Undo and Show again in the popover (popover redesign, spec 4.1 and
-// 4.3; rulings R538, R547 and R550). A press acts at once in the app: the
-// entry that hides the thing, or that takes it out of the ignored list, is
-// stored before the engine answers. The engine then writes or removes the
-// marks. When a scan holds the engine lock, the entry waits, and the next
+// 4.3; rulings R538, R547 and R550). An Ignore acts at once in the app: the
+// entry that hides the thing is stored before the engine answers, and the
+// engine then writes the marks. A Show again or an Undo stores its entry
+// when the engine has answered, because only the answer says whether the
+// marks are gone. When a scan holds the engine lock, the entry waits, and the next
 // scan result of the scheduler runs it; no extra scan starts for a write,
 // because the next regular scan applies the marks (spec 4.3).
 
@@ -45,8 +46,8 @@ public final class IgnoreController: ObservableObject {
     private var noteNumber = 0
 
     /// Makes the controller with the entries that the store kept. `calendar`
-    /// gives the date of the mark reason, and the app passes a Gregorian
-    /// calendar in the Mac's time zone (ignoreReason). `sleep` is the wait of
+    /// gives the time zone of the date in the mark reason, which is always
+    /// Gregorian (ignoreReason). `sleep` is the wait of
     /// a note, and `scanNow` starts a scan through the app's scheduler.
     public init(
         runner: any MarkRunning, store: any ChoiceStore, calendar: Calendar, now: @escaping () -> Date,
@@ -67,7 +68,7 @@ public final class IgnoreController: ObservableObject {
     public func ignore(_ thing: Thing) async {
         let pending = PendingIgnore(
             thingID: thing.id, name: thing.name, when: thing.when, kind: thing.kind,
-            location: thing.location, pressedAt: now(), state: .toWrite)
+            location: thing.location, pressedAt: now(), findingKeys: thing.findingKeys, state: .toWrite)
         put(pending)
         _ = await write(pending, pressed: true)
     }
@@ -104,13 +105,13 @@ public final class IgnoreController: ObservableObject {
     }
 
     /// showAgain removes the marks of a thing that a scan listed as ignored.
-    /// The thing leaves the ignored list at once, and one scan starts so
-    /// that it comes back soon (R547). A locked engine keeps the remove for
+    /// When the engine has removed them, the thing leaves the ignored list,
+    /// and one scan starts so that it comes back soon (R547). A locked engine keeps the remove for
     /// the next scan result (Ruling B of Task 7).
     public func showAgain(_ item: IgnoredThing) async {
         let pending = PendingIgnore(
             thingID: item.id, name: item.name, when: item.when, kind: item.kind,
-            location: item.location, pressedAt: now(), state: .toRemove)
+            location: item.location, pressedAt: now(), findingKeys: [], state: .toRemove)
         switch await runner.showAgain(thing: item.id) {
         case .done:
             put(pending.with(.removed(at: now())))

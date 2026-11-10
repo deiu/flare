@@ -93,12 +93,16 @@ private let utc: Calendar = {
 
 private let exampleID = "app|/Applications/Example.app"
 
-private func thingJSON(_ id: String, name: String) -> String {
-    """
+/// The finding key of the one flaw that every test thing has at the press.
+private let pressKey = "app|com.example|CVE-2026-0001"
+
+private func thingJSON(_ id: String, name: String, keys: [String] = [pressKey]) -> String {
+    let list = keys.map { "\"\($0)\"" }.joined(separator: ",")
+    return """
     {"id": "\(id)", "place": "mac", "kind": "app", "name": "\(name)", "location": "/Applications/\(name).app",
      "when": "today", "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
      "effort": {"code": "update", "label": "Update"}, "action": {"type": "update_app", "title": "Update \(name)"},
-     "flaws": 1, "critical": 1}
+     "flaws": 1, "critical": 1, "finding_keys": [\(list)]}
     """
 }
 
@@ -113,10 +117,14 @@ private func thing(_ id: String = exampleID, name: String = "Example") throws ->
     try JSONDecoder().decode(Thing.self, from: Data(thingJSON(id, name: name).utf8))
 }
 
-/// output is a scan output that lists these thing IDs as active and as
-/// ignored; every thing is named Example.
-private func output(things: [String] = [], ignored: [String] = []) throws -> ScanOutput {
-    let active = things.map { thingJSON($0, name: "Example") }.joined(separator: ",")
+/// output is a scan output that lists these thing IDs as active, with these
+/// finding keys, and as ignored; every thing is named Example. `also` is one
+/// more active thing with no finding key.
+private func output(
+    things: [String] = [], keys: [String] = [pressKey], ignored: [String] = [], also: String? = nil
+) throws -> ScanOutput {
+    let active = (things.map { thingJSON($0, name: "Example", keys: keys) }
+        + [also].compactMap { $0.map { thingJSON($0, name: "Other", keys: []) } }).joined(separator: ",")
     let hidden = ignored.map { ignoredJSON($0, name: "Example") }.joined(separator: ",")
     return try decodeScanOutput(Data(
         """
@@ -152,17 +160,23 @@ private final class Harness {
     }
 }
 
-private func entry(_ state: PendingIgnore.State, id: String = exampleID) -> PendingIgnore {
+/// entry is the entry of an Ignore of Example at `start`, with the keys of
+/// the press; a Show again passes no keys, because it has none.
+private func entry(_ state: PendingIgnore.State, id: String = exampleID, keys: [String]? = nil) -> PendingIgnore {
     PendingIgnore(
         thingID: id, name: "Example", when: "today", kind: "app", location: "/Applications/Example.app",
-        pressedAt: start, state: state)
+        pressedAt: start, findingKeys: keys ?? [pressKey], state: state)
 }
 
 // One row per branch of R547: an entry goes only on evidence from a scan.
 struct ReconcileRow: Sendable, CustomTestStringConvertible {
     let name: String
     let state: PendingIgnore.State
+    /// The finding keys of the entry at the press; nil gives the usual one.
+    var pressKeys: [String]? = nil
     let things: [String]
+    /// The finding keys of the thing in the result.
+    var keys: [String] = [pressKey]
     let ignored: [String]
     /// The start of the scan, in seconds after the write or remove time.
     let startedAfter: TimeInterval
@@ -172,6 +186,10 @@ struct ReconcileRow: Sendable, CustomTestStringConvertible {
 
 @Test(arguments: [
     ReconcileRow(name: "toWrite, the thing is still in things", state: .toWrite, things: [exampleID], ignored: [], startedAfter: 60, kept: true),
+    ReconcileRow(name: "toWrite, the scan that held the lock found a new flaw", state: .toWrite, things: [exampleID], keys: [pressKey, "app|com.example|CVE-2026-0002"], ignored: [], startedAfter: 60, kept: false),
+    ReconcileRow(name: "toWrite, the scan found the same flaws in another order", state: .toWrite, pressKeys: ["b", "a"], things: [exampleID], keys: ["a", "b"], ignored: [], startedAfter: 60, kept: true),
+    ReconcileRow(name: "toWrite from an older store with no keys", state: .toWrite, pressKeys: [], things: [exampleID], ignored: [], startedAfter: 60, kept: false),
+    ReconcileRow(name: "written, the scan started before the write found a new flaw", state: .written(at: start), things: [exampleID], keys: [pressKey, "app|com.example|CVE-2026-0002"], ignored: [], startedAfter: -60, kept: true),
     ReconcileRow(name: "toWrite, the thing is gone", state: .toWrite, things: [], ignored: [], startedAfter: 60, kept: false),
     ReconcileRow(name: "toWrite, the thing is in ignored", state: .toWrite, things: [], ignored: [exampleID], startedAfter: 60, kept: false),
     ReconcileRow(name: "written, the thing is gone", state: .written(at: start), things: [], ignored: [], startedAfter: -60, kept: false),
@@ -184,12 +202,15 @@ struct ReconcileRow: Sendable, CustomTestStringConvertible {
     ReconcileRow(name: "toRemove", state: .toRemove, things: [], ignored: [exampleID], startedAfter: 60, kept: true),
 ])
 func reconcileDropsAnEntryOnlyOnEvidence(row: ReconcileRow) throws {
-    let other = entry(.toWrite, id: "app|/Applications/Other.app")
+    let other = PendingIgnore(
+        thingID: "app|/Applications/Other.app", name: "Other", when: "today", kind: "app",
+        location: "/Applications/Other.app", pressedAt: start, findingKeys: [], state: .toWrite)
+    let mine = entry(row.state, keys: row.pressKeys)
     let result = reconcile(
-        [entry(row.state), other],
-        with: try output(things: row.things + [other.thingID], ignored: row.ignored),
+        [mine, other],
+        with: try output(things: row.things, keys: row.keys, ignored: row.ignored, also: other.thingID),
         scanStartedAt: start + row.startedAfter)
-    #expect(result == (row.kept ? [entry(row.state), other] : [other]))
+    #expect(result == (row.kept ? [mine, other] : [other]))
 }
 
 // R538: the reason is the local date in ASCII digits, so its words do not
@@ -200,10 +221,12 @@ func reconcileDropsAnEntryOnlyOnEvidence(row: ReconcileRow) throws {
     ("UTC", Date(timeIntervalSince1970: 1_767_571_200), "Ignored in the Flare app on 2026-01-05"),
 ])
 func theReasonNamesTheLocalDate(zone: String, date: Date, want: String) throws {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(identifier: zone))
-    calendar.locale = Locale(identifier: "ar_SA")
-    #expect(ignoreReason(on: date, calendar: calendar) == want)
+    for identifier in [Calendar.Identifier.gregorian, .buddhist, .japanese] {
+        var calendar = Calendar(identifier: identifier)
+        calendar.timeZone = try #require(TimeZone(identifier: zone))
+        calendar.locale = Locale(identifier: "ar_SA")
+        #expect(ignoreReason(on: date, calendar: calendar) == want, "\(identifier)")
+    }
 }
 
 @Test func aStoreThatCannotBeReadLoadsNoEntries() {
@@ -325,7 +348,7 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     let item = try #require(try output(ignored: [exampleID]).ignored.first)
     await h.controller.showAgain(item)
     #expect(h.runner.calls == [.init(ignore: false, thing: exampleID, reason: nil)])
-    #expect(h.controller.entries == [entry(.removed(at: start))])
+    #expect(h.controller.entries == [entry(.removed(at: start), keys: [])])
     #expect(h.scans == 1)
 }
 
@@ -336,13 +359,13 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     let h = Harness(FakeMarks(removes: [.locked, .done]))
     let item = try #require(try output(ignored: [exampleID]).ignored.first)
     await h.controller.showAgain(item)
-    #expect(h.controller.entries == [entry(.toRemove)])
+    #expect(h.controller.entries == [entry(.toRemove, keys: [])])
     #expect(h.scans == 0)
 
     h.controller.scanStarted()
     h.clock.advance(60)
     await h.controller.scanEnded(.output(try output(ignored: [exampleID])))
-    #expect(h.controller.entries == [entry(.removed(at: start + 60))])
+    #expect(h.controller.entries == [entry(.removed(at: start + 60), keys: [])])
     #expect(h.scans == 1)
 }
 
@@ -410,4 +433,31 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     #expect(h.runner.calls.map(\.ignore) == [true, false])
     #expect(h.controller.entries.map(\.state) == [.removed(at: start + 61)])
     #expect(h.scans == 1)
+}
+
+// An entry that an older build stored has no finding keys. It loads with
+// none, so a waiting write drops on the next scan (the safe side).
+@Test func anEntryStoredBeforeTheKeysLoadsWithNone() throws {
+    let store = DictStore()
+    PendingIgnoreStore(store: store).save([entry(.toWrite)])
+    let text = try #require(store.string(forKey: PendingIgnoreStore.key))
+    var list = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
+    list[0].removeValue(forKey: "findingKeys")
+    let older = try JSONSerialization.data(withJSONObject: list)
+    store.set(String(decoding: older, as: UTF8.self), forKey: PendingIgnoreStore.key)
+    #expect(PendingIgnoreStore(store: store).load() == [entry(.toWrite, keys: [])])
+}
+
+// The scan that held the lock found a new flaw in the thing, so the waiting
+// write would mark it too: the entry goes with no write and no new note.
+@MainActor
+@Test func aWaitingIgnoreIsNotWrittenWhenTheScanFoundANewFlaw() async throws {
+    let h = Harness(FakeMarks(ignores: [.locked]))
+    await h.controller.ignore(try thing())
+    let pressNote = h.controller.note
+    h.controller.scanStarted()
+    await h.controller.scanEnded(.output(try output(things: [exampleID], keys: [pressKey, "app|com.example|CVE-2026-0002"])))
+    #expect(h.controller.entries.isEmpty)
+    #expect(h.runner.calls.map(\.ignore) == [true])
+    #expect(h.controller.note == pressNote)
 }

@@ -21,6 +21,11 @@ public struct PendingIgnore: Codable, Sendable, Equatable {
     /// The time of the press. The mark reason names its date (R538), also
     /// when the write waits for a locked engine.
     public let pressedAt: Date
+    /// The keys of the active findings of the thing at the press. A write
+    /// that waits for a lock marks the findings of the newest saved scan, so
+    /// reconcile drops the entry when that scan found a key that the press
+    /// did not see: an ignore never hides a new flaw. A Show again has none.
+    public let findingKeys: [String]
     public var state: State
 
     /// State is how far the engine got with the press.
@@ -42,7 +47,7 @@ public struct PendingIgnore: Codable, Sendable, Equatable {
 
     public init(
         thingID: Thing.ID, name: String, when: String, kind: String, location: String,
-        pressedAt: Date, state: State
+        pressedAt: Date, findingKeys: [String], state: State
     ) {
         self.thingID = thingID
         self.name = name
@@ -50,7 +55,26 @@ public struct PendingIgnore: Codable, Sendable, Equatable {
         self.kind = kind
         self.location = location
         self.pressedAt = pressedAt
+        self.findingKeys = findingKeys
         self.state = state
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case thingID, name, when, kind, location, pressedAt, findingKeys, state
+    }
+
+    /// An entry stored before the finding keys has none, so any key of the
+    /// thing counts as new and a waiting write drops: the safe side.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        thingID = try c.decode(Thing.ID.self, forKey: .thingID)
+        name = try c.decode(String.self, forKey: .name)
+        when = try c.decode(String.self, forKey: .when)
+        kind = try c.decode(String.self, forKey: .kind)
+        location = try c.decode(String.self, forKey: .location)
+        pressedAt = try c.decode(Date.self, forKey: .pressedAt)
+        findingKeys = try c.decodeIfPresent([String].self, forKey: .findingKeys) ?? []
+        state = try c.decode(State.self, forKey: .state)
     }
 }
 
@@ -65,9 +89,10 @@ struct PendingIgnoreStore {
         self.store = store
     }
 
-    /// load gives the stored list. A list that cannot be read gives none: the
-    /// things it hid then show until the next ignore, which shows more and
-    /// never hides a thing by a guess.
+    /// load gives the stored list. A list that cannot be read gives none, so
+    /// the app hides nothing by a guess: a thing whose marks the engine
+    /// already wrote is hidden by the next scan, and a thing whose write
+    /// waited shows until the person ignores it again.
     func load() -> [PendingIgnore] {
         guard let text = store.string(forKey: Self.key) else { return [] }
         return (try? JSONDecoder().decode([PendingIgnore].self, from: Data(text.utf8))) ?? []
@@ -89,6 +114,11 @@ struct PendingIgnoreStore {
 /// reconcile drops each entry that a scan result makes useless (R547). It
 /// drops an entry on evidence only:
 ///
+/// - `toWrite`: also when the result lists the thing with a finding key that
+///   the press did not hold. The waiting write would mark that new flaw too
+///   (`mark --thing` reads the newest saved scan), and an ignore never hides
+///   a new flaw (spec 2), so the thing shows with no write. A version change
+///   between the press and the retry also drops it; that is the safe side.
 /// - `toWrite` and `written`: the result does not list the thing in
 ///   `things` (it was fixed, or the marks hid it), or lists it in `ignored`
 ///   (spec 4.3).
@@ -103,13 +133,15 @@ struct PendingIgnoreStore {
 /// "After" is strictly after, as R547 says it; a scan that started at the
 /// same instant proves nothing.
 func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedAt: Date) -> [PendingIgnore] {
-    let active = Set(output.things.map(\.id))
+    let keys = Dictionary(output.things.map { ($0.id, $0.findingKeys) }, uniquingKeysWith: +)
+    let active = Set(keys.keys)
     let ignored = Set(output.ignored.map(\.id))
     return entries.filter { entry in
         let settled = !active.contains(entry.thingID) || ignored.contains(entry.thingID)
         switch entry.state {
         case .toWrite:
-            return !settled
+            let seen = Set(entry.findingKeys)
+            return !settled && keys[entry.thingID, default: []].allSatisfy(seen.contains)
         case .written(let at):
             return !settled && !(scanStartedAt > at)
         case .toRemove:
@@ -122,12 +154,14 @@ func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedA
 
 /// ignoreReason gives the reason of the marks that the app writes (R538):
 /// "Ignored in the Flare app on 2026-11-10". The date is the year, month and
-/// day of `calendar` as zero-padded ASCII digits, never from a date formatter,
-/// so the words do not depend on the language of the Mac (Ruling E of Task
-/// 7). The caller passes a Gregorian calendar in the Mac's time zone; another
-/// calendar gives its own year.
+/// day as zero-padded ASCII digits, never from a date formatter, so the words
+/// do not depend on the language of the Mac (Ruling E of Task 7). The date is
+/// Gregorian in the time zone of `calendar`, whatever calendar the Mac uses,
+/// so a Mac set to the Buddhist calendar still writes 2026.
 func ignoreReason(on date: Date, calendar: Calendar) -> String {
-    let parts = calendar.dateComponents([.year, .month, .day], from: date)
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = calendar.timeZone
+    let parts = gregorian.dateComponents([.year, .month, .day], from: date)
     func padded(_ value: Int?, _ width: Int) -> String {
         let digits = String(value ?? 0)
         return String(repeating: "0", count: max(0, width - digits.count)) + digits
