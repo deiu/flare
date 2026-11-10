@@ -33,7 +33,7 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if err := d.SetFeedFilters("1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SaveThings(nil, nil, nil, 1, "1", nil); err != nil {
+	if err := d.SaveThings([]ThingRow{{ID: "t", Place: "mac", Paths: map[string][]string{}, Body: []byte(`{}`), SeenAt: at, Filters: "1"}}, nil, nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -54,8 +54,8 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if f, err := d.FeedFilters(); err != nil || f != "1" {
 		t.Fatalf("FeedFilters before reset: %q %v", f, err)
 	}
-	if f, err := d.ThingsFilters(); err != nil || f != "1" {
-		t.Fatalf("ThingsFilters before reset: %q %v", f, err)
+	if rows, _, err := d.Things(); err != nil || rows["t"].Filters != "1" {
+		t.Fatalf("thing stamp before reset: %+v %v", rows["t"], err)
 	}
 
 	if err := d.ResetFeed(); err != nil {
@@ -82,14 +82,14 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if from, err := d.MovedFrom(); len(from) != 0 || err != nil {
 		t.Errorf("moved_from after a reset: %v, %v", from, err)
 	}
-	// A reset is a change of the filter set for the next scan (ruling R521):
-	// the things lose their stamp, so even the same stamped feed synced
-	// again differs from it.
+	// A reset is a change of the filter set for each stored thing (ruling
+	// R521): the things lose their stamp, so even the same stamped feed
+	// synced again differs from it until a scan checks the thing.
 	if f, err := d.FeedFilters(); f != "" || err != nil {
 		t.Errorf("feed_filters after a reset: %q, %v", f, err)
 	}
-	if f, err := d.ThingsFilters(); f != "" || err != nil {
-		t.Errorf("things_filters after a reset: %q, %v", f, err)
+	if rows, _, err := d.Things(); err != nil || len(rows) != 1 || rows["t"].Filters != "" {
+		t.Errorf("things after a reset = %+v, %v; want the row kept with no stamp", rows, err)
 	}
 }
 

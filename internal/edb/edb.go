@@ -110,6 +110,10 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("edb: init schema: %w", err)
 	}
+	if err := addThingsFilters(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("edb: add things.filters: %w", err)
+	}
 	vacuumErr := settleAutoVacuum(db, filepath.Dir(path))
 	rd, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
 	if err != nil {
@@ -285,6 +289,23 @@ func migrate(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// addThingsFilters adds the column filters to a things table made before it
+// (ruling R521). It is no step of migrate and no new schema version, as with
+// app_guides (R509): an older engine keeps reading the database, its SELECT
+// and INSERT name their columns, and a row that it inserts gets the empty
+// stamp, which is the safe side. A table made by schema.sql has the column.
+func addThingsFilters(db *sql.DB) error {
+	var has int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('things') WHERE name = 'filters'`).Scan(&has); err != nil {
+		return err
+	}
+	if has > 0 {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE things ADD COLUMN filters TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
 // vacuumMargin is the free disk space that a full VACUUM needs beyond twice
 // the size of the database, as in internal/store: a VACUUM in WAL mode writes
 // a temp copy and then a WAL of the same size. The check assumes that the
@@ -431,17 +452,17 @@ func (d *DB) FeedGenerated() (time.Time, bool, error) {
 // stored matches go too, because they were made from the old records and no
 // change list names the records that a reset drops.
 //
-// The filter stamp of the stored things (things_filters) goes too, in the
-// same transaction: the feed after a reset may be another feed with other
-// filters, so the next recording scan counts the filter set as changed and
-// records no done row (ruling R521).
+// The filter stamp of every stored thing is emptied in the same
+// transaction: the feed after a reset may be another feed with other
+// filters, so a thing that leaves before a scan checks it with the new feed
+// gets no done row (ruling R521).
 func (d *DB) ResetFeed() error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM cache_meta WHERE key = 'things_filters'`); err != nil {
+	if _, err := tx.Exec(`UPDATE things SET filters = ''`); err != nil {
 		return err
 	}
 	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signal_parts", "eol", "products", "app_guides", "matches"} {

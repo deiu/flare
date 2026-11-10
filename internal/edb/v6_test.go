@@ -106,6 +106,40 @@ func TestTheV6UpgradeKeepsMarksAndDropsTheOldSignals(t *testing.T) {
 	}
 }
 
+// TestAThingsTableWithoutTheFilterColumnReadsAnEmptyStamp is the owner's
+// database at schema 6 from before ruling R521: Open adds the column with no
+// new schema version, and a stored thing reads with the empty stamp, so its
+// first leave after the update counts as a change of the filter set.
+func TestAThingsTableWithoutTheFilterColumnReadsAnEmptyStamp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`CREATE TABLE things (id TEXT PRIMARY KEY, place TEXT NOT NULL, paths TEXT NOT NULL, body TEXT NOT NULL, seen_at TEXT NOT NULL) WITHOUT ROWID`,
+		`INSERT INTO things VALUES ('t1','mac','{}','{"id":"t1"}','2026-11-04T10:00:00Z')`,
+		`PRAGMA user_version = 6`,
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	d, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+	rows, bad, err := d.Things()
+	if err != nil || len(bad) != 0 || rows["t1"].Filters != "" || rows["t1"].ID != "t1" {
+		t.Fatalf("Things = %+v, %v, %v; want t1 with no stamp", rows, bad, err)
+	}
+	if got := pragmaInt(t, d, "user_version"); got != 6 {
+		t.Errorf("user_version = %d, want 6: an older engine must still open the database", got)
+	}
+}
+
 func TestTheV6UpgradeNeedsNoShardStateTable(t *testing.T) {
 	// A database from before shard_state existed must still open: the step
 	// that deletes the state row runs only when the table is there.

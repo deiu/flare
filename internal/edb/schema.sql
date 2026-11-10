@@ -189,14 +189,17 @@ CREATE TABLE IF NOT EXISTS last_output (
 
 -- The things of the last scan that recorded its notifications: one row per
 -- thing, with its place, the paths it covers (a JSON map from area to
--- paths), its JSON body and when a scan last saw it. The next scan compares
--- with these rows to tell which things are done.
+-- paths), its JSON body, when a scan last saw it and the filter set of the
+-- feed of the last scan that checked it (ruling R521; Open adds the column
+-- to an older table). The next scan compares with these rows to tell which
+-- things are done.
 CREATE TABLE IF NOT EXISTS things (
     id      TEXT PRIMARY KEY,
     place   TEXT NOT NULL,
     paths   TEXT NOT NULL,
     body    TEXT NOT NULL,
-    seen_at TEXT NOT NULL
+    seen_at TEXT NOT NULL,
+    filters TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID;
 
 -- The things that were done (the update happened), with the time word of the

@@ -229,29 +229,13 @@ func stampFeed(t *testing.T, dir, f string) {
 	}
 }
 
-// thingsStampOf reads the filter stamp of the stored things.
-func thingsStampOf(t *testing.T, o Options) string {
-	t.Helper()
-	var stamp string
-	if err := withDB(o, func(db *edb.DB) error {
-		var err error
-		stamp, err = db.ThingsFilters()
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return stamp
-}
-
 // TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone checks ruling R521
-// (Review Focus 5): when the filter set of the feed differs from the one
-// that made the stored things, a thing may leave only because a new filter
-// removed its findings, so it leaves with no done row, and the stamp of the
-// things becomes the feed's, so the next scan counts done things again. A
-// feed that names no set (an older pipeline) is a change too, and so is a
-// reset, which clears the stamp of the things, even when the same stamped
-// feed is synced again. A dry scan comes first, as in the R471 test, and
-// must not use up the change.
+// (Review Focus 5): when the filter set of the feed differs from the stamp
+// of a stored thing, the thing may leave only because a new filter removed
+// its findings, so it leaves with no done row. A feed that names no set (an
+// older pipeline) is a change too, and so is a reset, which empties every
+// stamp, even when the same stamped feed is synced again. A dry scan comes
+// first, as in the R471 test, and must not use up the change.
 func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -259,10 +243,10 @@ func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 		reset        bool
 		wantDone     int
 	}{
-		{"things with no stamp and a feed with the set", "", "1", false, 0},
-		{"things and feed with the same set", "1", "1", false, 1},
-		{"things with the set and a feed that names none", "1", "", false, 0},
-		{"things and feed with the same set after a reset", "1", "1", true, 0},
+		{"a thing with no stamp and a feed with the set", "", "1", false, 0},
+		{"a thing and a feed with the same set", "1", "1", false, 1},
+		{"a thing with the set and a feed that names none", "1", "", false, 0},
+		{"a thing and a feed with the same set after a reset", "1", "1", true, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -295,78 +279,118 @@ func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != tc.wantDone {
 				t.Errorf("%d stored things and %d done rows, want none and %d", len(rows), len(doneRows), tc.wantDone)
 			}
-			if stamp := thingsStampOf(t, o); stamp != tc.feed {
-				t.Errorf("stamp of the things = %q, want the feed's %q", stamp, tc.feed)
+		})
+	}
+}
+
+// TestEachThingCountsAsDoneOnceAScanCheckedItWithTheNewFilterSet checks
+// that the stamp of ruling R521 is kept per thing. After the filter set
+// changes, the first scan has Docker off: it checks the repo with the new
+// set, and keeps the image as not checked with its old stamp. In the second
+// scan the repo is fixed and the image is gone. The repo is done, because a
+// scan checked it with the new set before it left. The image, when Docker
+// runs again, leaves with no done row, because its findings may have gone
+// only because a filter removed them. When Docker stays off, the image
+// stays as not checked, and it must not keep the repo from being done.
+func TestEachThingCountsAsDoneOnceAScanCheckedItWithTheNewFilterSet(t *testing.T) {
+	for _, dockerOn := range []bool{true, false} {
+		name := "Docker off in the second scan"
+		if dockerOn {
+			name = "Docker on in the second scan"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo := resolved(t, t.TempDir())
+			writeLodash(t, repo)
+			imgDir := filepath.Join(resolved(t, t.TempDir()), "image")
+			writeDebianImage(t, imgDir)
+			f := &fakeDocker{
+				images: []docker.Image{{ID: "sha256:a", Digest: "sha256:da", Tags: []string{"web:1"}}},
+				fs:     map[string]string{"sha256:a": imgDir},
+			}
+			o := thingOptions(t, AreaCode, AreaDocker)
+			saveFolders(t, o, repo)
+			o.Docker = f.connect
+			first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+			repoThing := thingOfKind(t, first, things.KindRepo)
+			image := thingOfKind(t, first, things.KindImage)
+			stampFeed(t, o.FeedURL, "1")
+
+			o.Docker = dockerStopped
+			list, done, _ := outThings(t, mustRun(t, at(o, 1)))
+			if kept := thingOfKind(t, list, things.KindImage); kept.NotChecked != inventory.ReasonDockerNotRunning || len(done) != 0 {
+				t.Fatalf("image %+v and done %+v after the first scan, want the image not checked and nothing done", kept, done)
+			}
+
+			// lodash 4.17.21 is the fixed version: the repo has no finding.
+			lock := `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+				"":{"name":"app","dependencies":{"lodash":"4.17.21"}},
+				"node_modules/lodash":{"version":"4.17.21","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz","integrity":"sha512-a"}}}`
+			if err := os.WriteFile(filepath.Join(repo, "package-lock.json"), []byte(lock), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f.images = nil
+			if dockerOn {
+				o.Docker = f.connect
+			}
+			list, done, _ = outThings(t, mustRun(t, at(o, 2)))
+			if len(done) != 1 || done[0].ID != repoThing.ID {
+				t.Errorf("done = %+v, want only the repo %s", done, repoThing.ID)
+			}
+			var ids []string
+			for _, th := range list {
+				ids = append(ids, th.ID)
+			}
+			wantList := []string{image.ID}
+			if dockerOn {
+				wantList = nil
+			}
+			if !slices.Equal(ids, wantList) {
+				t.Errorf("things = %v, want %v", ids, wantList)
+			}
+			if _, doneRows := thingState(t, o); len(doneRows) != 1 || doneRows[0].ID != repoThing.ID {
+				t.Errorf("done rows = %+v, want only the repo", doneRows)
 			}
 		})
 	}
 }
 
-// TestAFilterChangeCountsAtTheFirstScanThatChecksEveryThing checks ruling
-// R521 over three scans. The first scan after the stamp changes does not
-// check the Mac, so Chrome stays as not checked, and the old stamp must stay:
-// else the scan that later sees Chrome gone would count a leave that a
-// filter may have caused as done. The second scan checks everything, so the
-// leave has no done row and the stamp moves. With the same stamp after that,
-// a thing that leaves is done again.
-func TestAFilterChangeCountsAtTheFirstScanThatChecksEveryThing(t *testing.T) {
-	o := thingOptions(t, AreaMac)
-	app := writeChrome(t, o.Root, "100.0.4896.60")
+// TestAThingSeenButNotCheckedAfterTheChangeKeepsItsOldStamp checks the
+// other half of the per-thing stamp of ruling R521: a thing that the scan
+// sees but whose place it cannot check in full keeps its old stamp. After
+// the change, one lock file of the repo cannot be read, so its findings were
+// not judged with the new filter set. When the repo then leaves, it gets no
+// done row.
+func TestAThingSeenButNotCheckedAfterTheChangeKeepsItsOldStamp(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	writePillow(t, repo)
+	o := thingOptions(t, AreaCode)
+	saveFolders(t, o, repo)
 	mustRun(t, at(o, 0))
 	stampFeed(t, o.FeedURL, "1")
 
-	notMac := at(o, 1)
-	notMac.Areas = []string{AreaCode}
-	list, _, _ := outThings(t, mustRun(t, notMac))
-	if chrome := thingOfKind(t, list, things.KindApp); chrome.NotChecked == "" {
-		t.Fatalf("Chrome = %+v, want it kept as not checked", chrome)
+	lock := filepath.Join(repo, "package-lock.json")
+	if err := os.WriteFile(lock, []byte(`{"lockfileVersion":3,"packages":{`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if stamp := thingsStampOf(t, o); stamp != "" {
-		t.Errorf("stamp after a scan that kept a thing not checked = %q, want the old \"\"", stamp)
+	list, _, _ := outThings(t, mustRun(t, at(o, 1)))
+	if r := thingOfKind(t, list, things.KindRepo); r.NotChecked == "" {
+		t.Fatalf("repo with a broken lock file = %+v, want it not checked", r)
 	}
 
-	if err := os.RemoveAll(app); err != nil {
+	// Both lock files are fixed now: the repo leaves, checked.
+	fixed := `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
+		"":{"name":"app","dependencies":{"lodash":"4.17.21"}},
+		"node_modules/lodash":{"version":"4.17.21","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz","integrity":"sha512-a"}}}`
+	if err := os.WriteFile(lock, []byte(fixed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repo, "requirements.txt")); err != nil {
 		t.Fatal(err)
 	}
 	list, done, _ := outThings(t, mustRun(t, at(o, 2)))
 	if len(list) != 0 || len(done) != 0 {
-		t.Errorf("things %+v and done %+v after the checked scan, want neither", list, done)
-	}
-	if stamp := thingsStampOf(t, o); stamp != "1" {
-		t.Errorf("stamp after a scan that checked everything = %q, want \"1\"", stamp)
-	}
-
-	app = writeChrome(t, o.Root, "100.0.4896.60")
-	mustRun(t, at(o, 3))
-	if err := os.RemoveAll(app); err != nil {
-		t.Fatal(err)
-	}
-	if _, done, _ := outThings(t, mustRun(t, at(o, 4))); len(done) != 1 {
-		t.Errorf("done with the same stamp = %+v, want Chrome", done)
-	}
-}
-
-// TestTheThingsTakeTheFeedsFilterSetOnlyAfterAFullyCheckedScan is the rule
-// of thingsStamp (ruling R521), one row per branch.
-func TestTheThingsTakeTheFeedsFilterSetOnlyAfterAFullyCheckedScan(t *testing.T) {
-	checked := things.Thing{ID: "a"}
-	notChecked := things.Thing{ID: "b", NotChecked: inventory.ReasonDockerNotRunning}
-	tests := []struct {
-		name         string
-		list         []things.Thing
-		feedComplete bool
-		want         string
-	}{
-		{"every thing checked and no stale shard", []things.Thing{checked}, true, "1"},
-		{"a thing kept as not checked", []things.Thing{checked, notChecked}, true, ""},
-		{"a stale shard", []things.Thing{checked}, false, ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := thingsStamp("", "1", tc.list, tc.feedComplete); got != tc.want {
-				t.Errorf("thingsStamp = %q, want %q", got, tc.want)
-			}
-		})
+		t.Errorf("things %+v and done %+v, want the repo gone with no done row", list, done)
 	}
 }
 
@@ -909,7 +933,7 @@ func storedBeforeTheGroups(t *testing.T) idChange {
 		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
 		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
 	}
-	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, "", nil) }); err != nil {
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	return idChange{o: o, out: out, rows: rows, newIDs: newIDs}

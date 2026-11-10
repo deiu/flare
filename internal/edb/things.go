@@ -14,11 +14,17 @@ import (
 // ThingRow is one thing of the last scan that recorded its notifications.
 // Paths maps an area to the paths the thing covers; Body is the JSON of the
 // thing, which stays raw here because the things package depends on edb.
+//
+// Filters is the filter set of the feed of the last scan that checked the
+// thing (ruling R521), "" for a row of a build before the column or after
+// ResetFeed. It is a column and not part of Body, because the body is the
+// thing that the output shows.
 type ThingRow struct {
 	ID, Place string
 	Paths     map[string][]string
 	Body      []byte
 	SeenAt    time.Time
+	Filters   string
 }
 
 // DoneRow is a thing that a scan saw done. When is the time word the thing
@@ -54,7 +60,7 @@ func parseThingTime(s string) (time.Time, error) {
 // failing the read, because one damaged row must not stop every scan; the
 // caller drops it (ruling R103).
 func (d *DB) Things() (map[string]ThingRow, []string, error) {
-	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at FROM things`)
+	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at, filters FROM things`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,7 +70,7 @@ func (d *DB) Things() (map[string]ThingRow, []string, error) {
 	for rows.Next() {
 		var r ThingRow
 		var paths, body, seen string
-		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen); err != nil {
+		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen, &r.Filters); err != nil {
 			return nil, nil, err
 		}
 		if json.Unmarshal([]byte(paths), &r.Paths) != nil {
@@ -105,19 +111,6 @@ func (d *DB) ThingsRules() (int, error) {
 	return v, nil
 }
 
-// ThingsFilters returns the filter set of the feed that made the stored
-// things, which SaveThings writes, or "" when none is stored: a database of a
-// build before ruling R521, things made from a feed whose manifest names no
-// filter set, or a database after ResetFeed.
-func (d *DB) ThingsFilters() (string, error) {
-	var stored string
-	err := d.rd.QueryRow(`SELECT value FROM cache_meta WHERE key = 'things_filters'`).Scan(&stored)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return stored, err
-}
-
 // SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
 // adds the done rows, in one transaction, so that a thing is never both left
 // stored and counted done by a half write. A done thing loses its
@@ -125,10 +118,8 @@ func (d *DB) ThingsFilters() (string, error) {
 // thing that comes back later is a new item, and an old mark left behind
 // would hide it. rules is the cache version of the rules that made the
 // things; it is stored in the same transaction, so that ThingsRules always
-// names the rules of the rows that are stored (ruling R471). filters is the
-// filter stamp of the stored things, stored the same way for ThingsFilters
-// (ruling R521): the feed's filter set, or the old stamp when the scan could
-// not judge every thing with the new data (engine thingsStamp).
+// names the rules of the rows that are stored (ruling R471). Each row keeps
+// its own filter stamp (ThingRow.Filters, ruling R521).
 //
 // carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes
 // (ruling R474). The mark is copied with its end time and facts, and a new
@@ -136,16 +127,13 @@ func (d *DB) ThingsFilters() (string, error) {
 // transaction as the drop of the old row, because once the old row is gone
 // no later scan can tell where its mark belongs. The old mark stays, and
 // the cleanup removes it once its thing has no row.
-func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int, filters string, carry map[string]string) error {
+func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int, carry map[string]string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('things_rules', ?)`, strconv.Itoa(rules)); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('things_filters', ?)`, filters); err != nil {
 		return err
 	}
 	for _, id := range drop {
@@ -158,10 +146,10 @@ func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO things (id, place, paths, body, seen_at) VALUES (?, ?, ?, ?, ?)
+		if _, err := tx.Exec(`INSERT INTO things (id, place, paths, body, seen_at, filters) VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET place = excluded.place, paths = excluded.paths,
-			body = excluded.body, seen_at = excluded.seen_at`,
-			r.ID, r.Place, string(paths), string(r.Body), thingTime(r.SeenAt)); err != nil {
+			body = excluded.body, seen_at = excluded.seen_at, filters = excluded.filters`,
+			r.ID, r.Place, string(paths), string(r.Body), thingTime(r.SeenAt), r.Filters); err != nil {
 			return err
 		}
 	}

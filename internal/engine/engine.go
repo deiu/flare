@@ -583,7 +583,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !slices.Equal(settings.Folders, o.Folders) {
 		owner = inventory.ResolveFolders(settings.Folders)
 	}
-	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, len(out.Stale) == 0, out.Generated)
+	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}

@@ -41,15 +41,14 @@ import (
 //     is, and the stored thing stays in the list with the reason, so a thing
 //     that Flare did not look at again never shows as done;
 //   - the stored things were made by the rules of another build (their
-//     cache version, edb.ThingsRules, is not cacheVersion), or from a feed
-//     with another filter set (their stamp, edb.ThingsFilters, is not the
-//     edb.FeedFilters of the synced manifest): the row is dropped with no
-//     done row, because the thing may have left only because the match or
-//     scan rules changed or a filter of the feed removed its records, and
-//     progress must not count it as fixed (rulings R471 and R521). A feed
-//     that names no set differs from a stored set too, and a sync --reset
-//     clears the stamp of the things, so the scan after it is a change as
-//     well, which is the safe side;
+//     cache version, edb.ThingsRules, is not cacheVersion), or the row was
+//     last checked with another filter set (its stamp, edb.ThingRow.Filters,
+//     is not the edb.FeedFilters of the synced manifest): the row is dropped
+//     with no done row, because the thing may have left only because the
+//     match or scan rules changed or a filter of the feed removed its
+//     records, and progress must not count it as fixed (rulings R471 and
+//     R521). A feed that names no set differs from a stored set too, and a
+//     sync --reset empties every stamp, which is the safe side;
 //   - else it is done: the row is dropped and a done row keeps its last time
 //     word.
 //
@@ -74,10 +73,14 @@ import (
 // must not stop every scan, and a thing that Flare cannot read back must not
 // count as fixed.
 //
-// feedComplete is false when a shard of this scan's sync is stale. With it,
-// the things that this scan kept as not checked decide which filter stamp
-// is stored (thingsStamp).
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record, feedComplete bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
+// Each row carries the filter set of the feed of the last scan that checked
+// it (ruling R521). A thing of this scan whose place was checked takes the
+// feed's set; one that was not checked, and a stored thing kept as not
+// checked, keeps its old stamp, because its findings were not judged with
+// the new data. The stamp is per row and not one for the table, so that a
+// thing that is never checked again (an image while Docker stays off) does
+// not keep every other thing from being done.
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, nil, err
@@ -86,15 +89,11 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	storedFilters, err := db.ThingsFilters()
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	rulesChanged := rules != cacheVersion
 	feedFilters, err := db.FeedFilters()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rulesOrFiltersChanged := rules != cacheVersion || storedFilters != feedFilters
 	quiet := map[string]bool{}
 	present := map[string]bool{}
 	for _, f := range marked {
@@ -124,14 +123,17 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		// scan cannot find the repo done while that lock file is still
 		// broken.
 		paths := t.Paths
-		if old, ok := stored[t.ID]; ok {
+		old, wasStored := stored[t.ID]
+		if wasStored {
 			paths = unionPaths(t.Paths, old.Paths)
 		}
 		check := *t
 		check.Paths = paths
 		ok, reason := checked(check)
+		stamp := old.Filters
 		if ok {
 			paths = t.Paths
+			stamp = feedFilters
 		}
 		// The body is marshalled before NotChecked is set, because the flag
 		// is about this scan and must not come back from the store.
@@ -139,7 +141,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now})
+		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now, Filters: stamp})
 		if !ok {
 			t.NotChecked = reason
 		}
@@ -174,7 +176,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 				continue
 			}
 			drop = append(drop, id)
-			if rulesOrFiltersChanged {
+			if rulesChanged || row.Filters != feedFilters {
 				continue
 			}
 			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})
@@ -193,10 +195,8 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	list = things.Merge(built, kept)
 	if record {
-		stamp := thingsStamp(storedFilters, feedFilters, list, feedComplete)
-		if err := db.SaveThings(put, drop, doneRows, cacheVersion, stamp, carry); err != nil {
+		if err := db.SaveThings(put, drop, doneRows, cacheVersion, carry); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -213,22 +213,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if now.After(since) {
 		done = append(done, newDone...)
 	}
-	return list, done, carry, nil
-}
-
-// thingsStamp returns the filter stamp that a recording scan stores with its
-// things (ruling R521). The things take the feed's filter set only when the
-// scan judged every thing with the new data: no thing is kept as not checked
-// and no shard is stale. A thing that was not checked (Docker not running,
-// an area that did not run, a stale shard) may still hold findings that the
-// new filters remove, and it leaves only at a later scan. If the stamp moved
-// now, that later scan would count the leave as done, so the old stamp stays
-// and the change counts again at the first scan that checks everything.
-func thingsStamp(stored, feed string, list []things.Thing, feedComplete bool) string {
-	if !feedComplete || slices.ContainsFunc(list, func(t things.Thing) bool { return t.NotChecked != "" }) {
-		return stored
-	}
-	return feed
+	return things.Merge(built, kept), done, carry, nil
 }
 
 // carryMark records in carry that each thing of built whose finding keys

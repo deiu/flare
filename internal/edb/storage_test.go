@@ -81,6 +81,9 @@ func dumpTable(t *testing.T, db *sql.DB, table string) []string {
 		cols = "scope, value, who, verdict, reason, date, tier, facts"
 	case "notified":
 		cols = "key, vuln, tier, facts, date"
+	case "things":
+		// things gained the filters column after schema 6 (ruling R521).
+		cols = "id, place, paths, body, seen_at"
 	}
 	rows, err := db.Query(`SELECT ` + cols + ` FROM ` + table + ` ORDER BY 1, 2`)
 	if err != nil {
