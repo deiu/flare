@@ -1,0 +1,7 @@
+services:
+  app:
+    image: app:dev
+    build:
+      context: ../src
+      dockerfile: docker/Dockerfile.prod
+      target: final

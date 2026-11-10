@@ -56,6 +56,11 @@ type Result struct {
 	// for the use of each image (a container in any state is a use).
 	Images     []Image
 	Containers []Container
+	// Files holds the use of each Dockerfile and Compose file that the
+	// Dockerfile walk read, and Read the chosen folders that it read in full
+	// (ruling R573): the proof that no other file there uses an image.
+	Files []FileUse
+	Read  []string
 }
 
 // API is what the image scan needs from Docker. *Client is the real one,

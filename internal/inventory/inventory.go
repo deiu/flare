@@ -190,7 +190,19 @@ type BaseImageInfo struct {
 	// Variant is "" for the last two, because the tag stays as it is apart
 	// from that part (ruling R437).
 	CycleIn string `json:"cycle_in,omitempty"`
+	// Stage says whether the FROM line is shipped or only a build stage of
+	// its Dockerfile (StageShipped, StageBuild; R559). "" is a component of
+	// an older build, which counts as shipped. Ref is the reference as the
+	// line writes it, digest included (R554); it is no part of the key.
+	Stage string `json:"stage,omitempty"`
+	Ref   string `json:"ref,omitempty"`
 }
+
+// The values of BaseImageInfo.Stage.
+const (
+	StageShipped = "shipped"
+	StageBuild   = "build"
+)
 
 // The values of BaseImageInfo.CycleIn.
 const (

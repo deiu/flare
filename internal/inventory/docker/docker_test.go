@@ -498,7 +498,7 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 	}
 }
 
-func TestParseFrom(t *testing.T) {
+func TestParseStagesReadsEachFromLineWithItsParentAndCopies(t *testing.T) {
 	src := `# syntax=docker/dockerfile:1
 ARG BASE=debian:12
 FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS Build
@@ -523,22 +523,96 @@ FROM \
 
   alpine:3.20
 `
-	got, err := ParseFrom(strings.NewReader(src))
+	got, err := ParseStages(strings.NewReader(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []From{
-		{Name: "golang", Tag: "1.22-alpine", Line: 3},
-		{Name: "node", Tag: "16-alpine", Line: 6},
-		{Name: "docker.io/library/python", Tag: "3.9-slim", Line: 11},
-		{Name: "${BASE}", Tag: "", Line: 14},
+	want := []Stage{
+		{Index: 0, Name: "Build", Ref: "golang:1.22-alpine", Image: "golang", Tag: "1.22-alpine", Line: 3, Parent: -1, CopiedFrom: true},
+		{Index: 1, Name: "web", Ref: "node:16-alpine", Image: "node", Tag: "16-alpine", Line: 6, Parent: -1},
+		// A FROM of an earlier stage is no image.
+		{Index: 2, Name: "test", Ref: "build", Line: 9, Parent: 0},
+		{Index: 3, Ref: "scratch", Line: 10, Parent: -1},
+		{Index: 4, Ref: "docker.io/library/python:3.9-slim@sha256:0123", Image: "docker.io/library/python", Tag: "3.9-slim", Digest: "sha256:0123", Line: 11, Parent: -1},
+		{Index: 5, Ref: "${BASE}", Image: "${BASE}", Line: 14, Parent: -1},
+		{Index: 6, Ref: "web", Line: 15, Parent: 1},
 		// A registry port is not a tag.
-		{Name: "localhost:5000/debian", Tag: "12", Line: 17},
+		{Index: 7, Ref: "localhost:5000/debian:12", Image: "localhost:5000/debian", Tag: "12", Line: 17, Parent: -1},
 		// An empty line inside a continuation does not end the instruction.
-		{Name: "alpine", Tag: "3.20", Line: 21},
+		{Index: 8, Ref: "alpine:3.20", Image: "alpine", Tag: "3.20", Line: 21, Parent: -1},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ParseFrom =\n%+v\nwant\n%+v", got, want)
+		t.Fatalf("ParseStages =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// TestParseStagesKeepsTheDigest checks that the digest stays in Ref, for the
+// match with a local image (R560), and out of the tag that the end-of-life
+// check reads.
+func TestParseStagesKeepsTheDigest(t *testing.T) {
+	got, err := ParseStages(strings.NewReader("FROM node:22@sha256:abc\nFROM node@sha256:def\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Stage{
+		{Index: 0, Ref: "node:22@sha256:abc", Image: "node", Tag: "22", Digest: "sha256:abc", Line: 1, Parent: -1},
+		{Index: 1, Ref: "node@sha256:def", Image: "node", Digest: "sha256:def", Line: 2, Parent: -1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseStages =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// TestParseStagesIgnoresTextInAHereDocumentAndFollowsTheEscapeDirective
+// checks that a line that looks like a FROM inside a here-document is no
+// stage, because a false last stage would make a real one look like a build
+// stage, and that a here-document that never closes is an error.
+func TestParseStagesIgnoresTextInAHereDocumentAndFollowsTheEscapeDirective(t *testing.T) {
+	src := "# escape=`\nFROM a AS b\nRUN <<EOF\nFROM not-a-stage\nEOF\nRUN echo `\n  hi\nFROM c\n"
+	got, err := ParseStages(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, s := range got {
+		refs = append(refs, s.Ref)
+	}
+	if want := []string{"a", "c"}; !reflect.DeepEqual(refs, want) {
+		t.Errorf("stages = %q, want %q", refs, want)
+	}
+	if _, err := ParseStages(strings.NewReader("FROM a\nRUN <<EOF\nFROM b\n")); err == nil {
+		t.Error("an unclosed here-document gave no error")
+	}
+}
+
+func TestAStageIsShippedUnlessProvenBuildOnly(t *testing.T) {
+	tests := []struct {
+		name    string
+		src     string
+		targets []string
+		want    []bool
+	}{
+		{"one stage is shipped", "FROM a\n", nil, []bool{false}},
+		{"a builder copied from is build only", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\n", nil, []bool{true, false}},
+		{"a stage that nothing copies is shipped", "FROM a AS b\nFROM c\n", nil, []bool{false, false}},
+		{"the parent of the last stage is shipped", "FROM a AS b\nFROM b AS c\nCOPY --from=b /x /y\n", nil, []bool{false, false}},
+		{"a Compose target makes a copied stage shipped", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\n", []string{"b"}, []bool{false, false}},
+		{"COPY --from by index", "FROM a\nFROM c\nCOPY --from=0 /x /x\n", nil, []bool{true, false}},
+		{"RUN --mount from", "FROM a AS b\nFROM c\nRUN --mount=type=bind,from=b,target=/x ls\n", nil, []bool{true, false}},
+		{"the same ref as a build stage and as the last stage is shipped", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\nFROM a\n", nil, []bool{true, false, false}},
+		{"a target that names no stage proves nothing", "FROM a AS b\nFROM c\nCOPY --from=b /x /x\n", []string{"${T}"}, []bool{false, false}},
+		{"a shipped stage on a variable may be built on a stage", "FROM a AS b\nFROM ${X}\nCOPY --from=b /x /x\n", nil, []bool{false, false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stages, err := ParseStages(strings.NewReader(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := BuildOnly(stages, tt.targets); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("BuildOnly = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -1023,6 +1097,162 @@ func TestAStoppedContainerExposesNothing(t *testing.T) {
 			got := exposureByImage([]Container{{ImageID: "sha256:a", State: tt.state, Ports: ports}})
 			if got["sha256:a"].Exposed != tt.want {
 				t.Fatalf("exposed = %v, want %v", got["sha256:a"].Exposed, tt.want)
+			}
+		})
+	}
+}
+
+// writeTree writes files (relative path to body) under root.
+func writeTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for p, body := range files {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestScanDockerfilesGivesTheFileUseOfEachFile checks the roles of the FROM
+// lines when a Compose file builds the target "final", the Compose lines,
+// the folder in Read, and that BaseImageInfo.Ref is the reference of the
+// FROM line as the file use writes it.
+func TestScanDockerfilesGivesTheFileUseOfEachFile(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, root, map[string]string{
+		"docker-compose.yml": "services:\n  app:\n    image: app:dev\n    build:\n      context: .\n      target: final\n  db:\n    image: postgres:16\n",
+		"Dockerfile": "FROM docker.io/library/node:22 AS build\n" +
+			"FROM node:22@sha256:0123 AS final\n" +
+			"COPY --from=build /out /out\n" +
+			"FROM node\n",
+		// The same image as a build stage and as the last stage.
+		"dup/Dockerfile": "FROM debian:12 AS b\nFROM alpine:3.20\nCOPY --from=b /x /x\nFROM debian:12\n",
+		// A copied stage that a Compose build names as its target ships.
+		"tgt/Dockerfile":   "FROM python:3.12 AS b\nFROM alpine:3.19\nCOPY --from=b /x /x\n",
+		"tgt/compose.yaml": "services:\n  web:\n    build:\n      context: .\n      target: b\n",
+	})
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) > 0 {
+		t.Fatalf("errors: %q", res.Errors)
+	}
+	var got []FileUse
+	for _, f := range res.Files {
+		f.Path, _ = filepath.Rel(root, f.Path)
+		for i := range f.Refs {
+			if f.Refs[i].Context != "" {
+				f.Refs[i].Context, _ = filepath.Rel(root, f.Refs[i].Context)
+			}
+			if f.Refs[i].Dockerfile != "" {
+				f.Refs[i].Dockerfile, _ = filepath.Rel(root, f.Refs[i].Dockerfile)
+			}
+		}
+		if f.Repo != "" {
+			f.Repo = "repo"
+		}
+		got = append(got, f)
+	}
+	want := []FileUse{
+		{Path: "docker-compose.yml", Kind: "compose", Repo: "repo", Refs: []RefUse{
+			{Ref: "app:dev", Role: "compose_image", Service: "app", Image: "app", Context: ".", Dockerfile: "Dockerfile", Target: "final"},
+			{Ref: "postgres:16", Role: "compose_image", Service: "db", Image: "postgres"},
+		}},
+		{Path: "tgt/compose.yaml", Kind: "compose", Repo: "repo"},
+		{Path: "Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
+			{Ref: "docker.io/library/node:22", Role: "build_stage", Image: "docker.io/library/node"},
+			{Ref: "node:22@sha256:0123", Role: "shipped", Image: "node"},
+			{Ref: "node", Role: "shipped", Image: "node"},
+		}},
+		{Path: "dup/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
+			{Ref: "debian:12", Role: "build_stage", Image: "debian"},
+			{Ref: "alpine:3.20", Role: "shipped", Image: "alpine"},
+			{Ref: "debian:12", Role: "shipped", Image: "debian"},
+		}},
+		{Path: "tgt/Dockerfile", Kind: "dockerfile", Repo: "repo", Refs: []RefUse{
+			{Ref: "python:3.12", Role: "shipped", Image: "python"},
+			{Ref: "alpine:3.19", Role: "shipped", Image: "alpine"},
+		}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Files =\n%+v\nwant\n%+v", got, want)
+	}
+	if !reflect.DeepEqual(res.Read, []string{root}) {
+		t.Errorf("Read = %q, want the chosen folder", res.Read)
+	}
+	// Each component carries the ref of its FROM line and the role of it.
+	type cs struct{ Name, Version, Ref, Stage string }
+	var comps []cs
+	for _, c := range res.Components {
+		rel, _ := filepath.Rel(root, c.Location.Path)
+		if c.BaseImage.Ref == "" {
+			t.Errorf("%s %s has no ref", rel, c.Name)
+		}
+		comps = append(comps, cs{rel + " " + c.Name, c.Version, c.BaseImage.Ref, c.BaseImage.Stage})
+	}
+	// "FROM node" names no tag, so it is not checked and has no component.
+	// The two other lines name node 22 with different spellings of the
+	// name, so each has a component. debian:12 is a build stage and the last
+	// stage of its file: shipped (R559).
+	wantComps := []cs{
+		{"Dockerfile node", "22", "docker.io/library/node:22", "build"},
+		{"Dockerfile node", "22", "node:22@sha256:0123", "shipped"},
+		{"dup/Dockerfile alpine", "3.20", "alpine:3.20", "shipped"},
+		{"dup/Dockerfile debian", "12", "debian:12", "shipped"},
+		{"tgt/Dockerfile alpine", "3.19", "alpine:3.19", "shipped"},
+		{"tgt/Dockerfile python", "3.12", "python:3.12", "shipped"},
+	}
+	slices.SortFunc(comps, func(a, b cs) int { return strings.Compare(a.Name+a.Ref, b.Name+b.Ref) })
+	if !reflect.DeepEqual(comps, wantComps) {
+		t.Errorf("components = %+v, want %+v", comps, wantComps)
+	}
+}
+
+// TestAFolderWithABrokenFileIsNotRead checks ruling R573: a folder is read in
+// full only when no file in it gave an error and nothing under it is not
+// checked, so a file that Flare did not understand never counts as "no use".
+func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		setup func(t *testing.T, dir string)
+	}{
+		{"a Dockerfile over the size limit", map[string]string{"Dockerfile": strings.Repeat("# padding\n", maxDockerfileSize/10+1)}, nil},
+		{"a Compose file that does not parse", map[string]string{"compose.yaml": "services: [\n"}, nil},
+		{"a Dockerfile that does not parse", map[string]string{"Dockerfile": "FROM a\nRUN <<EOF\n"}, nil},
+		{"a subfolder that cannot be listed", map[string]string{"sub/Dockerfile": "FROM a:1\n"}, func(t *testing.T, dir string) {
+			p := filepath.Join(dir, "sub")
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			top, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad, good := filepath.Join(top, "bad"), filepath.Join(top, "good")
+			writeTree(t, bad, tt.files)
+			writeTree(t, good, map[string]string{"Dockerfile": "FROM debian:12\n"})
+			if tt.setup != nil {
+				tt.setup(t, bad)
+			}
+			res, err := ScanDockerfiles(inventory.ResolveFolders([]string{bad, good}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(res.Read, []string{good}) {
+				t.Errorf("Read = %q, want only %q", res.Read, good)
 			}
 		})
 	}

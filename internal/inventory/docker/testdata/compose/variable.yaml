@@ -1,0 +1,6 @@
+services:
+  app:
+    image: "registry.example/app:${TAG}"
+    build:
+      context: ${CTX:-.}
+      target: ${TARGET}
