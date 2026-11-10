@@ -446,14 +446,18 @@ type proofShapes struct {
 	invertedListed      []string
 	unreadableListed    bool
 	// variantBases are the ecosystem bases that have a component at another
-	// spelling of a listed version of its package.
+	// spelling of a listed version of its package that Slim drops (B2), so
+	// only the range can find it in the slim form.
 	variantBases map[string]bool
 }
 
 func findProofShapes(in proofInputs) proofShapes {
 	sh := proofShapes{variantBases: map[string]bool{}}
-	listed := map[string][]string{}
+	listed, slimListed := map[string][]string{}, map[string][]string{}
 	for _, r := range in.records {
+		for _, a := range osvjson.Slim(r.rec).Affected {
+			slimListed[a.Ecosystem+"|"+a.Package] = append(slimListed[a.Ecosystem+"|"+a.Package], a.Versions...)
+		}
 		if r.rec.Kind == feed.KindMalicious && r.shard == "npm" && len(r.rec.Affected) >= 2 {
 			sh.maliciousTwoEntries = true
 		}
@@ -490,7 +494,8 @@ func findProofShapes(in proofInputs) proofShapes {
 		eco, rest, _ := strings.Cut(key, "|")
 		name, v, _ := strings.Cut(rest, "|")
 		for _, l := range listed[eco+"|"+name] {
-			if c, err := version.Compare(eco, v, l); err == nil && c == 0 && v != l && !slices.Contains(listed[eco+"|"+name], v) {
+			if c, err := version.Compare(eco, v, l); err == nil && c == 0 && v != l && !slices.Contains(listed[eco+"|"+name], v) &&
+				!slices.Contains(slimListed[eco+"|"+name], l) {
 				b, _, _ := strings.Cut(eco, ":")
 				sh.variantBases[b] = true
 			}
@@ -610,7 +615,19 @@ func TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed(t *testing.T) {
 		}
 		for _, b := range []string{"PyPI", "npm", "Debian"} {
 			if !shapes.variantBases[b] {
-				t.Errorf("no %s component at another spelling of a listed version", b)
+				t.Errorf("no %s component at another spelling of a listed version that the slim form drops", b)
+			}
+		}
+		// A variant with no finding would pass the comparison in both
+		// forms and prove nothing: each one must be found, the one whose
+		// listed spelling B2 drops by its range, the other by the list.
+		found := map[string]bool{}
+		for _, f := range fullFs {
+			found[f.Component.Ecosystem+"|"+f.Component.Name+"|"+f.Component.Version] = true
+		}
+		for _, key := range in.variants {
+			if !found[key] {
+				t.Errorf("no finding from the variant component %s", key)
 			}
 		}
 		invertedHit := false

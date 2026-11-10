@@ -27,9 +27,6 @@
               ]
             }
           ],
-          "versions": [
-            "0.7.29"
-          ],
           "action": {
             "type": "bump_dependency",
             "fixed_versions": [
@@ -53,9 +50,6 @@
               ]
             }
           ],
-          "versions": [
-            "0.8.0"
-          ],
           "action": {
             "type": "bump_dependency",
             "fixed_versions": [
@@ -78,9 +72,6 @@
                 }
               ]
             }
-          ],
-          "versions": [
-            "1.0.0"
           ],
           "action": {
             "type": "bump_dependency",

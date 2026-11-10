@@ -1,2 +1,2 @@
-A PyPI record whose fixed bound is the pre-release 5.3.0rc1 and whose version list holds rc, post and dev versions keeps every version as written, and gives one record in the pypi shard.
+A PyPI record whose fixed bound is the pre-release 5.3.0rc1 and whose version list holds rc, post and dev versions gives one record in the pypi shard with its range and no versions list. The matcher's PEP 440 compare puts each of the 145 listed versions, the rc, post and dev ones too, below 5.3.0rc1, so the range proves each one and the trim leaves it out (design 5.2). A listed version that the compare could not read, or one at or above 5.3.0rc1, would stay.
 source: cache osv/PyPI all.zip

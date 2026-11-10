@@ -12,6 +12,7 @@ import (
 
 	"github.com/deiu/flare/internal/actions"
 	"github.com/deiu/flare/internal/feed"
+	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/severity"
 )
 
@@ -98,15 +99,29 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 	return recs, warns
 }
 
-// Slim returns the form of r that the feed ships. Today it returns r
-// unchanged. Two steps of design 5 will make it smaller: B2 (design 5.2,
-// R528) drops the listed versions that the ranges already prove, and B3
-// (design 5.3, R529) writes a malicious record in its compact form. It may
-// change bytes only, never what the engine finds: the same findings, keys,
-// confidence, reasons, tiers and actions.
+// Slim returns the form of r that the feed ships. Two steps of design 5
+// make it smaller. B2 (design 5.2) drops from each entry the listed versions
+// that the ranges of the same entry already prove affected; only the
+// matcher's own range check may decide that, so it is
+// match.TrimCoveredVersions and not a compare of this package (R528). B3
+// (design 5.3, R529) will write a malicious record in its compact form. Slim
+// may change bytes only, never what the engine finds: the same findings,
+// keys, confidence, reasons, tiers and actions.
 // TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in internal/finding proves
 // this (R527), so every change here must keep it green.
+//
+// The Homebrew source converts its advisories with Convert too, so B2 runs
+// on Homebrew records, in the Homebrew compare that the matcher uses for
+// them. On 2026-11-10 no advisory of Homebrew's database had a versions
+// list, so there it changes nothing yet.
 func Slim(r feed.Record) feed.Record {
+	// A new array: the caller may keep the full record beside this one,
+	// and an entry written in place would change both.
+	affected := slices.Clone(r.Affected)
+	for i := range affected {
+		affected[i] = match.TrimCoveredVersions(affected[i])
+	}
+	r.Affected = affected
 	return r
 }
 

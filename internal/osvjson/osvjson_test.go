@@ -193,9 +193,11 @@ func TestParseBadJSON(t *testing.T) {
 
 // PYSEC records carry a GIT range (fixed is a commit hash) next to the
 // ECOSYSTEM range. Only the ECOSYSTEM fixed version may reach the action, and
-// the GIT range is not published.
+// the GIT range is not published, while the versions list stays. It reads
+// the full form, because the ECOSYSTEM range covers the four listed
+// versions and the shipped form drops them (design 5.2).
 func TestConvertPYSECDropsGitRange(t *testing.T) {
-	recs, _ := Convert(load(t, "pysec-calibreweb-git.json"), "PyPI")
+	recs, _ := ConvertFull(load(t, "pysec-calibreweb-git.json"), "PyPI")
 	r := recs["pypi"]
 	if len(r.Affected) != 1 {
 		t.Fatalf("affected %+v", r.Affected)

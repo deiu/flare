@@ -30,9 +30,6 @@
               ]
             }
           ],
-          "versions": [
-            "2.19.3+dfsg-1"
-          ],
           "action": {
             "type": "rebuild_image",
             "fixed_versions": [
