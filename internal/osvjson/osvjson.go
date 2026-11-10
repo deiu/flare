@@ -99,13 +99,13 @@ func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
 }
 
 // Slim returns the form of r that the feed ships. Today it returns r
-// unchanged. Tasks 10 and 11 of the feed noise filters plan make it smaller:
-// B2 drops the listed versions that the ranges already prove, and B3 writes a
-// malicious record in its compact form. It may change bytes only, never what
-// the engine finds: the same findings, keys, confidence, reasons, tiers and
-// actions. TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in
-// internal/finding proves this (R527), so every change here must keep it
-// green.
+// unchanged. Two steps of design 5 will make it smaller: B2 (design 5.2,
+// R528) drops the listed versions that the ranges already prove, and B3
+// (design 5.3, R529) writes a malicious record in its compact form. It may
+// change bytes only, never what the engine finds: the same findings, keys,
+// confidence, reasons, tiers and actions.
+// TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in internal/finding proves
+// this (R527), so every change here must keep it green.
 func Slim(r feed.Record) feed.Record {
 	return r
 }

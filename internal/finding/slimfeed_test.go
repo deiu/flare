@@ -20,6 +20,7 @@ import (
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/osvjson"
+	"github.com/deiu/flare/internal/version"
 )
 
 // The inputs of the proof: the frozen test feed and the sample of real OSV
@@ -51,6 +52,68 @@ type proofInputs struct {
 	parts   []proofPart
 	// sampleIDs are the record IDs of each sample file.
 	sampleIDs map[string]map[string]bool
+	// variants are the components at another spelling of a listed version,
+	// as "<ecosystem>|<name>|<version>".
+	variants []string
+}
+
+// proofHandMade are the shapes that Slim changes and the sample lacks (B2
+// and B3 of design 5, R528 and R529): a malicious record with two entries,
+// which must not take the compact form; a listed version inside an
+// inverted pair, which only the list proves today; a listed version that
+// the compare of its ecosystem cannot read; and listed versions that an
+// installed version spells otherwise, which must still match when a range
+// covers them. Each is converted with ConvertFull, as the sample is.
+var proofHandMade = []struct {
+	base string
+	vuln osvjson.Vuln
+}{
+	{"npm", osvjson.Vuln{ID: "MAL-2099-0001", Summary: "Malicious code in proof-mal-one (npm)", Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "npm", Name: "proof-mal-one"},
+			Ranges: []osvjson.Range{{Type: "SEMVER", Events: []osvjson.Event{{Introduced: "0"}}}}, Versions: []string{"1.0.0", "1.0.1"}},
+		{Package: osvjson.Package{Ecosystem: "npm", Name: "proof-mal-two"},
+			Ranges: []osvjson.Range{{Type: "SEMVER", Events: []osvjson.Event{{Introduced: "0"}}}}, Versions: []string{"2.0.0"}},
+	}}},
+	{"npm", osvjson.Vuln{ID: "GHSA-proof-inve-rted", Aliases: []string{"CVE-2099-0101"}, Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "npm", Name: "proof-inverted"},
+			Ranges:   []osvjson.Range{{Type: "SEMVER", Events: []osvjson.Event{{Introduced: "2.0.0"}, {Fixed: "1.0.0"}}}},
+			Versions: []string{"1.5.0"}},
+	}}},
+	{"PyPI", osvjson.Vuln{ID: "PYSEC-2099-1", Aliases: []string{"CVE-2099-0102"}, Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "PyPI", Name: "proof-unreadable"},
+			Ranges:   []osvjson.Range{{Type: "ECOSYSTEM", Events: []osvjson.Event{{Introduced: "0"}, {Fixed: "2.0"}}}},
+			Versions: []string{"1.5", "1.5-not!"}},
+	}}},
+	{"PyPI", osvjson.Vuln{ID: "PYSEC-2099-2", Aliases: []string{"CVE-2099-0103"}, Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "PyPI", Name: "proof-variant"},
+			Ranges:   []osvjson.Range{{Type: "ECOSYSTEM", Events: []osvjson.Event{{Introduced: "0"}, {Fixed: "2.0"}}}},
+			Versions: []string{"1.0", "3.0"}},
+	}}},
+	{"npm", osvjson.Vuln{ID: "GHSA-proof-vari-ant1", Aliases: []string{"CVE-2099-0104"}, Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "npm", Name: "proof-variant"},
+			Ranges:   []osvjson.Range{{Type: "SEMVER", Events: []osvjson.Event{{Introduced: "0"}, {Fixed: "2.0.0"}}}},
+			Versions: []string{"1.2.3", "3.0.0"}},
+	}}},
+	{"Debian", osvjson.Vuln{ID: "DSA-9999-1", Aliases: []string{"CVE-2099-0105"}, Affected: []osvjson.Affected{
+		{Package: osvjson.Package{Ecosystem: "Debian:12", Name: "proof-variant"},
+			Ranges:   []osvjson.Range{{Type: "ECOSYSTEM", Events: []osvjson.Event{{Introduced: "0"}, {Fixed: "1.5-1"}}}},
+			Versions: []string{"1.2-3", "2.0-1"}},
+	}}},
+}
+
+// proofVariant returns another spelling of a listed version that the
+// compare of the ecosystem reads as equal, or "" for an ecosystem with none
+// here: PyPI 1.0 is 1.0.0, npm 1.2.3 is v1.2.3, and Debian 1.2-3 is 0:1.2-3.
+func proofVariant(ecosystem, v string) string {
+	switch b, _, _ := strings.Cut(ecosystem, ":"); b {
+	case "PyPI":
+		return v + ".0"
+	case "npm":
+		return "v" + v
+	case "Debian":
+		return "0:" + v
+	}
+	return ""
 }
 
 // readJSONLines calls fn with each line of a JSON lines file.
@@ -111,6 +174,23 @@ func readProofInputs(t *testing.T) proofInputs {
 				in.sampleIDs[base][v.ID] = true
 			}
 		})
+	}
+	for _, h := range proofHandMade {
+		h.vuln.Modified = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+		recs, _ := osvjson.ConvertFull(h.vuln, h.base)
+		for _, shard := range slices.Sorted(maps.Keys(recs)) {
+			in.records = append(in.records, proofRecord{shard, recs[shard]})
+		}
+		for _, a := range h.vuln.Affected {
+			if !strings.HasPrefix(a.Package.Name, "proof-variant") {
+				continue
+			}
+			for _, v := range a.Versions {
+				if w := proofVariant(a.Package.Ecosystem, v); w != "" {
+					in.variants = append(in.variants, a.Package.Ecosystem+"|"+a.Package.Name+"|"+w)
+				}
+			}
+		}
 	}
 	return in
 }
@@ -243,7 +323,8 @@ func openProofDB(t *testing.T, name string, shards proofShards, keep func(string
 
 // proofComponents returns one component for each version that an entry of a
 // full record names: each version of its versions list and each event
-// version other than 0. A Debian or Alpine package sits in an image, every
+// version other than 0, and one for each variant spelling of the hand-made
+// records. A Debian or Alpine package sits in an image, every
 // other one in a lock file. versionsOnly holds the "<ecosystem>|<name>|<version>"
 // of the components whose version no event of any entry of that package
 // names, only a versions list.
@@ -269,6 +350,9 @@ func proofComponents(in proofInputs) (comps []inventory.Component, versionsOnly 
 	versionsOnly = map[string]bool{}
 	all := maps.Clone(listed)
 	maps.Copy(all, evented)
+	for _, key := range in.variants {
+		all[key] = true
+	}
 	for _, key := range slices.Sorted(maps.Keys(all)) {
 		if listed[key] && !evented[key] {
 			versionsOnly[key] = true
@@ -293,15 +377,53 @@ func proofComponents(in proofInputs) (comps []inventory.Component, versionsOnly 
 	return comps, versionsOnly
 }
 
-// proofFindings runs what a scan runs after the inventory: the match, the
-// signals of the matched records (as the engine's signalIDs asks for them)
-// and the findings.
+// proofStoredMatch is the row of the engine's match cache, with the same
+// fields and JSON names as storedMatch in internal/engine (engine.go), which
+// this package cannot import: the engine imports finding.
+type proofStoredMatch struct {
+	Record     feed.Record   `json:"record"`
+	Affected   feed.Affected `json:"affected"`
+	Version    string        `json:"version"`
+	Confidence string        `json:"confidence"`
+	Reasons    []string      `json:"reasons"`
+}
+
+// throughMatchCache sends each match through JSON as the engine's match
+// cache stores it, and puts the component back as the engine does on load.
+// A scan builds most findings from cached matches, so a record that Slim
+// shrinks must still give the same finding after this round trip.
+func throughMatchCache(t *testing.T, ms []match.Match) []match.Match {
+	t.Helper()
+	out := make([]match.Match, 0, len(ms))
+	for _, m := range ms {
+		body, err := json.Marshal(proofStoredMatch{
+			Record: m.Record, Affected: m.Affected, Version: m.Version, Confidence: m.Confidence, Reasons: m.Reasons,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s proofStoredMatch
+		if err := json.Unmarshal(body, &s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, match.Match{
+			Component: m.Component, Record: s.Record, Affected: s.Affected,
+			Version: s.Version, Confidence: s.Confidence, Reasons: s.Reasons,
+		})
+	}
+	return out
+}
+
+// proofFindings runs what a scan runs after the inventory: the match
+// (through the match cache), the signals of the matched records (as the
+// engine's signalIDs asks for them) and the findings.
 func proofFindings(t *testing.T, db *edb.DB, comps []inventory.Component, now time.Time) []Finding {
 	t.Helper()
 	ms, err := match.MatchAll(db, comps)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ms = throughMatchCache(t, ms)
 	ids := map[string]bool{}
 	for _, m := range ms {
 		ids[m.Record.ID] = true
@@ -314,6 +436,67 @@ func proofFindings(t *testing.T, db *edb.DB, comps []inventory.Component, now ti
 		t.Fatal(err)
 	}
 	return Build(ms, sig, now)
+}
+
+// proofShapes finds the shapes of proofHandMade in the inputs, wherever they
+// come from, so that a guard fails when one leaves. invertedListed holds the
+// components at a listed version inside an inverted pair.
+type proofShapes struct {
+	maliciousTwoEntries bool
+	invertedListed      []string
+	unreadableListed    bool
+	// variantBases are the ecosystem bases that have a component at another
+	// spelling of a listed version of its package.
+	variantBases map[string]bool
+}
+
+func findProofShapes(in proofInputs) proofShapes {
+	sh := proofShapes{variantBases: map[string]bool{}}
+	listed := map[string][]string{}
+	for _, r := range in.records {
+		if r.rec.Kind == feed.KindMalicious && r.shard == "npm" && len(r.rec.Affected) >= 2 {
+			sh.maliciousTwoEntries = true
+		}
+		for _, a := range r.rec.Affected {
+			pkg := a.Ecosystem + "|" + a.Package
+			listed[pkg] = append(listed[pkg], a.Versions...)
+			for _, v := range a.Versions {
+				if _, err := version.Compare(a.Ecosystem, v, v); err != nil {
+					sh.unreadableListed = true
+				}
+			}
+			for _, rg := range a.Ranges {
+				for i := 0; i+1 < len(rg.Events); i++ {
+					open, closer := rg.Events[i].Introduced, rg.Events[i+1]
+					cv := closer.Fixed + closer.LastAffected + closer.Limit
+					if open == "" || open == "0" || cv == "" {
+						continue
+					}
+					if c, err := version.Compare(a.Ecosystem, cv, open); err != nil || c >= 0 {
+						continue
+					}
+					for _, v := range a.Versions {
+						lo, err1 := version.Compare(a.Ecosystem, v, cv)
+						hi, err2 := version.Compare(a.Ecosystem, v, open)
+						if err1 == nil && err2 == nil && lo >= 0 && hi < 0 {
+							sh.invertedListed = append(sh.invertedListed, pkg+"|"+v)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, key := range in.variants {
+		eco, rest, _ := strings.Cut(key, "|")
+		name, v, _ := strings.Cut(rest, "|")
+		for _, l := range listed[eco+"|"+name] {
+			if c, err := version.Compare(eco, v, l); err == nil && c == 0 && v != l && !slices.Contains(listed[eco+"|"+name], v) {
+				b, _, _ := strings.Cut(eco, ":")
+				sh.variantBases[b] = true
+			}
+		}
+	}
+	return sh
 }
 
 // requireSameFindings compares the whole finding JSON of both forms and, on
@@ -417,6 +600,27 @@ func TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed(t *testing.T) {
 		}
 		if listedOnly == 0 {
 			t.Error("no finding at a version that only a versions list names")
+		}
+		shapes := findProofShapes(in)
+		if !shapes.maliciousTwoEntries {
+			t.Error("no npm malicious record with two entries, so the proof does not cover a record that must stay in the full form")
+		}
+		if !shapes.unreadableListed {
+			t.Error("no listed version that its ecosystem cannot compare")
+		}
+		for _, b := range []string{"PyPI", "npm", "Debian"} {
+			if !shapes.variantBases[b] {
+				t.Errorf("no %s component at another spelling of a listed version", b)
+			}
+		}
+		invertedHit := false
+		for _, f := range fullFs {
+			if slices.Contains(shapes.invertedListed, f.Component.Ecosystem+"|"+f.Component.Name+"|"+f.Component.Version) {
+				invertedHit = true
+			}
+		}
+		if !invertedHit {
+			t.Errorf("no finding at a listed version inside an inverted pair (inputs %v)", shapes.invertedListed)
 		}
 		for _, shard := range feed.DistroSignalShards {
 			if len(slim[shard]) == 0 {
