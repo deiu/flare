@@ -52,8 +52,10 @@ var ErrBadOptions = errors.New("engine: bad options")
 // when a scan opens it, so a new build never reuses rows that old rules made.
 // Raise it with any change to the match rules (internal/match), the version
 // compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
-// fills the fields of a Component or computes a fingerprint.
-const cacheVersion = 23
+// fills the fields of a Component or computes a fingerprint. Version 24: the
+// image scan lists the packages whose source the feed leaves out instead of
+// giving them as components (ruling R523), so every image is read again.
+const cacheVersion = 24
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 

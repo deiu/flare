@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	dpkgmeta "github.com/google/osv-scalibr/extractor/filesystem/os/dpkg/metadata"
 	scalibrfs "github.com/google/osv-scalibr/fs"
 
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
 )
 
@@ -340,7 +342,7 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 	seen := map[string]bool{}
 	var comps []inventory.Component
 	unparsed, noRelease := false, false
-	var headers []string
+	var headers, leftOut []string
 	for _, j := range jobs {
 		pkgs, err := extract(ctx, fsys, j.path, j.ex)
 		if cerr := ctx.Err(); cerr != nil {
@@ -368,6 +370,15 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 			if isKernelHeaders(p) {
 				if !slices.Contains(headers, p.binary) {
 					headers = append(headers, p.binary)
+				}
+				continue
+			}
+			if feed.LeftOutSource(p.ecosystem, feedSource(p)) {
+				// The feed has no record of this source, so a component
+				// could never match and would read as safe (ruling R523,
+				// which changes R517: a kernel image is no longer matched).
+				if !slices.Contains(leftOut, p.binary) {
+					leftOut = append(leftOut, p.binary)
 				}
 				continue
 			}
@@ -401,6 +412,13 @@ func componentsFromFS(ctx context.Context, fsys scalibrfs.FS, imageRef, digest s
 			Location: digest, Reason: inventory.ReasonKernelHeaders,
 		})
 	}
+	if len(leftOut) > 0 {
+		slices.Sort(leftOut)
+		nc = append(nc, inventory.NotChecked{
+			Kind: inventory.KindImagePackage, Name: imageRef + ": " + strings.Join(leftOut, ", "),
+			Location: digest, Reason: inventory.ReasonSourceLeftOut,
+		})
+	}
 	slices.SortFunc(comps, func(a, b inventory.Component) int {
 		if c := strings.Compare(a.Name, b.Name); c != 0 {
 			return c
@@ -426,8 +444,10 @@ type osPackage struct {
 // Debian or Ubuntu image. These are built from the source package linux, so
 // the CVEs of the kernel would match them, but a container runs on the host's
 // kernel and headers hold no running code (ruling R517). The rule reads the
-// binary name and also needs a source that starts with linux, so a real
-// kernel (linux-image-*) and a package of another source are never skipped.
+// binary name and also needs a source that starts with linux, so a package
+// of another source is never skipped. A real kernel (linux-image-*) is not a
+// header package; the feed leaves out its source, so it is listed with
+// source_left_out instead (ruling R523).
 // Alpine is left alone: its linux-headers package comes from its own origin
 // linux-headers, and its kernel CVEs name linux-lts and the other kernels.
 func isKernelHeaders(p osPackage) bool {
@@ -440,6 +460,26 @@ func isKernelHeaders(p osPackage) bool {
 	return p.binary == "linux-libc-dev" ||
 		strings.HasPrefix(p.binary, "linux-headers-") ||
 		strings.HasPrefix(p.binary, "linux-kbuild-")
+}
+
+// debianSignedKernel matches the source of a signed Debian kernel image,
+// such as linux-signed-amd64 or linux-signed-5.10-amd64 (the signed build of
+// linux-5.10). Its first group is the version part of the kernel source.
+var debianSignedKernel = regexp.MustCompile(`^linux-signed(-[0-9]+\.[0-9]+)?-[a-z0-9]+$`)
+
+// feedSource is the source name that the feed would file a package under.
+// dpkg records a signed Debian kernel image (linux-image-*-amd64) with the
+// source linux-signed-amd64, but the advisories name the kernel source
+// linux, which the feed leaves out; without this the signed kernel would be
+// a component that no record can ever match. Ubuntu is not filtered (design
+// 5b), so only Debian is mapped.
+func feedSource(p osPackage) string {
+	if strings.HasPrefix(p.ecosystem, "Debian:") {
+		if m := debianSignedKernel.FindStringSubmatch(p.name); m != nil {
+			return "linux" + m[1]
+		}
+	}
+	return p.name
 }
 
 // extract runs one extractor on one database file and maps each package to

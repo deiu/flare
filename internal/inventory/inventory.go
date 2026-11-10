@@ -280,6 +280,12 @@ const (
 	// linux, so the kernel's CVEs would match them, but a container runs on
 	// the host's kernel and headers hold no running code (ruling R517).
 	ReasonKernelHeaders = "kernel_headers"
+	// ReasonSourceLeftOut marks the packages of an image whose source the
+	// feed leaves out (feed.LeftOutSource): the kernel, its tools such as
+	// perf and bpftool, firmware and microcode. No record of the feed can
+	// match them, so they are listed instead of read as safe (ruling R523,
+	// which changes R517: a kernel image is no longer matched).
+	ReasonSourceLeftOut = "source_left_out"
 )
 
 // Reasons lists every reason code above. The MCP tool flare_not_checked
@@ -291,5 +297,5 @@ var Reasons = []string{
 	ReasonDockerNotRunning, ReasonImageTooLarge, ReasonLinkNotFollowed, ReasonGoCallCheckFailed,
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
-	ReasonKernelHeaders,
+	ReasonKernelHeaders, ReasonSourceLeftOut,
 }

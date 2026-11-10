@@ -173,7 +173,7 @@ func TestComponentsFromImageFS(t *testing.T) {
 		name       string
 		dir        string
 		want       []string // ecosystem name version
-		notChecked string
+		notChecked []string // the sorted reasons
 	}{
 		{
 			// Binary packages built from one source package collapse into the
@@ -210,7 +210,7 @@ func TestComponentsFromImageFS(t *testing.T) {
 			// no feed shard, so the packages must not pass as components.
 			name:       "debian with no release",
 			dir:        "testdata/debiansid",
-			notChecked: inventory.ReasonDistroNotInFeed,
+			notChecked: []string{inventory.ReasonDistroNotInFeed},
 		},
 		{
 			// The kernel headers of an image are built from the source
@@ -220,22 +220,47 @@ func TestComponentsFromImageFS(t *testing.T) {
 			name:       "kernel headers are skipped",
 			dir:        "testdata/debian13kernelheaders",
 			want:       []string{"Debian:13 openssl 3.0.11-1~deb12u2"},
-			notChecked: inventory.ReasonKernelHeaders,
+			notChecked: []string{inventory.ReasonKernelHeaders},
 		},
 		{
-			// A kernel image holds running code, so its source package stays
-			// a component, even beside the headers that are skipped.
-			name:       "a kernel image is never skipped",
+			// The feed leaves out the records of the source package linux,
+			// because a container runs on the host's kernel (ruling R523,
+			// which changes R517). A kernel image is then listed as left
+			// out, never matched, and the headers keep their own reason.
+			name:       "a kernel image is listed as left out",
 			dir:        "testdata/debian13kernelimage",
-			want:       []string{"Debian:13 linux 6.12.115-2"},
-			notChecked: inventory.ReasonKernelHeaders,
+			notChecked: []string{inventory.ReasonKernelHeaders, inventory.ReasonSourceLeftOut},
+		},
+		{
+			// The kernel tools perf and bpftool come from the source linux
+			// too, so they are left out with the kernel image, while the
+			// headers keep their reason and openssl is still checked.
+			name:       "kernel image and tools beside the headers",
+			dir:        "testdata/debian13kerneltools",
+			want:       []string{"Debian:13 openssl 3.5.4-1~deb13u1"},
+			notChecked: []string{inventory.ReasonKernelHeaders, inventory.ReasonSourceLeftOut},
+		},
+		{
+			// dpkg records a signed Debian kernel image with the source
+			// linux-signed-amd64, which no advisory names; it is the kernel
+			// linux signed, so it is left out as the kernel is.
+			name:       "a signed kernel image is listed as left out",
+			dir:        "testdata/debian13signedkernel",
+			want:       []string{"Debian:13 openssl 3.5.4-1~deb13u1"},
+			notChecked: []string{inventory.ReasonSourceLeftOut},
+		},
+		{
+			name:       "an Alpine kernel is listed as left out",
+			dir:        "testdata/alpine320kernel",
+			want:       []string{"Alpine:v3.20 musl 1.2.5-r0"},
+			notChecked: []string{inventory.ReasonSourceLeftOut},
 		},
 		{
 			// An image with no dpkg or apk database (distroless static,
 			// scratch, an RPM distro) must be listed, never read as safe.
 			name:       "no package database",
 			dir:        "",
-			notChecked: inventory.ReasonDistroNotInFeed,
+			notChecked: []string{inventory.ReasonDistroNotInFeed},
 		},
 	}
 	for _, tt := range tests {
@@ -265,12 +290,9 @@ func TestComponentsFromImageFS(t *testing.T) {
 			for _, n := range nc {
 				reasons = append(reasons, n.Reason)
 			}
-			var wantReasons []string
-			if tt.notChecked != "" {
-				wantReasons = []string{tt.notChecked}
-			}
-			if !reflect.DeepEqual(reasons, wantReasons) {
-				t.Errorf("not checked = %v, want %v", reasons, wantReasons)
+			slices.Sort(reasons)
+			if !reflect.DeepEqual(reasons, tt.notChecked) {
+				t.Errorf("not checked = %v, want %v", reasons, tt.notChecked)
 			}
 		})
 	}
@@ -885,5 +907,28 @@ func TestKernelHeadersAreListedOncePerImageWithTheirNames(t *testing.T) {
 		if !strings.Contains(nc[0].Name, name) {
 			t.Errorf("entry name %q lacks %q", nc[0].Name, name)
 		}
+	}
+}
+
+func TestLeftOutSourcesAreListedOncePerImageWithTheirNames(t *testing.T) {
+	_, nc, err := componentsFromFS(context.Background(), scalibrfs.DirFS("testdata/debian13kerneltools"), "kernel-tools:1", "sha256:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []inventory.NotChecked
+	for _, n := range nc {
+		if n.Reason == inventory.ReasonSourceLeftOut {
+			left = append(left, n)
+		}
+	}
+	if len(left) != 1 {
+		t.Fatalf("got %d source_left_out entries, want one for the image: %+v", len(left), nc)
+	}
+	want := "kernel-tools:1: bpftool, linux-image-6.12.115-amd64, linux-perf"
+	if left[0].Name != want {
+		t.Errorf("entry name = %q, want %q", left[0].Name, want)
+	}
+	if strings.Contains(left[0].Name, "linux-libc-dev") {
+		t.Errorf("entry name %q names the kernel headers, which have their own entry", left[0].Name)
 	}
 }
