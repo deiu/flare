@@ -289,12 +289,12 @@ func TestConvertGoImports(t *testing.T) {
 	}
 }
 
-// TestConvertLeavesOutTheEntriesThatCanNeverApply covers the filters of
+// TestConvertFullLeavesOutTheEntriesThatCanNeverApply covers the filters of
 // design sections 4.1 to 4.4b and ruling R520: an entry that a filter names
 // is skipped, a record keeps its other entries in each shard, and a shard
 // with no entry left gets no record. Each row lists the entries it expects
 // by shard, as "<ecosystem>/<package>".
-func TestConvertLeavesOutTheEntriesThatCanNeverApply(t *testing.T) {
+func TestConvertFullLeavesOutTheEntriesThatCanNeverApply(t *testing.T) {
 	rng := func(events ...Event) []Range { return []Range{{Type: "ECOSYSTEM", Events: events}} }
 	intro := func(v string) Event { return Event{Introduced: v} }
 	fixed := func(v string) Event { return Event{Fixed: v} }
@@ -375,7 +375,7 @@ func TestConvertLeavesOutTheEntriesThatCanNeverApply(t *testing.T) {
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			recs, _ := Convert(Vuln{ID: "X-1", Affected: row.affected}, row.base)
+			recs, _ := ConvertFull(Vuln{ID: "X-1", Affected: row.affected}, row.base)
 			got := map[string][]string{}
 			for shard, rec := range recs {
 				// A shard with a record and no entry still shows.

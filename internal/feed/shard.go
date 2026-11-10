@@ -45,9 +45,16 @@ const (
 	DistroAlpine = "alpine"
 )
 
+// Distros are the distros that have their own signal shards. DistroOfShard
+// reads this list, and a test ties it to DistroSignalShards: a distro that
+// one of them names and the other does not would make the signals source
+// write into a shard it never opened.
+var Distros = []string{DistroDebian, DistroAlpine}
+
 // DistroSignalShards are the four distro signal shards, in a fixed order. It
-// is a list of its own, not part of SignalShards, because SignalShards is
-// what the pipeline writes for every CVE.
+// is a list of its own, not part of SignalShards, because SignalShards are
+// the shards that every engine reads, and an engine reads a distro pair only
+// when the Mac has an image of that distro (R525).
 var DistroSignalShards = []string{ShardEPSSDebian, ShardSeverityDebian, ShardEPSSAlpine, ShardSeverityAlpine}
 
 // SignalBase returns the base shard whose fields a signal shard holds: kev,
@@ -80,11 +87,10 @@ func SignalShard(base, distro string) string {
 // shards: debian for a debian-N shard, alpine for an alpine-* shard, and ""
 // for any other shard, an Ubuntu shard included (design 5b).
 func DistroOfShard(recordShard string) string {
-	switch {
-	case strings.HasPrefix(recordShard, DistroDebian+"-"):
-		return DistroDebian
-	case strings.HasPrefix(recordShard, DistroAlpine+"-"):
-		return DistroAlpine
+	for _, d := range Distros {
+		if strings.HasPrefix(recordShard, d+"-") {
+			return d
+		}
 	}
 	return ""
 }

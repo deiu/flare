@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +118,26 @@ func TestSignalShardsForADistroEcosystem(t *testing.T) {
 				t.Errorf("SignalShardsFor(%q) = %q, want %q", tt.ecosystem, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestEachDistroHasExactlyItsTwoSignalShards ties Distros, which
+// DistroOfShard reads, to DistroSignalShards, which the signals source opens
+// before it writes: a distro in one list and not the other would make the
+// source write into a shard it never opened (a nil map) or keep a shard
+// that no CVE can reach.
+func TestEachDistroHasExactlyItsTwoSignalShards(t *testing.T) {
+	var want []string
+	for _, d := range Distros {
+		if got := DistroOfShard(ShardID(d + ":1")); got != d {
+			t.Errorf("DistroOfShard of a %s shard = %q, want %q", d, got, d)
+		}
+		want = append(want, SignalShard(ShardEPSS, d), SignalShard(ShardSeverity, d))
+	}
+	slices.Sort(want)
+	got := slices.Sorted(slices.Values(DistroSignalShards))
+	if !slices.Equal(got, want) {
+		t.Errorf("DistroSignalShards = %q, want the epss and severity shard of each of %q: %q", got, Distros, want)
 	}
 }
 

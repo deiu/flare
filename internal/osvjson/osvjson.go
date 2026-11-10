@@ -88,12 +88,34 @@ func Parse(b []byte) (Vuln, error) {
 	return v, nil
 }
 
-// Convert returns one record per shard, keyed by shard ID, for the affected
-// entries whose ecosystem base (text before the first ":") equals base. It
-// also returns human-readable warnings. It does not look at Withdrawn. It
-// leaves out each entry that leftOut names, and a shard with no entry left
-// gets no record.
+// Convert returns the records that the feed ships for v: ConvertFull, then
+// Slim on each record. The pipeline calls it.
 func Convert(v Vuln, base string) (map[string]feed.Record, []string) {
+	recs, warns := ConvertFull(v, base)
+	for shard, rec := range recs {
+		recs[shard] = Slim(rec)
+	}
+	return recs, warns
+}
+
+// Slim returns the form of r that the feed ships. Today it returns r
+// unchanged. Tasks 10 and 11 of the feed noise filters plan make it smaller:
+// B2 drops the listed versions that the ranges already prove, and B3 writes a
+// malicious record in its compact form. It may change bytes only, never what
+// the engine finds: the same findings, keys, confidence, reasons, tiers and
+// actions. TestTheSlimFeedGivesTheSameFindingsAsTheFullFeed in
+// internal/finding proves this (R527), so every change here must keep it
+// green.
+func Slim(r feed.Record) feed.Record {
+	return r
+}
+
+// ConvertFull returns one record per shard, keyed by shard ID, for the
+// affected entries whose ecosystem base (text before the first ":") equals
+// base, in the full form, before Slim. It also returns human-readable
+// warnings. It does not look at Withdrawn. It leaves out each entry that
+// leftOut names, and a shard with no entry left gets no record (R520).
+func ConvertFull(v Vuln, base string) (map[string]feed.Record, []string) {
 	var warns []string
 	out := map[string]feed.Record{}
 	var template *feed.Record // shared record fields, built on first match
