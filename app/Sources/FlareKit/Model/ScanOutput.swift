@@ -101,7 +101,7 @@ public struct ScanOutput: Decodable, Sendable {
 /// IgnoredThing is a thing that the person (or their agent) ignored, shown
 /// in the "Ignored" list with "Show again" (internal/things/ignored.go).
 /// Strings stay strings, as for Thing, so a later kind still shows.
-public struct IgnoredThing: Decodable, Sendable, Identifiable {
+public struct IgnoredThing: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let place: String
     public let kind: String

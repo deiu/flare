@@ -1,7 +1,7 @@
 import Foundation
 
-/// NextUpStepper is which thing the Next up card shows, among the things it
-/// steps through (the most urgent first). It is view state only. The
+/// NextUpStepper is which thing the card of one tab shows, among the things
+/// of that tab (the most urgent first; ruling R543). It is view state only. The
 /// presenter makes a new one for each scan result and gives it the thing
 /// that the card showed, but only when the person stepped away from the
 /// first thing: then a new list that still holds it keeps it, and one that
@@ -40,6 +40,31 @@ struct NextUpStepper: Equatable {
     var canGoNext: Bool { index + 1 < ids.count }
 
     var position: String { "\(index + 1) of \(ids.count)" }
+
+    /// select moves the card to `id`, a thing that the person clicked in
+    /// "Then" or in the whole list (ruling R543). It counts as a step, so
+    /// a new result keeps the thing by the rule of R533 (2a). A thing that
+    /// the list does not hold changes nothing.
+    mutating func select(_ id: Thing.ID) {
+        if let found = ids.firstIndex(of: id) {
+            index = found
+        }
+    }
+
+    /// rebased gives the stepper for the same result with other things
+    /// hidden or shown again by a pending ignore or its Undo (ruling R547).
+    /// A stepped card keeps its thing while the list holds it, as for a new
+    /// result. When the person ignored the thing that a stepped card shows,
+    /// the card stays at its place and shows the thing after it (or the new
+    /// last one), because the person chose that place and the ignored thing
+    /// is no news. An unstepped card shows the first thing, as always.
+    func rebased(on ids: [Thing.ID]) -> NextUpStepper {
+        var next = NextUpStepper(ids: ids, keeping: keptThing)
+        if let kept = keptThing, !ids.contains(kept), !ids.isEmpty {
+            next.index = min(index, ids.count - 1)
+        }
+        return next
+    }
 
     mutating func step(_ direction: Direction) {
         switch direction {

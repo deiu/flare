@@ -177,23 +177,30 @@ public struct PopoverView: View {
     }
 
     @ViewBuilder private var things: some View {
-        let screen = presenter.screen
-        let stepper = presenter.stepper
-        if let id = stepper.current ?? screen.nextUp, let thing = presenter.thing(id) {
-            NextUpCard(thing: thing, stepper: stepper, step: presenter.stepNextUp) {
+        // Until Task 10 of the popover redesign draws the tabs, the card is
+        // the Urgent tab's card, and a step on it shows the Urgent tab, so
+        // the step reaches the card that the person sees.
+        let stepper = presenter.stepper(for: .urgent)
+        if let id = stepper.current, let thing = presenter.thing(id) {
+            NextUpCard(
+                thing: thing, stepper: stepper,
+                step: {
+                    presenter.chooseTab(.urgent)
+                    presenter.stepCard($0)
+                }
+            ) {
                 router.stack.append(.detail(id))
             }
         } else {
-            // No Next up means no Today and no This week thing: only Later
-            // has things. Board D shows its calm block for that day, so the
-            // popover is not only a header and a strip.
+            // No Urgent thing: board D shows its calm block for that day, so
+            // the popover is not only a header and a strip.
             MessageBlock(symbol: "checkmark", title: "Nothing urgent today", line: "The things below can wait.")
         }
         // The card may show a later thing, and then the rows hold the first
         // one in its place, so no thing shows twice and none goes missing.
         // The rows, the section counts, the "more" rows and the lists that
         // they open all read the same two lists.
-        let (todayMac, todayCode) = presenter.todayRows
+        let (todayMac, todayCode) = urgentRows
         if !todayMac.isEmpty {
             SectionLabel(title: "Apps and tools")
             rows(todayMac, more: .todayMac, moreWord: "more")
@@ -237,6 +244,19 @@ public struct PopoverView: View {
         }
     }
 
+    /// urgentRows are the rows below the card until Task 10 replaces them
+    /// with "Then": the Urgent things but the one that the card shows, in
+    /// the engine order, split into "Apps and tools" and "In your code". A
+    /// place that this app does not know goes to "Apps and tools", for the
+    /// same reason as an unknown time word (ruling R131).
+    private var urgentRows: (mac: [Thing.ID], code: [Thing.ID]) {
+        let stepper = presenter.stepper(for: .urgent)
+        let rest = stepper.ids.filter { $0 != stepper.current }
+        return (
+            rest.filter { presenter.thing($0)?.place != "code" }, rest.filter { presenter.thing($0)?.place == "code" }
+        )
+    }
+
     private func repoCount(_ count: Int) -> String {
         count == 1 ? "1 repo" : "\(count) repos"
     }
@@ -245,11 +265,11 @@ public struct PopoverView: View {
     /// waits (board D). A half with no thing does not open.
     private var strip: some View {
         HStack(spacing: 0) {
-            StripHalf(title: "This week", count: presenter.screen.thisWeek.count) {
+            StripHalf(title: "This week", count: presenter.screen.tabs[.high]?.count ?? 0) {
                 router.stack.append(.list(.thisWeek))
             }
             Rectangle().fill(Theme.divider).frame(width: 1)
-            StripHalf(title: "Later", count: presenter.screen.later.count) {
+            StripHalf(title: "Later", count: presenter.screen.tabs[.low]?.count ?? 0) {
                 router.stack.append(.list(.later))
             }
         }
@@ -278,12 +298,12 @@ public struct PopoverView: View {
     }
 
     private func ids(of list: TimeList) -> [Thing.ID] {
-        let screen = presenter.screen
+        let tabs = presenter.screen.tabs
         switch list {
-        case .todayMac: return presenter.todayRows.mac
-        case .todayCode: return presenter.todayRows.code
-        case .thisWeek: return screen.thisWeek
-        case .later: return screen.later
+        case .todayMac: return urgentRows.mac
+        case .todayCode: return urgentRows.code
+        case .thisWeek: return tabs[.high] ?? []
+        case .later: return tabs[.low] ?? []
         }
     }
 

@@ -43,12 +43,13 @@ public enum MenuIcon {
     }
 
     /// accessibilityLabel gives what VoiceOver reads for the icon. The image
-    /// has no count since ruling R423, so the count of Today things is here.
+    /// has no count since ruling R423, so the count of the Urgent things
+    /// shown is here (ruling R551).
     public static func accessibilityLabel(for state: IconState) -> String {
         switch state {
         case .idle: "Flare"
         case .noResult: "Flare, no scan result yet"
-        case .attention(let count): count == 1 ? "Flare, 1 thing today" : "Flare, \(count) things today"
+        case .attention(let count): count == 1 ? "Flare, 1 urgent thing" : "Flare, \(count) urgent things"
         }
     }
 

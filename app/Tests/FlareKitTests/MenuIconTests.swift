@@ -146,12 +146,14 @@ func theAttentionGlyphLeavesAGapAroundTheDot(appearance: NSAppearance.Name) thro
     #expect(Set(widths).count == 1)
 }
 
+// Ruling R551: the image has no count since ruling R423, so VoiceOver reads
+// the count of the Urgent things shown.
 @Test(arguments: [
     (IconState.idle, "Flare"),
     (.noResult, "Flare, no scan result yet"),
-    (.attention(count: 1), "Flare, 1 thing today"),
-    (.attention(count: 4), "Flare, 4 things today"),
+    (.attention(count: 1), "Flare, 1 urgent thing"),
+    (.attention(count: 4), "Flare, 4 urgent things"),
 ])
-func voiceOverReadsTheCountThatTheIconNoLongerShows(state: IconState, label: String) {
+func theVoiceOverLabelSaysUrgent(state: IconState, label: String) {
     #expect(MenuIcon.accessibilityLabel(for: state) == label)
 }

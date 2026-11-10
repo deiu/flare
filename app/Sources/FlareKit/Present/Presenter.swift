@@ -17,13 +17,15 @@ public struct Screen: Sendable, Equatable {
     }
 
     public var state: State
-    public var nextUp: Thing.ID?
-    /// The things that the Next up card steps through, most urgent first:
-    /// the Today things in the engine order, so its first one is `nextUp`.
-    /// With no Today thing it holds only the first This week thing.
-    public var cycle: [Thing.ID]
-    public var thisWeek: [Thing.ID]
-    public var later: [Thing.ID]
+    /// The things that each tab shows, in the engine order, which is the
+    /// order of urgency (spec 3.2, ruling R542). A thing put aside until
+    /// tomorrow and a thing that a pending ignore hides are in no tab. Every
+    /// tab has a key, also an empty one.
+    public var tabs: [UrgencyTab: [Thing.ID]]
+    /// The things that the person or their agent ignored, from the output,
+    /// without those that a pending Show again or Undo names: the person
+    /// asked for them back, and the next scan shows them (spec 4.3).
+    public var ignored: [IgnoredThing]
     public var lastScan: Date?
     public var footerWarning: String?
     public var footerError: String?
@@ -44,9 +46,13 @@ public struct Screen: Sendable, Equatable {
     public var laterScanGaveNoOutput: Bool
 
     static let initial = Screen(
-        state: .firstScan, nextUp: nil, cycle: [], thisWeek: [], later: [],
+        state: .firstScan, tabs: emptyTabs, ignored: [],
         lastScan: nil, footerWarning: nil, footerError: nil, icon: .noResult, scanning: false, noSavedScan: false,
         laterScanGaveNoOutput: false)
+
+    // Every tab has a key, so a view and the tab rule read an empty tab as
+    // an empty list and never as a missing one.
+    static let emptyTabs = Dictionary(uniqueKeysWithValues: UrgencyTab.allCases.map { ($0, [Thing.ID]()) })
 
     // The app scans every 4 hours. The 30 minutes more cover a scan that
     // runs up to the runner's 10 minute timeout, so a schedule that runs as
@@ -66,8 +72,10 @@ public struct Screen: Sendable, Equatable {
 }
 
 /// IconState is the menu bar icon: dim while there is no scan result to
-/// show, quiet when Today is empty, or marked when Today has things. The
-/// count is not drawn; VoiceOver reads it (ruling R423).
+/// show, quiet when the Urgent tab shows no thing, or marked when it shows
+/// some. The count is of the Urgent things shown, after the Tomorrow and
+/// pending filters (ruling R551). It is not drawn; VoiceOver reads it
+/// (ruling R423).
 public enum IconState: Sendable, Equatable {
     /// No scan result to show: the screen is `.firstScan` or `.needsUpdate`
     /// (ruling R424).
@@ -80,9 +88,30 @@ public enum IconState: Sendable, Equatable {
 @MainActor public final class Presenter: ObservableObject {
     @Published public private(set) var screen = Screen.initial
     @Published public private(set) var output: ScanOutput?
-    /// Which thing the Next up card shows. It is made again with each
-    /// output and keeps the shown thing when the new list still holds it.
-    @Published private(set) var stepper = NextUpStepper(ids: [])
+    /// The tab that the main view shows: the person's choice while it holds
+    /// (ruling R542), else the most urgent tab with things. It is decided at
+    /// each scan result and at each choice, and never by a pending ignore,
+    /// so an Ignore or an Undo does not move the person to another tab: a
+    /// tab whose last thing the person ignored shows its empty block.
+    @Published public private(set) var shownTab: UrgencyTab = .urgent
+    /// The tab that the person chose, or nil when they chose none or a
+    /// result cleared the choice (ruling R542).
+    private var chosenTab: UrgencyTab?
+    /// Which thing the card of each tab shows (ruling R543). Each is made
+    /// again with each output and keeps the shown thing by the rule of
+    /// R533 (2a).
+    @Published private var steppers: [UrgencyTab: NextUpStepper] = [:]
+    /// The ignores, Undos and Show agains that no scan has applied yet
+    /// (ruling R547). The screen hides or shows things by them.
+    private var pending: [PendingIgnore] = []
+    /// The time of the result that made the screen. setPending makes the
+    /// screen again with it, because the presenter never reads the clock:
+    /// a thing put aside until tomorrow shows again at the next result, as
+    /// before the tabs.
+    private var resultTime: Date?
+    /// The calendar of the local day that the progress line counts ignores
+    /// in (ruling R548).
+    private let calendar: Calendar
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means that the sync is stuck or that the publisher has not
@@ -93,22 +122,90 @@ public enum IconState: Sendable, Equatable {
     nonisolated static let staleFeedDays = 3
     nonisolated static let secondsPerDay: TimeInterval = 86_400
 
-    public init() {}
-
-    /// todayRows are the Today things that the rows below the card hold: all
-    /// of the Today things but the one that the card shows, in the engine
-    /// order, split into "Apps and tools" and "In your code". A place that
-    /// this app does not know goes to "Apps and tools", for the same reason as
-    /// an unknown time word (ruling R131). With the card on the first thing
-    /// this is Today minus the first, as before the card could step.
-    var todayRows: (mac: [Thing.ID], code: [Thing.ID]) {
-        let rest = screen.cycle.filter { $0 != stepper.current }
-        return (rest.filter { thing($0)?.place != "code" }, rest.filter { thing($0)?.place == "code" })
+    /// Makes a presenter. `calendar` sets the local day of the progress
+    /// line; a test gives a fixed one.
+    public init(calendar: Calendar = .autoupdatingCurrent) {
+        self.calendar = calendar
     }
 
-    /// stepNextUp moves the Next up card one thing back or forward.
-    func stepNextUp(_ direction: NextUpStepper.Direction) {
-        stepper.step(direction)
+    /// stepper gives which thing the card of `tab` shows.
+    func stepper(for tab: UrgencyTab) -> NextUpStepper {
+        steppers[tab] ?? NextUpStepper(ids: [])
+    }
+
+    /// chooseTab shows `tab` because the person chose it. The choice holds
+    /// until a result brings a new thing to a more urgent tab (ruling R542).
+    func chooseTab(_ tab: UrgencyTab) {
+        chosenTab = tab
+        shownTab = tab
+    }
+
+    /// stepCard moves the card of the shown tab one thing back or forward.
+    func stepCard(_ direction: NextUpStepper.Direction) {
+        steppers[shownTab, default: NextUpStepper(ids: [])].step(direction)
+    }
+
+    /// showOnCard moves the card to a thing that the person clicked in
+    /// "Then" or in the whole list of a tab, which counts as a step (ruling
+    /// R543). A thing of another tab shows that tab, as a choice of the
+    /// person, so the card can show it at all.
+    func showOnCard(_ id: Thing.ID) {
+        guard let tab = UrgencyTab.allCases.first(where: { screen.tabs[$0]?.contains(id) == true }) else { return }
+        steppers[tab, default: NextUpStepper(ids: [])].select(id)
+        if tab != shownTab {
+            chooseTab(tab)
+        }
+    }
+
+    /// cardWindow gives the "Then" rows of the shown tab and the count after
+    /// them (ruling R543).
+    var cardWindow: CardWindow {
+        let stepper = stepper(for: shownTab)
+        return CardWindow.of(ids: stepper.ids, index: stepper.index)
+    }
+
+    /// progress gives the progress line of the Urgent tab, or nil when it
+    /// has nothing to count (ruling R548).
+    var progress: UrgentProgress? {
+        guard let output, let resultTime, screen.state != .needsUpdate else { return nil }
+        return urgentProgress(
+            output: output, shownUrgent: screen.tabs[.urgent]?.count ?? 0, pending: pending, now: resultTime,
+            calendar: calendar)
+    }
+
+    /// setPending gives the presenter the pending ignores of the app and
+    /// makes the screen again from the last output (ruling R547). It is not
+    /// a new result: the tab choice stays (ruling R542), and the scan state
+    /// and the footer stay as they are. Before any output it only keeps the
+    /// entries, so the first result already hides their things.
+    public func setPending(_ entries: [PendingIgnore]) {
+        pending = entries
+        guard let output, let resultTime, screen.state != .needsUpdate else { return }
+        var next = Self.screen(for: output, pending: entries, now: resultTime)
+        next.scanning = screen.scanning
+        next.footerError = screen.footerError
+        next.noSavedScan = screen.noSavedScan
+        next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
+        screen = next
+        // An Ignore of the shown thing moves the card to the thing after it,
+        // in the same place, and does not send a stepped card back to the
+        // first thing.
+        for tab in UrgencyTab.allCases {
+            steppers[tab] = stepper(for: tab).rebased(on: next.tabs[tab] ?? [])
+        }
+    }
+
+    /// showResult puts the screen of a new result in place: the tab choice
+    /// holds or clears by the rule of R542, against the tabs of the screen
+    /// before, and each tab's card keeps its thing by the rule of R533 (2a).
+    private func showResult(_ next: Screen) {
+        let old = screen.tabs
+        screen = next
+        chosenTab = tabAfterResult(chosen: chosenTab, old: old, new: next.tabs)
+        shownTab = chosenTab ?? UrgencyTab.allCases.first { next.tabs[$0]?.isEmpty == false } ?? .urgent
+        for tab in UrgencyTab.allCases {
+            steppers[tab] = NextUpStepper(ids: next.tabs[tab] ?? [], keeping: steppers[tab]?.keptThing)
+        }
     }
 
     /// scanStarted shows that a scan runs. It keeps the last answer on
@@ -129,8 +226,8 @@ public enum IconState: Sendable, Equatable {
         switch result {
         case .output(let new):
             output = new
-            screen = Self.screen(for: new, now: now)
-            stepper = NextUpStepper(ids: screen.cycle, keeping: stepper.keptThing)
+            resultTime = now
+            showResult(Self.screen(for: new, pending: pending, now: now))
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.laterScanGaveNoOutput = true
@@ -139,9 +236,10 @@ public enum IconState: Sendable, Equatable {
             screen.laterScanGaveNoOutput = true
         case .needsUpdate:
             output = nil
+            resultTime = nil
             screen = Screen.initial
             screen.state = .needsUpdate
-            stepper = NextUpStepper(ids: [])
+            steppers = [:]
         }
     }
 
@@ -161,12 +259,12 @@ public enum IconState: Sendable, Equatable {
         switch result {
         case .output(let saved):
             output = saved
-            var next = Self.screen(for: saved, now: now)
+            resultTime = now
+            var next = Self.screen(for: saved, pending: pending, now: now)
             next.scanning = screen.scanning
             next.footerError = screen.footerError
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
-            screen = next
-            stepper = NextUpStepper(ids: next.cycle, keeping: stepper.keptThing)
+            showResult(next)
         case .noSavedScan:
             screen.noSavedScan = true
         case .failed:
@@ -198,7 +296,7 @@ public enum IconState: Sendable, Equatable {
     public func notificationFailed() {
         if let cause = screen.footerError {
             // A scan that recorded but gave no output: its cause stays in
-            // front, because it says what to fix, and the Today list cannot
+            // front, because it says what to fix, and the main view cannot
             // show the new problem yet.
             screen.footerError = Self.withCause(cause, Self.mayHaveMissedLine)
         } else if screen.state == .needsUpdate {
@@ -206,7 +304,7 @@ public enum IconState: Sendable, Equatable {
             // until then Flare cannot show what is new.
             screen.footerError = Self.mayHaveMissedLine
         } else {
-            // A post that failed after an output: the Today list shows the
+            // A post that failed after an output: the main view shows the
             // problem that the notification was about.
             screen.footerError = Self.notShownLine
         }
@@ -246,34 +344,34 @@ public enum IconState: Sendable, Equatable {
         output?.texts[code]
     }
 
-    private static func screen(for output: ScanOutput, now: Date) -> Screen {
-        // A thing put aside until tomorrow stays out of every list until its
-        // time has come (things design, section 5). The engine keeps its
-        // `when`, so the app must check the time itself.
-        let visible = output.things.filter { ($0.tomorrowUntil ?? .distantPast) <= now }
-        let today = visible.filter { $0.when == "today" }
-        let thisWeek = visible.filter { $0.when == "this_week" }
-        // A time word that this app does not know (from a newer engine) goes
-        // to Later, so the thing still shows and never gives a false all
-        // clear (ruling R131).
-        let later = visible.filter { $0.when != "today" && $0.when != "this_week" }
-
-        // The engine order is the display order. Next up is a Today thing
-        // when there is one, so the list never repeats it.
-        let nextUp = today.first ?? thisWeek.first
-        let listed = nextUp.map { next in thisWeek.filter { $0.id != next.id } } ?? thisWeek
+    private static func screen(for output: ScanOutput, pending: [PendingIgnore], now: Date) -> Screen {
+        // A thing put aside until tomorrow stays out of every tab until its
+        // time has come (things design, section 5; rulings R110 and R136).
+        // The engine keeps its `when`, so the app must check the time itself.
+        // A pending ignore hides its thing at once, before a scan applies the
+        // marks (ruling R547).
+        let hidden = Set(pending.filter(\.state.hidesThing).map(\.thingID))
+        let askedBack = Set(pending.filter(\.state.asksBack).map(\.thingID))
+        let visible = output.things.filter {
+            ($0.tomorrowUntil ?? .distantPast) <= now && !hidden.contains($0.id)
+        }
+        // The engine order is the order of urgency, and each tab keeps it. A
+        // time word that this app does not know (from a newer engine) goes
+        // to Low, so the thing still shows and never gives a false all clear
+        // (ruling R131).
+        var tabs = Screen.emptyTabs
+        for thing in visible {
+            tabs[UrgencyTab.of(when: thing.when), default: []].append(thing.id)
+        }
 
         var screen = Screen.initial
-        screen.state = nextUp == nil && later.isEmpty ? .allClear : .things
-        screen.nextUp = nextUp?.id
-        screen.cycle = today.isEmpty ? (nextUp.map { [$0.id] } ?? []) : today.map(\.id)
-        // A place that this app does not know goes to "Apps and tools", for the
-        // same reason as an unknown time word (ruling R131).
-        screen.thisWeek = listed.map(\.id)
-        screen.later = later.map(\.id)
+        screen.state = tabs.values.allSatisfy(\.isEmpty) ? .allClear : .things
+        screen.tabs = tabs
+        screen.ignored = output.ignored.filter { !askedBack.contains($0.id) }
         screen.lastScan = output.generated
         screen.footerWarning = warning(for: output, now: now)
-        screen.icon = today.isEmpty ? .idle : .attention(count: today.count)
+        let urgent = tabs[.urgent]?.count ?? 0
+        screen.icon = urgent == 0 ? .idle : .attention(count: urgent)
         return screen
     }
 

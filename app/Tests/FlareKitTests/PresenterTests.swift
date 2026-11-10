@@ -19,10 +19,17 @@ private func thingJSON(_ id: String, place: String = "mac", when: String = "toda
         """
 }
 
+private func ignoredJSON(_ id: String, when: String = "today", at: Date = now) -> String {
+    """
+    {"id": "\(id)", "place": "mac", "kind": "app", "name": "\(id)", "location": "/Applications",
+     "when": "\(when)", "ignored_at": "\(at.formatted(.iso8601))", "by_agent": false}
+    """
+}
+
 private func output(
     things: [String] = [], feedGenerated: Date? = nil, failedAreas: [String] = [],
     notChecked: [String] = [], errors: [String] = [], generated: String = "2026-11-04T12:00:00Z",
-    feedExpires: Date? = nil
+    feedExpires: Date? = nil, ignored: [String] = [], progress: String = "{}"
 ) throws -> ScanOutput {
     let feed = (feedGenerated.map { #", "feed_generated": "\#($0.formatted(.iso8601))""# } ?? "")
         + (feedExpires.map { #", "feed_expires": "\#($0.formatted(.iso8601))""# } ?? "")
@@ -34,7 +41,8 @@ private func output(
     let json = """
         {"schema": 3, "generated": "\(generated)", "things": [\(things.joined(separator: ","))],
          "texts": {"may_be_behind": "It may be behind."}, "failed_areas": [\(areas)],
-         "not_checked": [\(checked)], "errors": [\(errs)]\(feed)}
+         "not_checked": [\(checked)], "errors": [\(errs)], "ignored": [\(ignored.joined(separator: ","))],
+         "progress": \(progress)\(feed)}
         """
     return try decodeScanOutput(Data(json.utf8))
 }
@@ -80,80 +88,223 @@ func theIconIsDimOnlyWithoutAResult(row: String) throws {
     #expect(presenter.screen.icon == want, "\(row)")
 }
 
+// The engine's `when` decides the tab, and each tab keeps the engine order
+// (ruling R542). A time word that this app does not know, from a newer
+// engine, goes to Low, so the thing still shows and never gives a false all
+// clear (ruling R131, doubt-means-not-sure).
 @MainActor
-@Test func nextUpIsTheFirstTodayThing() throws {
-    let presenter = shown(try output(things: [thingJSON("w", when: "this_week"), thingJSON("a"), thingJSON("b")]))
+@Test func eachThingGoesToTheTabOfItsWhen() throws {
+    let presenter = shown(try output(things: [
+        thingJSON("w1", when: "this_week"), thingJSON("a"), thingJSON("x", when: "someday"),
+        thingJSON("l", when: "later"), thingJSON("b", place: "code"), thingJSON("w2", when: "this_week"),
+    ]))
     #expect(presenter.screen.state == .things)
-    #expect(presenter.screen.nextUp == "a")
-    #expect(presenter.todayRows.mac == ["b"])
-    #expect(presenter.screen.thisWeek == ["w"])
-}
-
-@MainActor
-@Test func nextUpFallsBackToThisWeek() throws {
-    let presenter = shown(try output(things: [thingJSON("l", when: "later"), thingJSON("w1", when: "this_week"), thingJSON("w2", when: "this_week")]))
-    #expect(presenter.screen.nextUp == "w1")
-    #expect(presenter.todayRows.mac.isEmpty)
-    #expect(presenter.screen.icon == .idle)
+    #expect(presenter.screen.tabs == [.urgent: ["a", "b"], .high: ["w1", "w2"], .low: ["x", "l"]])
 }
 
 @MainActor
 @Test func noThingsIsAllClear() throws {
     let presenter = shown(try output())
     #expect(presenter.screen.state == .allClear)
-    #expect(presenter.screen.nextUp == nil)
+    #expect(presenter.screen.tabs == [.urgent: [], .high: [], .low: []])
 }
 
+// Ruling R551: the icon counts the Urgent things shown, in every place, and
+// not those of High or Low.
 @MainActor
-@Test func todayIsSplitByPlace() throws {
+@Test func theIconCountsTheUrgentThingsShown() throws {
     let presenter = shown(try output(things: [
-        thingJSON("n"), thingJSON("m1"), thingJSON("c1", place: "code"), thingJSON("m2"), thingJSON("c2", place: "code"),
+        thingJSON("a"), thingJSON("b", place: "code"), thingJSON("c", when: "later"), thingJSON("w", when: "this_week"),
     ]))
-    #expect(presenter.screen.nextUp == "n")
-    #expect(presenter.todayRows.mac == ["m1", "m2"])
-    #expect(presenter.todayRows.code == ["c1", "c2"])
-}
-
-@MainActor
-@Test func theIconCountsTodayThings() throws {
-    let presenter = shown(try output(things: [thingJSON("a"), thingJSON("b", place: "code"), thingJSON("c", when: "later")]))
     #expect(presenter.screen.icon == .attention(count: 2))
 }
 
+// A thing put aside until tomorrow stays out of every tab and out of the
+// icon count until its time has come (rulings R110 and R136); one whose time
+// has passed shows again.
 @MainActor
-@Test func aTomorrowThingLeavesToday() throws {
+@Test func aTomorrowThingStaysOutOfEveryTab() throws {
     let later = (now + 3600).formatted(.iso8601)
     let past = (now - 3600).formatted(.iso8601)
     let presenter = shown(try output(things: [
-        thingJSON("hidden", tomorrowUntil: later), thingJSON("due", tomorrowUntil: past), thingJSON("w", when: "this_week", tomorrowUntil: later),
+        thingJSON("hidden", tomorrowUntil: later), thingJSON("due", tomorrowUntil: past),
+        thingJSON("w", when: "this_week", tomorrowUntil: later), thingJSON("l", when: "later", tomorrowUntil: later),
     ]))
-    #expect(presenter.screen.nextUp == "due")
+    #expect(presenter.screen.tabs == [.urgent: ["due"], .high: [], .low: []])
     #expect(presenter.screen.icon == .attention(count: 1))
-    #expect(presenter.screen.thisWeek.isEmpty)
 }
 
-// A newer engine may send a time word or a place that this app does not
-// know. The thing must still show somewhere, and must not give a false all
-// clear (ruling R131, doubt-means-not-sure).
-@MainActor
-@Test func aThingWithAnUnknownWhenGoesToLater() throws {
-    let presenter = shown(try output(things: [thingJSON("x", when: "someday")]))
-    let screen = presenter.screen
-    #expect(screen.state == .things)
-    #expect(screen.nextUp == nil)
-    #expect(screen.later == ["x"])
+/// TabRow is one row of the tab rule: two results, the person's choice
+/// between them (nil for none), and the tab that must show after the second.
+/// Each result is the IDs of Urgent, High and Low.
+struct TabRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let first: [[String]]
+    let choice: UrgencyTab?
+    let second: [[String]]
+    let want: UrgencyTab
+    var testDescription: String { name }
 }
 
-// The thing with the unknown place is the second Today thing, because the
-// first one is Next up, where the place does not count.
 @MainActor
-@Test func aTodayThingWithAnUnknownPlaceGoesToOnThisMac() throws {
-    let presenter = shown(try output(things: [thingJSON("a"), thingJSON("y", place: "cloud")]))
+private func tabOutput(_ tabs: [[String]]) throws -> ScanOutput {
+    let words = ["today", "this_week", "later"]
+    return try output(things: zip(words, tabs).flatMap { when, ids in ids.map { thingJSON($0, when: when) } })
+}
+
+// Ruling R542 and Review Focus 4: the popover opens on the most urgent tab
+// with things; the person's choice holds until a result brings a thing ID
+// that the tab did not have to a tab more urgent than the shown one. The
+// comparison is per tab, so a thing that moves up from a less urgent tab is
+// new in its new tab.
+@MainActor
+@Test(arguments: [
+    TabRow(name: "no choice opens the most urgent tab with things",
+           first: [[], [], []], choice: nil, second: [[], ["h"], ["l"]], want: .high),
+    TabRow(name: "nothing anywhere opens Urgent",
+           first: [[], ["h"], []], choice: nil, second: [[], [], []], want: .urgent),
+    TabRow(name: "the choice holds when only a less urgent tab changes",
+           first: [["a"], ["h"], ["l"]], choice: .high, second: [["a"], ["h"], ["l", "l2"]], want: .high),
+    TabRow(name: "a new thing in a more urgent tab clears the choice",
+           first: [[], ["h"], ["l"]], choice: .low, second: [[], ["h", "h2"], ["l"]], want: .high),
+    TabRow(name: "a thing that moves to a more urgent tab clears the choice",
+           first: [["a"], ["h"], []], choice: .high, second: [["a", "h"], [], []], want: .urgent),
+    TabRow(name: "the same things in the more urgent tab keep the choice",
+           first: [["a", "b"], ["h"], ["l"]], choice: .low, second: [["b"], ["h"], ["l"]], want: .low),
+    TabRow(name: "the chosen tab empties and stays",
+           first: [["a"], ["h"], ["l"]], choice: .high, second: [["a"], [], ["l"]], want: .high),
+])
+func theShownTabFollowsTheRuleOfR542(row: TabRow) throws {
+    let presenter = Presenter()
+    presenter.applySaved(.output(try tabOutput(row.first)), now: now)
+    if let choice = row.choice { presenter.chooseTab(choice) }
+    presenter.apply(.output(try tabOutput(row.second)), now: now)
+    #expect(presenter.shownTab == row.want)
+}
+
+// The saved result and the first result of a launch count as new (ruling
+// R542): they show the most urgent tab with things, whatever the presenter
+// showed before.
+@MainActor
+@Test func theFirstResultOpensTheMostUrgentTabWithThings() throws {
+    let presenter = Presenter()
+    presenter.applySaved(.output(try tabOutput([[], [], ["l"]])), now: now)
+    #expect(presenter.shownTab == .low)
+}
+
+/// PendingRow is one row of the pending filter: the state of an entry for
+/// the Urgent thing "a", which the output also lists as ignored.
+struct PendingRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let state: PendingIgnore.State
+    let hidden: Bool
+    let early: Bool
+    var testDescription: String { name }
+}
+
+private func pendingEntry(_ id: String, when: String = "today", _ state: PendingIgnore.State) -> PendingIgnore {
+    PendingIgnore(
+        thingID: id, name: id, when: when, kind: "app", location: "/Applications", pressedAt: now,
+        findingKeys: [], state: state)
+}
+
+// Ruling R547 and the controller's ruling for setPending: an entry that
+// waits to write or was written hides its thing from the tabs, the count and
+// the icon; an entry that asks the thing back hides nothing and takes the
+// thing out of the ignored list. Entries given before the first result hide
+// their things in it, because the app gives them before the saved result
+// comes (Review Focus 1).
+@MainActor
+@Test(arguments: [
+    PendingRow(name: "toWrite hides the thing", state: .toWrite, hidden: true, early: false),
+    PendingRow(name: "written hides the thing", state: .written(at: now), hidden: true, early: false),
+    PendingRow(name: "toRemove hides nothing", state: .toRemove, hidden: false, early: false),
+    PendingRow(name: "removed hides nothing", state: .removed(at: now), hidden: false, early: false),
+    PendingRow(name: "an entry given before the first result hides the thing", state: .toWrite, hidden: true, early: true),
+])
+func aPendingIgnoreLeavesTheTabsTheCountAndTheIcon(row: PendingRow) throws {
+    let out = try output(things: [thingJSON("a"), thingJSON("b")], ignored: [ignoredJSON("a")])
+    let presenter = Presenter()
+    if row.early { presenter.setPending([pendingEntry("a", row.state)]) }
+    presenter.apply(.output(out), now: now)
+    if !row.early { presenter.setPending([pendingEntry("a", row.state)]) }
     let screen = presenter.screen
-    #expect(screen.state == .things)
-    #expect(screen.nextUp == "a")
-    #expect(presenter.todayRows.mac == ["y"])
-    #expect(presenter.todayRows.code.isEmpty)
+    #expect(screen.tabs[.urgent] == (row.hidden ? ["b"] : ["a", "b"]))
+    #expect(screen.icon == .attention(count: row.hidden ? 1 : 2))
+    #expect(presenter.progress?.total == (row.hidden ? 1 : 2))
+    #expect(screen.ignored.map(\.id) == (row.hidden ? ["a"] : []))
+    presenter.setPending([])
+    #expect(presenter.screen.tabs[.urgent] == ["a", "b"])
+}
+
+// An Ignore is not a scan result: the tab stays, also when its last thing
+// leaves, and the scan state and the footer stay (rulings R542 and R547). A
+// stepped card whose thing the person ignores stays at its place and shows
+// the thing after it.
+@MainActor
+@Test func anIgnoreKeepsTheTabTheScanStateAndTheCardPlace() throws {
+    let presenter = shown(try output(things: [
+        thingJSON("a"), thingJSON("b"), thingJSON("c"), thingJSON("h", when: "this_week"),
+    ]))
+    presenter.stepCard(.next)
+    presenter.apply(.failed("boom"), now: now)
+    presenter.scanStarted()
+    presenter.setPending([pendingEntry("b", .toWrite)])
+    #expect(presenter.stepper(for: .urgent).current == "c")
+    #expect(presenter.stepper(for: .urgent).position == "2 of 2")
+    presenter.setPending([pendingEntry("a", .toWrite), pendingEntry("b", .toWrite), pendingEntry("c", .written(at: now))])
+    #expect(presenter.shownTab == .urgent)
+    #expect(presenter.screen.state == .things)
+    #expect(presenter.screen.icon == .idle)
+    #expect(presenter.screen.scanning)
+    #expect(presenter.screen.footerError == "boom")
+}
+
+/// ProgressRow is one row of the progress line rule.
+struct ProgressRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let shownUrgent: Int
+    let progress: String
+    let ignored: [String]
+    let pending: [PendingIgnore]
+    let want: UrgentProgress?
+    var testDescription: String { name }
+}
+
+// Ruling R548: N is the engine's `done` of every place, M the Urgent things
+// shown plus N, and K the ignores of Urgent things of the local day, from
+// the output and the pending entries, each thing once. A thing that the
+// person asked back is not ignored, as in the ignored list.
+@MainActor
+@Test(arguments: [
+    ProgressRow(name: "no Urgent thing and nothing done gives nil",
+                shownUrgent: 0, progress: "{}", ignored: [], pending: [], want: nil),
+    ProgressRow(name: "2 done and 1 shown gives 2 of 3",
+                shownUrgent: 1, progress: #"{"mac": {"done": 1, "left": 0}, "code": {"done": 1, "left": 1}}"#,
+                ignored: [], pending: [], want: UrgentProgress(fixed: 2, total: 3, ignoredToday: 0)),
+    ProgressRow(name: "an ignore today and one yesterday give ignoredToday 1",
+                shownUrgent: 1, progress: "{}", ignored: [ignoredJSON("t"), ignoredJSON("y", at: now - 86_400)],
+                pending: [], want: UrgentProgress(fixed: 0, total: 1, ignoredToday: 1)),
+    ProgressRow(name: "an ignore of a High thing today does not count",
+                shownUrgent: 1, progress: "{}", ignored: [ignoredJSON("h", when: "this_week")],
+                pending: [pendingEntry("w", when: "this_week", .toWrite)],
+                want: UrgentProgress(fixed: 0, total: 1, ignoredToday: 0)),
+    ProgressRow(name: "a pending Urgent entry counts in it",
+                shownUrgent: 1, progress: "{}", ignored: [], pending: [pendingEntry("p", .written(at: now))],
+                want: UrgentProgress(fixed: 0, total: 1, ignoredToday: 1)),
+    ProgressRow(name: "a thing ignored in the output and pending counts once",
+                shownUrgent: 1, progress: "{}", ignored: [ignoredJSON("t")], pending: [pendingEntry("t", .written(at: now))],
+                want: UrgentProgress(fixed: 0, total: 1, ignoredToday: 1)),
+    ProgressRow(name: "a thing asked back does not count",
+                shownUrgent: 1, progress: "{}", ignored: [ignoredJSON("t")], pending: [pendingEntry("t", .removed(at: now))],
+                want: UrgentProgress(fixed: 0, total: 1, ignoredToday: 0)),
+])
+func theProgressCountsOnlyUrgentThings(row: ProgressRow) throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let out = try output(ignored: row.ignored, progress: row.progress)
+    let got = urgentProgress(output: out, shownUrgent: row.shownUrgent, pending: row.pending, now: now, calendar: calendar)
+    #expect(got == row.want)
 }
 
 @MainActor
@@ -209,7 +360,7 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
     let presenter = shown(try output(things: [thingJSON("a")]))
     presenter.apply(.failed("boom"), now: now)
     #expect(presenter.screen.footerError == "boom")
-    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.screen.tabs[.urgent] == ["a"])
     #expect(presenter.output != nil)
     presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
     #expect(presenter.screen.footerError == nil)
@@ -228,7 +379,7 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
     let presenter = shown(try output(things: [thingJSON("a")]))
     presenter.apply(.locked, now: now)
     #expect(presenter.screen.footerError == "A scan is running elsewhere. Flare tries again in 5 minutes.")
-    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.screen.tabs[.urgent] == ["a"])
 }
 
 @MainActor
@@ -239,7 +390,7 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
     #expect(presenter.screen.state == .needsUpdate)
     #expect(presenter.output == nil)
     #expect(presenter.screen.footerError == nil)
-    #expect(presenter.screen.nextUp == nil)
+    #expect(presenter.screen.tabs == Screen.emptyTabs)
 }
 
 // Rulings R187 and R209: a notification that the engine recorded and the
@@ -290,7 +441,7 @@ func everyResultEndsTheScanningState(kind: String) throws {
     #expect(presenter.screen.scanning)
     // A scan that runs keeps the last answer on screen, and the icon shows
     // no scan state (app stages design, section 4).
-    #expect(presenter.screen.nextUp == "a")
+    #expect(presenter.screen.tabs[.urgent] == ["a"])
     #expect(presenter.screen.icon == .attention(count: 1))
 
     let result: ScanResult =
@@ -341,7 +492,7 @@ func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
         #expect(presenter.screen == before, "\(kind)")
         #expect(presenter.thing("old") == nil, "\(kind)")
     default:
-        #expect(presenter.screen.nextUp == "old", "\(kind)")
+        #expect(presenter.screen.tabs[.urgent] == ["old"], "\(kind)")
         #expect(presenter.screen.footerError == before.footerError, "\(kind)")
     }
 }
@@ -388,33 +539,12 @@ func theLastScanIsOverdueAfterFourAndAHalfHours(age: TimeInterval, overdue: Bool
     let presenter = shown(try decodeScanOutput(data))
     let screen = presenter.screen
     // The fixture has two Today repos, one This week Mac thing and three
-    // Later things, so a real engine output fills every list but Today on
-    // this Mac.
+    // Later things, so a real engine output fills every tab.
     let today = presenter.output!.things.filter { $0.when == "today" }.map(\.id)
     #expect(screen.state == .things)
-    #expect(screen.nextUp == today.first)
-    #expect(presenter.todayRows.code == Array(today.dropFirst()))
-    #expect(presenter.todayRows.mac.isEmpty)
-    #expect(screen.thisWeek.count == 1)
-    #expect(screen.later.count == 3)
+    #expect(screen.tabs[.urgent] == today)
+    #expect(screen.tabs[.high]?.count == 1)
+    #expect(screen.tabs[.low]?.count == 3)
     #expect(screen.icon == .attention(count: 2))
-}
-
-// The rows below the card hold Today minus the shown thing, so the card may
-// show any Today thing and no thing shows twice or goes missing. The engine
-// order is m1, m2 (apps), c1, c2 (code).
-@MainActor
-@Test(arguments: [
-    (0, ["m2"], ["c1", "c2"]),  // the shown thing is the first
-    (1, ["m1"], ["c1", "c2"]),  // the shown thing is in apps
-    (2, ["m1", "m2"], ["c2"]),  // the shown thing is in code
-])
-func theRowsHoldTodayMinusTheShownThing(steps: Int, mac: [String], code: [String]) throws {
-    let presenter = shown(
-        try output(things: [
-            thingJSON("m1"), thingJSON("m2"), thingJSON("c1", place: "code"), thingJSON("c2", place: "code"),
-        ]))
-    for _ in 0..<steps { presenter.stepNextUp(.next) }
-    #expect(presenter.todayRows.mac == mac)
-    #expect(presenter.todayRows.code == code)
+    #expect(presenter.shownTab == .urgent)
 }

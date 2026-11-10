@@ -519,8 +519,8 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    presenter.stepNextUp(.next)
-    #expect(presenter.stepper.position == "2 of 3")
+    presenter.stepCard(.next)
+    #expect(presenter.stepper(for: .urgent).position == "2 of 3")
     let image = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "next-up-steps")
     expectPopoverSized(image, minHeight: 250)
@@ -534,7 +534,7 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    #expect(presenter.screen.nextUp == nil)
+    #expect(presenter.screen.tabs[.urgent]?.isEmpty == true)
     let image = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "later-only")
     // The header, the calm block and the strip; this output gives no footer.
