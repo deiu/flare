@@ -572,6 +572,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// A thing mark row that cannot be read hides nothing, so its thing
+	// shows; one line says so, because the person's ignore no longer holds.
+	if n := len(marksState.unread); n > 0 {
+		out.Errors = append(out.Errors, fmt.Sprintf("%d ignore rows could not be read, so their things show: %v", n, marksState.unread[0]))
+	}
 	// The thing marks already hid the findings in memory, so a failed write
 	// is an error line and not the end of the scan: the next recording scan
 	// follows the thing again from the same rows (R537).

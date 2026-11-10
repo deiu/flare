@@ -59,8 +59,8 @@ func EOLID(product, cycle string) string {
 	return "eol:" + product + ":" + cycle
 }
 
-// MarkPlace returns the place of a finding in a thing mark (R535, as the
-// controller widened it for Task 2 of the popover redesign):
+// MarkPlace returns the place of a finding in a thing mark (R535, which the
+// build widened to hold the package):
 // kind|ecosystem|name, after FormulaIdentity so that a Homebrew runtime and
 // its formula agree, then the <repo>:<lock file> part of the key for a code
 // package and the Dockerfile path for a base image. An ignore hides only

@@ -27,13 +27,40 @@ func TestThingMarksRoundTrip(t *testing.T) {
 	if err := d.AddThingMarks(in); err != nil {
 		t.Fatal(err)
 	}
-	got, err := d.ThingMarks()
-	if err != nil {
-		t.Fatal(err)
+	got, bad, err := d.ThingMarks()
+	if err != nil || len(bad) != 0 {
+		t.Fatal(err, bad)
 	}
 	want := []ThingMark{in[3], in[2], in[1], in[0]}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ThingMarks = %+v, want %+v (ordered by thing, flaw, place)", got, want)
+	}
+}
+
+// A row that cannot be read is left out with its own error, and the other
+// rows still come back, so one damaged row hides nothing and stops no scan.
+func TestAThingMarkThatCannotBeReadIsLeftOut(t *testing.T) {
+	tests := []struct{ name, column, value string }{
+		{"a bad date", "date", "not a date"},
+		{"bad keys", "keys", "{not json"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := openTemp(t)
+			if err := d.AddThingMarks([]ThingMark{tm("a", "CVE-1", "", "k1"), tm("b", "CVE-2", "", "k2")}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.db.Exec(`UPDATE thing_marks SET `+tc.column+` = ? WHERE thing_id = 'a'`, tc.value); err != nil {
+				t.Fatal(err)
+			}
+			got, bad, err := d.ThingMarks()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].ThingID != "b" || len(bad) != 1 {
+				t.Errorf("ThingMarks = %+v with %d bad, want only b and one bad row", got, len(bad))
+			}
+		})
 	}
 }
 
@@ -45,7 +72,7 @@ func TestAddThingMarksReplacesTheSameFlawAndPlace(t *testing.T) {
 	if err := d.AddThingMarks([]ThingMark{tm("t", "CVE-1", "p", "new")}); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := d.ThingMarks()
+	got, _, _ := d.ThingMarks()
 	if len(got) != 2 || !reflect.DeepEqual(got[0].Keys, []string{"new"}) || !reflect.DeepEqual(got[1].Keys, []string{"other"}) {
 		t.Fatalf("ThingMarks = %+v, want the p row replaced and the q row kept", got)
 	}
@@ -60,7 +87,7 @@ func TestDeleteThingMarksLeavesOtherThings(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("DeleteThingMarks = %d, %v; want 2", n, err)
 	}
-	got, _ := d.ThingMarks()
+	got, _, _ := d.ThingMarks()
 	if len(got) != 1 || got[0].ThingID != "b" {
 		t.Fatalf("ThingMarks = %+v, want only b", got)
 	}
@@ -111,7 +138,7 @@ func TestUpdateThingMarksMovesAndRefreshesInOneStep(t *testing.T) {
 			if err := d.UpdateThingMarks(tc.carry, tc.keys); err != nil {
 				t.Fatal(err)
 			}
-			got, _ := d.ThingMarks()
+			got, _, _ := d.ThingMarks()
 			if !reflect.DeepEqual(rowsOf(got), tc.want) {
 				t.Fatalf("rows = %v, want %v", rowsOf(got), tc.want)
 			}

@@ -18,6 +18,14 @@ import (
 	"github.com/deiu/flare/internal/things"
 )
 
+// ErrThingChanged means that the thing in the last saved scan holds a
+// finding key that the person did not see: another scan, such as the
+// agent's flare_scan or a terminal scan, saved the thing after the person
+// looked. An ignore then would hide a flaw that the person never saw, so
+// nothing is written (R538, narrowed by the final review of the popover
+// redesign).
+var ErrThingChanged = errors.New("engine: the thing changed since it was seen")
+
 // IgnoreThing stores the owner's ignore of one thing of the last saved scan:
 // one row for each flaw and place of the thing (R534, R535). A row holds the
 // tier and facts of the most urgent finding of its flaw and place, so a later
@@ -25,11 +33,19 @@ import (
 // version, so the ignore stays when the version changes. A flaw that the
 // thing gets later has no row and brings the thing back.
 //
+// With check, seen is the finding keys that the person saw, and IgnoreThing
+// returns ErrThingChanged when the saved thing holds a key that is not among
+// them (R538). A seen key that the saved thing no longer holds is fine: that
+// flaw was fixed, and the ignore hides less than the person asked. The app
+// always checks, also with no seen key, so a press with no keys is refused;
+// a terminal checks only when the person gives the keys.
+//
 // It returns ErrBadOptions for an empty reason or an ID that is not a thing
 // of the last saved scan, and ErrNoScan when no scan was saved. It never
 // returns ErrWouldReplaceReview, because the rows sit in their own table
-// and replace no review (R539). It takes engine.lock, as Mark does.
-func IgnoreThing(o Options, thingID, reason string) error {
+// and replace no review (R539). It takes engine.lock, as Mark does, so no
+// scan can save a new thing between the check and the write.
+func IgnoreThing(o Options, thingID, reason string, seen []string, check bool) error {
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("%w: an ignore needs a reason", ErrBadOptions)
 	}
@@ -54,6 +70,17 @@ func IgnoreThing(o Options, thingID, reason string) error {
 		}
 		if thing == nil {
 			return fmt.Errorf("%w: %q is not a thing of the last saved scan", ErrBadOptions, thingID)
+		}
+		if check {
+			saw := make(map[string]bool, len(seen))
+			for _, k := range seen {
+				saw[k] = true
+			}
+			for _, k := range thing.FindingKeys {
+				if !saw[k] {
+					return fmt.Errorf("%w: %q now holds the finding %q", ErrThingChanged, thingID, k)
+				}
+			}
 		}
 		fs, err := thingFindings(db, out.Findings, thing.FindingKeys)
 		if err != nil {
@@ -99,11 +126,19 @@ func IgnoreThing(o Options, thingID, reason string) error {
 // saved scan, active or marked (R538), so that "Show again" shows every flaw
 // again. With alsoAgent it removes the agent's key marks there too (R538
 // changes engine design 12.5 for it). This function cannot tell who calls
-// it: the CLI sets alsoAgent only for --app, after the R189 check (Task 5),
+// it: the CLI sets alsoAgent only for --app, after the R189 check (R538),
 // so an agent or a script never removes the agent's marks this way. A thing
 // with nothing to remove is no error, because the state is the one asked
 // for. A data folder with no engine database gives ErrNoScan, as
 // ClearTomorrow does.
+//
+// It also removes the rows of every old thing ID that a scan would follow to
+// this thing (R537, followedFrom). A dry scan follows the rows in memory
+// only, so after an ID change the rows stay under the old ID while the
+// output names the new one, and the app's Show again sends the new ID.
+// Without this the next dry scan would follow the old rows again and hide
+// the thing again; with notifications off every scan of the app is dry
+// (R180), so the thing would never come back.
 func UnignoreThing(o Options, thingID string, alsoAgent bool) error {
 	if err := needDatabase(o); err != nil {
 		return err
@@ -137,9 +172,54 @@ func UnignoreThing(o Options, thingID string, alsoAgent bool) error {
 				}
 			}
 		}
+		// A row that cannot be read hides nothing, so it needs no follow.
+		rows, _, err := db.ThingMarks()
+		if err != nil {
+			return err
+		}
+		for _, old := range followedFrom(thingID, rows, slices.Concat(out.Findings, out.Marked)) {
+			if _, err := db.DeleteThingMarks(old); err != nil {
+				return err
+			}
+		}
 		_, err = db.DeleteThingMarks(thingID)
 		return err
 	})
+}
+
+// followedFrom gives each old thing ID whose rows a scan of the findings fs
+// would follow to thingID by the rule of followThingMarks (R537): an orphan,
+// with rows and no finding in fs, whose keys hold every finding key of the
+// thing. It differs from followRows in two ways, both for Show again: it
+// leaves out the rows of thingID itself, because Show again deletes them and
+// the next scan then finds the thing with no rows; and it gives every such
+// orphan, not only the first, because the next scan would else follow the
+// next one.
+func followedFrom(thingID string, rows []edb.ThingMark, fs []finding.Finding) []string {
+	byThing := map[string][]string{}
+	for _, f := range fs {
+		// The same grouping as followRows, so both agree on the keys.
+		if f.Tier == finding.Hidden {
+			continue
+		}
+		id, _, _ := things.ID(f.Component)
+		byThing[id] = append(byThing[id], f.Key)
+	}
+	found := map[string][]string{thingID: byThing[thingID]}
+	orphans := map[string][]string{}
+	for _, m := range rows {
+		if _, ok := byThing[m.ThingID]; ok || m.ThingID == thingID {
+			continue
+		}
+		orphans[m.ThingID] = append(orphans[m.ThingID], m.Keys...)
+	}
+	var olds []string
+	for _, old := range slices.Sorted(maps.Keys(orphans)) {
+		if followThingMarks(map[string][]string{old: orphans[old]}, found)[thingID] == old {
+			olds = append(olds, old)
+		}
+	}
+	return olds
 }
 
 // savedThings reads the last saved scan and its things. It returns ErrNoScan
@@ -207,14 +287,22 @@ func thingFlawOf(f finding.Finding) edb.ThingFlaw {
 type thingMarkState struct {
 	carry map[string]string
 	keys  map[edb.ThingFlaw][]string
+	// unread is one error for each row that could not be read. Such a row
+	// hides nothing, and the scan says so in one error line.
+	unread []error
 }
 
 // followRows applies the follow of R537 to the rows in memory: each new
 // thing ID of followThingMarks gets a copy of every row of its old ID, and
 // the old rows that gave a copy go, as UpdateThingMarks does in the
 // database, so that a dry scan hides what the recording scan hides. Hidden
-// findings are left out of the grouping, because they make no thing and
-// the ignore never saw their keys.
+// findings are left out of the grouping, because they make no thing: an old
+// ID whose findings are all hidden has no thing and is an orphan, and the
+// keys of a new thing are those of the findings that make it, which are the
+// keys that the ignore stored. A row's keys can also hold hidden keys after
+// a recording scan (hiddenKeys keeps every finding that the row hid); they
+// change nothing, because a follow only asks that the new thing's keys are
+// among them.
 func followRows(rows []edb.ThingMark, fs []finding.Finding) ([]edb.ThingMark, map[string]string) {
 	if len(rows) == 0 {
 		return rows, nil

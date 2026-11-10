@@ -56,31 +56,41 @@ func (d *DB) AddThingMarks(ms []ThingMark) error {
 	return tx.Commit()
 }
 
-// ThingMarks returns every thing mark, in a fixed order so that two scans
-// apply them the same way.
-func (d *DB) ThingMarks() ([]ThingMark, error) {
+// ThingMarks returns every thing mark that can be read, in a fixed order so
+// that two scans apply them the same way, and one error for each row that
+// cannot be read (a bad date or bad keys). Such a row is left out, so it
+// hides nothing and its thing shows: doubt shows the thing
+// (docs/conventions/doubt-means-not-sure.md), and one damaged row must not
+// stop every scan. The caller says so in the scan output. Facts that cannot
+// be read stay in the row, because finding.ApplyMarks already reads them as
+// no facts, which shows the finding. The last return is only for a failed
+// read of the table.
+func (d *DB) ThingMarks() ([]ThingMark, []error, error) {
 	rows, err := d.rd.Query(`SELECT thing_id, flaw_id, place, reason, date, tier, facts, keys FROM thing_marks ORDER BY thing_id, flaw_id, place`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var out []ThingMark
+	var bad []error
 	for rows.Next() {
 		var m ThingMark
 		var date, facts, keys string
 		if err := rows.Scan(&m.ThingID, &m.FlawID, &m.Place, &m.Reason, &date, &m.Tier, &facts, &keys); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if m.Date, err = time.Parse(time.RFC3339Nano, date); err != nil {
-			return nil, fmt.Errorf("edb: thing mark %q %q has a bad date %q: %w", m.ThingID, m.FlawID, date, err)
+			bad = append(bad, fmt.Errorf("edb: thing mark %q %q has a bad date %q: %w", m.ThingID, m.FlawID, date, err))
+			continue
 		}
 		m.Facts = json.RawMessage(facts)
 		if err := json.Unmarshal([]byte(keys), &m.Keys); err != nil {
-			return nil, fmt.Errorf("edb: thing mark %q %q has bad keys: %w", m.ThingID, m.FlawID, err)
+			bad = append(bad, fmt.Errorf("edb: thing mark %q %q has bad keys: %w", m.ThingID, m.FlawID, err))
+			continue
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	return out, bad, rows.Err()
 }
 
 // DeleteThingMarks removes every mark of one thing and says how many it

@@ -24,7 +24,13 @@ const (
 	// exitNoScan: `last` found no finished scan to print. It is not a
 	// failure: the app then knows that its first scan is really the first.
 	exitNoScan = 6
-	exitUsage  = 64 // no subcommand or an unknown one
+	// exitThingChanged: `mark --thing` refused an ignore, because the thing
+	// in the last saved scan holds a flaw that the person did not see
+	// (R538): another scan saved the thing after the person looked. Nothing
+	// was written. It is its own code, so the app can say that the thing
+	// changed, and not show it as a failure of the engine.
+	exitThingChanged = 7
+	exitUsage        = 64 // no subcommand or an unknown one
 )
 
 // buildKeys gives the feed keys of the build to the engine options. Nil means

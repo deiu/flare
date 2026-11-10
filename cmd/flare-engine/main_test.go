@@ -475,13 +475,18 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer db.Close()
-		marks, err := db.ThingMarks()
+		marks, _, err := db.ThingMarks()
 		if err != nil {
 			t.Fatal(err)
 		}
 		return len(marks)
 	}
 	const why = "Ignored in the Flare app on 2026-11-10"
+	// The app sends one --seen for each key that the person saw (R538).
+	var seenArgs []string
+	for _, k := range th.FindingKeys {
+		seenArgs = append(seenArgs, "--seen", k)
+	}
 	steps := []struct {
 		name     string
 		args     []string
@@ -495,7 +500,13 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		{"--thing with no reason is a usage error", []string{"--thing", th.ID}, true, false, exitUsage, nil},
 		{"--thing with no terminal is refused", []string{"--thing", th.ID, "--reason", why}, false, false, exitNotConfirmed, func() bool { return rows() == 0 }},
 		{"--thing from the app on an unknown thing is a usage error", []string{"--app", "--thing", "x", "--reason", why}, false, true, exitUsage, func() bool { return rows() == 0 }},
-		{"--thing from the app is done", []string{"--app", "--thing", th.ID, "--reason", why}, false, true, exitOK, func() bool { return rows() > 0 }},
+		{"--seen with --remove is a usage error", []string{"--app", "--thing", th.ID, "--remove", "--seen", requests}, false, true, exitUsage, nil},
+		{"--seen with --key is a usage error", []string{"--key", "k", "--reason", why, "--seen", requests}, true, false, exitUsage, nil},
+		{"--app and --seen from a shell is refused first", []string{"--app", "--thing", th.ID, "--reason", why, "--seen", requests}, false, false, exitNotConfirmed, func() bool { return rows() == 0 }},
+		{"--thing from the app with no --seen is refused as changed", []string{"--app", "--thing", th.ID, "--reason", why}, false, true, exitThingChanged, func() bool { return rows() == 0 }},
+		{"--thing from the app that saw one of two flaws is refused as changed", []string{"--app", "--thing", th.ID, "--reason", why, "--seen", requests}, false, true, exitThingChanged, func() bool { return rows() == 0 }},
+		{"--thing in a terminal that saw one of two flaws is refused as changed", []string{"--thing", th.ID, "--reason", why, "--seen", requests}, true, false, exitThingChanged, func() bool { return rows() == 0 }},
+		{"--thing from the app is done", append([]string{"--app", "--thing", th.ID, "--reason", why}, seenArgs...), false, true, exitOK, func() bool { return rows() > 0 }},
 		{"remove from the app is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
 		{"remove with nothing to remove is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
 	}
@@ -535,7 +546,7 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 	}
 	ignore := func() {
 		t.Helper()
-		if code := run(true, false, "--app", "--thing", th.ID, "--reason", why); code != exitOK {
+		if code := run(true, false, append([]string{"--app", "--thing", th.ID, "--reason", why}, seenArgs...)...); code != exitOK {
 			t.Fatalf("ignore: exit code = %d", code)
 		}
 		if got := scan(); len(got.Marked) != 2 {

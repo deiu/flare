@@ -31,7 +31,8 @@ var ErrNoFinding = errors.New("engine: no stored finding with this key")
 // rows of a thing with no finding go, in memory, to the new thing that holds
 // only findings that those rows hid. state says what a recording scan
 // stores: the moves, and for each row the finding keys that it hid in this
-// scan. applyMarks writes nothing, because a dry scan and the summary call
+// scan; it also holds the rows that could not be read, which hide nothing
+// (edb.ThingMarks). applyMarks writes nothing, because a dry scan and the summary call
 // it too.
 //
 // follow is false for the summary: the saved scan holds only the active
@@ -43,10 +44,11 @@ func applyMarks(db *edb.DB, fs []finding.Finding, follow bool) (active, marked [
 	if err != nil {
 		return nil, nil, state, err
 	}
-	tm, err := db.ThingMarks()
+	tm, unread, err := db.ThingMarks()
 	if err != nil {
 		return nil, nil, state, err
 	}
+	state.unread = unread
 	if follow {
 		tm, state.carry = followRows(tm, fs)
 	}

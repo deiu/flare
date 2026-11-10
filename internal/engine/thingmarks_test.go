@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,10 +33,11 @@ func writeRequirements(t *testing.T, dir, pins string) {
 	}
 }
 
-// ignoreAt ignores a thing at testNow plus h hours.
+// ignoreAt ignores a thing at testNow plus h hours, as a terminal does with
+// no seen keys, so it checks none.
 func ignoreAt(t *testing.T, o Options, h int, id string) {
 	t.Helper()
-	if err := IgnoreThing(at(o, h), id, ignoreReason); err != nil {
+	if err := IgnoreThing(at(o, h), id, ignoreReason, nil, false); err != nil {
 		t.Fatalf("IgnoreThing: %v", err)
 	}
 }
@@ -45,7 +48,7 @@ func thingMarks(t *testing.T, o Options) []edb.ThingMark {
 	var rows []edb.ThingMark
 	if err := withDB(o, func(db *edb.DB) error {
 		var err error
-		rows, err = db.ThingMarks()
+		rows, _, err = db.ThingMarks()
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -195,7 +198,7 @@ func TestIgnoreRefusesWhatItCannotMark(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := IgnoreThing(tt.o, tt.id, tt.reason); !errors.Is(err, tt.want) {
+			if err := IgnoreThing(tt.o, tt.id, tt.reason, nil, false); !errors.Is(err, tt.want) {
 				t.Errorf("IgnoreThing = %v, want %v", err, tt.want)
 			}
 		})
@@ -208,9 +211,59 @@ func TestIgnoreRefusesWhatItCannotMark(t *testing.T) {
 	}
 }
 
+// The defect I1 of the final review of the popover redesign: another scan
+// saves the thing between the person's look and the press, so the press
+// must not mark a flaw that the person never saw (R538). Only a key that
+// the person did not see refuses; a key that left the thing does not.
+func TestIgnoreRefusesAThingWithAFlawThatWasNotSeen(t *testing.T) {
+	const pillow, both = "pillow==9.5.0\n", "pillow==9.5.0\nrequests==2.31.0\n"
+	tests := []struct {
+		name        string
+		look, saved string
+		noSeen      bool
+		check       bool
+		want        error
+	}{
+		{"a flaw that came after the look is refused", pillow, both, false, true, ErrThingChanged},
+		{"a flaw that left after the look is fine", both, pillow, false, true, nil},
+		{"the flaws of the look are fine", both, both, false, true, nil},
+		{"a check with no seen key is refused", pillow, pillow, true, true, ErrThingChanged},
+		{"no check marks the saved thing", pillow, both, true, false, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := resolved(t, t.TempDir())
+			writeRequirements(t, repo, tt.look)
+			o := tomorrowOptions(t, repo)
+			seen := repoThing(t, scanAt(t, o, 1, true), repo)
+			writeRequirements(t, repo, tt.saved)
+			saved := repoThing(t, scanAt(t, o, 2, true), repo)
+			keys := seen.FindingKeys
+			if tt.noSeen {
+				keys = nil
+			}
+			err := IgnoreThing(at(o, 3), seen.ID, ignoreReason, keys, tt.check)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("IgnoreThing = %v, want %v", err, tt.want)
+			}
+			var hid []string
+			for _, r := range thingMarks(t, o) {
+				hid = append(hid, r.Keys...)
+			}
+			want := saved.FindingKeys
+			if tt.want != nil {
+				want = nil
+			}
+			if !slices.Equal(sorted(hid), sorted(want)) {
+				t.Errorf("rows hide %v, want %v", hid, want)
+			}
+		})
+	}
+}
+
 // TestANewPackageWithTheSameFlawBringsTheThingBack checks the place of a
 // thing mark on findings built by hand, because the test feed has no two
-// packages of one thing that share a flaw ID (R535, widened for Task 2).
+// packages of one thing that share a flaw ID (R535, widened to hold the package).
 func TestANewPackageWithTheSameFlawBringsTheThingBack(t *testing.T) {
 	const repo = "/code/app"
 	formula := func(name, version string) inventory.Component {
@@ -473,7 +526,7 @@ func TestAThingWithRowsOfItsOwnKeepsThem(t *testing.T) {
 func renameThingMarks(t *testing.T, o Options, from, to string) {
 	t.Helper()
 	if err := withDB(o, func(db *edb.DB) error {
-		rows, err := db.ThingMarks()
+		rows, _, err := db.ThingMarks()
 		if err != nil {
 			return err
 		}
@@ -534,6 +587,53 @@ func TestAnIgnoreFollowsItsThingToANewID(t *testing.T) {
 	var facts finding.Facts
 	if err := json.Unmarshal(r.Facts, &facts); err != nil || !reflect.DeepEqual(facts, finding.FactsOf(pillow)) {
 		t.Errorf("carried row facts = %s, want those of %s", r.Facts, pillow.Key)
+	}
+}
+
+// TestShowAgainRemovesTheRowsThatADryScanFollowed is the defect I2 of the
+// final review of the popover redesign: after a dry scan followed the rows
+// of an old thing ID in memory (R537), Show again named the new ID, removed
+// no row, and the next dry scan hid the thing again. With notifications off
+// every scan of the app is dry (R180), so the thing never came back.
+func TestShowAgainRemovesTheRowsThatADryScanFollowed(t *testing.T) {
+	o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
+	const oldID = "repo|/old/place"
+	renameThingMarks(t, o, th.ID, oldID)
+	out := scanAt(t, o, 2, true)
+	if hasRepoThing(t, out, repo) {
+		t.Fatal("the dry scan lists the repo, want it hidden by the followed rows")
+	}
+	if !strings.Contains(string(out.Ignored), th.ID) {
+		t.Fatalf("ignored = %s, want %s", out.Ignored, th.ID)
+	}
+	if err := UnignoreThing(at(o, 3), th.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	out = scanAt(t, o, 4, true)
+	if !hasRepoThing(t, out, repo) {
+		t.Errorf("after Show again the dry scan still hides the repo; rows %v", thingIDsOf(thingMarks(t, o)))
+	}
+}
+
+// A thing mark row that cannot be read hides nothing: the thing shows
+// (doubt shows the thing) and the scan says so in an error line, in place
+// of failing every scan.
+func TestAThingMarkThatCannotBeReadShowsTheThing(t *testing.T) {
+	o, repo, _ := ignoredRepo(t, "pillow==9.5.0\n")
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`UPDATE thing_marks SET keys = '{not json'`); err != nil {
+		t.Fatal(err)
+	}
+	clean := scanAt(t, o, 2, true)
+	if !hasRepoThing(t, clean, repo) {
+		t.Errorf("things do not list the repo whose ignore cannot be read")
+	}
+	if len(clean.Errors) == 0 {
+		t.Errorf("errors = %v, want a line about the row", clean.Errors)
 	}
 }
 
