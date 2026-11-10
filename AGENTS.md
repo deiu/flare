@@ -40,8 +40,8 @@ feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift
   parts A and B, the agent dry run fixes check in section 4g, and the
   macOS 15 support check in section 4h, the feed workflow handover
   check in section 4i, the Claude Desktop button check in section 4j, and
-  the kernel headers check in section 4k, and the app guidance check in
-  section 4l), the
+  the kernel headers check in section 4k, the app guidance check in
+  section 4l, and the Next up card steps check in section 4m), the
   owner's "please verify" lists
   and the decisions that wait for the owner.
 

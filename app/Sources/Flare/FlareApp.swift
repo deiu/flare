@@ -322,6 +322,15 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in await teller.refreshPermission() }
                 })
         }
+        // The Next up card shows its first thing again each time the popover
+        // opens. A window that becomes key is the popover's panel opening
+        // (or the Settings window, where the reset does no harm).
+        permissionObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+            ) { [presenter] _ in
+                Task { @MainActor in presenter.popoverOpened() }
+            })
         // The same holds for start at login: the person approves Flare in
         // Login Items and comes back to the Settings window, which still
         // shows its tab, so the tab's own read does not run again (ruling

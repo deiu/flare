@@ -7,6 +7,9 @@ import SwiftUI
 
 struct NextUpCard: View {
     let thing: Thing
+    /// Nil when the card has one thing only: no step buttons then.
+    var stepper: NextUpStepper?
+    var step: (NextUpStepper.Direction) -> Void = { _ in }
     let open: () -> Void
 
     var body: some View {
@@ -46,6 +49,21 @@ struct NextUpCard: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 52)
+            if let stepper, stepper.showsButtons {
+                HStack(spacing: 10) {
+                    stepButton("Previous", symbol: "chevron.left", enabled: stepper.canGoPrevious, key: .leftArrow) {
+                        step(.previous)
+                    }
+                    Text(stepper.position)
+                        .font(Theme.font(11))
+                        .foregroundStyle(Theme.muted)
+                    stepButton("Next", symbol: "chevron.right", enabled: stepper.canGoNext, key: .rightArrow) {
+                        step(.next)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 52)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
@@ -55,6 +73,29 @@ struct NextUpCard: View {
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 4)
+    }
+}
+
+extension NextUpCard {
+    /// A link-style step button. The arrow keys are shortcuts of the two
+    /// buttons, so they work while the popover window is key and no text
+    /// field has the keyboard (the popover has none); no focus code is
+    /// needed. A disabled button ignores its key.
+    func stepButton(
+        _ word: String, symbol: String, enabled: Bool, key: KeyEquivalent, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                if key == .leftArrow { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
+                Text(word).font(Theme.font(11, .medium))
+                if key == .rightArrow { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
+            }
+            .foregroundStyle(enabled ? Theme.accent : Theme.muted.opacity(0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .keyboardShortcut(key, modifiers: [])
     }
 }
 

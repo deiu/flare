@@ -619,6 +619,18 @@ On 2026-11-09 the owner decided that the signed feed carries the update steps, a
 
 Tell the agent what looks wrong.
 
+## 4m. Next up card steps, please verify
+
+On 2026-11-10 the owner asked for "Previous" and "Next" links in the Next up card, to step through the most urgent things. An agent tested the stepping rule and drew the card with fakes. It did not open the installed app. Do these steps **(owner)** after `make app` and `make install`, with at least 3 Today things.
+
+1. **The links.** Open the popover. The card shows the most urgent thing, and under "How to fix" the words "Previous", "1 of N" and "Next". "Previous" is grey.
+2. **Stepping.** Click "Next". The card shows the second thing, and the list below shows the first thing in its place. Press the right and left arrow keys: the card steps the same way. At the last thing "Next" is grey and does nothing (no wrap-around).
+3. **How to fix.** On the second thing, click "How to fix". The detail view is the one of the second thing.
+4. **Start again.** Step to the second thing, close the popover and open it again: the card shows the first thing. Click "Scan now" and wait for the result with the card on the second thing: the card shows the first thing again.
+5. **One thing.** With only one Today thing, the card has no links.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

@@ -18,6 +18,10 @@ public struct Screen: Sendable, Equatable {
 
     public var state: State
     public var nextUp: Thing.ID?
+    /// The things that the Next up card steps through, most urgent first:
+    /// the Today things in the engine order, so its first one is `nextUp`.
+    /// With no Today thing it holds only the first This week thing.
+    public var cycle: [Thing.ID]
     public var todayMac: [Thing.ID]
     public var todayCode: [Thing.ID]
     public var thisWeek: [Thing.ID]
@@ -42,7 +46,7 @@ public struct Screen: Sendable, Equatable {
     public var laterScanGaveNoOutput: Bool
 
     static let initial = Screen(
-        state: .firstScan, nextUp: nil, todayMac: [], todayCode: [], thisWeek: [], later: [],
+        state: .firstScan, nextUp: nil, cycle: [], todayMac: [], todayCode: [], thisWeek: [], later: [],
         lastScan: nil, footerWarning: nil, footerError: nil, icon: .noResult, scanning: false, noSavedScan: false,
         laterScanGaveNoOutput: false)
 
@@ -78,6 +82,9 @@ public enum IconState: Sendable, Equatable {
 @MainActor public final class Presenter: ObservableObject {
     @Published public private(set) var screen = Screen.initial
     @Published public private(set) var output: ScanOutput?
+    /// Which thing the Next up card shows. It is made again with each
+    /// output, so a new scan shows the first thing again.
+    @Published private(set) var stepper = NextUpStepper(ids: [])
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means that the sync is stuck or that the publisher has not
@@ -89,6 +96,18 @@ public enum IconState: Sendable, Equatable {
     nonisolated static let secondsPerDay: TimeInterval = 86_400
 
     public init() {}
+
+    /// popoverOpened shows the first thing in the Next up card again. The
+    /// app calls it when the popover's window opens, because that window
+    /// keeps its views between opens.
+    public func popoverOpened() {
+        stepper = NextUpStepper(ids: stepper.ids)
+    }
+
+    /// stepNextUp moves the Next up card one thing back or forward.
+    func stepNextUp(_ direction: NextUpStepper.Direction) {
+        stepper.step(direction)
+    }
 
     /// scanStarted shows that a scan runs. It keeps the last answer on
     /// screen, because the scan may fail and the last good answer must stay.
@@ -109,6 +128,7 @@ public enum IconState: Sendable, Equatable {
         case .output(let new):
             output = new
             screen = Self.screen(for: new, now: now)
+            stepper = NextUpStepper(ids: screen.cycle)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.laterScanGaveNoOutput = true
@@ -119,6 +139,7 @@ public enum IconState: Sendable, Equatable {
             output = nil
             screen = Screen.initial
             screen.state = .needsUpdate
+            stepper = NextUpStepper(ids: [])
         }
     }
 
@@ -143,6 +164,7 @@ public enum IconState: Sendable, Equatable {
             next.footerError = screen.footerError
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             screen = next
+            stepper = NextUpStepper(ids: next.cycle)
         case .noSavedScan:
             screen.noSavedScan = true
         case .failed:
@@ -243,6 +265,7 @@ public enum IconState: Sendable, Equatable {
         var screen = Screen.initial
         screen.state = nextUp == nil && later.isEmpty ? .allClear : .things
         screen.nextUp = nextUp?.id
+        screen.cycle = today.isEmpty ? (nextUp.map { [$0.id] } ?? []) : today.map(\.id)
         // A place that this app does not know goes to "Apps and tools", for the
         // same reason as an unknown time word (ruling R131).
         screen.todayMac = todayRest.filter { $0.place != "code" }.map(\.id)

@@ -481,6 +481,31 @@ private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws ->
     return try decodeScanOutput(Data(json.utf8))
 }
 
+// The Next up card with its Previous and Next links on a list of three Today
+// things, stepped once, so both links are on and the position reads "2 of 3".
+@MainActor
+@Test func theNextUpCardRendersItsStepLinks() throws {
+    func today(_ i: Int) -> String {
+        """
+        {"id": "app|/Applications/App \(i).app", "place": "mac", "kind": "app", "name": "App \(i)",
+         "location": "/Applications/App \(i).app", "when": "today",
+         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "relaunch", "label": "Relaunch, 1 min"},
+         "action": {"type": "update_app", "title": "Update App \(i) to 2.0"}, "flaws": 1, "critical": 1}
+        """
+    }
+    let json = #"{"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [\#((1...3).map(today).joined(separator: ","))]}"#
+    let output = try decodeScanOutput(Data(json.utf8))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    presenter.stepNextUp(.next)
+    #expect(presenter.stepper.position == "2 of 3")
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "next-up-steps")
+    expectPopoverSized(image, minHeight: 250)
+}
+
 // With only Later things there is no Next up card; board D's calm block
 // takes its place above the strip.
 @MainActor

@@ -178,23 +178,32 @@ public struct PopoverView: View {
 
     @ViewBuilder private var things: some View {
         let screen = presenter.screen
-        if let id = screen.nextUp, let thing = presenter.thing(id) {
-            NextUpCard(thing: thing) { router.stack.append(.detail(id)) }
+        let stepper = presenter.stepper
+        if let id = stepper.current ?? screen.nextUp, let thing = presenter.thing(id) {
+            NextUpCard(thing: thing, stepper: stepper, step: presenter.stepNextUp) {
+                router.stack.append(.detail(id))
+            }
         } else {
             // No Next up means no Today and no This week thing: only Later
             // has things. Board D shows its calm block for that day, so the
             // popover is not only a header and a strip.
             MessageBlock(symbol: "checkmark", title: "Nothing urgent today", line: "The things below can wait.")
         }
-        if !screen.todayMac.isEmpty {
+        // The card may show a later thing, and then the rows hold the first
+        // one in its place, so no thing shows twice and none goes missing.
+        let shown = stepper.current
+        let rest = screen.cycle.filter { $0 != shown }
+        let todayMac = screen.cycle.isEmpty ? screen.todayMac : rest.filter { presenter.thing($0)?.place != "code" }
+        let todayCode = screen.cycle.isEmpty ? screen.todayCode : rest.filter { presenter.thing($0)?.place == "code" }
+        if !todayMac.isEmpty {
             SectionLabel(title: "Apps and tools")
-            rows(screen.todayMac, more: .todayMac, moreWord: "more")
+            rows(todayMac, more: .todayMac, moreWord: "more")
         }
-        if !screen.todayCode.isEmpty {
-            SectionLabel(title: "In your code", trailing: repoCount(screen.todayCode.count))
-                .overlay(alignment: .top) { if !screen.todayMac.isEmpty { Rule() } }
-                .padding(.top, screen.todayMac.isEmpty ? 0 : 6)
-            rows(screen.todayCode, more: .todayCode, moreWord: screen.todayCode.count - Self.rowLimit == 1 ? "more repo" : "more repos")
+        if !todayCode.isEmpty {
+            SectionLabel(title: "In your code", trailing: repoCount(todayCode.count))
+                .overlay(alignment: .top) { if !todayMac.isEmpty { Rule() } }
+                .padding(.top, todayMac.isEmpty ? 0 : 6)
+            rows(todayCode, more: .todayCode, moreWord: todayCode.count - Self.rowLimit == 1 ? "more repo" : "more repos")
         }
         Spacer().frame(height: 6)
         strip
