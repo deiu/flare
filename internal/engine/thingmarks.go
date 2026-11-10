@@ -193,7 +193,9 @@ func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRec
 	return out
 }
 
-// thingFlawOf gives the row of the thing marks that covers a finding.
+// thingFlawOf gives the row of the thing marks that covers a finding. The
+// expand and the refresh of the keys both call it, so that a row hides the
+// same findings whose keys it then stores.
 func thingFlawOf(f finding.Finding) edb.ThingFlaw {
 	id, _, _ := things.ID(f.Component)
 	return edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}

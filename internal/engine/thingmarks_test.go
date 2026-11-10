@@ -420,14 +420,6 @@ func TestFollowThingMarks(t *testing.T) {
 			want:    map[string]string{},
 		},
 		{
-			// The caller leaves an ID with rows of its own out of found, so
-			// a thing that keeps its ID never takes the rows of another.
-			name:    "an ID that has rows of its own is never in found",
-			orphans: map[string][]string{"repo|/old": {"k1"}},
-			found:   map[string][]string{},
-			want:    map[string]string{},
-		},
-		{
 			name:    "a split of one orphan gives both new IDs",
 			orphans: map[string][]string{"repo|/old": {"k1", "k2"}},
 			found:   map[string][]string{"repo|/a": {"k1"}, "repo|/b": {"k2"}},
@@ -452,6 +444,27 @@ func TestFollowThingMarks(t *testing.T) {
 				t.Errorf("followThingMarks = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestAThingWithRowsOfItsOwnKeepsThem(t *testing.T) {
+	app := func(key string) finding.Finding {
+		return finding.Finding{
+			Key: key, VulnID: "CVE-1", Tier: finding.List,
+			Component: inventory.Component{Kind: inventory.KindApp, Name: "Kept", Location: inventory.Location{Path: "/Applications/Kept.app"}},
+		}
+	}
+	f := app("k1")
+	own := edb.ThingMark{ThingID: thingFlawOf(f).ThingID, FlawID: "CVE-1", Place: finding.MarkPlace(f), Tier: finding.List, Keys: []string{"k1"}}
+	// The orphan holds every key of the thing, so only the rule that a
+	// thing with rows of its own takes no copy keeps the thing's own rows.
+	orphan := edb.ThingMark{ThingID: "app|/Applications/Gone.app", FlawID: "CVE-1", Place: finding.MarkPlace(f), Tier: finding.Notify, Keys: []string{"k1", "k2"}}
+	rows, carry := followRows([]edb.ThingMark{own, orphan}, []finding.Finding{f})
+	if len(carry) != 0 {
+		t.Errorf("carry = %v, want none", carry)
+	}
+	if !reflect.DeepEqual(rows, []edb.ThingMark{own, orphan}) {
+		t.Errorf("rows = %+v, want the thing's own row and the orphan unchanged", rows)
 	}
 }
 
@@ -506,8 +519,21 @@ func TestAnIgnoreFollowsItsThingToANewID(t *testing.T) {
 	if hasRepoThing(t, out, repo) {
 		t.Errorf("a recording scan lists the repo, want it still ignored")
 	}
-	if got := thingIDsOf(thingMarks(t, o)); !slices.Equal(got, []string{th.ID}) {
-		t.Errorf("after a recording scan the rows have IDs %v, want only %s", got, th.ID)
+	rows := thingMarks(t, o)
+	if got := thingIDsOf(rows); !slices.Equal(got, []string{th.ID}) {
+		t.Fatalf("after a recording scan the rows have IDs %v, want only %s", got, th.ID)
+	}
+	// The carried row keeps what the ignore stored, and its keys name the
+	// finding that it hid under the new ID.
+	pillow := findingOf(t, out.Marked, "pillow")
+	r := rows[0]
+	if len(rows) != 1 || r.FlawID != pillow.VulnID || r.Place != finding.MarkPlace(pillow) || r.Reason != ignoreReason ||
+		!r.Date.Equal(testNow.Add(time.Hour)) || r.Tier != pillow.Tier || !slices.Equal(r.Keys, []string{pillow.Key}) {
+		t.Errorf("carried rows = %+v, want one row of %s with the ignore's reason, date and tier and the key %s", rows, pillow.VulnID, pillow.Key)
+	}
+	var facts finding.Facts
+	if err := json.Unmarshal(r.Facts, &facts); err != nil || !reflect.DeepEqual(facts, finding.FactsOf(pillow)) {
+		t.Errorf("carried row facts = %s, want those of %s", r.Facts, pillow.Key)
 	}
 }
 
@@ -526,5 +552,46 @@ func TestARecordingScanRefreshesTheKeysOfAThingMark(t *testing.T) {
 	rows = thingMarks(t, o)
 	if len(rows) != 1 || !slices.Equal(rows[0].Keys, []string{pillow.Key}) {
 		t.Errorf("after a recording scan rows = %+v, want one row with only the new key %s", rows, pillow.Key)
+	}
+}
+
+func TestTheSummaryCountsAFindingThatLeftAnIgnoredThing(t *testing.T) {
+	a, b := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+	writeRequirements(t, a, "requests==2.31.0\n")
+	writeRequirements(t, b, "pillow==9.5.0\n")
+	o := tomorrowOptions(t, a, b)
+	out := scanAt(t, o, 1, true)
+	ignored := repoThing(t, out, a)
+	ignoreAt(t, o, 1, ignored.ID)
+	// A row of the ignored repo for the pillow finding, as if pillow was in
+	// that repo at the ignore and then moved to another thing ID with the
+	// same key (R458 keeps the keys when the group changes). The ignored
+	// repo keeps its requests finding, so it is no orphan in the scan.
+	pillow := findingOf(t, out.Findings, "pillow")
+	facts, err := json.Marshal(finding.FactsOf(pillow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withDB(o, func(db *edb.DB) error {
+		return db.AddThingMarks([]edb.ThingMark{{
+			ThingID: ignored.ID, FlawID: pillow.VulnID, Place: finding.MarkPlace(pillow), Reason: ignoreReason,
+			Date: testNow, Tier: pillow.Tier, Facts: facts, Keys: []string{pillow.Key},
+		}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out = scanAt(t, o, 2, false)
+	if !slices.Contains(repoThing(t, out, b).FindingKeys, pillow.Key) {
+		t.Fatalf("the scan does not show %s in its own repo", pillow.Key)
+	}
+	// Pillow alerted in that scan, so it is no new item (ruling R75); it
+	// still counts as open while the scan shows it.
+	s, err := Summary(o, false, testNow.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Open != 1 {
+		t.Errorf("summary has %d open, want the pillow finding that the scan shows", s.Open)
 	}
 }

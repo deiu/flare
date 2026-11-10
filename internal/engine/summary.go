@@ -57,8 +57,10 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		// The saved findings are the active ones of their scan. A mark made
 		// since then must count too, or the summary would show the finding
 		// that the person just marked as news. The marks compare facts, so
-		// they are applied after FactsOf.
-		active, _, _, err := applyMarks(db, out.Findings)
+		// they are applied after FactsOf. The thing marks match by their
+		// stored thing ID only (R537): the scan that saved the findings did
+		// the follow.
+		active, _, _, err := applyMarks(db, out.Findings, false)
 		if err != nil {
 			return err
 		}

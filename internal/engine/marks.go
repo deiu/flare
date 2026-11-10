@@ -33,7 +33,12 @@ var ErrNoFinding = errors.New("engine: no stored finding with this key")
 // stores: the moves, and for each row the finding keys that it hid in this
 // scan. applyMarks writes nothing, because a dry scan and the summary call
 // it too.
-func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Finding, state thingMarkState, err error) {
+//
+// follow is false for the summary: the saved scan holds only the active
+// findings of its scan, so every thing that is wholly ignored would look
+// like a thing with no finding and give its rows to a thing that the scan
+// showed. The scan that saved the findings already followed.
+func applyMarks(db *edb.DB, fs []finding.Finding, follow bool) (active, marked []finding.Finding, state thingMarkState, err error) {
 	marks, err := db.Marks()
 	if err != nil {
 		return nil, nil, state, err
@@ -42,7 +47,9 @@ func applyMarks(db *edb.DB, fs []finding.Finding) (active, marked []finding.Find
 	if err != nil {
 		return nil, nil, state, err
 	}
-	tm, state.carry = followRows(tm, fs)
+	if follow {
+		tm, state.carry = followRows(tm, fs)
+	}
 	byRows := expandThingMarks(tm, fs)
 	active, marked = finding.ApplyMarks(fs, append(marks, byRows...))
 	state.keys = hiddenKeys(fs, byRows)

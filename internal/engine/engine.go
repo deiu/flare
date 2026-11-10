@@ -563,7 +563,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Marked findings are stored above like the others, so their first_seen
 	// survives and the mark command finds their key; they leave only the
 	// list and the notifications.
-	active, marked, marksState, err := applyMarks(db, fs)
+	active, marked, marksState, err := applyMarks(db, fs, true)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
