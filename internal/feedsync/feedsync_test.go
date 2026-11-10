@@ -1350,3 +1350,42 @@ func TestAnOlderManifestAfterANotModifiedAnswerIsStillNotNewer(t *testing.T) {
 		t.Errorf("stored ETag = %q, want the one of seq 5", v.ETag)
 	}
 }
+
+// TestSyncStoresTheFilterSetOfTheManifest checks ruling R521: each applied
+// sync stores the signed filter set, so that the next scan compares the
+// stamp of its things with the feed that made them. A manifest with none
+// deletes the stored one, and a "not newer" manifest is no plan for the
+// data, so its filter set is not stored.
+func TestSyncStoresTheFilterSetOfTheManifest(t *testing.T) {
+	owner, ownerPriv := keyPair(t)
+	db := openDB(t)
+	stamp := func(f string) func(*feed.Manifest) { return func(m *feed.Manifest) { m.Filters = f } }
+	steps := []struct {
+		name     string
+		seq      int64
+		edit     func(*feed.Manifest)
+		notNewer bool
+		want     string
+	}{
+		{"seq 1 with the set stores it", 1, stamp("1"), false, "1"},
+		{"seq 2 with none deletes it", 2, nil, false, ""},
+		{"seq 3 with the set stores it again", 3, stamp("1"), false, "1"},
+		{"an older seq 2 with another set keeps it", 2, stamp("2"), true, "1"},
+	}
+	for _, s := range steps {
+		res, err := Sync(context.Background(), db, folder(t, publishAs(t, ownerPriv, s.seq, s.edit)), trustOf(owner), []string{"npm"}, t.TempDir(), testAt)
+		if err != nil {
+			t.Fatalf("%s: %v", s.name, err)
+		}
+		if res.NotNewer != s.notNewer {
+			t.Fatalf("%s: NotNewer = %v, want %v", s.name, res.NotNewer, s.notNewer)
+		}
+		got, err := db.FeedFilters()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != s.want {
+			t.Errorf("%s: FeedFilters = %q, want %q", s.name, got, s.want)
+		}
+	}
+}

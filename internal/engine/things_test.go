@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/testfeed"
 	"github.com/deiu/flare/internal/things"
 )
 
@@ -191,6 +193,94 @@ func TestAThingThatLeavesAfterARuleChangeIsNotDone(t *testing.T) {
 			}
 			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
 				t.Errorf("%d stored things and %d done rows, want the row dropped with no done row", len(rows), len(doneRows))
+			}
+		})
+	}
+}
+
+// stampFeed signs the manifest of the feed folder again with the filter set
+// f at the same seq, as a pipeline with other filters would publish it. The
+// shards stay, so a sync of it applies nothing and stores only the stamp.
+func stampFeed(t *testing.T, dir, f string) {
+	t.Helper()
+	path := filepath.Join(dir, "manifest.json")
+	env, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := feed.LoadPublicKey(testfeed.PubKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv, err := feed.LoadPrivateKey(filepath.Join(testfeed.Root(), "test.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := feed.VerifyManifest(env, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Filters = f
+	if env, err = feed.SignManifest(m, priv); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, env, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone checks ruling R521
+// (Review Focus 5): when the filter set of the feed differs from the one
+// that made the stored things, a thing may leave only because a new filter
+// removed its findings, so it leaves with no done row, and the stamp of the
+// things becomes the feed's, so the next scan counts done things again. A
+// feed that names no set, as after a sync --reset or from an older
+// pipeline, is a change too. A dry scan comes first, as in the R471 test,
+// and must not use up the change.
+func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
+	tests := []struct {
+		name         string
+		stored, feed string
+		wantDone     int
+	}{
+		{"things with no stamp and a feed with the set", "", "1", 0},
+		{"things and feed with the same set", "1", "1", 1},
+		{"things with the set and a feed that names none", "1", "", 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := thingOptions(t, AreaMac)
+			stampFeed(t, o.FeedURL, tc.stored)
+			app := writeChrome(t, o.Root, "100.0.4896.60")
+			mustRun(t, at(o, 0))
+			stampFeed(t, o.FeedURL, tc.feed)
+			// The app stands in for findings that a new filter removes:
+			// either way the thing is gone from the scan.
+			if err := os.RemoveAll(app); err != nil {
+				t.Fatal(err)
+			}
+			dry := at(o, 1)
+			dry.NoNotifyState = true
+			if _, done, _ := outThings(t, mustRun(t, dry)); len(done) != tc.wantDone {
+				t.Errorf("done of the dry scan = %+v, want %d", done, tc.wantDone)
+			}
+			list, done, _ := outThings(t, mustRun(t, at(o, 2)))
+			if len(list) != 0 || len(done) != tc.wantDone {
+				t.Errorf("things %+v and done %+v, want no thing and %d done", list, done, tc.wantDone)
+			}
+			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != tc.wantDone {
+				t.Errorf("%d stored things and %d done rows, want none and %d", len(rows), len(doneRows), tc.wantDone)
+			}
+			var stamp string
+			if err := withDB(o, func(db *edb.DB) error {
+				var err error
+				stamp, err = db.ThingsFilters()
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if stamp != tc.feed {
+				t.Errorf("stamp of the things = %q, want the feed's %q", stamp, tc.feed)
 			}
 		})
 	}
@@ -735,7 +825,7 @@ func storedBeforeTheGroups(t *testing.T) idChange {
 		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
 		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
 	}
-	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, nil) }); err != nil {
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, "", nil) }); err != nil {
 		t.Fatal(err)
 	}
 	return idChange{o: o, out: out, rows: rows, newIDs: newIDs}

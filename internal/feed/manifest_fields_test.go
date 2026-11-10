@@ -86,7 +86,7 @@ func TestManifestWithoutNewFieldsVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Seq != 3 || !m.Expires.IsZero() || m.NextKey != "" || m.MovedTo != "" {
+	if m.Seq != 3 || !m.Expires.IsZero() || m.NextKey != "" || m.MovedTo != "" || m.Filters != "" {
 		t.Fatalf("old manifest read wrong: %+v", m)
 	}
 	// An unset field must not be written either, so an old engine and a new
@@ -96,10 +96,41 @@ func TestManifestWithoutNewFieldsVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := bodyOf(t, out)
-	for _, name := range []string{"expires", "next_key", "moved_to"} {
+	for _, name := range []string{"expires", "next_key", "moved_to", "filters"} {
 		if bytes.Contains(body, []byte(name)) {
 			t.Fatalf("unset field %s is in the body: %s", name, body)
 		}
+	}
+}
+
+// TestTheFilterSetIsSignedInTheManifest checks ruling R521: the filter set
+// is in the signed body, so a host cannot change it to make an engine count
+// findings as done. TestManifestWithoutNewFieldsVerifies checks that a
+// manifest from before the field reads as no set.
+func TestTheFilterSetIsSignedInTheManifest(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	m := sampleManifest()
+	m.Filters = FilterSet
+	env, err := SignManifest(m, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := VerifyManifest(env, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Filters != FilterSet {
+		t.Errorf("Filters = %q, want %q", got.Filters, FilterSet)
+	}
+	body, sig := bodyOf(t, env)
+	from := []byte(`"filters":"` + FilterSet + `"`)
+	if !bytes.Contains(body, from) {
+		t.Fatalf("the filter set is not in the signed body: %s", body)
+	}
+	changed := bytes.Replace(body, from, []byte(`"filters":"0"`), 1)
+	tampered, _ := json.Marshal(map[string]string{"body": base64.StdEncoding.EncodeToString(changed), "sig": sig})
+	if _, err := VerifyManifest(tampered, pub); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("a changed filter set gave %v, want ErrBadSignature", err)
 	}
 }
 

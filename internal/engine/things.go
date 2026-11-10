@@ -41,10 +41,14 @@ import (
 //     is, and the stored thing stays in the list with the reason, so a thing
 //     that Flare did not look at again never shows as done;
 //   - the stored things were made by the rules of another build (their
-//     cache version, edb.ThingsRules, is not cacheVersion): the row is
-//     dropped with no done row, because the thing may have left only
-//     because the match or scan rules changed, and progress must not count
-//     it as fixed (ruling R471);
+//     cache version, edb.ThingsRules, is not cacheVersion), or from a feed
+//     with another filter set (their stamp, edb.ThingsFilters, is not the
+//     edb.FeedFilters of the synced manifest): the row is dropped with no
+//     done row, because the thing may have left only because the match or
+//     scan rules changed or a filter of the feed removed its records, and
+//     progress must not count it as fixed (rulings R471 and R521). A feed
+//     that names no set, as after a sync --reset that could not sync again,
+//     differs from a stored set too, which is the safe side;
 //   - else it is done: the row is dropped and a done row keeps its last time
 //     word.
 //
@@ -77,7 +81,15 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rulesChanged := rules != cacheVersion
+	storedFilters, err := db.ThingsFilters()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	feedFilters, err := db.FeedFilters()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rulesOrFiltersChanged := rules != cacheVersion || storedFilters != feedFilters
 	quiet := map[string]bool{}
 	present := map[string]bool{}
 	for _, f := range marked {
@@ -157,7 +169,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 				continue
 			}
 			drop = append(drop, id)
-			if rulesChanged {
+			if rulesOrFiltersChanged {
 				continue
 			}
 			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})
@@ -177,7 +189,9 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		return nil, nil, nil, err
 	}
 	if record {
-		if err := db.SaveThings(put, drop, doneRows, cacheVersion, carry); err != nil {
+		// The things of this scan were made from the synced feed, so they
+		// take its filter set as their stamp.
+		if err := db.SaveThings(put, drop, doneRows, cacheVersion, feedFilters, carry); err != nil {
 			return nil, nil, nil, err
 		}
 	}

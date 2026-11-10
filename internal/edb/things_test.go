@@ -23,7 +23,7 @@ func thing(id string) ThingRow {
 
 func mustSaveThings(t *testing.T, d *DB, put []ThingRow, drop []string, done []DoneRow) {
 	t.Helper()
-	if err := d.SaveThings(put, drop, done, 1, nil); err != nil {
+	if err := d.SaveThings(put, drop, done, 1, "", nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,7 +68,7 @@ func TestSaveThingsIsOneTransaction(t *testing.T) {
 	dup := DoneRow{ID: "x", Body: []byte(`{}`), When: "today", DoneAt: thingsNow}
 	changed := thing("a")
 	changed.Place = "later"
-	err := d.SaveThings([]ThingRow{changed, thing("c")}, []string{"b"}, []DoneRow{dup, dup}, 1, nil)
+	err := d.SaveThings([]ThingRow{changed, thing("c")}, []string{"b"}, []DoneRow{dup, dup}, 1, "", nil)
 	if err == nil {
 		t.Fatal("SaveThings = nil, want the duplicate done row to fail")
 	}
@@ -78,6 +78,44 @@ func TestSaveThingsIsOneTransaction(t *testing.T) {
 	}
 	if done, _ := d.DoneSince(time.Time{}); len(done) != 0 {
 		t.Errorf("done rows after a failed save = %+v, want none", done)
+	}
+}
+
+// TestSaveThingsStoresTheFilterStamp checks ruling R521: the stamp names
+// the filter set of the feed that made the stored things, so it is written
+// in the same transaction as the rows, and a save that fails keeps the stamp
+// of the rows that stay.
+func TestSaveThingsStoresTheFilterStamp(t *testing.T) {
+	d := openTemp(t)
+	stamp := func() string {
+		t.Helper()
+		s, err := d.ThingsFilters()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got := stamp(); got != "" {
+		t.Fatalf("stamp of a new database = %q, want none", got)
+	}
+	if err := d.SaveThings([]ThingRow{thing("a")}, nil, nil, 1, "1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := stamp(); got != "1" {
+		t.Errorf("stamp after a save with \"1\" = %q", got)
+	}
+	dup := DoneRow{ID: "x", Body: []byte(`{}`), When: "today", DoneAt: thingsNow}
+	if err := d.SaveThings(nil, nil, []DoneRow{dup, dup}, 1, "2", nil); err == nil {
+		t.Fatal("SaveThings = nil, want the duplicate done row to fail")
+	}
+	if got := stamp(); got != "1" {
+		t.Errorf("stamp after a failed save = %q, want the \"1\" of the rows that stay", got)
+	}
+	if err := d.SaveThings(nil, nil, nil, 1, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := stamp(); got != "" {
+		t.Errorf("stamp after a save with no filter set = %q, want none", got)
 	}
 }
 

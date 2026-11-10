@@ -30,6 +30,9 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if err := d.SetMovedURL("https://b.example/feed", "https://a.example/feed"); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.SetFeedFilters("1"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Each value reads back before the reset, so an empty read after it
 	// means the reset removed it and not that the write never worked.
@@ -44,6 +47,9 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	}
 	if u, ok, err := d.MovedURL(); err != nil || !ok || u != "https://b.example/feed" {
 		t.Fatalf("MovedURL before reset: %q %v %v", u, ok, err)
+	}
+	if f, err := d.FeedFilters(); err != nil || f != "1" {
+		t.Fatalf("FeedFilters before reset: %q %v", f, err)
 	}
 
 	if err := d.ResetFeed(); err != nil {
@@ -69,6 +75,10 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	}
 	if from, err := d.MovedFrom(); len(from) != 0 || err != nil {
 		t.Errorf("moved_from after a reset: %v, %v", from, err)
+	}
+	// A reset is a change of the filter set for the next scan (ruling R521).
+	if f, err := d.FeedFilters(); f != "" || err != nil {
+		t.Errorf("feed_filters after a reset: %q, %v", f, err)
 	}
 }
 

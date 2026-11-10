@@ -1071,6 +1071,11 @@ func TestFeedFieldsRetireTheSignalsShardOnlyWithoutLegacySignals(t *testing.T) {
 			if !slices.Equal(f.Retired, r.want) {
 				t.Errorf("Fields.Retired = %v, want %v", f.Retired, r.want)
 			}
+			// Every publish carries the filter set of this build, whatever
+			// the config says (ruling R521).
+			if f.Filters != feed.FilterSet {
+				t.Errorf("Fields.Filters = %q, want %q", f.Filters, feed.FilterSet)
+			}
 		})
 	}
 }

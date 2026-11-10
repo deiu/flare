@@ -105,6 +105,19 @@ func (d *DB) ThingsRules() (int, error) {
 	return v, nil
 }
 
+// ThingsFilters returns the filter set of the feed that made the stored
+// things, which SaveThings writes, or "" when none is stored: a database of a
+// build before ruling R521, or things made from a feed whose manifest names
+// no filter set.
+func (d *DB) ThingsFilters() (string, error) {
+	var stored string
+	err := d.rd.QueryRow(`SELECT value FROM cache_meta WHERE key = 'things_filters'`).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return stored, err
+}
+
 // SaveThings replaces the rows of the given IDs, deletes the rows of drop, and
 // adds the done rows, in one transaction, so that a thing is never both left
 // stored and counted done by a half write. A done thing loses its
@@ -112,7 +125,9 @@ func (d *DB) ThingsRules() (int, error) {
 // thing that comes back later is a new item, and an old mark left behind
 // would hide it. rules is the cache version of the rules that made the
 // things; it is stored in the same transaction, so that ThingsRules always
-// names the rules of the rows that are stored (ruling R471).
+// names the rules of the rows that are stored (ruling R471). filters is the
+// filter set of the feed that the things were made from, and is stored the
+// same way for ThingsFilters (ruling R521).
 //
 // carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes
 // (ruling R474). The mark is copied with its end time and facts, and a new
@@ -120,13 +135,16 @@ func (d *DB) ThingsRules() (int, error) {
 // transaction as the drop of the old row, because once the old row is gone
 // no later scan can tell where its mark belongs. The old mark stays, and
 // the cleanup removes it once its thing has no row.
-func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int, carry map[string]string) error {
+func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int, filters string, carry map[string]string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('things_rules', ?)`, strconv.Itoa(rules)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('things_filters', ?)`, filters); err != nil {
 		return err
 	}
 	for _, id := range drop {

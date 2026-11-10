@@ -100,6 +100,9 @@ type Fields struct {
 	// DropShard after the manifest is in place, and removeUnlisted deletes
 	// their files (spec 5.7, R383).
 	Retired []string
+	// Filters is the filter set that the manifest names (feed.FilterSet,
+	// ruling R521). Empty sets none, as a pipeline before the field did.
+	Filters string
 }
 
 // Publish writes the files for run seq to outDir and returns the new manifest.
@@ -129,7 +132,7 @@ type Fields struct {
 // records than the manifest in outDir says it had (see Drop), Publish returns
 // a *DropError and writes nothing, unless acceptDrops is set (ruling R68).
 //
-// fields sets the expires, next_key and moved_to of the manifest.
+// fields sets the expires, next_key, moved_to and filters of the manifest.
 func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool, fields Fields) (feed.Manifest, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return feed.Manifest{}, errors.New("publish: invalid private key")
@@ -176,7 +179,7 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
 	}
 	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards)),
-		NextKey: fields.NextKey, MovedTo: fields.MovedTo}
+		NextKey: fields.NextKey, MovedTo: fields.MovedTo, Filters: fields.Filters}
 	if fields.ValidFor > 0 {
 		m.Expires = now.Add(fields.ValidFor)
 	}

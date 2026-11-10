@@ -22,10 +22,13 @@ type Manifest struct {
 	Seq       int64                `json:"seq"`
 	Shards    map[string]ShardInfo `json:"shards"`
 
-	// The next three fields are inside the signed body, never in the
+	// The next four fields are inside the signed body, never in the
 	// envelope, so a host or a proxy cannot change them (feed hosting spec
-	// 5.1 to 5.3). A manifest from before them reads as the zero values,
-	// which mean: no expiry, no key change and no move.
+	// 5.1 to 5.3, ruling R521). A manifest from before them reads as the zero
+	// values, which mean: no expiry, no key change, no move and no filter
+	// set. An engine of an older build ignores a field that it does not know,
+	// because json.Unmarshal skips unknown fields and the signature covers
+	// the body bytes, not the fields that a reader decodes.
 
 	// Expires is the time after which the engine treats the feed as expired.
 	Expires time.Time `json:"expires,omitzero"`
@@ -34,6 +37,10 @@ type Manifest struct {
 	NextKey string `json:"next_key,omitempty"`
 	// MovedTo is the absolute base URL where the feed now lives.
 	MovedTo string `json:"moved_to,omitempty"`
+	// Filters is the FilterSet of the pipeline that published the feed. An
+	// engine compares it with the stamp of its stored things, so that the
+	// findings that a new filter removes do not count as done (ruling R521).
+	Filters string `json:"filters,omitempty"`
 }
 
 // ShardInfo describes one shard.

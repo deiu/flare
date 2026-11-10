@@ -23,6 +23,7 @@ const (
 	metaAcceptedFrom    = "accepted_key_announcer"
 	metaFeedChecked     = "feed_checked"
 	metaFeedExpires     = "feed_expires"
+	metaFeedFilters     = "feed_filters"
 	metaFeedURL         = "feed_url"
 	metaMovedFrom       = "moved_from"
 )
@@ -243,6 +244,24 @@ func (d *DB) SetFeedExpires(t time.Time) error {
 
 // FeedExpires returns the signed expiry of the stored manifest.
 func (d *DB) FeedExpires() (time.Time, bool, error) { return d.getTime(metaFeedExpires) }
+
+// SetFeedFilters records the signed filter set of the stored manifest
+// (ruling R521). An empty set deletes it, because a manifest without the
+// field names none. It is a feed_meta row, so ResetFeed clears it too, and
+// the next scan then counts the filter set as changed.
+func (d *DB) SetFeedFilters(s string) error {
+	if s == "" {
+		return delMeta(d.db, metaFeedFilters)
+	}
+	return putMeta(d.db, metaFeedFilters, s)
+}
+
+// FeedFilters returns the filter set of the stored manifest, or "" when none
+// is stored.
+func (d *DB) FeedFilters() (string, error) {
+	s, _, err := getMeta(d.rd, metaFeedFilters)
+	return s, err
+}
 
 // MovedURL returns the feed URL that a signed move stored.
 func (d *DB) MovedURL() (string, bool, error) { return getMeta(d.rd, metaFeedURL) }

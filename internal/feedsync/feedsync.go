@@ -351,6 +351,12 @@ func syncFrom(ctx context.Context, db *edb.DB, src Source, trust Trust, need []s
 	if err := db.SetFeedExpires(m.Expires); err != nil {
 		return res, err
 	}
+	// The filter set is stored with the manifest that names it, so a scan
+	// compares its things with the filters of the data that it matched
+	// (ruling R521). A "not newer" sync returns before this and keeps it.
+	if err := db.SetFeedFilters(m.Filters); err != nil {
+		return res, err
+	}
 	// Like the shard marks, only a caller that gives a time wants the check
 	// time stored.
 	if !at.IsZero() {

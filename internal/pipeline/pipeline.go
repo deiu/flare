@@ -590,11 +590,13 @@ func retiredShards(cfg config.Config) []string {
 }
 
 // feedFields reads the manifest fields from cfg. Retired is not signed: it
-// only tells publish which shards to leave out. The next key must be
-// a public key that differs from the signing key: announcing the key that
-// already signs would be a rotation that changes nothing.
+// only tells publish which shards to leave out. Filters is no config key: it
+// is the filter set that this build's converters apply, so the manifest
+// always names the filters that made its records (ruling R521). The next
+// key must be a public key that differs from the signing key: announcing the
+// key that already signs would be a rotation that changes nothing.
 func feedFields(cfg config.Config, signing ed25519.PrivateKey) (publish.Fields, error) {
-	f := publish.Fields{ValidFor: cfg.ManifestValidFor, MovedTo: cfg.MovedTo, Retired: retiredShards(cfg)}
+	f := publish.Fields{ValidFor: cfg.ManifestValidFor, MovedTo: cfg.MovedTo, Retired: retiredShards(cfg), Filters: feed.FilterSet}
 	if cfg.NextKey == "" {
 		return f, nil
 	}

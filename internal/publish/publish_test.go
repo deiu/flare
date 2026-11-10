@@ -1184,13 +1184,26 @@ func TestPublishSetsExpiresNextKeyAndMovedTo(t *testing.T) {
 	}
 }
 
+func TestPublishPutsTheFilterSetInTheManifest(t *testing.T) {
+	e := newEnv(t)
+	seq := e.begin()
+	e.put("npm", "GHSA-1", "one", seq)
+	if _, err := Publish(e.st, e.out, seq, e.key, time.Hour, t0, false, Fields{Filters: feed.FilterSet}); err != nil {
+		t.Fatal(err)
+	}
+	// readManifest verifies the signature, so the filter set is signed.
+	if m := e.readManifest(); m.Filters != feed.FilterSet {
+		t.Errorf("manifest filters = %q, want %q", m.Filters, feed.FilterSet)
+	}
+}
+
 func TestPublishWithNoFieldsKeepsTheOldManifest(t *testing.T) {
 	e := newEnv(t)
 	seq := e.begin()
 	e.put("npm", "GHSA-1", "one", seq)
 	m := e.publish(seq, time.Hour, t0)
-	if !m.Expires.IsZero() || m.NextKey != "" || m.MovedTo != "" {
-		t.Errorf("manifest fields = %v, %q, %q; want none", m.Expires, m.NextKey, m.MovedTo)
+	if !m.Expires.IsZero() || m.NextKey != "" || m.MovedTo != "" || m.Filters != "" {
+		t.Errorf("manifest fields = %v, %q, %q, %q; want none", m.Expires, m.NextKey, m.MovedTo, m.Filters)
 	}
 }
 
