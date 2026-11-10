@@ -158,3 +158,44 @@ func TestFoldersCoverOnlyWhatTheScanRead(t *testing.T) {
 		})
 	}
 }
+
+// TestChosenGivesEachChosenFolderButNoCloudFolder checks the folders that
+// the proof that nothing uses an image needs (ruling R574): every chosen
+// folder, also one that is gone, cannot be read or cannot be opened, but
+// not a cloud folder in the home that the walk does not enter, which would
+// block the proof for good.
+func TestChosenGivesEachChosenFolderButNoCloudFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder with no permissions")
+	}
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(top, "home")
+	icloud := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+	locked := filepath.Join(top, "locked")
+	for _, p := range []string{icloud, locked} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	file := filepath.Join(top, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone, underFile := filepath.Join(top, "gone"), filepath.Join(file, "sub")
+
+	got := ResolveFolders([]string{home, gone, locked, underFile}).SkipHomeData(home)
+	if !slices.Contains(got.Cloud, icloud) {
+		t.Fatalf("cloud = %v, want iCloud Drive: the test needs a cloud folder", got.Cloud)
+	}
+	want := []string{home, gone, locked, underFile}
+	if c := got.Chosen(); !slices.Equal(slices.Sorted(slices.Values(c)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("Chosen = %v, want %v", c, want)
+	}
+}

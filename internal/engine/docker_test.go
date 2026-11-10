@@ -578,26 +578,60 @@ func TestAFolderThatCannotBeReadKeepsAnUnusedImageQuiet(t *testing.T) {
 	}
 }
 
-// TestAFolderWithABrokenDockerfileKeepsItsStoredUse checks R573: a folder in
-// which a Dockerfile cannot be read is not read in full, so the use that an
-// earlier scan read in that file still holds.
+// TestAFolderWithABrokenDockerfileKeepsItsStoredUse checks R573: a folder
+// that a scan cannot read in full keeps the use that an earlier scan read
+// there, also in a file that the scan read again, because the part that it
+// could not read may be the use.
 func TestAFolderWithABrokenDockerfileKeepsItsStoredUse(t *testing.T) {
-	a := filepath.Join(resolved(t, t.TempDir()), "a")
-	dockerfile := filepath.Join(a, "Dockerfile")
-	writeFile(t, dockerfile, "FROM worker:1\n")
-	writeFile(t, filepath.Join(a, "Dockerfile.dev"), "FROM debian:12\n")
-	o := ownerDockerOptions(t, a)
-	o.Docker = workerDocker(alpineImage(t)).connect
-	if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.Notify {
-		t.Fatalf("tier of the shipped image = %q, want %q", f.Tier, finding.Notify)
+	tests := []struct {
+		name   string
+		files  map[string]string // relative to the root
+		chosen []string          // relative to the root
+		change func(t *testing.T, root string)
+	}{
+		{
+			"a Dockerfile grows over the size limit",
+			map[string]string{"a/Dockerfile": "FROM worker:1\n", "a/Dockerfile.dev": "FROM debian:12\n"},
+			[]string{"a"},
+			func(t *testing.T, root string) {
+				writeFile(t, filepath.Join(root, "a", "Dockerfile"), "FROM worker:1\n"+strings.Repeat("# padding\n", 1<<17))
+			},
+		},
+		{
+			"a Compose image becomes a variable",
+			map[string]string{"a/compose.yaml": "services:\n  w:\n    image: worker:1\n"},
+			[]string{"a"},
+			func(t *testing.T, root string) {
+				writeFile(t, filepath.Join(root, "a", "compose.yaml"), "services:\n  w:\n    image: ${TAG}\n")
+			},
+		},
+		{
+			"a chosen folder inside another cannot be read",
+			map[string]string{"a/Dockerfile": "FROM debian:12\n", "a/b/Dockerfile": "FROM worker:1\n"},
+			[]string{"a", "a/b"},
+			func(t *testing.T, root string) { shut(t, filepath.Join(root, "a", "b")) },
+		},
 	}
-
-	// The file that ships the image grows over the size limit, so the scan
-	// cannot read what it uses.
-	writeFile(t, dockerfile, "FROM worker:1\n"+strings.Repeat("# padding\n", 1<<17))
-	out := mustRun(t, o)
-	if f := muslFinding(t, out); f.Tier != finding.Notify {
-		t.Errorf("tier = %q, want %q: the stored use of the Dockerfile holds", f.Tier, finding.Notify)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := resolved(t, t.TempDir())
+			for name, body := range tc.files {
+				writeFile(t, filepath.Join(root, name), body)
+			}
+			var chosen []string
+			for _, c := range tc.chosen {
+				chosen = append(chosen, filepath.Join(root, c))
+			}
+			o := ownerDockerOptions(t, chosen...)
+			o.Docker = workerDocker(alpineImage(t)).connect
+			if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.Notify {
+				t.Fatalf("tier of the used image = %q, want %q", f.Tier, finding.Notify)
+			}
+			tc.change(t, root)
+			if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.Notify {
+				t.Errorf("tier = %q, want %q: the stored use holds", f.Tier, finding.Notify)
+			}
+		})
 	}
 }
 

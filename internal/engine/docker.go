@@ -2,6 +2,8 @@ package engine
 
 import (
 	"encoding/json"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,13 +19,23 @@ import (
 // (all=1) in this scan: only then do the lists prove that no container uses
 // an image. files and read are the result of the Dockerfile walk: the use
 // that each Dockerfile and Compose file gave, and the chosen folders that it
-// read in full (R573).
+// read in full (R573). walked is the folders that the walk was given.
 type dockerRaw struct {
 	answered   bool
 	images     []docker.Image
 	containers []docker.Container
 	files      []docker.FileUse
 	read       []string
+	walked     inventory.Folders
+}
+
+// readInFull says whether the walk read path in full: it lies in a chosen
+// folder that the walk read in full, and no deeper chosen folder that holds
+// it was left unread. The walk does not list a chosen folder inside another
+// one as unread, so the folder above it can be in read while it is gone or
+// cannot be read (Covers lets the deeper folder win).
+func (r dockerRaw) readInFull(path string) bool {
+	return underAny(path, r.read) && r.walked.Covers(path)
 }
 
 // applyDockerUse puts the use of its image on each image package component,
@@ -42,30 +54,18 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 		now = o.Now
 	}
 	at := now()
-	readInFull := func(p string) bool { return underAny(p, raw.read) }
 	roots := chosen.Chosen()
-
-	var rows []edb.DockerFileRow
-	scanned := make(map[string]bool, len(raw.files))
-	for _, f := range raw.files {
-		body, err := json.Marshal(f)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		rows = append(rows, edb.DockerFileRow{Path: f.Path, Kind: f.Kind, JSON: body, ReadAt: at})
-		scanned[f.Path] = true
-	}
-	for _, p := range raw.read {
-		rows = append(rows, edb.DockerFileRow{Path: p, Kind: edb.DockerFileKindFolder, JSON: json.RawMessage(`{}`), ReadAt: at})
-	}
 
 	stored, err := db.DockerFiles()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	files := slices.Clone(raw.files)
 	complete := true
 	folderRow := map[string]bool{}
+	// kept holds the use of each stored file of a chosen folder that this
+	// scan did not read in full: a stored file in a folder that it read in
+	// full is gone, or this scan read it again.
+	kept := map[string]docker.FileUse{}
 	for _, r := range stored {
 		if !underAny(r.Path, roots) {
 			continue
@@ -74,9 +74,7 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 			folderRow[r.Path] = true
 			continue
 		}
-		// A file that this scan read gives its use of now, and a stored file
-		// in a folder that this scan read in full is gone.
-		if scanned[r.Path] || readInFull(r.Path) {
+		if raw.readInFull(r.Path) {
 			continue
 		}
 		var f docker.FileUse
@@ -86,12 +84,38 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 			complete = false
 			continue
 		}
-		files = append(files, f)
+		kept[r.Path] = f
 	}
 	for _, root := range roots {
-		if !readInFull(root) && !folderRow[root] {
+		if !raw.readInFull(root) && !folderRow[root] {
 			complete = false
 		}
+	}
+
+	// A file that this scan read in a folder that it did not read in full
+	// keeps the refs of its stored row too (R573): the part that the scan
+	// could not read, such as an image with a variable, may be the use.
+	var rows []edb.DockerFileRow
+	var files []docker.FileUse
+	scanned := make(map[string]bool, len(raw.files))
+	for _, f := range raw.files {
+		if old, ok := kept[f.Path]; ok {
+			f.Refs = mergeRefs(f.Refs, old.Refs)
+			delete(kept, f.Path)
+		}
+		body, err := json.Marshal(f)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		rows = append(rows, edb.DockerFileRow{Path: f.Path, Kind: f.Kind, JSON: body, ReadAt: at})
+		files = append(files, f)
+		scanned[f.Path] = true
+	}
+	for _, p := range raw.read {
+		rows = append(rows, edb.DockerFileRow{Path: p, Kind: edb.DockerFileKindFolder, JSON: json.RawMessage(`{}`), ReadAt: at})
+	}
+	for _, path := range slices.Sorted(maps.Keys(kept)) {
+		files = append(files, kept[path])
 	}
 	if !raw.answered {
 		return comps, nil, rows, nil
@@ -145,6 +169,17 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 		}
 	}
 	return out, nc, rows, nil
+}
+
+// mergeRefs returns refs with each ref of old that it lacks added.
+func mergeRefs(refs, old []docker.RefUse) []docker.RefUse {
+	out := slices.Clone(refs)
+	for _, r := range old {
+		if !slices.ContainsFunc(out, func(n docker.RefUse) bool { return reflect.DeepEqual(n, r) }) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // repoPage is the GitHub page of a repo folder, "" when it has none: the

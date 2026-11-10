@@ -574,7 +574,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// The use of files is a cache of facts, as the inputs are, so every scan
 	// stores it. A scan of other folders stores no row (R574), and only drops
 	// the rows under no folder of the owner.
-	readInFull := func(p string) bool { return underAny(p, dockerRaw.read) }
+	readInFull := dockerRaw.readInFull
 	if !ownFolders {
 		dockerRows, readInFull = nil, func(string) bool { return false }
 	}
@@ -1094,7 +1094,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 			out.add(res.Components, res.NotChecked, res.Errors, res.Inputs)
 			out.docker.dockerfiles = len(res.Errors) == 0
 			out.unread = res.Unread
-			out.dockerRaw.files, out.dockerRaw.read = res.Files, res.Read
+			out.dockerRaw.files, out.dockerRaw.read, out.dockerRaw.walked = res.Files, res.Read, env.folders
 		}
 	}
 	return out, nil
