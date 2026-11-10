@@ -1,0 +1,72 @@
+import Foundation
+
+// The fix steps on the card of the main view (popover redesign, spec 3.4;
+// ruling R544), and the words of the card label and of the link under
+// "Then" (spec 3.4 and 3.5, ruling R543). They hold no view code, so a test
+// reads them without drawing.
+
+/// CardLine is one line of the steps on the card.
+enum CardLine: Equatable {
+    /// A step, with its number on the card.
+    case step(number: Int, text: String)
+    /// A command in a code block. `copy` is what Copy gives, or nil when the
+    /// line is not safe to paste, and the block then has no Copy (ruling
+    /// R291).
+    case command(text: String, copy: String?)
+    /// The quiet "…" line that says the detail view has more.
+    case more
+}
+
+/// The most step lines that the card shows (ruling R544). More would push
+/// "Then" under the fold of a 13 inch screen, and the whole plan is one
+/// click away in the detail view.
+let cardLineLimit = 4
+
+/// cardLines gives the step lines of the card of `thing` (ruling R544). A
+/// repo with a plan shows its plan, as the detail view does
+/// (`DetailView.showsPlan`): folder by folder, each step title and then the
+/// commands of that step, each copied as the cd line of its folder
+/// (`planCopyLines`), because a command of a monorepo folder must run in
+/// that folder. Any other thing shows its action steps and then its command,
+/// copied as the detail view copies it (`ActionBlock.copyText`). The step
+/// numbers go on across the folders, so the card never shows "1." twice. A
+/// list longer than the limit is cut there and ends with `.more`.
+func cardLines(_ thing: Thing) -> [CardLine] {
+    var lines: [CardLine] = []
+    var number = 0
+    if thing.kind == "repo" && !thing.plan.isEmpty {
+        for folder in thing.plan {
+            for (step, copies) in zip(folder.steps, planCopyLines(folder)) {
+                number += 1
+                lines.append(.step(number: number, text: step.title))
+                for (command, copy) in zip(step.commands, copies) {
+                    lines.append(.command(text: command, copy: copy))
+                }
+            }
+        }
+    } else {
+        for step in thing.action.steps {
+            number += 1
+            lines.append(.step(number: number, text: step))
+        }
+        if !thing.action.command.isEmpty {
+            lines.append(.command(text: thing.action.command, copy: ActionBlock.copyText(thing.action)))
+        }
+    }
+    guard lines.count > cardLineLimit else { return lines }
+    return Array(lines.prefix(cardLineLimit)) + [.more]
+}
+
+/// cardLabel gives the small label over the title of the card (spec 3.4):
+/// "Do this first" only for the first thing of the Urgent tab, because only
+/// that one is the most urgent thing of all; else the tab's name.
+func cardLabel(tab: UrgencyTab, index: Int) -> String {
+    tab == .urgent && index == 0 ? "Do this first" : tab.title
+}
+
+/// thenLinkWords gives the words of the link under "Then" (ruling R543).
+/// With no thing after the rows the link still shows, as "See the whole
+/// list ›", because the whole list is also where the ignored things are.
+func thenLinkWords(moreAfter: Int) -> String {
+    moreAfter == 0 ? "See the whole list ›" : "\(moreAfter) more after these ›"
+}

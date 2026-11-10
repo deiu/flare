@@ -38,4 +38,6 @@ public enum Route: Equatable {
     case detail(Thing.ID)
     /// Every flaw of a thing, opened from its detail view.
     case flaws(Thing.ID)
+    /// The ignored things of every tab, from "Ignored · N ›" (ruling R549).
+    case ignored
 }

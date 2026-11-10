@@ -1,68 +1,66 @@
 import SwiftUI
 
-// The Next up card: the one thing to do first, above everything else (board
-// D, "one card first; the rest waits"). Stage 1 has no "Tomorrow" button
-// (app stages design, stage 1: no buttons that act), so the card has one
-// button, and it only opens the detail view.
+// The card of the main view: one thing of the shown tab, above everything
+// else (board D, "one card first; the rest waits"; popover redesign, spec
+// 3.4). Its icon, a small label, its title, its reason with its sign and its
+// effort, its fix steps, "View finding" and "Ignore", and the steps through
+// the tab (ruling R533). No button runs a command: a command line only
+// copies.
 
 struct NextUpCard: View {
     let thing: Thing
+    /// "Do this first" or the tab's name (cardLabel).
+    let label: String
     /// Nil when the card has one thing only: no step buttons then.
     var stepper: NextUpStepper?
     var step: (NextUpStepper.Direction) -> Void = { _ in }
+    /// Opens the detail view of the thing, as "How to fix" did.
     let open: () -> Void
+    /// Ignores the thing; nil hides the button, for a popover with no
+    /// controller (a render test that is not about it).
+    var ignore: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                ThingTile(thing: thing, size: 40, behind: Theme.cardFill)
+                ThingIcon(thing: thing, size: 40)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text("NEXT UP")
-                            .font(Theme.font(11, .medium))
-                            .kerning(0.66)
-                            .foregroundStyle(Theme.accent)
-                        Spacer(minLength: 0)
-                        ReasonPill(reason: thing.reason, notSure: thing.notSure)
-                    }
-                    RowTitleText(thing: thing, size: 18, weight: .semibold, lighter: .medium)
+                    // The label is written in plain case and drawn in
+                    // capitals, as board D draws its card label, so VoiceOver
+                    // reads words and not letters.
+                    Text(label)
+                        .textCase(.uppercase)
+                        .font(Theme.font(11, .medium))
+                        .kerning(0.66)
+                        .foregroundStyle(Theme.accent)
+                    RowTitleText(thing: thing, size: 17, weight: .semibold, lighter: .medium)
                         .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                        // Three lines hold the longest titles of the owner's
+                        // Mac; the full title is in the detail view.
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                    EffortLine(effort: thing.effort)
+                    reasonLine
                 }
             }
-            // The button is as wide as its words and starts under the title,
-            // because a full-width button was louder than the card's title
-            // (owner, 2026-11-06: "it's too big now").
-            Button(action: open) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.right.circle")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("How to fix").font(Theme.font(12, .semibold))
-                }
-                .foregroundStyle(Theme.ground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
-                .contentShape(Rectangle())
+            let lines = cardLines(thing)
+            if !lines.isEmpty {
+                CardStepLines(lines: lines)
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 52)
+            buttons
             if let stepper, stepper.showsButtons {
                 HStack(spacing: 10) {
                     stepButton("Previous", symbol: "chevron.left", enabled: stepper.canGoPrevious, key: .leftArrow) {
                         step(.previous)
                     }
+                    Spacer(minLength: 0)
                     Text(stepper.position)
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.muted)
+                    Spacer(minLength: 0)
                     stepButton("Next", symbol: "chevron.right", enabled: stepper.canGoNext, key: .rightArrow) {
                         step(.next)
                     }
-                    Spacer(minLength: 0)
                 }
-                .padding(.leading, 52)
             }
         }
         .padding(.horizontal, 14)
@@ -71,8 +69,52 @@ struct NextUpCard: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardBorder))
         .padding(.horizontal, 8)
-        .padding(.top, 6)
+        .padding(.top, 2)
         .padding(.bottom, 4)
+    }
+
+    /// The reason line (spec 3.4): the sign, the reason words in the reason
+    /// color, then "· " and the full effort words. It is one Text, so it
+    /// wraps as text and never cuts the effort.
+    private var reasonLine: some View {
+        let sign = ReasonSign.of(thing)
+        return Text("\(Image(systemName: sign.symbol)) \(thing.reason.label)\(Text(" · \(thing.effort.label)").foregroundStyle(Theme.muted))")
+            .font(Theme.font(12))
+            .foregroundStyle(sign.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// "View finding" is the main button, in the accent color, and "Ignore"
+    /// the soft one next to it (owner). Each is as wide as its words, because
+    /// a full-width button was louder than the card's title (owner,
+    /// 2026-11-06).
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button(action: open) {
+                Text("View finding")
+                    .font(Theme.font(12, .semibold))
+                    .foregroundStyle(Theme.ground)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 28)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let ignore {
+                Button(action: ignore) {
+                    Text("Ignore")
+                        .font(Theme.font(12, .medium))
+                        .foregroundStyle(Theme.soft)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Hide this until you show it again")
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 
@@ -91,6 +133,7 @@ extension NextUpCard {
                 if key == .rightArrow { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
             }
             .foregroundStyle(enabled ? Theme.accent : Theme.muted.opacity(0.5))
+            .frame(minHeight: 24)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -99,16 +142,33 @@ extension NextUpCard {
     }
 }
 
-/// EffortLine is the effort with a small clock, as under the card title and
-/// in the detail view of board D.
-struct EffortLine: View {
-    let effort: CodedLabel
+/// CardStepLines is the quiet block of fix steps on the card (ruling R544):
+/// the numbered steps, each command in a one-line code block with Copy, and
+/// "…" when the detail view has more.
+struct CardStepLines: View {
+    let lines: [CardLine]
 
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "clock").font(.system(size: 11))
-            Text(effort.label).font(Theme.font(12))
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                switch line {
+                case .step(let number, let text):
+                    Text("\(number). \(text)")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .command(let text, let copy):
+                    CodeBlock(
+                        text: text, copyText: copy, moreWords: "Show the full command",
+                        copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
+                case .more:
+                    Text("…")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.quiet)
+                        .accessibilityLabel("More steps in the finding")
+                }
+            }
         }
-        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

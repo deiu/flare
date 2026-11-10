@@ -394,15 +394,21 @@ struct CodeBlock: View {
     let copyText: String?
     let moreWords: String
     let copiedWords: String
+    /// With `oneLine` the block shows one line with no button that shows
+    /// more, as on the card of the main view (ruling R544), where the whole
+    /// command is one click away in the detail view. Copy still gives the
+    /// full text.
+    let oneLine: Bool
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(text: String, copyText: String?, moreWords: String, copiedWords: String) {
+    init(text: String, copyText: String?, moreWords: String, copiedWords: String, oneLine: Bool = false) {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords
         self.copiedWords = copiedWords
+        self.oneLine = oneLine
     }
 
     /// The lines that a long text shows before its button.
@@ -421,13 +427,13 @@ struct CodeBlock: View {
     }
 
     var body: some View {
-        let capped = Self.isLong(text) && !showsAll
+        let capped = !oneLine && Self.isLong(text) && !showsAll
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(capped ? Self.lines : nil)
+                    .lineLimit(oneLine ? 1 : capped ? Self.lines : nil)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

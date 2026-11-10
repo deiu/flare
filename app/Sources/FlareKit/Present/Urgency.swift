@@ -124,3 +124,27 @@ extension PendingIgnore.State {
     /// the ignored list until the next scan shows it.
     var asksBack: Bool { !hidesThing }
 }
+
+extension UrgencyTab {
+    /// The title of the calm block of this tab when it has no thing (ruling
+    /// R549). The line under it is the same for every tab.
+    var emptyTitle: String {
+        switch self {
+        case .urgent: "Nothing urgent left."
+        case .high: "Nothing left in High."
+        case .low: "Nothing left in Low."
+        }
+    }
+}
+
+/// emptyTabLink gives the tab that the calm block of an empty tab links to
+/// (ruling R549): the next less urgent tab with things, else the nearest
+/// more urgent one with things, or nil when no tab has a thing. The more
+/// urgent side takes the nearest tab too (a Task 10 ruling; R549 says only
+/// "the more urgent one"), so the link always goes one step at a time.
+func emptyTabLink(from shown: UrgencyTab, tabs: [UrgencyTab: [Thing.ID]]) -> UrgencyTab? {
+    let all = UrgencyTab.allCases
+    guard let at = all.firstIndex(of: shown) else { return nil }
+    let hasThings = { (tab: UrgencyTab) in tabs[tab]?.isEmpty == false }
+    return all[(at + 1)...].first(where: hasThings) ?? all[..<at].reversed().first(where: hasThings)
+}

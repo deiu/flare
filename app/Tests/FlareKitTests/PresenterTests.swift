@@ -548,3 +548,20 @@ func theLastScanIsOverdueAfterFourAndAHalfHours(age: TimeInterval, overdue: Bool
     #expect(screen.icon == .attention(count: 2))
     #expect(presenter.shownTab == .urgent)
 }
+
+// Ruling R549: "Ignored · N ›" counts every ignored thing once: those of the
+// output and those that a pending Ignore hides, in every tab. A thing that
+// the person asked back is not ignored any more.
+@MainActor
+@Test(arguments: [
+    ("the output alone", [] as [PendingIgnore], 2),
+    ("a pending ignore of a new thing adds one", [pendingEntry("c", when: "later", .toWrite)], 3),
+    ("a pending ignore of a listed thing adds none", [pendingEntry("a", .written(at: now))], 2),
+    ("a thing asked back leaves the count", [pendingEntry("a", .toRemove)], 1),
+])
+func theIgnoredCountHoldsEachIgnoredThingOnce(name: String, pending: [PendingIgnore], want: Int) throws {
+    let presenter = shown(try output(
+        things: [thingJSON("c", when: "later")], ignored: [ignoredJSON("a"), ignoredJSON("b", when: "this_week")]))
+    presenter.setPending(pending)
+    #expect(presenter.ignoredCount == want, "\(name)")
+}

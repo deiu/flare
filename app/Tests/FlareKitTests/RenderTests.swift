@@ -109,17 +109,6 @@ private func detailOutput() throws -> ScanOutput {
 }
 
 @MainActor
-@Test func thePopoverRendersTheFixture() throws {
-    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    let image = try render(
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "popover")
-    expectPopoverSized(image, minHeight: 300)
-}
-
-@MainActor
 @Test func theAllClearPopoverRenders() throws {
     let presenter = Presenter()
     let output = try smallOutput()
@@ -480,84 +469,6 @@ func theMenuIconRenders(state: IconState, name: String) throws {
     expectPopoverSized(image, minHeight: 200)
 }
 
-/// manyThingsOutput has one Today thing, `count` This week things (every
-/// third one not sure) and one Later thing, so the This week list is longer
-/// than the scroll cap and the main view has rows of both kinds.
-private func manyThingsOutput(thisWeek count: Int, today: Bool = true) throws -> ScanOutput {
-    func thing(_ i: Int, when: String, notSure: Bool) -> String {
-        """
-        {"id": "app|/Applications/App \(i).app", "place": "mac", "kind": "app", "name": "App \(i)",
-         "location": "/Applications/App \(i).app", "when": "\(when)",
-         "reason": {"code": "\(notSure ? "may_be_behind" : "critical")",
-                    "label": "\(notSure ? "May be behind on security fixes" : "Critical flaw")"},
-         "not_sure": \(notSure), "effort": {"code": "relaunch", "label": "Relaunch, 1 min"},
-         "action": {"type": "update_app", "title": "Update App \(i) to 2.0"}, "flaws": 1, "critical": 0}
-        """
-    }
-    var things = today ? [thing(0, when: "today", notSure: false)] : []
-    things += (1...max(count, 1)).prefix(count).map { thing($0, when: "this_week", notSure: $0 % 3 == 0) }
-    things.append(thing(99, when: "later", notSure: false))
-    let json = #"{"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [\#(things.joined(separator: ","))]}"#
-    return try decodeScanOutput(Data(json.utf8))
-}
-
-// The Next up card with its Previous and Next links on a list of three Today
-// things, stepped once, so both links are on and the position reads "2 of 3".
-@MainActor
-@Test func theNextUpCardRendersItsStepLinks() throws {
-    func today(_ i: Int) -> String {
-        """
-        {"id": "app|/Applications/App \(i).app", "place": "mac", "kind": "app", "name": "App \(i)",
-         "location": "/Applications/App \(i).app", "when": "today",
-         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
-         "effort": {"code": "relaunch", "label": "Relaunch, 1 min"},
-         "action": {"type": "update_app", "title": "Update App \(i) to 2.0"}, "flaws": 1, "critical": 1}
-        """
-    }
-    let json = #"{"schema": 3, "generated": "2026-11-05T14:50:00Z", "things": [\#((1...3).map(today).joined(separator: ","))]}"#
-    let output = try decodeScanOutput(Data(json.utf8))
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    presenter.stepCard(.next)
-    #expect(presenter.stepper(for: .urgent).position == "2 of 3")
-    let image = try render(
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "next-up-steps")
-    expectPopoverSized(image, minHeight: 250)
-}
-
-// With only Later things there is no Next up card; board D's calm block
-// takes its place above the strip.
-@MainActor
-@Test func thePopoverWithOnlyLaterThingsRenders() throws {
-    let output = try manyThingsOutput(thisWeek: 0, today: false)
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    #expect(presenter.screen.tabs[.urgent]?.isEmpty == true)
-    let image = try render(
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "later-only")
-    // The header, the calm block and the strip; this output gives no footer.
-    expectPopoverSized(image, minHeight: 150)
-}
-
-// A list longer than the cap must be drawn, and stop at the cap: a
-// CappedScroll that never measured its content would be 1 point tall.
-@MainActor
-@Test func aLongListIsCappedAndNotEmpty() async throws {
-    let output = try manyThingsOutput(thisWeek: 20)
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    let image = try await renderInWindow(
-        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.list(.thisWeek)]), now: now, scanNow: {}),
-        name: "list-this-week")
-    // The header, the capped list and the footer: more than the cap, and
-    // much less than 20 rows of 48 points.
-    #expect(image.height >= 560 * 2)
-    #expect(image.height <= 720 * 2)
-}
-
 /// planPackageJSON is one package of a plan step as the engine writes it;
 /// the engine leaves out the empty optional fields.
 private func planPackageJSON(
@@ -790,4 +701,253 @@ private func longStepOutput() throws -> ScanOutput {
             heightCap: uncapped),
         name: "repo-plan-pip")
     expectPopoverSized(image, minHeight: 640)
+}
+
+// MARK: The main view of the popover redesign (spec 3)
+
+/// MainThing is one thing of a main view render: only the fields that the
+/// tabs, the card and "Then" read.
+private struct MainThing {
+    var id: String
+    var when = "today"
+    var kind = "app"
+    var name: String
+    var reason = ("critical", "Critical flaw")
+    var notSure = false
+    var effort = ("update", "Update, a few min")
+    var title: String
+    var steps: [String] = []
+    var command = ""
+}
+
+/// mainOutput is an output with these things, these ignored things (each a
+/// name and a `when`) and the engine's progress of the Today things. The
+/// names are generic, because the PNG files go into Git
+/// (inventory-stays-on-the-mac).
+private func mainOutput(
+    _ things: [MainThing], ignored: [(String, String)] = [], progress: String = "{}"
+) throws -> ScanOutput {
+    let rows: [[String: Any]] = things.map { t in
+        ["id": t.id, "place": t.kind == "repo" || t.kind == "image" ? "code" : "mac", "kind": t.kind, "name": t.name,
+         "location": "/Applications/\(t.name).app", "when": t.when,
+         "reason": ["code": t.reason.0, "label": t.reason.1], "not_sure": t.notSure,
+         "effort": ["code": t.effort.0, "label": t.effort.1],
+         "action": ["type": "update_app", "title": t.title, "steps": t.steps, "command": t.command],
+         "flaws": 1, "critical": 1]
+    }
+    let hidden: [[String: Any]] = ignored.map { name, when in
+        ["id": "app|/Applications/\(name).app", "place": "mac", "kind": "app", "name": name,
+         "location": "/Applications/\(name).app", "when": when, "ignored_at": "2026-11-05T14:00:00Z", "by_agent": false]
+    }
+    let body: [String: Any] = [
+        "schema": 3, "generated": "2026-11-05T14:50:00Z", "things": rows, "ignored": hidden,
+        "progress": try JSONSerialization.jsonObject(with: Data(progress.utf8)),
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+}
+
+/// nineUrgentThings are nine Urgent things of every kind, with long names,
+/// so the card and the rows show that no text goes past the popover edge.
+private func nineUrgentThings() -> [MainThing] {
+    [
+        MainThing(
+            id: "macos", kind: "macos", name: "macOS", reason: ("exploited", "Used in real attacks"),
+            effort: ("restart", "Restart, about 20 min"), title: "Update macOS to 15.8.3",
+            steps: ["Open System Settings › General › Software Update.", "Install 15.8.3 and restart."]),
+        MainThing(
+            id: "image|golang", kind: "image", name: "golang:1.25-bookworm-with-a-long-tag-name",
+            reason: ("exploited", "Used in real attacks"), effort: ("rebuild", "Rebuild"),
+            title: "Rebuild golang:1.25-bookworm-with-a-long-tag-name",
+            steps: ["Pull the new base image.", "Rebuild the image and restart its containers."],
+            command: "docker pull golang:1.25-bookworm-with-a-long-tag-name"),
+        MainThing(
+            id: "app|editor", name: "Example Editor With A Very Long Application Name",
+            reason: ("malicious", "Malicious package"), effort: ("relaunch", "Relaunch, 1 min"),
+            title: "Update Example Editor With A Very Long Application Name to 3.0.0"),
+        MainThing(
+            id: "runtime|node", kind: "runtime", name: "node 26", reason: ("reachable", "Reachable from the internet"),
+            title: "Update node 26 to 26.3.1", command: "nvm install 26.3.1"),
+        MainThing(id: "app|notes", name: "Example Notes", title: "Update Example Notes to 2.0"),
+        MainThing(
+            id: "app|browser", name: "Example Browser", reason: ("may_be_behind", "May be behind on security fixes"),
+            notSure: true, effort: ("check_update", "Check for an update"), title: "Check Example Browser for an update"),
+        MainThing(
+            id: "homebrew", kind: "homebrew", name: "Homebrew", reason: ("security_fix", "Security fix"),
+            effort: ("one_command", "One command"), title: "Upgrade Homebrew packages", command: "brew upgrade"),
+        MainThing(
+            id: "runtime|python", kind: "runtime", name: "python 3.9", reason: ("out_of_support", "Out of support"),
+            title: "Upgrade to a supported major (3.12.6)"),
+        MainThing(id: "app|mail", name: "Example Mail", title: "Update Example Mail to 9.1"),
+    ]
+}
+
+/// SquareIcons is the fixed icon source of the icon render: a plain square
+/// for every thing, so the picture never depends on the apps of this Mac.
+private struct SquareIcons: IconSource {
+    func icon(for thing: Thing) -> NSImage? {
+        NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+            NSColor(red: 0.4, green: 0.75, blue: 0.85, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+    }
+}
+
+// The Urgent tab of the fixture: the tabs with their counts and the red dot,
+// "0 of 2 fixed", the card of a repo with its plan steps, "Then" with the
+// second Urgent thing, and "See the whole list ›".
+@MainActor
+@Test func theUrgentTabRendersTheCardAndThen() throws {
+    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    #expect(presenter.shownTab == .urgent)
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "popover")
+    expectPopoverSized(image, minHeight: 300)
+}
+
+// The card stepped to 2 of 9: the label is the tab's name, the card shows
+// the image with its steps and command, "Then" holds the 3 things after it,
+// and the link counts the 4 after those. Stepped to 7 of 9, fewer than 4
+// remain after the card, so the link says "See the whole list ›".
+@MainActor
+@Test func theCardOnAMiddleThingRenders() throws {
+    let output = try mainOutput(nineUrgentThings(), progress: #"{"mac": {"done": 3, "left": 9}}"#)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    presenter.stepCard(.next)
+    #expect(presenter.stepper(for: .urgent).position == "2 of 9")
+    #expect(presenter.cardWindow.moreAfter == 4)
+    let middle = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
+        name: "card-middle")
+    expectPopoverSized(middle, minHeight: 400)
+    for _ in 0..<5 { presenter.stepCard(.next) }
+    #expect(presenter.stepper(for: .urgent).position == "7 of 9")
+    #expect(presenter.cardWindow.moreAfter == 0)
+    let end = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "card-near-end")
+    expectPopoverSized(end, minHeight: 300)
+}
+
+// The Urgent tab chosen while only High and Low have things: the calm block,
+// the link to High and the ignored things.
+@MainActor
+@Test func anEmptyUrgentTabWithHighThingsRenders() throws {
+    let output = try mainOutput(
+        [MainThing(id: "app|a", when: "this_week", name: "Example Notes", title: "Update Example Notes to 2.0"),
+         MainThing(id: "app|b", when: "this_week", name: "Example Mail", title: "Update Example Mail to 9.1"),
+         MainThing(id: "app|c", when: "later", name: "Example Maps", title: "Update Example Maps to 4.0")],
+        ignored: [("Example Editor", "today")])
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    presenter.chooseTab(.urgent)
+    #expect(presenter.screen.tabs[.urgent]?.isEmpty == true)
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "tab-empty")
+    // About 208 points with both links; a block that lost one is about 180.
+    expectPopoverSized(image, minHeight: 195)
+}
+
+// No thing in any tab and two ignored things: "Nothing to fix" with no
+// second line, and "Ignored · 2 ›" (ruling R549). The picture is as tall as
+// the stage 1 all-clear view, so the size cannot tell the two apart; the
+// count that picks the view is checked here, and the words in the picture.
+@MainActor
+@Test func theAllClearWithIgnoredThingsRenders() throws {
+    let output = try mainOutput([], ignored: [("Example Editor", "today"), ("Example Mail", "later")])
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    #expect(presenter.screen.state == .allClear)
+    #expect(presenter.ignoredCount == 2)
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "all-clear-ignored")
+    expectPopoverSized(image, minHeight: 120)
+}
+
+// The person pressed Ignore on the first thing: the card shows the next one
+// with its Ignore button, the progress line counts the ignore, and the note
+// "<name> ignored" with Undo shows above the footer. The fake engine writes
+// at once and the note's wait never ends, so the note stays for the picture.
+@MainActor
+@Test func theUndoNoteRenders() async throws {
+    let output = try mainOutput(Array(nineUrgentThings().prefix(4)))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let sleep = ManualSleep()
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { try await sleep.sleep($0) }, scanNow: {})
+    await ignore.ignore(output.things[0])
+    presenter.setPending(ignore.entries)
+    #expect(ignore.note?.undo == output.things[0].id)
+    #expect(presenter.stepper(for: .urgent).current == output.things[1].id)
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: ignore),
+        name: "note-undo")
+    expectPopoverSized(image, minHeight: 400)
+}
+
+// One "Then" row for each sign of spec 5.2, with its words and short effort,
+// and the not sure sign in place of the reason sign.
+@MainActor
+@Test func aRowForEachSignRenders() throws {
+    let reasons = [
+        ("exploited", "Used in real attacks", false), ("malicious", "Malicious package", false),
+        ("reachable", "Reachable from the internet", false), ("critical", "Critical flaw", false),
+        ("out_of_support", "Out of support", false), ("security_fix", "Security fix", false),
+        ("critical", "Critical flaw", true),
+    ]
+    let output = try mainOutput(reasons.enumerated().map { i, reason in
+        MainThing(
+            id: "app|\(i)", name: "Example App With A Long Name \(i)", reason: (reason.0, reason.1), notSure: reason.2,
+            effort: ("check_advisory", "Check the advisory"), title: "Update")
+    })
+    let image = try render(
+        ThenList(things: output.things, linkWords: thenLinkWords(moreAfter: 5), select: { _ in }, openList: {})
+            .background(Theme.surface),
+        name: "signs")
+    expectPopoverSized(image, minHeight: 7 * 34)
+}
+
+// The card of an app takes the icon of the icon source in place of its
+// glyph tile (spec 5.1). The same view with the default source, which has
+// no icons, must give other pixels, or the card did not read the source.
+@MainActor
+@Test func theCardShowsAnAppIcon() throws {
+    let output = try mainOutput(Array(nineUrgentThings().dropFirst(2).prefix(2)))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let view = PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {})
+    let image = try render(view.environment(\.iconSource, SquareIcons()), name: "card-icon")
+    expectPopoverSized(image, minHeight: 250)
+    let glyphs = try render(view, name: "card-icon-glyphs")
+    let changed = try differentPixels(image, glyphs)
+    #expect(changed > 1_000)
+}
+
+/// differentPixels counts the pixels whose color differs clearly between two
+/// pictures of one size. Two renders of one view can differ by a little
+/// antialiasing, so only a clear change counts.
+private func differentPixels(_ a: CGImage, _ b: CGImage) throws -> Int {
+    let x = NSBitmapImageRep(cgImage: a)
+    let y = NSBitmapImageRep(cgImage: b)
+    #expect(x.pixelsWide == y.pixelsWide && x.pixelsHigh == y.pixelsHigh)
+    var count = 0
+    for row in 0..<min(x.pixelsHigh, y.pixelsHigh) {
+        for column in 0..<min(x.pixelsWide, y.pixelsWide) {
+            guard let c = x.colorAt(x: column, y: row), let d = y.colorAt(x: column, y: row) else { continue }
+            let diff = abs(c.redComponent - d.redComponent) + abs(c.greenComponent - d.greenComponent)
+                + abs(c.blueComponent - d.blueComponent)
+            if diff > 0.3 { count += 1 }
+        }
+    }
+    return count
 }

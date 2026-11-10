@@ -173,6 +173,16 @@ public enum IconState: Sendable, Equatable {
             calendar: calendar)
     }
 
+    /// ignoredCount is the N of "Ignored · N ›" (ruling R549): every
+    /// ignored thing of every tab once, those of the output's list and those
+    /// that a pending Ignore hides. `screen.ignored` has already left out the
+    /// things that the person asked back. The pending list is private, so
+    /// the count is made here and not in a view.
+    var ignoredCount: Int {
+        let pendingIDs = pending.filter(\.state.hidesThing).map(\.thingID)
+        return Set(screen.ignored.map(\.id)).union(pendingIDs).count
+    }
+
     /// setPending gives the presenter the pending ignores of the app and
     /// makes the screen again from the last output (ruling R547). It is not
     /// a new result: the tab choice stays (ruling R542), and the scan state

@@ -320,3 +320,108 @@ func copyGivesExactlyTheCommandOfTheAction(name: String, command: String, want: 
     #expect(editorMenuName(system, among: all) == "Code (/Applications)")
     #expect(editorMenuName(zed, among: all) == "Zed")
 }
+
+/// cardThing is a thing for the card step rules: an app with these action
+/// steps and command, or with `plan` a repo whose plan is these folders.
+private func cardThing(steps: [String] = [], command: String = "", plan: [[String: Any]]? = nil) throws -> Thing {
+    var fields: [String: Any] = [
+        "id": "x", "place": plan == nil ? "mac" : "code", "kind": plan == nil ? "app" : "repo", "name": "web",
+        "location": "/r/web", "when": "today", "reason": ["code": "critical", "label": "Critical flaw"],
+        "not_sure": false, "effort": ["code": "update", "label": "Update"],
+        "action": ["type": "x", "title": "Fix web", "steps": steps, "command": command],
+        "flaws": 1, "critical": 1,
+    ]
+    if let plan { fields["plan"] = plan }
+    return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
+}
+
+/// planFolder is one folder of a plan with steps of these titles and commands.
+private func planFolder(_ folder: String, _ steps: [(String, [String])]) -> [String: Any] {
+    ["folder": folder, "relative": "", "tool": "npm",
+     "steps": steps.map { ["kind": "update", "title": $0.0, "commands": $0.1] }]
+}
+
+/// CardLinesRow is one row of the card step rule.
+struct CardLinesRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let thing: @Sendable () throws -> Thing
+    let want: [CardLine]
+    var testDescription: String { name }
+}
+
+// Ruling R544: a repo with a plan gives, folder by folder, each step title
+// and then the commands of that step, and any other thing gives its action
+// steps and then its command. At most 4 lines show, and a fifth line "…"
+// says that there is more. The step numbers go on across the folders, so
+// the card never shows "1." twice (Task 10 ruling). A plan command copies
+// the cd line of its folder, an action command copies itself, and a line
+// that is not safe to paste has no Copy (ruling R291).
+@Test(arguments: [
+    CardLinesRow(
+        name: "an app with 2 steps and a command gives 3 lines",
+        thing: { try cardThing(steps: ["Open Web.", "Install the update."], command: "brew upgrade --cask web") },
+        want: [.step(number: 1, text: "Open Web."), .step(number: 2, text: "Install the update."),
+               .command(text: "brew upgrade --cask web", copy: "brew upgrade --cask web")]),
+    CardLinesRow(
+        name: "a repo plan with 3 steps of 2 commands gives 4 lines and more",
+        thing: { try cardThing(plan: [planFolder("/r/web", [("Remove", ["a", "b"]), ("Update", ["c", "d"]), ("Refresh", ["e", "f"])])]) },
+        want: [.step(number: 1, text: "Remove"), .command(text: "a", copy: "cd '/r/web' && a"),
+               .command(text: "b", copy: "cd '/r/web' && b"), .step(number: 2, text: "Update"), .more]),
+    CardLinesRow(
+        name: "the step numbers go on in the next folder",
+        thing: { try cardThing(plan: [planFolder("/r/web", [("Remove", [])]), planFolder("/r/web/api", [("Update", ["c"])])]) },
+        want: [.step(number: 1, text: "Remove"), .step(number: 2, text: "Update"),
+               .command(text: "c", copy: "cd '/r/web/api' && c")]),
+    CardLinesRow(
+        name: "an action command with a control character has no copy",
+        thing: { try cardThing(command: "echo a\u{1B}[201~") },
+        want: [.command(text: "echo a\u{1B}[201~", copy: nil)]),
+    CardLinesRow(
+        name: "a plan command in a folder with a control character has no copy",
+        thing: { try cardThing(plan: [planFolder("/r/w\u{1B}eb", [("Update", ["c"])])]) },
+        want: [.step(number: 1, text: "Update"), .command(text: "c", copy: nil)]),
+    CardLinesRow(name: "no steps and no command gives none", thing: { try cardThing() }, want: []),
+])
+func cardLinesFollowR544(row: CardLinesRow) throws {
+    #expect(cardLines(try row.thing()) == row.want)
+}
+
+// Ruling R549: the link of an empty tab names the next less urgent tab with
+// things, else the nearest more urgent one with things (Task 10 ruling: the
+// nearest, as the less urgent side is), and none when no tab has a thing.
+@Test(arguments: [
+    ("an empty Urgent tab links to High", UrgencyTab.urgent, ["urgent": 0, "high": 2, "low": 1], UrgencyTab.high as UrgencyTab?),
+    ("an empty Urgent tab and High links to Low", .urgent, ["urgent": 0, "high": 0, "low": 1], .low),
+    ("an empty High tab links to Low first", .high, ["urgent": 3, "high": 0, "low": 1], .low),
+    ("an empty High tab with no Low links to Urgent", .high, ["urgent": 3, "high": 0, "low": 0], .urgent),
+    ("an empty Low tab links to the nearest, High", .low, ["urgent": 3, "high": 2, "low": 0], .high),
+    ("an empty Low tab with no High links to Urgent", .low, ["urgent": 3, "high": 0, "low": 0], .urgent),
+    ("no thing anywhere gives no link", .urgent, ["urgent": 0, "high": 0, "low": 0], nil),
+] as [(String, UrgencyTab, [String: Int], UrgencyTab?)])
+func anEmptyTabLinksToTheNearestTabWithThings(name: String, shown: UrgencyTab, counts: [String: Int], want: UrgencyTab?) {
+    var tabs: [UrgencyTab: [Thing.ID]] = [:]
+    for (tab, count) in counts {
+        tabs[UrgencyTab(rawValue: tab)!] = (0..<count).map { "\(tab)-\($0)" }
+    }
+    #expect(emptyTabLink(from: shown, tabs: tabs) == want, "\(name)")
+}
+
+// Spec 3.4: the label is "Do this first" only for the first thing of the
+// Urgent tab; a stepped card or another tab says the tab's name.
+@Test(arguments: [
+    ("the first Urgent thing", UrgencyTab.urgent, 0, "Do this first"),
+    ("a stepped Urgent card", .urgent, 1, "Urgent"),
+    ("the first High thing", .high, 0, "High"),
+    ("a stepped Low card", .low, 3, "Low"),
+] as [(String, UrgencyTab, Int, String)])
+func theCardSaysDoThisFirstOnlyOnTheFirstUrgentThing(name: String, tab: UrgencyTab, index: Int, want: String) {
+    #expect(cardLabel(tab: tab, index: index) == want, "\(name)")
+}
+
+// Ruling R543: the link under "Then" counts the things after its rows, and
+// with none it still opens the whole list, so the list and the ignored
+// things stay in reach. The words are the contract (spec 3.5).
+@Test(arguments: [(0, "See the whole list ›"), (1, "1 more after these ›"), (5, "5 more after these ›")])
+func theLinkUnderThenCountsTheThingsAfterItsRows(moreAfter: Int, want: String) {
+    #expect(thenLinkWords(moreAfter: moreAfter) == want)
+}

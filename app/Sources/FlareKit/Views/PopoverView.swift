@@ -2,12 +2,14 @@ import AppKit
 import SwiftUI
 
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
-// board D). Top to bottom: the header with the time of the last scan, "Scan
-// now" and "Quit Flare", the Next up card, the other Today things split into
-// "Apps and tools" and "In your code", one quiet strip for This week and Later,
-// and the footer, which shows only an error or a warning. A click on a row
-// opens its detail, and a click on a strip half opens its list, inside the
-// popover; a detail opens the list of all the flaws of its thing.
+// board D; popover redesign, spec 3). Top to bottom: the header with the
+// time of the last scan, "Scan now" and "Quit Flare", the tabs Urgent, High
+// and Low, the progress line of the Urgent tab, the card of the shown tab
+// (or its calm block), "Then" with the 3 things after the card, the line
+// that notifications are off, the note of an Ignore, and the footer, which
+// shows only an error or a warning. "View finding" opens the detail of the
+// card's thing, and the link under "Then" opens the list of the tab, inside
+// the popover; a detail opens the list of all the flaws of its thing.
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
 // NavigationStack blank in the render tests. The stack lives in a
@@ -60,6 +62,7 @@ public struct PopoverView: View {
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
     let settings: SettingsNavigation?
+    let ignore: IgnoreController?
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
 
@@ -75,12 +78,14 @@ public struct PopoverView: View {
     /// the person saw. No teller shows no line, for the tests that are not
     /// about it. `settings` is the tab of the Settings window: with it, the
     /// footer has a "Details" link that opens the Health tab (ruling R193);
-    /// with none, the footer has no link.
+    /// with none, the footer has no link. `ignore` runs Ignore and Undo and
+    /// holds the note above the footer; with none, the card has no Ignore
+    /// button, for the tests that are not about it.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
         notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
-        settings: SettingsNavigation? = nil
+        settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil
     ) {
         self.presenter = presenter
         self.router = router
@@ -91,6 +96,7 @@ public struct PopoverView: View {
         self.teller = teller
         self.notificationsButton = notificationsButton
         self.settings = settings
+        self.ignore = ignore
     }
 
     public var body: some View {
@@ -120,6 +126,20 @@ public struct PopoverView: View {
                 } else {
                     gone
                 }
+            case .ignored:
+                // Task 11 of the popover redesign draws the list of the
+                // ignored things here, with "Show again"; until then the
+                // route only has its header, so the link of the main view
+                // already has a place to go.
+                header(back: true, title: "Ignored", count: presenter.ignoredCount)
+                Rule()
+            }
+            // The note shows above the footer in every view (ruling R550):
+            // an Undo is still in reach when the Ignore emptied the main
+            // view into the all-clear view, and a failed Show again of the
+            // ignored list says why where it was pressed.
+            if let ignore {
+                IgnoreNoteSlot(ignore: ignore, undo: undo)
             }
             footer
         }
@@ -162,7 +182,7 @@ public struct PopoverView: View {
                     symbol: "arrow.down.circle", title: "Flare needs an update",
                     line: "This app cannot read the results of its engine.")
             case .allClear:
-                AllClearView()
+                AllClearView(ignoredCount: presenter.ignoredCount, openIgnored: openIgnored)
             case .things:
                 things
             }
@@ -177,104 +197,54 @@ public struct PopoverView: View {
     }
 
     @ViewBuilder private var things: some View {
-        // Until Task 10 of the popover redesign draws the tabs, the card is
-        // the Urgent tab's card, and a step on it shows the Urgent tab, so
-        // the step reaches the card that the person sees.
-        let stepper = presenter.stepper(for: .urgent)
+        let tab = presenter.shownTab
+        let tabs = presenter.screen.tabs
+        TabBar(tabs: tabs, shown: tab, choose: presenter.chooseTab)
+        // The engine counts progress only for its Today things, so the
+        // line shows on the Urgent tab alone (spec 3.3, ruling R548).
+        if tab == .urgent, let progress = presenter.progress {
+            UrgentProgressLine(progress: progress)
+        }
+        let stepper = presenter.stepper(for: tab)
         if let id = stepper.current, let thing = presenter.thing(id) {
+            // The steps move the card of the shown tab only; they make no
+            // tab choice, because the person did not choose one.
             NextUpCard(
-                thing: thing, stepper: stepper,
-                step: {
-                    presenter.chooseTab(.urgent)
-                    presenter.stepCard($0)
-                }
-            ) {
-                router.stack.append(.detail(id))
-            }
+                thing: thing, label: cardLabel(tab: tab, index: stepper.index), stepper: stepper,
+                step: presenter.stepCard, open: { router.stack.append(.detail(id)) },
+                ignore: ignore.map { controller in { Task { await controller.ignore(thing) } } })
+            let window = presenter.cardWindow
+            ThenList(
+                things: window.then.compactMap(presenter.thing), linkWords: thenLinkWords(moreAfter: window.moreAfter),
+                select: presenter.showOnCard, openList: { router.stack.append(.list(TimeList(tab))) })
         } else {
-            // No Urgent thing: board D shows its calm block for that day, so
-            // the popover is not only a header and a strip.
-            MessageBlock(symbol: "checkmark", title: "Nothing urgent today", line: "The things below can wait.")
-        }
-        // The card may show a later thing, and then the rows hold the first
-        // one in its place, so no thing shows twice and none goes missing.
-        // The rows, the section counts, the "more" rows and the lists that
-        // they open all read the same two lists.
-        let (todayMac, todayCode) = urgentRows
-        if !todayMac.isEmpty {
-            SectionLabel(title: "Apps and tools")
-            rows(todayMac, more: .todayMac, moreWord: "more")
-        }
-        if !todayCode.isEmpty {
-            SectionLabel(title: "In your code", trailing: repoCount(todayCode.count))
-                .overlay(alignment: .top) { if !todayMac.isEmpty { Rule() } }
-                .padding(.top, todayMac.isEmpty ? 0 : 6)
-            rows(todayCode, more: .todayCode, moreWord: todayCode.count - Self.rowLimit == 1 ? "more repo" : "more repos")
-        }
-        Spacer().frame(height: 6)
-        strip
-    }
-
-    /// rows shows the first rows of a Today section, and one row that opens
-    /// the whole section when it has more. The owner's Mac has 16 Today
-    /// things, and the popover must fit on the screen (board D: "9 more
-    /// repos").
-    @ViewBuilder private func rows(_ ids: [Thing.ID], more list: TimeList, moreWord: String) -> some View {
-        ForEach(ids.prefix(Self.rowLimit), id: \.self) { id in
-            if let thing = presenter.thing(id) {
-                ThingRow(thing: thing) { router.stack.append(.detail(id)) }
-            }
-        }
-        if ids.count > Self.rowLimit {
-            Button { router.stack.append(.list(list)) } label: {
-                HStack(spacing: 10) {
-                    Spacer().frame(width: 28)
-                    Text("\(ids.count - Self.rowLimit) \(moreWord)")
-                        .font(Theme.font(13))
-                        .foregroundStyle(Theme.muted)
-                    Spacer(minLength: 0)
-                    Chevron()
-                }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
+            let link = emptyTabLink(from: tab, tabs: tabs)
+            EmptyTabBlock(
+                tab: tab, link: link.map { ($0, tabs[$0]?.count ?? 0) }, ignoredCount: presenter.ignoredCount,
+                choose: presenter.chooseTab, openIgnored: openIgnored)
         }
     }
 
-    /// urgentRows are the rows below the card until Task 10 replaces them
-    /// with "Then": the Urgent things but the one that the card shows, in
-    /// the engine order, split into "Apps and tools" and "In your code". A
-    /// place that this app does not know goes to "Apps and tools", for the
-    /// same reason as an unknown time word (ruling R131).
-    private var urgentRows: (mac: [Thing.ID], code: [Thing.ID]) {
-        let stepper = presenter.stepper(for: .urgent)
-        let rest = stepper.ids.filter { $0 != stepper.current }
-        return (
-            rest.filter { presenter.thing($0)?.place != "code" }, rest.filter { presenter.thing($0)?.place == "code" }
-        )
+    /// openIgnored opens the list of the ignored things of every tab (ruling
+    /// R549).
+    private func openIgnored() {
+        router.stack.append(.ignored)
     }
 
-    private func repoCount(_ count: Int) -> String {
-        count == 1 ? "1 repo" : "\(count) repos"
-    }
-
-    /// The strip with This week and Later: quiet, with counts, so the rest
-    /// waits (board D). A half with no thing does not open.
-    private var strip: some View {
-        HStack(spacing: 0) {
-            StripHalf(title: "This week", count: presenter.screen.tabs[.high]?.count ?? 0) {
-                router.stack.append(.list(.thisWeek))
-            }
-            Rectangle().fill(Theme.divider).frame(width: 1)
-            StripHalf(title: "Later", count: presenter.screen.tabs[.low]?.count ?? 0) {
-                router.stack.append(.list(.later))
+    /// undo takes back the ignore that the note names. When its thing is
+    /// back in the shown tab, the card shows it again, because the person
+    /// undid the ignore of the thing on the card: a stepped card would else
+    /// stay on the thing that took its place (Task 10 ruling). A thing of
+    /// another tab does not move the person there, since showOnCard would
+    /// then record a tab choice that the person did not make.
+    private func undo(_ id: Thing.ID) {
+        guard let ignore else { return }
+        Task {
+            await ignore.undo(id)
+            if presenter.screen.tabs[presenter.shownTab]?.contains(id) == true {
+                presenter.showOnCard(id)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .overlay(alignment: .top) { Rule() }
     }
 
     // MARK: Lists
@@ -300,8 +270,7 @@ public struct PopoverView: View {
     private func ids(of list: TimeList) -> [Thing.ID] {
         let tabs = presenter.screen.tabs
         switch list {
-        case .todayMac: return urgentRows.mac
-        case .todayCode: return urgentRows.code
+        case .urgent: return tabs[.urgent] ?? []
         case .thisWeek: return tabs[.high] ?? []
         case .later: return tabs[.low] ?? []
         }
@@ -438,25 +407,30 @@ public struct PopoverView: View {
         }
     }
 
-    /// How many rows a Today section shows before its "more" row (board D
-    /// shows 3).
-    private static let rowLimit = 3
     /// The most that a list or a detail view grows before it scrolls, so the
     /// popover stays on a 13 inch screen.
     static let maxScrollHeight: CGFloat = 560
 }
 
-/// TimeList is a list that the popover can open: a whole Today section, or
-/// This week, or Later.
+/// TimeList is a list that the popover can open: the whole list of one tab.
+/// Task 11 of the popover redesign replaces it with the tab itself
+/// (`.list(UrgencyTab)`); until then each case is one tab, named as the tab.
 public enum TimeList: Equatable {
-    case todayMac, todayCode, thisWeek, later
+    case urgent, thisWeek, later
+
+    init(_ tab: UrgencyTab) {
+        switch tab {
+        case .urgent: self = .urgent
+        case .high: self = .thisWeek
+        case .low: self = .later
+        }
+    }
 
     var title: String {
         switch self {
-        case .todayMac: "Apps and tools"
-        case .todayCode: "In your code"
-        case .thisWeek: "This week"
-        case .later: "Later"
+        case .urgent: UrgencyTab.urgent.title
+        case .thisWeek: UrgencyTab.high.title
+        case .later: UrgencyTab.low.title
         }
     }
 }

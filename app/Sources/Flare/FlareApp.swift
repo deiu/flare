@@ -24,7 +24,10 @@ struct FlareApp: App {
                 PopoverView(
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
                     notice: model.notice, chooser: model.chooser, teller: model.teller,
-                    notificationsButton: model.notificationsButton, settings: model.settings)
+                    notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore)
+                    // The icons of the rows come from this Mac only
+                    // (NSWorkspace); the render tests give a fixed source.
+                    .environment(\.iconSource, WorkspaceIcons())
             }
         } label: {
             // The image has no count, so the label says it (ruling R423).
@@ -164,6 +167,9 @@ final class AppModel: ObservableObject {
     /// The Agent access tab of the Settings window (ruling R191); nil when
     /// the engine is missing, for the same reason.
     let agent: AgentModel?
+    /// Ignore and Undo of the popover's card (popover redesign, spec 4); nil
+    /// when the engine is missing, because then no mark can be written.
+    let ignore: IgnoreController?
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -206,6 +212,7 @@ final class AppModel: ObservableObject {
             notice = "The engine is missing from the app bundle"
             folders = nil
             agent = nil
+            ignore = nil
             scheduler = nil
             summaries = nil
             return
@@ -218,14 +225,33 @@ final class AppModel: ObservableObject {
         // with notifications off, every scan stays dry and "done" does not
         // work.
         let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
-        scheduler.onScanStart = { [presenter] in
+        // The date in the mark reason is always Gregorian, whatever calendar
+        // the Mac uses, and its day is the day of the Mac's time zone (R538;
+        // a Task 10 ruling in place of the plan's `.autoupdatingCurrent`,
+        // which takes the Mac's calendar too). A Show again starts its scan
+        // through the scheduler, so it never runs next to another scan.
+        var markCalendar = Calendar(identifier: .gregorian)
+        markCalendar.timeZone = .current
+        let ignore = IgnoreController(
+            runner: runner, store: DefaultsChoiceStore(), calendar: markCalendar, now: Date.init,
+            sleep: { try await ContinuousClock().sleep(for: $0) }, scanNow: { [scheduler] in scheduler.scanNow() })
+        self.ignore = ignore
+        // Only a scan that started after a mark was written applies it, so
+        // the controller keeps the start of each scan of the scheduler.
+        scheduler.onScanStart = { [presenter, ignore] in
             presenter.scanStarted()
+            ignore.scanStarted()
         }
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [presenter, teller, blind] result, recorded in
+        scheduler.onResult = { [presenter, teller, blind, ignore] result, recorded in
             presenter.apply(result, now: Date())
+            // The controller settles its entries against this result after
+            // the presenter shows it, and runs the writes that waited for
+            // the lock. Only a scan of the scheduler reaches it: the output
+            // of `last` below says nothing about when the marks were written.
+            Task { await ignore.scanEnded(result) }
             Task {
                 if !(await teller.scanFinished(result, recorded: recorded)) {
                     presenter.notificationFailed()
@@ -264,6 +290,16 @@ final class AppModel: ObservableObject {
             store: DefaultsChoiceStore(), calendar: .autoupdatingCurrent, now: Date.init,
             sleep: { try await ContinuousClock().sleep(for: $0) })
         self.summaries = summaries
+        // The entries that the store kept hide their things before any
+        // result comes, so the saved output of `last` already shows them
+        // hidden (Review Focus 1). Each change of the entries after this
+        // makes the screen again; @Published gives the new value before it
+        // is set, so the sink passes that value and does not read the
+        // property.
+        presenter.setPending(ignore.entries)
+        ignoreChanges = ignore.$entries.dropFirst().sink { [presenter] entries in
+            presenter.setPending(entries)
+        }
         // The first scan and `last` start together. `last` shows the saved
         // output of the last scan, so a relaunch shows the last answer at
         // once and not "for the first time". The scan does not wait for it,
@@ -335,6 +371,7 @@ final class AppModel: ObservableObject {
     }
 
     private var presenterChanges: AnyCancellable?
+    private var ignoreChanges: AnyCancellable?
 
     /// notificationsButton is the button of the line "Notifications are
     /// off" (ruling R198). "Allow" asks the person; macOS shows its dialog

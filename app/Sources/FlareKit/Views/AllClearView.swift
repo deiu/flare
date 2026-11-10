@@ -42,15 +42,89 @@ struct MessageBlock: View {
     }
 }
 
-/// AllClearView is shown when a scan found no thing at all. Board D's words
-/// ("Nothing urgent today. Done, or moved to tomorrow.") are for a day whose
-/// This week and Later lists still have things; here every list is empty, so
-/// the words say that (plan task 6).
+/// AllClearView is shown when no tab has a thing. Board D's words ("Nothing
+/// urgent today. Done, or moved to tomorrow.") are for a day whose This week
+/// and Later lists still have things; here every list is empty, so the words
+/// say that (plan task 6). When the person ignored things, Flare does not
+/// say "up to date": the title is "Nothing to fix", with no second line, and
+/// the link to the ignored things, so "Show again" can always be reached
+/// (spec 3.2, ruling R549).
 struct AllClearView: View {
+    var ignoredCount = 0
+    var openIgnored: () -> Void = {}
+
     var body: some View {
-        MessageBlock(
-            symbol: "checkmark",
-            title: "Nothing to do",
-            line: "Your Mac and code are up to date as far as Flare can see.")
+        if ignoredCount == 0 {
+            MessageBlock(
+                symbol: "checkmark",
+                title: "Nothing to do",
+                line: "Your Mac and code are up to date as far as Flare can see.")
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                MessageBlock(symbol: "checkmark", title: "Nothing to fix", line: nil)
+                    .padding(.bottom, -12)
+                IgnoredLink(count: ignoredCount, open: openIgnored)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+/// EmptyTabBlock is the calm block of a tab with no thing while another tab
+/// has some (ruling R549): the title of the tab, "Fixed, or ignored by you.",
+/// a link to the tab that `emptyTabLink` names, and the ignored things when
+/// there are some.
+struct EmptyTabBlock: View {
+    let tab: UrgencyTab
+    /// The tab to link to and its count; nil gives no link.
+    let link: (tab: UrgencyTab, count: Int)?
+    let ignoredCount: Int
+    let choose: (UrgencyTab) -> Void
+    let openIgnored: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MessageBlock(symbol: "checkmark", title: tab.emptyTitle, line: "Fixed, or ignored by you.")
+                .padding(.bottom, -12)
+            if let link {
+                QuietLink(words: "\(link.tab.title) · \(link.count) ›", color: Theme.accent) { choose(link.tab) }
+            }
+            if ignoredCount > 0 {
+                IgnoredLink(count: ignoredCount, open: openIgnored)
+            }
+            Spacer().frame(height: 8)
+        }
+    }
+}
+
+/// IgnoredLink is the quiet line "Ignored · N ›" that opens the list of the
+/// ignored things of every tab (ruling R549).
+struct IgnoredLink: View {
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        QuietLink(words: "Ignored · \(count) ›", color: Theme.quiet, action: open)
+    }
+}
+
+/// QuietLink is a line of words that opens something, under a calm block.
+/// It starts where the title of the block starts, past the tile.
+struct QuietLink: View {
+    let words: String
+    let color: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(words)
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 64)
+        .padding(.trailing, 16)
     }
 }
