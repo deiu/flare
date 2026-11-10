@@ -649,7 +649,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	for _, t := range list {
 		shown[t.ID] = true
 	}
-	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown)); err != nil {
+	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown), out.NotChecked); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))
@@ -675,7 +675,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 	}
 	out.Findings, out.Marked = active, marked
-	out.Actions = finding.Group(active)
+	out.Actions = actionGroups(list, active)
 	// The same condition as the shard prune: only a scan that saw the whole
 	// Mac has a complete findings list, so only then does a missing key mean
 	// "fixed" (ruling R63). A folder that the scan did not read keeps its

@@ -332,10 +332,16 @@ func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inv
 
 // fillThings puts the things, the done things and the progress into the
 // output as JSON. package finding cannot name the things types (things
-// imports finding), so Output holds them raw.
-func fillThings(out *finding.Output, list []things.Thing, done []things.Done, ignored []things.Ignored) error {
+// imports finding), so Output holds them raw. Only here do the entries of
+// the Docker group go into the one group thing (ruling R568): the things
+// step, the "Tomorrow" step and the ignored list work on the flat list, in
+// which an entry is a thing, and the progress counts the entries of it, so
+// that a done entry and a Today entry are one unit each. nc is the not
+// checked list of the scan, which gives the group its FROM lines that are
+// not pulled and the Docker not running line.
+func fillThings(out *finding.Output, list []things.Thing, done []things.Done, ignored []things.Ignored, nc []inventory.NotChecked) error {
 	var err error
-	if out.Things, err = json.Marshal(list); err != nil {
+	if out.Things, err = json.Marshal(things.Compose(list, nc)); err != nil {
 		return err
 	}
 	if out.Done, err = json.Marshal(done); err != nil {
@@ -347,3 +353,25 @@ func fillThings(out *finding.Output, list []things.Thing, done []things.Done, ig
 	out.Progress, err = json.Marshal(things.Count(list, done))
 	return err
 }
+
+// actionGroups gives the actions of the output: one for each entry of the
+// Docker group, in place of the groups of its findings (spec 4, "one action
+// per entry"; ruling R568), and the groups of finding.Group for every other
+// finding. They are sorted by tier, and the sort is stable: within a tier
+// the groups of finding.Group keep their order and come first, and the
+// entries follow in the order of the list, which is the urgency of Build.
+func actionGroups(list []things.Thing, active []finding.Finding) []finding.ActionGroup {
+	rest := make([]finding.Finding, 0, len(active))
+	for _, f := range active {
+		if _, _, kind := things.IDOf(f); kind != things.KindDockerEntry {
+			rest = append(rest, f)
+		}
+	}
+	out := append(finding.Group(rest), things.EntryActions(list, active)...)
+	slices.SortStableFunc(out, func(a, b finding.ActionGroup) int { return actionTierRank[b.Tier] - actionTierRank[a.Tier] })
+	return out
+}
+
+// actionTierRank is the order of the tiers, as package finding has it, which
+// does not export it.
+var actionTierRank = map[string]int{finding.Hidden: 1, finding.List: 2, finding.Top: 3, finding.Notify: 4}

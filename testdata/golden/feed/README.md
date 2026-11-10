@@ -19,8 +19,10 @@ repo.
   (`npm.jsonl`, `flare-macapp.jsonl`, `kev.jsonl`, `epss.jsonl`,
   `severity.jsonl`, `epss-alpine.jsonl`, `severity-alpine.jsonl`, and so on).
   The `-alpine` pair holds the parts of the CVE that only an Alpine record
-  names (`CVE-2024-99302`). No CVE is named only by Debian records, so there
-  is no `-debian` pair.
+  names (`CVE-2024-99302`). There is no `-debian` pair: the one CVE that
+  only a Debian record names, `CVE-2024-99303` (glibc with no fixed version,
+  for the Docker group tests), has no KEV or EPSS signal, and its severity is
+  in its record.
 - Each line is one feed entry: `{"op":"put","id":...}` with a `vuln`, `signal`,
   `eol`, `product` or `app` body (a `signal` is a part: each signal shard
   file holds only the fields of its base shard, as `feed.SignalPart` writes

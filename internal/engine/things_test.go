@@ -57,6 +57,8 @@ func at(o Options, h int) Options {
 }
 
 // outThings reads the things, the done things and the progress of an output.
+// The things are flat, with the Docker group replaced by its entries, as the
+// engine reads them back (things.Flatten); outGroup reads the top level.
 func outThings(t *testing.T, out finding.Output) ([]things.Thing, []things.Done, things.Progress) {
 	t.Helper()
 	var list []things.Thing
@@ -70,7 +72,7 @@ func outThings(t *testing.T, out finding.Output) ([]things.Thing, []things.Done,
 			t.Fatalf("output field %s: %v", f.raw, err)
 		}
 	}
-	return list, done, p
+	return things.Flatten(list), done, p
 }
 
 // thingState reads the stored things and every done row.
@@ -737,7 +739,7 @@ func TestABrokenLockFileKeepsItsRepoFromBeingDone(t *testing.T) {
 	}
 }
 
-func TestTheOutputHasSchema3AndTheTexts(t *testing.T) {
+func TestTheOutputHasSchema4AndTheTexts(t *testing.T) {
 	o := codeOptions(t, builtFeed(t, "seq1"))
 	o.Areas = []string{AreaMac}
 	apps := filepath.Join(o.Root, "Applications")
@@ -761,8 +763,8 @@ func TestTheOutputHasSchema3AndTheTexts(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if string(fields["schema"]) != "3" {
-		t.Errorf("schema = %s, want 3", fields["schema"])
+	if string(fields["schema"]) != "4" {
+		t.Errorf("schema = %s, want 4", fields["schema"])
 	}
 	for name, open := range map[string]byte{"things": '[', "done": '[', "progress": '{', "texts": '{'} {
 		if v := fields[name]; len(v) == 0 || v[0] != open {

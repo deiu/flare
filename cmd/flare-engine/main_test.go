@@ -422,6 +422,11 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "requirements.txt"), []byte("pillow==9.5.0\nrequests==2.31.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// An end-of-life FROM line gives an entry of the Docker group, also
+	// with Docker off.
+	if err := os.WriteFile(filepath.Join(repo, "Dockerfile"), []byte("FROM node:16\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	data := t.TempDir()
 	// Only a whole scan (every area, the stored folders) saves its output,
 	// which the thing marks read, so the folder is stored first.
@@ -457,10 +462,28 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		}
 		return things.Thing{}, false
 	}
+	const why = "Ignored in the Flare app on 2026-11-10"
 	out := scan()
 	th, ok := repoThing(out.Things)
 	if !ok || len(th.FindingKeys) != 2 {
 		t.Fatalf("things = %s, want one repo thing of two findings", out.Things)
+	}
+	var top []things.Thing
+	if err := json.Unmarshal(out.Things, &top); err != nil {
+		t.Fatal(err)
+	}
+	var entry things.Thing
+	for _, e := range things.Flatten(top) {
+		if e.Kind == things.KindDockerEntry {
+			entry = e
+		}
+	}
+	if entry.ID == "" {
+		t.Fatalf("things = %s, want an entry of the Docker group", out.Things)
+	}
+	entryArgs := []string{"--app", "--thing", entry.ID, "--reason", why}
+	for _, k := range entry.FindingKeys {
+		entryArgs = append(entryArgs, "--seen", k)
 	}
 	var requests string
 	for _, f := range out.Findings {
@@ -481,7 +504,6 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		}
 		return len(marks)
 	}
-	const why = "Ignored in the Flare app on 2026-11-10"
 	// The app sends one --seen for each key that the person saw (R538).
 	var seenArgs []string
 	for _, k := range th.FindingKeys {
@@ -506,6 +528,9 @@ func TestMarkThingCommandExitCodes(t *testing.T) {
 		{"--thing from the app with no --seen is refused as changed", []string{"--app", "--thing", th.ID, "--reason", why}, false, true, exitThingChanged, func() bool { return rows() == 0 }},
 		{"--thing from the app that saw one of two flaws is refused as changed", []string{"--app", "--thing", th.ID, "--reason", why, "--seen", requests}, false, true, exitThingChanged, func() bool { return rows() == 0 }},
 		{"--thing in a terminal that saw one of two flaws is refused as changed", []string{"--thing", th.ID, "--reason", why, "--seen", requests}, true, false, exitThingChanged, func() bool { return rows() == 0 }},
+		{"--thing docker from the app is a usage error: Ignore acts on one entry", []string{"--app", "--thing", things.GroupID, "--reason", why}, false, true, exitUsage, func() bool { return rows() == 0 }},
+		{"an entry from the app that saw its keys is done", entryArgs, false, true, exitOK, func() bool { return rows() > 0 }},
+		{"remove of the entry from the app is done", []string{"--app", "--thing", entry.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
 		{"--thing from the app is done", append([]string{"--app", "--thing", th.ID, "--reason", why}, seenArgs...), false, true, exitOK, func() bool { return rows() > 0 }},
 		{"remove from the app is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},
 		{"remove with nothing to remove is done", []string{"--app", "--thing", th.ID, "--remove"}, false, true, exitOK, func() bool { return rows() == 0 }},

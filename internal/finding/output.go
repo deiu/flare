@@ -11,8 +11,11 @@ import (
 // change that breaks a reader raises it. Version 2: notifications hold
 // alerts only (ruling R69) and the output has the banner. Version 3: the
 // output has the things, the done things, the progress counts and the
-// sentences of the reason codes (things design, section 6).
-const SchemaVersion = 3
+// sentences of the reason codes (things design, section 6). Version 4: the
+// image things and the Dockerfile parts of the repo things leave the things
+// for one group thing of kind docker, which holds its entries as things, and
+// the progress and the actions count entries (Docker group, ruling R568).
+const SchemaVersion = 4
 
 // Output is the JSON that the harness, the agent and the app read (main
 // design 8).

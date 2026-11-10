@@ -40,14 +40,20 @@ var ErrThingChanged = errors.New("engine: the thing changed since it was seen")
 // always checks, also with no seen key, so a press with no keys is refused;
 // a terminal checks only when the person gives the keys.
 //
-// It returns ErrBadOptions for an empty reason or an ID that is not a thing
-// of the last saved scan, and ErrNoScan when no scan was saved. It never
+// It returns ErrBadOptions for an empty reason, for the ID of the Docker
+// group, and for an ID that is not a thing of the last saved scan, and
+// ErrNoScan when no scan was saved. Ignore acts on one entry of the group,
+// never on the group, so that an ignore hides only the flaws that the
+// person saw under that entry (rulings R568 and R577). It never
 // returns ErrWouldReplaceReview, because the rows sit in their own table
 // and replace no review (R539). It takes engine.lock, as Mark does, so no
 // scan can save a new thing between the check and the write.
 func IgnoreThing(o Options, thingID, reason string, seen []string, check bool) error {
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("%w: an ignore needs a reason", ErrBadOptions)
+	}
+	if err := notTheGroup(thingID); err != nil {
+		return err
 	}
 	now := time.Now
 	if o.Now != nil {
@@ -130,7 +136,8 @@ func IgnoreThing(o Options, thingID, reason string, seen []string, check bool) e
 // so an agent or a script never removes the agent's marks this way. A thing
 // with nothing to remove is no error, because the state is the one asked
 // for. A data folder with no engine database gives ErrNoScan, as
-// ClearTomorrow does.
+// ClearTomorrow does. The ID of the Docker group is ErrBadOptions: the group
+// has no ignore of its own, and its entries are shown again one by one.
 //
 // It also removes the rows of every old thing ID that a scan would follow to
 // this thing (R537, followedFrom). A dry scan follows the rows in memory
@@ -140,6 +147,9 @@ func IgnoreThing(o Options, thingID, reason string, seen []string, check bool) e
 // the thing again; with notifications off every scan of the app is dry
 // (R180), so the thing would never come back.
 func UnignoreThing(o Options, thingID string, alsoAgent bool) error {
+	if err := notTheGroup(thingID); err != nil {
+		return err
+	}
 	if err := needDatabase(o); err != nil {
 		return err
 	}
@@ -222,8 +232,20 @@ func followedFrom(thingID string, rows []edb.ThingMark, fs []finding.Finding) []
 	return olds
 }
 
-// savedThings reads the last saved scan and its things. It returns ErrNoScan
-// when no scan was saved.
+// notTheGroup refuses the ID of the Docker group, before any lookup: the
+// group holds every key of its entries, so an ignore or a "Tomorrow" mark of
+// it would act on flaws that the person saw under no entry (ruling R577).
+func notTheGroup(thingID string) error {
+	if thingID == things.GroupID {
+		return fmt.Errorf("%w: %q is the Docker group; give the ID of one of its entries", ErrBadOptions, thingID)
+	}
+	return nil
+}
+
+// savedThings reads the last saved scan and its things, with the Docker
+// group replaced by its entries (things.Flatten), so that every lookup by
+// ID finds an entry as it finds any other thing (ruling R570). It returns
+// ErrNoScan when no scan was saved.
 func savedThings(db *edb.DB) (finding.Output, []things.Thing, error) {
 	var out finding.Output
 	body, ok, err := db.LastOutput()
@@ -242,7 +264,7 @@ func savedThings(db *edb.DB) (finding.Output, []things.Thing, error) {
 			return out, nil, fmt.Errorf("engine: the things of the saved scan cannot be read: %w", err)
 		}
 	}
-	return out, list, nil
+	return out, things.Flatten(list), nil
 }
 
 // expandThingMarks turns the thing marks into owner key marks on the

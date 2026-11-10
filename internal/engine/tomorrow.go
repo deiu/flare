@@ -26,11 +26,15 @@ import (
 // scan can tell whether the thing got worse. A second mark on the same thing
 // replaces the first; Flare does not count the presses.
 //
-// It returns ErrBadOptions when the ID is not a thing of the last saved scan
-// or the time is not after now or is more than tomorrowMaxAhead after now,
+// It returns ErrBadOptions when the ID is the Docker group or not a thing of
+// the last saved scan (an entry of the group is a thing, ruling R577), or
+// the time is not after now or is more than tomorrowMaxAhead after now,
 // and ErrNoScan when no scan was saved. It takes engine.lock, as Mark does,
 // because a scan reads and ends the marks.
 func Tomorrow(o Options, thingID string, until time.Time) error {
+	if err := notTheGroup(thingID); err != nil {
+		return err
+	}
 	now := time.Now
 	if o.Now != nil {
 		now = o.Now
@@ -46,22 +50,9 @@ func Tomorrow(o Options, thingID string, until time.Time) error {
 		return err
 	}
 	return withDB(o, func(db *edb.DB) error {
-		body, ok, err := db.LastOutput()
+		out, list, err := savedThings(db)
 		if err != nil {
 			return err
-		}
-		if !ok {
-			return ErrNoScan
-		}
-		var out finding.Output
-		if err := json.Unmarshal(body, &out); err != nil {
-			return fmt.Errorf("engine: the saved scan cannot be read: %w", err)
-		}
-		var list []things.Thing
-		if len(out.Things) > 0 {
-			if err := json.Unmarshal(out.Things, &list); err != nil {
-				return fmt.Errorf("engine: the things of the saved scan cannot be read: %w", err)
-			}
 		}
 		var thing *things.Thing
 		for i := range list {

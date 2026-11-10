@@ -16,6 +16,7 @@ import (
 	"github.com/deiu/flare/internal/edb"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/things"
 )
 
@@ -729,5 +730,225 @@ func TestTheOutputListsTheIgnoredThing(t *testing.T) {
 	writeRequirements(t, repo, "pillow==9.5.0\nrequests==2.31.0\n")
 	if got := outIgnored(t, scanAt(t, o, 3, false)); len(got) != 0 {
 		t.Errorf("ignored = %+v, want none after a new flaw", got)
+	}
+}
+
+// oldThingMarks writes, as a build before the Docker group did, one thing
+// mark row under thingID for each finding: its flaw, the place that place
+// gives and its key.
+func oldThingMarks(t *testing.T, o Options, thingID string, fs []finding.Finding, place func(finding.Finding) string) {
+	t.Helper()
+	var rows []edb.ThingMark
+	for _, f := range fs {
+		facts, err := json.Marshal(finding.FactsOf(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, edb.ThingMark{
+			ThingID: thingID, FlawID: f.VulnID, Place: place(f), Reason: ignoreReason,
+			Date: testNow, Tier: f.Tier, Facts: facts, Keys: []string{f.Key},
+		})
+	}
+	if err := withDB(o, func(db *edb.DB) error { return db.AddThingMarks(rows) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ignoredIDs gives the IDs and kinds of the ignored things of an output.
+func ignoredIDs(t *testing.T, out finding.Output) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	for _, ig := range outIgnored(t, out) {
+		got[ig.ID] = ig.Kind
+	}
+	return got
+}
+
+func TestIgnoreActsOnOneEntryAndRefusesTheGroup(t *testing.T) {
+	o, _, _ := groupMac(t)
+	list, _, _ := outThings(t, scanAt(t, o, 1, true))
+	web := entryWithID(t, list, "docker|containers|web:1")
+	unused := entryWithID(t, list, "docker|unused")
+	if len(unused.FindingKeys) < 2 {
+		t.Fatalf("unused keys = %v, want two", unused.FindingKeys)
+	}
+
+	until := testNow.Add(3 * time.Hour)
+	for name, err := range map[string]error{
+		"ignore":    IgnoreThing(at(o, 1), things.GroupID, ignoreReason, nil, false),
+		"show":      UnignoreThing(at(o, 1), things.GroupID, false),
+		"tomorrow":  Tomorrow(at(o, 1), things.GroupID, until),
+		"changed":   IgnoreThing(at(o, 1), unused.ID, ignoreReason, unused.FindingKeys[1:], true),
+		"an entry":  IgnoreThing(at(o, 1), web.ID, ignoreReason, web.FindingKeys, true),
+		"put aside": Tomorrow(at(o, 1), unused.ID, until),
+	} {
+		want := map[string]error{"ignore": ErrBadOptions, "show": ErrBadOptions, "tomorrow": ErrBadOptions, "changed": ErrThingChanged}[name]
+		if !errors.Is(err, want) || want == nil && err != nil {
+			t.Errorf("%s: err = %v, want %v", name, err, want)
+		}
+	}
+	if rows := thingMarks(t, o); slices.ContainsFunc(rows, func(m edb.ThingMark) bool { return m.ThingID != web.ID }) {
+		t.Errorf("thing marks = %+v, want rows of %s only", rows, web.ID)
+	}
+
+	out := scanAt(t, o, 2, true)
+	if got := ignoredIDs(t, out); got[web.ID] != things.KindDockerEntry {
+		t.Errorf("ignored = %v, want %s as a docker_entry", got, web.ID)
+	}
+	all, group := outGroup(t, out)
+	if group == nil {
+		t.Fatalf("things = %v, want the group with its other entries", thingIDs(all))
+	}
+	flat := thingIDs(things.Flatten(all))
+	if slices.Contains(flat, web.ID) || !slices.Contains(flat, unused.ID) || len(flat) != len(list)-1 {
+		t.Errorf("entries = %v, want every entry of %v but %s", flat, thingIDs(list), web.ID)
+	}
+	if kept := entryWithID(t, things.Flatten(all), unused.ID); kept.TomorrowUntil == nil {
+		t.Errorf("entry %s = %+v, want it put aside until tomorrow", unused.ID, kept)
+	}
+}
+
+// TestIgnoreHidesOnlyTheFlawsOfOneEntry is Review Focus 4: an ignore of the
+// pull entry of an image that has a flaw with a fix and a flaw with no fix
+// hides only the fixed flaw; the no-fix entry stays, and the same fixed flaw
+// in a new image shows.
+func TestIgnoreHidesOnlyTheFlawsOfOneEntry(t *testing.T) {
+	root := resolved(t, t.TempDir())
+	repo := filepath.Join(root, "app")
+	writeFile(t, filepath.Join(repo, "Dockerfile"), "FROM base:1\n")
+	base, baseDir := dockerImage("base:1", filepath.Join(root, "base"))
+	writeDebianPackages(t, baseDir, true)
+	d := &fakeDocker{images: []docker.Image{base}, fs: map[string]string{base.ID: baseDir}}
+	o := tomorrowOptions(t, repo)
+	o.Docker = d.connect
+
+	list, _, _ := outThings(t, scanAt(t, o, 1, true))
+	pull := entryWithID(t, list, "docker|from|"+filepath.Join(repo, "Dockerfile")+"|0|base|pull")
+	noFix := entryWithID(t, list, "docker|no_fix|Debian|glibc")
+	if err := IgnoreThing(at(o, 1), pull.ID, ignoreReason, pull.FindingKeys, true); err != nil {
+		t.Fatal(err)
+	}
+
+	other, otherDir := dockerImage("other:1", filepath.Join(root, "other"))
+	writeDebianPackages(t, otherDir, false)
+	d.images = append(d.images, other)
+	d.fs[other.ID] = otherDir
+	d.containers = []docker.Container{{Name: "other", State: "running", ImageRef: "other:1", ImageID: other.ID}}
+	out := scanAt(t, o, 2, true)
+	flat, _, _ := outThings(t, out)
+	if got := thingIDs(flat); slices.Contains(got, pull.ID) || !slices.Contains(got, noFix.ID) {
+		t.Errorf("entries = %v, want %s hidden and %s shown", got, pull.ID, noFix.ID)
+	}
+	if got := entryWithID(t, flat, noFix.ID).FindingKeys; !slices.Equal(got, noFix.FindingKeys) {
+		t.Errorf("no fix keys = %v, want %v", got, noFix.FindingKeys)
+	}
+	shown := entryWithID(t, flat, "docker|containers|other:1")
+	var flaws []string
+	for _, fl := range shown.FlawList {
+		flaws = append(flaws, fl.ID)
+	}
+	for _, fl := range pull.FlawList {
+		if !slices.Contains(flaws, fl.ID) {
+			t.Errorf("flaws of the new image = %v, want %s shown there too", flaws, fl.ID)
+		}
+	}
+	if got := keysOf(out.Marked); !slices.Equal(sorted(got), pull.FindingKeys) {
+		t.Errorf("marked = %v, want only the keys of the pull entry %v", got, pull.FindingKeys)
+	}
+}
+
+// TestAnOldImageIgnoreShowsTheImageAgainOnce checks R566 and R567: the
+// thing marks of an image thing of an older build have a place with no image
+// name, so after the update they hide nothing and the image's entries show.
+func TestAnOldImageIgnoreShowsTheImageAgainOnce(t *testing.T) {
+	d := workerDocker(alpineImage(t), docker.Container{Name: "worker", State: "running", ImageRef: "worker:1", ImageID: "sha256:w"})
+	o := tomorrowOptions(t)
+	o.Docker = d.connect
+	first := scanAt(t, o, 1, true)
+	musl := muslFinding(t, first)
+	oldPlace := func(f finding.Finding) string {
+		return strings.Join([]string{f.Kind, f.Component.Ecosystem, f.Component.Name}, "|")
+	}
+	oldThingMarks(t, o, "image|worker:1", []finding.Finding{musl}, oldPlace)
+
+	out := scanAt(t, o, 2, false)
+	if len(out.Marked) != 0 {
+		t.Errorf("marked = %v, want none: the old rows hold no image name", keysOf(out.Marked))
+	}
+	flat, _, _ := outThings(t, out)
+	if e := entryWithID(t, flat, "docker|containers|worker:1"); !slices.Contains(e.FindingKeys, musl.Key) {
+		t.Errorf("entry = %+v, want it with the musl finding", e)
+	}
+}
+
+// TestADockerfileOnlyRepoIgnoreFollowsToItsTagEntries checks R566: the rows
+// of an ignored repo whose only findings were base images follow to each
+// tag entry whose keys they hold, and still hide its flaw.
+func TestADockerfileOnlyRepoIgnoreFollowsToItsTagEntries(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeFile(t, filepath.Join(repo, "Dockerfile"), "FROM node:16\n")
+	writeFile(t, filepath.Join(repo, "api", "Dockerfile"), "FROM debian:10\n")
+	o := tomorrowOptions(t, repo)
+	first := scanAt(t, o, 1, true)
+	var bases []finding.Finding
+	for _, f := range first.Findings {
+		if f.Component.Kind == inventory.KindBaseImage {
+			bases = append(bases, f)
+		}
+	}
+	if len(bases) != 2 {
+		t.Fatalf("base image findings = %v, want two", keysOf(bases))
+	}
+	oldThingMarks(t, o, "repo|"+repo, bases, finding.MarkPlace)
+
+	out := scanAt(t, o, 2, false)
+	if got := sorted(keysOf(out.Marked)); !slices.Equal(got, sorted(keysOf(bases))) {
+		t.Errorf("marked = %v, want both base image findings", got)
+	}
+	ignored := ignoredIDs(t, out)
+	var want []string
+	for _, f := range bases {
+		id, _, _ := things.IDOf(f)
+		want = append(want, id)
+		if ignored[id] != things.KindDockerEntry {
+			t.Errorf("ignored = %v, want the tag entry %s", ignored, id)
+		}
+	}
+	var rowIDs []string
+	for _, m := range thingMarks(t, o) {
+		rowIDs = append(rowIDs, m.ThingID)
+	}
+	// Each entry gets a copy of every row of the repo (R537); a row whose
+	// place is the other Dockerfile hides nothing there.
+	if got := slices.Compact(sorted(rowIDs)); !slices.Equal(got, sorted(want)) {
+		t.Errorf("rows are under %v, want the tag entries %v", got, want)
+	}
+}
+
+// TestARepoIgnoreStaysOnItsCodeFlaws checks R566: a repo that keeps code
+// findings is no orphan, so its rows stay on it and hide its code flaws,
+// while its old Dockerfile flaw shows again in the group.
+func TestARepoIgnoreStaysOnItsCodeFlaws(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeRequirements(t, repo, "pillow==9.5.0\n")
+	writeFile(t, filepath.Join(repo, "Dockerfile"), "FROM node:16\n")
+	o := tomorrowOptions(t, repo)
+	first := scanAt(t, o, 1, true)
+	pillow := findingOf(t, first.Findings, "pillow")
+	base := findingOf(t, first.Findings, "node")
+	oldThingMarks(t, o, "repo|"+repo, []finding.Finding{pillow, base}, finding.MarkPlace)
+
+	out := scanAt(t, o, 2, false)
+	if got := keysOf(out.Marked); !slices.Equal(got, []string{pillow.Key}) {
+		t.Errorf("marked = %v, want only the code flaw %s", got, pillow.Key)
+	}
+	_, group := outGroup(t, out)
+	if group == nil || !slices.Contains(group.FindingKeys, base.Key) {
+		t.Errorf("group = %+v, want it with the Dockerfile flaw", group)
+	}
+	for _, m := range thingMarks(t, o) {
+		if m.ThingID != "repo|"+repo {
+			t.Errorf("row %+v moved, want every row on the repo", m)
+		}
 	}
 }

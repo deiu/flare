@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
+	"github.com/deiu/flare/internal/things"
 )
 
 // dockerStopped is Options.Docker for a Mac where Docker does not run.
@@ -723,5 +725,253 @@ func TestAFromLineOfAnImageThatIsNotPulledIsNotChecked(t *testing.T) {
 				t.Errorf("not checked = %+v, want the image_not_pulled entry %v", out.NotChecked, tc.want)
 			}
 		})
+	}
+}
+
+// writeDebianPackages writes the file system of a Debian 12 image whose dpkg
+// database holds each package: openssl 3.0.11-1~deb12u2, which the frozen
+// feed has two fixed flaws for, and glibc, the source of libc6, which it has
+// one flaw with no fix for.
+func writeDebianPackages(t *testing.T, dir string, glibc bool) {
+	t.Helper()
+	status := "Package: openssl\nStatus: install ok installed\nVersion: 3.0.11-1~deb12u2\n"
+	if glibc {
+		status += "\nPackage: libc6\nSource: glibc\nStatus: install ok installed\nVersion: 2.36-9+deb12u4\n"
+	}
+	writeFile(t, filepath.Join(dir, "etc", "os-release"), "ID=debian\nVERSION_ID=\"12\"\n")
+	writeFile(t, filepath.Join(dir, "var", "lib", "dpkg", "status"), status)
+}
+
+// dockerImage is one image of a fake Docker: its tag, the folder of its file
+// system, and a registry digest of its name, so that a pull ref is proven
+// (R575).
+func dockerImage(tag, dir string) (docker.Image, string) {
+	name, _, _ := strings.Cut(tag, ":")
+	id := "sha256:" + name
+	return docker.Image{ID: id, Digest: "sha256:d" + name, Digests: []string{name + "@sha256:d" + name}, Tags: []string{tag}}, dir
+}
+
+// groupMac is a Mac with one entry in most sections of the Docker group: a
+// repo whose Dockerfile builds on node:16-alpine (end of life, not pulled)
+// in a build stage and ships worker:1 (musl, in KEV), and whose Compose file
+// names db:1 (openssl, and glibc with no fix); a running container api of
+// web:1 (musl too); and old:1 and spare:1 (openssl), which nothing uses, so
+// the one unused entry holds the flaws of two images. The scans are
+// whole scans of the owner's folders, after a first scan, so they alert and
+// save their output.
+func groupMac(t *testing.T) (Options, string, *fakeDocker) {
+	t.Helper()
+	root := resolved(t, t.TempDir())
+	repo := filepath.Join(root, "app")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, "Dockerfile"), "FROM node:16-alpine AS build\nRUN true\n\nFROM worker:1\nCOPY --from=build /a /a\n")
+	writeFile(t, filepath.Join(repo, "compose.yaml"), "services:\n  db:\n    image: db:1\n")
+	d := &fakeDocker{fs: map[string]string{}}
+	add := func(tag string, write func(dir string)) {
+		dir := filepath.Join(root, "images", tag)
+		write(dir)
+		img, dir := dockerImage(tag, dir)
+		d.images = append(d.images, img)
+		d.fs[img.ID] = dir
+	}
+	add("worker:1", func(dir string) { writeAlpineImage(t, dir) })
+	add("web:1", func(dir string) { writeAlpineImage(t, dir) })
+	add("db:1", func(dir string) { writeDebianPackages(t, dir, true) })
+	add("old:1", func(dir string) { writeDebianPackages(t, dir, false) })
+	add("spare:1", func(dir string) { writeDebianPackages(t, dir, false) })
+	d.containers = []docker.Container{{Name: "api", State: "running", ImageRef: "web:1", ImageID: "sha256:web"}}
+	o := tomorrowOptions(t, repo)
+	o.Docker = d.connect
+	return o, repo, d
+}
+
+// outGroup reads the things of an output as the app does: the top level,
+// with the Docker group in one thing.
+func outGroup(t *testing.T, out finding.Output) ([]things.Thing, *things.Thing) {
+	t.Helper()
+	var list []things.Thing
+	if err := json.Unmarshal(out.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	var group *things.Thing
+	for i := range list {
+		if list[i].Kind == things.KindDocker {
+			if group != nil {
+				t.Fatalf("things hold two Docker groups: %s", out.Things)
+			}
+			group = &list[i]
+		}
+	}
+	return list, group
+}
+
+// entryWithID returns the thing of the list with the ID.
+func entryWithID(t *testing.T, list []things.Thing, id string) things.Thing {
+	t.Helper()
+	for _, th := range list {
+		if th.ID == id {
+			return th
+		}
+	}
+	t.Fatalf("no entry %s in %v", id, thingIDs(list))
+	return things.Thing{}
+}
+
+// thingIDs gives the IDs of the things, in order.
+func thingIDs(list []things.Thing) []string {
+	out := []string{}
+	for _, th := range list {
+		out = append(out, th.ID)
+	}
+	return out
+}
+
+func TestTheDockerGroupIsOneThingInTheOutput(t *testing.T) {
+	o, repo, _ := groupMac(t)
+	dockerfile := filepath.Join(repo, "Dockerfile")
+	out := scanAt(t, o, 1, false)
+	list, group := outGroup(t, out)
+	if group == nil {
+		t.Fatalf("things = %v, want the Docker group", thingIDs(list))
+	}
+	for _, th := range list {
+		if th.Kind == things.KindDockerEntry || th.Kind == things.KindRepo || strings.HasPrefix(th.ID, "image|") {
+			t.Errorf("top-level thing %s of kind %s, want only the group to hold Docker things", th.ID, th.Kind)
+		}
+	}
+	if group.ID != things.GroupID || group.Name != "Docker images" || group.When != things.Today {
+		t.Errorf("group = %s %q %s, want docker \"Docker images\" today", group.ID, group.Name, group.When)
+	}
+
+	g := group.Docker
+	pull := "docker|from|" + dockerfile + "|1|worker|pull"
+	tag := "docker|from|" + dockerfile + "|build|node|tag"
+	if len(g.Repos) != 1 || g.Repos[0].Location != repo {
+		t.Fatalf("repos = %+v, want the one repo %s", g.Repos, repo)
+	}
+	var lines [][]string
+	for _, l := range g.Repos[0].Lines {
+		lines = append(lines, append([]string{l.Ref, l.Stage}, thingIDs(l.Entries)...))
+	}
+	if want := [][]string{{"worker:1", inventory.StageShipped, pull}, {"node:16-alpine", inventory.StageBuild, tag}}; !reflect.DeepEqual(lines, want) {
+		t.Errorf("FROM lines = %v, want %v", lines, want)
+	}
+	sections := map[string][]string{
+		"containers": thingIDs(g.Containers), "no fix": thingIDs(g.NoFix), "unused": thingIDs(g.Unused),
+	}
+	wantSections := map[string][]string{
+		"containers": {"docker|containers|web:1", "docker|compose|db:1"},
+		"no fix":     {"docker|no_fix|Debian|glibc"},
+		"unused":     {"docker|unused"},
+	}
+	if !reflect.DeepEqual(sections, wantSections) {
+		t.Errorf("sections = %v, want %v", sections, wantSections)
+	}
+	wantFrom := []things.DockerFrom{{Dockerfile: dockerfile, Ref: "node:16-alpine", Repo: repo, Command: "docker pull 'node:16-alpine'"}}
+	if !reflect.DeepEqual(g.NotChecked, wantFrom) || g.DockerOff {
+		t.Errorf("not checked = %+v, docker off %v; want %+v with Docker on", g.NotChecked, g.DockerOff, wantFrom)
+	}
+	if g.Summary.Running != 1 || g.Summary.Dockerfiles != 1 || g.Summary.Repos != 1 || g.Summary.UnusedImages != 2 {
+		t.Errorf("summary = %+v", g.Summary)
+	}
+
+	// The progress counts each Today entry, not the one group row.
+	entries := things.Flatten(list)
+	_, _, progress := outThings(t, out)
+	today := map[string]int{}
+	for _, e := range entries {
+		if e.When == things.Today {
+			today[e.Place]++
+		}
+	}
+	if today[things.PlaceCode] == 0 || today[things.PlaceMac] == 0 {
+		t.Fatalf("Today entries by place = %v, want one in each place", today)
+	}
+	for place, n := range today {
+		if progress[place].Left != n {
+			t.Errorf("progress of %s = %+v, want %d left: one for each Today entry", place, progress[place], n)
+		}
+	}
+
+	// One action group for each entry, with the keys of the entry.
+	byKeys := map[string]int{}
+	for _, a := range out.Actions {
+		byKeys[strings.Join(a.FindingKeys, " ")]++
+	}
+	for _, e := range entries {
+		if n := byKeys[strings.Join(e.FindingKeys, " ")]; n != 1 {
+			t.Errorf("entry %s has %d action groups, want 1", e.ID, n)
+		}
+	}
+	if len(out.Actions) != len(entries) {
+		t.Errorf("actions = %d, want %d, one for each entry", len(out.Actions), len(entries))
+	}
+}
+
+// TestDockerOffKeepsTheImageEntriesAndRecordsNoDone is Review Focus 1: when
+// Docker stops after a scan that saw containers, the image entries keep their
+// stored bodies as not checked, the FROM tag entry is built again from the
+// Dockerfile, nothing is done, and when Docker answers again no done row and
+// no new alert comes.
+func TestDockerOffKeepsTheImageEntriesAndRecordsNoDone(t *testing.T) {
+	o, repo, d := groupMac(t)
+	first := scanAt(t, o, 1, false)
+	_, group := outGroup(t, first)
+	if group == nil {
+		t.Fatal("no Docker group in the first scan")
+	}
+	var imageKeys []string
+	for _, f := range first.Findings {
+		if f.Component.Kind == inventory.KindImagePackage {
+			imageKeys = append(imageKeys, f.Key)
+		}
+	}
+	if len(alertKeys(first, imageKeys...)) == 0 {
+		t.Fatalf("notifications = %+v, want the first scan with Docker to alert", first.Notifications)
+	}
+
+	o.Docker = dockerStopped
+	off := scanAt(t, o, 2, false)
+	list, offGroup := outGroup(t, off)
+	if offGroup == nil || !offGroup.Docker.DockerOff || len(offGroup.Docker.NotChecked) != 0 {
+		t.Fatalf("group = %+v, want it with Docker off and no FROM line as not pulled", offGroup)
+	}
+	// The tag entry is made again from the Dockerfile, which the scan reads
+	// with Docker off; every other entry is kept from the first scan.
+	tag := "docker|from|" + filepath.Join(repo, "Dockerfile") + "|build|node|tag"
+	for _, e := range things.Flatten(list) {
+		if e.ID == tag {
+			if e.NotChecked == inventory.ReasonDockerNotRunning || !slices.ContainsFunc(off.Findings, func(f finding.Finding) bool { return slices.Contains(e.FindingKeys, f.Key) }) {
+				t.Errorf("tag entry = %+v, want it made again from the Dockerfile", e)
+			}
+			continue
+		}
+		if e.NotChecked != inventory.ReasonDockerNotRunning {
+			t.Errorf("entry %s not checked = %q, want %q", e.ID, e.NotChecked, inventory.ReasonDockerNotRunning)
+		}
+	}
+	pull := entryWithID(t, things.Flatten(list), "docker|from|"+filepath.Join(repo, "Dockerfile")+"|1|worker|pull")
+	if pull.Place != things.PlaceCode || pull.Location != filepath.Join(repo, "Dockerfile") {
+		t.Errorf("kept pull entry = %s %s, want it in the code place at its Dockerfile", pull.Place, pull.Location)
+	}
+	if got, want := sorted(thingIDs(things.Flatten(list))), sorted(thingIDs(things.Flatten([]things.Thing{*group}))); !slices.Equal(got, want) {
+		t.Errorf("entries with Docker off = %v, want the entries of the first scan %v", got, want)
+	}
+	if _, done, _ := outThings(t, off); len(done) != 0 {
+		t.Errorf("done = %+v, want none while Docker is off", done)
+	}
+
+	o.Docker = d.connect
+	back := scanAt(t, o, 3, false)
+	if _, done, _ := outThings(t, back); len(done) != 0 {
+		t.Errorf("done = %+v, want none when Docker answers again", done)
+	}
+	if got := alertKeys(back, imageKeys...); len(got) != 0 {
+		t.Errorf("alerts = %v, want no new alert when Docker answers again", got)
+	}
+	if _, rows := thingState(t, o); len(rows) != 0 {
+		t.Errorf("done rows = %+v, want none", rows)
 	}
 }
