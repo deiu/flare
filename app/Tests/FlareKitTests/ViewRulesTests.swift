@@ -27,7 +27,7 @@ private func thing(kind: String = "app", name: String, title: String, location: 
     ("app", "Google Chrome", .globe),
     ("app", "Firefox Developer Edition", .globe),
     ("app", "Notes", .appWindow),
-    ("homebrew", "Homebrew", .cup),
+    ("homebrew", "Homebrew", .terminal),
     ("runtime", "node 16", .terminal),
     ("extension", "Prettier", .puzzle),
     ("image", "postgres:16", .box),

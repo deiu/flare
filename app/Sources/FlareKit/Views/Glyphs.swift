@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Glyph is the one generic glyph of a thing kind.
 enum Glyph: Equatable, Sendable {
-    case laptop, compass, globe, appWindow, cup, terminal, puzzle, box, folder
+    case laptop, compass, globe, appWindow, terminal, puzzle, box, folder
 
     /// of gives the glyph of a thing. Every app has the kind "app", and the
     /// engine output does not say which app is a browser, so a browser is
@@ -17,7 +17,7 @@ enum Glyph: Equatable, Sendable {
         switch kind {
         case "macos": return .laptop
         case "safari": return .compass
-        case "homebrew": return .cup
+        case "homebrew": return .terminal
         case "runtime": return .terminal
         case "extension": return .puzzle
         case "image": return .box
@@ -39,7 +39,6 @@ enum Glyph: Equatable, Sendable {
         case .compass: "safari"
         case .globe: "globe"
         case .appWindow: "macwindow"
-        case .cup: "mug"
         case .terminal: "apple.terminal"
         case .puzzle: "puzzlepiece.extension"
         case .box: "shippingbox"
@@ -55,7 +54,6 @@ enum Glyph: Equatable, Sendable {
         case .laptop: Color(hex: 0xA9DCC6)
         case .compass, .globe: Color(hex: 0xA9C8F0)
         case .appWindow: Color(hex: 0xE6B4C9)
-        case .cup: Color(hex: 0xE8D7A6)
         case .terminal: Color(hex: 0xB9C2F2)
         case .puzzle: Color(hex: 0xD6BDF0)
         case .box: Color(hex: 0xB7D9B0)
