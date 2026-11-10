@@ -1,0 +1,35 @@
+A sample of real OSV records, one per line, for the proof and the
+measurement of the feed noise filters (R526).
+
+Source: the OSV cache of the pipeline (osv/<Ecosystem>/all.zip), as it was on
+2026-11-09. Withdrawn records are not in the sample. Each record is the
+upstream record, re-written as compact JSON with its keys in the upstream order.
+The file name is the ecosystem base: Debian.jsonl holds the entries of every
+Debian release, and so on.
+
+Pick rule: by shape, the smallest record of each shape first, each shape at
+least once. The guard test TestTheSampleHoldsEveryShapeTheProofNeeds in
+internal/osvjson/measure_test.go names the shapes and counts them.
+  Debian: kernel records (linux, linux-6.12), the sources that the feed leaves
+    out (intel-microcode, amd64-microcode, firmware-nonfree, shim, zfs-linux,
+    nvidia-open-gpu-kernel-modules), the sources that stay (qemu, xen, grub2,
+    edk2, nvidia-graphics-drivers, linuxptp, linux-atm, linux-ftpd), a kernel
+    entry beside a real package, unimportant entries beside other urgencies,
+    end-of-life and not yet assigned entries, entries with a versions list,
+    glibc and openssl over Debian 12 and 13, DSA and DLA records.
+  Alpine: fixed 0-r0 entries, linux-lts, linux-grsec, linux-pam, entries with
+    a versions list, and entries with a real fix.
+  npm: MAL- records of each shape (introduced only, versions only, introduced
+    with versions, two ranges, last_affected with versions, introduced and
+    fixed, 0, 1 and 4 or more references, with and without aliases) and GHSA-
+    records with a versions list.
+  PyPI: long versions lists, pre-release and post versions, a GIT range with a
+    versions list, a MAL- record.
+  Go: stdlib and module records.
+The cache has no Alpine linux-virt, linux-edge or linux-headers entry and no
+npm MAL- record with three entries, so the sample has none.
+
+Licenses: the records keep the licenses that internal/publish/NOTICE.md names
+for each ID prefix (DSA, DLA and DEBIAN-CVE: Debian; ALPINE-CVE: Alpine; MAL-:
+OpenSSF Malicious Packages; GHSA-: GitHub Advisory Database; PYSEC-: PyPA; GO-:
+Go Vulnerability Database).
