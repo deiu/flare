@@ -649,18 +649,19 @@ func goSemver(v string) string {
 // and the person pastes the check into a shell.
 func pipCheck(lockFile string) string {
 	base := filepath.Base(lockFile)
-	if !safeInQuotes(base) {
+	if !SafeInQuotes(base) {
 		return ""
 	}
 	return "pip install -r '" + base + "'"
 }
 
-// safeInQuotes reports whether s can go inside single quotes as it is. A
-// quote would end the quoted text, and a control character (a line end, an
-// escape) can run a line early or change the terminal, so either makes it
-// unsafe. A name that starts with "-" is safe, because it follows -r as its
-// value.
-func safeInQuotes(s string) bool {
+// SafeInQuotes reports whether s can go inside single quotes as it is. It is
+// the one rule for a value from the disk or from Docker that a command puts
+// in single quotes. A quote would end the quoted text, and a control
+// character (a line end, an escape) can run a line early or change the
+// terminal, so either makes it unsafe. A name that starts with "-" is safe
+// here, because it follows an option such as -r as its value.
+func SafeInQuotes(s string) bool {
 	if s == "" || !utf8.ValidString(s) {
 		return false
 	}
