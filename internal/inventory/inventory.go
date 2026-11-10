@@ -36,6 +36,12 @@ type Component struct {
 	Runtime   *RuntimeInfo   `json:"runtime,omitempty"`
 	BaseImage *BaseImageInfo `json:"base_image,omitempty"`
 	Exposure  Exposure       `json:"exposure"`
+	// Docker is the use of the image that holds an image package: who runs
+	// it and which files name it (set by the engine after the scan, nil for
+	// every other kind and for a component of an older build). Like
+	// Exposure it can change with no change to the image, so componentID
+	// leaves it out.
+	Docker *DockerUse `json:"docker,omitempty"`
 	// SelfUpdates is set by match.Resolve on a cask whose product updates
 	// itself: the Caskroom folder then holds the version that brew installed,
 	// which can be older than the app that updated itself (ruling R10). It
@@ -210,6 +216,79 @@ const (
 	CycleInCodename = "codename"
 )
 
+// DockerUse is how one local image is used on this Mac (spec 3 and 6;
+// rulings R556, R561 and R575). Use is UseUsed when a container of the image
+// exists in any state, a Compose image: line names it or a shipped FROM line
+// names it; UseBuildStage when only build-stage FROM lines name it; UseUnused
+// when nothing does. The last two are set only when Flare read every file
+// that could name the image, so a use that is not proven counts as used;
+// "" (a component of an older build) counts as used too. Tags holds every tag
+// of the image, sorted. Built says that the image has no registry digest:
+// it was built on this Mac. Repo and Build link a built image to the repo
+// that builds it, only on evidence (R561). Pull is the reference that
+// docker pull may fetch (R575), "" when none is proven. No field holds the
+// text of an image label.
+type DockerUse struct {
+	Use        string         `json:"use,omitempty"`
+	Tags       []string       `json:"tags,omitempty"`
+	Built      bool           `json:"built,omitempty"`
+	Containers []ContainerRef `json:"containers,omitempty"`
+	Froms      []FromRef      `json:"froms,omitempty"`
+	Compose    []ComposeRef   `json:"compose,omitempty"`
+	Repo       string         `json:"repo,omitempty"`
+	Build      *ComposeRef    `json:"build,omitempty"`
+	Pull       string         `json:"pull,omitempty"`
+}
+
+// The values of DockerUse.Use.
+const (
+	UseUsed       = "used"
+	UseBuildStage = "build_stage"
+	UseUnused     = "unused"
+)
+
+// ContainerRef is one container of an image. State is as Docker says it
+// (running, exited, created, paused). Folder, Project and ConfigFile come
+// from the Compose labels of the container (the working folder, the project
+// name and the first of its config files); they are "" for a container that
+// Compose did not start. Exposed says that the container runs and publishes
+// a port on an address other than loopback.
+type ContainerRef struct {
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Folder     string `json:"folder,omitempty"`
+	Project    string `json:"project,omitempty"`
+	ConfigFile string `json:"config_file,omitempty"`
+	Exposed    bool   `json:"exposed,omitempty"`
+}
+
+// FromRef is one FROM line that names an image: the Dockerfile, its repo
+// (the group, else the repo), the reference as the line writes it and
+// whether its stage is shipped (R559). Build is the Compose service whose
+// build uses this Dockerfile, nil when none does: the rebuild of the line
+// runs through it, so that Compose applies its own context and target
+// (R562).
+type FromRef struct {
+	Dockerfile string      `json:"dockerfile"`
+	Repo       string      `json:"repo,omitempty"`
+	Ref        string      `json:"ref"`
+	Shipped    bool        `json:"shipped,omitempty"`
+	Build      *ComposeRef `json:"build,omitempty"`
+}
+
+// ComposeRef is one service of a Compose file: the file that names it (the
+// first in merge order), the service, the image: value as written and, when
+// the service has a build:, its context, Dockerfile and target (absolute
+// paths, as written when they hold a variable).
+type ComposeRef struct {
+	File       string `json:"file"`
+	Service    string `json:"service"`
+	Image      string `json:"image,omitempty"`
+	Context    string `json:"context,omitempty"`
+	Dockerfile string `json:"dockerfile,omitempty"`
+	Target     string `json:"target,omitempty"`
+}
+
 // Exposure says whether a component is reachable from outside, and why.
 type Exposure struct {
 	Exposed bool   `json:"exposed"`
@@ -298,6 +377,11 @@ const (
 	// match them, so they are listed instead of read as safe (ruling R523,
 	// which changes R517: a kernel image is no longer matched).
 	ReasonSourceLeftOut = "source_left_out"
+	// ReasonImageNotPulled marks a FROM line whose image is not on this
+	// Mac, so Flare has no package data for it (ruling R565). It is given
+	// only in a scan where Docker answered, and never for a reference with a
+	// variable.
+	ReasonImageNotPulled = "image_not_pulled"
 )
 
 // Reasons lists every reason code above. The MCP tool flare_not_checked
@@ -309,5 +393,5 @@ var Reasons = []string{
 	ReasonDockerNotRunning, ReasonImageTooLarge, ReasonLinkNotFollowed, ReasonGoCallCheckFailed,
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
-	ReasonKernelHeaders, ReasonSourceLeftOut,
+	ReasonKernelHeaders, ReasonSourceLeftOut, ReasonImageNotPulled,
 }

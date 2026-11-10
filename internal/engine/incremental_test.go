@@ -435,3 +435,28 @@ func TestACompactRecordGivesTheFindingOfTheFullRecordThroughTheMatchCache(t *tes
 		t.Errorf("the full record gives another finding from the match cache:\n got %s\nwant %s", full[1], full[0])
 	}
 }
+
+// TestComponentIDLeavesOutTheDockerUse covers the match cache: a container
+// that starts or stops changes the use of an image with no change to its
+// packages, and a stored match must still be found for each of them.
+func TestComponentIDLeavesOutTheDockerUse(t *testing.T) {
+	comp := inventory.Component{
+		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Version: "3.0.11-1~deb12u2",
+		SourceID: "node:22", Location: inventory.Location{ImageRef: "node:22", ImageDigest: "sha256:aaa"},
+	}
+	used := comp
+	used.Docker = &inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}}
+	unused := comp
+	unused.Docker = &inventory.DockerUse{Use: inventory.UseUnused}
+	a, err := componentID(used)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := componentID(unused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Errorf("two components that differ only in their Docker use have two IDs")
+	}
+}

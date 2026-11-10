@@ -1,0 +1,440 @@
+package docker
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/deiu/flare/internal/inventory"
+)
+
+func TestNormalizeRefDropsTheDefaultRegistry(t *testing.T) {
+	tests := []struct {
+		name, ref, want string
+	}{
+		{"a bare name gets latest", "node", "node:latest"},
+		{"the Docker Hub registry and library go", "docker.io/library/node:22", "node:22"},
+		{"the index host goes too", "index.docker.io/library/node:22", "node:22"},
+		{"a user image on Docker Hub keeps its user", "registry-1.docker.io/someone/app", "someone/app:latest"},
+		{"a registry port is not a tag", "localhost:5000/app", "localhost:5000/app:latest"},
+		{"library stays off Docker Hub", "ghcr.io/library/tool:1", "ghcr.io/library/tool:1"},
+		{"a digest ref keeps its digest", "docker.io/library/node:22@sha256:aaa", "node:22@sha256:aaa"},
+		{"a digest with no tag gets no latest", "node@sha256:aaa", "node@sha256:aaa"},
+		{"a ref with a variable stays as written", "docker.io/library/node:${V}", "docker.io/library/node:${V}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeRef(tt.ref); got != tt.want {
+				t.Errorf("NormalizeRef(%q) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+
+	img := Image{ID: "sha256:img", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}}
+	matches := []struct {
+		name string
+		ref  string
+		want bool
+	}{
+		{"a digest ref matches a RepoDigests entry of the same name", "docker.io/library/node@sha256:aaa", true},
+		{"a tag and a digest match by the digest", "node:20@sha256:aaa", true},
+		{"a tag written another way matches", "docker.io/library/node:22", true},
+		{"another tag does not match", "node:20", false},
+		{"another digest does not match", "node@sha256:bbb", false},
+		{"a variable matches nothing", "node:${V}", false},
+		{"an empty ref matches nothing", "", false},
+	}
+	for _, tt := range matches {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := refMatches(tt.ref, img); got != tt.want {
+				t.Errorf("refMatches(%q) = %v, want %v", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
+// The files of a repo at /code/app: its Dockerfile and its Compose file.
+const (
+	appDockerfile = "/code/app/Dockerfile"
+	appCompose    = "/code/app/compose.yaml"
+)
+
+func dockerfileUse(path, repo string, refs ...RefUse) FileUse {
+	return FileUse{Path: path, Kind: KindFileDockerfile, Repo: repo, Refs: refs}
+}
+
+func composeUse(path, repo string, refs ...RefUse) FileUse {
+	return FileUse{Path: path, Kind: KindFileCompose, Repo: repo, Refs: refs}
+}
+
+func TestUseOfFindsEachKindOfUse(t *testing.T) {
+	pulled := Image{ID: "sha256:node", Tags: []string{"node:22-bookworm", "node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
+	untagged := Image{ID: "sha256:old", Digests: []string{"node@sha256:old"}, Digest: "sha256:old"}
+	webBuild := RefUse{Role: RoleComposeBuild, Service: "web", Context: "/code/app", Dockerfile: appDockerfile, ComposeFiles: []string{appCompose}}
+	testBuild := RefUse{Role: RoleComposeBuild, Service: "test", Context: "/code/app", Dockerfile: appDockerfile, Target: "test", ComposeFiles: []string{appCompose}}
+	tests := []struct {
+		name       string
+		image      Image
+		containers []Container
+		files      []FileUse
+		complete   bool
+		want       inventory.DockerUse
+	}{
+		{
+			name:  "a running container",
+			image: pulled,
+			containers: []Container{
+				{Name: "web", State: "running", ImageRef: "node:22", ImageID: pulled.ID, Project: "app", WorkingDir: "/code/app", ConfigFiles: "/code/app/compose.yaml,/code/app/compose.override.yaml", Ports: []Port{{IP: "0.0.0.0", PublicPort: 8080}}},
+				{Name: "a-worker", State: "exited", ImageRef: "node:22", ImageID: pulled.ID},
+			},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{
+				{Name: "web", State: "running", Folder: "/code/app", Project: "app", ConfigFile: "/code/app/compose.yaml", Exposed: true},
+				{Name: "a-worker", State: "exited"},
+			}},
+		},
+		{
+			// The tag went to a newer pull, but the stopped container still
+			// holds the old image, so docker rmi would fail on it.
+			name:       "an exited container of an image that lost its tag",
+			image:      untagged,
+			containers: []Container{{Name: "old", State: "exited", ImageRef: "node:22", ImageID: untagged.ID}},
+			complete:   true,
+			want:       inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "old", State: "exited"}}},
+		},
+		{
+			// A tag can move to another image; the container keeps the
+			// image it was made from, so only the image ID counts.
+			name:       "a container of another image with the same ref is no use",
+			image:      pulled,
+			containers: []Container{{Name: "web", State: "running", ImageRef: "node:22", ImageID: "sha256:other"}},
+			complete:   true,
+			want:       inventory.DockerUse{Use: inventory.UseUnused},
+		},
+		{
+			name:     "a Compose image line",
+			image:    pulled,
+			files:    []FileUse{composeUse(appCompose, "/code/app", RefUse{Ref: "docker.io/library/node:22", Role: RoleComposeImage, Service: "db", ComposeFiles: []string{appCompose}})},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Compose: []inventory.ComposeRef{
+				{File: appCompose, Service: "db", Image: "docker.io/library/node:22"},
+			}},
+		},
+		{
+			name:  "a shipped FROM by a second tag",
+			image: pulled,
+			files: []FileUse{dockerfileUse(appDockerfile, "/code/app",
+				RefUse{Ref: "node:22-bookworm", Role: RoleShipped},
+				RefUse{Ref: "node:22-bookworm", Role: RoleBuildStage},
+			)},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{
+				{Dockerfile: appDockerfile, Repo: "/code/app", Ref: "node:22-bookworm", Shipped: true},
+			}},
+		},
+		{
+			name:     "a FROM by digest",
+			image:    pulled,
+			files:    []FileUse{dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node@sha256:aaa", Role: RoleShipped})},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{
+				{Dockerfile: appDockerfile, Repo: "/code/app", Ref: "node@sha256:aaa", Shipped: true},
+			}},
+		},
+		{
+			// The build of a service with no image: line is found by its
+			// Dockerfile path, and the service with no target builds the
+			// last stage, which the rebuild must refresh.
+			name:  "a FROM line of a Dockerfile that Compose builds names the service",
+			image: pulled,
+			files: []FileUse{
+				composeUse(appCompose, "/code/app", testBuild, webBuild),
+				dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node:22", Role: RoleShipped}),
+			},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{
+				{Dockerfile: appDockerfile, Repo: "/code/app", Ref: "node:22", Shipped: true, Build: &inventory.ComposeRef{
+					File: appCompose, Service: "web", Context: "/code/app", Dockerfile: appDockerfile,
+				}},
+			}},
+		},
+		{
+			name:     "only a build stage",
+			image:    pulled,
+			files:    []FileUse{dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node:22", Role: RoleBuildStage})},
+			complete: true,
+			want: inventory.DockerUse{Use: inventory.UseBuildStage, Froms: []inventory.FromRef{
+				{Dockerfile: appDockerfile, Repo: "/code/app", Ref: "node:22"},
+			}},
+		},
+		{
+			name:     "only a build stage but the files are not complete gives used",
+			image:    pulled,
+			files:    []FileUse{dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node:22", Role: RoleBuildStage})},
+			complete: false,
+			want: inventory.DockerUse{Use: inventory.UseUsed, Froms: []inventory.FromRef{
+				{Dockerfile: appDockerfile, Repo: "/code/app", Ref: "node:22"},
+			}},
+		},
+		{
+			name:     "nothing uses it",
+			image:    pulled,
+			files:    []FileUse{dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "node:20", Role: RoleShipped})},
+			complete: true,
+			want:     inventory.DockerUse{Use: inventory.UseUnused},
+		},
+		{
+			name:     "nothing uses it but the files are not complete gives used",
+			image:    pulled,
+			complete: false,
+			want:     inventory.DockerUse{Use: inventory.UseUsed},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, Containers: tt.containers, Files: tt.files, FilesComplete: tt.complete})
+			got, ok := uses[tt.image.ID]
+			if !ok {
+				t.Fatalf("no use for image %s: %+v", tt.image.ID, uses)
+			}
+			got = inventory.DockerUse{Use: got.Use, Containers: got.Containers, Froms: got.Froms, Compose: got.Compose}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("use:\n got %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUseOfLinksABuiltImageOnlyOnEvidence(t *testing.T) {
+	built := Image{ID: "sha256:app", Tags: []string{"app:dev"}}
+	pages := map[string]string{
+		"/code/app":   "https://github.com/owner/app",
+		"/code/other": "https://github.com/owner/other",
+	}
+	page := func(repo string) string { return pages[repo] }
+	appBuild := RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "web", Context: "/code/app", Dockerfile: appDockerfile, Target: "final", ComposeFiles: []string{appCompose}}
+	appFiles := []FileUse{dockerfileUse(appDockerfile, "/code/app", RefUse{Ref: "alpine:3.21", Role: RoleShipped})}
+	withSource := func(img Image, source string) Image {
+		img.Source = source
+		return img
+	}
+	tests := []struct {
+		name      string
+		image     Image
+		files     []FileUse
+		page      func(string) string
+		wantRepo  string
+		wantBuild *inventory.ComposeRef
+		// wantUse is checked when it is set.
+		wantUse string
+	}{
+		{
+			name:     "Compose image and build",
+			image:    built,
+			files:    []FileUse{composeUse(appCompose, "/code/app", appBuild)},
+			wantRepo: "/code/app",
+			wantBuild: &inventory.ComposeRef{
+				File: appCompose, Service: "web", Image: "app:dev", Context: "/code/app", Dockerfile: appDockerfile, Target: "final",
+			},
+		},
+		{
+			// An image: line with no build: names an image that is pulled,
+			// not built here, so it proves no repo.
+			name:  "a Compose image line with no build",
+			image: built,
+			files: []FileUse{composeUse(appCompose, "/code/app", RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "web", ComposeFiles: []string{appCompose}})},
+		},
+		{
+			// Two repos say they build the tag: which one built the image
+			// on this Mac is not proven.
+			name:  "two repos that build the same tag give no repo",
+			image: built,
+			files: []FileUse{
+				composeUse(appCompose, "/code/app", appBuild),
+				composeUse("/code/other/compose.yaml", "/code/other", RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "web", Context: "/code/other", Dockerfile: "/code/other/Dockerfile", ComposeFiles: []string{"/code/other/compose.yaml"}}),
+			},
+		},
+		{
+			// Two projects with no Git folder under one chosen folder share
+			// the chosen folder as their repo, but not their build.
+			name:  "two folders of one repo that build the same tag give no repo",
+			image: built,
+			files: []FileUse{
+				composeUse("/code/a/compose.yaml", "/code", RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "web", Context: "/code/a", Dockerfile: "/code/a/Dockerfile", ComposeFiles: []string{"/code/a/compose.yaml"}}),
+				composeUse("/code/b/compose.yaml", "/code", RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "web", Context: "/code/b", Dockerfile: "/code/b/Dockerfile", ComposeFiles: []string{"/code/b/compose.yaml"}}),
+			},
+		},
+		{
+			// A worker service often names the image that web builds, with
+			// the same build: it is one build.
+			name:  "two services of one Compose file with one build link the image",
+			image: built,
+			files: []FileUse{composeUse(appCompose, "/code/app",
+				RefUse{Ref: "app:dev", Role: RoleComposeImage, Service: "worker", Context: "/code/app", Dockerfile: appDockerfile, Target: "final", ComposeFiles: []string{appCompose}},
+				appBuild,
+			)},
+			wantRepo: "/code/app",
+			wantBuild: &inventory.ComposeRef{
+				File: appCompose, Service: "web", Image: "app:dev", Context: "/code/app", Dockerfile: appDockerfile, Target: "final",
+			},
+		},
+		{
+			name:     "a source label that matches a found repo",
+			image:    withSource(built, "https://github.com/owner/app.git"),
+			files:    appFiles,
+			page:     page,
+			wantRepo: "/code/app",
+		},
+		{
+			name:  "a source label on a pulled image is ignored",
+			image: withSource(Image{ID: "sha256:app", Tags: []string{"app:dev"}, Digests: []string{"app@sha256:aaa"}, Digest: "sha256:aaa"}, "https://github.com/owner/app"),
+			files: appFiles,
+			page:  page,
+		},
+		{
+			name:  "a label that matches no repo",
+			image: withSource(built, "https://github.com/owner/nothing"),
+			files: appFiles,
+			page:  page,
+		},
+		{
+			// Two clones of one GitHub repo: the label cannot say which
+			// folder built the image.
+			name:  "a label that matches two clones gives no repo",
+			image: withSource(built, "https://github.com/owner/app"),
+			files: append(slices.Clone(appFiles), dockerfileUse("/code/clone/Dockerfile", "/code/clone", RefUse{Ref: "alpine:3.21", Role: RoleShipped})),
+			page: func(repo string) string {
+				if repo == "/code/clone" {
+					return "https://github.com/owner/app"
+				}
+				return pages[repo]
+			},
+		},
+		{
+			// Compose names the image of such a service <project>-<service>,
+			// and Flare does not guess that name (R561), so the record
+			// proves neither a repo nor a use of this image.
+			name:    "Compose build with no image line",
+			image:   Image{ID: "sha256:app", Tags: []string{"app-web:latest"}},
+			files:   []FileUse{composeUse(appCompose, "/code/app", RefUse{Role: RoleComposeBuild, Service: "web", Context: "/code/app", Dockerfile: appDockerfile, ComposeFiles: []string{appCompose}})},
+			page:    page,
+			wantUse: inventory.UseUnused,
+		},
+		{
+			name:  "a source label with shell text leaves no text in the use",
+			image: withSource(built, "https://github.com/owner/app'; rm -rf ~ #"),
+			files: appFiles,
+			page:  page,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, nc := UseOf(UseInput{Images: []Image{tt.image}, Files: tt.files, FilesComplete: true, RepoPage: tt.page})
+			got := uses[tt.image.ID]
+			if tt.wantUse != "" && got.Use != tt.wantUse {
+				t.Errorf("use = %q, want %q", got.Use, tt.wantUse)
+			}
+			if got.Repo != tt.wantRepo {
+				t.Errorf("repo = %q, want %q", got.Repo, tt.wantRepo)
+			}
+			if !reflect.DeepEqual(got.Build, tt.wantBuild) {
+				t.Errorf("build = %+v, want %+v", got.Build, tt.wantBuild)
+			}
+			// The label is compared, never copied: no part of it reaches the
+			// use or the not checked list.
+			body, err := json.Marshal(struct {
+				Uses       map[string]inventory.DockerUse
+				NotChecked []inventory.NotChecked
+			}{uses, nc})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.image.Source != "" && strings.Contains(string(body), "github.com") {
+				t.Errorf("the label text reached the result: %s", body)
+			}
+		})
+	}
+}
+
+func TestThePullRefIsOneThatAContainerOrARegistryNames(t *testing.T) {
+	pulled := Image{ID: "sha256:node", Tags: []string{"node:latest", "alias:1", "node:22"}, Digests: []string{"docker.io/library/node@sha256:aaa"}, Digest: "sha256:aaa"}
+	tests := []struct {
+		name       string
+		image      Image
+		containers []Container
+		want       string
+	}{
+		{
+			name:       "the container's ref",
+			image:      pulled,
+			containers: []Container{{Name: "web", State: "running", ImageRef: "node:latest", ImageID: pulled.ID}},
+			want:       "node:latest",
+		},
+		{
+			name:       "the container's ref written another way gives the tag",
+			image:      pulled,
+			containers: []Container{{Name: "web", State: "exited", ImageRef: "docker.io/library/node:latest", ImageID: pulled.ID}},
+			want:       "node:latest",
+		},
+		{
+			// A container started from the image ID names no registry.
+			name:       "a container started by ID falls back to a digest name",
+			image:      pulled,
+			containers: []Container{{Name: "web", State: "running", ImageRef: "sha256:node", ImageID: pulled.ID}},
+			want:       "node:22",
+		},
+		{
+			name:  "a digest name",
+			image: pulled,
+			want:  "node:22",
+		},
+		{
+			// docker pull alias:1 would fetch another image from Docker Hub.
+			name:       "only a local alias gives none",
+			image:      Image{ID: "sha256:node", Tags: []string{"alias:1"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"},
+			containers: []Container{{Name: "web", State: "running", ImageRef: "node:22", ImageID: "sha256:node"}},
+			want:       "",
+		},
+		{
+			// A built image came from no registry (R562: never docker pull).
+			name:       "a built image gives none",
+			image:      Image{ID: "sha256:app", Tags: []string{"app:dev"}},
+			containers: []Container{{Name: "web", State: "running", ImageRef: "app:dev", ImageID: "sha256:app"}},
+			want:       "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, Containers: tt.containers, FilesComplete: true})
+			if got := uses[tt.image.ID].Pull; got != tt.want {
+				t.Errorf("pull = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUseOfListsAFromLineWhoseImageIsNotPulled(t *testing.T) {
+	images := []Image{{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}}
+	files := []FileUse{
+		composeUse(appCompose, "/code/app", RefUse{Ref: "redis:7", Role: RoleComposeImage, Service: "cache", ComposeFiles: []string{appCompose}}),
+		dockerfileUse(appDockerfile, "/code/app",
+			RefUse{Ref: "golang:1.25-alpine", Role: RoleBuildStage},
+			RefUse{Ref: "alpine:3.21", Role: RoleShipped},
+			RefUse{Ref: "alpine:3.21", Role: RoleBuildStage},
+			RefUse{Ref: "node:${V}", Role: RoleShipped},
+			RefUse{Ref: "docker.io/library/node:22", Role: RoleShipped},
+		),
+		dockerfileUse("/code/api/Dockerfile", "/code/api", RefUse{Ref: "alpine:3.21", Role: RoleShipped}),
+	}
+	_, nc := UseOf(UseInput{Images: images, Files: files})
+	want := []inventory.NotChecked{
+		{Kind: inventory.KindBaseImage, Name: "alpine:3.21", Location: "/code/api/Dockerfile", Reason: inventory.ReasonImageNotPulled},
+		{Kind: inventory.KindBaseImage, Name: "alpine:3.21", Location: appDockerfile, Reason: inventory.ReasonImageNotPulled},
+		{Kind: inventory.KindBaseImage, Name: "golang:1.25-alpine", Location: appDockerfile, Reason: inventory.ReasonImageNotPulled},
+	}
+	if !reflect.DeepEqual(nc, want) {
+		t.Errorf("not checked:\n got %+v\nwant %+v", nc, want)
+	}
+}

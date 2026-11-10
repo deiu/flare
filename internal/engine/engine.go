@@ -889,11 +889,12 @@ func nodeModulesState(folder string, keys []string) (known, installed bool) {
 
 // componentID is the SHA-256 of the component as JSON: every field that a
 // match can read is in it, so equal IDs match the same records the same way.
-// Exposure is left out because no match reads it, and the live component is
-// put back on a stored match; with it, a new open port would match the
-// component again for nothing.
+// Exposure and Docker are left out because no match reads them, and the
+// live component is put back on a stored match; with them, a new open port or
+// a container that starts would match the component again for nothing.
 func componentID(c inventory.Component) (string, error) {
 	c.Exposure = inventory.Exposure{}
+	c.Docker = nil
 	body, err := json.Marshal(c)
 	if err != nil {
 		return "", err
