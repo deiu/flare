@@ -57,8 +57,8 @@ apply to a container or to the programs of a Mac. It never guesses.
 - Debian and Alpine entries for the Linux kernel and its tools (the sources
   `linux`, `linux-<version>`, `linux-lts`, `linux-virt`, `linux-edge` and
   `linux-grsec`). A container uses the kernel of its host.
-- Debian entries for firmware and boot loaders that a container does not
-  run (`intel-microcode`, `amd64-microcode`, `firmware-nonfree`, `shim`,
+- Debian entries for firmware, boot loaders and kernel modules that a
+  container does not run (`intel-microcode`, `amd64-microcode`, `firmware-nonfree`, `shim`,
   `zfs-linux` and `nvidia-open-gpu-kernel-modules`).
 - Debian entries that the Debian Security Tracker rates `unimportant`.
 - Alpine entries whose only fix is the version `0-r0`: the Alpine
