@@ -361,3 +361,16 @@ func TestAnErrorOnALinkedFolderCoversTheAppsInIt(t *testing.T) {
 	check := checkedPlace(coversAll, nil, errs, nil)
 	checkThing(t, check, thingOf(t, appComp(filepath.Join(real, "Arc.app"))), checkWant{reason: things.NotCheckedScanIncomplete})
 }
+
+// The feed holds no record of the packages that these two reasons list, so
+// they never gave a finding that could have left. The entry must not block
+// an image from being done, even when its name is the image ref itself.
+func TestAnImageEntryOfLeftOutPackagesDoesNotMakeTheImageUnchecked(t *testing.T) {
+	for _, reason := range []string{inventory.ReasonSourceLeftOut, inventory.ReasonKernelHeaders} {
+		t.Run(reason, func(t *testing.T) {
+			nc := []inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "nginx:1.25", Location: "sha256:abc", Reason: reason}}
+			check := checkedPlace(coversAll, nil, newScanErrors(), nc)
+			checkThing(t, check, thingOf(t, imagePkg("nginx:1.25")), checkWant{ok: true})
+		})
+	}
+}

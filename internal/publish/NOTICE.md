@@ -66,8 +66,9 @@ apply to a container or to the programs of a Mac. It never guesses.
 
 Flare also stores some entries in a shorter form, with the same meaning: a
 listed version that a range of the same entry already covers is not
-repeated, and a malicious package record leaves out the values that its ID
-gives. A CVE that no record in the feed names has no EPSS or severity row.
+repeated, and a malicious package record leaves out the values that Flare can
+derive from the record (its link from the ID, its summary from the package
+name). A CVE that no record in the feed names has no EPSS or severity row.
 
 ## Sources
 

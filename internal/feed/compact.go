@@ -24,13 +24,13 @@ func maliciousSummary(a Affected) string {
 }
 
 // maliciousSeverity is the severity that the OSV converter gives a record
-// with no vector and no label, which is every malicious record of the
-// database.
+// with no vector and no label, which the malicious records of the
+// database have. A record with another severity stays full.
 var maliciousSeverity = Severity{Level: SeverityUnknown, Source: "osv"}
 
 // isRemovePackage reports whether the action is the one that actions.For
-// gives every malicious record. A list of fixed versions makes it another
-// action, which the record keeps. An empty list is not nil, so it is
+// gives the malicious records of the database. A list of fixed versions
+// makes it another action, which the record keeps. An empty list is not nil, so it is
 // another action too: the round trip must give back the same value.
 func isRemovePackage(a Action) bool {
 	return a.Type == ActionRemovePackage && a.FixedVersions == nil
@@ -77,15 +77,16 @@ func CompactRecord(r Record) Record {
 // ExpandRecord returns the full form of a compact record: each field that
 // the compact form left out gets its derived value again, the link goes
 // first in the refs, and the flag is cleared, so nothing downstream acts on
-// it. A record without the flag comes back unchanged, also with empty
-// fields, because a record of another source may have them.
+// it. A record without the flag, or of another kind, comes back unchanged,
+// also with empty fields, because a record of another source may have them.
+// The kind check is the one of CompactRecord, so the pair is symmetric.
 //
 // The summary and the action derive from the one entry. A compact record
 // with another number of entries is not a shape that CompactRecord writes;
 // it still gets the link and the severity, and never fails, because every
 // stored record goes through here.
 func ExpandRecord(r Record) Record {
-	if !r.Compact {
+	if !r.Compact || r.Kind != KindMalicious {
 		return r
 	}
 	r.Compact = false

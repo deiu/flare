@@ -150,6 +150,11 @@ func blocksDone(e inventory.NotChecked) bool {
 		// The component has no records to match, so it could never have
 		// given a finding that is now gone.
 		return false
+	case inventory.ReasonSourceLeftOut, inventory.ReasonKernelHeaders:
+		// The feed holds no record of these packages (R517, R523), so they
+		// never gave a finding that is now gone. Say it here, so that the
+		// entry's name format is not what decides whether an image is done.
+		return false
 	case inventory.ReasonUnparsed, inventory.ReasonEcosystemNotInFeed:
 		// These reasons are used for a whole lock file and for one package in
 		// it. The lock file scan names a whole-file entry after the file

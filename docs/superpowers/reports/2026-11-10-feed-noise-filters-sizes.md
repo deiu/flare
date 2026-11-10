@@ -5,7 +5,7 @@ Plan: `docs/superpowers/plans/2026-11-10-feed-noise-filters.md`. Rulings R519 to
 ## How it was measured
 
 - Tool: `TestMeasureConvertedShards` in `internal/osvjson` (`FLARE_MEASURE=1`; with `FLARE_MEASURE_OSV` it reads the whole OSV cache, read-only). It converts upstream OSV records and writes nothing.
-- "Sample" is `testdata/golden/pipeline/sample/` (184 records). "Cache" is the pipeline's OSV cache of 2026-11-09 (about 540,000 records).
+- "Sample" is `testdata/golden/pipeline/sample/` (184 records). "Cache" is the pipeline's OSV cache of 2026-11-09 (541,864 records, the sum of the Task 1 cache counts: 183,590 + 91,793 + 230,549 + 26,201 + 9,731).
 - Sizes are zstd bytes of one shard snapshot, as the feed ships it. Each task is measured after the one before it. The numbers are from the "Measured:" lines of the commits of Tasks 1, 3, 8, 10 and 11.
 
 ## Task 1: the baseline (`a67e0c5`)
@@ -19,7 +19,7 @@ Plan: `docs/superpowers/plans/2026-11-10-feed-noise-filters.md`. Rulings R519 to
 | pypi | 23 | 4,547 | 26,201 | 3,328,202 |
 | go | 11 | 1,828 | 9,731 | 1,363,256 |
 
-Measured: debian (all releases) cache 183,590 records, 16,859,984 B; alpine (all releases) cache 91,793 records, 8,309,729 B.
+Measured (from the Before row of `6f9dc2f`): debian (all releases) cache 183,590 records, 16,859,984 B; alpine (all releases) cache 91,793 records, 8,309,729 B.
 
 ## Task 3: the filters (`6f9dc2f`, `a5bd01d`)
 
@@ -38,7 +38,7 @@ What the numbers do not show: the sample is picked by shape, so its percentages 
 
 Measured: CVE homes over the OSV cache (58,953 CVEs; OSV records only, so the distro counts are an upper bound): general 18,151, Debian 31,168, Alpine 1,464, Debian and Alpine 8,170. Over the sample: general 26, Debian 61, Alpine 13.
 
-| Golden feed shard | One file (zstd) | Split (zstd) |
+| Golden feed shard | Before the split (zstd) | Split (zstd) |
 |---|---|---|
 | epss | 180 | 167 (`epss`) and 92 (`epss-alpine`) |
 | severity | 183 | 177 (`severity`) and 102 (`severity-alpine`) |

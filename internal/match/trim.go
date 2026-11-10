@@ -18,7 +18,7 @@ import (
 //
 // Every other version stays: one that the compare cannot read, one outside
 // every range, and one that only the inverted part of a range covers, where
-// today the exact list hit is what keeps the match certain. An entry with no
+// the exact list hit is what keeps the match certain. An entry with no
 // ranges comes back unchanged, because with no ranges Affects says every
 // version and would drop the whole list. The kept versions keep their order,
 // and an empty list becomes nil, so the JSON field is left out.
