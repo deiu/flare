@@ -18,10 +18,10 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 3. An ignore follows its thing to a new ID | Done, reviewed | `952ea95`, `483581c` |
 | 4. The scan output lists the ignored things | Done, reviewed | `aa94db1`, `92e99cd` |
 | 5. `flare-engine mark --thing`, `--app`, `--remove` | Done, reviewed | `9cf4c01`, `c4a6a0c` |
-| 6. The app reads `ignored` and `progress` and runs the mark commands | Not started | |
-| 7. Pending ignores, Undo, retry after a locked engine | Not started | |
-| 8. Short effort words, reason signs, app icons | Not started | |
-| 9. Tabs, card window, progress, icon count (presenter) | Not started | |
+| 6. The app reads `ignored` and `progress` and runs the mark commands | Done, reviewed | `2e27000` |
+| 7. Pending ignores, Undo, retry after a locked engine | Done, reviewed | `5a870bc`, `5fcf4e7` |
+| 8. Short effort words, reason signs, app icons | Done, reviewed | `2b91d35`, `b7e1d44` |
+| 9. Tabs, card window, progress, icon count (presenter) | Built, in review | `2ede934` |
 | 10. The main view and the app wiring | Not started | |
 | 11. The whole list and the ignored list | Not started | |
 | 12. Docs (rulings R534 to R552, QA 4o, DECISIONS, UI README, AGENTS.md) | Not started | |
@@ -47,10 +47,22 @@ Task 12 writes R534 to R552 as the plan says, with these changes and additions:
 - **IgnoreThing:** a thing whose keys give no finding (neither saved nor stored) stores no row and returns nil (doubt shows the thing). A row's first `keys` are all keys of its (flaw, place) group at ignore time.
 - **edb:** `UpdateThingMarks` carries in sorted new-ID order, deletes only an old ID that gave a row, and a keys update of a missing row is a no-op.
 - **Output (R540):** a hidden-tier marked finding gives no `ignored_at` and no `by_agent`.
+- **R547, Task 7 (pending ignores, `app/Sources/FlareKit/Ignore/`).**
+  - Each entry also keeps the finding keys of the thing at the press (`findingKeys`). A `toWrite` entry whose next scan result lists the thing with a key that the press did not hold is dropped with no write and no note, because `mark --thing` reads the keys of the newest saved scan and a retry would mark a flaw that the person never saw. An entry stored before the keys loads with none and drops (the safe side). Cost if wrong: an ignore pressed during a scan is lost once when that scan changed the thing.
+  - A remove that waited for a lock (`toRemove`) runs in `scanEnded` after the reconcile. On done, when that result lists the thing in `ignored` (or the result has no output), the entry becomes `removed(at: now)` and one scan starts; else the entry goes. A locked Show again adds a `toRemove` entry.
+  - A failed Show again or Undo adds no entry, and a failed Undo of `written` keeps it `written` (the marks are still there). **This narrows R547** ("any failure but a lock drops the entry"); say so to the owner. Note: "Flare could not show <name> again." plus the engine's reason. The failure note of an ignore has the same form.
+  - The timer of a note clears only its own note. `ignoreReason` uses a Gregorian calendar in the time zone of the calendar it gets, with ASCII digits. A retried write names the date of the press.
+  - "Started after" is strictly after. A `scanEnded` with no `scanStarted` proves nothing by time. Waiting writes and removes run after any result and stop at the first lock.
+  - An Undo pressed while the marks are being written drops the entry, and the marks are removed again when the write ends. An Undo whose entry a scan already settled runs Show again. A retried write shows no "<name> ignored" note; a locked ignore shows it with Undo.
+- **Pending states in the presenter (Task 9).** `toWrite` and `written` hide their thing from the tabs, the count, the icon and the progress M; `toRemove` and `removed` hide nothing and take their thing out of the ignored list. K of the progress line counts each thing once.
+- **R542, Task 9.** The first result compares with empty tabs; a scan after the saved result compares with the saved result. A cleared choice shows the most urgent tab with things (R542), not the tab that got the new thing (spec 3.2 says "that tab"): say so to the owner. `setPending` never runs the tab rule, so an Ignore of the last Urgent thing leaves Urgent shown with its empty block.
+- **R543, Task 9.** After an Ignore on a stepped card, the card keeps its index (clamped), so it shows the next thing. `showOnCard` of a thing in another tab chooses that tab. The presenter keeps the time of the last result and never reads the clock.
+- **R546, Task 8.** `IconSource` is `Sendable`. The shared tile is `GlyphTile`; `ThingTile` adds the severity square for the detail view, and `ThingIcon` falls back to `GlyphTile` with no square.
 
 ### 1.4 Notes for Tasks 6 to 12
 
-- Task 6: a scan output saved before this build has no `ignored` key, and `flare-engine last` prints it raw. Decode a missing `ignored` as `[]` and a missing `progress` as `[:]`. Run `make fixture` after the model change.
+- Task 10 (wiring in `FlareApp`): give `IgnoreController` a Gregorian calendar in the Mac's time zone (`var c = Calendar(identifier: .gregorian); c.timeZone = .current`), not `.autoupdatingCurrent`. Call `ignore.scanStarted()` from `scheduler.onScanStart` and `ignore.scanEnded(result)` from `onResult`; never pass the result of `flare-engine last` to `scanEnded`. Run `presenter.setPending(ignore.entries)` before `scheduler.start()` and on each change. Set `.environment(\.iconSource, WorkspaceIcons())` on the popover. After an Undo on a stepped card, call `presenter.showOnCard(id)` if the thing must come back to the card.
+- Task 12: the `app/` row of `AGENTS.md` must name `Ignore/`; `docs/QA.md` (about line 303) still has the old VoiceOver words "things today"; section 4o says that the words changed.
 - The plan's text of R535 says only "the lock file"; the code uses `MarkPlace`. Task 12 writes the ruling of section 1.3, not the plan's text.
 - The first recording scan after the update to `cacheVersion` 25 reads every input again and records no done rows (R541). QA 4o says so.
 
