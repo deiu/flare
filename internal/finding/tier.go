@@ -101,8 +101,15 @@ func Tier(f Facts) string {
 	// never urgent. They are the list tier at most, with no notification and
 	// no daily summary. A hidden result stays hidden, and an unknown fix is
 	// not part of the cap (R450, R452 and R485 decide it). The cap comes
-	// last so that it holds for every rule above, a malicious package too.
-	if f.Class == ClassImage && (f.ImageUnused || f.NoFix) && (t == Notify || t == Top) {
+	// last so that it holds for every rule above, a malicious package in an
+	// unused image too. The NoFix branch skips a malicious package: its
+	// record has no fixed version, but that is not a flaw that waits for a
+	// fix (the action is to remove the package), and it alerts (R69), so a
+	// used image keeps its tier. Facts has no component kind, so the cap
+	// reads the class image: the only other kind of that class, a base
+	// image, gives end of life findings, which are list before the cap, and
+	// has no Docker use, so ImageUnused is never set for it.
+	if f.Class == ClassImage && (f.ImageUnused || f.NoFix && !f.Malicious) && (t == Notify || t == Top) {
 		return List
 	}
 	return t

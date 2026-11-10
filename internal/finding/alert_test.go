@@ -244,3 +244,16 @@ func TestAnUnusedImageNeverAlerts(t *testing.T) {
 		t.Error("a finding of an unused image alerts, want none (R558)")
 	}
 }
+
+func TestAMaliciousImagePackageAlertsOnlyInAUsedImage(t *testing.T) {
+	build := func(unused bool) Finding {
+		facts := Facts{Confidence: certain, Malicious: true, Class: ClassImage, Severity: feed.SeverityCritical, NoFix: true, ImageUnused: unused}
+		return Finding{Facts: facts, Fix: match.Fix{NoFix: true}, Tier: Tier(facts)}
+	}
+	if used := build(false); used.Tier != Notify || !Alerts(used) {
+		t.Errorf("used image: tier %s, alerts %v; want notify and an alert", used.Tier, Alerts(used))
+	}
+	if unused := build(true); unused.Tier != List || Alerts(unused) {
+		t.Errorf("unused image: tier %s, alerts %v; want list and no alert", unused.Tier, Alerts(unused))
+	}
+}

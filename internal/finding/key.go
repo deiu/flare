@@ -63,7 +63,8 @@ func EOLID(product, cycle string) string {
 // build widened to hold the package):
 // kind|ecosystem|name, after FormulaIdentity so that a Homebrew runtime and
 // its formula agree, then the <repo>:<lock file> part of the key for a code
-// package and the Dockerfile path for a base image. An ignore hides only
+// package, the Dockerfile path for a base image and the image reference
+// (never the digest, R567) for an image package. An ignore hides only
 // the flaws of the packages and files that it saw: a new package, lock file
 // or Dockerfile with the same flaw is a new place where the flaw can do
 // harm. The place never holds the version, an image digest or a versioned

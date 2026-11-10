@@ -85,6 +85,10 @@ func TestTier(t *testing.T) {
 		{"an unused image with a not sure high flaw is list", Facts{Confidence: "not_sure", Class: "image", Severity: feed.SeverityHigh, ImageUnused: true}, List},
 		{"an unused tool flag never caps a tool", Facts{Confidence: "certain", KEV: true, Class: "tool", Severity: feed.SeverityHigh, ImageUnused: true}, Notify},
 
+		{"a malicious package in a used image with no fix keeps notify", Facts{Confidence: "certain", Malicious: true, Class: "image", Severity: feed.SeverityCritical, NoFix: true}, Notify},
+		{"a malicious package in an unused image is list", Facts{Confidence: "certain", Malicious: true, Class: "image", Severity: feed.SeverityCritical, NoFix: true, ImageUnused: true}, List},
+		{"an unknown fix is not capped for an image", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityHigh, FixUnknown: true}, Notify},
+
 		// Rule 7: the rest.
 		{"high tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityHigh, Exposed: true}, List},
 		{"high code runtime", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityHigh}, List},
