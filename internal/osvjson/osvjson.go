@@ -163,28 +163,36 @@ func leftOut(a Affected) bool {
 	return false
 }
 
-// alpineNeverAffected reports whether the only fix of the entry is "0-r0",
-// which Alpine's security tracker writes for "never affected in this branch"
-// (design 4.4). Any other version data makes the entry stay, because then
-// the 0-r0 is not the whole story (R520): a versions list, a second fixed
-// event, or a last_affected or limit event. It reads the raw ranges, so a
-// range that convertAffected later drops still counts.
+// alpineNeverAffected reports whether the entry says only "0-r0", which
+// Alpine's security tracker writes for "never affected in this branch"
+// (design 4.4): exactly one introduced event and exactly one fixed event over
+// all its ranges, the fixed event is 0-r0, and nothing else. Any other
+// version data makes the entry stay, because then the 0-r0 is not the whole
+// story (R520): a versions list, a second fixed event, a last_affected or
+// limit event, or a second introduced event, which opens an interval that
+// 0-r0 does not close (introduced 2.0 with no end says 2.0 and later are
+// affected). It reads the raw ranges, so a range that convertAffected later
+// drops still counts.
 func alpineNeverAffected(a Affected) bool {
 	if len(a.Versions) > 0 {
 		return false
 	}
+	var introduced int
 	var fixes []string
 	for _, r := range a.Ranges {
 		for _, e := range r.Events {
 			if e.LastAffected != "" || e.Limit != "" {
 				return false
 			}
+			if e.Introduced != "" {
+				introduced++
+			}
 			if e.Fixed != "" {
 				fixes = append(fixes, e.Fixed)
 			}
 		}
 	}
-	return len(fixes) == 1 && fixes[0] == "0-r0"
+	return introduced == 1 && len(fixes) == 1 && fixes[0] == "0-r0"
 }
 
 // debianUrgency is the urgency that the Debian security tracker gives the

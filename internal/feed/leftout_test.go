@@ -26,6 +26,8 @@ func TestLeftOutSourceNamesOnlyTheSourcesThatNeverApply(t *testing.T) {
 		{"Debian:12", "linux-pam", false},
 		{"Debian:12", "linux-6", false},
 		{"Debian:12", "linux-6.12.1", false},
+		{"Debian:12", "linux-tools", false},
+		{"Debian:5.0", "linux-2.6.24", false},
 		{"Debian:12", "linux-signed-amd64", false},
 		{"Debian:12", "qemu", false},
 		{"Debian:12", "nvidia-graphics-drivers", false},

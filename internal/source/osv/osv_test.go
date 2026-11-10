@@ -548,9 +548,15 @@ func TestOSVConverterVersionChangeForcesFull(t *testing.T) {
 			// The state that the run wrote holds the current version, so the
 			// next run is incremental, not full at every run.
 			h.f.zipHits.Store(0)
+			h.f.recordHits.Store(0)
 			h.sync()
 			if n := h.f.zipHits.Load(); n != 0 {
 				t.Fatalf("the run after it requested all.zip %d times, want an incremental run", n)
+			}
+			// The state that the run wrote holds the IDs at the cursor, so
+			// the run after it does not read them again.
+			if n := h.f.recordHits.Load(); n != 0 {
+				t.Fatalf("the run after it fetched %d record files, want 0: an ID at the cursor was read again", n)
 			}
 		})
 	}

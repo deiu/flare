@@ -361,6 +361,12 @@ func TestConvertLeavesOutTheEntriesThatCanNeverApply(t *testing.T) {
 		{"Alpine fixed 0-r0 with limit stays", "Alpine", []Affected{
 			entry("Alpine:v3.20", "yt-dlp", rng(intro("0"), fixed("0-r0"), Event{Limit: "3-r0"})),
 		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine introduced 0, fixed 0-r0, introduced 2.0 stays", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", rng(intro("0"), fixed("0-r0"), intro("2.0"))),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
+		{"Alpine fixed 0-r0 and an open introduced 2.0 in a second range stays", "Alpine", []Affected{
+			entry("Alpine:v3.20", "yt-dlp", []Range{zero[0], {Type: "ECOSYSTEM", Events: []Event{intro("2.0")}}}),
+		}, map[string][]string{"alpine-v3.20": {"Alpine:v3.20/yt-dlp"}}},
 		{"Alpine linux-lts", "Alpine", []Affected{entry("Alpine:v3.20", "linux-lts", alpFix)}, nil},
 		{"Ubuntu linux stays", "Ubuntu", []Affected{entry("Ubuntu:24.04:LTS", "linux", debFix)},
 			map[string][]string{"ubuntu-24.04-lts": {"Ubuntu:24.04:LTS/linux"}}},
