@@ -86,6 +86,6 @@ Task 12 writes R534 to R552 as the plan says, with these changes and additions:
 
 - The feed workflow is the one writer of the public feed since 2026-11-10 (seq 35, run 42842255415), with two runs a day at 05:17 and 17:17 UTC (commit `a325cec`). The Docker service on the second Mac is stopped: it is the fallback only (`deploy/ci/README.md` section 6). Never start it while the workflow runs.
 - Watch the first scheduled runs. A failed run sends GitHub's email; `deploy/ci/README.md` section 5 says what each message means. The cache of the state is about 477 MB (the README says about 125 MB), so check the restore and save times of a few runs (`deploy/ci/README.md` section 3, step 7: the job minus the run step must stay well under 20 minutes; the first run took about 5.5 minutes).
-- Owner steps left from the handover (`docs/QA.md` section 4i): "Scan now" in the app with no key error, and `rm -rf ~/flare-state-export`.
+- Owner steps left from the handover (`docs/QA.md` section 4i): `rm -rf ~/flare-state-export`. The key check passed on 2026-11-10 (a scan after the run showed no key error).
 - Feed noise filters (`docs/QA.md` section 4n): steps 6 to 9 (the scan, the progress, a malicious package, the harness). The Debian shards and `epss` keep their old snapshots and get smaller at their next snapshot, by 2026-11-16 at the latest.
 - The other items of `docs/DECISIONS.md` section 1, "Next", and section 4 (the decisions that wait for the owner) stay as they are, for example the embed of the feed URL (item 6) and the key on the other Mac (item 11).
