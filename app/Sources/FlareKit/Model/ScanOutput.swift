@@ -121,9 +121,13 @@ public struct IgnoredThing: Decodable, Sendable, Identifiable, Equatable {
 
 /// PlaceProgress counts the Today things of one place (internal/things/progress.go).
 public struct PlaceProgress: Decodable, Sendable, Equatable {
+    /// The Today things of the place that a scan found done since the day began.
     public let done: Int
+    /// The Today things of the place that are still left.
     public let left: Int
 
+    /// Makes the counts by hand. The app decodes them from the engine output;
+    /// the init is public so that a test can name the counts that it expects.
     public init(done: Int, left: Int) {
         self.done = done
         self.left = left

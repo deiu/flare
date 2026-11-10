@@ -226,9 +226,9 @@ final class AppModel: ObservableObject {
         // work.
         let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
         // The date in the mark reason is always Gregorian, whatever calendar
-        // the Mac uses, and its day is the day of the Mac's time zone (R538;
-        // a Task 10 ruling in place of the plan's `.autoupdatingCurrent`,
-        // which takes the Mac's calendar too). A Show again starts its scan
+        // the Mac uses, and its day is the day of the Mac's time zone (R538,
+        // R550; in place of the plan's `.autoupdatingCurrent`, which takes
+        // the Mac's calendar too). A Show again starts its scan
         // through the scheduler, so it never runs next to another scan.
         var markCalendar = Calendar(identifier: .gregorian)
         markCalendar.timeZone = .current

@@ -396,6 +396,10 @@ public enum CommandResult: Sendable, Equatable {
     /// The engine exited with 3: a scan holds the engine lock, and nothing
     /// changed.
     case locked
+    /// The engine exited with 7 (exitThingChanged): the thing in the last
+    /// saved scan holds a flaw that the person did not see, so the ignore
+    /// was refused and nothing changed (R538). Only `ignore` gives it.
+    case changed
     /// The engine exited with 5: it could not confirm that the Flare app
     /// started it (rulings R189 and R236), and nothing changed. The text is
     /// the engine's reason, such as "this build of Flare is not signed"
@@ -532,12 +536,15 @@ extension EngineRunner: SettingsRunning {
     }
 }
 
-/// MarkRunning ignores a thing and shows it again (popover redesign, Task 6).
+/// MarkRunning ignores a thing and shows it again (popover redesign, R538).
 /// The popover takes this protocol and not the runner, so its tests run no
 /// child process.
 public protocol MarkRunning: Sendable {
-    /// ignore marks the whole thing with `mark --app --thing <id> --reason <text>`.
-    func ignore(thing: Thing.ID, reason: String) async -> CommandResult
+    /// ignore marks the whole thing with `mark --app --thing <id> --reason
+    /// <text>` and one `--seen <key>` for each finding key in `seen`, the
+    /// keys of the thing that the person pressed. The engine refuses with
+    /// `.changed` when the saved thing holds a key that is not among them.
+    func ignore(thing: Thing.ID, reason: String, seen: [String]) async -> CommandResult
     /// showAgain removes the mark of the thing with `mark --app --thing <id> --remove`.
     func showAgain(thing: Thing.ID) async -> CommandResult
 }
@@ -549,8 +556,17 @@ extension EngineRunner: MarkRunning {
     /// one argument, so no part of them is read as a flag.
     static let ignoreArguments = ["mark", "--app", "--thing"]
 
-    public func ignore(thing: Thing.ID, reason: String) async -> CommandResult {
-        let end = await run(Self.ignoreArguments + [thing, "--reason", reason], timeout: Self.settingsTimeout, what: "change")
+    /// The exit code of an ignore that the engine refused because the thing
+    /// changed (exitThingChanged in cmd/flare-engine/main.go).
+    static let changedExitCode: Int32 = 7
+
+    public func ignore(thing: Thing.ID, reason: String, seen: [String]) async -> CommandResult {
+        // Each key is one argument after its own flag, so no part of a key
+        // is read as a flag or split (R538).
+        let keys = seen.flatMap { ["--seen", $0] }
+        let end = await run(
+            Self.ignoreArguments + [thing, "--reason", reason] + keys, timeout: Self.settingsTimeout, what: "change")
+        if case .exited(Self.changedExitCode, _, _) = end { return .changed }
         return commandResult(end, what: "the ignored things")
     }
 

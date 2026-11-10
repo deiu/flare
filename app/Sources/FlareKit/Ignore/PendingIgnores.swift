@@ -115,10 +115,13 @@ struct PendingIgnoreStore {
 /// drops an entry on evidence only:
 ///
 /// - `toWrite`: also when the result lists the thing with a finding key that
-///   the press did not hold. The waiting write would mark that new flaw too
-///   (`mark --thing` reads the newest saved scan), and an ignore never hides
-///   a new flaw (spec 2), so the thing shows with no write. A version change
-///   between the press and the retry also drops it; that is the safe side.
+///   the press did not hold. The engine would refuse the waiting write with
+///   exit 7 (`--seen`, R538), because an ignore never hides a new flaw (spec
+///   2), so the entry goes with no write and no note, and the thing shows. A
+///   version change between the press and the retry also drops it; that is
+///   the safe side. The engine check covers the results that this one cannot
+///   see: a locked or failed scan, and a scan saved by the agent or a
+///   terminal.
 /// - `toWrite` and `written`: the result does not list the thing in
 ///   `things` (it was fixed, or the marks hid it), or lists it in `ignored`
 ///   (spec 4.3).
@@ -128,7 +131,7 @@ struct PendingIgnoreStore {
 /// - `removed(at:)`: when the scan started after that time, so it read the
 ///   thing with no marks.
 /// - `toRemove` stays: its remove waits, and the controller runs it after
-///   the reconcile (Ruling A of Task 7).
+///   the reconcile (R547).
 ///
 /// "After" is strictly after, as R547 says it; a scan that started at the
 /// same instant proves nothing.
@@ -155,7 +158,7 @@ func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedA
 /// ignoreReason gives the reason of the marks that the app writes (R538):
 /// "Ignored in the Flare app on 2026-11-10". The date is the year, month and
 /// day as zero-padded ASCII digits, never from a date formatter, so the words
-/// do not depend on the language of the Mac (Ruling E of Task 7). The date is
+/// do not depend on the language of the Mac (R538, R547). The date is
 /// Gregorian in the time zone of `calendar`, whatever calendar the Mac uses,
 /// so a Mac set to the Buddhist calendar still writes 2026.
 func ignoreReason(on date: Date, calendar: Calendar) -> String {

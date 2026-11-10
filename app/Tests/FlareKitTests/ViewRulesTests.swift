@@ -359,13 +359,12 @@ struct CardLinesRow: Sendable, CustomTestStringConvertible {
 // and then the commands of that step, and any other thing gives its action
 // steps and then its command. At most 4 lines show, and a fifth line "…"
 // says that there is more. The step numbers go on across the folders, so
-// the card never shows "1." twice (Task 10 ruling). A plan command copies
+// the card never shows "1." twice (R544: no gaps). A plan command copies
 // the cd line of its folder, an action command copies itself, and a line
 // that is not safe to paste has no Copy (ruling R291). The main view never
 // shows a vulnerability ID (spec 2), so a check_advisory action shows no
 // step, and any other step that names a flaw of the thing or a link is
-// left out; a command is never left out (controller ruling, fix round 1 of
-// Task 10, which narrows R544).
+// left out; a command is never left out (R544, which the build narrows so).
 @Test(arguments: [
     CardLinesRow(
         name: "an app with 2 steps and a command gives 3 lines",
@@ -421,8 +420,9 @@ func cardLinesFollowR544(row: CardLinesRow) throws {
 }
 
 // Ruling R549: the link of an empty tab names the next less urgent tab with
-// things, else the nearest more urgent one with things (Task 10 ruling: the
-// nearest, as the less urgent side is), and none when no tab has a thing.
+// things, else the nearest more urgent one with things (the build's reading
+// of R549: the nearest, as the less urgent side is), and none when no tab
+// has a thing.
 @Test(arguments: [
     ("an empty Urgent tab links to High", UrgencyTab.urgent, ["urgent": 0, "high": 2, "low": 1], UrgencyTab.high as UrgencyTab?),
     ("an empty Urgent tab and High links to Low", .urgent, ["urgent": 0, "high": 0, "low": 1], .low),

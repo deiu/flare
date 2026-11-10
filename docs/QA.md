@@ -674,6 +674,7 @@ On 2026-11-10 the owner approved the redesign of the popover (`docs/superpowers/
 15. **The progress line.** On "Urgent" the line says "N of M fixed" and "· K ignored" when you ignored something today. It shows only on "Urgent".
 16. **VoiceOver.** With VoiceOver on, move to the menu bar icon. It reads "Flare, N urgent things" ("Flare, 1 urgent thing"), where N counts the Urgent things shown.
 17. **Words.** The app has no "Tomorrow" button. "Skip this version" is not there either. The engine still has "Tomorrow" (`flare-engine tomorrow`).
+18. **Ignore after an agent scan changed the thing** (R538, `--seen`). This needs agent access. Open the popover on a repo thing. In your agent, add a vulnerable dependency to that repo's lock file and ask the agent to run `flare_scan`. Do not let the app scan in between. Then press "Ignore" on the repo in the popover, which still shows the old flaws. The note says "<name> changed since you looked. Flare did not ignore it." with no Undo, and the repo stays. After the next scan, the repo shows with the new flaw. Tell the agent if the repo was ignored.
 
 The engine texts say "today" in a place or two (the banner of a scan, the MCP `when` words): `docs/DECISIONS.md` section 4, item 19, lists them, and no text changed.
 

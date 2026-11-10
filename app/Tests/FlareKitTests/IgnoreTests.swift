@@ -5,15 +5,14 @@ import Testing
 @testable import FlareKit
 
 // The pending ignores of the app, Undo and the retry after a locked engine
-// (popover redesign, spec 4.1 and 4.3; rulings R538, R547 and R550, and the
-// Rulings A to E of Task 7). The engine sits behind MarkRunning, the clock and
-// the 5 second wait of the note are injected, so no test runs a child process
-// or sleeps.
+// (popover redesign, spec 4.1 and 4.3; rulings R538, R547 and R550). The
+// engine sits behind MarkRunning, the clock and the 5 second wait of the
+// note are injected, so no test runs a child process or sleeps.
 
 /// FakeMarks stands in for the engine's mark commands. Each call takes the
-/// next listed result of its kind, else `done`, and is recorded. With a gate,
-/// each call waits until the gate opens, so a test can act while the engine
-/// runs.
+/// next listed result of its kind, else `done`, and is recorded, an ignore
+/// with the keys that it sent. With a gate, each call waits until the gate
+/// opens, so a test can act while the engine runs.
 final class FakeMarks: MarkRunning {
     struct Call: Equatable {
         let ignore: Bool
@@ -21,19 +20,22 @@ final class FakeMarks: MarkRunning {
         let reason: String?
     }
 
-    private let state: Mutex<(ignores: [CommandResult], removes: [CommandResult], calls: [Call])>
+    private let state: Mutex<(ignores: [CommandResult], removes: [CommandResult], calls: [Call], seen: [[String]])>
     private let gate: Gate?
 
     init(ignores: [CommandResult] = [], removes: [CommandResult] = [], gate: Gate? = nil) {
-        state = Mutex((ignores, removes, []))
+        state = Mutex((ignores, removes, [], []))
         self.gate = gate
     }
 
     var calls: [Call] { state.withLock { $0.calls } }
+    /// The seen keys of each ignore call, in order.
+    var seen: [[String]] { state.withLock { $0.seen } }
 
-    func ignore(thing: Thing.ID, reason: String) async -> CommandResult {
+    func ignore(thing: Thing.ID, reason: String, seen: [String]) async -> CommandResult {
         let result = state.withLock { s in
             s.calls.append(Call(ignore: true, thing: thing, reason: reason))
+            s.seen.append(seen)
             return s.ignores.isEmpty ? CommandResult.done : s.ignores.removeFirst()
         }
         if let gate { await gate.wait() }
@@ -250,7 +252,8 @@ func theReasonNamesTheLocalDate(zone: String, date: Date, want: String) throws {
     #expect(PendingIgnoreStore(store: h.store).load() == h.controller.entries)
     #expect(h.runner.calls == [.init(ignore: true, thing: exampleID, reason: "Ignored in the Flare app on 2026-11-10")])
     #expect(h.controller.note == IgnoreNote(text: "Example ignored", undo: exampleID))
-    #expect(h.sleep.durations == [.seconds(5)])
+    // The wait of the note starts in its own task, so the test waits for it.
+    await eventually("the note waits 5 seconds") { h.sleep.durations == [.seconds(5)] }
     h.sleep.wake(0)
     await eventually("the note goes after its wait") { h.controller.note == nil }
 }
@@ -311,7 +314,7 @@ func aFailedIgnoreHidesNothingAndSaysWhy(result: CommandResult, want: String) as
     #expect(h.controller.note == nil)
 }
 
-// Ruling A: a locked remove runs after the next scan. When that scan did not
+// R547: a locked remove runs after the next scan. When that scan did not
 // apply the marks, the entry only goes; when it did, the thing is listed as
 // ignored with its marks gone, so the app starts one scan to bring it back.
 // A scan with no output cannot tell, so it counts as one that applied them.
@@ -352,8 +355,8 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     #expect(h.scans == 1)
 }
 
-// Ruling B: a locked Show again takes the thing out of the ignored list at
-// once and removes the marks after the scan (Ruling A).
+// R547: a locked Show again takes the thing out of the ignored list at
+// once and removes the marks after the scan.
 @MainActor
 @Test func aLockedShowAgainRemovesTheMarksAfterTheScan() async throws {
     let h = Harness(FakeMarks(removes: [.locked, .done]))
@@ -369,7 +372,7 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     #expect(h.scans == 1)
 }
 
-// Ruling C: a remove that fails keeps what the engine still has: the written
+// R547: a remove that fails keeps what the engine still has: the written
 // entry stays, and a Show again adds none. The note says why, with no Undo.
 @MainActor
 @Test func aFailedRemoveKeepsTheMarksAndSaysWhy() async throws {
@@ -386,7 +389,7 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     #expect(h.scans == 0)
 }
 
-// Ruling D: the wait of an older note must not take away a newer one.
+// R550: the wait of an older note must not take away a newer one.
 @MainActor
 @Test func aNoteWaitClearsOnlyItsOwnNote() async throws {
     let h = Harness(FakeMarks())
@@ -460,4 +463,59 @@ func aLockedUndoRemovesTheMarksAfterTheNextScan(end: ScanEnd) async throws {
     #expect(h.controller.entries.isEmpty)
     #expect(h.runner.calls.map(\.ignore) == [true])
     #expect(h.controller.note == pressNote)
+}
+
+// I1 of the final review (R538): another scan saved the thing with a flaw
+// that the person did not see, so the engine refuses with exit 7. The entry
+// goes, the thing shows, and the note says why with no Undo.
+@MainActor
+@Test func aChangedThingIsNotIgnoredAndTheNoteSaysSo() async throws {
+    let h = Harness(FakeMarks(ignores: [.changed]))
+    await h.controller.ignore(try thing())
+    #expect(h.runner.seen == [[pressKey]])
+    #expect(h.controller.entries.isEmpty)
+    #expect(PendingIgnoreStore(store: h.store).load().isEmpty)
+    #expect(h.controller.note == IgnoreNote(text: "Example changed since you looked. Flare did not ignore it.", undo: nil))
+}
+
+/// RetryEnd is a scan end after which a waiting write runs without the
+/// reconcile, so only the engine can see that the thing changed.
+enum RetryEnd: String, CaseIterable, Sendable {
+    case locked, failed
+    var result: ScanResult { self == .locked ? .locked : .failed("the scan failed") }
+}
+
+// A write that waited for the lock sends the keys of the press, and a thing
+// that changed meanwhile drops the entry with the note (I1, R538).
+@MainActor
+@Test(arguments: RetryEnd.allCases)
+func aRetriedWriteSendsThePressKeysAndDropsAChangedThing(end: RetryEnd) async throws {
+    let h = Harness(FakeMarks(ignores: [.locked, .changed]))
+    await h.controller.ignore(try thing())
+    h.controller.scanStarted()
+    await h.controller.scanEnded(end.result)
+    #expect(h.runner.seen == [[pressKey], [pressKey]])
+    #expect(h.controller.entries.isEmpty)
+    #expect(h.controller.note == IgnoreNote(text: "Example changed since you looked. Flare did not ignore it.", undo: nil))
+    #expect(h.scans == 0)
+}
+
+// A retried write that meets the lock again keeps its entry for the next
+// scan result, shows no new note and starts no scan (R547).
+@MainActor
+@Test(arguments: RetryEnd.allCases)
+func aRetriedWriteThatMeetsTheLockAgainWaits(end: RetryEnd) async throws {
+    let h = Harness(FakeMarks(ignores: [.locked, .locked]))
+    await h.controller.ignore(try thing())
+    // The note of the press goes first, so a note after the retry is new.
+    await eventually("the note of the press waits") { h.sleep.durations.count == 1 }
+    h.sleep.wake(0)
+    await eventually("the note of the press goes") { h.controller.note == nil }
+    h.controller.scanStarted()
+    await h.controller.scanEnded(end.result)
+    #expect(h.runner.calls.map(\.ignore) == [true, true])
+    #expect(h.controller.entries == [entry(.toWrite)])
+    #expect(PendingIgnoreStore(store: h.store).load() == [entry(.toWrite)])
+    #expect(h.controller.note == nil)
+    #expect(h.scans == 0)
 }

@@ -205,6 +205,10 @@ public final class AgentModel: ObservableObject {
             problem = .refused(reason: reason, command: terminalCommand())
         case .failed(let line):
             problem = .failed(line)
+        case .changed:
+            // Only an ignore gives exit 7; an agent change never does, so it
+            // is a failure like any other unknown end.
+            problem = .failed("Flare could not change agent access (exit 7)")
         }
     }
 
@@ -230,6 +234,8 @@ public final class AgentModel: ObservableObject {
             problem = .refused(reason: reason, command: nil)
         case .failed(let line):
             problem = .failed(line)
+        case .changed:
+            problem = .failed("Flare could not change agent access (exit 7)")
         }
     }
 

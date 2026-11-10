@@ -195,6 +195,10 @@ public final class FoldersModel: ObservableObject {
             problem = .refused(reason: reason, command: terminalCommand(list))
         case .failed(let line):
             problem = .failed(line)
+        case .changed:
+            // Only an ignore gives exit 7; a folders change never does, so
+            // it is a failure like any other unknown end.
+            problem = .failed("Flare could not change the folders (exit 7)")
         }
     }
 

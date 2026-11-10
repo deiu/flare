@@ -266,8 +266,7 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
 }
 
 // The things that the person ignored, and the progress counts, as the engine
-// writes them (internal/things/ignored.go and progress.go). Task 6 of the
-// popover redesign.
+// writes them (internal/things/ignored.go and progress.go; R540 and R548).
 @Test func anOutputWithIgnoredThingsDecodes() throws {
     let data = Data(
         """

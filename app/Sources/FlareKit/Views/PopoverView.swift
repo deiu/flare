@@ -229,7 +229,7 @@ public struct PopoverView: View {
     /// undo takes back the ignore that the note names. When its thing is
     /// back in the shown tab, the card shows it again, because the person
     /// undid the ignore of the thing on the card: a stepped card would else
-    /// stay on the thing that took its place (Task 10 ruling). A thing of
+    /// stay on the thing that took its place (R550). A thing of
     /// another tab does not move the person there, since showOnCard would
     /// then record a tab choice that the person did not make.
     private func undo(_ id: Thing.ID) {

@@ -385,30 +385,41 @@ func theSetupLinesAreWhatTheEnginePrints(name: String, code: Int, stdout: String
 }
 
 // The app ignores a thing with `mark --app --thing <id> --reason <text>` and
-// shows it again with `--remove`; the thing ID and the reason are each one
-// argument, so a space or a dash stays in them. Exit codes read as for the
-// other settings commands (popover redesign Task 6).
+// one `--seen <key>` for each key of the press, and shows it again with
+// `--remove` (R538). The thing ID, the reason and each key are one argument,
+// so a space or a leading dash stays in them.
 @Test(.timeLimit(.minutes(1)))
-func theMarkCommandsSendTheThingAndTheReason() async throws {
+func theMarkCommandsSendTheThingTheReasonAndTheSeenKeys() async throws {
     let folder = try scratchFolder()
     let argsFile = folder.appending(path: "args")
     let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path])
-    let thing = "app|/Applications/My App.app"
-    #expect(await runner.ignore(thing: thing, reason: "Ignored in the Flare app on 10 Nov") == .done)
+    let thing = "app|/Applications/My App - Beta.app"
+    let keys = ["app|com.example|CVE-2026-1", "-a key with spaces"]
+    #expect(await runner.ignore(thing: thing, reason: "Ignored in the Flare app on 2026-11-10", seen: keys) == .done)
     var args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
-    #expect(args == ["mark", "--app", "--thing", thing, "--reason", "Ignored in the Flare app on 10 Nov"])
+    #expect(args == [
+        "mark", "--app", "--thing", thing, "--reason", "Ignored in the Flare app on 2026-11-10",
+        "--seen", keys[0], "--seen", keys[1],
+    ])
     #expect(await runner.showAgain(thing: thing) == .done)
     args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
     #expect(args == ["mark", "--app", "--thing", thing, "--remove"])
 }
 
+// The exit codes of the mark commands read as for the other settings
+// commands, and exit 7 of an ignore is a thing that changed since the
+// person looked (R538). A remove never gives 7, so there it is a failure.
 @Test(.timeLimit(.minutes(1)), arguments: [
-    ("locked", 3, "flare-engine mark: engine: locked\n", CommandResult.locked),
-    ("not the app", 5, "flare-engine mark: something new\n", .refused("flare-engine mark: something new")),
-    ("a bad thing ID", 64, "flare-engine mark: no such thing\n", .failed("flare-engine mark: no such thing")),
-] as [(String, Int, String, CommandResult)])
-func theMarkCommandsEndByTheirExitCode(name: String, code: Int, stderr: String, want: CommandResult) async throws {
+    ("locked", 3, "flare-engine mark: engine: locked\n", CommandResult.locked, CommandResult.locked),
+    ("not the app", 5, "flare-engine mark: something new\n", .refused("flare-engine mark: something new"), .refused("flare-engine mark: something new")),
+    ("a changed thing", 7, "flare-engine mark: engine: the thing changed since it was seen\n", .changed,
+     .failed("flare-engine mark: engine: the thing changed since it was seen")),
+    ("a bad thing ID", 64, "flare-engine mark: no such thing\n", .failed("flare-engine mark: no such thing"), .failed("flare-engine mark: no such thing")),
+] as [(String, Int, String, CommandResult, CommandResult)])
+func theMarkCommandsEndByTheirExitCode(
+    name: String, code: Int, stderr: String, ignore: CommandResult, showAgain: CommandResult
+) async throws {
     let runner = try fakeRunner(["FAKE_EXIT": "\(code)", "FAKE_STDERR": stderr])
-    #expect(await runner.ignore(thing: "app|x", reason: "r") == want, "\(name) ignore")
-    #expect(await runner.showAgain(thing: "app|x") == want, "\(name) showAgain")
+    #expect(await runner.ignore(thing: "app|x", reason: "r", seen: ["k"]) == ignore, "\(name) ignore")
+    #expect(await runner.showAgain(thing: "app|x") == showAgain, "\(name) showAgain")
 }

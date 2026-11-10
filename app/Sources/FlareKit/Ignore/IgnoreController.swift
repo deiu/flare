@@ -42,7 +42,7 @@ public final class IgnoreController: ObservableObject {
     /// scan already settled can still remove the marks.
     private var lastIgnored: [IgnoredThing] = []
     /// The number of the shown note, so the wait of an older note never
-    /// clears a newer one (Ruling D of Task 7).
+    /// clears a newer one (R550).
     private var noteNumber = 0
 
     /// Makes the controller with the entries that the store kept. `calendar`
@@ -62,9 +62,12 @@ public final class IgnoreController: ObservableObject {
         entries = self.store.load()
     }
 
-    /// ignore hides the thing at once and writes its marks. A locked engine
-    /// keeps the entry for the next scan result; any other failure drops it,
-    /// so the thing shows again, and the note says why.
+    /// ignore hides the thing at once and writes its marks. The press keeps
+    /// the finding keys of the thing, and every write sends them, so the
+    /// engine refuses when another scan saved the thing with a flaw that the
+    /// person did not see (R538). A locked engine keeps the entry for the
+    /// next scan result; any other failure drops it, so the thing shows
+    /// again, and the note says why.
     public func ignore(_ thing: Thing) async {
         let pending = PendingIgnore(
             thingID: thing.id, name: thing.name, when: thing.when, kind: thing.kind,
@@ -96,8 +99,12 @@ public final class IgnoreController: ObservableObject {
                 put(pending.with(.toRemove))
             case .refused(let reason), .failed(let reason):
                 // The marks are still there, so the entry stays written and
-                // keeps the thing hidden (Ruling C of Task 7).
+                // keeps the thing hidden (R547).
                 showFailure("Flare could not show \(pending.name) again.", reason)
+            case .changed:
+                // Only an ignore gives it, so here it is a failure with no
+                // reason, and the marks stay as above.
+                showFailure("Flare could not show \(pending.name) again.", "")
             }
         case .toRemove, .removed:
             return
@@ -107,7 +114,7 @@ public final class IgnoreController: ObservableObject {
     /// showAgain removes the marks of a thing that a scan listed as ignored.
     /// When the engine has removed them, the thing leaves the ignored list,
     /// and one scan starts so that it comes back soon (R547). A locked engine keeps the remove for
-    /// the next scan result (Ruling B of Task 7).
+    /// the next scan result (R547).
     public func showAgain(_ item: IgnoredThing) async {
         let pending = PendingIgnore(
             thingID: item.id, name: item.name, when: item.when, kind: item.kind,
@@ -120,6 +127,9 @@ public final class IgnoreController: ObservableObject {
             put(pending)
         case .refused(let reason), .failed(let reason):
             showFailure("Flare could not show \(item.name) again.", reason)
+        case .changed:
+            // Only an ignore gives it, so here it is a failure with no reason.
+            showFailure("Flare could not show \(item.name) again.", "")
         }
     }
 
@@ -155,7 +165,7 @@ public final class IgnoreController: ObservableObject {
             guard entry(pending.thingID) == pending else { continue }
             switch answer {
             case .done:
-                // Ruling A of Task 7: when this scan applied the marks, it
+                // R547: when this scan applied the marks, it
                 // lists the thing as ignored with its marks now gone, so the
                 // entry keeps it out of that list and one scan brings it
                 // back. A result with no output cannot tell, so it is
@@ -174,16 +184,23 @@ public final class IgnoreController: ObservableObject {
             case .refused(let reason), .failed(let reason):
                 drop(pending.thingID)
                 showFailure("Flare could not show \(pending.name) again.", reason)
+            case .changed:
+                // Only an ignore gives it, so here it is a failure with no reason.
+                drop(pending.thingID)
+                showFailure("Flare could not show \(pending.name) again.", "")
             }
         }
     }
 
     /// write runs the marks of a `toWrite` entry and gives the engine's
     /// answer. `pressed` is true for the press itself, which shows the
-    /// "ignored" note; a retry after a scan shows only a failure.
+    /// "ignored" note; a retry after a scan shows only a failure. A retry
+    /// sends the keys of the press, never those of a later scan, so the
+    /// engine judges what the person saw (R538).
     private func write(_ pending: PendingIgnore, pressed: Bool) async -> CommandResult {
         let result = await runner.ignore(
-            thing: pending.thingID, reason: ignoreReason(on: pending.pressedAt, calendar: calendar))
+            thing: pending.thingID, reason: ignoreReason(on: pending.pressedAt, calendar: calendar),
+            seen: pending.findingKeys)
         let current = entry(pending.thingID)
         let ours = current == pending
         switch result {
@@ -201,6 +218,12 @@ public final class IgnoreController: ObservableObject {
         case .refused(let reason), .failed(let reason):
             if ours { drop(pending.thingID) }
             showFailure("Flare could not ignore \(pending.name).", reason)
+        case .changed:
+            // Another scan saved the thing with a flaw that the person did
+            // not see, and the engine wrote nothing (R538). The thing shows
+            // again with that flaw, so the note offers no Undo.
+            if ours { drop(pending.thingID) }
+            show(IgnoreNote(text: "\(pending.name) changed since you looked. Flare did not ignore it.", undo: nil))
         }
         return result
     }
@@ -217,6 +240,9 @@ public final class IgnoreController: ObservableObject {
             put(pending.with(.toRemove))
         case .refused(let reason), .failed(let reason):
             showFailure("Flare could not show \(pending.name) again.", reason)
+        case .changed:
+            // Only an ignore gives it, so here it is a failure with no reason.
+            showFailure("Flare could not show \(pending.name) again.", "")
         }
     }
 
@@ -225,7 +251,7 @@ public final class IgnoreController: ObservableObject {
     }
 
     /// showFailure gives the sentence, then the engine's reason when it has
-    /// one (Ruling C of Task 7).
+    /// one (R547, R550).
     private func showFailure(_ sentence: String, _ reason: String) {
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         show(IgnoreNote(text: reason.isEmpty ? sentence : "\(sentence) \(reason)", undo: nil))

@@ -36,8 +36,7 @@ let cardLineLimit = 4
 /// advisory step names the advisory by its ID or its link
 /// (`advisoryStep` in internal/finding/actions.go). So a `check_advisory`
 /// action shows no step at all, and any other step that names a flaw of the
-/// thing or holds a link is left out (controller ruling, fix round 1 of
-/// Task 10, which narrows R544). "View finding" opens the detail view, which
+/// thing or holds a link is left out (R544, which the build narrows so). "View finding" opens the detail view, which
 /// keeps those steps. A command is never left out: it is what the person
 /// copies, and the engine gives no command that names a flaw.
 func cardLines(_ thing: Thing) -> [CardLine] {
