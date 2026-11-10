@@ -497,3 +497,61 @@ func TestOSVFullCorruptZipEntryFails(t *testing.T) {
 		t.Fatalf("store changed: %v cursor %q", h.ids("npm"), h.cursor())
 	}
 }
+
+// setExtra rewrites the stored Extra of the source, as an older or newer
+// build would have left it.
+func (h *harness) setExtra(extra string) {
+	h.t.Helper()
+	st, err := h.st.SourceState("osv:npm")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	st.Extra = extra
+	if err := h.st.SetSourceState("osv:npm", st); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestOSVConverterVersionChangeForcesFull(t *testing.T) {
+	cursorIDs := `"A-4"`
+	rows := []struct {
+		name     string
+		extra    string
+		wantFull bool
+	}{
+		{"a state from before the field (a bare array)", `[` + cursorIDs + `]`, false},
+		{"the current version", fmt.Sprintf(`{"at_cursor":[%s],"converter_version":%d}`, cursorIDs, converterVersion), false},
+		{"another version", fmt.Sprintf(`{"at_cursor":[%s],"converter_version":%d}`, cursorIDs, converterVersion+1), true},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.seedFour()
+			h.sync()
+			h.setExtra(row.extra)
+			h.f.zipHits.Store(0)
+			h.sync()
+			if full := h.f.zipHits.Load() > 0; full != row.wantFull {
+				t.Fatalf("all.zip requested %d times, want a full run: %v", h.f.zipHits.Load(), row.wantFull)
+			}
+			if row.wantFull {
+				st, _ := h.st.SourceState("osv:npm")
+				if got := readExtra(st.Extra).ConverterVersion; got != converterVersion {
+					t.Fatalf("stored converter version %d, want %d", got, converterVersion)
+				}
+			}
+		})
+	}
+}
+
+func TestOSVKeepsTheIDsAtTheCursorOfAnOldState(t *testing.T) {
+	h := newHarness(t)
+	h.seedFour()
+	h.sync()
+	h.setExtra(`["A-4"]`)
+	h.f.recordHits.Store(0)
+	h.sync()
+	if h.f.recordHits.Load() != 0 {
+		t.Fatalf("fetched %d record files, want 0: the ID at the cursor was read again", h.f.recordHits.Load())
+	}
+}

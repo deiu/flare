@@ -73,7 +73,7 @@ func (s *osvSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 	}
 	mode := "full"
 	cursor, cerr := time.Parse(time.RFC3339Nano, st.Cursor)
-	if !env.Full && st.Cursor != "" && cerr == nil {
+	if !env.Full && st.Cursor != "" && cerr == nil && readExtra(st.Extra).converter() == converterVersion {
 		mode = "incremental"
 		err = r.incremental(ctx, st, cursor)
 		if errors.Is(err, errTooMany) {
@@ -134,10 +134,49 @@ func (r *run) csvLines(ctx context.Context, fn func(ts time.Time, id string) boo
 	return sc.Err()
 }
 
+// converterVersion is the version of the conversion rules of osvjson. A run
+// whose stored version differs from it is a full run, so that every record is
+// converted again, as for cvelist (R427). Raise it with every change to the
+// conversion that changes a record (R519). A full run downloads all.zip of
+// each OSV ecosystem again, so the first run after a change is long.
+const converterVersion = 1
+
+// stateExtra is the shape of State.Extra of an OSV source.
+type stateExtra struct {
+	// AtCursor is the set of IDs already processed at exactly the cursor time.
+	AtCursor []string `json:"at_cursor"`
+	// ConverterVersion is 0 in a state written before the field existed,
+	// which converter reads as version 1.
+	ConverterVersion int `json:"converter_version,omitempty"`
+}
+
+// converter is the version of the conversion rules that wrote the state.
+func (e stateExtra) converter() int {
+	if e.ConverterVersion == 0 {
+		return 1
+	}
+	return e.ConverterVersion
+}
+
+// readExtra reads State.Extra. Before the version existed it was a bare JSON
+// array of the IDs at the cursor; that form fills AtCursor. Anything that is
+// neither form is the zero value, which makes the next run read the cursor
+// IDs again, never skip a record.
+func readExtra(raw string) stateExtra {
+	var ids []string
+	if json.Unmarshal([]byte(raw), &ids) == nil {
+		return stateExtra{AtCursor: ids}
+	}
+	var e stateExtra
+	if json.Unmarshal([]byte(raw), &e) != nil {
+		return stateExtra{}
+	}
+	return e
+}
+
 // atCursor is the set of IDs already processed at exactly the cursor time.
 func atCursor(st store.State) map[string]bool {
-	var ids []string
-	_ = json.Unmarshal([]byte(st.Extra), &ids)
+	ids := readExtra(st.Extra).AtCursor
 	out := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		out[id] = true
@@ -233,13 +272,19 @@ func (r *run) full(ctx context.Context, old store.State) error {
 	}
 	st := store.State{ETag: res.ETag, LastModified: res.LastModified, Cursor: old.Cursor}
 	if !newest.IsZero() {
-		extra, err := json.Marshal(newestIDs)
-		if err != nil {
-			return err
-		}
 		st.Cursor = newest.Format(time.RFC3339Nano)
-		st.Extra = string(extra)
 	}
+	// The version is written even with no new cursor, else a state that
+	// the version made full would be full again at every run.
+	ids := newestIDs
+	if newest.IsZero() {
+		ids = readExtra(old.Extra).AtCursor
+	}
+	extra, err := json.Marshal(stateExtra{AtCursor: ids, ConverterVersion: converterVersion})
+	if err != nil {
+		return err
+	}
+	st.Extra = string(extra)
 	return r.env.Store.SetSourceState(r.s.name, st)
 }
 
@@ -351,7 +396,7 @@ func (r *run) incremental(ctx context.Context, st store.State, cursor time.Time)
 	if err != nil {
 		return err // cursor stays where it was
 	}
-	extra, err := json.Marshal(newestIDs)
+	extra, err := json.Marshal(stateExtra{AtCursor: newestIDs, ConverterVersion: converterVersion})
 	if err != nil {
 		return err
 	}
