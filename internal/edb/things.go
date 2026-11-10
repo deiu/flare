@@ -107,8 +107,8 @@ func (d *DB) ThingsRules() (int, error) {
 
 // ThingsFilters returns the filter set of the feed that made the stored
 // things, which SaveThings writes, or "" when none is stored: a database of a
-// build before ruling R521, or things made from a feed whose manifest names
-// no filter set.
+// build before ruling R521, things made from a feed whose manifest names no
+// filter set, or a database after ResetFeed.
 func (d *DB) ThingsFilters() (string, error) {
 	var stored string
 	err := d.rd.QueryRow(`SELECT value FROM cache_meta WHERE key = 'things_filters'`).Scan(&stored)
@@ -126,8 +126,9 @@ func (d *DB) ThingsFilters() (string, error) {
 // would hide it. rules is the cache version of the rules that made the
 // things; it is stored in the same transaction, so that ThingsRules always
 // names the rules of the rows that are stored (ruling R471). filters is the
-// filter set of the feed that the things were made from, and is stored the
-// same way for ThingsFilters (ruling R521).
+// filter stamp of the stored things, stored the same way for ThingsFilters
+// (ruling R521): the feed's filter set, or the old stamp when the scan could
+// not judge every thing with the new data (engine thingsStamp).
 //
 // carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes
 // (ruling R474). The mark is copied with its end time and facts, and a new

@@ -229,23 +229,40 @@ func stampFeed(t *testing.T, dir, f string) {
 	}
 }
 
+// thingsStampOf reads the filter stamp of the stored things.
+func thingsStampOf(t *testing.T, o Options) string {
+	t.Helper()
+	var stamp string
+	if err := withDB(o, func(db *edb.DB) error {
+		var err error
+		stamp, err = db.ThingsFilters()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return stamp
+}
+
 // TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone checks ruling R521
 // (Review Focus 5): when the filter set of the feed differs from the one
 // that made the stored things, a thing may leave only because a new filter
 // removed its findings, so it leaves with no done row, and the stamp of the
 // things becomes the feed's, so the next scan counts done things again. A
-// feed that names no set, as after a sync --reset or from an older
-// pipeline, is a change too. A dry scan comes first, as in the R471 test,
-// and must not use up the change.
+// feed that names no set (an older pipeline) is a change too, and so is a
+// reset, which clears the stamp of the things, even when the same stamped
+// feed is synced again. A dry scan comes first, as in the R471 test, and
+// must not use up the change.
 func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 	tests := []struct {
 		name         string
 		stored, feed string
+		reset        bool
 		wantDone     int
 	}{
-		{"things with no stamp and a feed with the set", "", "1", 0},
-		{"things and feed with the same set", "1", "1", 1},
-		{"things with the set and a feed that names none", "1", "", 0},
+		{"things with no stamp and a feed with the set", "", "1", false, 0},
+		{"things and feed with the same set", "1", "1", false, 1},
+		{"things with the set and a feed that names none", "1", "", false, 0},
+		{"things and feed with the same set after a reset", "1", "1", true, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -254,6 +271,13 @@ func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 			app := writeChrome(t, o.Root, "100.0.4896.60")
 			mustRun(t, at(o, 0))
 			stampFeed(t, o.FeedURL, tc.feed)
+			if tc.reset {
+				// As sync --reset does: the next scan syncs the whole feed
+				// again, with the same filter set.
+				if err := withDB(o, func(db *edb.DB) error { return db.ResetFeed() }); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// The app stands in for findings that a new filter removes:
 			// either way the thing is gone from the scan.
 			if err := os.RemoveAll(app); err != nil {
@@ -271,16 +295,76 @@ func TestAThingThatLeavesWhenTheFilterSetChangesIsNotDone(t *testing.T) {
 			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != tc.wantDone {
 				t.Errorf("%d stored things and %d done rows, want none and %d", len(rows), len(doneRows), tc.wantDone)
 			}
-			var stamp string
-			if err := withDB(o, func(db *edb.DB) error {
-				var err error
-				stamp, err = db.ThingsFilters()
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if stamp != tc.feed {
+			if stamp := thingsStampOf(t, o); stamp != tc.feed {
 				t.Errorf("stamp of the things = %q, want the feed's %q", stamp, tc.feed)
+			}
+		})
+	}
+}
+
+// TestAFilterChangeCountsAtTheFirstScanThatChecksEveryThing checks ruling
+// R521 over three scans. The first scan after the stamp changes does not
+// check the Mac, so Chrome stays as not checked, and the old stamp must stay:
+// else the scan that later sees Chrome gone would count a leave that a
+// filter may have caused as done. The second scan checks everything, so the
+// leave has no done row and the stamp moves. With the same stamp after that,
+// a thing that leaves is done again.
+func TestAFilterChangeCountsAtTheFirstScanThatChecksEveryThing(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	mustRun(t, at(o, 0))
+	stampFeed(t, o.FeedURL, "1")
+
+	notMac := at(o, 1)
+	notMac.Areas = []string{AreaCode}
+	list, _, _ := outThings(t, mustRun(t, notMac))
+	if chrome := thingOfKind(t, list, things.KindApp); chrome.NotChecked == "" {
+		t.Fatalf("Chrome = %+v, want it kept as not checked", chrome)
+	}
+	if stamp := thingsStampOf(t, o); stamp != "" {
+		t.Errorf("stamp after a scan that kept a thing not checked = %q, want the old \"\"", stamp)
+	}
+
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	list, done, _ := outThings(t, mustRun(t, at(o, 2)))
+	if len(list) != 0 || len(done) != 0 {
+		t.Errorf("things %+v and done %+v after the checked scan, want neither", list, done)
+	}
+	if stamp := thingsStampOf(t, o); stamp != "1" {
+		t.Errorf("stamp after a scan that checked everything = %q, want \"1\"", stamp)
+	}
+
+	app = writeChrome(t, o.Root, "100.0.4896.60")
+	mustRun(t, at(o, 3))
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	if _, done, _ := outThings(t, mustRun(t, at(o, 4))); len(done) != 1 {
+		t.Errorf("done with the same stamp = %+v, want Chrome", done)
+	}
+}
+
+// TestTheThingsTakeTheFeedsFilterSetOnlyAfterAFullyCheckedScan is the rule
+// of thingsStamp (ruling R521), one row per branch.
+func TestTheThingsTakeTheFeedsFilterSetOnlyAfterAFullyCheckedScan(t *testing.T) {
+	checked := things.Thing{ID: "a"}
+	notChecked := things.Thing{ID: "b", NotChecked: inventory.ReasonDockerNotRunning}
+	tests := []struct {
+		name         string
+		list         []things.Thing
+		feedComplete bool
+		want         string
+	}{
+		{"every thing checked and no stale shard", []things.Thing{checked}, true, "1"},
+		{"a thing kept as not checked", []things.Thing{checked, notChecked}, true, ""},
+		{"a stale shard", []things.Thing{checked}, false, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := thingsStamp("", "1", tc.list, tc.feedComplete); got != tc.want {
+				t.Errorf("thingsStamp = %q, want %q", got, tc.want)
 			}
 		})
 	}

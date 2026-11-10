@@ -47,8 +47,9 @@ import (
 //     done row, because the thing may have left only because the match or
 //     scan rules changed or a filter of the feed removed its records, and
 //     progress must not count it as fixed (rulings R471 and R521). A feed
-//     that names no set, as after a sync --reset that could not sync again,
-//     differs from a stored set too, which is the safe side;
+//     that names no set differs from a stored set too, and a sync --reset
+//     clears the stamp of the things, so the scan after it is a change as
+//     well, which is the safe side;
 //   - else it is done: the row is dropped and a done row keeps its last time
 //     word.
 //
@@ -72,7 +73,11 @@ import (
 // row that cannot be read is left out of done (ruling R103): one damaged row
 // must not stop every scan, and a thing that Flare cannot read back must not
 // count as fixed.
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
+//
+// feedComplete is false when a shard of this scan's sync is stale. With it,
+// the things that this scan kept as not checked decide which filter stamp
+// is stored (thingsStamp).
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record, feedComplete bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, nil, err
@@ -188,10 +193,10 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	list = things.Merge(built, kept)
 	if record {
-		// The things of this scan were made from the synced feed, so they
-		// take its filter set as their stamp.
-		if err := db.SaveThings(put, drop, doneRows, cacheVersion, feedFilters, carry); err != nil {
+		stamp := thingsStamp(storedFilters, feedFilters, list, feedComplete)
+		if err := db.SaveThings(put, drop, doneRows, cacheVersion, stamp, carry); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -208,7 +213,22 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if now.After(since) {
 		done = append(done, newDone...)
 	}
-	return things.Merge(built, kept), done, carry, nil
+	return list, done, carry, nil
+}
+
+// thingsStamp returns the filter stamp that a recording scan stores with its
+// things (ruling R521). The things take the feed's filter set only when the
+// scan judged every thing with the new data: no thing is kept as not checked
+// and no shard is stale. A thing that was not checked (Docker not running,
+// an area that did not run, a stale shard) may still hold findings that the
+// new filters remove, and it leaves only at a later scan. If the stamp moved
+// now, that later scan would count the leave as done, so the old stamp stays
+// and the change counts again at the first scan that checks everything.
+func thingsStamp(stored, feed string, list []things.Thing, feedComplete bool) string {
+	if !feedComplete || slices.ContainsFunc(list, func(t things.Thing) bool { return t.NotChecked != "" }) {
+		return stored
+	}
+	return feed
 }
 
 // carryMark records in carry that each thing of built whose finding keys

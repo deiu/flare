@@ -33,6 +33,9 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if err := d.SetFeedFilters("1"); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.SaveThings(nil, nil, nil, 1, "1", nil); err != nil {
+		t.Fatal(err)
+	}
 
 	// Each value reads back before the reset, so an empty read after it
 	// means the reset removed it and not that the write never worked.
@@ -50,6 +53,9 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	}
 	if f, err := d.FeedFilters(); err != nil || f != "1" {
 		t.Fatalf("FeedFilters before reset: %q %v", f, err)
+	}
+	if f, err := d.ThingsFilters(); err != nil || f != "1" {
+		t.Fatalf("ThingsFilters before reset: %q %v", f, err)
 	}
 
 	if err := d.ResetFeed(); err != nil {
@@ -76,9 +82,14 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if from, err := d.MovedFrom(); len(from) != 0 || err != nil {
 		t.Errorf("moved_from after a reset: %v, %v", from, err)
 	}
-	// A reset is a change of the filter set for the next scan (ruling R521).
+	// A reset is a change of the filter set for the next scan (ruling R521):
+	// the things lose their stamp, so even the same stamped feed synced
+	// again differs from it.
 	if f, err := d.FeedFilters(); f != "" || err != nil {
 		t.Errorf("feed_filters after a reset: %q, %v", f, err)
+	}
+	if f, err := d.ThingsFilters(); f != "" || err != nil {
+		t.Errorf("things_filters after a reset: %q, %v", f, err)
 	}
 }
 

@@ -430,12 +430,20 @@ func (d *DB) FeedGenerated() (time.Time, bool, error) {
 // changed: old data from another feed must not mix with the new one. The
 // stored matches go too, because they were made from the old records and no
 // change list names the records that a reset drops.
+//
+// The filter stamp of the stored things (things_filters) goes too, in the
+// same transaction: the feed after a reset may be another feed with other
+// filters, so the next recording scan counts the filter set as changed and
+// records no done row (ruling R521).
 func (d *DB) ResetFeed() error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM cache_meta WHERE key = 'things_filters'`); err != nil {
+		return err
+	}
 	for _, t := range []string{"feed_meta", "shard_state", "records", "affected", "signal_parts", "eol", "products", "app_guides", "matches"} {
 		if _, err := tx.Exec(`DELETE FROM ` + t); err != nil {
 			return err

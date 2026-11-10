@@ -247,8 +247,9 @@ func (d *DB) FeedExpires() (time.Time, bool, error) { return d.getTime(metaFeedE
 
 // SetFeedFilters records the signed filter set of the stored manifest
 // (ruling R521). An empty set deletes it, because a manifest without the
-// field names none. It is a feed_meta row, so ResetFeed clears it too, and
-// the next scan then counts the filter set as changed.
+// field names none. It is a feed_meta row, so ResetFeed clears it too.
+// ResetFeed also clears the stamp of the stored things, so the next
+// recording scan counts the filter set as changed.
 func (d *DB) SetFeedFilters(s string) error {
 	if s == "" {
 		return delMeta(d.db, metaFeedFilters)
