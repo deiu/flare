@@ -52,6 +52,10 @@ type Result struct {
 	// or Errors too; the engine adds them to its folders, so that it covers
 	// no path in them. The image scan leaves it empty.
 	Unread inventory.Folders
+	// Images and Containers are the lists that the scan read from Docker,
+	// for the use of each image (a container in any state is a use).
+	Images     []Image
+	Containers []Container
 }
 
 // API is what the image scan needs from Docker. *Client is the real one,
@@ -113,10 +117,14 @@ func ScanImages(ctx context.Context, api API, cache inventory.Cache, budget Budg
 		// (docs/conventions/doubt-means-not-sure.md).
 		return res, err
 	}
+	res.Images = slices.Clone(images)
+	res.Containers = containers
 	exposed := exposureByImage(containers)
 	running := map[string]bool{}
 	for _, c := range containers {
-		running[c.ImageID] = true
+		if c.State == stateRunning {
+			running[c.ImageID] = true
+		}
 	}
 	slices.SortFunc(images, func(a, b Image) int { return strings.Compare(a.ID, b.ID) })
 
@@ -523,6 +531,10 @@ func extract(ctx context.Context, fsys scalibrfs.FS, p string, ex filesystem.Ext
 	return out, nil
 }
 
+// stateRunning is the State of a container that runs now. Only such a
+// container publishes a port or keeps an untagged image listed.
+const stateRunning = "running"
+
 // exposureByImage says which images have a running container that publishes
 // a port on an address other than loopback (engine design 5.4). A port bound
 // to 127.0.0.1 or ::1 is reachable only from the Mac itself. When an image
@@ -531,6 +543,9 @@ func extract(ctx context.Context, fsys scalibrfs.FS, p string, ex filesystem.Ext
 func exposureByImage(cs []Container) map[string]inventory.Exposure {
 	out := map[string]inventory.Exposure{}
 	for _, c := range cs {
+		if c.State != stateRunning {
+			continue
+		}
 		for _, p := range c.Ports {
 			if p.PublicPort <= 0 || isLoopback(p.IP) {
 				continue

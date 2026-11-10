@@ -51,17 +51,32 @@ type Client struct {
 // Image is one local image. Digest is the registry digest of the image
 // ("sha256:..."), or "" for an image that was built on the Mac and never
 // pushed or pulled. Size is in bytes, as the daemon reports it.
+//
+// Digests holds every RepoDigests entry whole ("name@sha256:..."); Digest is
+// the digest part of the first one. Source is the value of the label
+// org.opencontainers.image.source, "" when absent; no other label is kept.
 type Image struct {
-	ID     string
-	Digest string
-	Tags   []string
-	Size   int64
+	ID      string
+	Digest  string
+	Digests []string
+	Tags    []string
+	Size    int64
+	Source  string
 }
 
-// Container is one running container and the ports it maps.
+// Container is one container in any state and the ports it maps. State is as
+// the daemon says it (running, exited, created, paused). ImageRef is the
+// reference that the container was started from. Project, WorkingDir and
+// ConfigFiles are the Compose labels of the container.
 type Container struct {
-	ImageID string
-	Ports   []Port
+	Name        string
+	State       string
+	ImageRef    string
+	ImageID     string
+	Project     string
+	WorkingDir  string
+	ConfigFiles string
+	Ports       []Port
 }
 
 // Port is one port mapping of a container. PublicPort is 0 when the port is
@@ -175,17 +190,18 @@ func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 // Images lists the local images (GET /images/json).
 func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	var raw []struct {
-		ID          string   `json:"Id"`
-		RepoTags    []string `json:"RepoTags"`
-		RepoDigests []string `json:"RepoDigests"`
-		Size        int64    `json:"Size"`
+		ID          string            `json:"Id"`
+		RepoTags    []string          `json:"RepoTags"`
+		RepoDigests []string          `json:"RepoDigests"`
+		Size        int64             `json:"Size"`
+		Labels      map[string]string `json:"Labels"`
 	}
 	if err := c.getJSON(ctx, "/images/json", &raw); err != nil {
 		return nil, fmt.Errorf("docker: list images: %w", err)
 	}
 	out := make([]Image, 0, len(raw))
 	for _, r := range raw {
-		img := Image{ID: r.ID, Size: r.Size}
+		img := Image{ID: r.ID, Size: r.Size, Source: r.Labels["org.opencontainers.image.source"]}
 		for _, t := range r.RepoTags {
 			// Docker lists an image without a tag as "<none>:<none>".
 			if t != "" && t != "<none>:<none>" {
@@ -194,8 +210,10 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		}
 		for _, d := range r.RepoDigests {
 			if _, dg, ok := strings.Cut(d, "@"); ok {
-				img.Digest = dg
-				break
+				if img.Digest == "" {
+					img.Digest = dg
+				}
+				img.Digests = append(img.Digests, d)
 			}
 		}
 		out = append(out, img)
@@ -203,23 +221,35 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	return out, nil
 }
 
-// Containers lists the running containers (GET /containers/json). Without
-// all=1 the daemon returns only running ones, which is what exposure needs:
-// a stopped container publishes nothing.
+// Containers lists the containers in every state (GET /containers/json?all=1),
+// so that the use of an image is known also for a stopped container. Only a
+// running container publishes a port, which exposureByImage checks.
 func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	var raw []struct {
-		ImageID string `json:"ImageID"`
+		Names   []string          `json:"Names"`
+		State   string            `json:"State"`
+		Image   string            `json:"Image"`
+		ImageID string            `json:"ImageID"`
+		Labels  map[string]string `json:"Labels"`
 		Ports   []struct {
 			IP         string `json:"IP"`
 			PublicPort int    `json:"PublicPort"`
 		} `json:"Ports"`
 	}
-	if err := c.getJSON(ctx, "/containers/json", &raw); err != nil {
+	if err := c.getJSON(ctx, "/containers/json?all=1", &raw); err != nil {
 		return nil, fmt.Errorf("docker: list containers: %w", err)
 	}
 	out := make([]Container, 0, len(raw))
 	for _, r := range raw {
-		ct := Container{ImageID: r.ImageID}
+		ct := Container{
+			State: r.State, ImageRef: r.Image, ImageID: r.ImageID,
+			Project:     r.Labels["com.docker.compose.project"],
+			WorkingDir:  r.Labels["com.docker.compose.project.working_dir"],
+			ConfigFiles: r.Labels["com.docker.compose.project.config_files"],
+		}
+		if len(r.Names) > 0 {
+			ct.Name = strings.TrimPrefix(r.Names[0], "/")
+		}
 		for _, p := range r.Ports {
 			ct.Ports = append(ct.Ports, Port{IP: p.IP, PublicPort: p.PublicPort})
 		}

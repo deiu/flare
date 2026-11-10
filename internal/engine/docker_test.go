@@ -153,7 +153,7 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 			orphan := &fakeDocker{
 				images:     []docker.Image{{ID: "sha256:deb", Digest: "sha256:d1"}},
 				fs:         map[string]string{"sha256:deb": imgDir},
-				containers: []docker.Container{{ImageID: "sha256:deb"}},
+				containers: []docker.Container{{ImageID: "sha256:deb", State: "running"}},
 			}
 
 			o := codeOptions(t, feedDir, code)

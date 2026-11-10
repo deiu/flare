@@ -304,17 +304,17 @@ func TestExposureByImage(t *testing.T) {
 		containers []Container
 		want       map[string]inventory.Exposure
 	}{
-		{"published on all interfaces", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 8080}}}},
+		{"published on all interfaces", []Container{{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 8080}}}},
 			map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 8080", Port: 8080}}},
-		{"published on IPv6 any", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "::", PublicPort: 443}}}},
+		{"published on IPv6 any", []Container{{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "::", PublicPort: 443}}}},
 			map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 443", Port: 443}}},
-		{"loopback only is not exposed", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 5432}, {IP: "::1", PublicPort: 5432}}}},
+		{"loopback only is not exposed", []Container{{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 5432}, {IP: "::1", PublicPort: 5432}}}},
 			map[string]inventory.Exposure{}},
-		{"exposed but not published is not exposed", []Container{{ImageID: "sha256:a", Ports: []Port{{IP: "", PublicPort: 0}}}},
+		{"exposed but not published is not exposed", []Container{{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "", PublicPort: 0}}}},
 			map[string]inventory.Exposure{}},
 		{"lowest port of several containers wins", []Container{
-			{ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 9000}}},
-			{ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 80}, {IP: "0.0.0.0", PublicPort: 3000}}},
+			{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "0.0.0.0", PublicPort: 9000}}},
+			{State: "running", ImageID: "sha256:a", Ports: []Port{{IP: "127.0.0.1", PublicPort: 80}, {IP: "0.0.0.0", PublicPort: 3000}}},
 		}, map[string]inventory.Exposure{"sha256:a": {Exposed: true, Reason: "container publishes port 3000", Port: 3000}}},
 	}
 	for _, tt := range tests {
@@ -416,7 +416,7 @@ func TestScanImagesReadsEachDigestOnceAndExposesEveryScan(t *testing.T) {
 			if published.Load() {
 				ports = []map[string]any{{"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}}
 			}
-			json.NewEncoder(w).Encode([]map[string]any{{"ImageID": "sha256:deb", "Ports": ports}, {"ImageID": "sha256:orphan"}})
+			json.NewEncoder(w).Encode([]map[string]any{{"ImageID": "sha256:deb", "State": "running", "Ports": ports}, {"ImageID": "sha256:orphan", "State": "running"}})
 		case "/images/sha256:deb/get":
 			saves.Add(1)
 			w.Write(saved)
@@ -930,5 +930,100 @@ func TestLeftOutSourcesAreListedOncePerImageWithTheirNames(t *testing.T) {
 	}
 	if strings.Contains(left[0].Name, "linux-libc-dev") {
 		t.Errorf("entry name %q names the kernel headers, which have their own entry", left[0].Name)
+	}
+}
+
+func TestContainersListsEveryStateWithItsComposeFolder(t *testing.T) {
+	var query string
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/containers/json":
+			query = r.URL.RawQuery
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"Names": []string{"/web-1"}, "State": "running", "Image": "app:1", "ImageID": "sha256:a",
+					"Labels": map[string]string{
+						"com.docker.compose.project":              "shop",
+						"com.docker.compose.project.working_dir":  "/work/shop",
+						"com.docker.compose.project.config_files": "/work/shop/compose.yaml",
+						"other": "ignored",
+					}},
+				{"Names": []string{"/old", "/alias"}, "State": "exited", "Image": "app:1", "ImageID": "sha256:a"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Containers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "all=1" {
+		t.Fatalf("query = %q, want all=1", query)
+	}
+	want := []Container{
+		{Name: "web-1", State: "running", ImageRef: "app:1", ImageID: "sha256:a", Project: "shop", WorkingDir: "/work/shop", ConfigFiles: "/work/shop/compose.yaml"},
+		{Name: "old", State: "exited", ImageRef: "app:1", ImageID: "sha256:a"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("containers = %+v, want %+v", got, want)
+	}
+}
+
+func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{{
+				"Id": "sha256:a", "RepoTags": []string{"app:1"},
+				"RepoDigests": []string{"app@sha256:d1", "mirror/app@sha256:d2"},
+				"Labels": map[string]string{
+					"org.opencontainers.image.source": "https://github.com/o/r",
+					"maintainer":                      "someone",
+				},
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Image{{ID: "sha256:a", Digest: "sha256:d1", Digests: []string{"app@sha256:d1", "mirror/app@sha256:d2"},
+		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("images = %+v, want %+v", got, want)
+	}
+}
+
+func TestAStoppedContainerExposesNothing(t *testing.T) {
+	ports := []Port{{IP: "0.0.0.0", PublicPort: 8080}}
+	tests := []struct {
+		name  string
+		state string
+		want  bool
+	}{
+		{"a running container with a public port", "running", true},
+		{"an exited container with a public port", "exited", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := exposureByImage([]Container{{ImageID: "sha256:a", State: tt.state, Ports: ports}})
+			if got["sha256:a"].Exposed != tt.want {
+				t.Fatalf("exposed = %v, want %v", got["sha256:a"].Exposed, tt.want)
+			}
+		})
 	}
 }

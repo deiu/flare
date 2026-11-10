@@ -104,12 +104,21 @@ type goldenImage struct {
 	Tags   []string `json:"tags"`
 	Size   int64    `json:"size"`
 	FS     string   `json:"fs"`
+	// Digests are whole RepoDigests entries (name@sha256:...); Source is the
+	// image source label.
+	Digests []string `json:"digests"`
+	Source  string   `json:"source"`
 }
 
-// goldenContainer is one running container and the ports it publishes.
+// goldenContainer is one container and the ports it publishes. State is
+// "running" when empty, so a case that names no state keeps its meaning.
 type goldenContainer struct {
-	ImageID string `json:"image_id"`
-	Ports   []struct {
+	ImageID    string `json:"image_id"`
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Project    string `json:"project"`
+	WorkingDir string `json:"working_dir"`
+	Ports      []struct {
 		IP         string `json:"ip"`
 		PublicPort int    `json:"public_port"`
 	} `json:"ports"`
@@ -124,7 +133,7 @@ type goldenDockerAPI struct {
 func (g goldenDockerAPI) Images(context.Context) ([]docker.Image, error) {
 	out := make([]docker.Image, 0, len(g.d.Images))
 	for _, im := range g.d.Images {
-		out = append(out, docker.Image{ID: im.ID, Digest: im.Digest, Tags: im.Tags, Size: im.Size})
+		out = append(out, docker.Image{ID: im.ID, Digest: im.Digest, Digests: im.Digests, Tags: im.Tags, Size: im.Size, Source: im.Source})
 	}
 	return out, nil
 }
@@ -132,7 +141,10 @@ func (g goldenDockerAPI) Images(context.Context) ([]docker.Image, error) {
 func (g goldenDockerAPI) Containers(context.Context) ([]docker.Container, error) {
 	out := make([]docker.Container, 0, len(g.d.Containers))
 	for _, c := range g.d.Containers {
-		ct := docker.Container{ImageID: c.ImageID}
+		ct := docker.Container{ImageID: c.ImageID, Name: c.Name, State: c.State, Project: c.Project, WorkingDir: c.WorkingDir}
+		if ct.State == "" {
+			ct.State = "running"
+		}
 		for _, p := range c.Ports {
 			ct.Ports = append(ct.Ports, docker.Port{IP: p.IP, PublicPort: p.PublicPort})
 		}
