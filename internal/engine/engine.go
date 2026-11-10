@@ -55,7 +55,10 @@ var ErrBadOptions = errors.New("engine: bad options")
 // fills the fields of a Component or computes a fingerprint. Version 24: the
 // image scan lists the packages whose source the feed leaves out instead of
 // giving them as components (ruling R523), so every image is read again.
-const cacheVersion = 24
+// Version 25: the output lists the ignored things, and the version also
+// stamps the stored things, so the first recording scan records no done rows
+// (ruling R541).
+const cacheVersion = 25
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -606,7 +609,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if err := fillThings(&out, list, done); err != nil {
+	// The ignored things are the marked ones that the list lacks (R540).
+	shown := make(map[string]bool, len(list))
+	for _, t := range list {
+		shown[t.ID] = true
+	}
+	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))

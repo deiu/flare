@@ -333,12 +333,15 @@ func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inv
 // fillThings puts the things, the done things and the progress into the
 // output as JSON. package finding cannot name the things types (things
 // imports finding), so Output holds them raw.
-func fillThings(out *finding.Output, list []things.Thing, done []things.Done) error {
+func fillThings(out *finding.Output, list []things.Thing, done []things.Done, ignored []things.Ignored) error {
 	var err error
 	if out.Things, err = json.Marshal(list); err != nil {
 		return err
 	}
 	if out.Done, err = json.Marshal(done); err != nil {
+		return err
+	}
+	if out.Ignored, err = json.Marshal(ignored); err != nil {
 		return err
 	}
 	out.Progress, err = json.Marshal(things.Count(list, done))

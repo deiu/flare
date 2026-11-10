@@ -595,3 +595,33 @@ func TestTheSummaryCountsAFindingThatLeftAnIgnoredThing(t *testing.T) {
 		t.Errorf("summary has %d open, want the pillow finding that the scan shows", s.Open)
 	}
 }
+
+// outIgnored reads the ignored things of an output.
+func outIgnored(t *testing.T, out finding.Output) []things.Ignored {
+	t.Helper()
+	var ignored []things.Ignored
+	if err := json.Unmarshal(out.Ignored, &ignored); err != nil {
+		t.Fatal(err)
+	}
+	return ignored
+}
+
+func TestTheOutputListsTheIgnoredThing(t *testing.T) {
+	o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
+	ignored := outIgnored(t, scanAt(t, o, 2, false))
+	if len(ignored) != 1 {
+		t.Fatalf("ignored = %+v, want the one repo", ignored)
+	}
+	got := ignored[0]
+	if got.ID != th.ID || got.Kind != things.KindRepo || got.Location != repo || got.When != th.When || got.ByAgent {
+		t.Errorf("ignored = %+v, want the repo thing %+v", got, th)
+	}
+	if want := at(o, 1).Now(); !got.IgnoredAt.Equal(want) {
+		t.Errorf("ignored_at = %v, want the ignore time %v", got.IgnoredAt, want)
+	}
+	// A new flaw brings the thing back, so it leaves the ignored list.
+	writeRequirements(t, repo, "pillow==9.5.0\nrequests==2.31.0\n")
+	if got := outIgnored(t, scanAt(t, o, 3, false)); len(got) != 0 {
+		t.Errorf("ignored = %+v, want none after a new flaw", got)
+	}
+}

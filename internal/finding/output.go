@@ -59,6 +59,9 @@ type Output struct {
 	Things   json.RawMessage `json:"things"`
 	Done     json.RawMessage `json:"done"`
 	Progress json.RawMessage `json:"progress"`
+	// Ignored holds the JSON of the things.Ignored list: the things that a
+	// person marked whole and that have no active finding (R540).
+	Ignored json.RawMessage `json:"ignored"`
 	// Texts gives the plain sentence of each reason code in this output
 	// (things design, section 3.4), so the app shows no code to the person.
 	Texts map[string]string `json:"texts"`
@@ -88,6 +91,7 @@ func NewOutput() Output {
 		Things:        json.RawMessage(`[]`),
 		Done:          json.RawMessage(`[]`),
 		Progress:      json.RawMessage(`{}`),
+		Ignored:       json.RawMessage(`[]`),
 		Texts:         map[string]string{},
 	}
 }
