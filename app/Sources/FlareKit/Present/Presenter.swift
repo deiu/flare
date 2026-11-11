@@ -378,7 +378,7 @@ public enum IconState: Sendable, Equatable {
     private static func shownGroup(_ thing: Thing, pending: [PendingIgnore], now: Date) -> ShownDockerGroup? {
         guard thing.kind == dockerGroupKind, let docker = thing.docker else { return nil }
         let hidden = Set(pending.filter(\.state.hidesThing).map(\.thingID))
-        return shownDockerGroup(docker, of: thing, hidden: hidden, now: now)
+        return shownDockerGroup(docker, hidden: hidden, now: now)
     }
 
     public func sentence(for code: String) -> String? {

@@ -568,12 +568,12 @@ func theIgnoredCountHoldsEachIgnoredThingOnce(name: String, pending: [PendingIgn
 
 /// entryJSON is one entry of the Docker group with its time word and the
 /// IDs of its flaws, all high.
-private func entryJSON(_ id: String, when: String, flaws: [String] = []) -> String {
+private func entryJSON(_ id: String, when: String, flaws: [String] = [], title: String? = nil) -> String {
     let list = flaws.map { #"{"id": "\#($0)", "title": "t", "level": "high"}"# }.joined(separator: ",")
     return """
         {"id": "\(id)", "place": "mac", "kind": "docker_entry", "name": "\(id)", "location": "",
          "when": "\(when)", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
-         "effort": {"code": "pull", "label": "Pull a new copy"}, "action": {"type": "pull", "title": "Pull \(id)"},
+         "effort": {"code": "pull", "label": "Pull a new copy"}, "action": {"type": "pull", "title": "\(title ?? "Pull " + id)"},
          "flaws": \(flaws.count), "critical": 0, "flaw_list": [\(list)],
          "docker_entry": {"entry": "image", "commands": []}}
         """
@@ -653,8 +653,10 @@ func theProgressCountsTheEntriesOfTheGroup(name: String, pending: [String], want
     let group = try #require(presenter.thing("docker"))
     let all = try #require(presenter.dockerGroup("docker"))
     #expect(all.flaws == group.flaws)
+    #expect(all.critical == group.critical)
     #expect(all.counts == group.counts)
     #expect(all.sections.summary == group.docker?.summary)
+    #expect(all.main.id == group.docker?.order.first)
     #expect(all.main.action.title == group.action.title)
     #expect(all.tab == .urgent)
 
@@ -672,4 +674,32 @@ func theProgressCountsTheEntriesOfTheGroup(name: String, pending: [String], want
     #expect(!left.entries.map(\.id).contains { musl.contains($0) })
     #expect(left.main.when == "this_week")
     #expect(presenter.screen.tabs[.high]?.contains("docker") == true)
+}
+
+// The engine's rule of the main entry (R568, as the controller changed it on
+// Task 8): the first entry of the engine's order that shows. Two FROM lines
+// of one ref in two Dockerfiles have the same action title and differ only
+// in their steps, so no compare of actions can tell them apart. The view
+// lists a before b; the engine ranks b first.
+@MainActor
+@Test func theMainEntryIsTheFirstOfTheEnginesOrderThatShows() throws {
+    let title = "Pull worker:1 again and rebuild"
+    let a = entryJSON("docker|from|/code/a/Dockerfile|0|worker|pull", when: "today", title: title)
+    let b = entryJSON("docker|from|/code/b/Dockerfile|0|worker|pull", when: "today", title: title)
+    let line = { (df: String, entry: String) in
+        #"{"dockerfile": "\#(df)", "stage_id": "0", "ref": "worker:1", "stage": "shipped", "entries": [\#(entry)]}"#
+    }
+    let group = """
+        {"id": "docker", "place": "mac", "kind": "docker", "name": "Docker images", "location": "",
+         "when": "today", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+         "effort": {"code": "pull", "label": "Pull a new copy"}, "action": {"type": "pull", "title": "\(title)"},
+         "flaws": 0, "critical": 0,
+         "docker": {"repos": [{"name": "code", "location": "/code",
+                               "lines": [\(line("/code/a/Dockerfile", a)), \(line("/code/b/Dockerfile", b))]}],
+                    "order": ["docker|from|/code/b/Dockerfile|0|worker|pull", "docker|from|/code/a/Dockerfile|0|worker|pull"]}}
+        """
+    let presenter = shown(try output(things: [group]))
+    #expect(presenter.dockerGroup("docker")?.main.id == "docker|from|/code/b/Dockerfile|0|worker|pull")
+    presenter.setPending([pendingEntry("docker|from|/code/b/Dockerfile|0|worker|pull", .toWrite)])
+    #expect(presenter.dockerGroup("docker")?.main.id == "docker|from|/code/a/Dockerfile|0|worker|pull")
 }

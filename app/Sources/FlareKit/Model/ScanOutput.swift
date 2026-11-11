@@ -259,10 +259,10 @@ public struct Thing: Decodable, Sendable, Identifiable {
     }
 }
 
-/// PlanFolder is the plan of one project folder: one lock file, one go.mod,
-/// or the Dockerfiles of one folder (internal/things/plan.go). Every field
-/// reads as none when it is missing, so a plan from a later engine with a
-/// field less still shows.
+/// PlanFolder is the plan of one project folder: one lock file or one go.mod
+/// (internal/things/plan.go; the Dockerfiles moved to the Docker group,
+/// ruling R566). Every field reads as none when it is missing, so a plan
+/// from a later engine with a field less still shows.
 public struct PlanFolder: Decodable, Sendable, Hashable {
     /// The absolute path of the folder.
     public let folder: String
@@ -270,10 +270,10 @@ public struct PlanFolder: Decodable, Sendable, Hashable {
     /// outside the repo folder (a linked Git worktree outside the main
     /// folder) has its absolute path here, so the header shows that path.
     public let relative: String
-    /// npm, pnpm, yarn, uv, poetry, pipenv, pip, go or docker, or "" when
-    /// Flare does not know the tool of the lock file.
+    /// npm, pnpm, yarn, uv, poetry, pipenv, pip or go, or "" when Flare does
+    /// not know the tool of the lock file.
     public let tool: String
-    /// The base name of the lock file, "" for a folder of Dockerfiles.
+    /// The base name of the lock file, or "" when the plan has none.
     public let lockFile: String
     public let steps: [PlanStep]
     /// The last line of the folder: test, commit and scan again.
@@ -508,9 +508,13 @@ public struct DockerGroup: Decodable, Sendable {
     /// the kept ones of the last scan that saw them, and the view says
     /// "Docker is not running" in place of the FROM lines not pulled.
     public let dockerOff: Bool
+    /// The entry IDs in the engine's order, the most urgent first, which is
+    /// not the order of the view. The main entry is the first of it that
+    /// shows (shownDockerGroup). Empty from an engine older than it.
+    public let order: [Thing.ID]
 
     enum CodingKeys: String, CodingKey {
-        case summary, repos, containers, built, other, unused
+        case summary, repos, containers, built, other, unused, order
         case noFix = "no_fix"
         case notChecked = "not_checked"
         case dockerOff = "docker_off"
@@ -532,6 +536,7 @@ extension DockerGroup {
         unused = try c.decodeIfPresent([Thing].self, forKey: .unused) ?? []
         notChecked = try c.decodeIfPresent([DockerFrom].self, forKey: .notChecked) ?? []
         dockerOff = try c.decodeIfPresent(Bool.self, forKey: .dockerOff) ?? false
+        order = try c.decodeIfPresent([Thing.ID].self, forKey: .order) ?? []
     }
 
     /// The entries of the group in the order of its view (ruling R569):

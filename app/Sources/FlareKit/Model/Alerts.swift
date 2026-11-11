@@ -29,6 +29,12 @@ public struct EngineNotification: Decodable, Sendable, Equatable {
     /// The keys of the due findings of the alert. The app finds the thing of
     /// a notification by them (ruling R182).
     public let findingKeys: [String]
+    /// The key of the finding whose action the alert shows, or "" from an
+    /// engine older than it. The keys above are sorted, so the click looks
+    /// for this one first: a Docker flaw in two images is in two entries of
+    /// the group, and the action names one (the controller's ruling on Task
+    /// 10). A var with a default, so the memberwise init can leave it out.
+    public var key = ""
     /// True when no due finding of the alert is certain (ruling R66).
     public let notSure: Bool
     /// True for the reminder of a host browser engine that looks stuck
@@ -38,7 +44,7 @@ public struct EngineNotification: Decodable, Sendable, Equatable {
     public let exploited: Bool
 
     enum CodingKeys: String, CodingKey {
-        case title, action, reminder, malicious, exploited
+        case title, action, reminder, malicious, exploited, key
         case vulnID = "vuln_id"
         case findingKeys = "finding_keys"
         case notSure = "not_sure"
@@ -56,6 +62,7 @@ extension EngineNotification {
         // Go writes a nil key list as null, and the engine leaves each flag
         // out when it is false (omitempty); both read as none.
         findingKeys = try c.decodeIfPresent([String].self, forKey: .findingKeys) ?? []
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
         notSure = try c.decodeIfPresent(Bool.self, forKey: .notSure) ?? false
         reminder = try c.decodeIfPresent(Bool.self, forKey: .reminder) ?? false
         malicious = try c.decodeIfPresent(Bool.self, forKey: .malicious) ?? false

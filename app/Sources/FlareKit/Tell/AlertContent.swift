@@ -20,7 +20,7 @@ public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
         return NotificationContent(
             id: "alert." + alert.vulnID, thread: "alerts",
             title: banner.title, body: banner.body,
-            thingID: thing(for: alert.findingKeys, in: output.allThings))
+            thingID: thing(for: alert.findingKeys, key: alert.key, in: output.allThings))
     }
     // A banner of several alerts is new news each time; the scan time keeps
     // it from replacing an earlier one that the person has not read.
@@ -40,7 +40,7 @@ public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> No
     // item (internal/engine/summary.go).
     var thingID: Thing.ID?
     if summary.new.count == 1, let item = summary.new.first {
-        thingID = thing(for: item.findingKeys, in: things)
+        thingID = thing(for: item.findingKeys, key: item.key, in: things)
     }
     // One ID for every summary, so a new summary replaces the old one.
     return NotificationContent(
@@ -70,8 +70,18 @@ public func blindNotification(days: Int) -> NotificationContent {
 /// of its entries and sits before them, so it is skipped here, and a Docker
 /// alert opens the entry that holds its flaw (ruling R571). The skip is in
 /// this one place, so no caller can forget it.
-public func thing(for findingKeys: [String], in things: [Thing]) -> Thing.ID? {
+///
+/// `key` is the key of the finding whose action the alert shows. A thing
+/// that holds it goes first, because one Docker flaw can be in two entries
+/// and the action names one of them (the controller's ruling on Task 10).
+/// With no key, or no thing that holds it, the first thing that shares any
+/// key is the match, as before.
+public func thing(for findingKeys: [String], key: String, in things: [Thing]) -> Thing.ID? {
     let keys = Set(findingKeys)
     guard !keys.isEmpty else { return nil }
-    return things.first { $0.kind != dockerGroupKind && !keys.isDisjoint(with: $0.findingKeys) }?.id
+    let candidates = things.filter { $0.kind != dockerGroupKind }
+    if !key.isEmpty, let named = candidates.first(where: { $0.findingKeys.contains(key) }) {
+        return named.id
+    }
+    return candidates.first { !keys.isDisjoint(with: $0.findingKeys) }?.id
 }

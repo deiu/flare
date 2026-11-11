@@ -189,15 +189,30 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
 
 // The Docker group holds every finding key of its entries (ruling R568), and
 // it is first in the main list, so a lookup that did not skip it would open
-// the group for every Docker alert. The click opens the entry that holds the
-// flaw (R571), in the scan notification and in the daily summary.
+// the group for every Docker alert. A flaw in two images is in two entries,
+// and the click opens the entry of the finding whose action the
+// notification shows, which the engine names in `key` (the controller's
+// ruling on Task 10). In the fixture that is web:1, the image of the exposed
+// container, while the first entry in view order that shares a key is the
+// FROM line of worker:1. Only with no key does the first in view order win.
 @Test func aDockerAlertOpensItsEntry() throws {
     let url = try #require(
         Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
     let output = try decodeScanOutput(Data(contentsOf: url))
     let alert = try #require(output.notifications.first)
     let entries = try #require(output.things.first { $0.kind == "docker" }?.docker?.entries)
-    let holder = try #require(entries.first { !Set($0.findingKeys).isDisjoint(with: alert.findingKeys) })
-    #expect(scanNotification(output)?.thingID == holder.id)
-    #expect(thing(for: alert.findingKeys, in: output.allThings) == holder.id)
+    let first = try #require(entries.first { !Set($0.findingKeys).isDisjoint(with: alert.findingKeys) })
+    #expect(first.id != "docker|containers|web:1")
+    #expect(scanNotification(output)?.thingID == "docker|containers|web:1")
+    #expect(thing(for: alert.findingKeys, key: "", in: output.allThings) == first.id)
+
+    // The daily summary of the same alert opens the same entry.
+    let item = try JSONEncoder().encode(["vuln_id": alert.vulnID, "title": alert.title, "action": alert.action, "key": alert.key])
+    let keys = try JSONEncoder().encode(alert.findingKeys)
+    let summary = try decodeSummary(Data(
+        """
+        {"due": true, "weekly": false, "open": 1, "banner": {"title": "t", "body": "b", "count": 1},
+         "new": [\(String(decoding: item, as: UTF8.self).dropLast()), "finding_keys": \(String(decoding: keys, as: UTF8.self))}]}
+        """.utf8))
+    #expect(summaryNotification(summary, things: output.allThings)?.thingID == "docker|containers|web:1")
 }

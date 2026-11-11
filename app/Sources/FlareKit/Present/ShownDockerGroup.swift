@@ -21,8 +21,9 @@ public struct ShownDockerGroup: Sendable {
     /// summary counted over them; the FROM lines that Flare cannot check
     /// and the Docker not running state stay as the engine gave them.
     public let sections: DockerGroup
-    /// The entry whose words the row and the card take: the engine's main
-    /// entry while it shows, else the first entry of the most urgent tab.
+    /// The entry whose words the row and the card take: the first entry of
+    /// the engine's order that shows (R568, as the controller changed it on
+    /// Task 8), so with nothing pending it is the engine's main entry.
     public let main: Thing
     /// The flaws of the entries that show, each flaw ID once.
     public let flaws: Int
@@ -30,37 +31,43 @@ public struct ShownDockerGroup: Sendable {
     public let counts: FlawCounts
 
     /// The tab of the group row (ruling R571): the most urgent time word of
-    /// the entries that show, which is the time word of the main entry.
-    public var tab: UrgencyTab { UrgencyTab.of(when: main.when) }
+    /// the entries that show. The engine's order is the order of urgency,
+    /// so it is also the time word of the main entry.
+    public var tab: UrgencyTab {
+        UrgencyTab.allCases.first { tab in entries.contains { UrgencyTab.of(when: $0.when) == tab } } ?? .low
+    }
 }
 
-/// shownDockerGroup gives the group of `thing` as the main view shows it at
-/// `now`, or nil when no entry shows, and the row then hides (ruling R571).
-/// `hidden` holds the IDs of the entries that a pending ignore hides.
-func shownDockerGroup(_ group: DockerGroup, of thing: Thing, hidden: Set<Thing.ID>, now: Date) -> ShownDockerGroup? {
+/// shownDockerGroup gives the group as the main view shows it at `now`, or
+/// nil when no entry shows, and the row then hides (ruling R571). `hidden`
+/// holds the IDs of the entries that a pending ignore hides.
+func shownDockerGroup(_ group: DockerGroup, hidden: Set<Thing.ID>, now: Date) -> ShownDockerGroup? {
     // An entry put aside until tomorrow stays out until its time has come,
     // as a thing of the main list does; the engine already took the group's
     // time word from an entry that is not put aside (controller ruling on
     // Task 8), and the app must agree with it.
     let shows = { (entry: Thing) in !hidden.contains(entry.id) && (entry.tomorrowUntil ?? .distantPast) <= now }
     let entries = group.entries.filter(shows)
-    let rank = { (entry: Thing) in UrgencyTab.allCases.firstIndex(of: UrgencyTab.of(when: entry.when)) ?? 0 }
-    guard let top = entries.map(rank).min() else { return nil }
-    // The entries are in the order of the view, not of urgency, so the
-    // engine's main entry is found by its action, which the group copies
-    // (R568). With no pending ignore this keeps the engine's words; when the
-    // main entry hides, the first entry of the most urgent tab takes its
-    // place.
-    let candidates = entries.filter { rank($0) == top }
-    let main = candidates.first { sameAction($0.action, thing.action) } ?? candidates[0]
+    guard let main = mainEntry(of: group, shows: shows) else { return nil }
     let (flaws, counts) = flawCounts(of: entries)
     return ShownDockerGroup(
         entries: entries, sections: group.keeping(shows), main: main, flaws: flaws, critical: counts.critical,
         counts: counts)
 }
 
-private func sameAction(_ a: Action, _ b: Action) -> Bool {
-    a.type == b.type && a.title == b.title && a.command == b.command
+/// mainEntry is the engine's rule of the main entry (mainEntry in
+/// internal/things/compose.go) over the entries that a pending ignore does
+/// not hide: the first in the engine's order that is not put aside. When
+/// every such entry is put aside the engine takes the one whose mark ends
+/// first, but the row then hides, as a thing put aside does, so there is no
+/// main entry. The entries are in the order of the view, so the order comes
+/// from `DockerGroup.order`; an entry that it does not name, as in an output
+/// of an engine older than the order, comes after, in the order of the view.
+private func mainEntry(of group: DockerGroup, shows: (Thing) -> Bool) -> Thing? {
+    let byID = Dictionary(group.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let named = Set(group.order)
+    let ordered = group.order.compactMap { byID[$0] } + group.entries.filter { !named.contains($0.id) }
+    return ordered.first(where: shows)
 }
 
 /// flawCounts counts the flaws of the entries by flaw ID, each once, with
@@ -142,6 +149,6 @@ extension DockerGroup {
         return DockerGroup(
             summary: summary, repos: repos, containers: containers, built: built.filter(shows),
             noFix: noFix.filter(shows), other: other.filter(shows), unused: unused, notChecked: notChecked,
-            dockerOff: dockerOff)
+            dockerOff: dockerOff, order: order.filter { id in entries.contains { $0.id == id && shows($0) } })
     }
 }
