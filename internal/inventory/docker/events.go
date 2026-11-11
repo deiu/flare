@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"slices"
 )
@@ -85,7 +84,9 @@ func (c *Client) Events(ctx context.Context, fn func(Event) error) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, io.EOF) {
+			// Docker that quits may cut the chunked body instead of
+			// ending it: that is the end of the stream too.
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return nil
 			}
 			return fmt.Errorf("GET /events: %w", err)
@@ -122,5 +123,3 @@ func (e *eventReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
-
-var _ = http.StatusOK

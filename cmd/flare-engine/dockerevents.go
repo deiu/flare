@@ -24,7 +24,8 @@ const dockerEventsUsage = `usage: flare-engine docker-events
 Follows the Docker event stream over the local socket. It prints
 {"type":"ready"} once the stream is open, then one line {"type":...,"action":...}
 for each image or container event that changes what a scan reads. It ends at
-end of file on standard input. Exit code 0: the stream or the input ended.
+end of file on standard input. Exit code 0: the stream ended, the input
+ended or SIGTERM came.
 9: Docker does not answer. 1: another error.`
 
 // eventSource is the Docker event stream; the tests give a fake one.
@@ -85,6 +86,13 @@ func dockerEventsCmd(args []string, stdout, stderr io.Writer) int {
 
 	src, err := dockerConnect(ctx, opts.Home)
 	if err != nil {
+		// A cancel during the connect (end of file on standard input, or
+		// SIGTERM) makes the ping fail, and docker.Connect calls that "not
+		// running". Exit 9 means only that Docker is off (R597), so the
+		// cancel is checked first.
+		if ctx.Err() != nil {
+			return exitOK
+		}
 		if errors.Is(err, docker.ErrNotRunning) {
 			return exitDockerOff
 		}

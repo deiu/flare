@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -79,8 +80,15 @@ func TestEventsSendsTheAllowList(t *testing.T) {
 	if !slices.Equal(types, []string{"container", "image"}) {
 		t.Errorf("types = %v", types)
 	}
-	if len(filters["event"]) != 9 {
-		t.Errorf("events = %v, want the nine allowed actions", filters["event"])
+	var allowed []string
+	for _, acts := range EventActions {
+		allowed = append(allowed, acts...)
+	}
+	got := slices.Clone(filters["event"])
+	slices.Sort(got)
+	slices.Sort(allowed)
+	if !slices.Equal(got, allowed) {
+		t.Errorf("events = %v, want the allowed actions %v", got, allowed)
 	}
 	for _, a := range []string{"save", "start", "die", "stop"} {
 		if slices.Contains(filters["event"], a) {
@@ -112,8 +120,8 @@ func TestEventsEndsAtTheEndOfTheStream(t *testing.T) {
 func TestEventsStopsAnObjectOverOneMebibyte(t *testing.T) {
 	big := `{"Type":"image","Action":"pull","Actor":{"Attributes":{"x":"` + strings.Repeat("a", maxEventBytes+10) + `"}}}`
 	c := eventsServer(t, big, nil)
-	if err := c.Events(context.Background(), func(Event) error { return nil }); err == nil {
-		t.Error("an object over 1 MiB must end the stream with an error")
+	if err := c.Events(context.Background(), func(Event) error { return nil }); !errors.Is(err, errEventTooBig) {
+		t.Errorf("err = %v, want errEventTooBig for an object over 1 MiB", err)
 	}
 }
 
@@ -165,5 +173,37 @@ func TestEventsAnswerThatIsNotOKIsAnErrorWithNoReady(t *testing.T) {
 	ctx := WithReady(context.Background(), func() { t.Error("ready after a 500") })
 	if err := c.Events(ctx, func(Event) error { return nil }); err == nil {
 		t.Error("a 500 must be an error")
+	}
+}
+
+func TestEventsEndsWhenTheConnectionIsCutAfterAnEvent(t *testing.T) {
+	// A Docker that quits may drop the connection in the middle of the
+	// chunked body: the client then sees an unexpected end of file.
+	sock := serveDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_ping" {
+			fmt.Fprint(w, "OK")
+			return
+		}
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		ev := `{"Type":"image","Action":"pull"}` + "\n"
+		fmt.Fprintf(buf, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n", len(ev), ev)
+		buf.Flush()
+	}))
+	c, err := connect(context.Background(), []string{sock}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Event
+	err = c.Events(context.Background(), func(e Event) error { got = append(got, e); return nil })
+	if err != nil {
+		t.Errorf("err = %v, want nil for a cut stream", err)
+	}
+	if len(got) != 1 {
+		t.Errorf("events = %v, want the one event before the cut", got)
 	}
 }

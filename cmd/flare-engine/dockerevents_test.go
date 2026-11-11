@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/inventory/docker"
 )
@@ -54,6 +56,15 @@ func TestDockerEventsExitCodes(t *testing.T) {
 				return nil, fmt.Errorf("x: %w", docker.ErrNotRunning)
 			},
 			code: exitDockerOff,
+		},
+		{
+			name: "end of file on standard input during the connect is 0, not 9",
+			connect: func(ctx context.Context, _ string) (eventSource, error) {
+				<-ctx.Done()
+				return nil, fmt.Errorf("ping: %w", docker.ErrNotRunning)
+			},
+			stdin: func(t *testing.T) (io.Reader, func()) { return strings.NewReader(""), func() {} },
+			code:  exitOK,
 		},
 		{
 			name:    "another connect error is 1",
@@ -113,7 +124,16 @@ func TestDockerEventsExitCodes(t *testing.T) {
 					closeStdin()
 				}
 			}}
-			code := dockerEventsCmd(nil, out, &stderr)
+			// A command that does not end fails the row in 30 seconds, not
+			// at the timeout of the whole test run.
+			done := make(chan int, 1)
+			go func() { done <- dockerEventsCmd(nil, out, &stderr) }()
+			var code int
+			select {
+			case code = <-done:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the command did not end")
+			}
 			if code != tt.code {
 				t.Fatalf("exit code = %d, want %d (stderr %q)", code, tt.code, stderr.String())
 			}
