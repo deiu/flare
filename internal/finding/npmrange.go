@@ -305,7 +305,11 @@ func npmAfterParentNote(holder inventory.Requirer, pkg, from, fix, lock, parentT
 // npmPinNote is the note of an npm package that its parent holds at an old
 // version, or "" when no parent does. It states what the lock file says and
 // what Flare cannot see: the parent version that allows the fix (R179).
-func npmPinNote(d inventory.DepInfo, pkg, fix, lock string) string {
+// When the one holder is a direct dependency of the root, the note starts
+// with a thing to try, never a proven fix: a newer holder inside the range of
+// package.json can allow the fix (agent dry run 3, P6; this changes the note
+// of R179 for that case).
+func npmPinNote(d inventory.DepInfo, pkg, installed, fix, lock string) string {
 	pins := pinnedBy(d, fix)
 	if len(pins) == 0 {
 		return ""
@@ -348,7 +352,28 @@ func npmPinNote(d inventory.DepInfo, pkg, fix, lock string) string {
 		}
 		inRange = "npm update '" + first.Name + "' stays inside " + where + "; " + inRange
 	}
-	return who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot +
+	return tryHolderFirst(d, first, pkg, installed, fix, more) + who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot +
 		"Update " + subject + " to a newer version that allows " + pkg + " " + fix + " or later (" + inRange + "), or set " +
 		pkg + " to " + fix + " or later in " + OverrideKey(ToolNPM) + " and run npm install."
+}
+
+// tryHolderFirst is the start of the note of a held npm package whose only
+// holder is a direct dependency of the root, or "" for any other holder. The
+// chain of a direct holder starts with the holder itself, which is the same
+// test that says the range of package.json is the holder's range. The name
+// goes in single quotes, so only a name that npm accepts gets the command.
+// A holder that asks for exactly its own version of the package (a monorepo
+// whose packages are released together) is not moved by npm update inside its
+// range, so the note says that its next release is the thing to look for.
+func tryHolderFirst(d inventory.DepInfo, holder inventory.Requirer, pkg, installed, fix, more string) string {
+	if more != "" || len(d.Chain) == 0 || d.Chain[0] != holder.Name || !npmNameRe.MatchString(holder.Name) {
+		return ""
+	}
+	if versionRe.MatchString(installed) && versionRe.MatchString(fix) &&
+		holder.Version == installed && holder.Range == installed {
+		return holder.Name + " asks for exactly " + pkg + " " + installed + ", the same version as itself; a release of " +
+			holder.Name + " at " + fix + " may bring " + pkg + " " + fix + ". "
+	}
+	return "First try npm update '" + holder.Name + "'. A newer " + holder.Name +
+		" inside the range of package.json may allow the fix, or no longer need " + pkg + ". "
 }

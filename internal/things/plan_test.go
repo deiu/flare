@@ -764,8 +764,9 @@ func TestTheV0NoteOfSeveralModulesIsOneNote(t *testing.T) {
 	}
 	s := stepOf(t, planOf(t, fs...)[0], StepUpdate)
 	want := "example.com/a, example.com/b and example.com/c: " + finding.V0Note("<name>")
-	if !slices.Equal(s.Notes, []string{want}) {
-		t.Errorf("notes = %q, want %q", s.Notes, []string{want})
+	// The note of the go get step follows it, once for the step.
+	if !slices.Equal(s.Notes, []string{want, finding.GoLineNote}) {
+		t.Errorf("notes = %q, want %q", s.Notes, []string{want, finding.GoLineNote})
 	}
 }
 
@@ -975,5 +976,19 @@ func TestAFlawWithAnUnknownFixAndNoBoundKeepsItsCheckAdvisoryStep(t *testing.T) 
 	s := stepOf(t, folder, StepOther)
 	if notes := strings.Join(s.Notes, "\n"); strings.Contains(notes, "3.4.6") {
 		t.Errorf("notes = %q, want the step of the flaw with no bound", s.Notes)
+	}
+}
+
+// TestAGoStepWarnsThatGoGetCanRaiseTheGoLine checks the note of a go get
+// step, which only a Go step has (agent dry run 3, P7).
+func TestAGoStepWarnsThatGoGetCanRaiseTheGoLine(t *testing.T) {
+	const repo = "/r/app"
+	goPlan := planOf(t, fnd(dep(repo, "go.mod", "golang.org/x/net", "0.30.0", direct), "GO-1", feed.SeverityHigh, bump("0.38.0")))
+	if !slices.Contains(stepOf(t, goPlan[0], StepUpdate).Notes, finding.GoLineNote) {
+		t.Errorf("go step notes = %q, want the go line note", stepOf(t, goPlan[0], StepUpdate).Notes)
+	}
+	npmPlan := planOf(t, fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.2.3")))
+	if slices.Contains(stepOf(t, npmPlan[0], StepUpdate).Notes, finding.GoLineNote) {
+		t.Errorf("npm step has the go line note")
 	}
 }

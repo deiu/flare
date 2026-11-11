@@ -199,6 +199,17 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
 			"", []string{"mkdirp 0.5.1", "0.0.8", `"overrides" in package.json`}, []string{"still has an older version"}, ""},
+		// A direct parent can have a newer version inside the range of
+		// package.json that allows the fix, so the person tries npm update
+		// of the parent first (R179 as changed by agent dry run 3, T1).
+		{"npm package held by a direct parent says to try updating that parent first", "npm", "minimist",
+			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
+			"", []string{"First try npm update 'mkdirp'. A newer mkdirp inside the range of package.json may allow the fix, or no longer need minimist.", `"overrides" in package.json`}, nil, ""},
+		{"npm package held by a parent at its own version says that the parent needs a release", "npm", "@vitest/mocker",
+			dep{lock: "package-lock.json", known: true, chain: []string{"vitest", "@vitest/mocker"},
+				requirers: []inventory.Requirer{{Name: "vitest", Version: "0.0.1", Range: "0.0.1"}}}, "0.0.2",
+			"", []string{"vitest asks for exactly @vitest/mocker 0.0.1, the same version as itself; a release of vitest at 0.0.2 may bring @vitest/mocker 0.0.2.", `"overrides" in package.json`}, []string{"First try"}, ""},
 		{"npm package that the range of its parent allows keeps the refresh command", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "1.0.0", Range: "^1.0.0"}}}, "1.2.6",
@@ -216,7 +227,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"npm package held by one of several parents has no command", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"a", "minimist"},
 				requirers: []inventory.Requirer{{Name: "a", Version: "1.0.0", Range: "^1.0.0"}, {Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
-			"", []string{"mkdirp 0.5.1"}, []string{"more package"}, ""},
+			"", []string{"mkdirp 0.5.1"}, []string{"more package", "First try"}, ""},
 		{"npm package held by two parents names the first and counts the other", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"a", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}, {Name: "a", Version: "1.0.0", Range: "~1.0.0"}}}, "1.2.6",
@@ -230,7 +241,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"npm package held by a deep parent does not point to package.json", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"top", "mkdirp", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
-			"", []string{"the range that allows mkdirp"}, []string{"range of package.json"}, ""},
+			"", []string{"the range that allows mkdirp"}, []string{"range of package.json", "First try"}, ""},
 		// The root and another package hold it: package.json alone is not enough,
 		// and a held package needs no "cannot tell" note.
 		{"npm package held by the root and another parent names the override", "npm", "minimist",
@@ -297,7 +308,8 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"PyPI with no lock file falls back to pip", "PyPI", "requests", dep{noDep: true}, "2.32.4",
 			"pip install 'requests>=2.32.4'", nil, []string{"pin", "Commit"}, ""},
 		{"go direct", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
-			"go get 'golang.org/x/net@v0.38.0'", nil, nil, ""},
+			"go get 'golang.org/x/net@v0.38.0'", []string{"Commit go.mod and go.sum.", "go get can raise the go line of go.mod. If it does, raise the Go version of your Dockerfiles and CI to match."},
+			[]string{"lock file go.mod"}, ""},
 		{"go indirect", "Go", "golang.org/x/text", dep{lock: "go.mod", known: true}, "0.3.8",
 			"go get 'golang.org/x/text@v0.3.8'", nil, []string{"override"}, ""},
 		{"go v0 minor change warns that v0 has no compatibility promise", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
@@ -553,7 +565,7 @@ func TestARuntimeActionFollowsItsManager(t *testing.T) {
 		{"the Command Line Tools Python with a fix in a later line", clt, []string{"3.12.1"}, ActionUpdateOS, "Update the Command Line Tools", "softwareupdate --list",
 			[]string{"Software Update", "python.org"}},
 		{"the Command Line Tools Python with no fix", clt, []string{"3.9.0"}, ActionRemoveOrMitigate,
-			"No fix in your major version: upgrade to a supported major, or remove python", "", nil},
+			"No fix in your major version: update to a new major version, or remove python", "", nil},
 		{"a Go toolchain in the module cache", toolchain, []string{"1.22.5"}, ActionUpdateApp, "Raise the Go toolchain line to 1.22.5", "",
 			[]string{"go1.22.0", "go1.22.5", "go clean -modcache"}},
 		{"a Go toolchain with a fix in a later line", toolchain, []string{"1.23.2"}, ActionUpdateApp, "Raise the Go toolchain line to 1.23.2", "",
@@ -603,6 +615,56 @@ func TestTheFlawsOfOneRuntimeOfAManagerAreOneAction(t *testing.T) {
 			groups := Group(Build(ms, nil, now))
 			if len(groups) != 1 || len(groups[0].FindingKeys) != 2 || groups[0].Action.Title != tt.wantTitle {
 				t.Errorf("groups = %+v, want one action %q for both findings", groups, tt.wantTitle)
+			}
+		})
+	}
+}
+
+// TestTheRunInStepNamesTheFolderFromTheGroup checks that a lock file under a
+// project folder is named from the group of the finding, not from the repo:
+// when the repo is the home folder, the person works in the project below it,
+// and the action folder is already that project's lock folder (agent dry run
+// 3, P11).
+func TestTheRunInStepNamesTheFolderFromTheGroup(t *testing.T) {
+	tests := []struct {
+		name, lock, group string
+		wantStep          string
+	}{
+		{"a folder below the group", "dev/proj/web/package-lock.json", "/home/u/dev/proj", RunInStep("web")},
+		{"a lock file at the root of its group", "dev/proj/package-lock.json", "/home/u/dev/proj", ""},
+		{"no group keeps the folder relative to the repo", "dev/proj/package-lock.json", "", RunInStep("dev/proj")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := npmComp("next", "15.0.0")
+			c.Location = inventory.Location{Path: "/home/u/" + tt.lock, Repo: "/home/u", Group: tt.group}
+			c.Dep = &inventory.DepInfo{LockFile: tt.lock, Direct: true, DirectKnown: true}
+			a := Build([]match.Match{bumpMatch(c, "15.0.1")}, nil, now)[0].Action
+			got := ""
+			if len(a.Steps) > 0 && strings.HasPrefix(a.Steps[0], "Run this in ") {
+				got = a.Steps[0]
+			}
+			if got != tt.wantStep {
+				t.Errorf("first step = %q, want %q (steps %q)", got, tt.wantStep, a.Steps)
+			}
+		})
+	}
+}
+
+// TestAnOsUpdateHasTheSteps checks that macOS and Safari get steps, as the
+// Command Line Tools action has its own, and no command (agent dry run 3, P12).
+func TestAnOsUpdateHasTheSteps(t *testing.T) {
+	for _, name := range []string{"macOS", "Safari"} {
+		t.Run(name, func(t *testing.T) {
+			c := inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple-os", Name: name, Version: "15.0"}
+			m := npmMatch(c, "CVE-2026-0300", "15.1")
+			m.Affected.Action.Type = ActionUpdateOS
+			a := Build([]match.Match{m}, nil, now)[0].Action
+			if a.Command != "" || len(a.Steps) != 3 {
+				t.Fatalf("action = %+v, want 3 steps and no command", a)
+			}
+			if !strings.Contains(a.Steps[0], "Software Update") {
+				t.Errorf("first step = %q, want it to name Software Update", a.Steps[0])
 			}
 		})
 	}

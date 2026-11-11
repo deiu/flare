@@ -791,7 +791,7 @@ private func nineUrgentThings() -> [MainThing] {
             effort: ("one_command", "One command"), title: "Upgrade Homebrew packages", command: "brew upgrade"),
         MainThing(
             id: "runtime|python", kind: "runtime", name: "python 3.9", reason: ("out_of_support", "Out of support"),
-            title: "Upgrade to a supported major (3.12.6)"),
+            title: "Update python to 3.12.6 (a new major version)"),
         MainThing(id: "app|mail", name: "Example Mail", title: "Update Example Mail to 9.1"),
     ]
 }

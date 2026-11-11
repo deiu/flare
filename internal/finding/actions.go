@@ -126,7 +126,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	case ActionRemoveOrMitigate:
 		switch note := NoFixNote(c, name); {
 		case hasFixed:
-			a.Title = "No fix in your major version: upgrade to a supported major, or remove " + name
+			a.Title = "No fix in your major version: update to a new major version, or remove " + name
 		case note != "":
 			// A person cannot remove an indirect package, so the title and
 			// the step name what brings it in (ruling R178).
@@ -161,6 +161,13 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	case ActionUpdateOS:
 		product := osProduct(name)
 		a.Title = osTitle(product, fix.Version)
+		// Group keeps the steps of the first finding, and every finding of
+		// one OS component has the same ones.
+		a.Steps = []string{
+			"Open System Settings, General, Software Update.",
+			"Install the update.",
+			"Restart the Mac when it asks.",
+		}
 	case ActionUpdateApp:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
 	case ActionRelaunch:
@@ -172,9 +179,10 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	}
 
 	// A fix in a higher major is a bigger step than the person may expect,
-	// so the title says it. A relaunch has no version to choose.
+	// so the title says it. It does not call the old major unsupported,
+	// because Flare does not know that. A relaunch has no version to choose.
 	if fix.OtherMajor && typ != ActionRelaunch && typ != ActionRemovePackage && typ != ActionRemoveOrMitigate {
-		a.Title = fmt.Sprintf("Upgrade to a supported major (%s)", fix.Version)
+		a.Title = fmt.Sprintf("Update %s to %s (a new major version)", name, fix.Version)
 	}
 	return a
 }
@@ -188,7 +196,7 @@ const (
 
 // runtimeAction is the action of a runtime that nobody updates as a runtime,
 // and false for any other component. Both actions keep their title for a fix
-// in another line, so the "supported major" title never replaces them.
+// in another line, so the "new major version" title never replaces them.
 //
 // The Python of the Command Line Tools comes from Apple, which ships its
 // fixes as a Command Line Tools update in Software Update; a python.org
@@ -501,6 +509,40 @@ type DepFix struct {
 	Check string
 }
 
+// GoLineNote is the note of a go get step. The repo plan uses it too.
+const GoLineNote = "go get can raise the go line of go.mod. If it does, raise the Go version of your Dockerfiles and CI to match."
+
+// RunInStep is the step that names the folder to run a fix in, with the
+// folder relative to the group of the finding (see groupRelative). The repo
+// plan and the MCP layer call it too, so that all of them compare and write
+// one sentence and none matches on free text.
+func RunInStep(relative string) string {
+	return "Run this in " + relative + "."
+}
+
+// groupRelative gives abs relative to the group of the component, the folder
+// that the person works in: with a repo that is the home folder or above it,
+// the repo is a folder that git does not accept, and a step relative to it
+// would name "dev/<project>" while the action folder is already the project
+// (agent dry run 3, P11). It is "" at the group root, and the absolute path
+// when abs is outside the group, as the plan folder does (ruling R458). With
+// no group the folder relative to the repo, repoRel, stays. The finding key
+// is not touched: only a sentence changes.
+func groupRelative(c inventory.Component, abs, repoRel string) string {
+	group := c.Location.Group
+	if group == "" || abs == "" {
+		return repoRel
+	}
+	r, err := filepath.Rel(group, abs)
+	switch {
+	case err != nil || r == ".":
+		return ""
+	case r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)):
+		return abs
+	}
+	return r
+}
+
 // UnsafeNote is the step of a package whose name or version is not safe to
 // paste in a shell.
 const UnsafeNote = "Flare gives no command, because the name or the version of this package has characters that are not safe to paste in a shell."
@@ -513,21 +555,33 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 	// With no command, the check is all that runs, so the check names its
 	// folder and no "Run this in" step leads the pin note.
 	checkOnly := p.Command == "" && p.Check != ""
-	if p.Relative != "" && !checkOnly {
-		steps = append(steps, "Run this in "+p.Relative+".")
+	rel := groupRelative(c, p.Folder, p.Relative)
+	if rel != "" && !checkOnly {
+		steps = append(steps, RunInStep(rel))
 	}
 	if p.Unsafe {
 		steps = append(steps, UnsafeNote)
 	}
 	steps = append(steps, p.Notes...)
 	if p.Check != "" {
-		steps = append(steps, checkStep(p.Relative, p.Check))
+		steps = append(steps, checkStep(rel, p.Check))
 	}
 	if p.StaysOld != "" {
 		steps = append(steps, p.StaysOld)
 	}
+	if strings.HasPrefix(p.Command, "go get ") {
+		// go get moves the go line of go.mod up when a module needs a newer
+		// Go, and a Dockerfile or a CI file does not follow it (agent dry
+		// run 3, P7). Flare cannot see the file, so this is a note.
+		steps = append(steps, GoLineNote)
+	}
 	if c.Dep != nil && c.Dep.LockFile != "" {
-		steps = append(steps, "Commit the updated lock file "+c.Dep.LockFile+".")
+		if filepath.Base(c.Dep.LockFile) == "go.mod" {
+			// go.mod is not a lock file, and go get changes go.sum too.
+			steps = append(steps, "Commit go.mod and go.sum.")
+		} else {
+			steps = append(steps, "Commit the updated lock file "+c.Dep.LockFile+".")
+		}
 	}
 	return p.Command, p.Folder, steps
 }
@@ -594,7 +648,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 		p.Command = refreshCommand(tool, d, pkg)
 		pin := ""
 		if tool == ToolNPM && safe {
-			pin = npmPinNote(d, pkg, fix, lock)
+			pin = npmPinNote(d, pkg, c.Version, fix, lock)
 		}
 		if pin != "" {
 			// npm update stays inside the range of the parent, so it does

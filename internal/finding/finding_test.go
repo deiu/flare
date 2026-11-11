@@ -244,7 +244,7 @@ func TestBuildDecisions(t *testing.T) {
 	})
 	t.Run("fix only in a lower major", func(t *testing.T) {
 		f := Build([]match.Match{npmMatch(npmComp("a", "3.0.0"), "CVE-2026-0005", "2.5.0")}, nil, now)[0]
-		want := "No fix in your major version: upgrade to a supported major, or remove a"
+		want := "No fix in your major version: update to a new major version, or remove a"
 		if !f.Fix.NoFix || f.Action.Type != ActionRemoveOrMitigate || f.Action.Title != want {
 			t.Errorf("fix = %+v action = %+v", f.Fix, f.Action)
 		}
@@ -343,7 +343,7 @@ func TestActionCommands(t *testing.T) {
 
 func TestOtherMajorTitle(t *testing.T) {
 	f := Build([]match.Match{npmMatch(npmComp("a", "1.0.0"), "CVE-2026-7", "2.0.0")}, nil, now)[0]
-	if !f.Fix.OtherMajor || f.Action.Title != "Upgrade to a supported major (2.0.0)" {
+	if !f.Fix.OtherMajor || f.Action.Title != "Update a to 2.0.0 (a new major version)" {
 		t.Errorf("fix = %+v title = %q", f.Fix, f.Action.Title)
 	}
 	if f.Action.Command != "npm install 'a@2.0.0'" {

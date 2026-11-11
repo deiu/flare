@@ -553,6 +553,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.Notes = append(s.Notes, notes.render()...)
+	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
+		s.Notes = append(s.Notes, finding.GoLineNote)
+	}
 	if len(s.Checks) > 0 {
 		// Added here and not through notes, because the note must stay once
 		// and as it is: noteList would put a package named "pip" in it.

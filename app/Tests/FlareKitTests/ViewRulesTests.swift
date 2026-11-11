@@ -41,13 +41,13 @@ func eachKindGetsItsGlyph(kind: String, name: String, want: Glyph) {
 }
 
 // The row says what to do. The name leads only when the action title does not
-// already hold it ("python 3.9 · Upgrade to a supported major"). A repo with
+// already hold it ("python 3.9 · Update python to 3.12.6 (a new major version)"). A repo with
 // a name is the exception: the owner asked for the repo name as the title,
 // with no action words (ruling R172), and a repo with no name keeps the
 // action title.
 @Test(arguments: [
-    ("a runtime", "runtime", "python 3.9", "Upgrade to a supported major (3.12.6)", "python 3.9",
-     "Upgrade to a supported major (3.12.6)"),
+    ("a runtime", "runtime", "python 3.9", "Update python to 3.12.6 (a new major version)", "python 3.9",
+     "Update python to 3.12.6 (a new major version)"),
     ("a title that holds the name", "homebrew", "Homebrew", "Upgrade Homebrew packages", nil, "Upgrade Homebrew packages"),
     ("an app whose title holds the name", "app", "app", "Update the dependencies of App", nil,
      "Update the dependencies of App"),
