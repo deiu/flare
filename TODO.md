@@ -53,6 +53,12 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - A copy does not carry the "Tomorrow" marks (`things_tomorrow` is emptied).
 - Later, if useful: a compare of two runs (`problems.json` of each), and metrics from `transcript.jsonl`.
 
+## 3c. Dry run 2 fixes: built, waiting for the owner's check
+
+- Built on 2026-11-11 and merged into `main`: the fixes of P1 to P5, P7, P14 and P17 of the report of dry run 20261111T143001Z (`~/.flare-dry-run/runs/20261111T143001Z/work/report.md`, with its sort in `triage.md`), rulings R641 to R649. Go, Swift and Docs pass. The engine `cacheVersion` is 29; the cvelist converter version is 3, so the next feed run converts every record again.
+- **Owner:** `make app`, `make install`, then `docs/QA.md` section 4s, and `docs/DECISIONS.md` section 4, item 24.
+- Left: the minor problems of that report, P6 and P10 to P19 (P8 and P9 were the harness, R640). The worktrees of other branches (P6) need the owner's choice of how to show them.
+
 ## 4. The owner's checks and the watch list
 
 - **The feed workflow restored an old state (fixed 2026-11-11).** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. The cause was `state.sh put`. `read_pointer` wrote the old pointer into the file that held the new pointer. Thus each `put` uploaded the old pointer again, and `current` never moved after the handover. The last-modified time of `current` (22:26:12 UTC) was the time of the failed run's save. Fixed in `deploy/ci/state.sh`, with the test `TestStateSecondPutMovesThePointerToItsArchive`. An agent, with the owner's permission for this session, set `current` to `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35, checked with `state.sh get`); the three archives stay in the bucket. Also built with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). **Owner:** enable the workflow (`gh workflow enable feed.yml`), and check after two runs that the second one restored the archive of the first. Docker group Task 12 numbers any new ruling from R579.

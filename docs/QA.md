@@ -743,7 +743,22 @@ On 2026-11-11 an agent fixed real repos with the Flare MCP tools (the third dry 
 6. **The override file** (R609, R620). In a pnpm project that is not a workspace, the snippet is `"pnpm": {"overrides": {…}}` for `package.json`, and "Copy prompt" in the app names `package.json`.
 7. **Worktrees** (R611). In a repo with linked worktrees, the main tree comes first in `flare_repo_plan`, and a worktree with the same steps is in `same_in` of the main folder. In the app, the plan of that repo says "Same steps in …", and "Copy prompt" names the worktree folders.
 8. **Done** (R603, R612). Fix a repo whose remaining flaws are only hidden ones: after the next scan of the app, it is in the done list. `flare_updates` with `kind` or `when` gives only the done updates of that filter, and only on the first page.
-9. **Words** (R604 to R607). A fix in a new major says "Update <name> to X (a new major version)". The macOS update has three steps. A Go fix says "Commit go.mod and go.sum." and warns that `go get` can raise the go line. A held npm package whose parent is a direct dependency says "First try npm update '<parent>'". In the MCP answers, an action with `folder` has no "Run this in" step; the app still shows it.
+9. **Words** (R604 to R607). A fix in a new major says "Update <name> to X (a new major version)". The macOS update has three steps. A Go fix says "Commit go.mod and go.sum." and warns that `go get` can raise the go line. A held npm package whose parent is a direct dependency says "Run npm update '<parent>' first" (R646 changed the words of R605). In the MCP answers, an action with `folder` has no "Run this in" step; the app still shows it.
+
+Tell the agent what looks wrong.
+
+## 4s. Dry run 2 fixes, please verify
+
+On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found problems in Flare's commands and plans, and the owner asked to fix them, the most important first. Agents built the fixes of P1 to P5, P7, P14 and P17 (rulings R641 to R649), each with test lock files, a fake module cache, golden conversion cases or a probe of Go and pnpm in a scratch folder; a fresh review agent checked each one, and its findings were fixed. No fix read or wrote the owner's engine database.
+
+1. **A dry run again.** `make dry-run` (it costs tokens). Then compare its `work/report.md` with the one of run 20261111T143001Z: P1, P2, P3, P4, P5, P7, P14 and P17 should not come back, and `summary.json` should have done rows (R640).
+2. **Go** (R641, R642). In a Go repo with several flawed `golang.org/x` modules, `flare_repo_plan` gives one `go get` command that Go accepts. When the module cache has the go.mod of a fix target, the plan names the raised version and says why ("... needs ... , so Flare moves ..."). Every go get action of such a go.mod says that go get sets the exact version.
+3. **A pnpm override** (R643). In a pnpm workspace whose `pnpm-workspace.yaml` overrides pin a package below its fix, the package has no command, and its note says to change the override first. `first_command` of `flare_updates` never runs past the override.
+4. **A pnpm major step** (R644). A major step with an urgent and a list package gives two commands, the urgent one first. An npm major step stays one command.
+5. **vitest** (R645). In a repo with vitest below its fix and `@vitest/mocker` held at vitest's own version, the plan moves vitest to the version of the mocker fix, lists mocker in the same step, and keeps the mocker override as the fallback.
+6. **A held package** (R646, R647). A refresh step of a held package gives `npm update '<parent>'` (or the pnpm form) as a command before the override. A major step of an indirect package that only an override can move gives the range-key override snippet and the note to check its parents.
+7. **A short plan** (R648). `flare_repo_plan` of the biggest repo gives all folders in few pages, each step with only its urgent packages and a `list_packages` count; the pip and Go checks and notes are still there; `detail: "full"` gives every package and note.
+8. **Old browser flaws** (R649). After the next run of the feed workflow (converter version 3), Chrome and Arc no longer have the action "Flare cannot tell which versions ... CVE-2016-5194". CVE-2011-2335 ("before Blink M12") stays as it is.
 
 Tell the agent what looks wrong.
 
