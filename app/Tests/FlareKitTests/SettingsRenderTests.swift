@@ -239,6 +239,21 @@ func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Boo
     #expect(size.height <= 650)
 }
 
+// The About tab (owner request of 2026-11-11): the name, the version and the
+// contact link. The test runs in no app bundle, so it passes the committed
+// master of the app icon and a fixed version, and the PNG shows the tab as
+// the installed app draws it.
+@MainActor
+@Test func theAboutTabRenders() throws {
+    let master = URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Resources/AppIcon-1024.png")
+    let icon = try #require(NSImage(contentsOf: master))
+    let size = try renderSettings(AboutTab(icon: icon, version: "Version 0.1.0 (412)"), name: "settings-about")
+    #expect(size.width == settingsWidth)
+    #expect(size.height <= 650)
+}
+
 /// renderMeasured draws `view` as renderSettings does, after the view had
 /// turns to measure itself: CappedScroll sets its height in a second pass,
 /// so one layout would draw it 1 point tall. The hosting view sits in no
