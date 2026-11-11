@@ -9,7 +9,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
-	harness app mcpb notarize install test-go test-swift docs test check fixture live clean
+	harness dry-run app mcpb notarize install test-go test-swift docs test check fixture live clean
 
 help:
 	@echo "make engine          build bin/flare-engine"
@@ -20,6 +20,7 @@ help:
 	@echo "make docker-stop     stop the Docker feed service (a run stops without a publish; the data stays)"
 	@echo "make docker-rebuild  build again with new base images and restart; publishes the real feed"
 	@echo "make harness         build bin/flare-harness"
+	@echo "make dry-run      one dry run of an agent on copies; starts a real agent, only the owner (scripts/dry-run.sh)"
 	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc) and build/Flare.mcpb"
 	@echo "make mcpb            build only build/Flare.mcpb, the Claude Desktop Extension (installs nothing)"
 	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
@@ -97,6 +98,12 @@ docker-rebuild:
 	@$(check_project)$(check_label)$(guard)
 	$(COMPOSE) build --pull
 	$(COMPOSE) up -d --force-recreate
+
+# One dry run of an agent on copies (scripts/dry-run.sh). It starts a real agent
+# session and reads the real engine database to make its copy; only the owner
+# runs it.
+dry-run:
+	scripts/dry-run.sh
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness

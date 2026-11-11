@@ -207,6 +207,17 @@ ChatGPT desktop, the Codex CLI and the Codex IDE extension share `~/.codex/confi
 
 Point the agent to the installed app, not to `build/Flare.app`, so that `make clean` does not break it.
 
+### A dry run of an agent
+
+To see how well an agent fixes your urgent findings with the Flare tools, without a change to your repos, your app or your Flare data:
+
+```sh
+make dry-run                         # or: scripts/dry-run.sh --self-test
+scripts/dry-run.sh --repo ~/dev/some-repo   # only the repos you name
+```
+
+It copies the Today repos and your Flare database into a run folder under `~/Library/Application Support/flare-harness/dryrun/runs/`, builds the engine of this checkout, and starts a fresh Claude Code session (`claude -p`) that sees only a Flare server on the copy. The session runs in the Claude Code sandbox: it cannot write outside the run folder, and its network is limited to the package registries. `--self-test` proves that before the run. At the end the script prints the paths of `report.md`, `problems.json` and `summary.json`, and proves that your repos and your Flare database did not change. Read the report, then remove the copies with the `clean` command that it prints. A run costs tokens; `FLARE_DRY_RUN_BUDGET=<dollars>` sets a limit.
+
 ## 4. The engine in a terminal
 
 The engine in the app is `/Applications/Flare.app/Contents/MacOS/flare-engine`. It is not on your `PATH`, so first make a short name for it:
