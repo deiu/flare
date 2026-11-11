@@ -209,7 +209,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 // the runtime scan stores them in Runtime.Manager (agent dry run, T3).
 const (
 	managerApple       = "apple"
-	managerGoToolchain = "gotoolchain"
+	managerGoToolchain = inventory.ManagerGoToolchain
 )
 
 // runtimeAction is the action of a runtime that nobody updates as a runtime,
@@ -222,13 +222,12 @@ const (
 // because it is a system update and Group then makes one action of all its
 // findings, whatever the fix.
 //
-// A Go toolchain in the module cache was downloaded because a go.mod
-// toolchain line or GOTOOLCHAIN named its version, so the fix is to raise
-// that line; an update of an installed Go would not touch it (ruling R438).
-// The steps name the old and the new version in the go form that go.mod
-// uses. Flare gives no command, because it cannot tell which go.mod files
-// name the version, and go clean -modcache removes the whole cache, not the
-// one toolchain, so it is a step to read, not a command to paste.
+// A Go toolchain in the module cache was downloaded because a go.mod or
+// GOTOOLCHAIN named its version; an update of an installed Go would not touch
+// it (ruling R438). Flare finds it only by its folder, so the removal of that
+// folder closes the update, after the lines that ask for it are raised
+// (goToolchainAction, R664). The action built here knows nothing of the
+// scan; ApplyGoToolchains adds the go.mod folders and the command.
 //
 // A finding with no fix, an unknown fix or a malicious record keeps its own
 // action: these steps need a fixed version to point at. The end-of-life
@@ -254,16 +253,7 @@ func runtimeAction(c inventory.Component, typ string, fix match.Fix) (Action, bo
 			},
 		}, true
 	case managerGoToolchain:
-		installed, fixed := "go"+goVersionNumber(c.Version), "go"+goVersionNumber(fix.Version)
-		return Action{
-			Type:  typ,
-			Title: "Raise the Go toolchain line to " + fix.Version,
-			Steps: []string{
-				"Find the go.mod files whose toolchain line names " + installed + ", or the GOTOOLCHAIN setting that names it.",
-				"Raise it to " + fixed + " or later.",
-				"Then remove the old toolchain from the module cache. go clean -modcache removes all of the cache.",
-			},
-		}, true
+		return goToolchainAction(c, typ, fix.Version, toolchainScan{}), true
 	}
 	return Action{}, false
 }
@@ -1404,8 +1394,8 @@ const otherLine = "\x00other"
 // fix in a higher major, else the major of the fix. A fix whose major cannot
 // be read is its own line, so that no two fixes are joined on a guess.
 func lineOf(f Finding) string {
-	// A toolchain line is raised once, to the highest fix, whatever Go line
-	// each fix is in (runtimeAction).
+	// A toolchain is removed once, after its lines are raised to the highest
+	// fix, whatever Go line each fix is in (runtimeAction).
 	if r := f.Component.Runtime; r != nil && r.Manager == managerGoToolchain {
 		return "\x00toolchain"
 	}

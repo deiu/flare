@@ -431,6 +431,24 @@ func TestEachComponentKindHasItsThingIDAndPlace(t *testing.T) {
 	}
 }
 
+// TestAGoToolchainThingIsNotNamedAsAnInstalledGo checks that a Go toolchain
+// in the module cache does not get the name of a Go that the person
+// installed ("go 1.25"), because Go downloaded it by itself (R664). The
+// thing ID holds the line only, so two toolchains of one line are one thing,
+// and the name holds the line and not the patch release.
+func TestAGoToolchainThingIsNotNamedAsAnInstalledGo(t *testing.T) {
+	toolchain := runtime(inventory.ManagerGoToolchain, "stdlib", "1.25.11")
+	// The runtime scan names a Go by the label "go".
+	toolchain.SourceID = "go"
+	installed := toolchain
+	installed.Runtime = &inventory.RuntimeInfo{Manager: "official"}
+	name, _ := describe(toolchain, KindRuntime)
+	old, _ := describe(installed, KindRuntime)
+	if name == old || !strings.Contains(name, "1.25") || strings.Contains(name, "1.25.11") {
+		t.Errorf("name = %q (an installed Go is %q), want another name that holds the line 1.25 and not the patch release", name, old)
+	}
+}
+
 func TestTheStrongestReasonWins(t *testing.T) {
 	c := pkg("/r/app", "lodash")
 	zed := app("/Applications/Zed.app", "1")

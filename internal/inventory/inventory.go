@@ -230,6 +230,13 @@ type RuntimeInfo struct {
 	Manager string `json:"manager"`
 }
 
+// ManagerGoToolchain is the manager of a Go toolchain in the module cache
+// (<home>/go/pkg/mod/golang.org/toolchain@...), which a go.mod or
+// GOTOOLCHAIN made Go download (rulings R438 and R664). The runtime scan
+// sets it, and the finding and the things packages read it, so the three
+// share this one value.
+const ManagerGoToolchain = "gotoolchain"
+
 // BaseImageInfo is the end-of-life identity of a Dockerfile base image: the
 // endoflife.date product and cycle its tag names, and the flavour of the tag
 // ("-alpine", "-slim") that a rebuild on a supported cycle keeps.

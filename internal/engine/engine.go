@@ -598,6 +598,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// The go line note names the Dockerfiles that use a golang base image,
 	// which only the scan knows (R653).
 	finding.NameGoDockerfiles(fs, comps)
+	// A Go toolchain in the module cache gets the go.mod files that ask for
+	// it and the command that removes its folder, which only the scan knows
+	// (R664). The raw components keep the version that each go.mod names;
+	// resolveStdlib gives Resolve a copy with the Go that builds it.
+	finding.ApplyGoToolchains(fs, comps, runtimes.ToolchainFolder(o.Home), codeReadInFull(clean, out.NotChecked))
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
@@ -1555,6 +1560,29 @@ func storeFindings(db *edb.DB, fs []finding.Finding, covered func(key, area, pat
 		})
 	}
 	return db.SaveFindings(rows, covered)
+}
+
+// codeReadInFull reports whether the code area read every go.mod under the
+// chosen code folders, so that a go.mod it did not see is not there (R664).
+// Go reads a go.mod that Flare could not and still downloads its toolchain,
+// so the answer is false when the code area did not run or gave any error
+// line (clean: a go.mod or a folder that could not be read or parsed), when a
+// go.mod is listed as not checked (too large, declined, a link), and when a
+// linked worktree that the walk skipped (R659), a chosen folder that is gone
+// or cannot be read (R290, R292) or a cloud folder that the walk does not
+// enter (R293) can hold one.
+func codeReadInFull(clean map[string]bool, notChecked []inventory.NotChecked) bool {
+	if !clean[AreaCode] {
+		return false
+	}
+	return !slices.ContainsFunc(notChecked, func(e inventory.NotChecked) bool {
+		switch e.Reason {
+		case inventory.ReasonLinkedWorktree, inventory.ReasonFolderNotFound,
+			inventory.ReasonFolderNotReadable, inventory.ReasonCloudFolderNotWalked:
+			return true
+		}
+		return e.Kind == inventory.KindPackage && e.Name == "go.mod"
+	})
 }
 
 // dedupeWorktrees keeps the first linked_worktree entry of each folder and

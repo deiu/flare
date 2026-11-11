@@ -1757,3 +1757,147 @@ func TestCoverageOfTheDistroSignalShards(t *testing.T) {
 		})
 	}
 }
+
+// TestTheToolchainActionComesFromTheScanOfThisMac checks R664 through a whole
+// scan: the action of a Go toolchain in the module cache of the home folder
+// has the command that removes its folder, and its steps name a go.mod in
+// the code folders that asks for that version, and no folder when no go.mod
+// does. A scan that did not read every code folder says another thing than
+// one that read them all and saw no such go.mod. The command is the
+// contract: the person pastes it.
+func TestTheToolchainActionComesFromTheScanOfThisMac(t *testing.T) {
+	const (
+		asks     = "a go.mod asks for the toolchain"
+		other    = "a go.mod asks for another Go"
+		mac      = "the code folders are not read"
+		worktree = "a linked worktree is not read"
+		broken   = "a go.mod cannot be read"
+	)
+	first := map[string]string{}
+	for _, tt := range []struct {
+		name     string
+		goMod    string
+		areas    []string
+		worktree bool // a linked worktree of app, which the walk skips (R659)
+		broken   bool // a second go.mod that the scan cannot read
+		named    bool
+	}{
+		{asks, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaCode, AreaMac}, false, false, true},
+		{other, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, false, false},
+		{mac, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaMac}, false, false, false},
+		{worktree, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, true, false, false},
+		{broken, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas = tt.areas
+			o.Home = resolved(t, o.Home)
+			// The code folder has no Git, so it is the repo of the go.mod,
+			// and the steps name it.
+			repo := resolved(t, t.TempDir())
+			project := filepath.Join(repo, "app")
+			if err := os.MkdirAll(project, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte(tt.goMod), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tt.worktree {
+				wt := filepath.Join(repo, "wt")
+				admin := filepath.Join(project, ".git", "worktrees", "wt")
+				for _, dir := range []string{admin, wt} {
+					if err := os.MkdirAll(dir, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+admin+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.broken {
+				// Go still reads a go.mod that Flare could not, so the
+				// mode of the file, not its text, keeps Flare out.
+				dir := filepath.Join(repo, "tool")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/tool\n\ntoolchain go1.22.1\n"), 0o000); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o.Folders = []string{repo}
+			toolchain := filepath.Join(o.Home, "go", "pkg", "mod", "golang.org", "toolchain@v0.0.1-go1.22.1.darwin-arm64")
+			writeFakeGo(t, toolchain, "go1.22.1")
+
+			out := mustRun(t, o)
+			want := "chmod -R u+w '" + toolchain + "' && rm -rf '" + toolchain + "'"
+			found := false
+			for _, f := range out.Findings {
+				if f.Component.Runtime == nil || f.Component.Runtime.Manager != "gotoolchain" {
+					continue
+				}
+				found = true
+				if f.Action.Command != want {
+					t.Errorf("command = %q, want %q", f.Action.Command, want)
+				}
+				named := slices.ContainsFunc(f.Action.Steps, func(s string) bool { return strings.Contains(s, repo) })
+				if named != tt.named {
+					t.Errorf("steps = %q, want the go.mod folder named = %v", f.Action.Steps, tt.named)
+				}
+				if len(f.Action.Steps) > 0 {
+					first[tt.name] = f.Action.Steps[0]
+				}
+			}
+			if !found {
+				t.Fatalf("no finding of the toolchain in %v", keysOf(out.Findings))
+			}
+		})
+	}
+	// "No go.mod asks for it" is said only when the code folders were read.
+	if first[other] == "" || first[other] == first[mac] {
+		t.Errorf("first step with the code folders read = %q, and not read = %q; want two different claims", first[other], first[mac])
+	}
+	// A walk that skipped a linked worktree did not read every go.mod, so it
+	// makes the claim of a scan that read none.
+	if first[worktree] != first[mac] {
+		t.Errorf("first step with a skipped worktree = %q, want the one of a scan that did not read the code folders, %q", first[worktree], first[mac])
+	}
+	// The same holds for a go.mod that the scan could not read.
+	if first[broken] != first[mac] {
+		t.Errorf("first step with a go.mod that cannot be read = %q, want the one of a scan that did not read the code folders, %q", first[broken], first[mac])
+	}
+}
+
+// TestCodeIsReadInFullOnlyWhenEveryGoModWasRead checks the decision behind
+// "Flare saw no go.mod in your code folders" (R664): the code area must have
+// run with no error line, and no go.mod or folder may be left unread. A file
+// that is not a go.mod and that Flare could not read does not matter.
+func TestCodeIsReadInFullOnlyWhenEveryGoModWasRead(t *testing.T) {
+	ok := map[string]bool{AreaCode: true, AreaMac: true}
+	entry := func(name, reason string) []inventory.NotChecked {
+		return []inventory.NotChecked{{Kind: inventory.KindPackage, Name: name, Location: "/w/x/" + name, Reason: reason}}
+	}
+	tests := []struct {
+		name       string
+		clean      map[string]bool
+		notChecked []inventory.NotChecked
+		want       bool
+	}{
+		{"every folder and go.mod was read", ok, nil, true},
+		{"the code area did not run", map[string]bool{AreaMac: true}, nil, false},
+		{"the code area had an error line", map[string]bool{AreaCode: false, AreaMac: true}, nil, false},
+		{"a linked worktree was skipped", ok, entry("wt", inventory.ReasonLinkedWorktree), false},
+		{"a chosen folder is gone", ok, entry("x", inventory.ReasonFolderNotFound), false},
+		{"a folder cannot be read", ok, entry("x", inventory.ReasonFolderNotReadable), false},
+		{"a cloud folder was not walked", ok, entry("x", inventory.ReasonCloudFolderNotWalked), false},
+		{"a go.mod was too large", ok, entry("go.mod", inventory.ReasonUnparsed), false},
+		{"another lock file was too large", ok, entry("package-lock.json", inventory.ReasonUnparsed), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := codeReadInFull(tt.clean, tt.notChecked); got != tt.want {
+				t.Errorf("codeReadInFull = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

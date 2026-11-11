@@ -204,7 +204,7 @@ func TestBuildEOLKeepsTheActionOfARuntimeManager(t *testing.T) {
 		wantTitle string
 	}{
 		{"the Command Line Tools Python", runtimeComp(feed.EcoRuntime, "python", "3.8.10", "apple"), ActionUpdateOS, "Update the Command Line Tools"},
-		{"a Go toolchain in the module cache", runtimeComp("Go", "stdlib", "1.20.1", "gotoolchain"), ActionUpdateApp, "Raise the Go toolchain line to 1.22.8"},
+		{"a Go toolchain in the module cache", runtimeComp("Go", "stdlib", "1.20.1", "gotoolchain"), ActionUpdateApp, "Remove the old Go toolchain 1.20.1"},
 		{"another runtime keeps the update", runtimeComp("Go", "stdlib", "1.20.1", "official"), ActionUpdateApp, "Update stdlib to 1.22.8"},
 	}
 	for _, tt := range tests {

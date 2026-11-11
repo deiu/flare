@@ -40,11 +40,11 @@ const (
 	managerOfficial = "official"
 	managerApple    = "apple"
 	// managerGoToolchain is a Go toolchain in the module cache
-	// (<home>/go/pkg/mod/golang.org/toolchain@...). A go.mod toolchain line
-	// or GOTOOLCHAIN downloaded it, and nobody installed it, so its fix is
-	// to raise that line, not to update an install (ruling R438). It was
-	// "goroot" before, which read as an installed Go.
-	managerGoToolchain = "gotoolchain"
+	// (<home>/go/pkg/mod/golang.org/toolchain@...). A go.mod or GOTOOLCHAIN
+	// downloaded it, and nobody installed it, so its fix is to raise what
+	// asks for it and remove its folder, not to update an install (rulings
+	// R438 and R664). It was "goroot" before, which read as an installed Go.
+	managerGoToolchain = inventory.ManagerGoToolchain
 )
 
 // Result is what one scan of the runtimes found.
@@ -117,12 +117,21 @@ func Scan(root, home string, cache inventory.Cache) (Result, error) {
 	s.file(filepath.Join(root, "usr", "local", "go", "VERSION"), goLang, managerOfficial, goVersionFile)
 	s.versionDirs(filepath.Join(home, ".asdf", "installs", "golang"), goLang, managerASDF, "", identity)
 	s.homebrew(root, goLang, func(n string) bool { return n == "go" || strings.HasPrefix(n, "go@") })
-	s.versionDirs(filepath.Join(home, "go", "pkg", "mod", "golang.org"), goLang, managerGoToolchain, "toolchain@v0.0.1-go", toolchainVersion)
+	s.versionDirs(ToolchainFolder(home), goLang, managerGoToolchain, "toolchain@v0.0.1-go", toolchainVersion)
 
 	return res, nil
 }
 
 func identity(n string) string { return n }
+
+// ToolchainFolder is the folder of the module cache whose toolchain@...
+// folders the scan reads as Go toolchains. It is the default cache of the
+// home folder, not GOMODCACHE, because the scan reads the home folder only.
+// The engine gives it to finding.ApplyGoToolchains, which builds the command
+// that removes a toolchain only for a folder directly in it (R664).
+func ToolchainFolder(home string) string {
+	return filepath.Join(home, "go", "pkg", "mod", "golang.org")
+}
 
 // toolchainVersion turns "1.22.3.darwin-arm64" into "1.22.3".
 func toolchainVersion(n string) string {

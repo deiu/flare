@@ -523,6 +523,14 @@ func describe(c inventory.Component, kind string) (name, location string) {
 	case KindHomebrew:
 		return "Homebrew", ""
 	case KindRuntime:
+		// A Go toolchain in the module cache is a copy that Go downloaded
+		// by itself; "go 1.25" reads as a Go that the person installed
+		// (R664). The name only changes, not the ID, which holds the line,
+		// so the name names the line too: two toolchains of one line are
+		// one thing.
+		if manager(c) == inventory.ManagerGoToolchain {
+			return "Go toolchain " + majorLine(c), manager(c)
+		}
 		return sourceOr(c) + " " + majorLine(c), manager(c)
 	case KindExtension:
 		return c.Name, extensionHost(c)
