@@ -47,7 +47,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 4. The scheduler merges, queues and keeps a daily scan | Done, reviewed | `3f3b779`, `0ff2118` |
 | 5. The engine commands in the runner | Done, reviewed | `7edea64`, `3d8c23f` |
 | 6. The watch rules and the FSEvents source | Done, reviewed | `b354770` |
-| 7. The event watch | Not started | |
+| 7. The event watch | Done, reviewed | `78cd29a` |
 | 8. The switch, the reason line and the wiring | Not started | |
 | 9. Docs | Not started | |
 
