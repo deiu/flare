@@ -68,6 +68,17 @@ import (
 // recording scan stores the copies with the things; tomorrowStep applies
 // carry in memory too, so that a dry scan shows the same marks.
 //
+// A stored thing whose own finding is still there, hidden or not, leaves with
+// no done row, because present holds every active key and the thing lists its
+// keys. A hidden finding of another key does not block it, even when it has
+// the same thing ID: a repo whose shown flaws were fixed is done while an
+// unrelated hidden flaw stays (that flaw was never in the thing). A hidden
+// flaw of a package whose version changed has a new key, and the old key is
+// gone, so the old flaw was fixed and the thing is rightly done. Only the
+// marked findings keep their thing quiet: a mark hides a finding that is
+// still there, and the finding being gone from the list must never read as
+// fixed (ruling R471 and the mark rules).
+//
 // A stored thing that cannot be read is dropped with no done row, and a done
 // row that cannot be read is left out of done (ruling R103): one damaged row
 // must not stop every scan, and a thing that Flare cannot read back must not
@@ -102,10 +113,6 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		present[f.Key] = true
 	}
 	for _, f := range active {
-		if f.Tier == finding.Hidden {
-			id, _, _ := things.IDOf(f)
-			quiet[id] = true
-		}
 		present[f.Key] = true
 	}
 

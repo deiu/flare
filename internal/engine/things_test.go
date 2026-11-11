@@ -547,39 +547,45 @@ func TestARepoOutsideTheOwnersFoldersLeavesWithNoDone(t *testing.T) {
 }
 
 // TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone checks the hidden exit
-// of things design, section 4: the repo is still there and still has a flaw,
-// but Flare no longer shows it, so the thing leaves the list with no word.
-// It must not show as done, because nothing was fixed.
+// of things design, section 4: the repo is still there and its flaw is still
+// there under the same key, but Flare no longer shows it (the feed rated it
+// lower), so the thing leaves the list with no word. It must not show as
+// done, because nothing was fixed. thingStep is called directly because the
+// frozen feed cannot change the severity of a record between two scans.
 func TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone(t *testing.T) {
-	repo := resolved(t, t.TempDir())
-	writeLodash(t, repo)
-	o := thingOptions(t, AreaCode)
-	saveFolders(t, o, repo)
-	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
-	thingOfKind(t, first, things.KindRepo)
-
-	// The repo now has only two-entries 1.0.0, whose record has low
-	// severity: its finding is hidden.
-	files := map[string]string{
-		"package.json": `{"name":"app","dependencies":{"two-entries":"1.0.0"}}`,
-		"package-lock.json": `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
-			"":{"name":"app","dependencies":{"two-entries":"1.0.0"}},
-			"node_modules/two-entries":{"version":"1.0.0","resolved":"https://registry.npmjs.org/two-entries/-/two-entries-1.0.0.tgz","integrity":"sha512-a"}}}`,
+	db, err := edb.Open(filepath.Join(t.TempDir(), "engine.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	defer db.Close()
+	const key = "vuln|npm|lodash|/code/app:package-lock.json|4.17.20|CVE-2021-23337"
+	stored := things.Thing{ID: "repo|/code/app", Place: things.PlaceCode, Kind: things.KindRepo, Location: "/code/app", FindingKeys: []string{key}}
+	body, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
 	}
-	out := mustRun(t, at(o, 1))
-	if len(out.Findings) == 0 || slices.ContainsFunc(out.Findings, func(f finding.Finding) bool { return f.Tier != finding.Hidden }) {
-		t.Fatalf("findings = %v, want only hidden ones", keysOf(out.Findings))
+	now := time.Date(2026, 11, 4, 13, 0, 0, 0, time.UTC)
+	if err := db.SaveThings([]edb.ThingRow{{ID: stored.ID, Place: stored.Place, Body: body, SeenAt: now}}, nil, nil, cacheVersion, nil); err != nil {
+		t.Fatal(err)
 	}
-	list, done, _ := outThings(t, out)
+	hidden := []finding.Finding{{Key: key, Tier: finding.Hidden}}
+	checked := func(things.Thing) (bool, string) { return true, "" }
+	list, done, _, err := thingStep(db, hidden, nil, checked, []string{"/code/app"}, true, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(list) != 0 || len(done) != 0 {
 		t.Errorf("things %+v and done %+v, want neither: a hidden flaw is not a fix", list, done)
 	}
-	if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
+	rows, _, err := db.Things()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doneRows, err := db.DoneSince(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 || len(doneRows) != 0 {
 		t.Errorf("stored things %v and done rows %+v, want the row dropped with no done row", rows, doneRows)
 	}
 }
@@ -1060,5 +1066,55 @@ func TestTheTextsHoldTheReasonOfEveryThing(t *testing.T) {
 		if out.Texts[th.Reason.Code] == "" {
 			t.Errorf("texts has no sentence for the reason %q of %s: %v", th.Reason.Code, th.ID, out.Texts)
 		}
+	}
+}
+
+// TestARepoWhoseUrgentFlawIsFixedIsDoneWhileAHiddenFlawStays reproduces the
+// lost done row of the sample repo. The repo has lodash (shown) and
+// two-entries (hidden from the start, so it is in no stored thing). The
+// person fixes lodash; the hidden flaw stays, as it was. The repo thing
+// leaves the list because its shown flaws are gone, and the person did fix
+// them, so a done row is due. thingStep once dropped the row with no done row
+// because a hidden finding had the same thing ID.
+func TestARepoWhoseUrgentFlawIsFixedIsDoneWhileAHiddenFlawStays(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	write := func(deps string) {
+		files := map[string]string{
+			"package.json": `{"name":"app","dependencies":{` + deps + `}}`,
+		}
+		pk := map[string]string{
+			"lodash":      `"node_modules/lodash":{"version":"4.17.20","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz","integrity":"sha512-a"}`,
+			"two-entries": `"node_modules/two-entries":{"version":"1.0.0","resolved":"https://registry.npmjs.org/two-entries/-/two-entries-1.0.0.tgz","integrity":"sha512-b"}`,
+		}
+		var entries []string
+		for _, n := range []string{"lodash", "two-entries"} {
+			if strings.Contains(deps, `"`+n+`"`) {
+				entries = append(entries, pk[n])
+			}
+		}
+		files["package-lock.json"] = `{"name":"app","lockfileVersion":3,"requires":true,"packages":{"":{"name":"app","dependencies":{` + deps + `}},` + strings.Join(entries, ",") + `}}`
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(`"lodash":"4.17.20","two-entries":"1.0.0"`)
+	o := thingOptions(t, AreaCode)
+	saveFolders(t, o, repo)
+	first, _, _ := outThings(t, mustRun(t, at(o, 0)))
+	r := thingOfKind(t, first, things.KindRepo)
+
+	write(`"two-entries":"1.0.0"`)
+	out := mustRun(t, at(o, 1))
+	if !slices.ContainsFunc(out.Findings, func(f finding.Finding) bool { return f.Tier == finding.Hidden }) {
+		t.Fatalf("findings = %v, want the hidden two-entries flaw to stay", keysOf(out.Findings))
+	}
+	list, done, _ := outThings(t, out)
+	if len(list) != 0 {
+		t.Fatalf("things = %+v, want none", list)
+	}
+	if len(done) != 1 || done[0].ID != r.ID {
+		t.Errorf("done = %+v, want the repo %s done: its shown flaws were fixed", done, r.ID)
 	}
 }
