@@ -107,8 +107,8 @@ func (s *server) tools() []namedTool {
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
 			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found. An answer is at most 24,000 bytes: when the findings do not fit, the keys left out are in not_given; ask for them again."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array", "not_given": "array", "page_note": "string"})},
-		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("update_id", repoParam, true), planLimitParam, cursorParam),
-			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"update_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string"})},
+		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("update_id", repoParam, true), detailParam, planLimitParam, cursorParam),
+			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in, the manifest line of a direct package and the release notes link of a new major. The short form (the default) gives only the urgent packages of each step (tier notify and top) and counts the others, and gives the notes that matter for them, each once on a page; send detail full for every package and note. Then the Dependabot page of the repo when it has a GitHub remote. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"update_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string", "detail": "string", "detail_note": "string"})},
 		{&mcp.Tool{Name: "flare_finding", Annotations: read, InputSchema: schema(text("key", keyParam, true)),
 			Description: "One finding with all its fields: the component and where it is, the vulnerability, severity, KEV and EPSS, the blast radius, the confidence and its reasons, the proof links and the fix. flare_findings gives up to 50 at once."}, s.finding, true, fields{"finding": "object"}},
 		{&mcp.Tool{Name: "flare_marked", Annotations: read, InputSchema: schema(limitParam, cursorParam),
@@ -1093,6 +1093,14 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 	if field(t, "kind") != things.KindRepo {
 		return nil, fail(codeBadRequest, "the update %q is not a repo; only a repo has a fix plan", id)
 	}
+	// The form is one of the filters that the cursor hashes (ruling R467),
+	// so an empty detail is set to the default first: a cursor of the
+	// short form is bad_request for the full form, and the other way round.
+	detail, err := detailOf(a)
+	if err != nil {
+		return nil, err
+	}
+	a.Detail = detail
 	p, err := pageSized(a, scanStamp(out.Generated), planLimit, planMaxLimit)
 	if err != nil {
 		return nil, err
@@ -1102,6 +1110,13 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, fmt.Errorf("read the plan of %s: %w", id, err)
 	}
 	page, fields := paged(folders, p)
+	fields["detail"] = detail
+	if detail == detailShort {
+		if page, err = shortPlan(page); err != nil {
+			return nil, err
+		}
+		fields["detail_note"] = detailNote
+	}
 	fields["last_scan"], fields["update_id"], fields["name"], fields["location"] = out.Generated, id, field(t, "name"), field(t, "location")
 	fields["plan"], fields["dependabot_url"] = page, field(t, "dependabot_url")
 	return fields, nil

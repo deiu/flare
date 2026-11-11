@@ -78,6 +78,7 @@ type toolArgs struct {
 	Place    string   `json:"place"`
 	Kind     string   `json:"kind"`
 	Tier     string   `json:"tier"`
+	Detail   string   `json:"detail"`
 	Limit    int      `json:"limit"`
 	Cursor   string   `json:"cursor"`
 	// tool is the name of the called tool. The handler sets it, so that a

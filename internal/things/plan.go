@@ -75,6 +75,13 @@ type PlanStep struct {
 	// none. The person runs them in the folder, in this order.
 	Commands []string `json:"commands"`
 	Notes    []string `json:"notes"`
+	// NotePackages has one entry for each note, in the order of Notes: the
+	// names of the packages that the note was written for, or an empty entry
+	// for a general note of the step. It is left out when every note is
+	// general, and a plan of an older scan has none, so a reader that cuts
+	// notes by package (the short form of flare_repo_plan, R648) keeps every
+	// note of such a step.
+	NotePackages [][]string `json:"note_packages,omitempty"`
 	// PackagesWithoutCommand counts the packages of an update, refresh or
 	// major step that have no command (PlanPackage.NoCommand). Only an update
 	// or refresh step with one stops the repo from being "one command", even
@@ -542,6 +549,57 @@ func packageOf(r *planRow) PlanPackage {
 	return p
 }
 
+// addNotes appends general notes, which no package owns.
+func (s *PlanStep) addNotes(texts ...string) {
+	for _, t := range texts {
+		s.addOwned(t, nil)
+	}
+}
+
+// addOwned appends one note with the packages that it was written for.
+func (s *PlanStep) addOwned(text string, owners []string) {
+	// The slice is kept as long as Notes, so a step built by hand with
+	// notes and no owners is padded first.
+	for len(s.NotePackages) < len(s.Notes) {
+		s.NotePackages = append(s.NotePackages, []string{})
+	}
+	s.Notes = append(s.Notes, text)
+	s.NotePackages = append(s.NotePackages, append([]string{}, owners...))
+}
+
+// addList appends the notes of a noteList with their owners.
+func (s *PlanStep) addList(l noteList) {
+	notes, owners := l.renderOwned()
+	for i, n := range notes {
+		s.addOwned(n, owners[i])
+	}
+}
+
+// settleNotes drops NotePackages when every note is general, so that the
+// output of a step with no owned note does not change.
+func (s *PlanStep) settleNotes() {
+	for _, o := range s.NotePackages {
+		if len(o) > 0 {
+			return
+		}
+	}
+	s.NotePackages = nil
+}
+
+// dropNote removes the notes with this text, and their owners.
+func (s *PlanStep) dropNote(text string) {
+	for i := len(s.Notes) - 1; i >= 0; i-- {
+		if s.Notes[i] != text {
+			continue
+		}
+		s.Notes = slices.Delete(s.Notes, i, i+1)
+		if i < len(s.NotePackages) {
+			s.NotePackages = slices.Delete(s.NotePackages, i, i+1)
+		}
+	}
+	s.settleNotes()
+}
+
 // removeStep is the step of the malicious packages and of the packages with
 // no fix. Flare has no remove command for any tool, so the step has none.
 func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
@@ -581,18 +639,19 @@ func removeStep(rows []*planRow, pkgOf func(*planRow) PlanPackage) PlanStep {
 		}
 	}
 	if mal {
-		s.Notes = append(s.Notes, "Remove the malicious packages from the project, and change to a safe version if one exists.")
+		s.addNotes("Remove the malicious packages from the project, and change to a safe version if one exists.")
 	}
 	if rotate {
-		s.Notes = append(s.Notes, finding.RotateNote)
+		s.addNotes(finding.RotateNote)
 	}
-	s.Notes = append(s.Notes, absent.render()...)
+	s.addList(absent)
 	// The old note names no package, so it is added once and as it is; a
 	// package named "fix" must not go through the name matching of noteList.
 	if plainNoFix {
-		s.Notes = append(s.Notes, "For a package with no fix: remove it or limit its use.")
+		s.addNotes("For a package with no fix: remove it or limit its use.")
 	}
-	s.Notes = append(s.Notes, noFixNotes.render()...)
+	s.addList(noFixNotes)
+	s.settleNotes()
 	return s
 }
 
@@ -616,7 +675,7 @@ func lastCheck(steps []PlanStep) {
 	for i := 0; i < last; i++ {
 		if len(steps[i].Checks) > 0 {
 			steps[i].Checks = []string{}
-			steps[i].Notes = slices.DeleteFunc(steps[i].Notes, func(n string) bool { return n == pipVenvNote })
+			steps[i].dropNote(pipVenvNote)
 		}
 	}
 }
@@ -648,7 +707,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.Title = "Refresh the indirect packages"
 	case StepMajor:
 		s.Title = "Move to a new major version"
-		s.Notes = append(s.Notes, "Read the release notes of each package first, and run your tests after this: a new major version can change how a package works.")
+		s.addNotes("Read the release notes of each package first, and run your tests after this: a new major version can change how a package works.")
 	}
 	var cmds []planCommand
 	var notes noteList
@@ -662,6 +721,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	var viasWith, viasNo []string
 	// The notes of the held packages that a holder of this step also fixes.
 	var lockstep []string
+	var lockstepOwners [][]string
 	for _, r := range rows {
 		pkg := pkgOf(r)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
@@ -680,6 +740,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			// with no command of its own (ruling R645).
 			s.Packages = append(s.Packages, pkgOf(cov))
 			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, cov.c.Name, r.to, r.was))
+			lockstepOwners = append(lockstepOwners, []string{r.c.Name, cov.c.Name})
 		}
 		if kind == StepRefresh && p.Pinned && !freed {
 			// A newer holder inside its own range can allow the fix, so its
@@ -731,16 +792,18 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
-	s.Notes = append(s.Notes, notes.render()...)
-	s.Notes = append(s.Notes, lockstep...)
+	s.addList(notes)
+	for i, n := range lockstep {
+		s.addOwned(n, lockstepOwners[i])
+	}
 	if f.Tool == finding.ToolPnpm && len(s.Commands) > 1 && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.group != "" }) {
-		s.Notes = append(s.Notes, PnpmSplitNote)
+		s.addNotes(PnpmSplitNote)
 	}
 	if tiers := commandTiers(cmds); len(tiers) > 1 {
-		s.Notes = append(s.Notes, TierSplitNote)
+		s.addNotes(TierSplitNote)
 	}
 	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
-		s.Notes = append(s.Notes, finding.GoLineNote)
+		s.addNotes(finding.GoLineNote)
 		// The go get command of a step holds every module of the step.
 		var modules int
 		for _, c := range cmds {
@@ -750,26 +813,26 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 		switch {
 		case modules > 1:
-			s.Notes = append(s.Notes, finding.GoGetNamesNote)
+			s.addNotes(finding.GoGetNamesNote)
 		case goGets > 1:
-			s.Notes = append(s.Notes, finding.GoGetSetsNote)
+			s.addNotes(finding.GoGetSetsNote)
 		}
 	}
 	if len(s.Checks) > 0 {
 		// Added here and not through notes, because the note must stay once
 		// and as it is: noteList would put a package named "pip" in it.
-		s.Notes = append(s.Notes, pipVenvNote)
+		s.addNotes(pipVenvNote)
 	}
 	switch {
 	case f.Tool == finding.ToolYarn && len(noCmd) > 0 && len(withCmd) > 0:
-		s.Notes = append(s.Notes, staysOldNote(f, viasWith, false),
+		s.addNotes(staysOldNote(f, viasWith, false),
 			listNames(rowNames(noCmd))+": "+staysOldNote(f, viasNo, true))
 	case len(noCmd)+len(withCmd) > 0:
 		vias := viasWith
 		for _, v := range viasNo {
 			vias = addVia(vias, v)
 		}
-		s.Notes = append(s.Notes, staysOldNote(f, vias, len(withCmd) == 0))
+		s.addNotes(staysOldNote(f, vias, len(withCmd) == 0))
 	}
 	if kind == StepRefresh && len(noCmd)+len(withCmd)+len(held) > 0 {
 		s.Override = overrideSnippet(f, slices.Concat(withCmd, noCmd, held))
@@ -784,9 +847,10 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			for _, r := range held {
 				older.addNamed(parentsMajorNote, r.c.Name)
 			}
-			s.Notes = append(s.Notes, older.render()...)
+			s.addList(older)
 		}
 	}
+	s.settleNotes()
 	return s
 }
 
@@ -959,20 +1023,35 @@ func (l *noteList) put(n *stepNote) {
 // is; a note of one package keeps its own words; a note of several packages
 // lists their names in front of the template.
 func (l noteList) render() []string {
+	out, _ := l.renderOwned()
+	return out
+}
+
+// renderOwned is render with the names of the packages that each note was
+// written for, in the same order. The owners come from the packages that
+// added the note, never from the words of the note (R648).
+func (l noteList) renderOwned() ([]string, [][]string) {
 	out := []string{}
+	owners := [][]string{}
 	for _, n := range l {
 		switch {
 		case n.named:
 			out = append(out, listNames(n.names)+": "+n.template)
+			owners = append(owners, n.names)
 		case !strings.Contains(n.template, "<name>"):
 			out = append(out, n.texts[0])
+			owners = append(owners, n.names)
 		case len(n.names) == 1:
-			out = append(out, n.texts...)
+			for _, t := range n.texts {
+				out = append(out, t)
+				owners = append(owners, n.names)
+			}
 		default:
 			out = append(out, listNames(n.names)+": "+n.template)
+			owners = append(owners, n.names)
 		}
 	}
-	return out
+	return out, owners
 }
 
 // The characters that can sit next to a name or a version inside the same
