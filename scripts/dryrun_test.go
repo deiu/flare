@@ -163,6 +163,7 @@ func TestTheScriptWritesSettingsThatHoldTheAgentInItsWorkFolder(t *testing.T) {
 			AllowUnsandboxedCommands bool `json:"allowUnsandboxedCommands"`
 			AutoAllowBashIfSandboxed bool `json:"autoAllowBashIfSandboxed"`
 			ExcludedCommands         any  `json:"excludedCommands"`
+			WeakerNetworkIsolation   bool `json:"enableWeakerNetworkIsolation"`
 			Network                  struct {
 				AllowedDomains  []string `json:"allowedDomains"`
 				StrictAllowlist bool     `json:"strictAllowlist"`
@@ -179,6 +180,9 @@ func TestTheScriptWritesSettingsThatHoldTheAgentInItsWorkFolder(t *testing.T) {
 	sb := s.Sandbox
 	if !sb.Enabled || !sb.FailIfUnavailable || sb.AllowUnsandboxedCommands || !sb.AutoAllowBashIfSandboxed || sb.ExcludedCommands != nil {
 		t.Errorf("the sandbox has an escape or is not required: %+v", sb)
+	}
+	if !sb.WeakerNetworkIsolation {
+		t.Error("go get cannot check TLS in the sandbox on macOS without enableWeakerNetworkIsolation")
 	}
 	if !sb.Network.StrictAllowlist || len(sb.Network.AllowedDomains) == 0 {
 		t.Errorf("the network is not limited to an allow list: %+v", sb.Network)

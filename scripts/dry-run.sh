@@ -83,6 +83,12 @@ settings = {
         "failIfUnavailable": True,
         "allowUnsandboxedCommands": False,
         "autoAllowBashIfSandboxed": True,
+        # Go on macOS checks TLS certificates through the system trust
+        # service, which the default sandbox blocks (x509 OSStatus -26276),
+        # so go get fails. The owner approved this key on 2026-11-11: it
+        # lets that check through, and the write limits do not change
+        # (https://code.claude.com/docs/en/sandboxing.md).
+        "enableWeakerNetworkIsolation": True,
         "network": {
             "allowedDomains": [
                 "registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com",
