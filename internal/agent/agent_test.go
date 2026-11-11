@@ -436,9 +436,23 @@ func TestNotCheckedGivesTheAgentACountOfUnmappedApps(t *testing.T) {
 			t.Errorf("not_checked of %s = %+v, want %+v", tt.reason, got, tt.want)
 		}
 	}
-	var count int
-	if err := json.Unmarshal(c.tool("flare_status", nil).body["not_checked"], &count); err != nil || count != 3 {
-		t.Errorf("status not_checked = %d (%v), want 3", count, err)
+	// The status counts every not checked input, as the counts of the
+	// groups add up, and says how many of them are apps that are not in the
+	// mapping (R658). The dry run saw a status of 54 beside groups that
+	// added up to 123.
+	var count, unmapped, sum int
+	status := c.tool("flare_status", nil)
+	if err := json.Unmarshal(status.body["not_checked"], &count); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(status.body["not_checked_unmapped_apps"], &unmapped); err != nil || unmapped != 2 {
+		t.Errorf("status not_checked_unmapped_apps = %d (%v), want 2", unmapped, err)
+	}
+	for _, g := range groups {
+		sum += g.Count
+	}
+	if count != sum || count != 4 {
+		t.Errorf("status not_checked = %d, the groups add up to %d, want both 4", count, sum)
 	}
 	if local := lastOutput(t, o); len(local.NotChecked) != 4 {
 		t.Errorf("the saved output has %d not checked entries, want all 4", len(local.NotChecked))
@@ -889,6 +903,35 @@ func TestTheAgentHasNoTomorrowTool(t *testing.T) {
 	}
 }
 
+// TestFlareRepoPlanSaysCallFlareScanNotPressAButton checks that the closing
+// line of a plan names the tool of the agent. The scan keeps the words of the
+// app ("press Scan now"), and an agent has no button (R657).
+func TestFlareRepoPlanSaysCallFlareScanNotPressAButton(t *testing.T) {
+	const folder = `{"folder":"/r/app","relative":".","tool":"npm","lock_file":"package-lock.json","steps":[],` +
+		`"closing":"Then run your tests, commit package-lock.json, and press Scan now."}`
+	saved := `[{"id":"repo|/r/app","kind":"repo","name":"app","location":"/r/app","plan":[` + folder + `]}]`
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated = testNow
+	out.Things = json.RawMessage(saved)
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+	for _, detail := range []string{"short", "full"} {
+		r := c.tool("flare_repo_plan", map[string]any{"update_id": "repo|/r/app", "detail": detail})
+		if r.isError {
+			t.Fatalf("flare_repo_plan %s: %s", detail, r.body["error"])
+		}
+		plan := string(r.body["plan"])
+		if strings.Contains(plan, "Scan now") {
+			t.Errorf("%s plan still names the button: %s", detail, plan)
+		}
+		if !strings.Contains(plan, "flare_scan") {
+			t.Errorf("%s plan does not name the tool flare_scan: %s", detail, plan)
+		}
+	}
+}
+
 // TestFlareRepoPlanReturnsThePlan checks that the tool gives the plan of one
 // repo update of the saved scan as the scan wrote it, with its name, location
 // and Dependabot page, and a clear error for an ID that the scan does not
@@ -899,6 +942,9 @@ func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 		`"closing":"Then run your tests, commit package.json and pnpm-lock.yaml, and press Scan now."}`
 	const api = `{"folder":"/r/app/api","relative":"api","tool":"npm","lock_file":"package-lock.json","steps":[],"closing":""}`
 	const plan = `[` + web + `,` + api + `]`
+	// The scan keeps the words of the app; the tool gives the words of the
+	// agent (R657). Nothing else of the plan changes.
+	wantPlan := strings.ReplaceAll(plan, "press Scan now", "call flare_scan")
 	saved := `[{"id":"repo|/r/app","kind":"repo","name":"app","location":"/r/app","plan":` + plan +
 		`,"dependabot_url":"https://github.com/o/app/security/dependabot"},` +
 		`{"id":"app|/Applications/Zed.app","kind":"app","name":"Zed"}]`
@@ -915,7 +961,7 @@ func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 		t.Fatalf("flare_repo_plan: %s", r.body["error"])
 	}
 	for _, f := range []struct{ field, want string }{
-		{"plan", plan}, {"update_id", `"repo|/r/app"`}, {"name", `"app"`}, {"location", `"/r/app"`},
+		{"plan", wantPlan}, {"update_id", `"repo|/r/app"`}, {"name", `"app"`}, {"location", `"/r/app"`},
 		{"dependabot_url", `"https://github.com/o/app/security/dependabot"`},
 	} {
 		var got, want any
@@ -956,7 +1002,7 @@ func TestFlareRepoPlanReturnsThePlan(t *testing.T) {
 	var got, want any
 	whole, _ := json.Marshal(walked)
 	_ = json.Unmarshal(whole, &got)
-	_ = json.Unmarshal([]byte(plan), &want)
+	_ = json.Unmarshal([]byte(wantPlan), &want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the pages of the plan gave %s, want %s", whole, plan)
 	}

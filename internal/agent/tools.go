@@ -60,7 +60,7 @@ var (
 var statusFields = fields{
 	"last_scan": nullable("string"), "feed_seq": "integer", "stale_shards": "object", "missing_shards": "array",
 	"errors": "array", "complete": "boolean", "agent_access": "boolean", "agent_access_since": "string",
-	"findings": "integer", "marked": "integer", "not_checked": "integer", "actions": "integer",
+	"findings": "integer", "marked": "integer", "not_checked": "integer", "not_checked_unmapped_apps": "integer", "actions": "integer",
 	"feed_generated": "string", "feed_age_hours": "integer", "message": "string",
 }
 
@@ -89,20 +89,20 @@ func (s *server) tools() []namedTool {
 	noParams := schema()
 	return []namedTool{
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
-			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors and whether agent access is on."}, s.status, true, statusFields},
+			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors, whether agent access is on, and counts. not_checked counts every input that Flare could not check; it is the sum of the counts of the groups of flare_not_checked, and not_checked_unmapped_apps says how many of them are apps that are not in the product mapping (flare_not_checked gives those only as a count). findings and marked count the findings and the marked findings, and actions the action groups."}, s.status, true, statusFields},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: schema(
 			text("update_id", "Only the actions of this update, as flare_updates gives its ID. The ID of the Docker group (docker) gives the actions of every entry, and the ID of one of its entries gives that entry's.", false),
 			text("tier", "Only the actions of this tier: notify, top or list.", false),
 			limitParam, cursorParam),
-			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its update, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_update with the update ID gives every finding of the update, and flare_finding or flare_findings the details of a finding. The ID of the Docker group (docker) gives the actions of every entry of the group, and the ID of an entry the actions of that entry."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
+			Description: "What to do, most urgent first, one page at a time: each action (with its fix command or steps), its tier, the ID of its update, the number of findings it fixes and the three most urgent of them, with their key, title, tier, severity, confidence and fix version. flare_update with the update ID gives every finding of the update, and flare_finding or flare_findings the details of a finding. The ID of the Docker group (docker) gives the actions of every entry of the group, and the ID of an entry the actions of that entry. An action has the tier of its most urgent finding (notify, top or list); the update that holds it has its time word from the same rule (today is notify, this_week is top, later is list), and its reason names the worst flaw, not the time word."}, s.actions, true, join(scanField, pageField, fields{"actions": "array"})},
 		{&mcp.Tool{Name: "flare_updates", Annotations: read, InputSchema: schema(
 			text("when", "Only the updates of this time word: today, this_week or later.", false),
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
 			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
-			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings."}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
+			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
@@ -116,11 +116,11 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_not_checked", Annotations: read, InputSchema: schema(
 			text("reason", "Give the inputs of this reason, as a group gives it, one page at a time. A reason that Flare does not know is an error that names the reasons of the last scan. Leave it out for the groups.", false),
 			limitParam, cursorParam),
-			Description: "What Flare found but could not check. With no reason: the groups, by reason and kind, the biggest first, each with its count, the sentence that explains the reason and up to 5 sample locations. With a reason: the inputs of that reason, one page at a time. Apps that are not in the product mapping are given only as a count. Not checked never means safe."}, s.notChecked, true, join(scanField, pageField, fields{"groups": "array", "reason": "string", "text": "string", "not_checked": "array"})},
+			Description: "What Flare found but could not check. With no reason: the groups, by reason and kind, the biggest first, each with its count, the sentence that explains the reason and up to 5 sample locations. With a reason: the inputs of that reason, one page at a time. Apps that are not in the product mapping are given only as a count. Not checked never means safe. The counts of the groups add up to not_checked of flare_status. With a reason, the apps that are not in the mapping are one entry that holds their count in its name, so total there counts that entry once."}, s.notChecked, true, join(scanField, pageField, fields{"groups": "array", "reason": "string", "text": "string", "not_checked": "array"})},
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: schema(limitParam, cursorParam),
 			Description: "The notifications Flare sent the user, the newest first, one page at a time, with the finding key, the vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told). When one notification covers a whole macOS or app update, group is the ID of that update. flare_finding gives the details of a finding."}, s.notifications, true, join(pageField, fields{"notifications": "array"})},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
-			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent."}, s.scan, false, statusFields},
+			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent. The answer has the same fields as flare_status. A fix plan ends with the same call."}, s.scan, false, statusFields},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(text("key", keyParam, true), text("reason", "Why the finding does not matter on this Mac.", true)),
 			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent, nor can a finding that notifies before the user got its notification."}, s.mark, false, fields{"marked": "string", "who": "string", "next": "string"}},
 		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(text("key", keyParam, true)),
@@ -348,18 +348,19 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		return nil, err
 	}
 	data := map[string]any{
-		"last_scan":          out.Generated,
-		"feed_seq":           seq,
-		"stale_shards":       orEmptyMap(out.Stale),
-		"missing_shards":     orEmptyList(out.Missing),
-		"errors":             orEmptyList(out.Errors),
-		"complete":           completeOf(out),
-		"agent_access":       st.AgentAccess,
-		"agent_access_since": st.AgentAccessSince,
-		"findings":           len(out.Findings),
-		"marked":             len(out.Marked),
-		"not_checked":        len(agentNotChecked(out.NotChecked)),
-		"actions":            len(out.Actions),
+		"last_scan":                 out.Generated,
+		"feed_seq":                  seq,
+		"stale_shards":              orEmptyMap(out.Stale),
+		"missing_shards":            orEmptyList(out.Missing),
+		"errors":                    orEmptyList(out.Errors),
+		"complete":                  completeOf(out),
+		"agent_access":              st.AgentAccess,
+		"agent_access_since":        st.AgentAccessSince,
+		"findings":                  len(out.Findings),
+		"marked":                    len(out.Marked),
+		"not_checked":               len(out.NotChecked),
+		"not_checked_unmapped_apps": unmappedApps(out.NotChecked),
+		"actions":                   len(out.Actions),
 	}
 	if hasGenerated {
 		data["feed_generated"] = generated
@@ -1110,6 +1111,9 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, fmt.Errorf("read the plan of %s: %w", id, err)
 	}
 	page, fields := paged(folders, p)
+	if page, err = agentPlanWords(page); err != nil {
+		return nil, err
+	}
 	fields["detail"] = detail
 	if detail == detailShort {
 		if page, err = shortPlan(page); err != nil {
@@ -1120,6 +1124,47 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 	fields["last_scan"], fields["update_id"], fields["name"], fields["location"] = out.Generated, id, field(t, "name"), field(t, "location")
 	fields["plan"], fields["dependabot_url"] = page, field(t, "dependabot_url")
 	return fields, nil
+}
+
+// whenNote says how the time word of an update, the tiers of its findings and
+// its reason relate (ruling R657). It is in the descriptions of the tools that
+// give an update or an action.
+const whenNote = " The time word (when) comes from the most urgent finding of the update: tier notify is today, tier top is this_week and tier list is later, and a host browser whose engine is due is today although its tier is top. So today does not mean that a finding has the tier notify, and an update can be today with no notify action. The reason names the worst flaw among the findings of the highest tier; it does not give the time word, so a critical flaw can be in an update that is later."
+
+// scanButtonWords and scanToolWords are the closing words of a plan for the
+// app and for the agent (ruling R657). The app has a "Scan now" button; the
+// agent has the tool flare_scan.
+const (
+	scanButtonWords = "press Scan now"
+	scanToolWords   = "call flare_scan"
+)
+
+// agentPlanWords gives the folders of a plan page with the closing line in
+// the words of the agent: the scan keeps "press Scan now" for the app, and an
+// agent has no button (ruling R657, as R502 does for update and thing). Only
+// the closing field changes; a folder that does not parse is kept as it is.
+func agentPlanWords(folders []json.RawMessage) ([]json.RawMessage, error) {
+	out := make([]json.RawMessage, 0, len(folders))
+	for _, raw := range folders {
+		var folder map[string]json.RawMessage
+		var closing string
+		if json.Unmarshal(raw, &folder) != nil || json.Unmarshal(folder["closing"], &closing) != nil ||
+			!strings.Contains(closing, scanButtonWords) {
+			out = append(out, raw)
+			continue
+		}
+		body, err := json.Marshal(strings.ReplaceAll(closing, scanButtonWords, scanToolWords))
+		if err != nil {
+			return nil, err
+		}
+		folder["closing"] = body
+		whole, err := json.Marshal(folder)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, whole)
+	}
+	return out, nil
 }
 
 // orEmpty gives raw, or empty when the saved output has no value for the
@@ -1267,6 +1312,18 @@ func notCheckedGroups(out finding.Output) []notCheckedGroup {
 		return strings.Compare(string(a.Kind), string(b.Kind))
 	})
 	return groups
+}
+
+// unmappedApps counts the apps that are not in the product mapping. The
+// agent gets them only as this count (ruling R48).
+func unmappedApps(list []inventory.NotChecked) int {
+	n := 0
+	for _, nc := range list {
+		if nc.Kind == inventory.KindApp && nc.Reason == inventory.ReasonNotInMapping {
+			n++
+		}
+	}
+	return n
 }
 
 // agentNotChecked is the not checked list as the agent gets it (ruling R48).
