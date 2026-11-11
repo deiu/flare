@@ -9,6 +9,7 @@
 #   FAKE_STDERR         then write this text to standard error
 #   FAKE_HANG           "sleep" or "ignore-term": write the pid to
 #                       FAKE_PID_FILE and never exit on its own
+#   FAKE_UNTIL_EOF      after the output, read standard input to its end, then exit
 #   FAKE_EXIT           the exit code (default 0)
 
 if [ -n "$FAKE_ARGS_FILE" ]; then
@@ -23,6 +24,9 @@ if [ -n "$FAKE_OUTPUT" ]; then
 fi
 if [ -n "$FAKE_STDERR" ]; then
     printf '%s' "$FAKE_STDERR" >&2
+fi
+if [ -n "$FAKE_UNTIL_EOF" ]; then
+    cat > /dev/null
 fi
 case "$FAKE_HANG" in
 sleep | ignore-term)

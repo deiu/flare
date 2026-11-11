@@ -576,6 +576,97 @@ extension EngineRunner: MarkRunning {
     }
 }
 
+extension EngineRunner: FeedChecking, WatchListReading, DockerEventStreaming {
+    static let feedCheckArguments = ["feed-check"]
+    static let watchListArguments = ["watchlist", "--format", "json"]
+    static let dockerEventsArguments = ["docker-events"]
+
+    /// The engine ends its own feed check after 2 minutes; the app waits a
+    /// minute longer, so the engine always ends first.
+    static let feedCheckTimeout: Duration = .seconds(180)
+
+    /// The exit code of a feed check with nothing new (exitNotNewer in
+    /// cmd/flare-engine/main.go).
+    static let notNewerExitCode: Int32 = 8
+
+    public func feedCheck() async -> FeedCheckResult {
+        switch await run(Self.feedCheckArguments, timeout: Self.feedCheckTimeout, what: "feed check") {
+        case .exited(0, _, _):
+            return .newer
+        case .exited(Self.notNewerExitCode, _, _):
+            return .notNewer
+        case .exited(let code, _, let stderr):
+            return .failed(lastLine(of: stderr) ?? "The feed check failed (exit \(code))")
+        case .failed(let message):
+            return .failed(message)
+        }
+    }
+
+    public func watchList() async -> Result<WatchList, CommandError> {
+        switch await run(Self.watchListArguments, timeout: Self.settingsTimeout, what: "watch list read") {
+        case .exited(0, let stdout, _):
+            guard let list = try? JSONDecoder().decode(WatchList.self, from: stdout) else {
+                return .failure(.failed("Flare could not read the watch list"))
+            }
+            return .success(list)
+        case .exited(3, _, _):
+            return .failure(.locked)
+        case .exited(let code, _, let stderr):
+            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the watch list (exit \(code))"))
+        case .failed(let message):
+            return .failure(.failed(message))
+        }
+    }
+
+    public func dockerEvents(_ onLine: @escaping @Sendable (DockerEventLine) -> Void) async -> Int32? {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = Self.dockerEventsArguments
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
+        // The input stays open while the stream runs. The engine ends at
+        // its end of file (R589), so closing it is the polite stop; it is
+        // closed when the task is cancelled.
+        let stdin = Pipe()
+        let stdout = Pipe()
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        let exit = ExitWatch()
+        process.terminationHandler = { _ in exit.markExited() }
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let input = stdin.fileHandleForWriting
+        let reader = Task {
+            do {
+                for try await line in stdout.fileHandleForReading.bytes.lines {
+                    // A line that does not decode is skipped.
+                    guard let event = try? JSONDecoder().decode(DockerEventLine.self, from: Data(line.utf8))
+                    else { continue }
+                    onLine(event)
+                }
+            } catch {}
+        }
+        await withTaskCancellationHandler {
+            // No limit: the stream ends by itself, or by the cancel below.
+            _ = await exit.wait(upTo: .seconds(Int32.max))
+        } onCancel: {
+            try? input.close()
+            Task {
+                // The engine ends at the end of file with exit 0; it gets
+                // the kill grace to do so before the stop of a scan.
+                if await !exit.wait(upTo: killGrace) { await stop(process, exit: exit) }
+            }
+        }
+        await reader.value
+        return process.terminationStatus
+    }
+}
+
 /// refusalReason takes the reason out of the engine's refusal of `--app`
 /// (confirmCode in cmd/flare-engine/agent.go): the text after the words of
 /// agent.ErrNotTheApp, up to the closing parenthesis. The refusal starts

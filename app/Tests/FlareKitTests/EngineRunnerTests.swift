@@ -423,3 +423,91 @@ func theMarkCommandsEndByTheirExitCode(
     #expect(await runner.ignore(thing: "app|x", reason: "r", seen: ["k"]) == ignore, "\(name) ignore")
     #expect(await runner.showAgain(thing: "app|x") == showAgain, "\(name) showAgain")
 }
+
+// The event commands (event scans, Task 5): the exit codes of the feed check
+// are the contract with the engine (R584).
+@Test(.timeLimit(.minutes(1)), arguments: [
+    (0, "", FeedCheckResult.newer),
+    (8, "", .notNewer),
+    (4, "feed: the manifest has a bad signature\n", .failed("feed: the manifest has a bad signature")),
+    (1, "warning\nfeed: no network\n", .failed("feed: no network")),
+    (1, "", .failed("The feed check failed (exit 1)")),
+])
+func feedCheckReadsItsExitCodes(code: Int, stderr: String, want: FeedCheckResult) async throws {
+    let runner = try fakeRunner(["FAKE_EXIT": "\(code)", "FAKE_STDERR": stderr])
+    #expect(await runner.feedCheck() == want)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ("feed-check", ["feed-check"]),
+    ("watchlist", ["watchlist", "--format", "json"]),
+    ("docker-events", ["docker-events"]),
+])
+func theEventCommandsSendTheirArguments(command: String, want: [String]) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path, "FAKE_OUTPUT": "/dev/null"])
+    switch command {
+    case "feed-check": _ = await runner.feedCheck()
+    case "watchlist": _ = await runner.watchList()
+    default: _ = await runner.dockerEvents { _ in }
+    }
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == want)
+}
+
+@Test(.timeLimit(.minutes(1))) func watchListDecodesTheEngineFixture() async throws {
+    let fixture = try #require(
+        Bundle.module.url(forResource: "watchlist", withExtension: "json", subdirectory: "Fixtures"))
+    let runner = try fakeRunner(["FAKE_OUTPUT": fixture.path])
+    let list = try await runner.watchList().get()
+    #expect(list.appFolders == ["/tmp/flare-fixture/Applications", "/tmp/flare-fixture/opt/homebrew/Cellar"])
+    #expect(list.codeFolders.count == 2)
+    #expect(list.exclude.first == list.dataFolder)
+    #expect(list.skipNames.contains("node_modules"))
+    #expect(list.codeNames.contains("package-lock.json"))
+    #expect(list.dataFolder == "/tmp/flare-fixture/home/.flare-engine")
+}
+
+@Test(.timeLimit(.minutes(1))) func aBadWatchListIsAFailure() async throws {
+    let runner = try fakeRunner(["FAKE_STDERR": "x\n", "FAKE_EXIT": "1"])
+    #expect(await runner.watchList() == .failure(.failed("x")))
+}
+
+@Test(.timeLimit(.minutes(1))) func dockerEventsGivesEachLineBeforeTheEngineExits() async throws {
+    let folder = try scratchFolder()
+    let outputFile = folder.appending(path: "events")
+    try Data(
+        """
+        {"type":"ready"}
+        not json
+        {"type":"image","action":"pull"}
+        {"type":"container","action":"destroy"}
+
+        """.utf8
+    ).write(to: outputFile)
+    // The fake engine reads its input to the end after it prints, so it
+    // runs until the cancel closes the input.
+    let runner = try fakeRunner(["FAKE_OUTPUT": outputFile.path, "FAKE_UNTIL_EOF": "1"])
+    let (lines, continuation) = AsyncStream.makeStream(of: DockerEventLine.self)
+    let stream = Task { await runner.dockerEvents { continuation.yield($0) } }
+    var got: [DockerEventLine] = []
+    for await line in lines {
+        got.append(line)
+        if got.count == 3 { break }
+    }
+    // The three lines came while the process still ran: the stream task
+    // has not ended, because the engine waits for the end of its input.
+    stream.cancel()
+    #expect(await stream.value == 0)
+    #expect(
+        got == [
+            DockerEventLine(type: "ready"), DockerEventLine(type: "image", action: "pull"),
+            DockerEventLine(type: "container", action: "destroy"),
+        ])
+}
+
+@Test(.timeLimit(.minutes(1))) func dockerEventsOfAMissingEngineGiveNil() async {
+    let runner = EngineRunner(executable: URL(filePath: "/nonexistent/flare-engine"))
+    #expect(await runner.dockerEvents { _ in } == nil)
+}
