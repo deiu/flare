@@ -490,10 +490,16 @@ var debianSignedKernel = regexp.MustCompile(`^linux-signed(-[0-9]+\.[0-9]+)?-[a-
 // dpkg records a signed Debian kernel image (linux-image-*-amd64) with the
 // source linux-signed-amd64, but the advisories name the kernel source
 // linux, which the feed leaves out; without this the signed kernel would be
-// a component that no record can ever match. Ubuntu is not filtered (design
-// 5b), so only Debian is mapped.
+// a component that no record can ever match. The signed boot loader gets the
+// same map, from shim-signed to shim. Ubuntu is not filtered (design 5b), so
+// only Debian is mapped.
 func feedSource(p osPackage) string {
 	if strings.HasPrefix(p.ecosystem, "Debian:") {
+		// shim-signed is the Microsoft-signed build of shim, whose advisories
+		// name the source shim, which the feed leaves out.
+		if p.name == "shim-signed" {
+			return "shim"
+		}
 		if m := debianSignedKernel.FindStringSubmatch(p.name); m != nil {
 			return "linux" + m[1]
 		}

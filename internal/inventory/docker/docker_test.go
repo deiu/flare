@@ -250,6 +250,15 @@ func TestComponentsFromImageFS(t *testing.T) {
 			notChecked: []string{inventory.ReasonSourceLeftOut},
 		},
 		{
+			// dpkg records the signed boot loader shim-signed with the source
+			// shim-signed, which no advisory names; it is shim signed, so it
+			// is left out as shim is (ruling R523).
+			name:       "a signed shim is listed as left out",
+			dir:        "testdata/debian13signedshim",
+			want:       []string{"Debian:13 openssl 3.5.4-1~deb13u1"},
+			notChecked: []string{inventory.ReasonSourceLeftOut},
+		},
+		{
 			name:       "an Alpine kernel is listed as left out",
 			dir:        "testdata/alpine320kernel",
 			want:       []string{"Alpine:v3.20 musl 1.2.5-r0"},

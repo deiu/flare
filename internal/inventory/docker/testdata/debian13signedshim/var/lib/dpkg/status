@@ -1,0 +1,16 @@
+Package: shim-signed
+Status: install ok installed
+Priority: optional
+Section: admin
+Architecture: amd64
+Source: shim-signed (1.59+15.8-2)
+Version: 1.59+15.8-2
+Description: Secure Boot chain-loading bootloader (Microsoft-signed binary)
+
+Package: openssl
+Status: install ok installed
+Priority: optional
+Section: utils
+Architecture: amd64
+Version: 3.5.4-1~deb13u1
+Description: Secure Sockets Layer toolkit - cryptographic utility
