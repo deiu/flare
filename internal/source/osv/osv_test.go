@@ -67,10 +67,13 @@ type fakeOSV struct {
 	zipHits    atomic.Int32
 	recordHits atomic.Int32
 	csvBytes   atomic.Int64
+	// csvEnded gets one value each time a CSV response ends, whether the
+	// whole list went out or a write failed because the client closed.
+	csvEnded chan struct{}
 }
 
 func newFake(t *testing.T, eco string) *fakeOSV {
-	f := &fakeOSV{records: map[string][]byte{}, eco: eco}
+	f := &fakeOSV{records: map[string][]byte{}, eco: eco, csvEnded: make(chan struct{}, 16)}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -129,6 +132,12 @@ func (f *fakeOSV) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeOSV) serveCSV(w http.ResponseWriter) {
+	defer func() {
+		select {
+		case f.csvEnded <- struct{}{}:
+		default:
+		}
+	}()
 	f.mu.Lock()
 	var sb strings.Builder
 	for _, l := range f.csv {
@@ -280,12 +289,21 @@ func TestOSVStopsReadingEarly(t *testing.T) {
 	h.f.set("N-1", ts(11), osvRec("N-1", ts(11), "npm"))
 	h.f.set("N-2", ts(12), osvRec("N-2", ts(12), "npm"))
 	h.f.csvBytes.Store(0)
+	for len(h.f.csvEnded) > 0 {
+		<-h.f.csvEnded
+	}
 	s := h.sync()
 	if s.Puts != 2 {
 		t.Fatalf("stats %+v", s)
 	}
-	// Give the server a moment to notice the closed connection.
-	time.Sleep(200 * time.Millisecond)
+	// The server ends its CSV response when the client has closed the
+	// connection (a failed write) or when the whole list is out; wait for that
+	// event, not for a fixed time.
+	select {
+	case <-h.f.csvEnded:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the CSV response never ended")
+	}
 	if n := h.f.csvBytes.Load(); n >= 1<<20 {
 		t.Fatalf("server wrote %d bytes of CSV, want < 1 MB", n)
 	}
