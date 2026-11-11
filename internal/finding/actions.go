@@ -509,9 +509,29 @@ type DepFix struct {
 	// override first. The package is in no override snippet, because its
 	// override exists already (harness dry run 2, P2).
 	OverrideBlocked bool
+	// Lockstep is set when HeldBy asks for exactly its own version of the
+	// package and is a direct dependency (isLockstep). Moving the holder to
+	// the fix of the package then fixes the package too, which the repo plan
+	// uses when its own steps move the holder (ruling R645).
+	Lockstep bool
+	// TryFirst are the packages that hold a Pinned package, each with the
+	// refresh that stays inside its own range, for the repo plan to run
+	// before the override (ruling R646). The root is not one of them, and
+	// neither is a name that npm does not accept.
+	TryFirst []Holder
 	// Check is the optional check of a pip package, to run after the pin
 	// change in the folder of the requirements file, else "" (ruling R176).
 	Check string
+}
+
+// Holder is a package that holds another at an old version, with the command
+// that refreshes it inside its own range. Direct is set when the chain of the
+// held package starts with it, so a pnpm plan can keep the direct names in
+// their own command (PnpmSplitNote).
+type Holder struct {
+	Name    string
+	Command string
+	Direct  bool
 }
 
 // GoLineNote is the note of a go get step. The repo plan uses it too.
@@ -742,8 +762,16 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			// "stays old" step.
 			p.Pinned, p.Command = true, ""
 			p.Notes = append(p.Notes, pin)
-			if pins := pinnedBy(tool, d, fix); len(pins) == 1 && !pins[0].Root {
+			pins := pinnedBy(tool, d, fix)
+			if len(pins) == 1 && !pins[0].Root {
 				p.HeldBy = &pins[0]
+				p.Lockstep = isLockstep(d, pins[0], c.Version, fix)
+			}
+			for _, h := range pins {
+				if !h.Root && npmNameRe.MatchString(h.Name) {
+					p.TryFirst = append(p.TryFirst, Holder{Name: h.Name, Command: refreshCommand(tool, d, h.Name),
+						Direct: len(d.Chain) > 0 && d.Chain[0] == h.Name})
+				}
 			}
 		}
 		if !d.DirectKnown && safe && !p.Pinned && override != overrideBlocks {
@@ -829,7 +857,7 @@ func FixAfterParent(c inventory.Component, pkg, fix, parentTo string) DepFix {
 	if c.Dep.LockFile != "" {
 		lock = filepath.Base(c.Dep.LockFile)
 	}
-	p.Pinned = false
+	p.Pinned, p.Lockstep, p.TryFirst = false, false, nil
 	p.Command = refreshCommand(p.Tool, *c.Dep, pkg)
 	p.Notes = []string{afterParentNote(p.Tool, c.Dep.Workspace, *p.HeldBy, pkg, c.Version, fix, lock, parentTo)}
 	return p

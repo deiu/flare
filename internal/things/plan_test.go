@@ -874,7 +874,8 @@ func TestAPackageHeldByItsParentKeepsItsNoteAndItsOverride(t *testing.T) {
 		t.Fatalf("things %+v, want one repo thing that is not one command", got)
 	}
 	s := stepOf(t, got[0].Plan[0], StepRefresh)
-	if want := []string{"npm update 'free'"}; !slices.Equal(s.Commands, want) {
+	// The refresh of the holder, mkdirp, runs first (R646).
+	if want := []string{"npm update 'free' 'mkdirp'"}; !slices.Equal(s.Commands, want) {
 		t.Errorf("commands = %q, want %q", s.Commands, want)
 	}
 	if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "mkdirp") && strings.Contains(n, "minimist") }) {
@@ -1291,8 +1292,10 @@ func TestAnIndirectPnpmPackageHeldByItsParentOrFixedInAnotherMajorHasNoCommand(t
 	}
 	t.Run("a parent range that stops the fix holds the package and the override keeps it", func(t *testing.T) {
 		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "minimist", "1.2.0", parent("1.2.0")), "CVE-1", feed.SeverityHigh, bump("1.2.6")))[0], StepRefresh)
-		if len(s.Commands) != 0 || !s.Packages[0].NoCommand {
-			t.Errorf("commands %q, packages %+v, want no command", s.Commands, s.Packages)
+		// The only command is the refresh of the holder (R646); the held
+		// package has none of its own.
+		if want := []string{"pnpm update -r 'mkdirp'"}; !slices.Equal(s.Commands, want) || !s.Packages[0].NoCommand {
+			t.Errorf("commands %q, packages %+v, want only the refresh of mkdirp and no command for minimist", s.Commands, s.Packages)
 		}
 		if !strings.Contains(s.Override, `"minimist@>=1.2.0 <1.2.6": "1.2.6"`) {
 			t.Errorf("override = %q, want the row of minimist", s.Override)

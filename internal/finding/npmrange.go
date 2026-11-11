@@ -349,41 +349,72 @@ func pinNote(tool string, d inventory.DepInfo, pkg, installed, fix, lock string)
 	if more != "" {
 		subject += " and the other packages"
 	}
-	// The command goes in single quotes only for a name that npm accepts.
-	inRange := "Flare cannot see which " + first.Name + " version allows it"
-	if npmNameRe.MatchString(first.Name) {
-		// package.json holds the range only of a direct dependency; a parent
-		// deeper in the tree has its range in the package that brings it in.
-		where := "the range that allows " + first.Name
-		if len(d.Chain) > 0 && d.Chain[0] == first.Name {
-			where = "the range of package.json"
-		}
-		inRange = refreshCommand(tool, d, first.Name) + " stays inside " + where + "; " + inRange
+	head := who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot
+	if !npmNameRe.MatchString(first.Name) {
+		// The command goes in single quotes only for a name that npm
+		// accepts, so there is no command to point to here.
+		return head + "Update " + subject + " to a newer version that allows " + pkg + " " + fix + " or later (Flare cannot see which " +
+			first.Name + " version allows it), or set " + pkg + " to " + fix + " or later in " + override + " and run " + tool + " install."
 	}
-	return tryHolderFirst(tool, d, first, pkg, installed, fix, more) + who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot +
-		"Update " + subject + " to a newer version that allows " + pkg + " " + fix + " or later (" + inRange + "), or set " +
-		pkg + " to " + fix + " or later in " + override + " and run " + tool + " install."
+	// package.json holds the range only of a direct dependency; a parent
+	// deeper in the tree has its range in the package that brings it in.
+	where := "the range that allows " + first.Name
+	if len(d.Chain) > 0 && d.Chain[0] == first.Name {
+		where = "the range of package.json"
+	}
+	old := "an older " + pkg
+	if versionRe.MatchString(installed) {
+		old = pkg + " " + installed
+	}
+	// The plan gives the same refresh as a command of its step (R646), so the
+	// note says to run it first and keeps the override for what is left.
+	return lockstepLead(d, first, pkg, installed, fix, more) + head +
+		"Run " + refreshCommand(tool, d, first.Name) + " first. It stays inside " + where + ", and a newer " + first.Name +
+		" inside that range may allow " + pkg + " " + fix + " or no longer need " + pkg + ". Only if " + lock + " still has " + old +
+		" after it, update " + subject + " to a newer version that allows " + pkg + " " + fix + " or later, or set " + pkg + " to " +
+		fix + " or later in " + override + " and run " + tool + " install."
 }
 
-// tryHolderFirst is the start of the note of a held package whose only
-// holder is a direct dependency of the root, or "" for any other holder. The
-// chain of a direct holder starts with the holder itself, which is the same
-// test that says the range of package.json is the holder's range. The name
-// goes in single quotes, so only a name that npm accepts gets the command.
-// A holder that asks for exactly its own version of the package (a monorepo
-// whose packages are released together) is not moved by a refresh inside its
-// range, so the note says that its next release is the thing to look for.
-func tryHolderFirst(tool string, d inventory.DepInfo, holder inventory.Requirer, pkg, installed, fix, more string) string {
-	if more != "" || len(d.Chain) == 0 || d.Chain[0] != holder.Name || !npmNameRe.MatchString(holder.Name) {
+// isLockstep says that the holder of a package is a direct dependency that
+// asks for exactly its own version of it, as the packages of a monorepo that
+// is released together do (vitest and @vitest/mocker). The chain of a direct
+// holder starts with the holder itself, which is the same test that says the
+// range of package.json is the holder's range. The name goes in the single
+// quotes of a command, so only a name that npm accepts counts, and only plain
+// versions are compared.
+func isLockstep(d inventory.DepInfo, holder inventory.Requirer, installed, fix string) bool {
+	return len(d.Chain) > 0 && d.Chain[0] == holder.Name && npmNameRe.MatchString(holder.Name) &&
+		versionRe.MatchString(installed) && versionRe.MatchString(fix) &&
+		holder.Version == installed && holder.Range == installed
+}
+
+// lockstepLead is the start of the note of a held package whose only holder
+// asks for exactly its own version of it, or "" for any other holder. A
+// refresh inside the range does not move such a holder to a version that
+// brings the fix, so the note says that its next release is the thing to
+// look for. The plan goes further when its own steps move the holder
+// (LockstepNote).
+func lockstepLead(d inventory.DepInfo, holder inventory.Requirer, pkg, installed, fix, more string) string {
+	if more != "" || !isLockstep(d, holder, installed, fix) {
 		return ""
 	}
-	if versionRe.MatchString(installed) && versionRe.MatchString(fix) &&
-		holder.Version == installed && holder.Range == installed {
-		return holder.Name + " asks for exactly " + pkg + " " + installed + ", the same version as itself; a release of " +
-			holder.Name + " at " + fix + " may bring " + pkg + " " + fix + ". "
+	return holder.Name + " asks for exactly " + pkg + " " + installed + ", the same version as itself; a release of " +
+		holder.Name + " at " + fix + " may bring " + pkg + " " + fix + ". "
+}
+
+// LockstepNote is the sentence of a plan step that moves a holder to the fix
+// of the package that it pins to its own version (R645). Flare reads no
+// registry, so it cannot know that the holder has a release at fix. A wrong
+// version fails in npm and pnpm and changes nothing, so the sentence says
+// what to use then. old is the target that the holder had before; it is left
+// out when it is not a plain version.
+func LockstepNote(holder, pkg, fix, old string) string {
+	s := holder + " asks for exactly its own version of " + pkg + ", so Flare moves " + holder + " to " + fix +
+		", the version of the " + pkg + " fix. If " + holder + " " + fix + " does not exist, "
+	if versionRe.MatchString(old) {
+		return s + "use " + holder + " " + old + " and wait for the next release of " + holder + "."
 	}
-	return "First try " + refreshCommand(tool, d, holder.Name) + ". A newer " + holder.Name +
-		" inside the range of package.json may allow the fix, or no longer need " + pkg + ". "
+	return s + "wait for the next release of " + holder + "."
 }
 
 // pnpmMajorNote is the note of an indirect pnpm package whose fix is in

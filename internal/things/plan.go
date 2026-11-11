@@ -88,7 +88,8 @@ type PlanStep struct {
 	// pip install -r only checks the changed file (ruling R176).
 	Checks []string `json:"checks"`
 	// Override is the override snippet of the tool for a refresh step, with
-	// every package of the step at its fixed version, else "".
+	// every package of the step at its fixed version, else "". A major step
+	// gives it for the packages that only an override can move (R647).
 	Override string        `json:"override,omitempty"`
 	Packages []PlanPackage `json:"packages"`
 	// Tier is the most urgent tier of the packages of the step (the values
@@ -136,6 +137,12 @@ type planRow struct {
 	to        string
 	malicious bool
 	action    otherAction // the action of an other step
+	// covers are the held packages that this holder row also fixes (ruling
+	// R645), was is its target before the lift, and coveredBy is set on a held
+	// row that the step of its holder fixes, so that it has no step of its own.
+	covers    []*planRow
+	was       string
+	coveredBy *planRow
 }
 
 // planGroup is the rows of one folder while the plan is built.
@@ -445,9 +452,13 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		}
 		return cmp.Or(strings.Compare(a.c.Name, b.c.Name), strings.Compare(a.c.Version, b.c.Version))
 	})
+	liftLockstep(g.rows)
 	f := g.folder
 	byKind := map[string][]*planRow{}
 	for _, r := range g.rows {
+		if r.coveredBy != nil {
+			continue
+		}
 		byKind[r.kind] = append(byKind[r.kind], r)
 	}
 	pkgOf := func(r *planRow) PlanPackage {
@@ -642,6 +653,8 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	// snippet does, because an override is the way to move them.
 	var held []*planRow
 	var viasWith, viasNo []string
+	// The notes of the held packages that a holder of this step also fixes.
+	var lockstep []string
 	for _, r := range rows {
 		pkg := pkgOf(r)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
@@ -655,6 +668,28 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 		s.Packages = append(s.Packages, pkg)
 		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, pkg))
+		for _, cov := range r.covers {
+			// The held package comes with its holder, so it is listed here
+			// with no command of its own (ruling R645).
+			s.Packages = append(s.Packages, pkgOf(cov))
+			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, cov.c.Name, r.to, r.was))
+		}
+		if kind == StepRefresh && p.Pinned && !freed {
+			// A newer holder inside its own range can allow the fix, so its
+			// refresh runs before the override (ruling R646). The same
+			// command is never added twice, also when the holder is a row of
+			// this step in another pnpm group.
+			for _, h := range p.TryFirst {
+				if hasArg(cmds, h.Command) {
+					continue
+				}
+				group := ""
+				if f.Tool == finding.ToolPnpm && h.Direct {
+					group = "direct"
+				}
+				cmds = addCommand(cmds, h.Name, h.Command, group, tierOf(kind, pkg))
+			}
+		}
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
 			s.Checks = append(s.Checks, p.Check)
 		}
@@ -687,6 +722,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.Notes = append(s.Notes, notes.render()...)
+	s.Notes = append(s.Notes, lockstep...)
 	if f.Tool == finding.ToolPnpm && len(s.Commands) > 1 && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.group != "" }) {
 		s.Notes = append(s.Notes, PnpmSplitNote)
 	}
@@ -715,7 +751,81 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	if kind == StepRefresh && len(noCmd)+len(withCmd)+len(held) > 0 {
 		s.Override = overrideSnippet(f, slices.Concat(withCmd, noCmd, held))
 	}
+	if kind == StepMajor && len(held) > 0 {
+		// A package in another major has no command, because a refresh stays
+		// inside the ranges of its parents. The override is the way to move
+		// it, so the step gives the row, and a note that its parents may not
+		// work with the new major (ruling R647).
+		if s.Override = overrideSnippet(f, held); s.Override != "" {
+			var older noteList
+			for _, r := range held {
+				older.addNamed(parentsMajorNote, r.c.Name)
+			}
+			s.Notes = append(s.Notes, older.render()...)
+		}
+	}
 	return s
+}
+
+// parentsMajorNote is the note of a package in a major step that only an
+// override can move: its parents ask for an older major version.
+const parentsMajorNote = "Its parents ask for an older major version, and Flare cannot check that they work with the fixed version. Check how they use it before you set the override, and run your tests after."
+
+// liftLockstep finds the held packages whose one holder asks for exactly its
+// own version of them, when an update or major step of the same folder moves
+// that holder to a version below the fix of the held package, in the major
+// line of that fix. It raises the target of the holder to the fix, so that the
+// holder brings the held package at the fixed version, and takes the held
+// package out of the refresh step (ruling R645). Flare reads no registry, so
+// it cannot prove that the holder has that version; the note of the step says
+// what to use when it does not. A holder with a second pinning package, one
+// that moves to the fix or above already, or two candidate rows, is left to
+// the old rules (R465 and R605).
+func liftLockstep(rows []*planRow) {
+	type pair struct{ held, holder *planRow }
+	var pairs []pair
+	for _, r := range rows {
+		if r.kind != StepRefresh || r.c.Dep == nil || r.to == "" {
+			continue
+		}
+		p := finding.FixOfDep(r.c, r.c.Name, r.to)
+		if !p.Pinned || !p.Lockstep || p.HeldBy == nil {
+			continue
+		}
+		var holders []*planRow
+		for _, h := range rows {
+			if h.kind != StepUpdate && h.kind != StepMajor || h.c.Name != p.HeldBy.Name || h.to == "" {
+				continue
+			}
+			if p.HeldBy.Version != "" && h.c.Version != p.HeldBy.Version {
+				continue
+			}
+			if above(h.c, r.to, h.to) && sameLine(h.c, h.to, r.to) {
+				holders = append(holders, h)
+			}
+		}
+		if len(holders) == 1 {
+			pairs = append(pairs, pair{r, holders[0]})
+		}
+	}
+	for _, p := range pairs {
+		if p.holder.covers == nil {
+			p.holder.was = p.holder.to
+		}
+		if above(p.holder.c, p.held.to, p.holder.to) {
+			p.holder.to = p.held.to
+		}
+		p.holder.covers = append(p.holder.covers, p.held)
+		p.held.coveredBy = p.holder
+	}
+}
+
+// sameLine says that two versions of a package are in one major line. A
+// version that cannot be read is in no line, so nothing is joined on a guess.
+func sameLine(c inventory.Component, a, b string) bool {
+	x, err1 := version.Major(compareEcosystem(c), a)
+	y, err2 := version.Major(compareEcosystem(c), b)
+	return err1 == nil && err2 == nil && x != "" && x == y
 }
 
 // parentMoved returns the version that the update step moves the parent of
@@ -1014,6 +1124,16 @@ func addCommand(cmds []planCommand, name, cmd, group, tier string) []planCommand
 		c.args, c.names = []string{arg}, []string{name}
 	}
 	return append(cmds, c)
+}
+
+// hasArg says whether the commands already have the quoted argument of cmd
+// after the same text, in any group.
+func hasArg(cmds []planCommand, cmd string) bool {
+	i := strings.IndexByte(cmd, '\'')
+	if i < 0 {
+		return false
+	}
+	return slices.ContainsFunc(cmds, func(c planCommand) bool { return c.prefix == cmd[:i] && slices.Contains(c.args, cmd[i:]) })
 }
 
 // renderCommands writes the combined commands. uv takes one package for each
