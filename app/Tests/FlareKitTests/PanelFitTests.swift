@@ -5,11 +5,12 @@ import Testing
 
 @testable import FlareKit
 
-// The popover's panel takes the height of its content (ruling R663). The
-// owner saw the panel stay tall after its content got shorter, with the
-// content in its middle. The real MenuBarExtra panel cannot be made in a
-// unit test, so these tests use a panel whose hosting view does not size
-// it, as the panel that kept its old height.
+// The popover's panel takes the height of its content (rulings R663 and
+// R665). The owner saw the panel stay tall after its content got shorter,
+// with the content in its middle. The real MenuBarExtra panel cannot be made
+// in a unit test, so these tests use a panel whose hosting view does not
+// size it, as the panel that kept its old height, and OwnHeight imitates
+// the way the MenuBarExtra host proposes and places the content.
 
 /// Rows is the content of the test panel: a number of rows that the test
 /// changes, as a scan changes the things of the popover.
@@ -105,6 +106,42 @@ func thePopoverPanelTakesTheHeightOfItsContentAndKeepsItsTop(style: NSWindow.Sty
     #expect(panel.frame.maxY == top)
     rows.count = 10
     await fits(hosting, height: 10 * 24)
+    #expect(panel.frame.maxY == top)
+}
+
+/// OwnHeight proposes to its content the content's own height and puts it
+/// in the middle of the room, as the MenuBarExtra host does: the probe on
+/// the real panel saw the content get a proposal of its own height in a
+/// taller panel (2026-11-11).
+private struct OwnHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+// A panel whose host proposes only the content's height, and centers the
+// content in the rest, takes the content's new height in the layout pass
+// that brings the change, before AppKit draws it, with its top edge in
+// place. The proposal never shows the gap, so the fit reads the room from
+// the panel (the gap that the owner saw after R663); and a fit one turn
+// later let the content show for one frame in the middle of the old panel,
+// the flicker that the owner saw (2026-11-12, R665).
+@MainActor
+@Test func thePanelTakesTheNewHeightInTheSameLayoutPass() async throws {
+    let rows = Rows(20)
+    let (panel, hosting) = hostedPanel(
+        OwnHeight { RowsView(rows: rows).fitsPanelToContent() }, kind: NSPanel.self, height: 900)
+    let top = panel.frame.maxY
+    await fits(hosting, height: 20 * 24)
+    await turns(hosting)
+    rows.count = 4
+    // One layout pass, and no turn for a task of the fitter.
+    hosting.layoutSubtreeIfNeeded()
+    #expect(panel.frame.height == CGFloat(4 * 24))
     #expect(panel.frame.maxY == top)
 }
 

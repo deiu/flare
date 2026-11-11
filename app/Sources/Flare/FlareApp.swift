@@ -30,9 +30,10 @@ struct FlareApp: App {
                     .environment(\.iconSource, WorkspaceIcons())
             }
             // The panel can keep its old height when the content gets
-            // shorter, with the content in its middle (R663). The fit wraps
-            // all the content of the panel, because it measures the height
-            // that the whole content asks for.
+            // shorter, with the content in its middle (R663, R665). The fit
+            // wraps all the content of the panel, because it compares the
+            // height that the whole content asks for with the whole content
+            // area of the panel.
             .fitsPanelToContent()
         } label: {
             // The image has no count, so the label says it (ruling R423).

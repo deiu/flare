@@ -2,14 +2,16 @@ import AppKit
 import SwiftUI
 import Synchronization
 
-// The panel of the popover follows the height of its content (ruling R663).
+// The panel of the popover follows the height of its content (rulings R663
+// and R665).
 // The MenuBarExtra panel (style .window) grows when its content grows, but
 // it can keep its height when the content gets shorter: the owner saw the
 // popover's content in the middle of a panel twice its height after fixes
 // left fewer things (2026-11-11). SwiftUI has no public call that sizes
 // that panel, so the popover finds its panel and changes the panel's height
 // by what the content lacks or has too much, with the top edge in place
-// under the menu bar.
+// under the menu bar. The fit compares the content's height with the whole
+// content area of the panel, so the modifier must wrap all of it.
 
 extension View {
     /// fitsPanelToContent keeps the panel that holds this view as tall as
@@ -21,8 +23,8 @@ extension View {
     }
 }
 
-/// PanelFit hands the content's window and the two heights of PanelSpace
-/// to one PanelFitter.
+/// PanelFit hands the content's window and the ideal height that
+/// PanelSpace measures to one PanelFitter.
 private struct PanelFit: ViewModifier {
     // A StateObject makes its object once, not on each init of the view.
     @StateObject private var fitter = PanelFitter()
@@ -38,15 +40,15 @@ private struct PanelFit: ViewModifier {
 /// PanelSpace makes its content rigid at the content's ideal height, for
 /// every proposal, so the window gets no size limits that let it keep a
 /// taller height (the popover's root is rigid already). It tells the fitter
-/// that height and the room that the window gives: the height that the
-/// window proposes, which is the hosting view's height less its safe area
-/// (a title bar, for one), so the fit never puts the content under it.
+/// that height. The fit reads the room from the panel itself.
 ///
-/// The host puts a view that is shorter than its room in the middle of the
-/// room, which is the gap that the owner saw. Until a fit, or when a fit
-/// cannot happen (another writer of the frame wins, or AppKit limits the
-/// frame), the content is placed at the top of the room instead, so any gap
-/// is at the bottom of the panel.
+/// A host that proposes its whole room puts a view that is shorter than the
+/// room in the middle of it. Until a fit, or when a fit cannot happen
+/// (another writer of the frame wins, or AppKit limits the frame), the
+/// content is placed at the top of such a room instead, so any gap is at
+/// the bottom of the panel. The MenuBarExtra host proposes only the
+/// content's height and centers the content in AppKit, out of reach of this
+/// layout, so there only the fit closes the gap.
 private struct PanelSpace: Layout {
     let measure: PanelMeasure
     let fitter: PanelFitter
@@ -65,35 +67,45 @@ private struct PanelSpace: Layout {
         // is half the room above their middle.
         content.place(
             at: CGPoint(x: bounds.minX, y: bounds.midY - room / 2), proposal: ProposedViewSize(bounds.size))
-        // A Layout is not bound to the main actor, so the heights go into a
+        // A Layout is not bound to the main actor, so the height goes into a
         // locked store that the fit reads, and only a change of the ideal
         // height is sent to the main actor, where the fitter lives.
-        if measure.record(ideal: bounds.height, room: room) {
+        if measure.record(ideal: bounds.height) {
             Task { @MainActor [fitter] in fitter.contentChanged() }
         }
     }
 }
 
-/// PanelMeasure holds the two heights of the last layout pass of
-/// PanelSpace. A layout pass may run on any thread, and the fit reads the
-/// heights on the main actor right after it lays the panel out, so they are
-/// kept under a lock and not sent in a task, which would come too late.
+/// PanelMeasure holds the ideal height of the content from the last layout
+/// pass of PanelSpace. A layout pass may run on any thread, and the fit
+/// reads the height on the main actor in or right after a layout pass, so it
+/// is kept under a lock and not sent in a task, which would come too late.
 final class PanelMeasure: Sendable {
-    private let heights = Mutex((ideal: CGFloat(0), room: CGFloat(0)))
+    private let state = Mutex((ideal: CGFloat(0), unfitted: false))
 
-    /// record keeps the two heights and says whether the ideal height
-    /// changed.
-    func record(ideal: CGFloat, room: CGFloat) -> Bool {
-        heights.withLock { heights in
-            let changed = heights.ideal != ideal
-            heights = (ideal, room)
+    /// record keeps the ideal height and says whether it changed. A change
+    /// stays marked until takeChange takes it.
+    func record(ideal: CGFloat) -> Bool {
+        state.withLock { state in
+            let changed = state.ideal != ideal
+            state.ideal = ideal
+            if changed { state.unfitted = true }
             return changed
         }
     }
 
-    /// The ideal height of the content and the room that the window gives.
-    var current: (ideal: CGFloat, room: CGFloat) {
-        heights.withLock { $0 }
+    /// takeChange says whether the ideal height changed since the last
+    /// call, and clears the mark.
+    func takeChange() -> Bool {
+        state.withLock { state in
+            defer { state.unfitted = false }
+            return state.unfitted
+        }
+    }
+
+    /// The ideal height of the content.
+    var ideal: CGFloat {
+        state.withLock { $0.ideal }
     }
 }
 
@@ -103,7 +115,7 @@ final class PanelMeasure: Sendable {
 /// an object's selector observers when the object is freed.
 @MainActor
 final class PanelFitter: NSObject, ObservableObject {
-    /// The heights that PanelSpace measures.
+    /// The ideal height that PanelSpace measures.
     nonisolated let measure = PanelMeasure()
     private weak var panel: NSPanel?
     private var scheduled = false
@@ -142,6 +154,18 @@ final class PanelFitter: NSObject, ObservableObject {
         schedule()
     }
 
+    /// layoutDone fits the panel at once when the content's ideal height
+    /// changed in the layout pass that just ran. AppKit draws the panel
+    /// after the layout pass, and a fit in a task comes after that drawing,
+    /// so the content showed for one frame in the middle of the old panel
+    /// and then jumped: the flicker that the owner saw (2026-11-12, R665).
+    /// The fit in a task stays for a change that this call does not see.
+    func layoutDone() {
+        guard panel != nil, measure.takeChange() else { return }
+        outsideFits = 1
+        fit(layOut: false)
+    }
+
     @objc private func panelOpened(_ notification: Notification) {
         outsideFits = 1
         schedule()
@@ -153,9 +177,11 @@ final class PanelFitter: NSObject, ObservableObject {
         schedule()
     }
 
-    /// schedule fits the panel after the current layout pass, not in it: a
-    /// window resize inside a SwiftUI update would lay out the view again in
-    /// the middle of that update. Several changes in one pass fit once.
+    /// schedule fits the panel in a later turn, for an attach, an open, a
+    /// resize from outside, and a content change that layoutDone did not
+    /// see. A content change that layoutDone sees fits in the layout pass,
+    /// before AppKit draws (R665): a fit in a task there brings back the
+    /// flicker. Several changes in one turn fit once.
     private func schedule() {
         guard !scheduled else { return }
         scheduled = true
@@ -171,12 +197,25 @@ final class PanelFitter: NSObject, ObservableObject {
     /// point or less is left alone. A fit whose frame AppKit rounds back to
     /// the frame that the panel has already changes nothing: the panel posts
     /// no resize, and SwiftUI lays out nothing new, so no further fit starts.
-    private func fit() {
+    /// `layOut` is false inside a layout pass: that pass has laid the
+    /// content out already, so the fit skips its own layoutSubtreeIfNeeded.
+    /// The resize still makes AppKit lay the panel out once more in the same
+    /// pass; that pass records the same ideal height, because PanelSpace
+    /// proposes no height to its content, so no further fit starts.
+    private func fit(layOut: Bool = true) {
         guard let panel else { return }
-        // A resize from outside has not been laid out yet when the fit runs,
-        // so the panel is laid out first, and the room is read after it.
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let (ideal, room) = measure.current
+        // A change that a task fits may not be laid out yet, so the content
+        // is laid out first, and its ideal height is read after it.
+        if layOut {
+            panel.contentView?.layoutSubtreeIfNeeded()
+        }
+        let ideal = measure.ideal
+        // The room comes from the panel, not from the proposal that
+        // PanelSpace saw: the MenuBarExtra host proposes the content's own
+        // height and centers it in a taller panel, so the proposal never
+        // shows the gap (seen on the real panel, 2026-11-11). The content
+        // layout rect leaves out a title bar, as the safe area does.
+        let room = panel.contentLayoutRect.height
         guard ideal > 0, room > 0, abs(ideal - room) > 0.5 else { return }
         var frame = panel.frame
         let top = frame.maxY
@@ -212,5 +251,13 @@ private final class FinderView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         fitter?.attach(window)
+    }
+
+    /// This view has the content's frame, so AppKit lays it out in the same
+    /// pass as the content after a change of the content's height, before
+    /// it draws the panel.
+    override func layout() {
+        super.layout()
+        fitter?.layoutDone()
     }
 }
