@@ -31,6 +31,8 @@ private func thing(kind: String = "app", name: String, title: String, location: 
     ("runtime", "node 16", .terminal),
     ("extension", "Prettier", .puzzle),
     ("image", "postgres:16", .box),
+    ("docker", "Docker images", .box),
+    ("docker_entry", "web:1", .box),
     ("repo", "web", .folder),
     ("widget", "Something new", .appWindow),
 ])
@@ -526,4 +528,129 @@ private func pendingIgnore(_ id: String, when: String, _ state: PendingIgnore.St
     #expect(urgent.map(\.byAgent) == [true, false])
     #expect(ignoredRows(output: output, pending: pending, tab: .low).map(\.id) == ["low1"])
     #expect(ignoredRows(output: output, pending: pending, tab: nil).map(\.id) == ["urgent1", "urgent3", "high1", "high2", "low1"])
+}
+
+
+// MARK: The Docker group
+
+/// dockerFixture gives a presenter that shows the app's Docker fixture.
+@MainActor
+private func dockerFixture() throws -> Presenter {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    let presenter = Presenter()
+    let output = try decodeScanOutput(Data(contentsOf: url))
+    presenter.apply(.output(output), now: output.generated.addingTimeInterval(60))
+    return presenter
+}
+
+// The card of the group (R571) starts with the summary line of the entries
+// that show, then gives the step lines of its main entry by the rules of
+// R544; a command of the entry that has a folder shows the folder before it,
+// and copies with its cd line.
+@MainActor
+@Test func cardLinesOfTheGroupStartWithTheSummary() throws {
+    let presenter = try dockerFixture()
+    let group = try #require(presenter.thing("docker"))
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let lines = cardLines(group, group: shown)
+    #expect(lines.first == .summary(dockerSummaryLine(shown.sections.summary)))
+    #expect(
+        lines.dropFirst() == [
+            .step(number: 1, text: "Stop api-old and start it again from the new image."),
+            .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
+            .folder("/tmp/flare-fixture/002/app"),
+            .command(
+                text: "docker compose -p 'app' -f 'compose.yaml' up -d",
+                copy: "cd '/tmp/flare-fixture/002/app' && docker compose -p 'app' -f 'compose.yaml' up -d"),
+        ])
+}
+
+// An entry that the person ignored leaves the card of the group, the
+// summary line and the main entry with it.
+@MainActor
+@Test func theCardOfTheGroupLeavesAnIgnoredEntryOut() throws {
+    let presenter = try dockerFixture()
+    let group = try #require(presenter.thing("docker"))
+    let first = try #require(presenter.dockerGroup("docker")).main
+    presenter.setPending([
+        PendingIgnore(
+            thingID: first.id, name: first.name, when: first.when, kind: first.kind, location: first.location,
+            pressedAt: Date(timeIntervalSince1970: 0), findingKeys: first.findingKeys, state: .toWrite)
+    ])
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let lines = cardLines(group, group: shown)
+    #expect(shown.main.id != first.id)
+    #expect(lines.first == .summary(dockerSummaryLine(shown.sections.summary)))
+    #expect(lines.contains(.command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'")) == false)
+}
+
+// The group is one row that opens the group view, and its Ignore would
+// hide every entry at once; the engine refuses it (exit 64). So the card of
+// the group has no Ignore button, and an entry or any other thing has one.
+@Test(arguments: [("docker", false), ("docker_entry", true), ("app", true), ("repo", true)])
+func theGroupCardHasNoIgnore(kind: String, want: Bool) throws {
+    #expect(showsIgnore(try thing(kind: kind, name: "x", title: "y")) == want)
+}
+
+private func dockerCommand(folder: String, command: String) throws -> DockerCommand {
+    let json = try JSONSerialization.data(withJSONObject: ["folder": folder, "command": command])
+    return try JSONDecoder().decode(DockerCommand.self, from: json)
+}
+
+// A Compose command names bare file names, so it runs only in its folder
+// (R562): Copy gives the cd line, and a command with no folder copies as it
+// is. A control character in either part gives no Copy, because a terminal
+// takes a pasted control character as a key (R291).
+@Test(arguments: [
+    ("/r/app", "docker compose up -d", "cd '/r/app' && docker compose up -d"),
+    ("", "docker pull 'web:1'", "docker pull 'web:1'"),
+    ("/r/it's", "docker compose up -d", "cd '/r/it'\\''s' && docker compose up -d"),
+    ("/r/a\u{1B}pp", "docker compose up -d", nil),
+    ("", "docker pull\u{1B}[201~", nil),
+])
+func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: String?) throws {
+    #expect(dockerCopyText(try dockerCommand(folder: folder, command: command)) == want)
+}
+
+// R569: the sections of the group view, in order, each only when it has an
+// entry; the line of Docker not running comes in place of the list of lines
+// that Flare cannot check.
+@MainActor
+@Test func theGroupViewListsItsSectionsInTheOrderOfTheView() throws {
+    let presenter = try dockerFixture()
+    let shown = try #require(presenter.dockerGroup("docker"))
+    #expect(
+        dockerSections(shown.sections).map(\.title) == [
+            "Dockerfiles", "Containers", "No fix yet", "Unused images", "Flare cannot check these",
+        ])
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    docker["docker_off"] = true
+    docker["not_checked"] = []
+    things[0]["docker"] = docker
+    json["things"] = things
+    let off = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let offGroup = try #require(off.things[0].docker)
+    #expect(dockerSections(offGroup).last == .dockerOff)
+    #expect(dockerSections(offGroup).last?.title == "Docker is not running")
+    #expect(dockerSections(offGroup).contains(.notChecked) == false)
+}
+
+// The notes under an entry: a build stage, a Compose line that no container
+// runs, its containers, and the other entries that use its images, named by
+// their words and not by their IDs.
+@MainActor
+@Test func anEntryNamesWhatElseUsesItsImage() throws {
+    let presenter = try dockerFixture()
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let byID = Dictionary(uniqueKeysWithValues: shown.entries.map { ($0.id, $0) })
+    let notes = { (id: String) in dockerEntryNotes(byID[id]!, among: shown.entries) }
+    #expect(notes("docker|no_fix|Debian|glibc") == ["Also used by db:1"])
+    #expect(notes("docker|compose|db:1") == ["Not running now"])
+    #expect(notes("docker|containers|web:1") == ["api running, api-old stopped"])
+    #expect(notes("docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag") == ["Build stage, not shipped"])
 }

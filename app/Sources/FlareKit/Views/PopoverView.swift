@@ -107,7 +107,9 @@ public struct PopoverView: View {
             case .list(let tab):
                 listView(tab)
             case .detail(let id):
-                if let thing = presenter.thing(id) {
+                if let group = presenter.dockerGroup(id) {
+                    dockerGroupView(group)
+                } else if let thing = presenter.thing(id), thing.kind != dockerGroupKind {
                     // The detail view scrolls its lower part itself and keeps
                     // its top in place.
                     DetailView(
@@ -207,11 +209,14 @@ public struct PopoverView: View {
             NextUpCard(
                 thing: thing, label: cardLabel(tab: tab, index: stepper.index), stepper: stepper,
                 step: presenter.stepCard, open: { router.stack.append(.detail(id)) },
-                ignore: ignore.map { controller in { Task { await controller.ignore(thing) } } })
+                ignore: ignore.map { controller in { Task { await controller.ignore(thing) } } },
+                group: presenter.dockerGroup(id))
             let window = presenter.cardWindow
+            let then = window.then.compactMap(presenter.thing)
             ThenList(
-                things: window.then.compactMap(presenter.thing), linkWords: thenLinkWords(moreAfter: window.moreAfter),
-                select: presenter.showOnCard, openList: { router.stack.append(.list(tab)) })
+                things: then, linkWords: thenLinkWords(moreAfter: window.moreAfter),
+                select: presenter.showOnCard, openList: { router.stack.append(.list(tab)) },
+                groups: presenter.dockerGroups(of: then))
         } else {
             let link = emptyTabLink(from: tab, tabs: tabs)
             EmptyTabBlock(
@@ -254,7 +259,27 @@ public struct PopoverView: View {
                 WholeListView(
                     things: things, cardID: presenter.stepper(for: tab).current,
                     ignored: ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: tab),
-                    select: openOnCard, showAgain: showAgainAction)
+                    select: openOnCard, showAgain: showAgainAction, docker: presenter.dockerGroups(of: things))
+            }
+        }
+    }
+
+    /// The Docker group view (ruling R569): the entries that show, with
+    /// Ignore on one entry at a time and the ignored entries at the end. The
+    /// back button returns to the view that opened it; the header counts the
+    /// entries.
+    private func dockerGroupView(_ group: ShownDockerGroup) -> some View {
+        let ignoredEntries = ignoredRows(
+            output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil
+        ).filter { $0.kind == "docker_entry" }
+        return VStack(alignment: .leading, spacing: 0) {
+            header(back: true, title: "Docker images", count: group.entries.count)
+            Rule()
+            CappedScroll(maxHeight: Self.maxScrollHeight) {
+                DockerGroupView(
+                    group: group, ignored: ignoredEntries, open: { router.stack.append(.detail($0)) },
+                    ignore: ignore.map { controller in { entry in Task { await controller.ignore(entry) } } },
+                    showAgain: showAgainAction)
             }
         }
     }

@@ -20,14 +20,16 @@ struct ReasonGroup: Equatable {
 /// the engine's order of urgency (R552). The sign decides, not the reason
 /// code, so a thing in doubt is in the "Not sure" group; a code that this app
 /// does not know is a group of its own, titled with the engine's words.
-func wholeListGroups(_ things: [Thing]) -> [ReasonGroup] {
+func wholeListGroups(_ things: [Thing], docker: [Thing.ID: ShownDockerGroup] = [:]) -> [ReasonGroup] {
     var groups: [ReasonGroup] = []
     for thing in things {
-        let sign = ReasonSign.of(thing)
+        // The Docker group is signed by its main entry (ruling R571).
+        let words = docker[thing.id]?.main ?? thing
+        let sign = ReasonSign.of(words)
         if let at = groups.firstIndex(where: { $0.sign.code == sign.code }) {
             groups[at] = ReasonGroup(sign: groups[at].sign, title: groups[at].title, ids: groups[at].ids + [thing.id])
         } else {
-            let title = sign.code == "not_sure" ? (sign.words ?? thing.reason.label) : thing.reason.label
+            let title = sign.code == "not_sure" ? (sign.words ?? words.reason.label) : words.reason.label
             groups.append(ReasonGroup(sign: sign, title: title, ids: [thing.id]))
         }
     }

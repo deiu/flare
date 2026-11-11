@@ -49,6 +49,9 @@ struct ThenList: View {
     let select: (Thing.ID) -> Void
     /// Opens the whole list of the tab.
     let openList: () -> Void
+    /// The Docker group as it shows, when it is one of the rows: its row
+    /// takes the sign and the effort of its main entry (ruling R571).
+    var groups: [Thing.ID: ShownDockerGroup] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -60,7 +63,7 @@ struct ThenList: View {
                     .padding(.top, 8)
                     .padding(.bottom, 2)
                 ForEach(things, id: \.id) { thing in
-                    ThenRow(thing: thing) { select(thing.id) }
+                    ThenRow(thing: thing, group: groups[thing.id]) { select(thing.id) }
                 }
             }
             Button(action: openList) {
@@ -82,6 +85,8 @@ struct ThenList: View {
 /// (spec 3.5); the sign says why, and the tab says how bad.
 struct ThenRow: View {
     let thing: Thing
+    /// The shown Docker group when `thing` is the group.
+    var group: ShownDockerGroup?
     let select: () -> Void
 
     @State private var hovering = false
@@ -98,8 +103,9 @@ struct ThenRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
-                SignLabel(sign: ReasonSign.of(thing), reason: thing.reason.label)
-                Text(shortEffort(thing.effort))
+                let words = group?.main ?? thing
+                SignLabel(sign: ReasonSign.of(words), reason: words.reason.label)
+                Text(shortEffort(words.effort))
                     .font(Theme.font(11))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)

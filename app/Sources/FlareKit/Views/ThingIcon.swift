@@ -20,7 +20,9 @@ func iconTarget(for thing: Thing, exists: (String) -> Bool = FileManager.default
         return .file(thing.location)
     case "macos": return .bundle("com.apple.systempreferences")
     case "safari": return .bundle("com.apple.Safari")
-    case "image": return .bundle("com.docker.docker")
+    // The Docker group and its entries (R553), and the image of an older
+    // saved scan, all show the Docker app.
+    case "image", "docker", "docker_entry": return .bundle("com.docker.docker")
     case "extension":
         for (part, id) in extensionHosts where thing.location.contains(part) { return .bundle(id) }
         return nil

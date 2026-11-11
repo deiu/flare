@@ -372,6 +372,17 @@ public enum IconState: Sendable, Equatable {
         return Self.shownGroup(group, pending: pending, now: resultTime)
     }
 
+    /// dockerGroups gives the shown group of each group thing among `things`,
+    /// by ID, for the rows and the card, which take the words of the entries
+    /// that show and not the engine's words for the whole group (R571).
+    func dockerGroups(of things: [Thing]) -> [Thing.ID: ShownDockerGroup] {
+        var groups: [Thing.ID: ShownDockerGroup] = [:]
+        for thing in things {
+            if let group = dockerGroup(thing.id) { groups[thing.id] = group }
+        }
+        return groups
+    }
+
     /// shownGroup gives the shown group of a group thing, or nil for any
     /// other thing. The screen uses the same time as the tabs, the time of
     /// the result, so the group view and its row agree.

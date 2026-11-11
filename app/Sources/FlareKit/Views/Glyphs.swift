@@ -20,7 +20,7 @@ enum Glyph: Equatable, Sendable {
         case "homebrew": return .terminal
         case "runtime": return .terminal
         case "extension": return .puzzle
-        case "image": return .box
+        case "image", "docker", "docker_entry": return .box
         case "repo": return .folder
         case "app":
             let words = name.lowercased().split(whereSeparator: { !$0.isLetter })

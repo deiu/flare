@@ -56,6 +56,8 @@ func eachReasonHasItsSign(code: String, notSure: Bool, symbol: String, words: St
     ("macos", "", false, .bundle("com.apple.systempreferences")),
     ("safari", "", false, .bundle("com.apple.Safari")),
     ("image", "", false, .bundle("com.docker.docker")),
+    ("docker", "", false, .bundle("com.docker.docker")),
+    ("docker_entry", "/tmp/code/app/Dockerfile", false, .bundle("com.docker.docker")),
     ("extension", "/Users/a/.vscode/extensions/x", false, .bundle("com.microsoft.VSCode")),
     ("extension", "/Users/a/.vscode-insiders/extensions/x", false, .bundle("com.microsoft.VSCodeInsiders")),
     ("extension", "/Users/a/.vscode-oss/extensions/x", false, .bundle("com.vscodium")),

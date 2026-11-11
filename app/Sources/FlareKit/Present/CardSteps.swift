@@ -15,6 +15,13 @@ enum CardLine: Equatable {
     case command(text: String, copy: String?)
     /// The quiet "…" line that says the detail view has more.
     case more
+    /// The summary line of the Docker group (ruling R571), before the lines
+    /// of its main entry.
+    case summary(String)
+    /// The folder that the next command of a Docker entry runs in. Its Copy
+    /// gives the cd line, so the folder shows as a line of its own and the
+    /// block keeps the command whole.
+    case folder(String)
 }
 
 /// The most step lines that the card shows (ruling R544). More would push
@@ -39,7 +46,13 @@ let cardLineLimit = 4
 /// thing or holds a link is left out (R544, which the build narrows so). "View finding" opens the detail view, which
 /// keeps those steps. A command is never left out: it is what the person
 /// copies, and the engine gives no command that names a flaw.
-func cardLines(_ thing: Thing) -> [CardLine] {
+func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
+    // The group card shows the summary of the entries that show and then
+    // the lines of its main entry (ruling R571), cut as any card.
+    if let group {
+        let summary = dockerSummaryLine(group.sections.summary)
+        return (summary.isEmpty ? [] : [.summary(summary)]) + cardLines(group.main)
+    }
     var lines: [CardLine] = []
     var number = 0
     let showsSteps = thing.action.type != "check_advisory"
@@ -60,12 +73,30 @@ func cardLines(_ thing: Thing) -> [CardLine] {
         }
     } else {
         thing.action.steps.forEach(step)
-        if !thing.action.command.isEmpty {
+        // A Docker entry has its own commands, each with the folder to run
+        // it in, in place of the one command of its action (ruling R562).
+        let docker = dockerCommands(of: thing)
+        if !docker.isEmpty {
+            for command in docker {
+                if !command.folder.isEmpty {
+                    lines.append(.folder(command.folder))
+                }
+                lines.append(.command(text: command.command, copy: command.copy))
+            }
+        } else if !thing.action.command.isEmpty {
             lines.append(.command(text: thing.action.command, copy: ActionBlock.copyText(thing.action)))
         }
     }
     guard lines.count > cardLineLimit else { return lines }
     return Array(lines.prefix(cardLineLimit)) + [.more]
+}
+
+/// showsIgnore says whether the card of a thing has an Ignore button. The
+/// Docker group has none (ruling R571): an Ignore of the group would hide
+/// every entry at once, and the engine refuses it. Ignore acts on one entry,
+/// in the group view.
+func showsIgnore(_ thing: Thing) -> Bool {
+    thing.kind != dockerGroupKind
 }
 
 /// cardLabel gives the small label over the title of the card (spec 3.4):

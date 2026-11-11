@@ -295,7 +295,7 @@ public struct DetailView: View {
             Text("How to fix")
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.quiet)
-            ActionBlock(action: thing.action)
+            ActionBlock(action: thing.action, commands: dockerCommands(of: thing))
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -357,6 +357,10 @@ public struct DetailView: View {
 /// in a code block with a Copy button (CodeBlock), when the engine gives them.
 struct ActionBlock: View {
     let action: Action
+    /// The commands of a Docker entry, each with its folder. With them the
+    /// block shows these in place of the single command of the action
+    /// (ruling R562); every other action has none.
+    var commands: [DockerCommandLine] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -378,7 +382,11 @@ struct ActionBlock: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if !action.command.isEmpty {
+            if !commands.isEmpty {
+                ForEach(Array(commands.enumerated()), id: \.offset) { _, line in
+                    DockerCommandBlock(line: line)
+                }
+            } else if !action.command.isEmpty {
                 CodeBlock(
                     text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command",
                     copiedWords: "Copied. Paste it into a terminal.")

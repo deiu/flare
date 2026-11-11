@@ -16,14 +16,16 @@ struct WholeListView: View {
     let select: (Thing.ID) -> Void
     /// Nil hides "Show again", for a popover with no controller.
     let showAgain: ((IgnoredRow) -> Void)?
+    /// The Docker group as it shows, when it is one of the things (R571).
+    var docker: [Thing.ID: ShownDockerGroup] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(wholeListGroups(things), id: \.sign.code) { group in
+            ForEach(wholeListGroups(things, docker: docker), id: \.sign.code) { group in
                 WholeListGroupTitle(group: group)
                 ForEach(group.ids, id: \.self) { id in
                     if let thing = things.first(where: { $0.id == id }) {
-                        WholeListRow(thing: thing, isCard: id == cardID) { select(id) }
+                        WholeListRow(thing: thing, isCard: id == cardID, group: docker[id]) { select(id) }
                     }
                 }
             }
@@ -68,11 +70,15 @@ struct WholeListGroupTitle: View {
 struct WholeListRow: View {
     let thing: Thing
     let isCard: Bool
+    /// The shown Docker group when `thing` is the group: the row says its
+    /// summary line under its name and takes the effort of its main entry.
+    var group: ShownDockerGroup?
     let select: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
+        let words = group?.main ?? thing
         Button(action: select) {
             HStack(spacing: 10) {
                 ThingIcon(thing: thing, size: 22)
@@ -82,14 +88,14 @@ struct WholeListRow: View {
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(thing.action.title)
+                    Text(group.map { dockerSummaryLine($0.sections.summary) } ?? thing.action.title)
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
-                Text(shortEffort(thing.effort))
+                Text(shortEffort(words.effort))
                     .font(Theme.font(11))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)

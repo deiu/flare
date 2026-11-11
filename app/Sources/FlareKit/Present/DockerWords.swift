@@ -36,3 +36,110 @@ func dockerSummaryLine(_ s: DockerSummary) -> String {
 private func counted(_ n: Int, _ noun: String) -> String {
     "\(n) \(noun)\(n == 1 ? "" : "s")"
 }
+
+/// DockerCommandLine is one command of an entry as a view draws it: the
+/// folder to run it in ("" for none), the command, and what Copy gives, or
+/// nil when the line is not safe to paste.
+struct DockerCommandLine: Equatable {
+    let folder: String
+    let command: String
+    let copy: String?
+}
+
+/// dockerCopyText is what Copy gives for a command of an entry (ruling
+/// R562): with a folder the whole `cd '<folder>' && <command>` line, because
+/// a Compose command names bare file names and must run in its folder, and
+/// with none the command as it is. A control character in either part gives
+/// nil, because a terminal takes a pasted control character as a key (R291).
+func dockerCopyText(_ command: DockerCommand) -> String? {
+    guard !command.command.isEmpty, !Copied.holdsControl(command.command) else { return nil }
+    return command.folder.isEmpty ? command.command : Copied.commandLine(folder: command.folder, command: command.command)
+}
+
+/// dockerCommands gives the commands of a Docker entry, each with its
+/// folder. Any other thing, and an entry that an older engine wrote with no
+/// commands, has none; the single command of its action shows as for any
+/// thing.
+func dockerCommands(of thing: Thing) -> [DockerCommandLine] {
+    (thing.dockerEntry?.commands ?? []).filter { !$0.command.isEmpty }.map {
+        DockerCommandLine(folder: $0.folder, command: $0.command, copy: dockerCopyText($0))
+    }
+}
+
+/// DockerSection is one section of the group view, in the order of the view
+/// (ruling R569).
+enum DockerSection: Equatable {
+    case dockerfiles, containers, built, noFix, other, unused
+    /// The FROM lines that Flare cannot check, each with its pull command.
+    case notChecked
+    /// The one line that Docker is not running, in place of that list.
+    case dockerOff
+
+    var title: String {
+        switch self {
+        case .dockerfiles: "Dockerfiles"
+        case .containers: "Containers"
+        case .built: "Built on this Mac"
+        case .noFix: "No fix yet"
+        case .other: "Other images"
+        case .unused: "Unused images"
+        case .notChecked: "Flare cannot check these"
+        case .dockerOff: "Docker is not running"
+        }
+    }
+}
+
+/// dockerSections gives the sections of the group view that have something
+/// to show, in the order of ruling R569. With Docker off the engine lists no
+/// FROM line as not checked, and the view says that Docker is not running.
+func dockerSections(_ group: DockerGroup) -> [DockerSection] {
+    var sections: [DockerSection] = []
+    if !group.repos.isEmpty { sections.append(.dockerfiles) }
+    if !group.containers.isEmpty { sections.append(.containers) }
+    if !group.built.isEmpty { sections.append(.built) }
+    if !group.noFix.isEmpty { sections.append(.noFix) }
+    if !group.other.isEmpty { sections.append(.other) }
+    if !group.unused.isEmpty { sections.append(.unused) }
+    if group.dockerOff {
+        sections.append(.dockerOff)
+    } else if !group.notChecked.isEmpty {
+        sections.append(.notChecked)
+    }
+    return sections
+}
+
+/// dockerEntryNotes gives the quiet lines under an entry of the group view:
+/// a build stage that is not shipped, a Compose line that no container
+/// runs, the containers of the entry, and the other entries that use its
+/// images, named by their words (`among` holds the entries that show; an ID
+/// that is not there is named by the last part of the ID).
+func dockerEntryNotes(_ entry: Thing, among entries: [Thing]) -> [String] {
+    guard let docker = entry.dockerEntry else { return [] }
+    var notes: [String] = []
+    if docker.stage == "build" {
+        notes.append("Build stage, not shipped")
+    }
+    if docker.entry == "compose" {
+        notes.append("Not running now")
+    }
+    if !docker.containers.isEmpty {
+        notes.append(
+            docker.containers.map { "\($0.name) \($0.state == "running" ? "running" : "stopped")" }
+                .joined(separator: ", "))
+    }
+    if !docker.alsoUsedBy.isEmpty {
+        let names = docker.alsoUsedBy.map { id in
+            entries.first { $0.id == id }?.name ?? String(id.split(separator: "|").last ?? Substring(id))
+        }
+        notes.append("Also used by " + names.joined(separator: ", "))
+    }
+    return notes
+}
+
+/// relativeToFolder gives `path` below `folder` without the folder, or the
+/// path as it is when it is not below it. The view shows a Dockerfile by
+/// the part that its repo does not already say.
+func relativeToFolder(_ path: String, folder: String) -> String {
+    let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+    return !folder.isEmpty && path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+}

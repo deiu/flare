@@ -1020,3 +1020,121 @@ private func differentPixels(_ a: CGImage, _ b: CGImage) throws -> Int {
         name: "list-ignored")
     expectPopoverSized(image, minHeight: 170)
 }
+
+// MARK: The Docker group
+
+/// dockerOutput is the app's Docker fixture, and with `dockerOff` the same
+/// scan with Docker not running: no FROM line that Flare cannot check, and
+/// the line that says so. `ignored` adds an ignored entry.
+private func dockerOutput(dockerOff: Bool = false, ignored: Bool = false) throws -> ScanOutput {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    if dockerOff {
+        docker["docker_off"] = true
+        docker["not_checked"] = []
+    }
+    things[0]["docker"] = docker
+    json["things"] = things
+    if ignored {
+        json["ignored"] = [
+            ["id": "docker|containers|cache:7", "place": "mac", "kind": "docker_entry", "name": "cache:7",
+             "location": "", "when": "this_week", "ignored_at": "2026-11-10T09:00:00Z", "by_agent": false]
+        ]
+    }
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+@MainActor
+private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    return (presenter, now)
+}
+
+// The group view, layout A: the Dockerfiles of each repo by FROM line, then
+// the containers, the packages with no fix, the unused images and the lines
+// that Flare cannot check, each entry with its commands and Copy, and
+// "Ignore". A command with a folder shows "In <folder>" above it.
+@MainActor
+@Test func theDockerGroupRenders() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput(ignored: true))
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { _ in }, scanNow: {})
+    let image = try await renderInWindow(
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(stack: [.detail("docker")]), now: now, scanNow: {},
+            ignore: ignore),
+        name: "docker-group")
+    expectPopoverSized(image, minHeight: 500)
+    // The whole body with no cap, so the picture also shows the sections
+    // under the fold: the unused images, the lines that Flare cannot check
+    // and the ignored entries.
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let rows = ignoredRows(output: presenter.screen.ignored, pending: [], tab: nil)
+    let whole = try await renderInWindow(
+        DockerGroupView(group: shown, ignored: rows, open: { _ in }, ignore: { _ in }, showAgain: { _ in })
+            .background(Theme.surface),
+        name: "docker-group-whole")
+    expectPopoverSized(whole, minHeight: 700)
+}
+
+// An entry on its own: its commands each in a block with Copy, and "In
+// <folder>" above the one that has a folder, in place of the single command.
+@MainActor
+@Test func aDockerEntryDetailRenders() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput())
+    let image = try await renderInWindow(
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(stack: [.detail("docker"), .detail("docker|containers|web:1")]),
+            now: now, scanNow: {}),
+        name: "docker-entry")
+    expectPopoverSized(image, minHeight: 400)
+}
+
+// With Docker off the group says so in place of the FROM lines that Flare
+// cannot check, and has no pull command for them.
+@MainActor
+@Test func theDockerGroupWithDockerOffRenders() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput(dockerOff: true))
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail("docker")]), now: now, scanNow: {}),
+        name: "docker-off")
+    expectPopoverSized(image, minHeight: 400)
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let whole = try await renderInWindow(
+        DockerGroupView(group: shown, ignored: [], open: { _ in }, ignore: { _ in }, showAgain: nil)
+            .background(Theme.surface),
+        name: "docker-off-whole")
+    expectPopoverSized(whole, minHeight: 600)
+}
+
+// The Urgent tab with the group row: the card has the summary line and the
+// steps of the main entry, with no Ignore, and "Then" has no other thing.
+@MainActor
+@Test func theUrgentTabWithTheDockerRowRenders() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput())
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { _ in }, scanNow: {})
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: ignore),
+        name: "docker-row")
+    expectPopoverSized(image, minHeight: 300)
+}
+
+// The whole list of the High tab holds the group row too, with the summary
+// line under its name.
+@MainActor
+@Test func theGroupRowShowsInTheWholeList() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput())
+    presenter.chooseTab(.urgent)
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.list(.urgent)]), now: now, scanNow: {}),
+        name: "docker-list")
+    expectPopoverSized(image, minHeight: 150)
+}

@@ -17,8 +17,16 @@ struct NextUpCard: View {
     /// Opens the detail view of the thing, as "How to fix" did.
     let open: () -> Void
     /// Ignores the thing; nil hides the button, for a popover with no
-    /// controller (a render test that is not about it).
+    /// controller (a render test that is not about it). The Docker group
+    /// never has the button (showsIgnore).
     var ignore: (() -> Void)?
+    /// The Docker group as it shows, when `thing` is the group: the card
+    /// takes the words of its main entry and the summary of its entries
+    /// (ruling R571). The icon and the open button stay those of the group.
+    var group: ShownDockerGroup?
+
+    /// The thing whose words the card says.
+    private var words: Thing { group?.main ?? thing }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -33,7 +41,7 @@ struct NextUpCard: View {
                         .font(Theme.font(11, .medium))
                         .kerning(0.66)
                         .foregroundStyle(Theme.accent)
-                    RowTitleText(thing: thing, size: 17, weight: .semibold, lighter: .medium)
+                    RowTitleText(thing: words, size: 17, weight: .semibold, lighter: .medium)
                         .foregroundStyle(Theme.text)
                         // Three lines hold the longest titles of the owner's
                         // Mac; the full title is in the detail view.
@@ -42,7 +50,7 @@ struct NextUpCard: View {
                     reasonLine
                 }
             }
-            let lines = cardLines(thing)
+            let lines = cardLines(thing, group: group)
             if !lines.isEmpty {
                 CardStepLines(lines: lines)
             }
@@ -77,8 +85,8 @@ struct NextUpCard: View {
     /// color, then "· " and the full effort words. It is one Text, so it
     /// wraps as text and never cuts the effort.
     private var reasonLine: some View {
-        let sign = ReasonSign.of(thing)
-        return Text("\(Image(systemName: sign.symbol)) \(thing.reason.label)\(Text(" · \(thing.effort.label)").foregroundStyle(Theme.muted))")
+        let sign = ReasonSign.of(words)
+        return Text("\(Image(systemName: sign.symbol)) \(words.reason.label)\(Text(" · \(words.effort.label)").foregroundStyle(Theme.muted))")
             .font(Theme.font(12))
             .foregroundStyle(sign.color)
             .fixedSize(horizontal: false, vertical: true)
@@ -100,7 +108,7 @@ struct NextUpCard: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if let ignore {
+            if let ignore, showsIgnore(thing) {
                 Button(action: ignore) {
                     Text("Ignore")
                         .font(Theme.font(12, .medium))
@@ -159,6 +167,17 @@ struct CardStepLines: View {
                         .fixedSize(horizontal: false, vertical: true)
                 case .command(let text, let copy):
                     CodeBlock(text: text, copyText: copy, copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
+                case .summary(let text):
+                    Text(text)
+                        .font(Theme.font(12, .medium))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .folder(let folder):
+                    Text("In \(folder)")
+                        .font(Theme.font(11))
+                        .foregroundStyle(Theme.quiet)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 case .more:
                     Text("…")
                         .font(Theme.font(12))
