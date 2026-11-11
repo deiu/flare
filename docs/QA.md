@@ -779,6 +779,18 @@ On 2026-11-11 the owner asked to leave linked Git worktrees out of the code scan
 
 Tell the agent what looks wrong.
 
+## 4u. Window heights, please verify
+
+On 2026-11-11 the owner saw the popover panel keep its old height after its content got shorter, and the Settings window open once as a strip as tall as its tab bar. An agent built the fixes (rulings R662 and R663), tested with views in test windows and test panels; three fresh review agents checked them. No test could open the real MenuBarExtra panel, so these steps are the only check of R663. Do them on macOS 26 and on the macOS 15 Mac.
+
+1. **Settings.** Open Settings straight on Health with the footer's "Details" link, and then each tab (General, Code folders, Agent access, Health, Sources, About). No tab is a strip with only the tab bar. A long Health page opens at its full height, at most about 590 points.
+2. **A shorter popover.** Open a long detail view (many flaws), then go back. The panel takes the height of the main view, with its top under the menu bar, no empty band above or below the content, and the top row fully visible.
+3. **A fix while it shows.** With the popover open, fix or ignore a thing so that "Then" gets shorter. The panel gets shorter at once.
+4. **A scan while it is closed.** Close the popover, let a scan remove things, and open it again. The panel opens at the new height.
+5. **No fight.** Open the whole list, then go back, several times. The panel does not jump or flicker on open, and Activity Monitor shows Flare idle while the popover is open.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

@@ -42,7 +42,8 @@ private func render(_ view: some View, name: String) throws -> CGImage {
 /// never shown. ImageRenderer draws nothing for a view that holds a
 /// ScrollView, because AppKit draws the scroll view; a hosting view lets
 /// AppKit draw it. The window size follows the view, after the view had
-/// turns to measure itself (CappedScroll sets its height in a second pass).
+/// turns to lay itself out, so a view that changes its height after the
+/// first pass is drawn at the height that it settles on.
 @MainActor
 private func renderInWindow(_ view: some View, name: String) async throws -> CGImage {
     let hosting = NSHostingView(rootView: view.frame(width: popoverWidth).environment(\.colorScheme, .dark))
@@ -215,7 +216,7 @@ private func inEngineOrder(_ rows: [String]) throws -> [String] {
 /// and the engine note. The fixture has neither. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func flawsOutput() throws -> ScanOutput {
+func flawsOutput() throws -> ScanOutput {
     let editorFlaws = [
         flawJSON(
             "CVE-2026-21001", "Remote code execution through a crafted workspace file that runs a task when the folder opens",

@@ -37,14 +37,16 @@ struct HealthTab: View {
         // the whole tab, not one for the parts below the last scan: a clear
         // page has no parts, and a growth taller than the parts would still
         // run past the bottom.
-        CappedScroll(maxHeight: lastScanHeight + 16 + Self.maxPartsHeight, shrinks: true) {
+        // The cap is the height of the Last scan section, plus the padding,
+        // plus the most that the parts add. The section is given as the base
+        // of the cap, so the cap is right on the first layout pass (R662).
+        // The base never scans: its "Scan now" would spin out of sight while
+        // a scan runs, and both states of the button have the same height.
+        CappedScroll(maxHeight: 16 + Self.maxPartsHeight, shrinks: true) {
+            lastScan(page: page, now: now, scanning: false)
+        } content: {
             VStack(alignment: .leading, spacing: 0) {
-                LastScanSection(
-                    page: page, reason: reasonLine(store.flatMap(ScanReasonRecord.load(from:)), lastScan: page.lastScan),
-                    footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
-                    now: now, scanning: presenter.screen.scanning,
-                    laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lastScanHeight = $0 }
+                lastScan(page: page, now: now)
                 if page.lastScan != nil {
                     if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
                         HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
@@ -59,6 +61,14 @@ struct HealthTab: View {
         .frame(width: settingsWidth, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
+    }
+
+    private func lastScan(page: HealthPage, now: Date, scanning: Bool? = nil) -> some View {
+        LastScanSection(
+            page: page, reason: reasonLine(store.flatMap(ScanReasonRecord.load(from:)), lastScan: page.lastScan),
+            footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
+            now: now, scanning: scanning ?? presenter.screen.scanning,
+            laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
     }
 
     private func parts(_ page: HealthPage) -> some View {
@@ -103,10 +113,6 @@ struct HealthTab: View {
     /// padding as well, so the first size of the window is the one it had
     /// when only these parts scrolled (R380).
     private static let maxPartsHeight: CGFloat = 500
-
-    /// The height of the last scan section, measured, so that the cap
-    /// follows the section and the first size stays as it was.
-    @State private var lastScanHeight: CGFloat = 0
 }
 
 /// LastScanSection is the top of the tab: when the last scan ran and how

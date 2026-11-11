@@ -268,8 +268,9 @@ func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Boo
 }
 
 /// renderMeasured draws `view` as renderSettings does, after the view had
-/// turns to measure itself: CappedScroll sets its height in a second pass,
-/// so one layout would draw it 1 point tall. The hosting view sits in no
+/// turns to measure itself: the Health tab sets the cap of its scroll from
+/// the measured height of its last scan section in a second pass, so one
+/// layout would draw a long page shorter. The hosting view sits in no
 /// window.
 @MainActor
 private func renderMeasured(_ view: some View, name: String) async throws -> CGSize {
@@ -438,7 +439,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
 /// `errors` error lines, `items` apps that the mapping does not know, the
 /// stale shards `stale` and, when given, the end of the feed, its last read
 /// and its source.
-private func healthOutput(
+func healthOutput(
     feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:], expires: String? = nil,
     checked: String? = nil, source: String? = nil
 ) throws -> ScanOutput {

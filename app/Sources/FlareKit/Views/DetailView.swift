@@ -35,8 +35,6 @@ public struct DetailView: View {
     /// Launch Services lookup, so it is made when the view appears and when
     /// the place changes, never in `body`.
     @State private var editors: [EditorApp] = []
-    /// The height of the part that stays, which the scroll area gives up.
-    @State private var pinnedHeight: CGFloat = 0
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
@@ -71,15 +69,14 @@ public struct DetailView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // The top stays in place and only what the update fixes, and
-            // what comes below it, scrolls (owner, 2026-11-10). The top is
-            // measured, so the scroll area takes the rest of the height
-            // cap. Only a top so tall that less than `minScrollHeight` is
-            // left makes the view taller than the cap (ruling R532).
+        // The top stays in place and only what the update fixes, and what
+        // comes below it, scrolls (owner, 2026-11-10). The scroll area takes
+        // the rest of the height cap. Only a top so tall that less than
+        // `minScrollHeight` is left makes the view taller than the cap
+        // (ruling R532).
+        PinnedTop(total: heightCap) {
             pinned
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedHeight = $0 }
-            CappedScroll(maxHeight: Self.scrollCap(total: heightCap, pinned: pinnedHeight)) {
+            ScrollView {
                 scrolling
             }
         }
@@ -90,13 +87,43 @@ public struct DetailView: View {
         .onChange(of: thing.plan) { folding = PlanFolding() }
     }
 
+    /// PinnedTop puts the top of the view over the scroll of the rest, and
+    /// gives the scroll what the top leaves of `total` (scrollCap), up to
+    /// the height of its content. Both heights come from one layout pass.
+    /// A stored measure of the top starts at 0, so on the first pass the
+    /// view asked for the whole cap and then got shorter, and the popover's
+    /// panel could keep the first height (R662).
+    private struct PinnedTop: Layout {
+        let total: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard subviews.count == 2 else { return .zero }
+            let ideal = ProposedViewSize(width: proposal.width, height: nil)
+            let top = subviews[0].sizeThatFits(ideal)
+            // A ScrollView asked for its ideal height answers with the
+            // height of its content.
+            let scroll = subviews[1].sizeThatFits(ideal)
+            let cap = DetailView.scrollCap(total: total, pinned: top.height)
+            return CGSize(width: max(top.width, scroll.width), height: top.height + min(max(scroll.height, 1), cap))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard subviews.count == 2 else { return }
+            let top = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: top))
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + top),
+                proposal: ProposedViewSize(width: bounds.width, height: max(bounds.height - top, 0)))
+        }
+    }
+
     /// The least height of the scroll area, so a pinned top that grows
     /// (a long title, a long reason) never leaves a strip with no room.
-    static let minScrollHeight: CGFloat = 120
+    nonisolated static let minScrollHeight: CGFloat = 120
 
     /// scrollCap is the height of the scroll area: what is left of `total`
     /// under the pinned top, and never less than `minScrollHeight`.
-    static func scrollCap(total: CGFloat, pinned: CGFloat) -> CGFloat {
+    nonisolated static func scrollCap(total: CGFloat, pinned: CGFloat) -> CGFloat {
         max(total - pinned, minScrollHeight)
     }
 
