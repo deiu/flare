@@ -77,10 +77,15 @@ private func classifyCode(_ path: String, below folder: String, flags: FileEvent
     if !flags.isDisjoint(with: [.mustRescan, .rootChanged]) { return true }
     guard let last = parts.last else { return false }
     if nameCounts(last, in: list) { return true }
-    // A project that moved or left: a folder at depth 1 or 2 that is
-    // renamed or removed. A new folder needs no scan until a lock file or a
+    // A project that moved: a folder at depth 1 or 2 that is renamed (moved
+    // or put in the Trash) gives one event for the folder alone. A removed
+    // folder does not count by itself: depth 2 is also a folder inside a
+    // project, such as the `coverage`, `.nyc_output` or `.nuxt` that a test
+    // or build run removes, and a removed project still counts through its
+    // lock files, which file events report by name (R588 as narrowed by the
+    // final review). A new folder needs no scan until a lock file or a
     // `.git` shows up in it.
-    return flags.contains(.isDir) && parts.count <= 2 && !flags.isDisjoint(with: [.renamed, .removed])
+    return flags.contains(.isDir) && parts.count <= 2 && flags.contains(.renamed)
 }
 
 /// isExcluded says whether the path lies under an exclusion that is inside

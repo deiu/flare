@@ -281,13 +281,49 @@
       "want": "code"
     },
     {
-      "why": "a project folder removed at depth 2",
+      "why": "a project folder renamed at depth 2",
+      "path": "code0:group/proj",
+      "flags": [
+        "renamed",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a project folder removed at depth 2: its lock files count by their own events",
       "path": "code0:group/proj",
       "flags": [
         "removed",
         "dir"
       ],
-      "want": "code"
+      "want": "none"
+    },
+    {
+      "why": "a coverage folder that a test run removes",
+      "path": "code0:repo/coverage",
+      "flags": [
+        "removed",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "an .nyc_output folder that nyc removes",
+      "path": "code0:repo/.nyc_output",
+      "flags": [
+        "removed",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a .nuxt folder that Nuxt removes",
+      "path": "code0:repo/.nuxt",
+      "flags": [
+        "removed",
+        "dir"
+      ],
+      "want": "none"
     },
     {
       "why": "a README",
