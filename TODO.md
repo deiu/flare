@@ -41,7 +41,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 
 | Task | State | Commits |
 |---|---|---|
-| 1. The manifest check | Not started | |
+| 1. The manifest check | Done, reviewed | `0f5727c`, `cfd0433` |
 | 2. The watch list and the names that count | Not started | |
 | 3. The Docker event stream | Not started | |
 | 4. The scheduler merges, queues and keeps a daily scan | Not started | |
