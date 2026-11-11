@@ -543,6 +543,23 @@ func groupRelative(c inventory.Component, abs, repoRel string) string {
 	return r
 }
 
+// RunInStepOf gives the absolute lock folder of a code dependency and the
+// "Run this in" step that its action has for that folder, or "" and "" when
+// the component has no lock folder or its folder is the group root, which
+// gets no such step. The MCP layer compares the first step of an action with
+// this step, so it never matches on free text.
+func RunInStepOf(c inventory.Component) (folder, step string) {
+	abs, repoRel := lockFolder(c)
+	if abs == "" {
+		return "", ""
+	}
+	rel := groupRelative(c, abs, repoRel)
+	if rel == "" {
+		return abs, ""
+	}
+	return abs, RunInStep(rel)
+}
+
 // UnsafeNote is the step of a package whose name or version is not safe to
 // paste in a shell.
 const UnsafeNote = "Flare gives no command, because the name or the version of this package has characters that are not safe to paste in a shell."

@@ -100,7 +100,7 @@ func (s *server) tools() []namedTool {
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
 			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). Every page also gives the updates done since the last summary and the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow."}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
 			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings."}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
@@ -172,10 +172,90 @@ func (s *server) lastOutput(a toolArgs) (finding.Output, error) {
 		}
 		return finding.Output{}, fail(codeNoScan, "no scan has finished yet; call flare_scan")
 	}
+	dropRunIn(&out)
 	if a.cache != nil {
 		a.cache.out, a.cache.ok = out, true
 	}
 	return out, nil
+}
+
+// dropRunIn leaves out, in every action of the output, the first step when
+// it is the "Run this in" step of the action's own folder: the action gives
+// `folder`, so the step only repeats it (agent dry run 3, P12). The step is
+// found by comparing with finding.RunInStepOf of a component that has that
+// folder, not by its words. It changes the copy that the tools read; the saved
+// scan keeps the step, because the app reads it.
+func dropRunIn(out *finding.Output) {
+	type key struct{ folder, step string }
+	repeats := map[key]bool{}
+	for _, list := range [][]finding.Finding{out.Findings, out.Marked} {
+		for _, f := range list {
+			if folder, step := finding.RunInStepOf(f.Component); step != "" {
+				repeats[key{folder, step}] = true
+			}
+		}
+	}
+	if len(repeats) == 0 {
+		return
+	}
+	trim := func(a finding.Action) (finding.Action, bool) {
+		if a.Folder == "" || len(a.Steps) == 0 || !repeats[key{a.Folder, a.Steps[0]}] {
+			return a, false
+		}
+		a.Steps = slices.Clone(a.Steps[1:])
+		return a, true
+	}
+	for _, list := range [][]finding.Finding{out.Findings, out.Marked} {
+		for i := range list {
+			list[i].Action, _ = trim(list[i].Action)
+		}
+	}
+	for i := range out.Actions {
+		out.Actions[i].Action, _ = trim(out.Actions[i].Action)
+	}
+	// The updates are raw JSON: read them only to change an action, and keep
+	// the bytes of an update that has none to change.
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(out.Things, &list) != nil {
+		return
+	}
+	changed := false
+	trimRaw := func(raw json.RawMessage) (json.RawMessage, bool) {
+		var a finding.Action
+		if json.Unmarshal(raw, &a) != nil {
+			return raw, false
+		}
+		a, ok := trim(a)
+		if !ok {
+			return raw, false
+		}
+		body, err := json.Marshal(a)
+		return body, err == nil
+	}
+	for _, t := range list {
+		if raw, ok := trimRaw(t["action"]); ok {
+			t["action"], changed = raw, true
+		}
+		var actions []json.RawMessage
+		if json.Unmarshal(t["actions"], &actions) != nil {
+			continue
+		}
+		touched := false
+		for i, raw := range actions {
+			if r, ok := trimRaw(raw); ok {
+				actions[i], touched = r, true
+			}
+		}
+		if touched {
+			t["actions"], _ = json.Marshal(actions)
+			changed = true
+		}
+	}
+	if changed {
+		if body, err := json.Marshal(list); err == nil {
+			out.Things = body
+		}
+	}
 }
 
 // dataState returns the errors of the saved scan and whether it was
@@ -552,8 +632,42 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 		small = append(small, m)
 	}
 	fields["last_scan"], fields["updates"] = out.Generated, small
-	fields["done"], fields["progress"] = orEmpty(out.Done, `[]`), orEmpty(out.Progress, `{}`)
+	fields["progress"] = orEmpty(out.Progress, `{}`)
+	// The done updates come on the first page only, and follow the filters
+	// of the open ones (agent dry run 3, P10; this changes R468): a later
+	// page would repeat them, and a filter on one kind would still give the
+	// old rows of every other kind.
+	if p.offset == 0 {
+		done, err := doneOf(out.Done, a)
+		if err != nil {
+			return nil, err
+		}
+		fields["done"] = done
+	}
 	return fields, nil
+}
+
+// doneOf gives the done updates of the saved scan that pass the when, place
+// and kind filters of a.
+func doneOf(raw json.RawMessage, a toolArgs) ([]json.RawMessage, error) {
+	var list []map[string]json.RawMessage
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("read the done updates of the saved scan: %w", err)
+		}
+	}
+	out := []json.RawMessage{}
+	for _, d := range list {
+		if a.When != "" && field(d, "when") != a.When || a.Place != "" && field(d, "place") != a.Place || a.Kind != "" && field(d, "kind") != a.Kind {
+			continue
+		}
+		body, err := json.Marshal(d)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, body)
+	}
+	return out, nil
 }
 
 // firstCommand is the first command of the fix plan of a repo, with the

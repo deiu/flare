@@ -972,3 +972,148 @@ func TestAGroupThatDoesNotDecodeIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// withDone saves a scan of fs whose done list is done.
+func withDone(t *testing.T, fs []finding.Finding, done []things.Done) engine.Options {
+	t.Helper()
+	o := testOptions(t)
+	enable(t, o)
+	out := outputOf(t, fs, testNow)
+	var err error
+	if out.Done, err = json.Marshal(done); err != nil {
+		t.Fatal(err)
+	}
+	saveOutput(t, o, out)
+	return o
+}
+
+// TestTheDoneUpdatesFollowTheFiltersAndComeOnTheFirstPageOnly checks that
+// flare_updates gives a done update only when it passes the same when, place
+// and kind filters as an open one (a filter on kind repo gave 13 old app
+// rows in the dry run, agent dry run 3, P10), and only on the first page,
+// while the progress counts stay on every page.
+func TestTheDoneUpdatesFollowTheFiltersAndComeOnTheFirstPageOnly(t *testing.T) {
+	done := []things.Done{
+		{ID: "repo|/old", Name: "old", Place: "code", Kind: "repo", When: "today", DoneAt: testNow},
+		{ID: "app|Old", Name: "Old", Place: "mac", Kind: "app", When: "later", DoneAt: testNow},
+	}
+	o := withDone(t, twoRepos(), done)
+	c := startServer(t, o)
+	doneIDs := func(args map[string]any) (ids []string, present, progress bool) {
+		t.Helper()
+		r := c.tool("flare_updates", args)
+		var got []struct{ ID string }
+		_, present = r.body["done"]
+		_, progress = r.body["progress"]
+		if present {
+			decode(t, r, "done", &got)
+		}
+		for _, d := range got {
+			ids = append(ids, d.ID)
+		}
+		return ids, present, progress
+	}
+	tests := []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"no filter", nil, []string{"repo|/old", "app|Old"}},
+		{"kind", map[string]any{"kind": "repo"}, []string{"repo|/old"}},
+		{"place", map[string]any{"place": "mac"}, []string{"app|Old"}},
+		{"when", map[string]any{"when": "later"}, []string{"app|Old"}},
+		{"a filter that no done update passes", map[string]any{"kind": "docker"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, present, progress := doneIDs(tt.args)
+			if !present || !progress || !slices.Equal(got, tt.want) {
+				t.Errorf("done = %v (present %v), progress present %v; want %v", got, present, progress, tt.want)
+			}
+		})
+	}
+
+	r := c.tool("flare_updates", map[string]any{"limit": 1})
+	var next *string
+	decode(t, r, "next_cursor", &next)
+	if next == nil {
+		t.Fatal("the first page has no next cursor")
+	}
+	second := c.tool("flare_updates", map[string]any{"limit": 1, "cursor": *next})
+	if _, ok := second.body["done"]; ok {
+		t.Errorf("page 2 has done = %s; want no done", second.body["done"])
+	}
+	if _, ok := second.body["progress"]; !ok {
+		t.Error("page 2 has no progress; progress stays on every page")
+	}
+}
+
+// groupedDep is a finding of a package in a lock file below the group
+// folder /code/proj of a repo that is above it, with the steps that the
+// scan gives the action: the "Run this in" step first. The scan output has
+// this step; the MCP answers leave it out when the action gives the folder
+// (agent dry run 3, P12).
+func groupedDep(name, vuln, rel string) finding.Finding {
+	f := depFinding("/code", name, vuln, finding.Top, feed.SeverityHigh)
+	f.Component.Location.Group = "/code/proj"
+	f.Component.Dep.LockFile = "proj/" + rel + "/package-lock.json"
+	f.Action.Folder = "/code/proj/" + rel
+	f.Action.Steps = []string{finding.RunInStep(rel), "Commit the updated lock file."}
+	f.Key = finding.Key(f.Component, finding.KindVuln, vuln)
+	return f
+}
+
+// TestTheMCPAnswersLeaveOutTheRunThisInStepOfTheActionFolder checks that an
+// action that gives its folder has no first step that only repeats it, in
+// every tool that gives an action, and that the saved scan keeps the step,
+// because the app reads it.
+func TestTheMCPAnswersLeaveOutTheRunThisInStepOfTheActionFolder(t *testing.T) {
+	fs := []finding.Finding{
+		groupedDep("alpha", "CVE-2026-0001", "web"),
+		// The first step is not the step of the folder of this action.
+		groupedDep("beta", "CVE-2026-0002", "api"),
+	}
+	fs[1].Action.Steps = []string{finding.RunInStep("elsewhere"), "Commit the updated lock file."}
+	o, saved := savedScan(t, fs)
+	c := startServer(t, o)
+
+	steps := func(a finding.Action) string { return strings.Join(a.Steps, "|") }
+	wantAlpha := "Commit the updated lock file."
+	wantBeta := finding.RunInStep("elsewhere") + "|Commit the updated lock file."
+
+	var acts []struct{ Action finding.Action }
+	decode(t, c.tool("flare_actions", nil), "actions", &acts)
+	if len(acts) != 2 {
+		t.Fatalf("%d actions, want 2", len(acts))
+	}
+	for _, e := range acts {
+		want := wantAlpha
+		if strings.Contains(e.Action.Title, "beta") {
+			want = wantBeta
+		}
+		if got := steps(e.Action); got != want {
+			t.Errorf("flare_actions: %s steps = %q, want %q", e.Action.Title, got, want)
+		}
+	}
+
+	var fnd finding.Finding
+	decode(t, c.tool("flare_finding", map[string]any{"key": fs[0].Key}), "finding", &fnd)
+	if got := steps(fnd.Action); got != wantAlpha {
+		t.Errorf("flare_finding steps = %q, want %q", got, wantAlpha)
+	}
+
+	var upd struct {
+		Action  finding.Action
+		Actions []finding.Action
+	}
+	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/code/proj"}), "update", &upd)
+	for _, a := range append([]finding.Action{upd.Action}, upd.Actions...) {
+		if a.Folder == "/code/proj/web" && steps(a) != wantAlpha {
+			t.Errorf("flare_update: web action steps = %q, want %q", steps(a), wantAlpha)
+		}
+	}
+
+	if got := steps(saved.Findings[0].Action); got != finding.RunInStep("web")+"|"+wantAlpha {
+		t.Errorf("the saved scan has steps %q; the app needs the Run this in step", got)
+	}
+}
