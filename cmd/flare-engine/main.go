@@ -30,18 +30,23 @@ const (
 	// was written. It is its own code, so the app can say that the thing
 	// changed, and not show it as a failure of the engine.
 	exitThingChanged = 7
-	exitUsage        = 64 // no subcommand or an unknown one
+	// exitNotNewer: `feed-check` found no newer feed: a 304, or a verified
+	// manifest whose seq is not higher than the stored one (R584). It is not
+	// a failure: the app then starts no scan. It is not 2, which already
+	// means "an area failed" on scan.
+	exitNotNewer = 8
+	exitUsage    = 64 // no subcommand or an unknown one
 )
 
 // buildKeys gives the feed keys of the build to the engine options. Nil means
 // feedtrust.Keys; a test replaces it to give the test key or no key.
 var buildKeys func() ([]ed25519.PublicKey, error)
 
-const usage = "usage: flare-engine <sync|scan|last|mark|tomorrow|summary|agent|folders|settings|mcp> [flags]"
+const usage = "usage: flare-engine <sync|feed-check|scan|last|mark|tomorrow|summary|agent|folders|settings|mcp> [flags]"
 
 // subcommands has gocall too, which usage does not show: it is the child
 // process of the Go call check, which only the engine starts.
-var subcommands = []string{"sync", "scan", "last", "mark", "tomorrow", "summary", "agent", "folders", "settings", "mcp", "gocall"}
+var subcommands = []string{"sync", "feed-check", "scan", "last", "mark", "tomorrow", "summary", "agent", "folders", "settings", "mcp", "gocall"}
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -60,6 +65,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "sync":
 		return syncCmd(args[1:], stdout, stderr)
+	case "feed-check":
+		return feedCheckCmd(args[1:], stdout, stderr)
 	case "scan":
 		return scanCmd(args[1:], stdout, stderr)
 	case "last":
