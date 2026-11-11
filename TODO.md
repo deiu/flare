@@ -40,6 +40,12 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4q (with 4o and 4p, the same build).
 - Left, small: the review minors not fixed (the wake order race, a cut Docker stream that gives one scan per feed tick, the exit codes 8 and 9 copied from Go with nothing tying them, `stop()` of the FSEvents source on the caller's thread, `reasonLine` in `Engine/`, a silent default in `SettingsView.init`).
 
+## 3a. Agent dry run 3 fixes: built, waiting for the owner's check
+
+- Built on 2026-11-11 on the branch `deiu/dry-run` (not pushed): Tasks 1 to 7 of `docs/superpowers/plans/2026-11-11-agent-dry-run-3-fixes.md`, rulings R603 to R621. Go, Swift and Docs pass. The engine `cacheVersion` is 28; the output `schema` stays 4.
+- **Owner:** `make app`, `make install`, then `docs/QA.md` section 4r, and `docs/DECISIONS.md` section 4, item 22.
+- Left, small: a pnpm lock file older than version 9 gives no parents (R615); the 1 MiB cap of the parent `package.json` read has no test (a cut read fails the JSON parse anyway); the repo plan step notes do not repeat the moved-target step of R614 (the action has it).
+
 ## 4. The owner's checks and the watch list
 
 - **The feed workflow restored an old state (fixed 2026-11-11).** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. The cause was `state.sh put`. `read_pointer` wrote the old pointer into the file that held the new pointer. Thus each `put` uploaded the old pointer again, and `current` never moved after the handover. The last-modified time of `current` (22:26:12 UTC) was the time of the failed run's save. Fixed in `deploy/ci/state.sh`, with the test `TestStateSecondPutMovesThePointerToItsArchive`. An agent, with the owner's permission for this session, set `current` to `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35, checked with `state.sh get`); the three archives stay in the bucket. Also built with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). **Owner:** enable the workflow (`gh workflow enable feed.yml`), and check after two runs that the second one restored the archive of the first. Docker group Task 12 numbers any new ruling from R579.
