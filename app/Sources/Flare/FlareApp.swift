@@ -18,7 +18,7 @@ struct FlareApp: App {
     var body: some Scene {
         MenuBarExtra {
             // The header says "Checked 2 min ago", and turns it warm when a
-            // regular scan was missed; the timeline redraws it each minute
+            // safety scan was missed; the timeline redraws it each minute
             // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 PopoverView(
@@ -228,13 +228,14 @@ final class AppModel: ObservableObject {
         // The date in the mark reason is always Gregorian, whatever calendar
         // the Mac uses, and its day is the day of the Mac's time zone (R538,
         // R550; in place of the plan's `.autoupdatingCurrent`, which takes
-        // the Mac's calendar too). A Show again starts its scan
-        // through the scheduler, so it never runs next to another scan.
+        // the Mac's calendar too). A Show again asks the scheduler for its
+        // scan, so it never runs next to another scan, and one asked while a
+        // scan runs waits for it (R590).
         var markCalendar = Calendar(identifier: .gregorian)
         markCalendar.timeZone = .current
         let ignore = IgnoreController(
             runner: runner, store: DefaultsChoiceStore(), calendar: markCalendar, now: Date.init,
-            sleep: { try await ContinuousClock().sleep(for: $0) }, scanNow: { [scheduler] in scheduler.scanNow() })
+            sleep: { try await ContinuousClock().sleep(for: $0) }, scanNow: { [scheduler] in scheduler.request(.showAgain) })
         self.ignore = ignore
         // Only a scan that started after a mark was written applies it, so
         // the controller keeps the start of each scan of the scheduler.
@@ -245,13 +246,8 @@ final class AppModel: ObservableObject {
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [presenter, teller, blind, ignore] result, recorded in
+        scheduler.onResult = { [presenter, teller, blind] result, recorded, _ in
             presenter.apply(result, now: Date())
-            // The controller settles its entries against this result after
-            // the presenter shows it, and runs the writes that waited for
-            // the lock. Only a scan of the scheduler reaches it: the output
-            // of `last` below says nothing about when the marks were written.
-            Task { await ignore.scanEnded(result) }
             Task {
                 if !(await teller.scanFinished(result, recorded: recorded)) {
                     presenter.notificationFailed()
@@ -270,13 +266,21 @@ final class AppModel: ObservableObject {
                 break
             }
         }
+        // The controller settles its entries against this result after
+        // the presenter shows it, and runs the writes that waited for the
+        // lock. The scheduler waits for it before the next scan, so a
+        // pending scan never takes the lock from those writes (R591). Only
+        // a scan of the scheduler reaches it: the output of `last` below
+        // says nothing about when the marks were written.
+        scheduler.afterResult = { [ignore] result in await ignore.scanEnded(result) }
         self.scheduler = scheduler
-        // A change of the folders starts a scan through the scheduler, so it
-        // never runs next to the app's own scan (ruling R195). The folder
-        // list comes only from the person's action in the Settings window
-        // and from the engine; see FoldersModel.
+        // A change of the folders asks the scheduler for a scan, so it never
+        // runs next to the app's own scan (ruling R195), and one made while
+        // a scan runs waits for it (R590). The folder list comes only from
+        // the person's action in the Settings window and from the engine;
+        // see FoldersModel.
         folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
-            scheduler.scanNow()
+            scheduler.request(.folders)
         }
         // Access goes on only from the "Turn on" button of the tab's dialog,
         // never from a stored value or an argument; see AgentModel.
@@ -344,7 +348,7 @@ final class AppModel: ObservableObject {
             self?.objectWillChange.send()
         }
         // The person can change the permission in System Settings while
-        // Flare runs, and the scans read it only every 4 hours. So the app
+        // Flare runs, and a scan can be a day away (R593). So the app
         // reads it again when it becomes active (for example back from
         // System Settings after "Turn on") and when one of its windows
         // becomes key, which the popover's panel does when it opens. Both

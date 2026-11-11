@@ -63,7 +63,7 @@ public final class Teller: ObservableObject {
 
     /// refreshPermission reads the permission again and keeps it, and never
     /// asks. The person can change it in System Settings while Flare runs,
-    /// and the scans read it only every 4 hours, so the app calls this when
+    /// and a scan can be a day away (R593), so the app calls this when
     /// it becomes active or one of its windows (the popover) becomes key.
     /// Then the line "Notifications are off" is true when the person looks
     /// (Task 10). It never asks, because it runs each time the popover

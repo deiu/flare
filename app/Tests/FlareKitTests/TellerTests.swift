@@ -32,7 +32,7 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
     let runner = ScriptedRunner([], fallback: .output(try bannerOutput()))
     let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: teller.mayRecord)
     var recorded: [Bool] = []
-    scheduler.onResult = { _, record in recorded.append(record) }
+    scheduler.onResult = { _, record, _ in recorded.append(record) }
     scheduler.scanNow()
     await eventually("the scan") { recorded.count == 1 }
     #expect(runner.records == [false])
@@ -48,7 +48,7 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
     let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
     let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: teller.mayRecord)
     var results = 0
-    scheduler.onResult = { _, _ in results += 1 }
+    scheduler.onResult = { _, _, _ in results += 1 }
 
     scheduler.scanNow()
     await eventually("the first scan") { results == 1 }

@@ -136,14 +136,29 @@ private func detailOutput() throws -> ScanOutput {
 }
 
 // A last scan 23 hours old gives the longest time words that the header
-// shows ("Checked 23 hours ago"), so this picture is also the check that
-// the header holds them, the button, the gear and the quit button on one
-// line (Task 14).
+// shows ("Checked 23 hours ago"), so this picture is the check that the
+// header holds them, the button, the gear and the quit button on one line
+// (Task 14). With one safety scan a day, that age is in time, so the words
+// stay muted.
+@MainActor
+@Test func theHeaderHoldsItsLongestTimeWords() throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(23 * 3_600)
+    presenter.apply(.output(output), now: now)
+    #expect(!presenter.screen.scanIsOverdue(now: now))
+    let image = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-longest")
+    expectPopoverSized(image, minHeight: 100)
+}
+
+// A last scan 25 hours old means that the safety scan was missed (R594), so
+// the header time ("Checked yesterday") turns warm.
 @MainActor
 @Test func theHeaderShowsAnOverdueScanInWarmText() throws {
     let presenter = Presenter()
     let output = try smallOutput()
-    let now = output.generated.addingTimeInterval(23 * 3_600)
+    let now = output.generated.addingTimeInterval(25 * 3_600)
     presenter.apply(.output(output), now: now)
     #expect(presenter.screen.scanIsOverdue(now: now))
     let image = try render(

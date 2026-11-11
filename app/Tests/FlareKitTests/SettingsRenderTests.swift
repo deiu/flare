@@ -75,8 +75,8 @@ func theGeneralTabRenders(
 
 // The gear of the Settings window sits in the popover header (Task 14). The
 // header must still hold "Checked" and the age next to "Scan now" at the
-// ages that a person sees most, with a scan every 4 hours: minutes, a few
-// hours, and the longest words, 23 hours (owner, stage 1 polish). A person
+// ages that a person sees most, with a scan at least once a day: minutes, a
+// few hours, and the longest words, 23 hours (owner, stage 1 polish). A person
 // reads the PNG files for the word; the test asserts the size.
 @MainActor
 @Test(arguments: [(2_700.0, "header-45-min"), (10_800.0, "header-3-hours"), (82_800.0, "header-23-hours")] as [(Double, String)])

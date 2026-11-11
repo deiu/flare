@@ -45,7 +45,7 @@ public final class SummaryLoop {
     /// result does not add a second retry.
     private var retryPending = false
     /// When the loop last asked for a scan because the scan on screen was
-    /// missing or overdue. While it is younger than a regular interval, the
+    /// missing or overdue. While it is younger than a safety interval, the
     /// loop asks for no more (ruling R214): when scans fail, each check
     /// would else start a full scan, every 15 minutes.
     private var lastScanAsked: Date?
@@ -195,13 +195,13 @@ public final class SummaryLoop {
         // saved scan, and the summary uses it.
         let stale = presenter.output == nil || presenter.screen.scanIsOverdue(now: date)
         let askedRecently = lastScanAsked.map {
-            date.timeIntervalSince($0) < TimeInterval(Scheduler.regularInterval.components.seconds)
+            date.timeIntervalSince($0) < TimeInterval(Scheduler.safetyInterval.components.seconds)
         } ?? false
-        // After a scan that the loop asked for in the last regular interval,
+        // After a scan that the loop asked for in the last safety interval,
         // a stale screen means that the scans fail. The summary then runs
         // on the saved scan at once rather than wait: another scan would
-        // most likely fail too, and the day's summary would wait up to 4
-        // hours for nothing (ruling R214).
+        // most likely fail too, and the day's summary would wait up to a
+        // day for nothing (rulings R214 and R594).
         let askForScan = stale && !askedRecently
         if scheduler.isScanning || askForScan {
             if askForScan { lastScanAsked = date }

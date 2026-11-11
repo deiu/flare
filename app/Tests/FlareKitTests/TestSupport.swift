@@ -101,7 +101,7 @@ func settle() async {
 }
 
 /// TestClock is a clock that moves only when the test calls advance, so a
-/// test of the 4 hour schedule runs at once.
+/// test of the daily safety scan or the quiet time runs at once.
 final class TestClock: Clock, Sendable {
     struct Instant: InstantProtocol {
         var offset: Duration

@@ -510,14 +510,14 @@ func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
     #expect(presenter.screen.lastScan == out.generated)
 }
 
-// The app scans every 4 hours, so a last scan more than 4 hours 30 minutes
-// old means that a scan was missed, and the header time turns warm.
+// The app scans at least once a day, so a last scan more than 24 hours 30
+// minutes old means that a scan was missed, and the header time turns warm.
 @MainActor
 @Test(arguments: [
-    (4.5 * 3_600, false),
-    (4.5 * 3_600 + 1, true),
+    (24.5 * 3_600, false),
+    (24.5 * 3_600 + 1, true),
 ] as [(TimeInterval, Bool)])
-func theLastScanIsOverdueAfterFourAndAHalfHours(age: TimeInterval, overdue: Bool) throws {
+func theLastScanIsOverdueAfterADayAndAHalfHour(age: TimeInterval, overdue: Bool) throws {
     let presenter = shown(try output())
     let lastScan = try #require(presenter.screen.lastScan)
     #expect(presenter.screen.scanIsOverdue(now: lastScan + age) == overdue)

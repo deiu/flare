@@ -3,7 +3,7 @@ import Testing
 
 @testable import FlareKit
 
-private let fourHours = Duration.seconds(4 * 3600)
+private let oneDay = Duration.seconds(24 * 3600)
 private let fiveMinutes = Duration.seconds(300)
 
 // The first part runs a real child process; the time limit makes a runner
@@ -25,14 +25,14 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let scheduler = Scheduler(runner: runner, clock: clock)
     var results: [ScanResult] = []
     var starts = 0
-    scheduler.onResult = { result, _ in results.append(result) }
+    scheduler.onResult = { result, _, _ in results.append(result) }
     scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan") { results.count == 1 }
     #expect(scheduler.retryPending)
 
     for retry in 1...2 {
-        // The 4 hour schedule and the retry.
+        // The daily wait and the retry.
         await clock.waitForSleepers(2)
         clock.advance(by: fiveMinutes - .seconds(1))
         await settle()
@@ -43,14 +43,15 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     #expect(results.map(\.isLocked) == [true, true, false])
     #expect(!scheduler.retryPending, "an output must end the retries")
 
-    // Only the regular scan comes next, 4 hours after the start.
-    clock.advance(by: fourHours - fiveMinutes * 2 - .seconds(1))
+    // Only the daily scan comes next, a day after the start of the last
+    // scan, the second retry.
+    clock.advance(by: oneDay - .seconds(1))
     await settle()
     #expect(runner.calls == 3)
     clock.advance(by: .seconds(1))
-    await eventually("the regular scan") { results.count == 4 }
-    // The scan at start, both retries and the regular scan each tell the
-    // app that a scan starts, so "Scan now" shows "Scanning…" for each.
+    await eventually("the daily scan") { results.count == 4 }
+    // The scan at start, both retries and the daily scan each tell the app
+    // that a scan starts, so "Scan now" shows "Scanning…" for each.
     #expect(starts == 4)
 }
 
@@ -61,7 +62,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let scheduler = Scheduler(runner: runner, clock: TestClock())
     var results: [ScanResult] = []
     var starts = 0
-    scheduler.onResult = { result, _ in results.append(result) }
+    scheduler.onResult = { result, _, _ in results.append(result) }
     scheduler.onScanStart = { starts += 1 }
     scheduler.start()
     await eventually("the first scan to start") { runner.calls == 1 }
@@ -85,27 +86,6 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     #expect(starts == 2)
 }
 
-@MainActor
-@Test func theSchedulerScansAgainAfterFourHours() async throws {
-    let clock = TestClock()
-    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
-    let scheduler = Scheduler(runner: runner, clock: clock)
-    var results: [ScanResult] = []
-    scheduler.onResult = { result, _ in results.append(result) }
-    scheduler.start()
-    await eventually("the scan at start") { results.count == 1 }
-    await clock.waitForSleepers(1)
-
-    // A scan that starts too early starts in another task; settle lets it
-    // run before the check.
-    clock.advance(by: fourHours - .seconds(1))
-    await settle()
-    #expect(runner.calls == 1)
-    clock.advance(by: .seconds(1))
-    await eventually("the scan after 4 hours") { results.count == 2 }
-    #expect(runner.calls == 2)
-}
-
 // The person can turn notifications off at any time, so the scheduler asks
 // the gate at the start of every scan and never keeps an answer (R180). The
 // scan at start, the locked retry and "Scan now" each ask; a scan records
@@ -117,11 +97,11 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     var answers = [true, false, true]
     let scheduler = Scheduler(runner: runner, clock: clock, mayRecord: { answers.removeFirst() })
     var recorded: [Bool] = []
-    scheduler.onResult = { _, record in recorded.append(record) }
+    scheduler.onResult = { _, record, _ in recorded.append(record) }
     scheduler.start()
     await eventually("the scan at start") { recorded.count == 1 }
 
-    // The 4 hour schedule and the locked retry.
+    // The daily wait and the locked retry.
     await clock.waitForSleepers(2)
     clock.advance(by: fiveMinutes)
     await eventually("the locked retry") { recorded.count == 2 }
@@ -141,7 +121,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     let runner = ScriptedRunner([.failed("the first scan")], fallback: .failed("a second scan"), gate: gate)
     let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: { true })
     var results: [ScanResult] = []
-    scheduler.onResult = { result, _ in results.append(result) }
+    scheduler.onResult = { result, _, _ in results.append(result) }
 
     // With no scan running, scanResult starts one, as "Scan now" does.
     let first = Task { await scheduler.scanResult() }
@@ -157,5 +137,313 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     #expect(runner.records == [true])
     // The scan also goes to onResult, so the popover shows it.
     #expect(results.count == 1)
+    #expect(!scheduler.isScanning)
+}
+
+/// ReasonLog keeps the reasons of each scan that onResult gets, in order.
+@MainActor
+private final class ReasonLog {
+    var scans: [Set<ScanReason>] = []
+
+    func follow(_ scheduler: Scheduler) {
+        scheduler.onResult = { [unowned self] _, _, reasons in scans.append(reasons) }
+    }
+}
+
+// An install, a clone or an `npm install` writes many files over some
+// seconds; each write is an event, and the scheduler must give one scan for
+// the whole burst, only after 60 seconds with no new event (R590).
+@MainActor
+@Test func aBurstOfEventsGivesOneScanAfterSixtySecondsOfQuiet() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+
+    scheduler.event(.code)
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(30))
+    scheduler.event(.code)
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(29))
+    scheduler.event(.code)
+    await clock.waitForSleepers(1)
+    // The first event's 60 seconds ended at 60 and the second's at 90; only
+    // the last one counts.
+    clock.advance(by: .seconds(59))
+    await settle()
+    #expect(runner.calls == 0)
+    clock.advance(by: .seconds(1))
+    await eventually("the scan after the quiet time") { log.scans.count == 1 }
+    await settle()
+    #expect(runner.calls == 1)
+    #expect(log.scans == [[.code]])
+}
+
+// Review Focus 2: a burst that starts while a scan runs gives exactly one
+// more scan after that scan, with every reason that came meanwhile, never a
+// second engine process and never one scan per reason.
+@MainActor
+@Test func eventsDuringAScanQueueExactlyOneScanWithEveryReason() async throws {
+    let clock = TestClock()
+    let gate = Gate()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { runner.calls == 1 }
+
+    scheduler.event(.code)
+    // The daily wait of the scan at start, and the quiet time.
+    await clock.waitForSleepers(2)
+    clock.advance(by: .seconds(60))
+    await settle()
+    scheduler.event(.docker)
+    await clock.waitForSleepers(2)
+    clock.advance(by: .seconds(60))
+    await settle()
+    scheduler.request(.folders)
+    await settle()
+    #expect(runner.calls == 1, "a scan started while another ran")
+
+    gate.open()
+    await eventually("the queued scan") { log.scans.count == 2 }
+    await settle()
+    #expect(runner.calls == 2)
+    #expect(log.scans == [[.launch], [.code, .docker, .folders]])
+}
+
+// A feed check, a folder change and a Show again need no quiet time: the
+// change is already whole. While a scan runs they wait for it, where "Scan
+// now" would have dropped them (R590).
+@MainActor
+@Test func aRequestWhileIdleStartsAtOnceAndWhileScanningWaits() async throws {
+    let idle = Scheduler(runner: ScriptedRunner([], fallback: .output(try smallOutput())), clock: TestClock())
+    let idleLog = ReasonLog()
+    idleLog.follow(idle)
+    idle.request(.showAgain)
+    await eventually("the scan of the request") { idleLog.scans.count == 1 }
+    #expect(idleLog.scans == [[.showAgain]])
+
+    let gate = Gate()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()), gate: gate)
+    let busy = Scheduler(runner: runner, clock: TestClock())
+    let busyLog = ReasonLog()
+    busyLog.follow(busy)
+    busy.scanNow()
+    await eventually("the scan of Scan now") { runner.calls == 1 }
+    busy.request(.showAgain)
+    await settle()
+    #expect(runner.calls == 1)
+    gate.open()
+    await eventually("the scan of the request") { busyLog.scans.count == 2 }
+    #expect(busyLog.scans == [[.scanNow], [.showAgain]])
+}
+
+// The safety scan covers an event that was missed. It comes a day after the
+// start of the last scan of any kind, so a day with event scans gives no
+// extra scan (R593).
+@MainActor
+@Test func theSafetyScanComesADayAfterTheLastScanStart() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { log.scans.count == 1 }
+    await clock.waitForSleepers(1)
+    clock.advance(by: oneDay - .seconds(1))
+    await settle()
+    #expect(runner.calls == 1)
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan") { log.scans.count == 2 }
+    #expect(log.scans == [[.launch], [.daily]])
+
+    let laterClock = TestClock()
+    let laterRunner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let later = Scheduler(runner: laterRunner, clock: laterClock)
+    let laterLog = ReasonLog()
+    laterLog.follow(later)
+    later.start()
+    await eventually("the scan at start") { laterLog.scans.count == 1 }
+    await laterClock.waitForSleepers(1)
+    laterClock.advance(by: .seconds(10 * 3600))
+    later.request(.folders)
+    await eventually("the scan of the request") { laterLog.scans.count == 2 }
+    await laterClock.waitForSleepers(1)
+    // The wait of the scan at start would end here.
+    laterClock.advance(by: .seconds(14 * 3600))
+    await settle()
+    #expect(laterRunner.calls == 2)
+    laterClock.advance(by: .seconds(10 * 3600) - .seconds(1))
+    await settle()
+    #expect(laterRunner.calls == 2)
+    laterClock.advance(by: .seconds(1))
+    await eventually("the daily scan at 34 hours") { laterLog.scans.count == 3 }
+    #expect(laterLog.scans == [[.launch], [.folders], [.daily]])
+}
+
+// The retry after a locked scan runs the scan that was asked for, so its
+// reasons go with it (R590, R218).
+@MainActor
+@Test func aLockedRetryKeepsItsReasons() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([.locked], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.request(.feed)
+    await eventually("the locked scan") { log.scans.count == 1 }
+    // The daily wait and the retry.
+    await clock.waitForSleepers(2)
+    clock.advance(by: fiveMinutes - .seconds(1))
+    await settle()
+    #expect(runner.calls == 1)
+    clock.advance(by: .seconds(1))
+    await eventually("the retry") { log.scans.count == 2 }
+    #expect(log.scans == [[.feed], [.feed]])
+}
+
+// Review Focus 3: a scan that fails (for example its sync at wake, before
+// the network is up) is tried again after 30 minutes, but only once in a
+// row, so a broken engine does not start a scan every 30 minutes (R593).
+@MainActor
+@Test func aFailedScanBringsTheNextSafetyScanToThirtyMinutesOnce() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([.failed("no network"), .failed("still broken")], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the failed scan at start") { log.scans.count == 1 }
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(1800) - .seconds(1))
+    await settle()
+    #expect(runner.calls == 1)
+    clock.advance(by: .seconds(1))
+    await eventually("the retry after 30 minutes") { log.scans.count == 2 }
+
+    // The second failure in a row waits the whole day.
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(1800))
+    await settle()
+    #expect(runner.calls == 2)
+    clock.advance(by: oneDay - .seconds(1800) - .seconds(1))
+    await settle()
+    #expect(runner.calls == 2)
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan") { log.scans.count == 3 }
+    #expect(log.scans == [[.launch], [.daily], [.daily]])
+}
+
+// The waits count the time asleep, so a deadline can pass while the Mac
+// sleeps and fire at wake, before the network is up. At wake a quiet time
+// that waits starts again, and a daily wait whose deadline has passed moves
+// to the quiet time after the wake; a daily wait still in the future keeps
+// its time (R593).
+@MainActor
+@Test func wakeMovesAPassedDeadlineToTheQuietTime() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.event(.apps)
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(30))
+    scheduler.woke()
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(30))
+    await settle()
+    #expect(runner.calls == 0, "the quiet time ended before 60 seconds after the wake")
+    clock.advance(by: .seconds(29))
+    await settle()
+    #expect(runner.calls == 0)
+    clock.advance(by: .seconds(1))
+    await eventually("the scan 60 seconds after the wake") { log.scans.count == 1 }
+
+    // The scan at 90 seconds starts a daily wait that ends a day later.
+    await clock.waitForSleepers(1)
+    clock.advance(by: oneDay - .seconds(1))
+    scheduler.woke()
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan that kept its time") { log.scans.count == 2 }
+
+    // A wake after the deadline, before the wait has run on: the clock's
+    // sleep has ended, but the scan waits for the quiet time.
+    await clock.waitForSleepers(1)
+    clock.advance(by: oneDay + .seconds(10))
+    scheduler.woke()
+    await clock.waitForSleepers(1)
+    await settle()
+    #expect(runner.calls == 2, "a daily scan started at wake")
+    clock.advance(by: .seconds(59))
+    await settle()
+    #expect(runner.calls == 2)
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan after the quiet time") { log.scans.count == 3 }
+
+    // A quiet deadline that passed during sleep, before its wait has run
+    // on, also waits for the quiet time after the wake.
+    await clock.waitForSleepers(1)
+    scheduler.event(.code)
+    await clock.waitForSleepers(2)
+    clock.advance(by: .seconds(61))
+    scheduler.woke()
+    await clock.waitForSleepers(2)
+    await settle()
+    #expect(runner.calls == 3, "a burst scan started at wake")
+    clock.advance(by: .seconds(59))
+    await settle()
+    #expect(runner.calls == 3)
+    clock.advance(by: .seconds(1))
+    await eventually("the burst scan after the quiet time") { log.scans.count == 4 }
+    await settle()
+    #expect(runner.calls == 4)
+    #expect(log.scans == [[.apps], [.daily], [.daily], [.code]])
+}
+
+// Review Focus 1 and R591: the pending ignores write their marks after a
+// scan ends, in afterResult. The next scan must not start until those
+// writes end, or it takes the engine lock from them; the waiters of
+// scanResult get this result, and a Show again from afterResult gives one
+// scan after it.
+@MainActor
+@Test func theNextScanWaitsForTheEndOfAfterResult() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner([.failed("the first scan")], fallback: .failed("a later scan"))
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    var ends = 0
+    scheduler.afterResult = { [unowned scheduler] _ in
+        ends += 1
+        guard ends == 1 else { return }
+        await gate.wait()
+        scheduler.request(.showAgain)
+    }
+    var earlyResult: ScanResult?
+    Task { earlyResult = await scheduler.scanResult() }
+    await eventually("the first result") { log.scans.count == 1 }
+    scheduler.request(.folders)
+    var lateResult: ScanResult?
+    Task { lateResult = await scheduler.scanResult() }
+    await settle()
+    #expect(runner.calls == 1, "a scan started before afterResult ended")
+    #expect(scheduler.isScanning)
+    #expect(earlyResult == nil, "a waiter went on before afterResult ended")
+    #expect(lateResult == nil)
+
+    gate.open()
+    await eventually("the waiters of scanResult") { earlyResult != nil && lateResult != nil }
+    #expect(earlyResult?.failure == "the first scan")
+    #expect(lateResult?.failure == "the first scan")
+    await eventually("the queued scan") { log.scans.count == 2 }
+    await settle()
+    #expect(runner.calls == 2)
+    #expect(log.scans == [[.summary], [.folders, .showAgain]])
     #expect(!scheduler.isScanning)
 }

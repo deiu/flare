@@ -1,38 +1,75 @@
 import Foundation
 
-// When the app scans (app stages design, section 4, stage 1): when it
-// starts, every 4 hours, and when the person clicks "Scan now". One scan
-// runs at a time, because a second engine process would only meet the
-// engine lock.
+// When the app scans (event scans design, sections 1 and 2): when it starts,
+// when something changes (the feed, an app, a repo, Docker), when the person
+// clicks "Scan now", and once a day as a safety scan for an event that was
+// missed. The 4 hour timer of app stages design section 4 is gone (R593).
+// One scan runs at a time, because a second engine process would only meet
+// the engine lock, and at most one more waits for it, so a burst of changes
+// never gives a storm of scans (spec 2, anti-goals).
+
+/// ScanRequesting is the part of the scheduler that the event watch uses: it
+/// asks for scans and reads whether one runs. A protocol, so that the tests
+/// of the event watch can give a fake.
+@MainActor
+public protocol ScanRequesting: AnyObject {
+    /// True from the start of a scan until the scheduler is done with its
+    /// result.
+    var isScanning: Bool { get }
+    /// request asks for a scan now, or after the running one.
+    func request(_ reason: ScanReason)
+    /// event asks for a scan after the quiet time with no new event.
+    func event(_ reason: ScanReason)
+}
 
 /// Scheduler decides when the app runs a scan and gives each result to
 /// `onResult`. It runs on the main actor, because the views read its results
 /// there.
 @MainActor
-public final class Scheduler {
-    /// onResult gets the result of every scan, on the main actor, and
-    /// whether that scan was asked to record its notifications as sent (the
-    /// answer of `mayRecord`). A locked scan recorded nothing. A scan with
-    /// no output that the app can read (a failed or "needs update" result)
-    /// can have recorded with the flag set, and the app cannot show what it
-    /// recorded. Only an `.output` result can be posted, and only when its
-    /// scan was asked to record: a dry scan's banner was never recorded, so
-    /// posting it would tell the person again at the next scan.
-    public var onResult: (ScanResult, _ recorded: Bool) -> Void = { _, _ in }
+public final class Scheduler: ScanRequesting {
+    /// onResult gets the result of every scan, on the main actor, whether
+    /// that scan was asked to record its notifications as sent (the answer
+    /// of `mayRecord`), and the reasons of the scan (R592). A locked scan
+    /// recorded nothing. A scan with no output that the app can read (a
+    /// failed or "needs update" result) can have recorded with the flag set,
+    /// and the app cannot show what it recorded. Only an `.output` result
+    /// can be posted, and only when its scan was asked to record: a dry
+    /// scan's banner was never recorded, so posting it would tell the person
+    /// again at the next scan.
+    public var onResult: (ScanResult, _ recorded: Bool, _ reasons: Set<ScanReason>) -> Void = { _, _, _ in }
 
-    /// onScanStart is called when a scan starts, on the main actor, for the
-    /// scan at start, the regular scan, a locked retry and "Scan now". The
-    /// header shows "Scanning…" from this call until `onResult`.
+    /// afterResult runs after `onResult`, and the scheduler waits for it
+    /// before it gives the result to the waiters of `scanResult` and starts
+    /// the next scan (R591). The app sets it to the end of the pending
+    /// ignores, whose mark writes waited for this scan to end: a next scan
+    /// that started at once would take the engine lock from them.
+    public var afterResult: @MainActor (ScanResult) async -> Void = { _ in }
+
+    /// onScanStart is called when a scan starts, on the main actor, for
+    /// every scan the scheduler runs. The header shows "Scanning…" from this
+    /// call until `onResult`.
     public var onScanStart: () -> Void = {}
 
-    /// regularInterval is the time between two regular scans (app stages
-    /// design, section 4). The header counts a scan as missed from it, so
-    /// both rules read the same value.
-    nonisolated public static let regularInterval: Duration = .seconds(4 * 3600)
+    /// safetyInterval is the time from the start of a scan to the next
+    /// safety scan (R593). The header counts a scan as missed from it, so
+    /// both rules read the same value (R594).
+    nonisolated public static let safetyInterval: Duration = .seconds(24 * 3600)
 
-    /// True from the start of a scan until its result. The daily summary
-    /// reads it to wait for a running scan rather than start a second engine
-    /// process.
+    /// quietTime is the time with no new event after which a burst of events
+    /// gives its one scan (spec 2), and the time after a wake that a passed
+    /// deadline waits for the network (R593).
+    nonisolated public static let quietTime: Duration = .seconds(60)
+
+    /// failedRetry is the safety wait after a scan that failed, once in a
+    /// row (R593): a sync that failed at wake, before the network was up,
+    /// is tried again soon, but a broken engine does not scan every 30
+    /// minutes.
+    nonisolated static let failedRetry: Duration = .seconds(1800)
+
+    /// True from the start of a scan until the scheduler is done with its
+    /// result: after `afterResult` and the waiters of `scanResult`, and on
+    /// through a pending scan that starts then. The daily summary reads it to
+    /// wait for a running scan rather than start a second engine process.
     public var isScanning: Bool { scanning }
 
     /// True while a retry after a locked scan waits for its time. Only the
@@ -40,54 +77,112 @@ public final class Scheduler {
     private(set) var retryPending = false
 
     private let runner: any ScanRunning
-    // The clock is kept as its sleep only, so that the class needs no
-    // generic parameter for the clock type.
-    private let sleep: @Sendable (Duration) async throws -> Void
+    // The clock is kept as two closures, its time since the scheduler was
+    // made and a sleep until such a time, so that the class needs no generic
+    // parameter for the clock type. woke() needs the time to tell whether a
+    // deadline has passed.
+    private let elapsed: @Sendable () -> Duration
+    private let sleepUntil: @Sendable (Duration) async throws -> Void
     private let every: Duration
+    private let quiet: Duration
     private let lockedRetry: Duration
     private let mayRecord: @MainActor () async -> Bool
     private var scanning = false
     private var started = false
+    /// The reasons of the one scan that waits for the running scan; nil when
+    /// none waits.
+    private var pending: Set<ScanReason>?
+    /// The reasons of the locked scans that the waiting retry runs again.
+    private var retryReasons: Set<ScanReason> = []
+    /// True when the last scan that ran to a result failed, so that a second
+    /// failure in a row keeps the whole safety wait.
+    private var lastFailed = false
+    /// The reasons of the events of the burst that the quiet time waits for.
+    private var gathered: Set<ScanReason> = []
+    private var quietTask: Task<Void, Never>?
+    private var dailyTask: Task<Void, Never>?
+    /// The end of the safety wait, as a time on `elapsed`; nil when no safety
+    /// wait runs.
+    private var dailyDeadline: Duration?
     /// The callers of scanResult that wait for the running scan.
     private var waiters: [CheckedContinuation<ScanResult, Never>] = []
 
-    /// Makes a scheduler that scans with `runner` every `every` on `clock`.
-    /// After each locked scan (exit code 3), it tries again after
-    /// `lockedRetry`. `mayRecord` says whether a scan may record its
-    /// notifications as sent: true only when macOS lets the app show them at
-    /// that moment (ruling R180). The default says no, so a scheduler that is
-    /// given no gate scans dry, as in stage 1.
+    /// Makes a scheduler that scans with `runner` on `clock`: a safety scan
+    /// `every` after the start of the last scan, and one scan for a burst of
+    /// events after `quiet` with no new event. After each locked scan (exit
+    /// code 3), it tries again after `lockedRetry`. `mayRecord` says whether
+    /// a scan may record its notifications as sent: true only when macOS lets
+    /// the app show them at that moment (ruling R180). The default says no,
+    /// so a scheduler that is given no gate scans dry, as in stage 1. The app
+    /// gives `ContinuousClock`, which counts the time that the Mac sleeps, so
+    /// a day of sleep counts as a day (R593).
     public init(
-        runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = Scheduler.regularInterval,
-        lockedRetry: Duration = .seconds(300), mayRecord: @escaping @MainActor () async -> Bool = { false }
+        runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = Scheduler.safetyInterval,
+        quiet: Duration = Scheduler.quietTime, lockedRetry: Duration = .seconds(300),
+        mayRecord: @escaping @MainActor () async -> Bool = { false }
     ) {
         self.runner = runner
-        self.sleep = { try await clock.sleep(for: $0) }
+        let origin = clock.now
+        self.elapsed = { origin.duration(to: clock.now) }
+        self.sleepUntil = { try await clock.sleep(until: origin.advanced(by: $0), tolerance: nil) }
         self.every = every
+        self.quiet = quiet
         self.lockedRetry = lockedRetry
         self.mayRecord = mayRecord
     }
 
-    /// start scans now, then every `every`. A second call does nothing.
+    /// start runs the scan at launch: the app cannot know what changed while
+    /// it did not run, and FSEvents does not replay old events (R593). A
+    /// second call does nothing.
     public func start() {
         guard !started else { return }
         started = true
-        Task { [sleep, every] in
-            while true {
-                // A regular scan that falls while another scan runs is left
-                // out: that scan gives a fresh result anyway.
-                if begin() { await perform() }
-                do { try await sleep(every) } catch { return }
-            }
-        }
+        request([.launch])
     }
 
-    /// scanNow starts a scan, unless a scan runs; then it does nothing.
+    /// scanNow starts a scan, unless a scan runs; then it does nothing, as
+    /// before the queue (R590): a click while a scan runs gets that scan's
+    /// fresh result.
     public func scanNow() {
         // The flag is set here, before the task starts, so that two clicks
         // in one turn of the main actor start one scan.
-        guard begin() else { return }
-        Task { await perform() }
+        guard !scanning else { return }
+        launch([.scanNow])
+    }
+
+    /// request starts a scan at once when none runs; else the reason joins
+    /// the one scan that waits for the running scan (R590). The feed check,
+    /// a folder change and a Show again use it: their change is whole, so
+    /// they need no quiet time.
+    public func request(_ reason: ScanReason) {
+        request([reason])
+    }
+
+    /// event adds the reason to the burst and starts the quiet time again;
+    /// when the quiet time passes with no new event, the burst asks for one
+    /// scan with every reason it gathered (R590). File and Docker events use
+    /// it, because an install or an `npm install` writes for many seconds.
+    public func event(_ reason: ScanReason) {
+        gathered.insert(reason)
+        waitQuiet(until: elapsed() + quiet)
+    }
+
+    /// woke is called when the Mac wakes. A wait counts the time asleep, so
+    /// its deadline can pass during sleep and end at wake, before the network
+    /// is up. A quiet time that waits starts again, so its burst ends a quiet
+    /// time after the wake, and a safety wait whose deadline has passed moves
+    /// to the quiet time after the wake; a safety wait still in the future
+    /// keeps its time. A wait that already ended started its scan, and a
+    /// scan that failed for want of the network is tried again after 30
+    /// minutes (R593).
+    public func woke() {
+        let now = elapsed()
+        if quietTask != nil {
+            waitQuiet(until: now + quiet)
+        }
+        if let deadline = dailyDeadline, deadline <= now {
+            waitDaily(until: now + quiet)
+        }
     }
 
     /// scanResult gives the result of the running scan, or starts one, as
@@ -99,50 +194,123 @@ public final class Scheduler {
             // The waiter is added before a scan can end: both run on the
             // main actor, and the scan starts in a task of its own.
             waiters.append(continuation)
-            scanNow()
+            if !scanning { launch([.summary]) }
         }
     }
 
-    /// begin marks a scan as running; false when one already runs.
-    private func begin() -> Bool {
-        if scanning { return false }
-        scanning = true
-        return true
+    /// request starts a scan with `reasons`, or joins them to the pending
+    /// scan when one runs. Only one scan waits, whatever the number of
+    /// requests (spec 2, anti-goals).
+    private func request(_ reasons: Set<ScanReason>) {
+        if scanning {
+            pending = (pending ?? []).union(reasons)
+            return
+        }
+        launch(reasons)
     }
 
-    /// perform runs the scan that begin marked and gives its result.
-    private func perform() async {
-        // Every path to a scan (the start loop, "Scan now", the locked retry
-        // and scanResult) passes here, and only after begin said yes, so a
+    /// launch marks a scan as running and runs it in a task of its own. The
+    /// waits only call request, so no scan runs in a task that a later event
+    /// or wake cancels.
+    private func launch(_ reasons: Set<ScanReason>) {
+        scanning = true
+        Task { await perform(reasons) }
+    }
+
+    /// waitQuiet ends the quiet time at `deadline` in place of any earlier
+    /// one.
+    private func waitQuiet(until deadline: Duration) {
+        quietTask?.cancel()
+        quietTask = Task { [sleepUntil] in
+            do { try await sleepUntil(deadline) } catch { return }
+            // A cancel that comes after the clock ended the sleep, but before
+            // this task ran on, throws nothing; the wait that replaced this
+            // one decides.
+            guard !Task.isCancelled else { return }
+            quietTask = nil
+            let reasons = gathered
+            gathered = []
+            request(reasons)
+        }
+    }
+
+    /// waitDaily ends the safety wait at `deadline` in place of any earlier
+    /// one.
+    private func waitDaily(until deadline: Duration) {
+        dailyTask?.cancel()
+        dailyDeadline = deadline
+        dailyTask = Task { [sleepUntil] in
+            do { try await sleepUntil(deadline) } catch { return }
+            // As in waitQuiet: a wait that woke() replaced must not scan.
+            guard !Task.isCancelled else { return }
+            dailyTask = nil
+            dailyDeadline = nil
+            request([.daily])
+        }
+    }
+
+    /// perform runs the scan that launch marked and gives its result.
+    private func perform(_ reasons: Set<ScanReason>) async {
+        // Every path to a scan passes here, and only after launch, so a
         // click that starts no scan never shows "Scanning…".
         onScanStart()
+        // The safety scan comes a day after the start of the last scan of
+        // any kind, so a day with event scans gives no extra scan (R593).
+        waitDaily(until: elapsed() + every)
         // The gate is asked for each scan and its answer is never kept: the
         // person can turn notifications off at any time (ruling R180).
         let record = await mayRecord()
         let result = await runner.scan(record: record)
-        scanning = false
-        let waiting = waiters
-        waiters = []
-        // Another engine process holds the lock: try again after lockedRetry
-        // (app stages design, section 3), after every locked result and with
-        // no cap. The lock is held only while that process runs, and the
-        // footer says "Flare tries again in 5 minutes", which must stay true.
-        // A retry that already waits is not doubled. A result that is not
-        // locked schedules no new retry, so it ends the chain; a retry that
-        // already waits still runs once, which costs one extra scan.
-        if case .locked = result, !retryPending {
-            retryPending = true
-            Task { [sleep, lockedRetry] in
-                do { try await sleep(lockedRetry) } catch { return }
-                retryPending = false
-                if begin() { await perform() }
+        switch result {
+        case .locked:
+            // Another engine process holds the lock: try again after
+            // lockedRetry (app stages design, section 3), after every locked
+            // result and with no cap. The lock is held only while that
+            // process runs, and the footer says "Flare tries again in 5
+            // minutes", which must stay true. The retry runs the scan that
+            // was asked for, so it keeps its reasons (R590). A retry that
+            // already waits is not doubled; it takes these reasons too. A
+            // result that is not locked schedules no new retry, so it ends
+            // the chain; a retry that already waits still runs once, which
+            // costs one extra scan.
+            retryReasons.formUnion(reasons)
+            if !retryPending {
+                retryPending = true
+                Task { [sleepUntil, elapsed, lockedRetry] in
+                    do { try await sleepUntil(elapsed() + lockedRetry) } catch { return }
+                    retryPending = false
+                    let again = retryReasons
+                    retryReasons = []
+                    request(again)
+                }
             }
+        case .failed:
+            // A locked scan never ran, so it neither counts as a failure nor
+            // ends a row of them.
+            if !lastFailed {
+                waitDaily(until: elapsed() + Self.failedRetry)
+            }
+            lastFailed = true
+        case .output, .needsUpdate:
+            lastFailed = false
         }
         // The retry state is set before onResult, so that a reader of the
-        // result sees whether a retry follows. The waiters of scanResult get
-        // the result after onResult, so the popover already shows it when
-        // they go on.
-        onResult(result, record)
+        // result sees whether a retry follows.
+        onResult(result, record, reasons)
+        await afterResult(result)
+        // From here to the end nothing waits, so no request can come
+        // between the waiters and the pending scan. The waiters are taken
+        // only now, so a scanResult call made while afterResult ran gets
+        // this result and does not wait for the next scan. They go on after
+        // onResult, so the popover already shows the result.
+        let waiting = waiters
+        waiters = []
         for waiter in waiting { waiter.resume(returning: result) }
+        if let next = pending {
+            pending = nil
+            launch(next)
+        } else {
+            scanning = false
+        }
     }
 }

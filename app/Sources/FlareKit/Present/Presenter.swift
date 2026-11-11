@@ -54,15 +54,16 @@ public struct Screen: Sendable, Equatable {
     // an empty list and never as a missing one.
     static let emptyTabs = Dictionary(uniqueKeysWithValues: UrgencyTab.allCases.map { ($0, [Thing.ID]()) })
 
-    // The app scans every 4 hours. The 30 minutes more cover a scan that
-    // runs up to the runner's 10 minute timeout, so a schedule that runs as
-    // planned never turns the header time warm; only a missed scan does.
-    // The Health tab (dataCauses) reads it too: a scan in time read the
-    // feed, so its feed time is the publisher's newest.
-    nonisolated static let overdueAfter = TimeInterval(Scheduler.regularInterval.components.seconds) + 30 * 60
+    // The app scans at least once a day: the safety scan comes a day after
+    // the start of the last scan (R593). The 30 minutes more cover a scan
+    // that runs up to the runner's 10 minute timeout, so a schedule that
+    // runs as planned never turns the header time warm; only a missed scan
+    // does (R594). The Health tab (dataCauses) reads it too: a scan in time
+    // read the feed, so its feed time is the publisher's newest.
+    nonisolated static let overdueAfter = TimeInterval(Scheduler.safetyInterval.components.seconds) + 30 * 60
 
-    /// scanIsOverdue tells whether the last result is more than 4 hours 30
-    /// minutes older than `now`, which means that a regular scan was missed
+    /// scanIsOverdue tells whether the last result is more than 24 hours 30
+    /// minutes older than `now`, which means that a safety scan was missed
     /// (the header time then turns warm). Before the first result it is
     /// false, because the header shows no time then.
     public func scanIsOverdue(now: Date) -> Bool {

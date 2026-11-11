@@ -126,7 +126,7 @@ private struct Rig {
             presenter.apply(.output(try output(at: lastScan)), now: now)
         }
         let presenter = presenter
-        scheduler.onResult = { result, _ in presenter.apply(result, now: Date()) }
+        scheduler.onResult = { result, _, _ in presenter.apply(result, now: Date()) }
         let wall = self.now
         let clock = clock
         loop = SummaryLoop(
@@ -199,7 +199,7 @@ private struct Rig {
     #expect(rig.scans.calls == 1)
 }
 
-// A last scan more than 4 hours 30 minutes old means a missed scan; the
+// A last scan more than 24 hours 30 minutes old means a missed scan; the
 // summary would tell old news, so a scan runs first. With no scan output at
 // all the app does not know how old the saved scan is, so a scan runs too.
 // A scan that meets the lock means that another engine process runs, so the
@@ -207,10 +207,10 @@ private struct Rig {
 // saved scan, and the summary uses it.
 @MainActor
 @Test(arguments: [
-    ("an overdue scan", at(6, 4, 29) as Date?, nil as ScanResult?, [1]),
+    ("an overdue scan", at(5, 8, 29) as Date?, nil as ScanResult?, [1]),
     ("no scan output", nil, nil, [1]),
-    ("an overdue scan that fails", at(6, 4, 29), .failed("boom"), [1]),
-    ("an overdue scan that meets the lock", at(6, 4, 29), .locked, []),
+    ("an overdue scan that fails", at(5, 8, 29), .failed("boom"), [1]),
+    ("an overdue scan that meets the lock", at(5, 8, 29), .locked, []),
 ])
 func anOverdueScanRunsBeforeTheSummary(
     name: String, lastScan: Date?, scanResult: ScanResult?, scansBefore: [Int]
@@ -225,9 +225,9 @@ func anOverdueScanRunsBeforeTheSummary(
 
 // Ruling R214: when the scans fail, the screen stays stale, and each check
 // would start a full scan every 15 minutes. The loop asks for one scan per
-// regular interval; in between, the summary runs on the saved scan.
+// safety interval; in between, the summary runs on the saved scan.
 @MainActor
-@Test func failingScansStartOneScanPerRegularInterval() async throws {
+@Test func failingScansStartOneScanPerSafetyInterval() async throws {
     let rig = try Rig(
         now: at(6, 9), lastRun: at(5, 9), summaries: [], fallback: .failed("no saved scan"),
         scanResult: .failed("The scan took more than 10 minutes"))
@@ -237,7 +237,10 @@ func anOverdueScanRunsBeforeTheSummary(
     }
     #expect(rig.scans.calls == 1)
     #expect(rig.summaries.calls == 4)
-    rig.now.date = at(6, 13)
+    rig.now.date = at(7, 8, 59)
+    await rig.loop.check()
+    #expect(rig.scans.calls == 1)
+    rig.now.date = at(7, 9)
     await rig.loop.check()
     #expect(rig.scans.calls == 2)
 }
