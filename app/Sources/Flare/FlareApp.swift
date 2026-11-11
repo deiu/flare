@@ -286,8 +286,9 @@ final class AppModel: ObservableObject {
             case .needsUpdate:
                 break
             }
-            // Read the watch list again after each scan; this comes before
-            // the ignore writes of afterResult, as R591 orders it.
+            // Read the watch list again after each scan (R597). This is
+            // the watch's own step and has no order with the ignore writes
+            // of afterResult.
             eventWatch.scanEnded()
         }
         // The controller settles its entries against this result after

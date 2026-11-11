@@ -367,8 +367,9 @@ public struct PopoverView: View {
             .layoutPriority(-1)
             if notice == nil {
                 if !back, let lastScan = presenter.screen.lastScan {
-                    // Warm, as a footer warning, when a regular scan was
-                    // missed; else muted, because a fresh time is no news.
+                    // Warm, as a footer warning, when a scan was missed
+                    // (the safety scan is overdue, R594); else muted,
+                    // because a fresh time is no news.
                     // With the system font, "Checked 23 hours ago" fits next
                     // to "Scan now", the gear and the power button. A wider
                     // font or larger text may not fit; the words then drop

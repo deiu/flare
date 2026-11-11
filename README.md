@@ -162,7 +162,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
 
 1. Flare is in the menu bar. The first scan starts by itself.
 2. Open the Settings window with the gear in the popover:
-   - **General:** the time of the daily summary, start at login, and the state of notifications.
+   - **General:** the time of the daily summary, start at login, the state of notifications, and the switch "Scan when something changes" (on: Flare scans when the feed has new data, or when an app, a repo or Docker changes, and once a day; off: once a day and when you press Scan now).
    - **Code folders:** the folders that Flare scans for lock files and Dockerfiles.
    - **Agent access:** turn it on to let your local agent read the results.
    - **Health:** the last scan, the age of the vulnerability data, the feed (`Feed: ...`) and anything that Flare could not check.

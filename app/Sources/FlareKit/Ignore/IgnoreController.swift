@@ -7,7 +7,8 @@ import Foundation
 // when the engine has answered, because only the answer says whether the
 // marks are gone. When a scan holds the engine lock, the entry waits, and the next
 // scan result of the scheduler runs it; no extra scan starts for a write,
-// because the next regular scan applies the marks (spec 4.3).
+// because the next scan applies the marks (spec 4.3, which R594 changes: with
+// no 4 hour timer, that scan can be a day away).
 
 /// IgnoreNote is the short note above the footer (R550): "<name> ignored"
 /// with Undo, or a failure with the engine's reason and no Undo.
