@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -625,6 +628,46 @@ func TestAgentScanRecordsNoNotifications(t *testing.T) {
 	}
 	if len(out.Notifications) == 0 {
 		t.Errorf("the owner's scan after the agent's sent no notification, want the pillow and evil-pkg ones")
+	}
+}
+
+// The dry run harness starts the server with --no-sync, so that an agent's
+// scan works on a copy of the database and reaches no host.
+func TestAgentScanWithNoSyncSendsNoRequest(t *testing.T) {
+	o := testOptions(t)
+	// A first scan with the folder feed stores the feed, as a real database
+	// has it.
+	if _, _, err := engine.Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	enable(t, o)
+	for _, tc := range []struct {
+		name         string
+		noSync       bool
+		wantRequests bool
+	}{
+		{"with no sync the server is never asked", true, false},
+		{"without it the server is asked", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				http.Error(w, "no feed here", http.StatusNotFound)
+			}))
+			defer srv.Close()
+			so := o
+			so.NoSync = tc.noSync
+			so.FeedURL = srv.URL
+			c := startServer(t, so)
+			r := c.tool("flare_scan", nil)
+			if got := requests.Load() > 0; got != tc.wantRequests {
+				t.Errorf("requests to the feed server = %d, want some: %v", requests.Load(), tc.wantRequests)
+			}
+			if tc.noSync && r.isError {
+				t.Errorf("flare_scan with no sync: %s", r.body["error"])
+			}
+		})
 	}
 }
 

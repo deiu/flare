@@ -224,6 +224,7 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address that a signed move stored, else the address of this build")
 	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
+	noSync := set.Bool("no-sync", false, "the flare_scan tool scans with the feed data already stored and sends no request")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	} else if err != nil {
@@ -236,6 +237,7 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	o := def
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
 	o.BuildKeys = buildKeys
+	o.NoSync = *noSync
 	// The server runs beside the person's work for a whole agent session, so
 	// it keeps the limits of a background run.
 	o.Background = true
