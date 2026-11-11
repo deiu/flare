@@ -8,10 +8,13 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/deiu/flare/internal/feed"
+	"modernc.org/sqlite"
 )
 
 func openTemp(t *testing.T) *Store {
@@ -323,22 +326,47 @@ func TestCVEFactsNameTheShardsThatReferenceEachCVE(t *testing.T) {
 	}
 }
 
+// commitCount counts the commits of every SQLite connection that opens after
+// countCommits ran, so that a test can say how many transactions a call made
+// without timing it.
+var commitCount atomic.Int64
+var countCommitsOnce sync.Once
+
+func countCommits(t *testing.T) {
+	t.Helper()
+	countCommitsOnce.Do(func() {
+		sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
+			if h, ok := conn.(sqlite.HookRegisterer); ok {
+				h.RegisterCommitHook(func() int32 {
+					commitCount.Add(1)
+					return 0
+				})
+			}
+			return nil
+		})
+	})
+}
+
+// ReplaceEPSS must write all rows in one transaction: a commit for each row
+// would make the daily EPSS replace of about 300,000 rows take minutes. The
+// test counts commits, which does not depend on the speed of the machine.
 func TestReplaceEPSSBatch(t *testing.T) {
-	skipSlow(t)
+	countCommits(t)
 	s := openTemp(t)
-	rows := make([]EPSSRow, 300000)
+	const total = 20000
+	rows := make([]EPSSRow, total)
 	for i := range rows {
 		rows[i] = EPSSRow{CVE: "CVE-2024-" + strconv.Itoa(i), EPSS: 0.1, Percentile: 0.2}
 	}
-	start := time.Now()
+	before := commitCount.Load()
 	if err := s.ReplaceEPSS(rows); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("ReplaceEPSS took %v", d)
+	if got := commitCount.Load() - before; got != 1 {
+		t.Fatalf("ReplaceEPSS made %d commits for %d rows, want 1", got, total)
 	}
 	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM cve_facts WHERE epss > 0`).Scan(&n); err != nil || n != 300000 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM cve_facts WHERE epss > 0`).Scan(&n); err != nil || n != total {
 		t.Fatalf("rows = %d, %v", n, err)
 	}
 	// A second replace zeroes CVEs that left the feed.
