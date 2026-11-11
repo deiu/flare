@@ -278,10 +278,14 @@ public struct PlanFolder: Decodable, Sendable, Hashable {
     public let steps: [PlanStep]
     /// The last line of the folder: test, commit and scan again.
     public let closing: String
+    /// The absolute folders of linked Git worktrees that need the same steps
+    /// as this folder, or none. The engine leaves them out as folders.
+    public let sameIn: [String]
 
     enum CodingKeys: String, CodingKey {
         case folder, relative, tool, steps, closing
         case lockFile = "lock_file"
+        case sameIn = "same_in"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -293,6 +297,7 @@ public struct PlanFolder: Decodable, Sendable, Hashable {
         // Go writes a nil list as null; both read as none.
         steps = try c.decodeIfPresent([PlanStep].self, forKey: .steps) ?? []
         closing = try c.decodeIfPresent(String.self, forKey: .closing) ?? ""
+        sameIn = try c.decodeIfPresent([String].self, forKey: .sameIn) ?? []
     }
 }
 
@@ -316,9 +321,12 @@ public struct PlanStep: Decodable, Sendable, Hashable {
     /// The override snippet of the tool for a refresh step, or "".
     public let override: String
     public let packages: [PlanPackage]
+    /// The most urgent tier of the packages of the step (`notify`, `top`,
+    /// `list` or `hidden`), or "" from an engine that does not give it.
+    public let tier: String
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, commands, notes, checks, override, packages
+        case kind, title, commands, notes, checks, override, packages, tier
     }
 
     public init(from decoder: any Decoder) throws {
@@ -331,6 +339,7 @@ public struct PlanStep: Decodable, Sendable, Hashable {
         checks = try c.decodeIfPresent([String].self, forKey: .checks) ?? []
         override = try c.decodeIfPresent(String.self, forKey: .override) ?? ""
         packages = try c.decodeIfPresent([PlanPackage].self, forKey: .packages) ?? []
+        tier = try c.decodeIfPresent(String.self, forKey: .tier) ?? ""
     }
 }
 
@@ -353,9 +362,12 @@ public struct PlanPackage: Decodable, Sendable, Hashable {
     public let line: Int
     /// The version list of a package that moves to a new major, or "".
     public let releaseURL: String
+    /// The most urgent tier of the flaws that this step fixes for the
+    /// package, or "". A package in two steps has one tier in each.
+    public let tier: String
 
     enum CodingKeys: String, CodingKey {
-        case name, from, to, via, dev, malicious, manifest, line
+        case name, from, to, via, dev, malicious, manifest, line, tier
         case releaseURL = "release_url"
     }
 
@@ -371,6 +383,7 @@ public struct PlanPackage: Decodable, Sendable, Hashable {
         manifest = try c.decodeIfPresent(String.self, forKey: .manifest) ?? ""
         line = try c.decodeIfPresent(Int.self, forKey: .line) ?? 0
         releaseURL = try c.decodeIfPresent(String.self, forKey: .releaseURL) ?? ""
+        tier = try c.decodeIfPresent(String.self, forKey: .tier) ?? ""
     }
 }
 

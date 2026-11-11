@@ -162,7 +162,7 @@ public enum Copied {
                     lines.append("   Package: " + shown(packageWords(package)))
                 }
                 if !step.override.isEmpty {
-                    let file = overrideFile(tool: planFolder.tool).map { " (\($0))" } ?? ""
+                    let file = overrideFile(tool: planFolder.tool, snippet: step.override).map { " (\($0))" } ?? ""
                     lines.append("   Override\(file):")
                     // The snippet goes into the file as it is, so its own
                     // indent stays and the prompt only moves it in.
@@ -221,13 +221,15 @@ public enum Copied {
 
     /// overrideFile names the file that the override snippet of a tool goes
     /// in, as the engine writes the snippet (internal/things, overrideSnippet):
-    /// package.json for npm and Yarn, pnpm-workspace.yaml for pnpm and
-    /// pyproject.toml for uv. Any other tool gives nil, and the prompt then
-    /// names no file.
-    private static func overrideFile(tool: String) -> String? {
+    /// package.json for npm and Yarn, pyproject.toml for uv, and for pnpm
+    /// pnpm-workspace.yaml when the snippet is YAML (a workspace) and
+    /// package.json when it is the `"pnpm"` object of a project with no
+    /// workspace file. Any other tool gives nil, and the prompt then names
+    /// no file.
+    private static func overrideFile(tool: String, snippet: String) -> String? {
         switch tool {
         case "npm", "yarn": "package.json"
-        case "pnpm": "pnpm-workspace.yaml"
+        case "pnpm": snippet.hasPrefix("overrides:") ? "pnpm-workspace.yaml" : "package.json"
         case "uv": "pyproject.toml"
         default: nil
         }

@@ -35,8 +35,22 @@ type PlanFolder struct {
 	// LockFile is the base name of the lock file.
 	LockFile string     `json:"lock_file"`
 	Steps    []PlanStep `json:"steps"`
+	// SameIn lists the folders of linked Git worktrees that need the same
+	// steps as this folder of the main tree, as absolute paths. Those
+	// worktrees are no folders of the plan.
+	SameIn []string `json:"same_in,omitempty"`
 	// Closing is the last line of the folder: test, commit and scan again.
 	Closing string `json:"closing"`
+	// workspace is set when the scan saw a pnpm workspace in the folder of
+	// the lock file (inventory.DepInfo.Workspace). It picks the file of the
+	// pnpm override; it is not in the JSON, because the override snippet
+	// and the notes already say it.
+	workspace bool
+	// worktree is set when the lock file is in a linked Git worktree of the
+	// repo, and treeRel is the folder inside its own working tree. They
+	// decide the order and the fold of the folders (ruling R603).
+	worktree bool
+	treeRel  string
 }
 
 // Step kinds, in the order in which a folder shows its steps.
@@ -77,6 +91,10 @@ type PlanStep struct {
 	// every package of the step at its fixed version, else "".
 	Override string        `json:"override,omitempty"`
 	Packages []PlanPackage `json:"packages"`
+	// Tier is the most urgent tier of the packages of the step (the values
+	// of finding.Tier), so a reader can tell a step that fixes an urgent
+	// flaw from one that fixes only a list flaw.
+	Tier string `json:"tier,omitempty"`
 }
 
 // PlanPackage is one package of a step: one name and installed version.
@@ -104,6 +122,9 @@ type PlanPackage struct {
 	// ReleaseURL is the version list of a package that moves to a new major,
 	// so the person can read what changed.
 	ReleaseURL string `json:"release_url,omitempty"`
+	// Tier is the most urgent tier of the findings that this step fixes for
+	// the package: a package in two steps has one tier in each.
+	Tier string `json:"tier,omitempty"`
 }
 
 // planRow is one name and installed version in one folder, with its
@@ -162,7 +183,67 @@ func buildPlan(fs []finding.Finding) []PlanFolder {
 			return paths[path], manifests[path]
 		}))
 	}
-	return out
+	return foldWorktrees(out)
+}
+
+// isWorktree reports whether a lock file is in a linked Git worktree: its
+// repo is a working folder other than its group, the main folder. The group
+// of a project below a home folder kept in Git also differs from the repo,
+// but there the repo is above the group, and the project is the main tree.
+func isWorktree(l inventory.Location) bool {
+	if l.Group == "" || l.Repo == l.Group {
+		return false
+	}
+	r, err := filepath.Rel(l.Repo, l.Group)
+	above := err == nil && r != "." && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+	return !above
+}
+
+// foldWorktrees puts the folders of the main tree first, then the folders of
+// linked worktrees, each group in the order it came in. A worktree folder
+// that needs the same steps as the folder at the same place in the main tree
+// is not a folder of its own: the main folder names it in SameIn. Agents
+// work in many worktrees of one repo, and each one used to repeat the plan
+// of the main tree, so a page of the plan held two of ten folders
+// (agent dry run 3, P9).
+func foldWorktrees(folders []PlanFolder) []PlanFolder {
+	var main, trees []PlanFolder
+	for _, f := range folders {
+		if f.worktree {
+			trees = append(trees, f)
+		} else {
+			main = append(main, f)
+		}
+	}
+	kept := trees[:0]
+	for _, w := range trees {
+		i := slices.IndexFunc(main, func(m PlanFolder) bool {
+			return m.treeRel == w.treeRel && m.Tool == w.Tool && m.LockFile == w.LockFile && sameSteps(m.Steps, w.Steps)
+		})
+		if i < 0 {
+			kept = append(kept, w)
+			continue
+		}
+		if !slices.Contains(main[i].SameIn, w.Folder) {
+			main[i].SameIn = append(main[i].SameIn, w.Folder)
+		}
+	}
+	for i := range main {
+		slices.Sort(main[i].SameIn)
+	}
+	return append(main, kept...)
+}
+
+// sameSteps reports whether two lists of steps ask for the same work: the
+// same kinds, commands, and packages with the same versions. Titles, notes
+// and manifest lines follow from those, so they are not compared.
+func sameSteps(a, b []PlanStep) bool {
+	return slices.EqualFunc(a, b, func(x, y PlanStep) bool {
+		return x.Kind == y.Kind && slices.Equal(x.Commands, y.Commands) &&
+			slices.EqualFunc(x.Packages, y.Packages, func(p, q PlanPackage) bool {
+				return p.Name == q.Name && p.From == q.From && p.To == q.To
+			})
+	})
 }
 
 // groupOf returns the folder key of a finding and a new group for it.
@@ -180,12 +261,18 @@ func groupOf(f finding.Finding) (string, *planGroup) {
 	} else {
 		p.Folder = filepath.Dir(lock)
 	}
-	g.folder = PlanFolder{Folder: p.Folder, Relative: p.Relative, Tool: p.Tool, LockFile: base}
+	g.folder = PlanFolder{Folder: p.Folder, Relative: p.Relative, Tool: p.Tool, LockFile: base,
+		workspace: c.Dep != nil && c.Dep.Workspace}
 	if c.Location.Group != "" {
 		// FixOfDep gives the folder relative to the repo, which is the
 		// worktree or the home folder here; the plan is the plan of the
 		// group, so its folders are named from there.
 		g.folder.Relative = relativeTo(c.Location.Group, p.Folder)
+	}
+	g.folder.treeRel = g.folder.Relative
+	if isWorktree(c.Location) {
+		g.folder.worktree = true
+		g.folder.treeRel = relativeTo(c.Location.Repo, p.Folder)
 	}
 	g.lockFile = lock
 	return lock, g
@@ -228,13 +315,21 @@ func (g *planGroup) add(f finding.Finding) {
 // major makes it a new major. The fixed version is the highest that any
 // finding needs, because one update must fix them all. The Go version keeps
 // the action it has today.
-func (r *planRow) classify() {
+//
+// A package with fixes in its own major and fixes in another major is in two
+// steps, not one: the row keeps the findings of its own major, with the
+// highest fix of that major, and classify returns a second row for the major
+// step. With one step, the critical flaw that a small update fixes was lost
+// in a move to a new major, and an agent that followed the plan never fixed
+// it (agent dry run 3, P1).
+func (r *planRow) classify() *planRow {
 	if goVersion(r.c) {
 		r.kind, r.action = StepOther, highestAction(r.fs)
 		r.to = r.action.fix
-		return
+		return nil
 	}
-	var best finding.Finding
+	var best, bestMajor finding.Finding
+	var otherMajor []finding.Finding
 	noFix, other := false, false
 	for _, f := range r.fs {
 		switch f.Action.Type {
@@ -243,6 +338,13 @@ func (r *planRow) classify() {
 		case finding.ActionRemoveOrMitigate:
 			noFix = true
 		case finding.ActionBumpDependency:
+			if f.Fix.OtherMajor {
+				otherMajor = append(otherMajor, f)
+				if bestMajor.Fix.Version == "" || above(r.c, f.Fix.Version, bestMajor.Fix.Version) {
+					bestMajor = f
+				}
+				continue
+			}
 			if best.Fix.Version == "" || above(r.c, f.Fix.Version, best.Fix.Version) {
 				best = f
 			}
@@ -254,18 +356,29 @@ func (r *planRow) classify() {
 	switch {
 	case r.malicious || noFix:
 		r.kind = StepRemove
-	case other && best.Fix.Version == "":
+	case other && best.Fix.Version == "" && bestMajor.Fix.Version == "":
 		r.kind, r.action = StepOther, highestAction(r.fs)
 		r.to = r.action.fix
-	case best.Fix.OtherMajor:
-		r.kind, r.to = StepMajor, best.Fix.Version
+	case best.Fix.Version == "" && bestMajor.Fix.Version != "":
+		r.kind, r.to = StepMajor, bestMajor.Fix.Version
 	default:
 		r.to = best.Fix.Version
 		r.kind = StepUpdate
 		if finding.FixOfDep(r.c, r.c.Name, r.to).Refresh {
 			r.kind = StepRefresh
 		}
+		if bestMajor.Fix.Version == "" {
+			break
+		}
+		// The findings that are not bumps stay with the first row, which
+		// keeps its place for the notes and the order of the package.
+		second := &planRow{c: r.c, kind: StepMajor, to: bestMajor.Fix.Version, fs: otherMajor}
+		r.fs = slices.DeleteFunc(slices.Clone(r.fs), func(f finding.Finding) bool {
+			return slices.ContainsFunc(otherMajor, func(o finding.Finding) bool { return o.Key == f.Key })
+		})
+		return second
 	}
+	return nil
 }
 
 // goVersion reports whether a component is the Go version of a go.mod: its
@@ -311,9 +424,13 @@ func highestAction(fs []finding.Finding) otherAction {
 
 // build makes the folder from its rows.
 func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[string]int)) PlanFolder {
+	var second []*planRow
 	for _, r := range g.rows {
-		r.classify()
+		if extra := r.classify(); extra != nil {
+			second = append(second, extra)
+		}
 	}
+	g.rows = append(g.rows, second...)
 	// Packages in urgency order, then by name; in the remove step the
 	// malicious packages come first, because they act on the Mac already.
 	slices.SortStableFunc(g.rows, func(a, b *planRow) int {
@@ -362,6 +479,13 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	}
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
 	slices.SortStableFunc(f.Steps, func(a, b PlanStep) int { return stepOrder[a.Kind] - stepOrder[b.Kind] })
+	for i, s := range f.Steps {
+		for _, p := range s.Packages {
+			if tierRank[p.Tier] > tierRank[f.Steps[i].Tier] {
+				f.Steps[i].Tier = p.Tier
+			}
+		}
+	}
 	lastCheck(f.Steps)
 	f.Closing = closing(f)
 	return f
@@ -384,6 +508,11 @@ func manifestOf(lockFile, tool string, c inventory.Component) string {
 // packageOf is the row of a package without its manifest line.
 func packageOf(r *planRow) PlanPackage {
 	p := PlanPackage{Name: r.c.Name, From: r.c.Version, To: r.to, Malicious: r.malicious}
+	for _, f := range r.fs {
+		if tierRank[f.Tier] > tierRank[p.Tier] {
+			p.Tier = f.Tier
+		}
+	}
 	if r.kind == StepRemove {
 		p.To = ""
 	}
@@ -563,17 +692,17 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	switch {
 	case f.Tool == finding.ToolYarn && len(noCmd) > 0 && len(withCmd) > 0:
-		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, viasWith, false),
-			listNames(rowNames(noCmd))+": "+staysOldNote(f.Tool, f.LockFile, viasNo, true))
+		s.Notes = append(s.Notes, staysOldNote(f, viasWith, false),
+			listNames(rowNames(noCmd))+": "+staysOldNote(f, viasNo, true))
 	case len(noCmd)+len(withCmd) > 0:
 		vias := viasWith
 		for _, v := range viasNo {
 			vias = addVia(vias, v)
 		}
-		s.Notes = append(s.Notes, staysOldNote(f.Tool, f.LockFile, vias, len(withCmd) == 0))
+		s.Notes = append(s.Notes, staysOldNote(f, vias, len(withCmd) == 0))
 	}
 	if kind == StepRefresh && len(noCmd)+len(withCmd)+len(held) > 0 {
-		s.Override = overrideSnippet(f.Tool, slices.Concat(withCmd, noCmd, held))
+		s.Override = overrideSnippet(f, slices.Concat(withCmd, noCmd, held))
 	}
 	return s
 }
@@ -858,7 +987,8 @@ func renderCommands(tool string, cmds []planCommand) []string {
 // without, in a Yarn step that has both): what finding.FixOfDep says for
 // each package (rulings R148 and R150), with the parent named when the step
 // has one, or pointed to on each row when it has several.
-func staysOldNote(tool, lock string, vias []string, noCommand bool) string {
+func staysOldNote(f PlanFolder, vias []string, noCommand bool) string {
+	tool, lock := f.Tool, f.LockFile
 	if lock == "" {
 		lock = "the lock file"
 	}
@@ -873,7 +1003,7 @@ func staysOldNote(tool, lock string, vias []string, noCommand bool) string {
 	if tool == finding.ToolPipenv {
 		return "Run pipenv lock to refresh Pipfile.lock inside the Pipfile ranges. It refreshes every package. If a package stays old, update " + parent + "."
 	}
-	key := finding.OverrideKey(tool)
+	key := overrideKey(f)
 	if noCommand && tool == finding.ToolYarn {
 		return "Update " + parent + ", or set each package to its fixed version or later in " + key + " and run yarn install."
 	}
@@ -900,7 +1030,8 @@ type overridePin struct{ name, from, to string }
 // each name, and a name with two different fixes is left out, because one
 // row for both copies would move one of them to a version that it was not
 // fixed in.
-func overrideSnippet(tool string, rows []*planRow) string {
+func overrideSnippet(f PlanFolder, rows []*planRow) string {
+	tool := f.Tool
 	var pins []overridePin
 	if tool == finding.ToolNPM || tool == finding.ToolPnpm {
 		pins = rangePins(rows)
@@ -926,6 +1057,9 @@ func overrideSnippet(tool string, rows []*planRow) string {
 		}
 		return `"` + key + `": {` + "\n" + strings.Join(lines, ",\n") + "\n}"
 	case finding.ToolPnpm:
+		if !f.workspace {
+			return "\"pnpm\": {\n  \"overrides\": {\n" + indent(lines) + "\n  }\n}"
+		}
 		return "overrides:\n" + strings.Join(lines, "\n")
 	case finding.ToolUV:
 		for i, p := range pins {
@@ -934,6 +1068,27 @@ func overrideSnippet(tool string, rows []*planRow) string {
 		return "[tool.uv]\noverride-dependencies = [\n" + strings.Join(lines, "\n") + "\n]"
 	}
 	return ""
+}
+
+// indent puts two more spaces before each line of an override row and joins
+// the rows with the comma that JSON needs.
+func indent(lines []string) string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = "  " + l
+	}
+	return strings.Join(out, ",\n")
+}
+
+// overrideKey names the override key of the tool of a folder and the file
+// that holds it. A pnpm project with no workspace has no pnpm-workspace.yaml,
+// so its override goes in package.json (agent dry run 3, P4; this changes
+// ruling R150, which named pnpm-workspace.yaml for every pnpm project).
+func overrideKey(f PlanFolder) string {
+	if f.Tool == finding.ToolPnpm && !f.workspace {
+		return `"pnpm.overrides" in package.json`
+	}
+	return finding.OverrideKey(f.Tool)
 }
 
 // pinnable reports whether a row can go into an override snippet: it has a

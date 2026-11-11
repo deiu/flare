@@ -39,6 +39,9 @@ func dep(repo, lock, name, ver string, d inventory.DepInfo) inventory.Component 
 var (
 	direct   = inventory.DepInfo{Direct: true, DirectKnown: true}
 	indirect = inventory.DepInfo{DirectKnown: true}
+	// pnpmWorkspace is an indirect package of a pnpm workspace, whose
+	// override goes in pnpm-workspace.yaml (agent dry run 3, P4).
+	pnpmWorkspace = inventory.DepInfo{DirectKnown: true, Workspace: true}
 )
 
 // via is an indirect package that chain brings in, from the direct
@@ -158,10 +161,12 @@ func TestStepsComeInTheFixedOrder(t *testing.T) {
 			fnd(npm("lodash", direct), "CVE-4", feed.SeverityMedium, bump("1.0.1")),
 			fnd(npm("evil", indirect), "MAL-1", feed.SeverityLow, malicious),
 		}, []string{StepRemove, StepUpdate, StepRefresh, StepMajor}, []string{"evil@1.0.0", "minimist@1.0.0"}, nil},
-		{"a package whose fix is in another major for one flaw is a major", []finding.Finding{
+		// The package is in the update step for the flaw that its own major
+		// fixes, and in the major step for the other (agent dry run 3, P1).
+		{"a package with fixes in two majors is in two steps", []finding.Finding{
 			fnd(npm("lodash", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1")),
 			fnd(npm("lodash", direct), "CVE-2", feed.SeverityMedium, majorBump("2.0.0")),
-		}, []string{StepMajor}, nil, nil},
+		}, []string{StepUpdate, StepMajor}, nil, nil},
 		// The Go version is one step at the highest fix, as one new Go fixes
 		// every finding below it.
 		{"a go folder with the Go version", []finding.Finding{
@@ -417,7 +422,7 @@ func TestTheRefreshStepNamesTheParentAndTheOverride(t *testing.T) {
 			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\",\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\"\n}"},
 		{"npm with two parents points to each package", two("package-lock.json", via("p1", "x"), via("p2", "y")), "p1", "(shown on each package)",
 			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\",\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\"\n}"},
-		{"pnpm", two("pnpm-lock.yaml", indirect, indirect), "", "",
+		{"pnpm", two("pnpm-lock.yaml", pnpmWorkspace, pnpmWorkspace), "", "",
 			"overrides:\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\"\n  \"y@>=2.0.0 <2.0.1\": \"2.0.1\""},
 		{"yarn 2 and later", two("yarn.lock", berry, berry), "", "",
 			"\"resolutions\": {\n  \"x\": \"1.0.5\",\n  \"y\": \"2.0.1\"\n}"},
@@ -469,7 +474,7 @@ func TestTheOverrideMovesOnlyTheOldCopies(t *testing.T) {
 		{"npm with two copies in one line", copies("package-lock.json", indirect,
 			[3]string{"x", "1.0.3", "1.0.7"}, [3]string{"x", "1.0.0", "1.0.5"}),
 			"\"overrides\": {\n  \"x@>=1.0.0 <1.0.7\": \"1.0.7\"\n}"},
-		{"pnpm with two copies in two lines", copies("pnpm-lock.yaml", indirect,
+		{"pnpm with two copies in two lines", copies("pnpm-lock.yaml", pnpmWorkspace,
 			[3]string{"x", "1.0.0", "1.0.5"}, [3]string{"x", "2.0.0", "2.0.3"}),
 			"overrides:\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\"\n  \"x@>=2.0.0 <2.0.3\": \"2.0.3\""},
 		{"an installed version that is not safe in the file is left out", copies("package-lock.json", indirect,
@@ -552,7 +557,9 @@ func TestAGroupMakesOneThingWithAFolderForEachLockFile(t *testing.T) {
 			lodash(repo, "package-lock.json", ""),
 			lodash(repo+"/.claude/worktrees/x", "package-lock.json", repo),
 			lodash("/r/wt", "sub/package-lock.json", repo),
-		}, "repo|" + repo, "app", []string{"", ".claude/worktrees/x", "/r/wt/sub"}},
+			// The worktree inside the main folder needs the same steps as the main
+			// folder, so it folds into it (P9); the other is in another place.
+		}, "repo|" + repo, "app", []string{"", "/r/wt/sub"}},
 		{"a project in the home folder kept in Git", []finding.Finding{
 			lodash("/Users/me", "dev/proj/package-lock.json", "/Users/me/dev/proj"),
 			lodash("/Users/me", "dev/proj/web/package-lock.json", "/Users/me/dev/proj"),
@@ -990,5 +997,129 @@ func TestAGoStepWarnsThatGoGetCanRaiseTheGoLine(t *testing.T) {
 	npmPlan := planOf(t, fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.2.3")))
 	if slices.Contains(stepOf(t, npmPlan[0], StepUpdate).Notes, finding.GoLineNote) {
 		t.Errorf("npm step has the go line note")
+	}
+}
+
+// TestAPackageWithFixesInTwoMajorsIsInTwoSteps checks agent dry run 3, P1:
+// fast-xml-parser 4.5.3 has a critical flaw that 4.5.5 fixes and a second
+// flaw that only 5.7.0 fixes. The update or refresh step must carry 4.5.5
+// with its command, and the major step 5.7.0, each with its own findings.
+func TestAPackageWithFixesInTwoMajorsIsInTwoSteps(t *testing.T) {
+	const repo = "/r/app"
+	for _, tt := range []struct {
+		name string
+		d    inventory.DepInfo
+		kind string
+	}{
+		{"direct package", direct, StepUpdate},
+		{"indirect package", indirect, StepRefresh},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			folder := planOf(t,
+				fnd(dep(repo, "package-lock.json", "fast-xml-parser", "4.5.3", tt.d), "CVE-A", feed.SeverityCritical, bump("4.5.5")),
+				fnd(dep(repo, "package-lock.json", "fast-xml-parser", "4.5.3", tt.d), "CVE-B", feed.SeverityHigh, majorBump("5.7.0")),
+			)[0]
+			in, major := stepOf(t, folder, tt.kind), stepOf(t, folder, StepMajor)
+			if len(in.Packages) != 1 || in.Packages[0].To != "4.5.5" || len(in.Commands) == 0 || in.Packages[0].NoCommand {
+				t.Errorf("%s step = %+v, want fast-xml-parser to 4.5.5 with a command", tt.kind, in)
+			}
+			if len(major.Packages) != 1 || major.Packages[0].To != "5.7.0" {
+				t.Errorf("major step packages = %+v, want fast-xml-parser to 5.7.0", major.Packages)
+			}
+			if in.Packages[0].Tier != finding.Notify || major.Packages[0].Tier != finding.List {
+				t.Errorf("tiers = %q and %q, want each step to have the tier of its own findings", in.Packages[0].Tier, major.Packages[0].Tier)
+			}
+		})
+	}
+}
+
+// TestThePnpmOverrideGoesInTheFileTheProjectHas checks agent dry run 3, P4:
+// a pnpm project with a workspace has pnpm-workspace.yaml, and one with no
+// workspace file takes the override in package.json.
+func TestThePnpmOverrideGoesInTheFileTheProjectHas(t *testing.T) {
+	const repo = "/r/app"
+	for _, tt := range []struct {
+		name      string
+		workspace bool
+		override  string
+		file      string
+	}{
+		{"a workspace", true, "overrides:\n  \"x@>=1.0.0 <1.0.5\": \"1.0.5\"", "pnpm-workspace.yaml"},
+		{"no workspace file", false, "\"pnpm\": {\n  \"overrides\": {\n    \"x@>=1.0.0 <1.0.5\": \"1.0.5\"\n  }\n}", "package.json"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := indirect
+			d.Workspace = tt.workspace
+			s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "x", "1.0.0", d), "CVE-1", feed.SeverityHigh, bump("1.0.5")))[0], StepRefresh)
+			if s.Override != tt.override {
+				t.Errorf("override = %q, want %q", s.Override, tt.override)
+			}
+			if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, tt.file) }) {
+				t.Errorf("notes = %q, want one that names %s", s.Notes, tt.file)
+			}
+		})
+	}
+}
+
+// TestAStepAndAPackageHaveTheTierOfTheirMostUrgentFinding checks agent dry
+// run 3, P5: an agent can tell the step that fixes an urgent flaw from one
+// that fixes only a list flaw. The steps keep their order.
+func TestAStepAndAPackageHaveTheTierOfTheirMostUrgentFinding(t *testing.T) {
+	const repo = "/r/app"
+	folder := planOf(t,
+		fnd(dep(repo, "package-lock.json", "uuid", "9.0.0", direct), "CVE-1", feed.SeverityCritical, bump("9.0.1")),
+		fnd(dep(repo, "package-lock.json", "uuid", "9.0.0", direct), "CVE-2", feed.SeverityMedium, bump("9.0.2")),
+		fnd(dep(repo, "package-lock.json", "zod", "3.0.0", direct), "CVE-3", feed.SeverityMedium, majorBump("4.0.0")),
+	)[0]
+	upd, major := stepOf(t, folder, StepUpdate), stepOf(t, folder, StepMajor)
+	if upd.Tier != finding.Notify || upd.Packages[0].Tier != finding.Notify {
+		t.Errorf("update step tier %q, package tier %q, want the tier of the critical flaw", upd.Tier, upd.Packages[0].Tier)
+	}
+	if major.Tier == finding.Notify || major.Tier == "" || major.Packages[0].Tier != major.Tier {
+		t.Errorf("major step tier %q, package tier %q, want the lower tier of the list flaw", major.Tier, major.Packages[0].Tier)
+	}
+	if folder.Steps[0].Kind != StepUpdate || folder.Steps[1].Kind != StepMajor {
+		t.Errorf("steps = %v, want the fixed order", folder.Steps)
+	}
+}
+
+// TestTheMainFoldersComeBeforeTheWorktreesAndEqualOnesFold checks agent dry
+// run 3, P9: a linked worktree whose steps equal those of the same folder of
+// the main tree is named in same_in of that folder and is no folder of its
+// own; a worktree with other steps stays a folder, after the main ones.
+func TestTheMainFoldersComeBeforeTheWorktreesAndEqualOnesFold(t *testing.T) {
+	const repo = "/r/app"
+	lodashIn := func(repo, lock, group, ver, fix string, sev string) finding.Finding {
+		c := dep(repo, lock, "lodash", ver, direct)
+		c.Location.Group = group
+		return fnd(c, "CVE-"+ver, sev, bump(fix))
+	}
+	lodash := func(repo, group, ver, fix string, sev string) finding.Finding {
+		return lodashIn(repo, "package-lock.json", group, ver, fix, sev)
+	}
+	other := func(repo, group string) finding.Finding {
+		c := dep(repo, "package-lock.json", "other", "1.0.0", direct)
+		c.Location.Group = group
+		return fnd(c, "CVE-O", feed.SeverityCritical, bump("1.0.1"))
+	}
+	got := Build([]finding.Finding{
+		// The worktrees are more urgent than the main tree, and still come last.
+		lodash("/r/wt1", repo, "4.17.0", "4.17.21", feed.SeverityCritical),
+		lodash("/r/wt2", repo, "4.17.0", "4.17.21", feed.SeverityCritical),
+		other("/r/wt3", repo),
+		// The same steps in another place of the tree are not the main folder.
+		lodashIn("/r/wt4", "sub/package-lock.json", repo, "4.17.0", "4.17.21", feed.SeverityCritical),
+		lodash(repo, "", "4.17.0", "4.17.21", feed.SeverityCritical),
+	})
+	if len(got) != 1 {
+		t.Fatalf("things = %q, want one", ids(got))
+	}
+	var folders [][]string
+	for _, f := range got[0].Plan {
+		folders = append(folders, append([]string{f.Folder}, f.SameIn...))
+	}
+	want := [][]string{{repo, "/r/wt1", "/r/wt2"}, {"/r/wt3"}, {"/r/wt4/sub"}}
+	if !reflect.DeepEqual(folders, want) {
+		t.Errorf("folders with same_in = %q, want %q", folders, want)
 	}
 }

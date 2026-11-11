@@ -239,6 +239,22 @@ private struct TestFolder: PromptPlanFolder {
     #expect(lastNote.upperBound < check.lowerBound)
 }
 
+// A pnpm project with no workspace file gets its override as the "pnpm"
+// object for package.json, and a workspace as YAML for pnpm-workspace.yaml
+// (agent dry run 3, P4), so the prompt must name the file of the snippet.
+@Test(arguments: [
+    ("overrides:\n  \"x\": \"1.0.5\"", "Override (pnpm-workspace.yaml):"),
+    ("\"pnpm\": {\n  \"overrides\": {\n    \"x\": \"1.0.5\"\n  }\n}", "Override (package.json):"),
+])
+func thePromptNamesTheFileOfAPnpmOverride(snippet: String, line: String) throws {
+    let plan = [TestFolder(folder: "/Users/test/dev/web", tool: "pnpm", steps: [
+        TestStep(title: "Refresh the indirect packages", commands: ["pnpm update 'x'"], override: snippet,
+                 packages: [TestPackage(name: "x", from: "1.0.0", to: "1.0.5")]),
+    ])]
+    let prompt = try #require(Copied.agentPrompt(thingID: "repo:1", repoName: "web", plan: plan))
+    #expect(prompt.contains(line))
+}
+
 // A terminal takes control characters in a paste as keys. A folder name with
 // ESC [201~ ends bracketed paste early, Ctrl-U clears the line and a CR runs
 // what follows, so single quotes do not make such a path safe to paste. No
