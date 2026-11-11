@@ -39,7 +39,8 @@ const (
 const usage = `usage:
   flare-harness run --layer 2|3 [--folders a,b]
   flare-harness review --layer 2|3 --scope key|vuln|component|image --value V --verdict flare_wrong|tool_wrong|accepted --reason TEXT [--who owner|builder]
-  flare-harness report --layer 2|3`
+  flare-harness report --layer 2|3
+  flare-harness dryrun prepare|finish|clean (see flare-harness dryrun)`
 
 // runTimeout bounds a whole run: the clones, the image pulls, the engine
 // scan and every tool. It keeps a stuck tool from holding engine.lock for
@@ -69,6 +70,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return reviewCmd(args[1:], stdout, stderr)
 	case "report":
 		return reportCmd(args[1:], stdout, stderr)
+	case "dryrun":
+		return dryrunCmd(args[1:], stdout, stderr)
 	case "gocall":
 		// The hidden child process of the Go call check. A harness run
 		// calls engine.Run in this process, so gocall.Check starts this
