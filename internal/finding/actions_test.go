@@ -145,6 +145,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		noDep, noRepo bool // a component with no DepInfo, or with no repo
 		requirers     []inventory.Requirer
 		version       string // the installed version, "0.0.1" when empty
+		override      string // the override of the pnpm lock file for the name
 	}
 	tests := []struct {
 		name      string
@@ -295,6 +296,36 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"npm indirect in another major keeps its command as before", "npm", "fast-xml-parser",
 			dep{lock: "package-lock.json", known: true, version: "4.5.0", chain: []string{"top", "fast-xml-parser"}}, "5.7.0",
 			"npm update 'fast-xml-parser'", nil, nil, ""},
+		// pnpm records the overrides of the project in its lock file, and a
+		// command that resolves the package cannot go past one that keeps
+		// the fix out: it leaves two copies in the lock file (agent dry run
+		// 4, P2). The command is the contract, so it is "" and the note
+		// names the override to change first, and then the command.
+		{"pnpm direct package whose override keeps out the fix has no command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, workspace: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			"", []string{`"overrides" in pnpm-workspace.yaml`, "left-pad to ^1.0.0, which keeps out 2.0.0", "to 2.0.0 or later first, then run pnpm update -r 'left-pad@2.0.0'"},
+			[]string{"cannot tell", "still has an older version"}, ""},
+		{"pnpm indirect package whose override keeps out the fix has no command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.0", chain: []string{"top", "left-pad"}, override: "1.9.0"}, "1.9.5",
+			"", []string{`"pnpm.overrides" in package.json`, "left-pad to 1.9.0", "then run pnpm update 'left-pad'"}, []string{"still has an older version"}, ""},
+		{"pnpm package whose override unknown directness keeps out the fix has no command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			"", []string{"left-pad to ^1.0.0"}, []string{"cannot tell", "If it does"}, ""},
+		{"pnpm package whose override reaches the fix keeps its command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: ">=2.0.0"}, "2.0.0",
+			"pnpm update 'left-pad@2.0.0'", nil, []string{"override"}, ""},
+		{"pnpm package whose override is the fix itself keeps its command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "2.0.0"}, "2.0.0",
+			"pnpm update 'left-pad@2.0.0'", nil, []string{"override"}, ""},
+		{"pnpm package whose override is not a range keeps its command and says that an override names it", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "npm:other@1.0.0"}, "2.0.0",
+			"pnpm update 'left-pad@2.0.0'", []string{"left-pad to npm:other@1.0.0", "cannot read"}, nil, ""},
+		{"pnpm package with an unsafe name gets no override note", "npm", "x'; rm -rf ~; '",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			"", []string{"not safe"}, []string{"rm -rf", "override"}, ""},
+		{"an npm package ignores the override field", "npm", "left-pad",
+			dep{lock: "package-lock.json", direct: true, known: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			"npm install 'left-pad@2.0.0'", nil, []string{"override"}, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
 			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
 		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
@@ -375,7 +406,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 				Dep: &inventory.DepInfo{
 					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,
 					Chain: tt.d.chain, Yarn: tt.d.yarn, Workspace: tt.d.workspace, DevSection: tt.d.devSection,
-					Requirers: tt.d.requirers,
+					Requirers: tt.d.requirers, Override: tt.d.override,
 				},
 			}
 			wantFolder := filepath.Join(repo, filepath.Dir(tt.d.lock))

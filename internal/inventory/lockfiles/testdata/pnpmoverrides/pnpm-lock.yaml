@@ -1,0 +1,61 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+
+overrides:
+  left-pad: ^1.0.0
+  foo@>=1.0.0 <2: 1.9.0
+  ms@^2>left-pad: 9.9.9
+  bar@>=3: 3.1.0
+  ms>left-pad: 9.9.9
+  zed: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+  '@acme/pkg': ^2.0.0
+  ms@^1: 1.0.1
+  ms: ^2.0.0
+
+importers:
+  .:
+    dependencies:
+      left-pad:
+        specifier: 1.3.0
+        version: 1.3.0
+      foo:
+        specifier: 1.5.0
+        version: 1.5.0
+      bar:
+        specifier: 2.0.0
+        version: 2.0.0
+  packages/web:
+    dependencies:
+      ms:
+        specifier: 2.1.3
+        version: 2.1.3
+      zed:
+        specifier: 1.0.0
+        version: 1.0.0
+      '@acme/pkg':
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-a}
+  foo@1.5.0:
+    resolution: {integrity: sha512-b}
+  bar@2.0.0:
+    resolution: {integrity: sha512-c}
+  ms@2.1.3:
+    resolution: {integrity: sha512-d}
+  zed@1.0.0:
+    resolution: {integrity: sha512-e}
+  '@acme/pkg@2.0.0':
+    resolution: {integrity: sha512-f}
+
+snapshots:
+  left-pad@1.3.0: {}
+  foo@1.5.0: {}
+  bar@2.0.0: {}
+  ms@2.1.3: {}
+  zed@1.0.0: {}
+  '@acme/pkg@2.0.0': {}

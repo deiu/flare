@@ -504,6 +504,11 @@ type DepFix struct {
 	// The repo plan reads it to see whether an earlier step of the same
 	// folder updates that parent (FixAfterParent). It is nil otherwise.
 	HeldBy *inventory.Requirer
+	// OverrideBlocked is set for a pnpm package whose override, in the lock
+	// file, keeps out the fix: Command is "" and a note says to change the
+	// override first. The package is in no override snippet, because its
+	// override exists already (harness dry run 2, P2).
+	OverrideBlocked bool
 	// Check is the optional check of a pip package, to run after the pin
 	// change in the folder of the requirements file, else "" (ruling R176).
 	Check string
@@ -682,6 +687,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	safe := tool == "" || safeForShell(tool, pkg, fix)
 	p := DepFix{Tool: tool, Unsafe: !safe, Notes: []string{}}
 	p.Folder, p.Relative = lockFolder(c)
+	override := overrideEffect(tool, d, pkg, fix, safe)
 	// When the package is unsafe, the command is "" and UnsafeNote leaves
 	// out the name. The title and the other steps still name the package, and
 	// the repo plan puts the name in front of UnsafeNote, because its package
@@ -740,7 +746,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 				p.HeldBy = &pins[0]
 			}
 		}
-		if !d.DirectKnown && safe && !p.Pinned {
+		if !d.DirectKnown && safe && !p.Pinned && override != overrideBlocks {
 			if alt := directCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
 				p.Notes = append(p.Notes, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
 			}
@@ -749,10 +755,61 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			p.StaysOld = indirectStep(tool, d, pkg, fix, lock, p.Command == "" || !safe)
 		}
 	}
+	if override != overrideNone && p.Command != "" {
+		note := overrideNote(d, pkg, fix, lock, p.Command, override == overrideBlocks)
+		p.Notes = append(p.Notes, note)
+		if override == overrideBlocks {
+			// Run as it is, the command leaves the old copy next to the new
+			// one, and a person who pastes only the command gets that lock
+			// file. The note carries the command for after the override.
+			p.Command, p.StaysOld, p.OverrideBlocked = "", "", true
+		}
+	}
 	if !safe {
 		p.Command = ""
 	}
 	return p
+}
+
+// The effect of an override of the pnpm lock file on a fix.
+const (
+	overrideNone    = iota // no override applies, or the tool has none in its lock file
+	overrideBlocks         // the override is a range that keeps out the fix
+	overrideUnknown        // an override names the package, but not as a range Flare reads
+)
+
+// overrideEffect says what the override that the pnpm lock file records for a
+// package does to a fix. Only pnpm records its overrides in the lock file;
+// package-lock.json has no such map, so npm keeps its behavior. The value
+// is data that Flare does not control, so it counts only when it is short
+// and printable, and nothing goes into a sentence or a command from an
+// unsafe package (doubt-means-not-sure: a value that is not a range hides
+// nothing, and the command stays).
+func overrideEffect(tool string, d inventory.DepInfo, pkg, fix string, safe bool) int {
+	if tool != ToolPnpm || !safe || d.Override == "" || len(d.Override) > 256 || !printable(d.Override) {
+		return overrideNone
+	}
+	if reaches, known := npmRangeReaches(d.Override, fix); known {
+		if reaches {
+			return overrideNone
+		}
+		return overrideBlocks
+	}
+	return overrideUnknown
+}
+
+// overrideNote is the note of a pnpm package that an override of the lock
+// file concerns. A blocking override gives the command after the change, as a
+// sentence and never as the command of the action. The command has passed
+// safeForShell with the name and the version, as every command has.
+func overrideNote(d inventory.DepInfo, pkg, fix, lock, command string, blocks bool) string {
+	key := OverrideKey(ToolPnpm, d.Workspace)
+	if blocks {
+		return "The overrides of this project set " + pkg + " to " + d.Override + ", which keeps out " + fix +
+			". Change that override (" + key + ") to " + fix + " or later first, then run " + command + "."
+	}
+	return "The overrides of this project set " + pkg + " to " + d.Override + ", which Flare cannot read as a range. If " + lock +
+		" still has an older version after the command, check that override (" + key + ")."
 }
 
 // FixAfterParent gives the fix of an npm package that one parent holds at an

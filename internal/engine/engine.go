@@ -68,8 +68,11 @@ var ErrBadOptions = errors.New("engine: bad options")
 // older build has no target and its finding would keep the lowest fix.
 // Version 28: a pnpm package carries its chain, its parents and whether an
 // importer lists its name (agent dry run 3, P3), so every pnpm lock file is
-// read again.
-const cacheVersion = 28
+// read again. Version 29: a pnpm package carries the override that the
+// "overrides" map of its lock file gives it, and a fix that the override keeps
+// out has no command and a note (harness dry run 2, P2), so every pnpm lock
+// file is read again and the stored findings get the new actions.
+const cacheVersion = 29
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 

@@ -42,6 +42,8 @@ var (
 	// pnpmWorkspace is an indirect package of a pnpm workspace, whose
 	// override goes in pnpm-workspace.yaml (agent dry run 3, P4).
 	pnpmWorkspace = inventory.DepInfo{DirectKnown: true, Workspace: true}
+	// pnpmWorkspaceDirect is a direct package of a pnpm workspace.
+	pnpmWorkspaceDirect = inventory.DepInfo{Direct: true, DirectKnown: true, Workspace: true}
 )
 
 // via is an indirect package that chain brings in, from the direct
@@ -1060,6 +1062,102 @@ func TestThePnpmOverrideGoesInTheFileTheProjectHas(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAPnpmOverrideThatKeepsOutTheFixGivesNoCommand checks harness dry run 2,
+// P2: pnpm records the overrides of the project in its lock file, and a
+// command that resolves the package cannot go past one that keeps out the
+// fix (it left two copies in the lock file). Such a package has no command in
+// any step, and its note says to change the override first; with no such
+// override, or one that reaches the fix, the command stays. The package is not
+// in the override snippet, because its override exists already.
+func TestAPnpmOverrideThatKeepsOutTheFixGivesNoCommand(t *testing.T) {
+	const repo = "/r/app"
+	withOverride := func(d inventory.DepInfo, value string) inventory.DepInfo {
+		d.Workspace, d.Override = true, value
+		return d
+	}
+	t.Run("a major step has no command and a note that names the override", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", withOverride(direct, "^1.0.0")), "CVE-1", feed.SeverityCritical, majorBump("2.0.0")))[0], StepMajor)
+		if len(s.Commands) != 0 || !s.Packages[0].NoCommand || s.PackagesWithoutCommand != 1 {
+			t.Errorf("commands %q, packages %+v, want no command", s.Commands, s.Packages)
+		}
+		if !slices.ContainsFunc(s.Notes, func(n string) bool {
+			return strings.Contains(n, "left-pad to ^1.0.0, which keeps out 2.0.0") && strings.Contains(n, "pnpm-workspace.yaml") &&
+				strings.Contains(n, "then run pnpm update -r 'left-pad@2.0.0'")
+		}) {
+			t.Errorf("notes = %q, want the override note with the command for after the change", s.Notes)
+		}
+	})
+	t.Run("an update step has no command", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", withOverride(direct, "1.3.0")), "CVE-1", feed.SeverityHigh, bump("1.3.5")))[0], StepUpdate)
+		if len(s.Commands) != 0 || !s.Packages[0].NoCommand {
+			t.Errorf("commands %q, packages %+v, want no command", s.Commands, s.Packages)
+		}
+	})
+	t.Run("a refresh step has no command, no stays-old step and no second override row", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", withOverride(via("top", "left-pad"), "1.3.0")), "CVE-1", feed.SeverityHigh, bump("1.3.5")))[0], StepRefresh)
+		if len(s.Commands) != 0 || !s.Packages[0].NoCommand {
+			t.Errorf("commands %q, packages %+v, want no command", s.Commands, s.Packages)
+		}
+		if s.Override != "" || slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "still has an older version") }) {
+			t.Errorf("override %q, notes %q, want neither a snippet nor a stays-old note", s.Override, s.Notes)
+		}
+	})
+	t.Run("an override that reaches the fix keeps the command", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", withOverride(direct, ">=2.0.0")), "CVE-1", feed.SeverityCritical, majorBump("2.0.0")))[0], StepMajor)
+		if want := []string{"pnpm update -r 'left-pad@2.0.0'"}; !slices.Equal(s.Commands, want) {
+			t.Errorf("commands = %q, want %q", s.Commands, want)
+		}
+	})
+	t.Run("only the package that the override keeps out loses its command", func(t *testing.T) {
+		s := stepOf(t, planOf(t,
+			fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", withOverride(direct, "^1.0.0")), "CVE-1", feed.SeverityCritical, majorBump("2.0.0")),
+			fnd(dep(repo, "pnpm-lock.yaml", "right-pad", "1.0.0", withOverride(direct, "")), "CVE-2", feed.SeverityCritical, majorBump("2.0.0")),
+		)[0], StepMajor)
+		if want := []string{"pnpm update -r 'right-pad@2.0.0'"}; !slices.Equal(s.Commands, want) || s.PackagesWithoutCommand != 1 {
+			t.Errorf("commands = %q, without command %d, want the one command of right-pad", s.Commands, s.PackagesWithoutCommand)
+		}
+	})
+}
+
+// TestAMajorStepGivesOneCommandForEachTier checks harness dry run 2, P14: a
+// major step whose packages have different tiers gives a command for each
+// tier, the most urgent first, so that the urgent move runs alone; with one
+// tier there is one command, as before.
+func TestAMajorStepGivesOneCommandForEachTier(t *testing.T) {
+	const repo = "/r/app"
+	mk := func(name, sev string) finding.Finding {
+		return fnd(dep(repo, "pnpm-lock.yaml", name, "1.0.0", pnpmWorkspaceDirect), "CVE-"+name, sev, majorBump("2.0.0"))
+	}
+	t.Run("urgent first, the others together", func(t *testing.T) {
+		s := stepOf(t, planOf(t, mk("a-low", feed.SeverityMedium), mk("b-urgent", feed.SeverityCritical), mk("c-low", feed.SeverityMedium))[0], StepMajor)
+		want := []string{"pnpm update -r 'b-urgent@2.0.0'", "pnpm update -r 'a-low@2.0.0' 'c-low@2.0.0'"}
+		if !slices.Equal(s.Commands, want) {
+			t.Errorf("commands = %q, want %q", s.Commands, want)
+		}
+		if !slices.Contains(s.Notes, TierSplitNote) {
+			t.Errorf("notes = %q, want the note of the split", s.Notes)
+		}
+	})
+	t.Run("one tier is one command", func(t *testing.T) {
+		s := stepOf(t, planOf(t, mk("a-low", feed.SeverityMedium), mk("c-low", feed.SeverityMedium))[0], StepMajor)
+		if want := []string{"pnpm update -r 'a-low@2.0.0' 'c-low@2.0.0'"}; !slices.Equal(s.Commands, want) {
+			t.Errorf("commands = %q, want %q", s.Commands, want)
+		}
+		if slices.Contains(s.Notes, TierSplitNote) {
+			t.Errorf("notes = %q, want no note of a split", s.Notes)
+		}
+	})
+	t.Run("an update step keeps one command whatever the tiers", func(t *testing.T) {
+		upd := func(name, sev string) finding.Finding {
+			return fnd(dep(repo, "pnpm-lock.yaml", name, "1.0.0", pnpmWorkspaceDirect), "CVE-"+name, sev, bump("1.0.5"))
+		}
+		s := stepOf(t, planOf(t, upd("a-low", feed.SeverityMedium), upd("b-urgent", feed.SeverityCritical))[0], StepUpdate)
+		if len(s.Commands) != 1 {
+			t.Errorf("commands = %q, want one", s.Commands)
+		}
+	})
 }
 
 // TestAStepAndAPackageHaveTheTierOfTheirMostUrgentFinding checks agent dry

@@ -654,7 +654,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			s.PackagesWithoutCommand++
 		}
 		s.Packages = append(s.Packages, pkg)
-		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p))
+		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, pkg))
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
 			s.Checks = append(s.Checks, p.Check)
 		}
@@ -663,6 +663,11 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 		for _, n := range p.Notes {
 			notes.add(n, r.c.Name, r.to)
+		}
+		if p.OverrideBlocked {
+			// Its override exists, and its note says to change it, so the
+			// snippet and the stays-old step must not add a second row.
+			continue
 		}
 		if !p.Refresh {
 			continue
@@ -684,6 +689,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	s.Notes = append(s.Notes, notes.render()...)
 	if f.Tool == finding.ToolPnpm && len(s.Commands) > 1 && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.group != "" }) {
 		s.Notes = append(s.Notes, PnpmSplitNote)
+	}
+	if tiers := commandTiers(cmds); len(tiers) > 1 {
+		s.Notes = append(s.Notes, TierSplitNote)
 	}
 	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
 		s.Notes = append(s.Notes, finding.GoLineNote)
@@ -920,6 +928,35 @@ type planCommand struct {
 	// group keeps commands with one prefix apart: the names of a pnpm
 	// refresh that an importer lists (pnpmGroup).
 	group string
+	// tier keeps the commands of a major step apart by the tier of their
+	// packages (tierOf), so that the urgent move can run alone.
+	tier string
+}
+
+// TierSplitNote says why a major step has several commands that look alike:
+// one move to a new major version can break a build, and the urgent ones must
+// not wait for the others or carry them (harness dry run 2, P14).
+const TierSplitNote = "Run the commands one at a time, first one first. They are in order of urgency, and the first one fixes the most urgent packages without the others."
+
+// tierOf is the tier that keeps a command apart from the commands of other
+// tiers: the tier of the package in a major step, and "" in every other step,
+// where one command for all packages stays.
+func tierOf(kind string, p PlanPackage) string {
+	if kind != StepMajor {
+		return ""
+	}
+	return p.Tier
+}
+
+// commandTiers gives the distinct tiers of the commands of a step.
+func commandTiers(cmds []planCommand) []string {
+	var out []string
+	for _, c := range cmds {
+		if !slices.Contains(out, c.tier) {
+			out = append(out, c.tier)
+		}
+	}
+	return out
 }
 
 // PnpmSplitNote says why a pnpm refresh step has two commands that look
@@ -947,7 +984,7 @@ func pnpmGroup(tool string, c inventory.Component, p finding.DepFix) string {
 // fixes get two commands, and the tool is never asked for two versions of
 // one package at once. A package with no command adds nothing. Commands of
 // two groups never join, even with one prefix.
-func addCommand(cmds []planCommand, name, cmd, group string) []planCommand {
+func addCommand(cmds []planCommand, name, cmd, group, tier string) []planCommand {
 	if cmd == "" {
 		return cmds
 	}
@@ -957,7 +994,7 @@ func addCommand(cmds []planCommand, name, cmd, group string) []planCommand {
 	}
 	for i := range cmds {
 		c := &cmds[i]
-		if c.prefix != prefix || c.group != group || arg == "" {
+		if c.prefix != prefix || c.group != group || c.tier != tier || arg == "" {
 			continue
 		}
 		if slices.Contains(c.args, arg) {
@@ -972,7 +1009,7 @@ func addCommand(cmds []planCommand, name, cmd, group string) []planCommand {
 	if arg == "" && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.prefix == prefix }) {
 		return cmds
 	}
-	c := planCommand{prefix: prefix, group: group}
+	c := planCommand{prefix: prefix, group: group, tier: tier}
 	if arg != "" {
 		c.args, c.names = []string{arg}, []string{name}
 	}
@@ -985,9 +1022,12 @@ func addCommand(cmds []planCommand, name, cmd, group string) []planCommand {
 // go get, go mod tidy removes what the new versions no longer need
 // (https://go.dev/ref/mod#go-mod-tidy).
 func renderCommands(tool string, cmds []planCommand) []string {
-	// The names that no importer lists come first, so that the order of two
-	// commands with one prefix does not depend on the order of the packages.
-	slices.SortStableFunc(cmds, func(a, b planCommand) int { return strings.Compare(a.group, b.group) })
+	// The most urgent tier comes first, and in a tier the names that no
+	// importer lists, so that the order of two commands with one prefix does
+	// not depend on the order of the packages.
+	slices.SortStableFunc(cmds, func(a, b planCommand) int {
+		return cmp.Or(tierRank[b.tier]-tierRank[a.tier], strings.Compare(a.group, b.group))
+	})
 	out := make([]string, 0, len(cmds)+1)
 	goGet := false
 	for _, c := range cmds {

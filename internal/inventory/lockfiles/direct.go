@@ -11,8 +11,11 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
+	"github.com/Masterminds/semver/v3"
 	"github.com/deiu/flare/internal/inventory"
 	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
@@ -75,6 +78,9 @@ type depInfo struct {
 	// pnpm 10 and 11.0 to 11.7 then update only the direct ones (agent dry
 	// run 3, P3). It is nil for every other lock file.
 	directNames map[string]bool
+	// overrides holds the usable entries of the "overrides" map of a pnpm
+	// lock file, by key (pnpmOverrides). It is nil for every other lock file.
+	overrides map[string]string
 }
 
 // modRef is a required Go module.
@@ -109,6 +115,90 @@ func (d depInfo) direct(name, version string) (direct, known bool) {
 		return false, false
 	}
 	return false, true
+}
+
+// overrideOf gives the value of the override that applies to a pnpm
+// package, or "". A key with a range applies only when the installed version
+// is inside it, and it comes before the plain name, as the more exact key.
+func (d depInfo) overrideOf(name, version string) string {
+	if len(d.overrides) == 0 {
+		return ""
+	}
+	v, err := semver.NewVersion(version)
+	if err != nil {
+		return d.overrides[name]
+	}
+	keys := slices.Sorted(maps.Keys(d.overrides))
+	for _, k := range keys {
+		n, rng := splitOverrideKey(k)
+		if n != name || rng == "" {
+			continue
+		}
+		if c, err := semver.NewConstraint(rng); err == nil && c.Check(v) {
+			return d.overrides[k]
+		}
+	}
+	return d.overrides[name]
+}
+
+// splitOverrideKey splits a pnpm override key into the package name and the
+// range, which is "" for a key that is the name only. A scoped name starts
+// with "@", which is not the separator.
+func splitOverrideKey(k string) (name, rng string) {
+	i := strings.Index(k, "@")
+	if i == 0 {
+		i = strings.Index(k[1:], "@")
+		if i >= 0 {
+			i++
+		}
+	}
+	if i < 0 {
+		return k, ""
+	}
+	return k[:i], k[i+1:]
+}
+
+// maxOverrideBytes is the limit of a key or a value of an override that
+// Flare keeps, the same as the limit of a parent range (ruling R617).
+const maxOverrideBytes = 256
+
+// pnpmOverrides reads the "overrides" map of a pnpm lock file. It leaves out
+// a key with a parent selector ("a>b"), and a key or value that is empty, is
+// over 256 bytes or has a character that is not printable: the lock file is
+// data that Flare does not control, and the value goes into a sentence.
+func pnpmOverrides(lock []byte) map[string]string {
+	var doc struct {
+		Overrides map[string]string `yaml:"overrides"`
+	}
+	if yaml.Unmarshal(lock, &doc) != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range doc.Overrides {
+		if k == "" || v == "" || hasParentSelector(k) || !overrideText(k) || !overrideText(v) {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// hasParentSelector says that an override key names a parent ("a>b"). A ">"
+// is also part of a range ("uuid@>=8.0.0 <11.1.1", the form that Flare writes
+// in its own snippet), where it follows "@", a space or "|", or is followed
+// by "=".
+func hasParentSelector(k string) bool {
+	for i := 1; i < len(k); i++ {
+		if k[i] == '>' && !strings.ContainsRune("@ |", rune(k[i-1])) && (i+1 == len(k) || k[i+1] != '=') {
+			return true
+		}
+	}
+	return false
+}
+
+func overrideText(s string) bool {
+	return len(s) <= maxOverrideBytes && utf8.ValidString(s) &&
+		!strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // nameDirect says whether a pnpm importer lists the name, at any version.
@@ -189,6 +279,7 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 			return depInfo{}, nil
 		}
 		d.importers = ids
+		d.overrides = pnpmOverrides(lock)
 		d.runtime, d.graph = pnpmRuntime(lock)
 		// pnpm reads the members of a workspace from pnpm-workspace.yaml, never
 		// from the "workspaces" field of package.json, and a lock file of a

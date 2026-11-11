@@ -842,6 +842,60 @@ func TestAPnpmPackageHasTheChainAndTheNameFactThatItsCommandNeeds(t *testing.T) 
 	}
 }
 
+// TestAPnpmLockFileOverridesReachTheirPackages checks that the "overrides"
+// map of a pnpm lock file (where pnpm records the overrides of
+// pnpm-workspace.yaml and of package.json) gives each package the value that
+// applies to its name: a range key only when the installed version is inside
+// the range (and then before the plain name), and a parent selector or a
+// value over 256 bytes never (harness dry run 2, P2).
+func TestAPnpmLockFileOverridesReachTheirPackages(t *testing.T) {
+	res := scanFixture(t, "pnpmoverrides")
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors: %v", res.Errors)
+	}
+	tests := []struct{ id, want string }{
+		{"left-pad@1.3.0", "^1.0.0"},
+		{"foo@1.5.0", "1.9.0"},
+		{"bar@2.0.0", ""},
+		{"ms@2.1.3", "^2.0.0"},
+		{"zed@1.0.0", ""},
+		{"@acme/pkg@2.0.0", "^2.0.0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			if got := depOf(t, res, tt.id).Override; got != tt.want {
+				t.Errorf("override of %s = %q, want %q", tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAParentSelectorIsNotARange checks that an override key with a parent
+// ("a>b") is told from a key whose range holds ">", such as the rows that
+// Flare writes in its own override snippet (ruling R460): the first never
+// applies to a package by its name, the second does.
+func TestAParentSelectorIsNotARange(t *testing.T) {
+	tests := []struct {
+		key  string
+		want bool
+	}{
+		{"a>b", true},
+		{"@scope/a>b", true},
+		{"a@1.0.0>b", true},
+		{"a>b@>=2", true},
+		{"a", false},
+		{"@scope/a@^1", false},
+		{"a@>=1.0.0 <2", false},
+		{"a@>1.0.0", false},
+		{"a@<1 || >2", false},
+	}
+	for _, tt := range tests {
+		if got := hasParentSelector(tt.key); got != tt.want {
+			t.Errorf("hasParentSelector(%q) = %v, want %v", tt.key, got, tt.want)
+		}
+	}
+}
+
 func depOf(t *testing.T, res Result, id string) inventory.DepInfo {
 	t.Helper()
 	for _, c := range res.Components {

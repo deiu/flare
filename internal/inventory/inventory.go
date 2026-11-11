@@ -129,6 +129,16 @@ type DepInfo struct {
 	// only the direct names when one command holds both (agent dry run 3,
 	// P3). It comes from the bytes of the lock file and its manifest only.
 	NameDirect bool `json:"name_direct,omitempty"`
+	// Override is the value that the "overrides" map of a pnpm lock file
+	// gives this package: a key that is its name, or its name with a range
+	// that holds the installed version. pnpm records there the overrides of
+	// pnpm-workspace.yaml and of package.json, and an override changes what
+	// every command resolves, so a fix that it keeps out needs the override
+	// changed first (harness dry run 2, P2). It is "" when none applies. A key
+	// with a parent selector, and a key or value that is not printable or is
+	// over 256 bytes, are left out. It comes from the bytes of the lock file
+	// only and is never part of a finding key.
+	Override string `json:"override,omitempty"`
 	// Installed says whether npm has put a copy of this package on disk next
 	// to the lock file. It is nil when it is not known, and for every package
 	// that no finding needs it for. It is not a fact of the lock file: the
