@@ -632,7 +632,7 @@ func depFixWith(c inventory.Component, pkg, fix, why string) (command, folder st
 	if c.Dep != nil && c.Dep.LockFile != "" {
 		if filepath.Base(c.Dep.LockFile) == "go.mod" {
 			// go.mod is not a lock file, and go get changes go.sum too.
-			steps = append(steps, "Commit go.mod and go.sum.")
+			steps = append(steps, goCommitStep)
 		} else {
 			steps = append(steps, "Commit the updated lock file "+lockFileFrom(c, p.Folder, rel)+".")
 		}
@@ -651,6 +651,73 @@ func lockFileFrom(c inventory.Component, folder, rel string) string {
 	return filepath.Join(rel, filepath.Base(c.Dep.LockFile))
 }
 
+// RaiseNote says why Flare moved a Go module above its own fix version: the
+// fix version of another module of the same go.mod requires it (R641). It is
+// "" for a fix that was not raised. The plan uses it too. The names are text
+// of the feed and the module cache and go into this sentence only.
+func RaiseNote(name string, fix match.Fix) string {
+	if fix.NeededBy == "" || fix.Version == "" {
+		return ""
+	}
+	to := "v" + strings.TrimPrefix(fix.Version, "v")
+	return fix.NeededBy + " v" + strings.TrimPrefix(fix.NeededByVersion, "v") + " needs " + name + " " + to +
+		", so Flare moves " + name + " to " + to + "."
+}
+
+// GoGetSetsNote is the step of a go get command for a module of a go.mod that
+// has go get fixes for other modules too (R642). go get sets the exact version
+// of a module, so a later go get can lower a module that an earlier one raised
+// (it did this without an error in a test with Go 1.27). The note is only a
+// hint, because Flare cannot see which modules the go get commands raise.
+const GoGetSetsNote = "go get sets the exact version, so it can lower a module that another go get raised. When you are done, check that go.mod has each module at its fix version or higher."
+
+// GoGetNamesNote is the step of a go get command that names several modules
+// (R642). A fix version may need a newer version of another module that the
+// command names; go get then stops with a message and changes nothing.
+const GoGetNamesNote = "If go get says that a module requires another module at a newer version, use that newer version in the command in place of the older one."
+
+const goCommitStep = "Commit go.mod and go.sum."
+
+// noteGoGetSiblings adds GoGetSetsNote to the go get action of each module of
+// a go.mod that has go get fixes for at least two modules (R642). An action
+// is built from one match and cannot see its siblings, and Build is the place
+// that holds every finding. The note goes before the "Commit" step, which
+// stays last. A finding with no go get command, or a hidden one, neither gets
+// the note nor counts as a sibling.
+func noteGoGetSiblings(fs []Finding) {
+	modules := map[string]map[string]bool{}
+	for _, f := range fs {
+		if folder, ok := goGetFolder(f); ok {
+			if modules[folder] == nil {
+				modules[folder] = map[string]bool{}
+			}
+			modules[folder][f.Component.Name] = true
+		}
+	}
+	for i := range fs {
+		folder, ok := goGetFolder(fs[i])
+		if !ok || len(modules[folder]) < 2 {
+			continue
+		}
+		steps := slices.Clone(fs[i].Action.Steps)
+		at := slices.Index(steps, goCommitStep)
+		if at < 0 {
+			at = len(steps)
+		}
+		fs[i].Action.Steps = slices.Insert(steps, at, GoGetSetsNote)
+	}
+}
+
+// goGetFolder gives the lock folder of a finding whose action is a go get
+// command, and false for any other finding.
+func goGetFolder(f Finding) (string, bool) {
+	if f.Tier == Hidden || !strings.HasPrefix(f.Action.Command, "go get ") {
+		return "", false
+	}
+	abs, _ := lockFolder(f.Component)
+	return abs, abs != ""
+}
+
 // targetNote is the step that says why the target of a fix is above the
 // lowest version that fixes the flaw, or why it still has a flaw (R614). It
 // is "" when the walk changed nothing. The record IDs are text of the feed and
@@ -660,6 +727,13 @@ func targetNote(name string, t *match.Target, fix match.Fix) string {
 	// target was made for, and then Lowest or StillHas is set.
 	if t == nil || (fix.Lowest == "" && len(fix.StillHas) == 0) {
 		return ""
+	}
+	// A target that the engine raised for a Go module (R641) was not checked
+	// against the records again, so the sentences about the walk stop at the
+	// versions that the walk left, and the raise sentence follows them.
+	raise := RaiseNote(name, fix)
+	if raise != "" && len(t.Passed) == 0 {
+		return raise
 	}
 	var steps []string
 	for _, p := range t.Passed {
@@ -673,6 +747,8 @@ func targetNote(name string, t *match.Target, fix match.Fix) string {
 		b.WriteString(", but it still has " + strings.Join(t.StillHas, ", ") + ".")
 	}
 	switch {
+	case raise != "":
+		b.WriteString(" " + raise)
 	case len(t.StillHas) == 0:
 		b.WriteString(" " + t.Version + " has no known flaw of " + name + ".")
 	case t.Blocked != nil:

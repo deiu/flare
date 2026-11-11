@@ -161,7 +161,30 @@ func Build(ms []match.Match, sig map[string]feed.Signal, now time.Time) []Findin
 		out = append(out, e.f)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	noteGoGetSiblings(out)
 	return out
+}
+
+// FixOf is the fix of one match: the fix that ChooseFix gives, the unknown or
+// last_affected state of a match with no usable fix, and the clean target of
+// the match step (R614, R641). fromMatch and the engine pass that raises a Go
+// target (R641) both use it, so that they agree on the version.
+func FixOf(m match.Match) match.Fix {
+	c := m.Component
+	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
+	if fix.NoFix {
+		// A range that closes with last_affected proves the flaw only up to
+		// that version, so "no fix" is not proven (ruling R483).
+		if x, ok := match.LastAffectedBound(m.Affected, m.Version); ok {
+			fix = match.Fix{Unknown: true, LastAffected: x}
+		} else if fixUnknown(m) {
+			fix = match.Fix{Unknown: true}
+		}
+	}
+	// The match step checked the fix against every record of the package
+	// and may have moved it to a version with no known flaw (R614). An
+	// unknown fix and no fix stay as they are.
+	return fix.WithTarget(m.Target)
 }
 
 // fromMatch makes the finding of one match.
@@ -175,21 +198,7 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	keyed := c
 	keyed.Version = m.Version
 
-	fix := match.ChooseFix(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions)
-	if fix.NoFix {
-		// A range that closes with last_affected proves the flaw only up to
-		// that version, so "no fix" is not proven (ruling R483).
-		if x, ok := match.LastAffectedBound(m.Affected, m.Version); ok {
-			fix = match.Fix{Unknown: true, LastAffected: x}
-		} else if fixUnknown(m) {
-			fix = match.Fix{Unknown: true}
-		}
-	}
-
-	// The match step checked the fix against every record of the package
-	// and may have moved it to a version with no known flaw (R614). An
-	// unknown fix and no fix stay as they are.
-	fix = fix.WithTarget(m.Target)
+	fix := FixOf(m)
 
 	f := Finding{
 		Key:           Key(keyed, rec.Kind, id),

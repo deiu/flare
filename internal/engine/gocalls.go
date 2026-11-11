@@ -84,10 +84,7 @@ type goModule struct {
 // and an error line would make the scan exit as if an area had failed. Only
 // a database error or a cancelled scan returns an error.
 func applyGoCalls(ctx context.Context, o Options, db *edb.DB, ms []match.Match, sig map[string]feed.Signal, now time.Time) ([]inventory.NotChecked, error) {
-	modCache := os.Getenv("GOMODCACHE")
-	if modCache == "" && o.Home != "" {
-		modCache = filepath.Join(o.Home, "go", "pkg", "mod")
-	}
+	modCache := goModCache(o.Home)
 	goPath, goVer, ok := newestGo(goCandidatesFunc(o.Home, modCache))
 	if !ok {
 		return nil, nil

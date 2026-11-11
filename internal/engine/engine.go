@@ -545,6 +545,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// The ranges of the parents of a pnpm package are read on every scan for
 	// the same reason (pnpmranges.go).
 	applyParentRanges(mr.matches)
+	// The same goes for the go.mod files of the module cache, which raise the
+	// fix target of a Go module that another fix target needs (R641).
+	applyGoRequires(mr.matches, goModCache(o.Home))
 	// The Go call check sets GoCalled on the matches before Build reads it,
 	// and needs the signals to know which findings it could lower. The
 	// stored matches hold no component, so they never keep a result.

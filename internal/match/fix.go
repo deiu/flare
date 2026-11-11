@@ -80,6 +80,12 @@ type Fix struct {
 	// StillHas lists the IDs of the records that still affect Version when
 	// the walk to a clean target could not clear them (ruling R614).
 	StillHas []string `json:"still_has,omitempty"`
+	// NeededBy is the Go module whose fix version requires Version of this
+	// module, and NeededByVersion is that fix version. They are set only when
+	// the engine raised Version for that reason (ruling R641); go get refuses
+	// a command that names a lower version.
+	NeededBy        string `json:"needed_by,omitempty"`
+	NeededByVersion string `json:"needed_by_version,omitempty"`
 }
 
 // ChooseFix picks the lowest fixed version above installed in the same major

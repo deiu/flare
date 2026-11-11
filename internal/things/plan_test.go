@@ -774,9 +774,11 @@ func TestTheV0NoteOfSeveralModulesIsOneNote(t *testing.T) {
 	}
 	s := stepOf(t, planOf(t, fs...)[0], StepUpdate)
 	want := "example.com/a, example.com/b and example.com/c: " + finding.V0Note("<name>")
-	// The note of the go get step follows it, once for the step.
-	if !slices.Equal(s.Notes, []string{want, finding.GoLineNote}) {
-		t.Errorf("notes = %q, want %q", s.Notes, []string{want, finding.GoLineNote})
+	// The notes of the go get step follow it, once for the step; a command
+	// of several modules also has the note about a newer version (R642).
+	wantNotes := []string{want, finding.GoLineNote, finding.GoGetNamesNote}
+	if !slices.Equal(s.Notes, wantNotes) {
+		t.Errorf("notes = %q, want %q", s.Notes, wantNotes)
 	}
 }
 
@@ -1148,6 +1150,18 @@ func TestAMajorStepGivesOneCommandForEachTier(t *testing.T) {
 		}
 		if slices.Contains(s.Notes, TierSplitNote) {
 			t.Errorf("notes = %q, want no note of a split", s.Notes)
+		}
+	})
+	t.Run("a go get step keeps one command whatever the tiers", func(t *testing.T) {
+		// A second go get could lower a module that the first one raised
+		// (ruling R642), so Go never splits.
+		gomod := func(name, sev string) finding.Finding {
+			return fnd(dep(repo, "go.mod", name, "1.0.0", direct), "GO-"+name, sev, majorBump("2.0.0"))
+		}
+		s := stepOf(t, planOf(t, gomod("example.com/low", feed.SeverityMedium), gomod("example.com/urgent", feed.SeverityCritical))[0], StepMajor)
+		gets := slices.DeleteFunc(slices.Clone(s.Commands), func(c string) bool { return !strings.HasPrefix(c, "go get ") })
+		if len(gets) != 1 || slices.Contains(s.Notes, TierSplitNote) {
+			t.Errorf("commands = %q, notes = %q, want one go get command and no note of a split", s.Commands, s.Notes)
 		}
 	})
 	t.Run("an update step keeps one command whatever the tiers", func(t *testing.T) {

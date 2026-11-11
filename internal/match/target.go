@@ -34,6 +34,12 @@ type Target struct {
 	// that affect it, when a record there has no fix in the line or is
 	// malicious. Version then stays at From.
 	Blocked *TargetHit `json:"blocked,omitempty"`
+	// NeededBy and NeededByVersion are set when the engine raised Version
+	// because the go.mod of another module of the same go.mod file, at its
+	// own fix version, requires this module at that version (ruling R641).
+	// The match step never sets them, and a stored match never holds them.
+	NeededBy        string `json:"needed_by,omitempty"`
+	NeededByVersion string `json:"needed_by_version,omitempty"`
 }
 
 // TargetHit is the set of records that affect one version that the walk left.
@@ -54,6 +60,7 @@ func (f Fix) WithTarget(t *Target) Fix {
 		f.Version = t.Version
 	}
 	f.StillHas = slices.Clone(t.StillHas)
+	f.NeededBy, f.NeededByVersion = t.NeededBy, t.NeededByVersion
 	return f
 }
 

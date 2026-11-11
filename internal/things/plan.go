@@ -483,9 +483,15 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	for _, r := range byKind[StepUpdate] {
 		updated[r.c.Name] = append(updated[r.c.Name], r)
 	}
+	// The modules that a go get step can change: go get sets the exact
+	// version, so each of these steps can undo another one (R642).
+	goGets := 0
+	if f.Tool == finding.ToolGo {
+		goGets = len(byKind[StepUpdate]) + len(byKind[StepMajor])
+	}
 	for _, kind := range []string{StepUpdate, StepRefresh, StepMajor} {
 		if rows := byKind[kind]; len(rows) > 0 {
-			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf, updated))
+			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf, updated, goGets))
 		}
 	}
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
@@ -620,8 +626,9 @@ func lastCheck(steps []PlanStep) {
 // refreshed package the step for a package that stays old, with the override
 // snippet of the tool in a refresh step. updated holds the rows of the
 // update step of the folder by name, for a refresh of a package whose parent
-// that step moves.
-func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow) PlanStep {
+// that step moves. goGets is the number of modules of the folder that a go
+// get step changes, in every step.
+func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow, goGets int) PlanStep {
 	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	switch kind {
 	case StepUpdate:
@@ -667,7 +674,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			s.PackagesWithoutCommand++
 		}
 		s.Packages = append(s.Packages, pkg)
-		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, pkg))
+		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, f.Tool, pkg))
 		for _, cov := range r.covers {
 			// The held package comes with its holder, so it is listed here
 			// with no command of its own (ruling R645).
@@ -687,7 +694,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 				if f.Tool == finding.ToolPnpm && h.Direct {
 					group = "direct"
 				}
-				cmds = addCommand(cmds, h.Name, h.Command, group, tierOf(kind, pkg))
+				cmds = addCommand(cmds, h.Name, h.Command, group, tierOf(kind, f.Tool, pkg))
 			}
 		}
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
@@ -697,6 +704,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			notes.addNamed(finding.UnsafeNote, r.c.Name)
 		}
 		for _, n := range p.Notes {
+			notes.add(n, r.c.Name, r.to)
+		}
+		if n := raiseNoteOf(r); n != "" {
 			notes.add(n, r.c.Name, r.to)
 		}
 		if p.OverrideBlocked {
@@ -731,6 +741,19 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
 		s.Notes = append(s.Notes, finding.GoLineNote)
+		// The go get command of a step holds every module of the step.
+		var modules int
+		for _, c := range cmds {
+			if strings.HasPrefix(c.prefix, "go get ") {
+				modules += len(c.args)
+			}
+		}
+		switch {
+		case modules > 1:
+			s.Notes = append(s.Notes, finding.GoGetNamesNote)
+		case goGets > 1:
+			s.Notes = append(s.Notes, finding.GoGetSetsNote)
+		}
 	}
 	if len(s.Checks) > 0 {
 		// Added here and not through notes, because the note must stay once
@@ -1050,9 +1073,11 @@ const TierSplitNote = "Run the commands one at a time, first one first. They are
 
 // tierOf is the tier that keeps a command apart from the commands of other
 // tiers: the tier of the package in a major step, and "" in every other step,
-// where one command for all packages stays.
-func tierOf(kind string, p PlanPackage) string {
-	if kind != StepMajor {
+// where one command for all packages stays. Go keeps one command too: go get
+// sets exact versions, so a second go get can lower a module that the first
+// one raised (ruling R642).
+func tierOf(kind, tool string, p PlanPackage) string {
+	if kind != StepMajor || tool == finding.ToolGo {
 		return ""
 	}
 	return p.Tier
@@ -1388,4 +1413,18 @@ func changesManifest(f PlanFolder) bool {
 	return slices.ContainsFunc(f.Steps, func(s PlanStep) bool {
 		return s.Kind == StepRemove || s.Kind == StepUpdate || s.Kind == StepMajor
 	})
+}
+
+// raiseNoteOf is the sentence that says why the version of a Go module row is
+// above its own fix: the fix of another module needs it (R641). It reads the
+// finding whose fix is the version of the row, and is "" for any other row.
+func raiseNoteOf(r *planRow) string {
+	for _, f := range r.fs {
+		if f.Fix.Version == r.to {
+			if n := finding.RaiseNote(r.c.Name, f.Fix); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
 }
