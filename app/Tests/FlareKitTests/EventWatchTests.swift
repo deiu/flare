@@ -603,3 +603,23 @@ func aStreamThatEndsIsNotRestartedByAScanResult(code: Int32) async throws {
     await eventually("the feed scan") { scans.count == 4 }
     #expect(scans == [[.launch], [.daily], [.scanNow], [.feed]])
 }
+
+// Final review, Minor 4: the switch goes off and on with no await between
+// them, so the run that the switch stopped ends after the new run started.
+// Its end must not clear the handle of the new run: a run with no handle is
+// a `docker-events` child that the switch can no longer stop (R598).
+@MainActor
+@Test func theEndOfAStoppedDockerRunKeepsTheHandleOfTheNewRun() async throws {
+    let rig = Rig()
+    await rig.startWatching()
+
+    rig.watch.setEnabled(false)
+    rig.watch.setEnabled(true)
+    await eventually("the new run") { rig.docker.runCount == 2 }
+    await eventually("the old run cancelled") { rig.docker.cancelled(0) }
+    await settle()
+    #expect(rig.watch.dockerRunning, "the end of the old run cleared the handle of the new one")
+
+    rig.watch.setEnabled(false)
+    await eventually("the new run stopped by the switch") { rig.docker.cancelled(1) }
+}
