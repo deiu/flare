@@ -48,7 +48,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 5. The engine commands in the runner | Done, reviewed | `7edea64`, `3d8c23f` |
 | 6. The watch rules and the FSEvents source | Done, reviewed | `b354770` |
 | 7. The event watch | Done, reviewed | `78cd29a` |
-| 8. The switch, the reason line and the wiring | Not started | |
+| 8. The switch, the reason line and the wiring | Done, reviewed | `c87a8ae` |
 | 9. Docs | Not started | |
 
 - Rulings made during the build (Task 9 writes them): Task 1: on a 304 the check does not verify the stored manifest again (one request, R585); cost: after a key change it says "not newer" until the next sync. Task 2 for Task 6: FSEvents gets no exclusion that holds a chosen code folder, and `classify` lets the deepest code folder win, so a chosen folder inside `~/Library` (iCloud Drive) still gives events; the token format of `watch-cases.json` is a path or `<token>:<rest>` with `app0`, `app1`, `code0`, `code1`. Task 4 (R593): after a failed scan a retry is owed 30 minutes after it, and a scan in between never moves it later; the daily summary waits for a queued scan. Task 8 must call `scheduler.woke()` from the wake observer (nothing calls it yet).
