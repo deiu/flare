@@ -36,9 +36,22 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 ## 3. Scans that follow events
 
 - Spec: `docs/superpowers/specs/2026-11-10-event-scans-design.md` (approved on 2026-11-10).
-- Plan: `docs/superpowers/plans/2026-11-11-event-scans.md` (written on 2026-11-11 by an agent, `74627a6`; 9 tasks; rulings R584 to R598; the owner has not read it). Engine commands `feed-check` (exit 0 newer, 8 not newer), `watchlist` and `docker-events` (exit 9 when Docker is off), then the app (FSEvents with 60 s of quiet, the scheduler, the feed check every 30 minutes, the daily safety scan in place of the 4-hour timer, the switch, the Health words), then docs.
-- State: a fresh reviewer checks the plan before the build. **Owner questions from the plan:** with the 4-hour timer gone (R593), a change of macOS, Safari, a runtime or an extension can wait up to 24 hours for a scan (the spec watches only apps, Homebrew, code and Docker); the header can say "Checked 20 hours ago" on a healthy Mac (R594); a container start or stop starts no scan.
-- Points for the plan: a new engine command for the manifest check (for example `flare-engine feed-check`, exit 0 when the feed is newer, 2 when not), so the app never speaks HTTP; FSEvents on `/Applications`, `~/Applications`, the Homebrew Cellar and Caskroom and the chosen code folders, with 60 seconds of quiet time; the Docker event stream when Docker runs; one safety scan a day; the switch "Scan when something changes" (on by default). The pending ignores of the redesign (Task 7) write their marks after a scan ends and start no extra scan; keep that when events start scans.
+- Plan: `docs/superpowers/plans/2026-11-11-event-scans.md` (written on 2026-11-11 by an agent, `74627a6` and `d786815`; 9 tasks; rulings R584 to R598; the owner has not read it). Engine commands `feed-check` (exit 0 newer, 8 not newer), `watchlist` and `docker-events` (exit 9 when Docker is off), then the app (FSEvents with 60 s of quiet, the scheduler, the feed check every 30 minutes, the daily safety scan in place of the 4-hour timer, the switch, the Health words), then docs.
+- State: a fresh reviewer checked the plan before the build (8 Important points, all settled in `d786815`). The build runs subagent-driven, as for the Docker group; Tasks 1, 4, 6 and 7 likely need Opus.
+
+| Task | State | Commits |
+|---|---|---|
+| 1. The manifest check | Not started | |
+| 2. The watch list and the names that count | Not started | |
+| 3. The Docker event stream | Not started | |
+| 4. The scheduler merges, queues and keeps a daily scan | Not started | |
+| 5. The engine commands in the runner | Not started | |
+| 6. The watch rules and the FSEvents source | Not started | |
+| 7. The event watch | Not started | |
+| 8. The switch, the reason line and the wiring | Not started | |
+| 9. Docs | Not started | |
+
+- The owner questions below move to `docs/DECISIONS.md` section 4 in Task 9. **Owner questions from the plan:** with the 4-hour timer gone (R593), a change of macOS, Safari, a runtime or an extension can wait up to 24 hours for a scan (the spec watches only apps, Homebrew, code and Docker); the header can say "Checked 20 hours ago" on a healthy Mac (R594); a container start or stop starts no scan.
 
 ## 4. Small follow-ups (no design needed; `docs/DECISIONS.md`, Next, item 15)
 
