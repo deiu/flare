@@ -86,6 +86,8 @@ func TestTheWatchNamesMatchEveryNameTheScanReads(t *testing.T) {
 		{"docker-compose.yml", true},
 		{"compose.override.yaml", true},
 		{"docker-compose.prod.yml", true},
+		{"compose.dev.yml", true},
+		{"docker-compose.prod.yaml", true},
 		{"README.md", false},
 		{"go.sum", false},
 		{"package-lock.json", false},

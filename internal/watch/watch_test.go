@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -125,6 +126,24 @@ func TestTheAppFixturesHoldTheNamesOfThisEngine(t *testing.T) {
 	}
 	if !slices.Equal(fixture.CodeNames, engineList.CodeNames) {
 		t.Errorf("fixture code_names = %v, the engine's = %v", fixture.CodeNames, engineList.CodeNames)
+	}
+
+	// The row "the engine data folder" can fail on its own only when no other
+	// rule hides that folder: it lies inside a code folder and inside no
+	// other exclusion, and none of its parts below the code folder is a skip
+	// name.
+	if !insideOne(fixture.DataFolder, fixture.CodeFolders) {
+		t.Errorf("fixture data_folder %q is inside no code folder", fixture.DataFolder)
+	}
+	for _, e := range fixture.Exclude {
+		if e != fixture.DataFolder && insideOne(fixture.DataFolder, []string{e}) {
+			t.Errorf("fixture data_folder %q is inside the exclusion %q, so another rule hides it", fixture.DataFolder, e)
+		}
+	}
+	for _, part := range strings.Split(fixture.DataFolder, "/") {
+		if slices.Contains(fixture.SkipNames, part) {
+			t.Errorf("fixture data_folder %q has the skip name %q", fixture.DataFolder, part)
+		}
 	}
 
 	raw, err = os.ReadFile(fixtureDir + "watch-cases.json")

@@ -8,7 +8,7 @@
     "/tmp/flare-fixture/work/build/app"
   ],
   "exclude": [
-    "/tmp/flare-fixture/home/Library/Application Support/Flare/engine",
+    "/tmp/flare-fixture/home/.flare-engine",
     "/tmp/flare-fixture/home/Library",
     "/tmp/flare-fixture/home/.Trash"
   ],
@@ -72,5 +72,5 @@
     "uv.lock",
     "yarn.lock"
   ],
-  "data_folder": "/tmp/flare-fixture/home/Library/Application Support/Flare/engine"
+  "data_folder": "/tmp/flare-fixture/home/.flare-engine"
 }

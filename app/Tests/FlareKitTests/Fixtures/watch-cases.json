@@ -299,7 +299,7 @@
       "want": "none"
     },
     {
-      "why": "a lock file in Library under a chosen home",
+      "why": "a file in Library under a chosen home",
       "path": "code0:Library/Caches/tool/package-lock.json",
       "flags": [
         "modified",
@@ -309,7 +309,7 @@
     },
     {
       "why": "the engine data folder",
-      "path": "code0:Library/Application Support/Flare/engine/gocall123/go.mod",
+      "path": "code0:.flare-engine/gocall123/go.mod",
       "flags": [
         "created",
         "file"

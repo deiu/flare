@@ -146,7 +146,11 @@ func newScanner() (*scanner, error) {
 	}
 	s := &scanner{}
 	for _, d := range formatSpecs {
-		ex, err := ctors[d.id](&cpb.PluginConfig{})
+		newEx, ok := ctors[d.id]
+		if !ok {
+			return nil, fmt.Errorf("lockfiles: no extractor for the %s format", d.id)
+		}
+		ex, err := newEx(&cpb.PluginConfig{})
 		if err != nil {
 			return nil, fmt.Errorf("lockfiles: build the %s extractor: %w", d.id, err)
 		}
