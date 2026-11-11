@@ -230,6 +230,10 @@ func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
 			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2026-26", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-27", feed.SeverityMedium, up(finding.ActionRemoveOrMitigate)),
 		}, "brew upgrade openssl@3"},
+		{"a name that is not a safe word is left out", []finding.Finding{
+			fnd(brew(inventory.KindFormula, "jq"), "CVE-2026-28", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
+			fnd(brew(inventory.KindFormula, "--cask"), "CVE-2026-29", feed.SeverityHigh, up(finding.ActionBrewUpgrade)),
+		}, "brew upgrade jq"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

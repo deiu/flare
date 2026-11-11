@@ -49,3 +49,17 @@ var caskTokenPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9@._+-]*$`)
 func ValidCaskToken(s string) bool {
 	return caskTokenPattern.MatchString(s)
 }
+
+// formulaNamePattern is the shape of a Homebrew formula name as the Cellar
+// folder holds it: a lowercase letter or digit first, then lowercase letters,
+// digits and "+", "-", "_", ".", "@". A name cannot start with a dash, so it
+// never reads as an option, and none of its characters means anything to a
+// shell, so a name that passes can sit in a command line as one safe word.
+var formulaNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9@._+-]*$`)
+
+// ValidFormulaName reports whether s may be put in a brew command. As for
+// ValidCaskToken, the pattern ends with "$", which matches only at the very
+// end, so a name with a trailing newline is refused.
+func ValidFormulaName(s string) bool {
+	return formulaNamePattern.MatchString(s)
+}

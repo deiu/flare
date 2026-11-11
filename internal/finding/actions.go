@@ -149,15 +149,25 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		a.Title = "Flare cannot tell which versions of " + name + " have this flaw: check the advisory"
 		a.Steps = []string{advisoryStep(m.Record)}
 	case ActionBrewUpgrade:
-		pkg := sourceOr(c)
 		a.Title = fmt.Sprintf("Upgrade %s to %s", name, fix.Version)
-		a.Command = "brew upgrade " + pkg
+		// Every name in a brew command is checked, here and in the thing
+		// (R650), so a card never shows a command that the thing refuses.
 		if c.Kind == inventory.KindCask {
-			a.Command = "brew upgrade --cask " + pkg
+			a = brewCaskAction(c, a)
+		} else {
+			a = brewUpgradeAction(c, a)
 		}
 	case ActionBumpDependency:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
-		a.Command, a.Folder, a.Steps = depFixWith(c, name, fix.Version, targetNote(name, m.Target, fix))
+		why := targetNote(name, m.Target, fix)
+		if c.Ecosystem == "Go" {
+			// The action is built from one match, so it names that record;
+			// the repo plan names every record of the module (R652).
+			if p := PseudoNote(name, fix.Version, []string{PrimaryID(m.Record)}); p != "" {
+				why = strings.TrimSpace(why + " " + p)
+			}
+		}
+		a.Command, a.Folder, a.Steps = depFixWith(c, name, fix.Version, why)
 	case ActionUpdateOS:
 		product := osProduct(name)
 		a.Title = osTitle(product, fix.Version)
@@ -170,6 +180,14 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		}
 	case ActionUpdateApp:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
+		// A formula or a Homebrew runtime that the mapping links to a
+		// product has update_app, but brew upgrade is how it is updated.
+		if isBrewFormula(c) {
+			a = brewUpgradeAction(c, a)
+		}
+		if isGoModGo(c) {
+			a = goModGoAction(c, fix.Version, a)
+		}
 	case ActionRelaunch:
 		a.Title = "Relaunch " + name
 	case ActionRebuildImage:
@@ -181,7 +199,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	// A fix in a higher major is a bigger step than the person may expect,
 	// so the title says it. It does not call the old major unsupported,
 	// because Flare does not know that. A relaunch has no version to choose.
-	if fix.OtherMajor && typ != ActionRelaunch && typ != ActionRemovePackage && typ != ActionRemoveOrMitigate {
+	if fix.OtherMajor && typ != ActionRelaunch && typ != ActionRemovePackage && typ != ActionRemoveOrMitigate && !(typ == ActionUpdateApp && isGoModGo(c)) {
 		a.Title = fmt.Sprintf("Update %s to %s (a new major version)", name, fix.Version)
 	}
 	return a
@@ -538,7 +556,11 @@ type Holder struct {
 }
 
 // GoLineNote is the note of a go get step. The repo plan uses it too.
-const GoLineNote = "go get can raise the go line of go.mod. If it does, raise the Go version of your Dockerfiles and CI to match."
+const GoLineNote = GoLineNotePrefix + " If it does, raise the Go version of your Dockerfiles and CI to match."
+
+// GoLineNotePrefix is the first sentence of the note. NameGoDockerfiles and
+// GoLineNoteOf find the note by it, so a note that names files is still found.
+const GoLineNotePrefix = "go get can raise the go line of go.mod."
 
 // RunInStep is the step that names the folder to run a fix in, with the
 // folder relative to the group of the finding (see groupRelative). The MCP

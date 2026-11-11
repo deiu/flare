@@ -689,17 +689,32 @@ func homebrewName(c inventory.Component) string {
 // finding then stays.
 func brewAction(fs []finding.Finding) (finding.Action, bool) {
 	formulas, casks := map[string]bool{}, map[string]bool{}
+	skipped := 0
 	for _, f := range fs {
 		if !hasFix(f.Action) {
 			continue
 		}
+		// A name that is not a safe word is left out of the command, as the
+		// action of its finding leaves it out (R650).
 		switch {
 		case f.Component.Kind == inventory.KindCask:
-			casks[sourceOr(f.Component)] = true
+			if n := sourceOr(f.Component); feed.ValidCaskToken(n) {
+				casks[n] = true
+			} else {
+				skipped++
+			}
 		case homebrewRuntime(f.Component):
-			formulas[finding.FormulaIdentity(f.Component).Name] = true
+			if n := finding.FormulaIdentity(f.Component).Name; feed.ValidFormulaName(n) {
+				formulas[n] = true
+			} else {
+				skipped++
+			}
 		default:
-			formulas[sourceOr(f.Component)] = true
+			if n := sourceOr(f.Component); feed.ValidFormulaName(n) {
+				formulas[n] = true
+			} else {
+				skipped++
+			}
 		}
 	}
 	var parts []string
@@ -712,11 +727,18 @@ func brewAction(fs []finding.Finding) (finding.Action, bool) {
 	if len(parts) == 0 {
 		return finding.Action{}, false
 	}
+	steps := []string{}
+	if skipped > 0 {
+		// The thing must not look fixed by the command while a finding of a
+		// package with no command stays (R650). The name is not repeated,
+		// because it is not safe to paste.
+		steps = append(steps, finding.BrewNoCommandStep)
+	}
 	return finding.Action{
 		Type:    finding.ActionBrewUpgrade,
 		Title:   "Upgrade Homebrew packages",
 		Command: strings.Join(parts, " && "),
-		Steps:   []string{},
+		Steps:   steps,
 	}, true
 }
 

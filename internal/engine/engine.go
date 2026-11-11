@@ -581,6 +581,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		out.Errors = append(out.Errors, fmt.Sprintf("the app update steps could not be read, so the default steps are shown: %v", err))
 	}
 	finding.ApplyAppGuides(fs, finding.NewAppGuides(guides, products, homebrew.CaskTokens(comps, out.NotChecked)))
+	// The go line note names the Dockerfiles that use a golang base image,
+	// which only the scan knows (R653).
+	finding.NameGoDockerfiles(fs, comps)
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {

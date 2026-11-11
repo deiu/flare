@@ -806,6 +806,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			}
 			notes.add(n, r.c.Name, r.to)
 		}
+		if f.Tool == finding.ToolGo {
+			// The records that need an untagged commit are named (R652).
+			if n := finding.PseudoNote(r.c.Name, r.to, recordsAt(r.fs, r.to)); n != "" {
+				notes.add(n, r.c.Name, r.to)
+			}
+		}
 		if n, cause := raiseOf(r); n != "" {
 			notes.addCaused(n, r.c.Name, r.to, cause, slices.ContainsFunc(rows, func(o *planRow) bool { return o.c.Name == cause }))
 		}
@@ -854,7 +860,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.addNotes(TierSplitNote)
 	}
 	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
-		s.addNotes(finding.GoLineNote)
+		// The findings may carry the note with the Dockerfiles named (R653).
+		var all []finding.Finding
+		for _, r := range rows {
+			all = append(all, r.fs...)
+		}
+		s.addNotes(finding.GoLineNoteOf(all))
 		// The go get command of a step holds every module of the step.
 		var modules int
 		for _, c := range cmds {
@@ -1228,7 +1239,15 @@ func otherSteps(rows []*planRow, pkgOf func(*planRow) PlanPackage) []PlanStep {
 			out[i].Packages = append(out[i].Packages, pkgOf(r))
 			continue
 		}
-		s := PlanStep{Kind: StepOther, Title: a.Title, Commands: []string{}, Notes: append([]string{}, a.Steps...), Checks: []string{}, Packages: []PlanPackage{pkgOf(r)}}
+		s := PlanStep{Kind: StepOther, Title: a.Title, Commands: []string{}, Checks: []string{}, Packages: []PlanPackage{pkgOf(r)}}
+		// The steps are general notes, so note_packages stays aligned (R648),
+		// and the folder of the plan is not repeated (R613).
+		_, runIn := finding.RunInStepOf(r.c)
+		for _, n := range a.Steps {
+			if runIn == "" || n != runIn {
+				s.addNotes(n)
+			}
+		}
 		if a.Command != "" {
 			s.Commands = append(s.Commands, a.Command)
 		}
@@ -1635,6 +1654,23 @@ func raiseOf(r *planRow) (note, cause string) {
 		}
 	}
 	return "", ""
+}
+
+// recordsAt gives the IDs of the findings whose own fix is the version to,
+// and of all findings when none is (the version was raised for another
+// module, R641).
+func recordsAt(fs []finding.Finding, to string) []string {
+	var ids, all []string
+	for _, f := range fs {
+		all = append(all, f.VulnID)
+		if strings.TrimPrefix(f.Fix.Version, "v") == strings.TrimPrefix(to, "v") {
+			ids = append(ids, f.VulnID)
+		}
+	}
+	if len(ids) == 0 {
+		return all
+	}
+	return ids
 }
 
 // goGetScope is what the go get steps of one folder change: how many

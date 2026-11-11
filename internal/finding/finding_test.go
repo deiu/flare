@@ -295,7 +295,8 @@ func TestActionCommands(t *testing.T) {
 		wantCommand string
 		wantTitle   string
 	}{
-		{"formula", inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "wget", SourceID: "wget", Version: "1.0.0"},
+		{"formula", inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: "wget", SourceID: "wget", Version: "1.0.0",
+			Location: inventory.Location{Path: "/opt/homebrew/Cellar/wget/1.0.0"}},
 			ActionBrewUpgrade, []string{"1.1.0"}, "brew upgrade wget", ""},
 		{"cask", inventory.Component{Kind: inventory.KindCask, Ecosystem: "Flare:macapp", Name: "Zoom", SourceID: "zoom", Version: "1.0.0"},
 			ActionBrewUpgrade, []string{"1.1.0"}, "brew upgrade --cask zoom", ""},
