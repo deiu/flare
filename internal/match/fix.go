@@ -73,6 +73,13 @@ type Fix struct {
 	// version that fixes it, and it does not prove that none exists (ruling
 	// R483). ChooseFix never sets it.
 	LastAffected string `json:"last_affected,omitempty"`
+	// Lowest is the lowest version that fixes this flaw, set only when
+	// Version moved up to a version that no known record affects (ruling
+	// R603). ChooseFix never sets it; Fix.WithTarget does.
+	Lowest string `json:"lowest,omitempty"`
+	// StillHas lists the IDs of the records that still affect Version when
+	// the walk to a clean target could not clear them (ruling R603).
+	StillHas []string `json:"still_has,omitempty"`
 }
 
 // ChooseFix picks the lowest fixed version above installed in the same major

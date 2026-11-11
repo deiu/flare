@@ -105,7 +105,7 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 				ID:      f.VulnID,
 				Title:   flawTitle(f.Summary, namesOf(f.Component, thingName)),
 				Level:   feed.SeverityUnknown,
-				Fixed:   f.Fix.Version,
+				Fixed:   f.Fix.OwnVersion(),
 				FixedIn: fixedIn(f.Component),
 				// A vulnerability ID is one record, so the kind of the first
 				// finding is the kind of every finding of the flaw.

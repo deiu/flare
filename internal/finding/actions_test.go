@@ -669,3 +669,70 @@ func TestAnOsUpdateHasTheSteps(t *testing.T) {
 		})
 	}
 }
+
+// TestAMovedFixTargetIsTheVersionOfTheWholeAction checks that the title, the
+// command and the Fix use the clean target, that the step that explains the
+// move comes after the "Run this in" step and before the commit step, and
+// that the flaw whose own fix is lower still joins the one action of its
+// line (agent dry run 3, P2, R603).
+func TestAMovedFixTargetIsTheVersionOfTheWholeAction(t *testing.T) {
+	c := npmComp("lodash", "4.17.21")
+	c.Location = inventory.Location{Path: "/home/u/proj/web/package-lock.json", Repo: "/home/u/proj"}
+	c.Dep = &inventory.DepInfo{LockFile: "web/package-lock.json", Direct: true, DirectKnown: true}
+	moved := bumpMatch(c, "4.18.0")
+	moved.Target = &match.Target{From: "4.18.0", Version: "4.18.1", Passed: []match.TargetHit{{Version: "4.18.0", IDs: []string{"CVE-2026-0201"}}}}
+	other := bumpMatch(c, "4.17.22")
+	other.Record.ID = "CVE-2026-0202"
+	other.Target = &match.Target{From: "4.17.22", Version: "4.18.1", Passed: []match.TargetHit{{Version: "4.17.22", IDs: []string{"CVE-2026-0201"}}}}
+
+	fs := Build([]match.Match{moved, other}, nil, now)
+	for _, f := range fs {
+		if f.Fix.Version != "4.18.1" || f.Fix.Lowest == "" {
+			t.Errorf("%s: fix = %+v, want version 4.18.1 and a lowest fix", f.RecordID, f.Fix)
+		}
+	}
+	a := fs[0].Action
+	if !strings.Contains(a.Title, "4.18.1") || !strings.Contains(a.Command, "4.18.1") || strings.Contains(a.Command, "4.18.0") {
+		t.Errorf("title %q and command %q must name the target", a.Title, a.Command)
+	}
+	runIn, why, commit := -1, -1, -1
+	for i, s := range a.Steps {
+		switch {
+		case strings.HasPrefix(s, "Run this in "):
+			runIn = i
+		case strings.Contains(s, "fixes this flaw, but"):
+			why = i
+		case strings.HasPrefix(s, "Commit "):
+			commit = i
+		}
+	}
+	if runIn != 0 || why != 1 || commit < why {
+		t.Errorf("steps = %q: want the run-in step first, the reason next and the commit step after it", a.Steps)
+	}
+	if got := len(Group(fs)); got != 1 {
+		t.Errorf("the flaws of one line made %d actions, want 1", got)
+	}
+}
+
+// TestAFixTargetThatStillHasAFlawNamesIt checks the words of the step when
+// the walk stopped, and that an unknown fix ignores a stored target.
+func TestAFixTargetThatStillHasAFlawNamesIt(t *testing.T) {
+	c := npmComp("lodash", "4.17.21")
+	c.Dep = &inventory.DepInfo{LockFile: "package-lock.json", Direct: true, DirectKnown: true}
+	m := bumpMatch(c, "4.18.0")
+	m.Target = &match.Target{From: "4.18.0", Version: "4.18.0", StillHas: []string{"CVE-2026-0203"}}
+	f := Build([]match.Match{m}, nil, now)[0]
+	if f.Fix.Version != "4.18.0" || f.Fix.Lowest != "" || !slices.Equal(f.Fix.StillHas, []string{"CVE-2026-0203"}) {
+		t.Errorf("fix = %+v, want 4.18.0, no lowest, still has CVE-2026-0203", f.Fix)
+	}
+	if !slices.ContainsFunc(f.Action.Steps, func(s string) bool { return strings.Contains(s, "CVE-2026-0203") }) {
+		t.Errorf("steps %q must name the record that the target still has", f.Action.Steps)
+	}
+
+	// A target for another fix is ignored, as is any target of a fix that is unknown.
+	m = bumpMatch(c, "4.18.0")
+	m.Target = &match.Target{From: "4.9.9", Version: "4.18.1"}
+	if f := Build([]match.Match{m}, nil, now)[0]; f.Fix.Version != "4.18.0" || f.Fix.Lowest != "" {
+		t.Errorf("a target of another fix changed the fix: %+v", f.Fix)
+	}
+}

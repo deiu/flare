@@ -260,7 +260,7 @@ func urgencyDiffers(f finding.Finding, matched []ToolFinding) bool {
 		}
 		// An unknown fix names no fix either, so a tool that names one is
 		// still worth a look, as it was when Flare called it no fix.
-		if f.Fix.NoFix || f.Fix.Unknown || (f.Fix.Version != "" && versionKey(f.Fix.Version) != versionKey(t.Fixed)) {
+		if f.Fix.NoFix || f.Fix.Unknown || (f.Fix.Version != "" && versionKey(f.Fix.OwnVersion()) != versionKey(t.Fixed)) {
 			return true
 		}
 	}

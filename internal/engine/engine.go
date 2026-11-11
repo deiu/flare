@@ -62,8 +62,10 @@ var ErrBadOptions = errors.New("engine: bad options")
 // records no done rows (ruling R541). Version 26: the components carry the
 // Docker use and the base images their stage, and the things come from new
 // rules (R553, R566), so the first recording scan records no done rows
-// (R471).
-const cacheVersion = 26
+// (R471). Version 27: a match keeps the clean fix target that the match step
+// worked out from every record of the package (R603), so a stored row of an
+// older build has no target and its finding would keep the lowest fix.
+const cacheVersion = 27
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -769,6 +771,9 @@ type storedMatch struct {
 	Version    string        `json:"version"`
 	Confidence string        `json:"confidence"`
 	Reasons    []string      `json:"reasons"`
+	// Target is the clean fix target of the match (R603). A row of an older
+	// build has none; the cache version makes such a row be matched again.
+	Target *match.Target `json:"target,omitempty"`
 }
 
 // matchResult is what matchChanged gives Run: every match of the scan, the
@@ -808,6 +813,7 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 				r.matches = append(r.matches, match.Match{
 					Component: c, Record: s.Record, Affected: s.Affected,
 					Version: s.Version, Confidence: s.Confidence, Reasons: s.Reasons,
+					Target: s.Target,
 				})
 			}
 			r.reused++
@@ -824,6 +830,7 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 		for _, m := range ms {
 			stored = append(stored, storedMatch{
 				Record: m.Record, Affected: m.Affected, Version: m.Version, Confidence: m.Confidence, Reasons: m.Reasons,
+				Target: m.Target,
 			})
 		}
 		body, err = json.Marshal(stored)

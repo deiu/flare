@@ -157,7 +157,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 		}
 	case ActionBumpDependency:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
-		a.Command, a.Folder, a.Steps = depFix(c, name, fix.Version)
+		a.Command, a.Folder, a.Steps = depFixWith(c, name, fix.Version, targetNote(name, m.Target, fix))
 	case ActionUpdateOS:
 		product := osProduct(name)
 		a.Title = osTitle(product, fix.Version)
@@ -567,6 +567,14 @@ const UnsafeNote = "Flare gives no command, because the name or the version of t
 // depFix builds the fix of a code dependency: the command, the folder to run
 // it in and the steps, from the parts that FixOfDep gives.
 func depFix(c inventory.Component, pkg, fix string) (command, folder string, steps []string) {
+	return depFixWith(c, pkg, fix, "")
+}
+
+// depFixWith is depFix with one more step, why, that comes right after the
+// "Run this in" step: the person reads where to run the command, then why the
+// version is not the lowest fix (R603). The "Run this in" step stays first,
+// because the MCP layer drops it by position when the action has a folder.
+func depFixWith(c inventory.Component, pkg, fix, why string) (command, folder string, steps []string) {
 	p := FixOfDep(c, pkg, fix)
 	steps = []string{}
 	// With no command, the check is all that runs, so the check names its
@@ -575,6 +583,9 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 	rel := groupRelative(c, p.Folder, p.Relative)
 	if rel != "" && !checkOnly {
 		steps = append(steps, RunInStep(rel))
+	}
+	if why != "" {
+		steps = append(steps, why)
 	}
 	if p.Unsafe {
 		steps = append(steps, UnsafeNote)
@@ -601,6 +612,38 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 		}
 	}
 	return p.Command, p.Folder, steps
+}
+
+// targetNote is the step that says why the target of a fix is above the
+// lowest version that fixes the flaw, or why it still has a flaw (R603). It
+// is "" when the walk changed nothing. The record IDs are text of the feed and
+// go into this sentence only, never into a command.
+func targetNote(name string, t *match.Target, fix match.Fix) string {
+	// WithTarget applied the target only when the fix is the one that the
+	// target was made for, and then Lowest or StillHas is set.
+	if t == nil || (fix.Lowest == "" && len(fix.StillHas) == 0) {
+		return ""
+	}
+	var steps []string
+	for _, p := range t.Passed {
+		steps = append(steps, p.Version+" has "+strings.Join(p.IDs, ", "))
+	}
+	var b strings.Builder
+	b.WriteString(name + " " + t.From + " fixes this flaw")
+	if len(steps) > 0 {
+		b.WriteString(", but " + strings.Join(steps, "; ") + ".")
+	} else {
+		b.WriteString(", but it still has " + strings.Join(t.StillHas, ", ") + ".")
+	}
+	switch {
+	case len(t.StillHas) == 0:
+		b.WriteString(" " + t.Version + " has no known flaw of " + name + ".")
+	case len(steps) > 0:
+		b.WriteString(" " + t.Version + " still has " + strings.Join(t.StillHas, ", ") + ", and Flare cannot move past it.")
+	default:
+		b.WriteString(" Flare cannot move past it.")
+	}
+	return b.String()
 }
 
 // FixOfDep gives the fix of a code dependency in parts. Only a direct

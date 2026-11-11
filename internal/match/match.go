@@ -71,6 +71,11 @@ type Match struct {
 	Version    string
 	Confidence string
 	Reasons    []string
+	// Target is the clean fix target of the match, set only when it differs
+	// from the fix that ChooseFix gives or still has a flaw (ruling R603).
+	// It is computed here because only here are all records of the package
+	// at hand, and it is kept in the stored match row.
+	Target *Target
 }
 
 // MatchAll matches each resolved component against the records that name its
@@ -104,6 +109,7 @@ func MatchAll(db *edb.DB, comps []inventory.Component) ([]Match, error) {
 				return nil, fmt.Errorf("match %s %s against %s: %w", c.Ecosystem, c.Name, rec.ID, err)
 			}
 			if ok {
+				m.Target = targetFor(c, m, recs)
 				out = append(out, m)
 			}
 		}
