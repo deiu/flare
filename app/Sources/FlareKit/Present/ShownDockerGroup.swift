@@ -19,7 +19,8 @@ public struct ShownDockerGroup: Sendable {
     public let entries: [Thing]
     /// The sections of the group with only the entries that show, and the
     /// summary counted over them; the FROM lines that Flare cannot check
-    /// and the Docker not running state stay as the engine gave them.
+    /// stay as the engine gave them, each line once, and so does the Docker
+    /// not running state.
     public let sections: DockerGroup
     /// The entry whose words the row and the card take: the first entry of
     /// the engine's order that shows (R568, as the controller changed it on
@@ -118,7 +119,11 @@ extension DockerGroup {
     /// true. A FROM line, or a repo, with no entry left leaves the view, and
     /// the summary is counted again as the engine counts it (dockerGroup in
     /// internal/things/compose.go), so the line of the row never names a
-    /// container or an image of a hidden entry.
+    /// container or an image of a hidden entry. A FROM line that Flare
+    /// cannot check comes once for each stage that names it, and the view
+    /// shows no stage, so it is kept once by its Dockerfile and ref, as the
+    /// Health page keeps it (healthPage): the same line twice would read as
+    /// a mistake.
     func keeping(_ shows: (Thing) -> Bool) -> DockerGroup {
         let repos = repos.compactMap { repo -> DockerRepo? in
             let lines = repo.lines.compactMap { line -> DockerLine? in
@@ -146,6 +151,8 @@ extension DockerGroup {
             }
         }
         summary.unusedImages = unused.reduce(0) { $0 + ($1.dockerEntry?.images.count ?? 0) }
+        var seen = Set<[String]>()
+        let notChecked = notChecked.filter { seen.insert([$0.dockerfile, $0.ref]).inserted }
         return DockerGroup(
             summary: summary, repos: repos, containers: containers, built: built.filter(shows),
             noFix: noFix.filter(shows), other: other.filter(shows), unused: unused, notChecked: notChecked,

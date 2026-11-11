@@ -613,6 +613,17 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
     #expect(dockerCopyText(try dockerCommand(folder: folder, command: command)) == want)
 }
 
+// The engine gives a FROM line whose image is not pulled once for each
+// stage that names it; the view shows no stage, so "Flare cannot check
+// these" lists the line once, as the Health page does.
+@Test func aFromLineOfTwoStagesIsListedOnceInTheGroup() throws {
+    let line = ["dockerfile": "/r/app/Dockerfile", "ref": "node:22", "repo": "/r/app", "command": "docker pull 'node:22'"]
+    let other = ["dockerfile": "/r/app/Dockerfile", "ref": "redis:7", "repo": "/r/app", "command": "docker pull 'redis:7'"]
+    let json = try JSONSerialization.data(withJSONObject: ["not_checked": [line, line, other]])
+    let group = try JSONDecoder().decode(DockerGroup.self, from: json)
+    #expect(group.keeping { _ in true }.notChecked.map(\.ref) == ["node:22", "redis:7"])
+}
+
 // R569: the sections of the group view, in order, each only when it has an
 // entry; the line of Docker not running comes in place of the list of lines
 // that Flare cannot check.
@@ -643,6 +654,10 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
     #expect(notes("docker|no_fix|Debian|glibc") == ["Also used by db:1"])
     #expect(notes("docker|compose|db:1") == ["Not running now"])
     #expect(notes("docker|containers|web:1") == ["api running, api-old stopped"])
+    // With Docker off the states are those of the last scan that saw them.
+    #expect(
+        dockerEntryNotes(byID["docker|containers|web:1"]!, among: shown.entries, dockerOff: true)
+            == ["api was running, api-old was stopped"])
     #expect(notes("docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag") == ["Build stage, not shipped"])
 }
 

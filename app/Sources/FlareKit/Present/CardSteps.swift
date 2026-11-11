@@ -50,7 +50,7 @@ func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
     // The group card shows the summary of the entries that show and then
     // the lines of its main entry (ruling R571), cut as any card.
     if let group {
-        let summary = dockerSummaryLine(group.sections.summary)
+        let summary = dockerSummaryLine(group.sections.summary, dockerOff: group.sections.dockerOff)
         return (summary.isEmpty ? [] : [.summary(summary)]) + cardLines(group.main)
     }
     var lines: [CardLine] = []

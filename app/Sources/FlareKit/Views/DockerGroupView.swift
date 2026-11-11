@@ -101,7 +101,8 @@ struct DockerGroupView: View {
 
     private func entryRow(_ entry: Thing) -> some View {
         DockerEntryRow(
-            entry: entry, notes: dockerEntryNotes(entry, among: group.entries), open: { open(entry.id) },
+            entry: entry, notes: dockerEntryNotes(entry, among: group.entries, dockerOff: group.sections.dockerOff),
+            open: { open(entry.id) },
             ignore: ignore.map { ignore in { ignore(entry) } })
     }
 }

@@ -9,8 +9,11 @@ import Foundation
 /// stopped containers are a part of their own, after the running ones: a
 /// stopped container uses its image too (spec 6, point 6), and a Mac with
 /// only stopped containers must not get a line that names none (builder
-/// ruling on Task 10). With every count at 0 the line is "".
-func dockerSummaryLine(_ s: DockerSummary) -> String {
+/// ruling on Task 10). With every count at 0 the line is "". With Docker
+/// off the counts of the containers are those of the last scan that saw
+/// them, so the line names them with no state ("2 containers"): it must not
+/// say that a container runs while Flare cannot see it.
+func dockerSummaryLine(_ s: DockerSummary, dockerOff: Bool = false) -> String {
     var parts: [String] = []
     if s.dockerfiles > 0 {
         var part = counted(s.dockerfiles, "Dockerfile")
@@ -19,16 +22,31 @@ func dockerSummaryLine(_ s: DockerSummary) -> String {
         }
         parts.append(part)
     }
-    if s.running > 0 {
-        parts.append(counted(s.running, "running container"))
-    }
-    if s.stopped > 0 {
-        parts.append(counted(s.stopped, "stopped container"))
+    if dockerOff {
+        if s.running + s.stopped > 0 {
+            parts.append(counted(s.running + s.stopped, "container"))
+        }
+    } else {
+        if s.running > 0 {
+            parts.append(counted(s.running, "running container"))
+        }
+        if s.stopped > 0 {
+            parts.append(counted(s.stopped, "stopped container"))
+        }
     }
     if s.unusedImages > 0 {
         parts.append(counted(s.unusedImages, "unused image"))
     }
     return parts.joined(separator: " · ")
+}
+
+/// dockerRowLine gives the second line of the group row in the whole list:
+/// the summary line, or the title of the main entry when every count is 0
+/// (a group of only no-fix or other images), so the row never shows an
+/// empty line.
+func dockerRowLine(_ group: ShownDockerGroup) -> String {
+    let summary = dockerSummaryLine(group.sections.summary, dockerOff: group.sections.dockerOff)
+    return summary.isEmpty ? group.main.action.title : summary
 }
 
 /// counted gives "1 repo" or "2 repos". Every noun of the line takes a
@@ -112,8 +130,9 @@ func dockerSections(_ group: DockerGroup) -> [DockerSection] {
 /// a build stage that is not shipped, a Compose line that no container
 /// runs, the containers of the entry, and the other entries that use its
 /// images, named by their words (`among` holds the entries that show; an ID
-/// that is not there is left out).
-func dockerEntryNotes(_ entry: Thing, among entries: [Thing]) -> [String] {
+/// that is not there is left out). With Docker off the state of a container
+/// is the one of the last scan that saw it, so it is said in the past.
+func dockerEntryNotes(_ entry: Thing, among entries: [Thing], dockerOff: Bool = false) -> [String] {
     guard let docker = entry.dockerEntry else { return [] }
     var notes: [String] = []
     if docker.stage == "build" {
@@ -123,8 +142,9 @@ func dockerEntryNotes(_ entry: Thing, among entries: [Thing]) -> [String] {
         notes.append("Not running now")
     }
     if !docker.containers.isEmpty {
+        let was = dockerOff ? "was " : ""
         notes.append(
-            docker.containers.map { "\($0.name) \($0.state == "running" ? "running" : "stopped")" }
+            docker.containers.map { "\($0.name) \(was)\($0.state == "running" ? "running" : "stopped")" }
                 .joined(separator: ", "))
     }
     if !docker.alsoUsedBy.isEmpty {
