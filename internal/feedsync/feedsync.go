@@ -414,24 +414,42 @@ func notNewer(db *edb.DB, nn notNewerError, need []string, at time.Time) (Result
 // build no longer vouches for. The accepted key and its announcer are nil when
 // none is used.
 func keysToTry(db *edb.DB, trust Trust) (keys []ed25519.PublicKey, accepted, announcer ed25519.PublicKey, err error) {
+	keys, accepted, announcer, drop, err := trustedKeys(db, trust)
+	// The clear comes before the error of an empty key list, so a build that
+	// trusts no key still drops what a key it no longer embeds announced.
+	if drop {
+		if cerr := db.ClearAcceptedKey(); cerr != nil {
+			return nil, nil, nil, cerr
+		}
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return keys, accepted, announcer, nil
+}
+
+// trustedKeys is the read part of keysToTry: it reads the stored accepted key
+// and changes nothing, so that a check that must write nothing can use the
+// same rule. drop is true for a stored accepted key that neither it nor its
+// announcer is in trust; the key is then not in keys, and only the caller
+// decides whether to clear it.
+func trustedKeys(db *edb.DB, trust Trust) (keys []ed25519.PublicKey, accepted, announcer ed25519.PublicKey, drop bool, err error) {
 	keys = slices.Clone(trust.Keys)
 	if !trust.Exact {
 		storedKey, storedBy, ok, aerr := db.AcceptedKey()
 		switch {
 		case aerr != nil:
-			return nil, nil, nil, aerr
+			return nil, nil, nil, false, aerr
 		case ok && !trust.has(storedKey) && !trust.has(storedBy):
-			if err := db.ClearAcceptedKey(); err != nil {
-				return nil, nil, nil, err
-			}
+			drop = true
 		case ok:
-			return append(keys, storedKey), storedKey, storedBy, nil
+			return append(keys, storedKey), storedKey, storedBy, false, nil
 		}
 	}
 	if len(keys) == 0 {
-		return nil, nil, nil, ErrNoTrustedKey
+		return nil, nil, nil, drop, ErrNoTrustedKey
 	}
-	return keys, nil, nil, nil
+	return keys, nil, nil, drop, nil
 }
 
 // storeNextKey stores the next_key of a verified manifest as the accepted key.
