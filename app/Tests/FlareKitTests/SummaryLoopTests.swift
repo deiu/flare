@@ -111,13 +111,13 @@ private struct Rig {
     init(
         now: Date, lastRun: Date?, lastScan: Date? = nil, permission: NotifyPermission = .allowed,
         summaries results: [SummaryResult] = [], fallback: SummaryResult, scanGate: Gate? = nil,
-        scanResult: ScanResult? = nil
+        scanResult: ScanResult? = nil, scanMayRecord: @escaping @MainActor () async -> Bool = { false }
     ) throws {
         self.now = Now(now)
         notifier = FakeNotifier(permission)
         teller = Teller(notifier: notifier, clock: TestClock())
         scans = ScriptedRunner([], fallback: try scanResult ?? .output(output(at: now)), gate: scanGate)
-        scheduler = Scheduler(runner: scans, clock: TestClock())
+        scheduler = Scheduler(runner: scans, clock: TestClock(), mayRecord: scanMayRecord)
         summaries = ScriptedSummaryRunner(results, fallback: fallback, scans: scans)
         if let lastRun {
             store.set(String(lastRun.timeIntervalSince1970), forKey: "summaryLastRun")
@@ -197,6 +197,40 @@ private struct Rig {
     await eventually("the summary") { done }
     #expect(rig.summaries.calls == 1)
     #expect(rig.scans.calls == 1)
+}
+
+// A scan that waited for the running one starts as its result comes
+// (R591); the summary waits for that scan too, so the two never race for
+// the engine lock.
+@MainActor
+@Test func theSummaryWaitsForAQueuedScan() async throws {
+    let gate = Gate()
+    let second = Gate()
+    var asks = 0
+    let rig = try Rig(
+        now: at(6, 9), lastRun: at(5, 9), lastScan: at(6, 8), fallback: .summary(try dueSummary()),
+        scanGate: gate,
+        scanMayRecord: {
+            asks += 1
+            if asks == 2 { await second.wait() }
+            return false
+        })
+    rig.scheduler.scanNow()
+    await eventually("the scan to start") { rig.scans.calls == 1 }
+    rig.scheduler.request(.code)
+    var done = false
+    Task {
+        await rig.loop.check()
+        done = true
+    }
+    await settle()
+    gate.open()
+    await eventually("the queued scan to start") { asks == 2 }
+    await settle()
+    #expect(rig.summaries.calls == 0, "the summary ran next to the queued scan")
+    second.open()
+    await eventually("the summary") { done }
+    #expect(rig.summaries.scansBefore == [2])
 }
 
 // A last scan more than 24 hours 30 minutes old means a missed scan; the

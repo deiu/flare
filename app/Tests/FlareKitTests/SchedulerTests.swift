@@ -447,3 +447,39 @@ private final class ReasonLog {
     #expect(log.scans == [[.summary], [.folders, .showAgain]])
     #expect(!scheduler.isScanning)
 }
+
+// Review Focus 3: at wake the quiet time and a passed daily deadline end
+// together, so a failed scan often has a queued scan right behind it, and
+// with no network that scan fails too. The retry is still owed 30 minutes
+// after the first failure: a scan that starts in between never moves it
+// later, and only the failure of the retry itself waits the whole day.
+@MainActor
+@Test func aQueuedScanAfterAFailureKeepsTheThirtyMinuteRetry() async throws {
+    let clock = TestClock()
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [.failed("no network"), .failed("no network yet")], fallback: .output(try smallOutput()), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { runner.calls == 1 }
+    scheduler.request(.code)
+    gate.open()
+    await eventually("the queued scan") { log.scans.count == 2 }
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(1800) - .seconds(1))
+    await settle()
+    #expect(runner.calls == 2)
+    clock.advance(by: .seconds(1))
+    await eventually("the retry 30 minutes after the first failure") { log.scans.count == 3 }
+    #expect(log.scans == [[.launch], [.code], [.daily]])
+
+    // The retry gave an output, so the daily wait starts from it again.
+    await clock.waitForSleepers(1)
+    clock.advance(by: oneDay - .seconds(1))
+    await settle()
+    #expect(runner.calls == 3)
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan") { log.scans.count == 4 }
+}

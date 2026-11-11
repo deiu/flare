@@ -94,9 +94,15 @@ public final class Scheduler: ScanRequesting {
     private var pending: Set<ScanReason>?
     /// The reasons of the locked scans that the waiting retry runs again.
     private var retryReasons: Set<ScanReason> = []
-    /// True when the last scan that ran to a result failed, so that a second
-    /// failure in a row keeps the whole safety wait.
-    private var lastFailed = false
+    /// True after a failed scan until a scan ends without failure or the
+    /// retry itself fails: the safety wait then ends at most 30 minutes
+    /// after that failure, and a scan that starts in between does not move
+    /// it later (R593 as revised in the Task 4 review).
+    private var retryOwed = false
+    /// True when the owed retry's wait has ended and the next scan to start
+    /// is that retry, so that only its own failure counts as the second
+    /// failure in a row.
+    private var retryDue = false
     /// The reasons of the events of the burst that the quiet time waits for.
     private var gathered: Set<ScanReason> = []
     private var quietTask: Task<Void, Never>?
@@ -221,12 +227,14 @@ public final class Scheduler: ScanRequesting {
     /// one.
     private func waitQuiet(until deadline: Duration) {
         quietTask?.cancel()
-        quietTask = Task { [sleepUntil] in
+        // The waits hold the scheduler weakly, so a scheduler that nobody
+        // keeps (a test's) is not held for a day by its own wait.
+        quietTask = Task { [weak self, sleepUntil] in
             do { try await sleepUntil(deadline) } catch { return }
             // A cancel that comes after the clock ended the sleep, but before
             // this task ran on, throws nothing; the wait that replaced this
             // one decides.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let self else { return }
             quietTask = nil
             let reasons = gathered
             gathered = []
@@ -239,12 +247,13 @@ public final class Scheduler: ScanRequesting {
     private func waitDaily(until deadline: Duration) {
         dailyTask?.cancel()
         dailyDeadline = deadline
-        dailyTask = Task { [sleepUntil] in
+        dailyTask = Task { [weak self, sleepUntil] in
             do { try await sleepUntil(deadline) } catch { return }
             // As in waitQuiet: a wait that woke() replaced must not scan.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let self else { return }
             dailyTask = nil
             dailyDeadline = nil
+            if retryOwed { retryDue = true }
             request([.daily])
         }
     }
@@ -256,7 +265,15 @@ public final class Scheduler: ScanRequesting {
         onScanStart()
         // The safety scan comes a day after the start of the last scan of
         // any kind, so a day with event scans gives no extra scan (R593).
-        waitDaily(until: elapsed() + every)
+        // While a retry is owed, a scan start never moves the deadline
+        // later: at wake a queued scan right behind a failed one most often
+        // fails too, for want of the network.
+        let start = elapsed()
+        let isRetry = retryDue
+        retryDue = false
+        if !retryOwed {
+            waitDaily(until: start + every)
+        }
         // The gate is asked for each scan and its answer is never kept: the
         // person can turn notifications off at any time (ruling R180).
         let record = await mayRecord()
@@ -276,23 +293,40 @@ public final class Scheduler: ScanRequesting {
             retryReasons.formUnion(reasons)
             if !retryPending {
                 retryPending = true
-                Task { [sleepUntil, elapsed, lockedRetry] in
+                Task { [weak self, sleepUntil, elapsed, lockedRetry] in
                     do { try await sleepUntil(elapsed() + lockedRetry) } catch { return }
+                    guard let self else { return }
                     retryPending = false
                     let again = retryReasons
                     retryReasons = []
                     request(again)
                 }
             }
+            // The owed retry that met the lock is still the retry, so the
+            // next scan to start takes its place.
+            if isRetry { retryDue = true }
         case .failed:
             // A locked scan never ran, so it neither counts as a failure nor
-            // ends a row of them.
-            if !lastFailed {
+            // ends a row of them. Only the failure of the owed retry itself
+            // is the second in a row; it waits the whole day, so a broken
+            // engine does not scan every 30 minutes. A scan that failed
+            // between the first failure and the retry leaves the retry as
+            // it is.
+            if isRetry && retryOwed {
+                retryOwed = false
+                waitDaily(until: start + every)
+            } else if !retryOwed {
+                retryOwed = true
                 waitDaily(until: elapsed() + Self.failedRetry)
             }
-            lastFailed = true
         case .output, .needsUpdate:
-            lastFailed = false
+            // A scan that ends without failure pays the retry, and the daily
+            // wait starts from it.
+            if retryOwed {
+                retryOwed = false
+                retryDue = false
+                waitDaily(until: start + every)
+            }
         }
         // The retry state is set before onResult, so that a reader of the
         // result sees whether a retry follows.

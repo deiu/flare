@@ -208,7 +208,14 @@ public final class SummaryLoop {
             // A scan that met the lock means another engine process runs;
             // a summary now would meet the lock too. The next check, or the
             // retry of the scheduler, does the work (ruling R218).
-            if case .locked = await scheduler.scanResult() { return }
+            var result = await scheduler.scanResult()
+            // A scan that waited for this one starts as this result comes
+            // (R591), so the summary waits for it too; else the two would
+            // race for the engine lock.
+            while scheduler.isScanning {
+                result = await scheduler.scanResult()
+            }
+            if case .locked = result { return }
             // The scan can take minutes, and the gate must be read right
             // before the run that records (ruling R180).
             guard await teller.mayRecord() else { return }
