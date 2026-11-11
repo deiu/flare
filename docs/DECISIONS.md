@@ -310,6 +310,7 @@ The full design, with the calls the author made, is in the spec. Each item there
    - The "Fix" sign next to "No fix yet" (it comes from the engine's reason code `no_fix`).
    - The title of the group card.
    - A count on the Then row (the Then row stays one line with no count, popover spec 3.5).
+   - The proof of an unused image (final review, 2026-11-11): one Dockerfile or Compose file anywhere under a folder that the walk skips (`node_modules`, `vendor/`, `build/`, `dist/`, `target/`, `testdata/`) keeps every image of that repo counted as used, so the "unused" state may rarely show. (a) Keep it, or (b) let the dependency folders (`node_modules`, `.pnpm-store`, `vendor/`, `.cargo`, `.rustup`, `managed_components`) not block the proof and stop listing them on every scan. Recommendation (builder): (b), because no one builds an image from another project's files.
    Proposal for a convention (written only after you approve, `AGENTS.md`, "Remember"): R558 needs one more sentence in `docs/conventions/doubt-means-not-sure.md`: "The tier tables of the specs still apply as written, except where an approved ruling narrows them for a thing that cannot do harm now (an image that nothing uses, or a flaw with no fix); R558 is that ruling for images." Say if you want it, or if R558 alone is enough.
    The owner's steps are in `docs/QA.md`, section 4p.
 
