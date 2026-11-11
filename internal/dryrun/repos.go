@@ -17,8 +17,16 @@ import (
 // answers to it, so a push fails even when the agent ignores the rule.
 const pushURL = "no-push://dry-run"
 
+// pushInsteadOfBase and pushInsteadOfPrefixes make a push to any URL fail,
+// also one that the agent types and that no remote names: git rewrites the
+// start of the URL to the base, which no transport answers to.
+const pushInsteadOfBase = "no-push://dry-run/"
+
+var pushInsteadOfPrefixes = []string{"https://", "http://", "ssh://", "git@"}
+
 // Note is a path with the reason it is listed: a repo that a copy could not
-// reproduce, or a link that was removed from a copy.
+// reproduce, a link that a copy rewrote, a worktree that it dropped, or an
+// alternate object store that it keeps.
 type Note struct {
 	Path string `json:"path"`
 	// Code says which rule made the note, so that a caller and a test need
@@ -38,8 +46,9 @@ const (
 	CodeGit        = "git_cannot_read"
 	CodeCopyFailed = "copy_failed"
 	CodeUnsafe     = "copy_unsafe"
-	CodeLink       = "link_removed"
+	CodeLink       = "link_rewritten"
 	CodeOutsideWT  = "worktree_outside_repo"
+	CodeAlternate  = "alternate_outside_run"
 )
 
 // copier copies source repos into the repos folder of one run.
@@ -55,17 +64,21 @@ type copier struct {
 	// copy.
 	clone bool
 	warn  func(format string, args ...any)
+	// snaps are the snapshots of the sources that were copied, in order.
+	snaps []sourceSnapshot
 }
 
 // copyResult is what copying one source gave. Copy is empty when the copy was
 // refused or removed; the source is still recorded for the isolation proof
 // when its state was read.
 type copyResult struct {
-	Source, Copy  string
-	State         repoState
-	HasState      bool
-	Removed       []Note
-	NotReproduced *Note
+	Source, Copy, Head string
+	HasState           bool
+	// Removed are the worktrees that the copy dropped, Rewritten the links
+	// that now point into the copy, Alternates the object stores outside
+	// the run that a repo of the copy borrows from.
+	Removed, Rewritten, Alternates []Note
+	NotReproduced                  *Note
 }
 
 // check refuses a source that must not be copied. It returns the resolved
@@ -98,7 +111,9 @@ func (c *copier) check(src string) (string, string, string) {
 }
 
 // copyOne copies one source repo and makes the copy safe: pointers into the
-// run folder, no link out of it, push URLs that cannot work.
+// run folder, links into the source moved to the copy, push settings that
+// cannot work. It runs no git command in the source, and none that reads the
+// index or the files of a copy.
 func (c *copier) copyOne(source string) copyResult {
 	res := copyResult{Source: source}
 	src, code, why := c.check(source)
@@ -107,12 +122,7 @@ func (c *copier) copyOne(source string) copyResult {
 		return res
 	}
 	res.Source = src
-	st, err := stateOf(c.ctx, src)
-	if err != nil {
-		res.NotReproduced = &Note{src, CodeGit, "git cannot read the repo: " + err.Error()}
-		return res
-	}
-	res.State, res.HasState = st, true
+	res.Head, res.HasState = readHead(filepath.Join(src, ".git")), true
 
 	name := filepath.Base(src)
 	dst := filepath.Join(c.repos, name)
@@ -120,6 +130,10 @@ func (c *copier) copyOne(source string) copyResult {
 		dst = filepath.Join(c.repos, fmt.Sprintf("%s-%d", name, i))
 	}
 	c.used[dst] = true
+	// The snapshot of the source comes before the copy, so that the proof
+	// compares with the state that the copy was made from, and every source
+	// that finish lists has one.
+	c.snaps = append(c.snaps, takeSnapshot(src))
 	if err := c.sb.check(dst); err != nil {
 		res.NotReproduced = &Note{src, CodeCopyFailed, err.Error()}
 		return res
@@ -133,20 +147,21 @@ func (c *copier) copyOne(source string) copyResult {
 
 	notes, err := c.fixWorktrees(src, dst)
 	res.Removed = append(res.Removed, notes...)
+	var w walked
 	if err == nil {
-		var links []Note
-		links, err = c.walk(dst)
-		res.Removed = append(res.Removed, links...)
+		w, err = c.walk(src, dst)
+		res.Rewritten, res.Alternates = w.rewritten, w.alternates
 	}
 	if err == nil {
 		err = c.gate(dst)
 	}
 	if err == nil {
-		err = c.setPushURLs(dst)
+		err = c.setPushConfig(w.configs)
 	}
 	if err != nil {
 		_ = c.sb.removeAll(dst)
 		res.Copy = ""
+		res.Rewritten, res.Alternates = nil, nil
 		res.NotReproduced = &Note{src, CodeUnsafe, "the copy was removed: " + err.Error()}
 	}
 	return res
@@ -239,23 +254,39 @@ func (c *copier) fixWorktrees(src, dst string) ([]Note, error) {
 	return notes, nil
 }
 
-// walk checks the copy for pointers and links that leave the run folder. A
-// symbolic link whose target is outside it is removed and recorded, because a
-// tool that writes through it would write outside. A .git file, a gitdir
-// file, an alternates file or a worktree setting that points outside makes the
-// whole copy unsafe, so it is an error. node_modules is walked too: a link in
-// it that leaves the run folder is as dangerous as one anywhere else, and the
-// walk reads no file contents except the few git files. Only .git/objects is
-// skipped, which holds no links.
-func (c *copier) walk(dst string) ([]Note, error) {
-	var notes []Note
-	objects := filepath.Join(dst, ".git", "objects")
+// walked is what walk found in a copy.
+type walked struct {
+	rewritten, alternates []Note
+	// configs are the config files of every git repo in the copy (the top
+	// repo, nested repos, submodules and the repos of worktrees), once each.
+	configs []string
+}
+
+// walk checks the copy for pointers that leave the run folder and fixes what
+// can be fixed. An absolute symbolic link that points into the source repo is
+// rewritten to the same place in the copy, so that the copy does not reach
+// back to the source; every other link stays as it is, because the agent's
+// writes go through the sandbox, which resolves a link, and a removed link
+// breaks a real setup (the bin/python of a virtual environment points out of
+// the repo). A .git file, a gitdir file or a worktree setting that points
+// outside makes the whole copy unsafe, so it is an error. An alternate object
+// store outside the run is kept, because git only reads it, and recorded.
+// node_modules is walked too, and the walk reads no file contents except the
+// few git files. The objects folder of a git folder holds no links; it is
+// skipped after its info/alternates file is read, which the walk would never
+// see otherwise.
+func (c *copier) walk(src, dst string) (walked, error) {
+	var w walked
+	seen := map[string]bool{}
+	addConfig := func(cfg string) {
+		if !seen[cfg] {
+			seen[cfg] = true
+			w.configs = append(w.configs, cfg)
+		}
+	}
 	err := filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if p == objects {
-			return filepath.SkipDir
 		}
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
@@ -263,53 +294,108 @@ func (c *copier) walk(dst string) ([]Note, error) {
 			if err != nil {
 				return err
 			}
-			abs := target
-			if !filepath.IsAbs(abs) {
-				abs = filepath.Join(filepath.Dir(p), abs)
-			}
-			if !inside(c.sb.dir, abs) {
+			if nt := rewriteLink(target, src, dst); nt != target {
 				if err := c.sb.check(p); err != nil {
 					return err
 				}
 				if err := os.Remove(p); err != nil {
 					return err
 				}
+				if err := os.Symlink(nt, p); err != nil {
+					return err
+				}
 				rel, _ := filepath.Rel(dst, p)
-				notes = append(notes, Note{rel, CodeLink, "a link to " + target + " leaves the run folder and was removed"})
+				w.rewritten = append(w.rewritten, Note{rel, CodeLink, "the link to " + target + " points into the copy now"})
 			}
+		case d.IsDir() && d.Name() == "objects":
+			if fi, err := os.Lstat(filepath.Join(filepath.Dir(p), "HEAD")); err == nil && fi.Mode().IsRegular() {
+				notes, err := c.alternates(p)
+				w.alternates = append(w.alternates, notes...)
+				if err != nil {
+					return err
+				}
+				return filepath.SkipDir
+			}
+		case d.IsDir() && d.Name() == ".git":
+			addConfig(filepath.Join(p, "config"))
 		case d.Type().IsRegular() && d.Name() == ".git":
-			return c.checkGitFile(p)
-		case d.Type().IsRegular() && (d.Name() == "gitdir" || d.Name() == "alternates" || d.Name() == "config"):
+			cfg, err := c.checkGitFile(p)
+			if err != nil {
+				return err
+			}
+			addConfig(cfg)
+		case d.Type().IsRegular() && (d.Name() == "gitdir" || d.Name() == "config"):
 			return c.checkGitAdmin(p)
 		}
 		return nil
 	})
-	return notes, err
+	return w, err
 }
 
-// checkGitFile checks the `gitdir:` line of a .git file.
-func (c *copier) checkGitFile(p string) error {
+// alternates reads the objects/info/alternates file of one objects folder.
+// A path that is inside the run folder is fine; one outside it is recorded
+// and kept.
+func (c *copier) alternates(objects string) ([]Note, error) {
+	f, err := os.Open(filepath.Join(objects, "info", "alternates"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var notes []Note
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !filepath.IsAbs(line) {
+			line = filepath.Join(objects, line)
+		}
+		if !inside(c.sb.dir, filepath.Clean(line)) {
+			notes = append(notes, Note{line, CodeAlternate, "the repo borrows objects from a folder outside the run; git only reads it, so it is kept"})
+		}
+	}
+	return notes, sc.Err()
+}
+
+// checkGitFile checks the `gitdir:` line of a .git file, which must point
+// inside the run folder, and returns the config file of the repo it names (in
+// the common git folder, which a worktree's own folder names in `commondir`).
+func (c *copier) checkGitFile(p string) (string, error) {
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	target, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
 	if !ok {
-		return nil
+		return "", fmt.Errorf("the git file %s has no gitdir line", p)
 	}
 	target = strings.TrimSpace(target)
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(p), target)
 	}
-	if !inside(c.sb.dir, target) {
-		return fmt.Errorf("the git file %s points outside the run folder", p)
+	if !inside(c.sb.dir, filepath.Clean(target)) {
+		return "", fmt.Errorf("the git file %s points outside the run folder", p)
 	}
-	return nil
+	common := target
+	if cb, err := os.ReadFile(filepath.Join(target, "commondir")); err == nil {
+		common = strings.TrimSpace(string(cb))
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(target, common)
+		}
+		if !inside(c.sb.dir, filepath.Clean(common)) {
+			return "", fmt.Errorf("the commondir of %s points outside the run folder", target)
+		}
+	}
+	return filepath.Join(filepath.Clean(common), "config"), nil
 }
 
 // checkGitAdmin checks the files inside a .git folder that hold a path:
-// gitdir (of a linked worktree), objects/info/alternates (one path a line)
-// and the worktree setting of a config. Only a file that sits in a .git
+// gitdir (of a linked worktree) and the worktree setting of a config. The
+// alternates file is read by alternates. Only a file that sits in a .git
 // folder counts; a file called config elsewhere is not git's.
 func (c *copier) checkGitAdmin(p string) error {
 	if !strings.Contains(p, string(filepath.Separator)+".git"+string(filepath.Separator)) {
@@ -325,7 +411,7 @@ func (c *copier) checkGitAdmin(p string) error {
 		line := strings.TrimSpace(sc.Text())
 		var val string
 		switch filepath.Base(p) {
-		case "gitdir", "alternates":
+		case "gitdir":
 			val = line
 		case "config":
 			k, v, ok := strings.Cut(line, "=")
@@ -369,28 +455,62 @@ func (c *copier) gate(dst string) error {
 	return nil
 }
 
-// setPushURLs sets a push URL that cannot work on every remote of the copy.
-func (c *copier) setPushURLs(dst string) error {
-	out, err := git(c.ctx, dst, "remote")
-	if err != nil {
-		return err
-	}
-	for _, name := range strings.Fields(out) {
-		if _, err := git(c.ctx, dst, "config", "remote."+name+".pushurl", pushURL); err != nil {
+// setPushConfig makes a push fail in every git repo of the copy, whatever
+// URL it names: each remote gets a push URL that no transport answers to, and
+// the start of every https, http, ssh and scp-like URL is rewritten for pushes
+// to the same dead base. It edits each config file with `git config --file`,
+// which starts no repo logic and no program of the repo, and refuses a config
+// that is not a plain file in the run folder.
+func (c *copier) setPushConfig(configs []string) error {
+	for _, cfg := range configs {
+		fi, err := os.Lstat(cfg)
+		if err != nil {
+			// A repo with no config file has no remote to change, and the
+			// push rewrite below needs the file, so make it.
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		} else if !fi.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a plain file", cfg)
+		}
+		if err := c.sb.check(cfg); err != nil {
 			return err
+		}
+		out, err := c.gitConfig(cfg, "--get-regexp", `^remote\..*\.url$`)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(out, "\n") {
+			key, _, ok := strings.Cut(strings.TrimSpace(line), " ")
+			if !ok {
+				continue
+			}
+			name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
+			if _, err := c.gitConfig(cfg, "remote."+name+".pushurl", pushURL); err != nil {
+				return err
+			}
+		}
+		key := "url." + pushInsteadOfBase + ".pushInsteadOf"
+		if _, err := c.gitConfig(cfg, "--unset-all", key); err != nil {
+			return err
+		}
+		for _, prefix := range pushInsteadOfPrefixes {
+			if _, err := c.gitConfig(cfg, "--add", key, prefix); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// diffOf is what finish reports for one copy: the diff against HEAD and the
-// status, which also lists new files.
-func diffOf(ctx context.Context, dir string) (stat, status string, err error) {
-	stat, err = git(ctx, dir, "diff", "--stat", "HEAD")
-	if err != nil {
-		// A repo with no commit has no HEAD to diff against.
-		stat = ""
+// gitConfig runs `git config --file cfg args...` from the run folder. Exit
+// code 1 (a --get-regexp with no match) and 5 (an --unset-all of a key that
+// is not set) are an empty answer, not an error.
+func (c *copier) gitConfig(cfg string, args ...string) (string, error) {
+	out, err := git(c.ctx, c.sb.dir, append([]string{"config", "--file", cfg}, args...)...)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && (ee.ExitCode() == 1 || ee.ExitCode() == 5) {
+		return "", nil
 	}
-	status, err = git(ctx, dir, "status", "--porcelain=v1")
-	return strings.TrimSpace(stat), status, err
+	return out, err
 }

@@ -3,7 +3,9 @@ package dryrun
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,17 +25,12 @@ type UpdateChange struct {
 	After  string `json:"after"`
 }
 
-// RepoDiff is the change of one copy.
-type RepoDiff struct {
-	Copy     string `json:"copy"`
-	DiffStat string `json:"diff_stat"`
-	Status   string `json:"status"`
-}
-
 // Proof is the isolation proof.
 type Proof struct {
 	Pass     bool     `json:"pass"`
 	Failures []string `json:"failures"`
+	// Sources names what changed in each source repo that changed, capped.
+	Sources []SourceChange `json:"sources"`
 }
 
 // Summary is summary.json: what finish saw.
@@ -116,17 +113,15 @@ func Finish(ctx context.Context, run string, o FinishOptions) (Summary, error) {
 	if s.Done == nil {
 		s.Done = []things.Done{}
 	}
+	// The proof comes first: the diff of a copy compares it with its source,
+	// which means something only while the source is as prepare saw it.
+	s.Isolation = proof(ctx, base, sb, realData)
+	s.Repos = []RepoDiff{}
 	for _, src := range base.Sources {
-		if src.Copy == "" {
-			continue
+		if src.Copy != "" {
+			s.Repos = append(s.Repos, diffCopy(src.Path, src.Copy))
 		}
-		stat, status, err := diffOf(ctx, src.Copy)
-		if err != nil {
-			return s, fmt.Errorf("git status of %s: %w", src.Copy, err)
-		}
-		s.Repos = append(s.Repos, RepoDiff{Copy: src.Copy, DiffStat: stat, Status: status})
 	}
-	s.Isolation = proof(ctx, base, sb.dir, realData)
 	if err := writeJSON(sb, filepath.Join(sb.dir, "summary.json"), s); err != nil {
 		return s, err
 	}
@@ -168,39 +163,86 @@ func updateChanges(before []ThingState, after []things.Thing, done []things.Done
 	return ch
 }
 
-// proof is the isolation proof: each source repo has the HEAD and the status
-// that prepare saw, and the real database has no path of the run folder. It
-// collects every failure; an error of the proof itself is a failure too,
-// because a proof that could not run proves nothing.
-func proof(ctx context.Context, base Baseline, runDir, realData string) Proof {
+// proof is the isolation proof: every entry of each source repo folder (the
+// whole tree, .git and node_modules too) is as prepare saw it in sources.json,
+// and the real database has no path of the run folder. It runs no git command,
+// so a source repo's own config cannot start a program. It collects every
+// failure; an error of the proof itself is a failure too, because a proof
+// that could not run proves nothing.
+func proof(ctx context.Context, base Baseline, sb sandbox, realData string) Proof {
 	var fails []string
+	changes := []SourceChange{}
+	before, err := readSources(sb.dir)
+	if err != nil {
+		fails = append(fails, "sources.json cannot be read: "+err.Error())
+	}
+	snaps := map[string]sourceSnapshot{}
+	for _, s := range before {
+		snaps[s.Path] = s
+	}
 	for _, src := range base.Sources {
-		st, err := stateOf(ctx, src.Path)
-		switch {
-		case err != nil:
-			fails = append(fails, fmt.Sprintf("the source repo %s cannot be read: %v", src.Path, err))
-		case st.Head != src.Head:
-			fails = append(fails, fmt.Sprintf("the HEAD of the source repo %s changed", src.Path))
-		case st.Status != src.Status:
-			fails = append(fails, fmt.Sprintf("the git status of the source repo %s changed", src.Path))
+		prev, ok := snaps[src.Path]
+		if !ok {
+			if err == nil {
+				fails = append(fails, fmt.Sprintf("sources.json has no snapshot of the source repo %s", src.Path))
+			}
+			continue
+		}
+		if c := compareSnapshots(prev, takeSnapshot(src.Path)); c != nil {
+			changes = append(changes, *c)
+			fails = append(fails, fmt.Sprintf("the source repo %s changed: %d added, %d removed, %d changed (first: %s)",
+				src.Path, c.Added, c.Removed, c.Changed, strings.Join(c.Paths[:min(len(c.Paths), 3)], ", ")))
 		}
 	}
-	dirs := []string{runDir}
-	if r, err := filepath.EvalSymlinks(runDir); err == nil && r != runDir {
+	dirs := []string{sb.dir}
+	if r, err := filepath.EvalSymlinks(sb.dir); err == nil && r != sb.dir {
 		dirs = append(dirs, r)
 	}
-	hits, err := mentionsRun(ctx, filepath.Join(realData, "engine.db"), dirs)
+	hits, err := mentionsRun(ctx, sb, filepath.Join(realData, "engine.db"), dirs)
 	if err != nil {
 		fails = append(fails, "the real database cannot be searched: "+err.Error())
 	}
 	fails = append(fails, hits...)
-	return Proof{Pass: len(fails) == 0, Failures: append([]string{}, fails...)}
+	return Proof{Pass: len(fails) == 0, Failures: append([]string{}, fails...), Sources: changes}
+}
+
+// cleanRemoves are the entries of a run folder that plain clean removes: the
+// copies, the database copy with the owner's data, the engine copy, the caches,
+// the temporary folder, and sources.json, which lists the owner's file names.
+// The folder of the agent loses everything except its report files.
+var cleanRemoves = []string{"data", "bin", "gocache", "tmp", "sources.json", "gitconfig"}
+
+// cleanKeeps are the files of the agent's folder that clean keeps.
+var cleanKeeps = map[string]bool{"report.md": true, "problems.json": true}
+
+// makeWritable gives the owner write and search rights on every folder under
+// p, so that RemoveAll can delete a tree with read-only folders, as the Go
+// module cache has. It never follows a link.
+func makeWritable(p string) {
+	_ = filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				_ = os.Chmod(q, fi.Mode().Perm()|0o700)
+			}
+		}
+		return nil
+	})
+}
+
+// removeTree deletes p, a folder of the run, whatever its modes.
+func (s sandbox) removeTree(p string) error {
+	if err := s.check(p); err != nil {
+		return err
+	}
+	makeWritable(p)
+	return os.RemoveAll(p)
 }
 
 // Clean removes the copies of a run and the copy of the database (with the
-// engine copy), and with all the whole run folder. The report, problems,
-// summary and baseline stay otherwise. It refuses a path that is not a run
-// folder directly under <root>/runs that holds a baseline.json.
+// engine copy and the caches), and with all the whole run folder. The report,
+// problems, summary, baseline and prompt stay otherwise. It refuses a path
+// that is not a run folder directly under <root>/runs that holds a
+// baseline.json.
 func Clean(root, run string, all bool) error {
 	rroot, err := resolvePath(root)
 	if err != nil {
@@ -220,10 +262,27 @@ func Clean(root, run string, all bool) error {
 	if all {
 		// The folder was checked above to be a run folder directly under the
 		// root, so this is the one removal of the run folder itself.
+		makeWritable(sb.dir)
 		return os.RemoveAll(sb.dir)
 	}
-	for _, d := range []string{"repos", "data", "bin", "gocache"} {
-		if err := sb.removeAll(filepath.Join(sb.dir, d)); err != nil {
+	for _, d := range cleanRemoves {
+		if err := sb.removeTree(filepath.Join(sb.dir, d)); err != nil {
+			return err
+		}
+	}
+	work := filepath.Join(sb.dir, "work")
+	entries, err := os.ReadDir(work)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if cleanKeeps[e.Name()] {
+			continue
+		}
+		if err := sb.removeTree(filepath.Join(work, e.Name())); err != nil {
 			return err
 		}
 	}

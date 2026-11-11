@@ -17,9 +17,9 @@ import (
 )
 
 const dryrunUsage = `usage:
-  flare-harness dryrun prepare [--when today] [--repo PATH]... [--engine PATH] [--prompt PATH]
+  flare-harness dryrun prepare [--when today] [--repo PATH]... [--engine PATH] [--prompt PATH] [--root DIR]
   flare-harness dryrun finish RUN
-  flare-harness dryrun clean RUN [--all]`
+  flare-harness dryrun clean RUN [--all] [--root DIR]`
 
 // dryrunTimeout bounds one prepare or finish: the copies and a recording
 // scan.
@@ -63,6 +63,7 @@ func dryrunPrepare(args []string, stdout, stderr io.Writer) int {
 	set.Var(&repos, "repo", "a repo folder to copy (repeatable); with none, the repos of the saved scan are used")
 	engineBin := set.String("engine", "", "the engine binary (default bin/flare-engine of the current folder)")
 	prompt := set.String("prompt", filepath.Join("harness", "dryrun", "prompt.md"), "the prompt template")
+	rootFlag := set.String("root", "", "the run root (default ~/.flare-dry-run); runs are made in <root>/runs")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	} else if err != nil {
@@ -87,6 +88,9 @@ func dryrunPrepare(args []string, stdout, stderr io.Writer) int {
 	}
 	o := dryrunOptions()
 	o.Root = dryrunRoot()
+	if *rootFlag != "" {
+		o.Root = *rootFlag
+	}
 	o.Engine = absEngine
 	o.PromptPath = *prompt
 	o.Repos = repos
@@ -148,6 +152,7 @@ func dryrunClean(args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("dryrun clean", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	all := set.Bool("all", false, "remove the whole run folder, the report too")
+	rootFlag := set.String("root", "", "the run root that the run was made under (default ~/.flare-dry-run)")
 	// Go's flag package stops at the first argument that is not a flag, so
 	// RUN may come before --all: parse the flags on each side.
 	var rest []string
@@ -167,7 +172,11 @@ func dryrunClean(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, dryrunUsage)
 		return exitUsage
 	}
-	if err := dryrun.Clean(dryrunRoot(), rest[0], *all); err != nil {
+	root := dryrunRoot()
+	if *rootFlag != "" {
+		root = *rootFlag
+	}
+	if err := dryrun.Clean(root, rest[0], *all); err != nil {
 		fmt.Fprintf(stderr, "flare-harness dryrun clean: %v\n", err)
 		return exitFatal
 	}

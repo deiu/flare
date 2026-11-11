@@ -20,7 +20,7 @@ help:
 	@echo "make docker-stop     stop the Docker feed service (a run stops without a publish; the data stays)"
 	@echo "make docker-rebuild  build again with new base images and restart; publishes the real feed"
 	@echo "make harness         build bin/flare-harness"
-	@echo "make dry-run      one dry run of an agent on copies; starts a real agent, only the owner (scripts/dry-run.sh)"
+	@echo "make dry-run         one dry run of an agent on copies, self-test first (ARGS=--no-self-test skips it); starts a real agent, only the owner"
 	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc) and build/Flare.mcpb"
 	@echo "make mcpb            build only build/Flare.mcpb, the Claude Desktop Extension (installs nothing)"
 	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
@@ -99,11 +99,12 @@ docker-rebuild:
 	$(COMPOSE) build --pull
 	$(COMPOSE) up -d --force-recreate
 
-# One dry run of an agent on copies (scripts/dry-run.sh). It starts a real agent
-# session and reads the real engine database to make its copy; only the owner
-# runs it.
+# One dry run of an agent on copies (scripts/dry-run.sh), with the self-test of
+# the sandbox first; ARGS=--no-self-test skips it and ARGS passes other options
+# on. It starts real agent sessions and reads the real engine database to make
+# its copy; only the owner runs it.
 dry-run:
-	scripts/dry-run.sh
+	scripts/dry-run.sh --self-test $(ARGS)
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness

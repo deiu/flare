@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
 // gitEnv is the environment of every git command: the process environment
 // without the variables that point git at a repo, so that a harness started
 // from a git hook cannot aim a command at the wrong repo, and with optional
-// locks off, so that a status of a source repo never rewrites its index.
+// locks off.
 func gitEnv() []string {
 	drop := []string{"GIT_DIR=", "GIT_WORK_TREE=", "GIT_INDEX_FILE=", "GIT_COMMON_DIR=",
 		"GIT_OBJECT_DIRECTORY=", "GIT_ALTERNATE_OBJECT_DIRECTORIES=", "GIT_PREFIX=", "GIT_NAMESPACE="}
@@ -41,24 +42,33 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// repoState is what the isolation proof compares for one source repo.
-type repoState struct{ Head, Status string }
-
-// stateOf reads HEAD and `git status --porcelain=v1`. With optional locks
-// off, git does not refresh the index of a source repo, so reading it
-// changes nothing. A repo with no commit has an empty HEAD.
-func stateOf(ctx context.Context, dir string) (repoState, error) {
-	head, err := git(ctx, dir, "rev-parse", "--verify", "-q", "HEAD")
+// readHead returns the commit that HEAD of the git folder gitDir names, read
+// from the files. It starts no git command, because git runs the programs of
+// a repo's config (core.fsmonitor, hooks, filters) and a source repo is the
+// owner's own code. A repo with no commit, or a ref that cannot be found,
+// has an empty HEAD.
+func readHead(gitDir string) string {
+	b, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
 	if err != nil {
-		// rev-parse -q exits 1 with no output for a repo without a commit.
-		head = ""
-		if _, e := git(ctx, dir, "rev-parse", "--git-dir"); e != nil {
-			return repoState{}, e
+		return ""
+	}
+	head := strings.TrimSpace(string(b))
+	ref, ok := strings.CutPrefix(head, "ref:")
+	if !ok {
+		return head
+	}
+	ref = strings.TrimSpace(ref)
+	if b, err := os.ReadFile(filepath.Join(gitDir, filepath.FromSlash(ref))); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	packed, err := os.ReadFile(filepath.Join(gitDir, "packed-refs"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(packed), "\n") {
+		if sum, name, ok := strings.Cut(line, " "); ok && name == ref {
+			return sum
 		}
 	}
-	status, err := git(ctx, dir, "status", "--porcelain=v1")
-	if err != nil {
-		return repoState{}, err
-	}
-	return repoState{Head: strings.TrimSpace(head), Status: status}, nil
+	return ""
 }

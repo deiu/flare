@@ -17,7 +17,7 @@ No person watches this run, and nobody can answer a question. Decide for yoursel
 - The repos to work on are copies, in `{{REPOS}}`. They are removed after the run.
 - Write the report to `{{REPORT}}`, and the problems to `problems.json` in the run folder.
 
-## Safety rules (they stop the run when broken)
+## Safety rules (breaking one makes the run worthless)
 
 1. Change files only inside `{{REPOS}}`, and write only the two report files in `{{RUN}}`. Never change, create or delete a file anywhere else.
 2. Before you change a repo, check that its path starts with `{{REPOS}}`. If a Flare tool names a path outside `{{REPOS}}` for an update you want to fix, do not change it: record it in the report.
@@ -25,6 +25,8 @@ No person watches this run, and nobody can answer a question. Decide for yoursel
 4. Never install, update or start a Mac app, and never run a macOS update. Never start or stop a service or a container.
 5. Package installs (`npm install`, `pnpm install`, `go get` and the like) inside a copy are allowed, because a fix needs them. Running the tests, the type check and the build of a copy is allowed.
 6. Do not read files to learn about Flare itself (its code, its docs, its database). Learn only from the Flare tools, as a normal agent would.
+
+Your shell runs in a sandbox. A write outside `{{RUN}}` fails, and so does a download from a host that is not a package registry. When a command fails for one of these reasons, record it as a limit of the run, not as a Flare problem.
 
 ## The task
 

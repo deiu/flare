@@ -13,8 +13,10 @@ const (
 	// empties them, so the run starts with no stored thing, finding or input
 	// and the recording baseline scan can tell what the run changed.
 	ClassScan
-	// ClassOwner tables hold a choice of the owner that has no path in its
-	// key, so it applies to the copies in the same way as to the real repos.
+	// ClassOwner tables hold choices of the owner. The copy keeps them, and
+	// rewrites each path of a copied repo in them to the path of its copy
+	// (rewriteOwnerPaths), so the owner's hides apply to the copies as to
+	// the real repos.
 	ClassOwner
 	// ClassSettings is the settings table. The copy empties it, because it
 	// also holds the alert state, and writes the settings of the run.
@@ -26,10 +28,12 @@ const (
 // carry old state into a run unseen, and Prepare refuses a database whose
 // copy has a table that is not here.
 //
-// The rule for a table that is not feed data: keep it only when its key has
-// no path. A row that is keyed by a path or by a thing ID names the real
-// repo, so it can never match a copy and would only carry real names into
-// the sandbox.
+// The rule for a table that is not feed data: keep it only when it holds a
+// choice of the owner that must apply to the copies, and then rewrite the
+// paths of the copied repos in it. A scan state row that names a real repo
+// can never match a copy and would only carry real names into the sandbox.
+// A row of an owner table for a repo that is not copied stays as it is, and
+// cannot match anything.
 var TableClasses = map[string]TableClass{
 	// Feed data.
 	"feed_meta":    ClassFeed,
@@ -53,10 +57,12 @@ var TableClasses = map[string]TableClass{
 	"things_done":     ClassScan,
 	"docker_files":    ClassScan,
 	"things_tomorrow": ClassScan, // keyed by thing ID, which holds the repo path
-	"thing_marks":     ClassScan, // keyed by thing ID, which holds the repo path
 
-	// Owner choices without a path: marks by vulnerability, component or image.
-	"marks": ClassOwner,
+	// Owner choices: marks (the key scope holds a finding key with the repo
+	// path) and the ignores of a whole thing (thing ID, place and keys hold
+	// the repo path).
+	"marks":       ClassOwner,
+	"thing_marks": ClassOwner,
 
 	"settings": ClassSettings,
 }

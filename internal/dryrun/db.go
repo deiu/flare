@@ -9,6 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
 
 	_ "modernc.org/sqlite" // the driver of internal/edb, registered here too
@@ -23,20 +26,19 @@ import (
 // there is nothing to copy.
 var ErrNoRealDatabase = errors.New("dryrun: the real engine database does not exist")
 
-// realView is what prepare reads from the real database: the chosen code
-// folders and the saved scan (nil when no scan has finished). Both reads go
-// through internal/edb's read-only open, as `flare-engine last` does.
+// realView is what prepare reads from the database copy before its scan
+// state is emptied: the chosen code folders and the saved scan (nil when no
+// scan has finished). Reading the copy and not the real file means that the
+// real database is opened once, by copyDatabase, and that the choices and
+// the repos come from the same moment as the copy.
 type realView struct {
 	Folders []string
 	Out     *finding.Output
 	Things  []things.Thing
 }
 
-func readReal(dataDir string) (realView, error) {
-	db, err := edb.OpenReadOnly(filepath.Join(dataDir, "engine.db"))
-	if errors.Is(err, edb.ErrNoDatabase) {
-		return realView{}, ErrNoRealDatabase
-	}
+func readCopy(dbPath string) (realView, error) {
+	db, err := edb.OpenReadOnly(dbPath)
 	if err != nil {
 		return realView{}, err
 	}
@@ -74,29 +76,57 @@ func decodeOutput(body []byte) (finding.Output, []things.Thing, error) {
 	return out, th, nil
 }
 
-// readOnlyDSN opens a file read-only through a proper file URI, so a path
-// with a space or a question mark is not misread. It uses query_only and not
-// mode=ro, as internal/edb does: a mode=ro connection leaves the -wal and
-// -shm files of a WAL database behind when it closes, a query_only one
-// deletes them.
-func readOnlyDSN(path string) string {
-	u := url.URL{Scheme: "file", Path: path}
-	return u.String() + "?_pragma=busy_timeout(5000)&_pragma=query_only(1)"
-}
-
-// copySourceDSN is the read-only open for VACUUM INTO, which query_only
-// refuses. mode=ro leaves new -wal and -shm files in the real data folder when
-// it closes a database that had none, so then the database is opened
-// immutable: with no WAL file all its data is in the main file, and an
-// immutable open makes no file and takes no lock. With a WAL file (the app has
-// the database open) mode=ro must be used to read the WAL; it creates nothing
-// then, because the files exist.
-func copySourceDSN(path string) string {
-	u := url.URL{Scheme: "file", Path: path}
-	if _, err := os.Stat(path + "-wal"); err != nil {
-		return u.String() + "?immutable=1"
+// openReal opens the real database for reading only, in one of three ways
+// that never write the real folder (R624, and R634 for the third):
+//
+//   - no -wal file: immutable=1. All data is in the main file, and an
+//     immutable open makes no file and takes no lock. A mode=ro open would
+//     leave new -wal and -shm files behind.
+//   - a -wal and a -shm file: a process (the app) has the database open, so
+//     mode=ro reads the WAL through the shared memory that exists already
+//     and creates nothing.
+//   - a -wal file and no -shm file: no process has the database open (it
+//     crashed, or was copied), and a mode=ro open would create the -shm file
+//     in the real folder. The main file and the WAL file are copied into
+//     scratch, which is inside the run folder, and the copy is opened. The
+//     returned function removes scratch.
+func openReal(sb sandbox, realDB, scratch string) (*sql.DB, func(), error) {
+	noop := func() {}
+	if _, err := os.Stat(realDB); err != nil {
+		return nil, noop, ErrNoRealDatabase
 	}
-	return u.String() + "?mode=ro&_pragma=busy_timeout(5000)"
+	u := url.URL{Scheme: "file", Path: realDB}
+	dsn := u.String() + "?immutable=1"
+	cleanup := noop
+	if _, err := os.Stat(realDB + "-wal"); err == nil {
+		if _, err := os.Stat(realDB + "-shm"); err == nil {
+			dsn = u.String() + "?mode=ro&_pragma=busy_timeout(5000)"
+		} else {
+			if err := sb.mkdirAll(scratch); err != nil {
+				return nil, noop, err
+			}
+			cleanup = func() { _ = sb.removeAll(scratch) }
+			for _, suffix := range []string{"", "-wal"} {
+				b, err := os.ReadFile(realDB + suffix)
+				if err != nil {
+					cleanup()
+					return nil, noop, err
+				}
+				if err := sb.writeFile(filepath.Join(scratch, "engine.db"+suffix), b, 0o600); err != nil {
+					cleanup()
+					return nil, noop, err
+				}
+			}
+			dsn = "file:" + filepath.Join(scratch, "engine.db") + "?_pragma=busy_timeout(5000)"
+		}
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		cleanup()
+		return nil, noop, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, func() { db.Close(); cleanup() }, nil
 }
 
 // copyDatabase copies the real database into dst with VACUUM INTO, from a
@@ -106,15 +136,11 @@ func copyDatabase(ctx context.Context, sb sandbox, realDB, dst string) error {
 	if err := sb.check(dst); err != nil {
 		return err
 	}
-	if _, err := os.Stat(realDB); err != nil {
-		return ErrNoRealDatabase
-	}
-	db, err := sql.Open("sqlite", copySourceDSN(realDB))
+	db, closeDB, err := openReal(sb, realDB, filepath.Join(filepath.Dir(dst), ".real-scratch"))
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
+	defer closeDB()
 	_, err = db.ExecContext(ctx, "VACUUM INTO '"+strings.ReplaceAll(dst, "'", "''")+"'")
 	return err
 }
@@ -160,6 +186,131 @@ func sandboxDatabase(ctx context.Context, sb sandbox, dbPath string, s edb.Setti
 	return e.Close()
 }
 
+// pathPair is a source repo and its copy.
+type pathPair struct{ Src, Dst string }
+
+// rewriteOwnerPaths changes, in the copy, each path of a copied source repo
+// to the path of its copy in the owner's marks that hold one: the finding
+// key of a key-scope mark (`kind|ecosystem|name|<repo>:<lock file>|...`), and
+// the thing ID (`repo|<folder>`), the place and the finding keys of a thing
+// mark. A path is replaced only where it starts a field of a key and ends at
+// a path boundary, so a repo `/code/a` never changes `/code/ab`.
+func rewriteOwnerPaths(ctx context.Context, dbPath string, pairs []pathPair) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	rw := newPathRewriter(pairs)
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	type row struct{ a, b, c, d string }
+	var marks []row
+	rows, err := tx.QueryContext(ctx, `SELECT value, who FROM marks WHERE scope = ?`, edb.ScopeKey)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.a, &r.b); err != nil {
+			rows.Close()
+			return err
+		}
+		marks = append(marks, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, m := range marks {
+		if n := rw.rewrite(m.a); n != m.a {
+			if _, err := tx.ExecContext(ctx, `UPDATE marks SET value = ? WHERE scope = ? AND value = ? AND who = ?`, n, edb.ScopeKey, m.a, m.b); err != nil {
+				return err
+			}
+		}
+	}
+	var tms []row
+	rows, err = tx.QueryContext(ctx, `SELECT thing_id, flaw_id, place, keys FROM thing_marks`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.a, &r.b, &r.c, &r.d); err != nil {
+			rows.Close()
+			return err
+		}
+		tms = append(tms, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, m := range tms {
+		id, place, keys := rw.rewrite(m.a), rw.rewrite(m.c), rw.rewriteKeys(m.d)
+		if id == m.a && place == m.c && keys == m.d {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE thing_marks SET thing_id = ?, place = ?, keys = ? WHERE thing_id = ? AND flaw_id = ? AND place = ?`,
+			id, place, keys, m.a, m.b, m.c); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// pathRewriter replaces source repo paths in a string. The longest path wins
+// where one repo sits inside another.
+type pathRewriter struct {
+	re *regexp.Regexp
+	to map[string]string
+}
+
+func newPathRewriter(pairs []pathPair) *pathRewriter {
+	sorted := slices.Clone(pairs)
+	sort.Slice(sorted, func(i, j int) bool { return len(sorted[i].Src) > len(sorted[j].Src) })
+	to := map[string]string{}
+	var alts []string
+	for _, p := range sorted {
+		to[p.Src] = p.Dst
+		alts = append(alts, regexp.QuoteMeta(p.Src))
+	}
+	// The path starts a field ("|" or the start) and ends at "/", ":", "|"
+	// or the end of the string; the quote of a JSON string ends it too.
+	return &pathRewriter{re: regexp.MustCompile(`(^|\|)(` + strings.Join(alts, "|") + `)($|[/:|"])`), to: to}
+}
+
+func (r *pathRewriter) rewrite(s string) string {
+	return r.re.ReplaceAllStringFunc(s, func(m string) string {
+		sub := r.re.FindStringSubmatch(m)
+		return sub[1] + r.to[sub[2]] + sub[3]
+	})
+}
+
+// rewriteKeys rewrites the finding keys of the JSON array of a thing mark
+// row. A value that is not a JSON array of strings is left as it is: such a
+// row cannot be read by the engine either.
+func (r *pathRewriter) rewriteKeys(s string) string {
+	var keys []string
+	if err := json.Unmarshal([]byte(s), &keys); err != nil {
+		return s
+	}
+	for i := range keys {
+		keys[i] = r.rewrite(keys[i])
+	}
+	b, err := json.Marshal(keys)
+	if err != nil {
+		return s
+	}
+	return string(b)
+}
+
 func tableNames(ctx context.Context, db *sql.DB) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
@@ -201,21 +352,17 @@ func clearScanState(ctx context.Context, db *sql.DB, tables []string) error {
 	return tx.Commit()
 }
 
-// mentionsRun searches the real database, read-only, for the run folder (in
+// mentionsRun searches the real database, read-only (openReal), for the run folder (in
 // each given spelling) in every column of every table that is not feed data,
 // and returns one line for each place that has it. It reads the schema of the
 // real database, so a table that a later build adds is searched too. A feed
 // table is skipped: it holds records, not paths, and it is large.
-func mentionsRun(ctx context.Context, realDB string, runDirs []string) ([]string, error) {
-	if _, err := os.Stat(realDB); err != nil {
-		return nil, ErrNoRealDatabase
-	}
-	db, err := sql.Open("sqlite", readOnlyDSN(realDB))
+func mentionsRun(ctx context.Context, sb sandbox, realDB string, runDirs []string) ([]string, error) {
+	db, closeDB, err := openReal(sb, realDB, filepath.Join(sb.dir, "tmp", "real-scratch"))
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
+	defer closeDB()
 	tables, err := tableNames(ctx, db)
 	if err != nil {
 		return nil, err
