@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -68,6 +69,12 @@ type depInfo struct {
 	// importer outside the lock folder). It is nil when the lock file has no
 	// importers, and then names decides.
 	importers map[string]string
+	// directNames holds the names that a pnpm importer lists, or that the
+	// root package.json lists when the lock file has no importers. A pnpm
+	// refresh command must not mix these names with the others, because
+	// pnpm 10 and 11.0 to 11.7 then update only the direct ones (agent dry
+	// run 3, P3). It is nil for every other lock file.
+	directNames map[string]bool
 }
 
 // modRef is a required Go module.
@@ -103,6 +110,9 @@ func (d depInfo) direct(name, version string) (direct, known bool) {
 	}
 	return false, true
 }
+
+// nameDirect says whether a pnpm importer lists the name, at any version.
+func (d depInfo) nameDirect(name string) bool { return d.directNames[name] }
 
 // dev says whether a package is reachable from no runtime root. It is false
 // whenever the lock file cannot give the graph.
@@ -181,6 +191,12 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 		d.importers = ids
 		d.runtime, d.graph = pnpmRuntime(lock)
 		d.workspaces = d.workspaces || count > 1
+		var imported map[string]bool
+		d.chains, d.requirers, imported = pnpmGraph(lock)
+		d.directNames = d.names
+		if count > 0 {
+			d.directNames = imported
+		}
 	case fmtYarn:
 		var roots []string
 		for n, raw := range pkg.Dependencies {
@@ -408,7 +424,7 @@ func nodeName(key string) string {
 
 // pnpmDep reads an importer entry, which is a map with "version" in lockfile
 // v9 and a plain string before.
-type pnpmDep struct{ Version string }
+type pnpmDep struct{ Version, Specifier string }
 
 func (p *pnpmDep) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
@@ -416,12 +432,13 @@ func (p *pnpmDep) UnmarshalYAML(n *yaml.Node) error {
 		return nil
 	}
 	var m struct {
-		Version string `yaml:"version"`
+		Version   string `yaml:"version"`
+		Specifier string `yaml:"specifier"`
 	}
 	if err := n.Decode(&m); err != nil {
 		return err
 	}
-	p.Version = m.Version
+	p.Version, p.Specifier = m.Version, m.Specifier
 	return nil
 }
 
@@ -490,6 +507,125 @@ func pnpmImporters(lock []byte) (map[string]string, int) {
 		}
 	}
 	return ids, len(keys)
+}
+
+// pnpmGraph reads the packages that ask for each package of a lockfile v9
+// (the "snapshots" section lists the children of each instance by name and
+// resolved version, never by range), the shortest chain from an importer to
+// each indirect package, and the names that an importer lists. The importers
+// count as the root, with the specifier that they write, and the parents as
+// the packages of their snapshot keys with the peer suffix cut. A pnpm lock
+// file has no range for a parent's own dependency, so Range is "" there and
+// means "not known"; the engine may fill it from the parent's package.json
+// on disk (agent dry run 3, P3). A dependency that is an alias
+// ("strip-ansi-cjs: strip-ansi@6.0.1") gets the range "npm:strip-ansi@6.0.1",
+// which no range reader takes for a version range, so it is never read as
+// the range of the real name. A file with no snapshots gives no requirers and
+// no chains.
+func pnpmGraph(lock []byte) (chains map[string][]string, requirers map[string][]inventory.Requirer, names map[string]bool) {
+	var doc pnpmLock
+	names = map[string]bool{}
+	if yaml.Unmarshal(lock, &doc) != nil || len(doc.Importers) == 0 {
+		return nil, nil, names
+	}
+	requirers = map[string][]inventory.Requirer{}
+	addReq := func(id string, r inventory.Requirer) {
+		if !slices.Contains(requirers[id], r) {
+			requirers[id] = append(requirers[id], r)
+		}
+	}
+	chainOf := map[string][]string{}
+	var queue []string
+	impKeys := slices.Sorted(maps.Keys(doc.Importers))
+	for _, k := range impKeys {
+		imp := doc.Importers[k]
+		for _, deps := range []map[string]pnpmDep{imp.Dependencies, imp.DevDependencies, imp.OptionalDependencies} {
+			for _, n := range slices.Sorted(maps.Keys(deps)) {
+				v := deps[n]
+				id, ok := pnpmImporterID(n, v.Version)
+				if !ok {
+					continue
+				}
+				names[n] = true
+				if real, _, ok := cutLastAt(id); ok {
+					names[real] = true
+				}
+				addReq(id, inventory.Requirer{Root: true, Range: v.Specifier})
+				if _, seen := chainOf[id]; !seen {
+					chainOf[id] = []string{n}
+					queue = append(queue, id)
+				}
+			}
+		}
+	}
+	type edge struct{ child, via string }
+	edges := map[string][]edge{}
+	for key, snap := range doc.Snapshots {
+		if i := strings.Index(key, "("); i >= 0 {
+			key = key[:i]
+		}
+		key = strings.Trim(key, "'")
+		pname, pver, ok := cutLastAt(key)
+		if !ok {
+			continue
+		}
+		for _, deps := range []map[string]string{snap.Dependencies, snap.OptionalDependencies} {
+			for n, v := range deps {
+				id, ok := pnpmID(n, v)
+				if !ok {
+					continue
+				}
+				rng := ""
+				if v != "" && (v[0] < '0' || v[0] > '9') {
+					rng = "npm:" + id
+				}
+				addReq(id, inventory.Requirer{Name: pname, Version: pver, Range: rng})
+				edges[key] = append(edges[key], edge{id, n})
+			}
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		es := edges[id]
+		slices.SortFunc(es, func(a, b edge) int { return cmp.Or(strings.Compare(a.child, b.child), strings.Compare(a.via, b.via)) })
+		for _, e := range es {
+			if _, seen := chainOf[e.child]; !seen {
+				chainOf[e.child] = append(slices.Clone(chainOf[id]), e.via)
+				queue = append(queue, e.child)
+			}
+		}
+	}
+	chains = map[string][]string{}
+	for id, chain := range chainOf {
+		// A version that an importer lists starts the search with a chain of
+		// one, so it is direct and has no chain (ruling R435).
+		if len(chain) > 1 {
+			chains[id] = chain
+		}
+	}
+	for _, rs := range requirers {
+		slices.SortFunc(rs, func(a, b inventory.Requirer) int {
+			if a.Root != b.Root {
+				if a.Root {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version), strings.Compare(a.Range, b.Range))
+		})
+	}
+	return chains, requirers, names
+}
+
+// cutLastAt splits "name@version" at the last "@" after the first character,
+// so a scoped name keeps its own "@".
+func cutLastAt(id string) (name, version string, ok bool) {
+	i := strings.LastIndex(id, "@")
+	if i <= 0 || i == len(id)-1 {
+		return "", "", false
+	}
+	return id[:i], id[i+1:], true
 }
 
 // pnpmImporterID turns the version of an importer entry into the

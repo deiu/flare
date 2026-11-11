@@ -778,3 +778,74 @@ func TestTheWatchNamesMatchEveryNameTheScanReads(t *testing.T) {
 		})
 	}
 }
+
+// TestAPnpmPackageNamesWhoRequiresIt checks that a pnpm lock file gives the
+// parents of each package from its snapshots, with the peer suffix of the
+// parent cut, the importers as the root with their specifier, and no range
+// for a parent (the lock file has none, so "" means not known). An alias
+// gets a range that no version range reader takes, so the range of the
+// real name is never read for it.
+func TestAPnpmPackageNamesWhoRequiresIt(t *testing.T) {
+	tests := []struct {
+		name, id string
+		want     []inventory.Requirer
+	}{
+		{"a package under one parent", "detect-libc@2.0.3", []inventory.Requirer{{Name: "node-gyp", Version: "11.0.0"}}},
+		{"a parent with a peer suffix is named without it", "scheduler@0.23.2", []inventory.Requirer{{Name: "react-dom", Version: "18.3.1"}}},
+		{"a root entry and a parent", "ms@2.1.3", []inventory.Requirer{{Root: true, Range: "^2.1.3"}, {Name: "cacache", Version: "19.0.1"}}},
+		{"an alias has no range of the real name", "strip-ansi@6.0.1", []inventory.Requirer{{Name: "wrap-ansi", Version: "8.1.0", Range: "npm:strip-ansi@6.0.1"}}},
+		{"the same name at another version has its own parents", "tar@7.4.3", []inventory.Requirer{{Name: "cacache", Version: "19.0.1"}}},
+	}
+	res := scanFixture(t, "pnpmparents")
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors: %v", res.Errors)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := depOf(t, res, tt.id).Requirers
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("requirers of %s = %+v, want %+v", tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAPnpmPackageHasTheChainAndTheNameFactThatItsCommandNeeds checks the
+// chain (so the plan can say "via"), that a version that an importer lists has
+// none, and NameDirect: a name that any importer lists splits the refresh
+// command, also for a copy that only a parent brings in (agent dry run 3, P3).
+func TestAPnpmPackageHasTheChainAndTheNameFactThatItsCommandNeeds(t *testing.T) {
+	tests := []struct {
+		id         string
+		chain      []string
+		nameDirect bool
+		direct     bool
+	}{
+		{"detect-libc@2.0.3", []string{"node-gyp", "detect-libc"}, false, false},
+		{"tar@7.4.3", []string{"node-gyp", "cacache", "tar"}, true, false},
+		{"tar@6.2.0", nil, true, true},
+		{"ms@2.1.3", nil, true, true},
+		{"scheduler@0.23.2", []string{"react-dom", "scheduler"}, false, false},
+	}
+	res := scanFixture(t, "pnpmparents")
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			d := depOf(t, res, tt.id)
+			if !reflect.DeepEqual(d.Chain, tt.chain) || d.NameDirect != tt.nameDirect || d.Direct != tt.direct {
+				t.Errorf("chain %v, name direct %v, direct %v; want %v, %v, %v",
+					d.Chain, d.NameDirect, d.Direct, tt.chain, tt.nameDirect, tt.direct)
+			}
+		})
+	}
+}
+
+func depOf(t *testing.T, res Result, id string) inventory.DepInfo {
+	t.Helper()
+	for _, c := range res.Components {
+		if c.Name+"@"+c.Version == id {
+			return *c.Dep
+		}
+	}
+	t.Fatalf("no component %s in %v", id, componentNames(res))
+	return inventory.DepInfo{}
+}

@@ -707,16 +707,19 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 		p.Refresh = true
 		p.Command = refreshCommand(tool, d, pkg)
 		pin := ""
-		if tool == ToolNPM && safe {
-			pin = npmPinNote(d, pkg, c.Version, fix, lock)
+		if (tool == ToolNPM || tool == ToolPnpm) && safe {
+			pin = pinNote(tool, d, pkg, c.Version, fix, lock)
+		}
+		if pin == "" && tool == ToolPnpm && safe {
+			pin = pnpmMajorNote(d, pkg, c.Version, fix)
 		}
 		if pin != "" {
-			// npm update stays inside the range of the parent, so it does
+			// A refresh stays inside the range of the parent, so it does
 			// nothing here, and the note says why in place of the generic
 			// "stays old" step.
 			p.Pinned, p.Command = true, ""
 			p.Notes = append(p.Notes, pin)
-			if pins := pinnedBy(d, fix); len(pins) == 1 && !pins[0].Root {
+			if pins := pinnedBy(tool, d, fix); len(pins) == 1 && !pins[0].Root {
 				p.HeldBy = &pins[0]
 			}
 		}
@@ -754,7 +757,7 @@ func FixAfterParent(c inventory.Component, pkg, fix, parentTo string) DepFix {
 	}
 	p.Pinned = false
 	p.Command = refreshCommand(p.Tool, *c.Dep, pkg)
-	p.Notes = []string{npmAfterParentNote(*p.HeldBy, pkg, c.Version, fix, lock, parentTo)}
+	p.Notes = []string{afterParentNote(p.Tool, c.Dep.Workspace, *p.HeldBy, pkg, c.Version, fix, lock, parentTo)}
 	return p
 }
 
@@ -975,7 +978,7 @@ func indirectStep(tool string, d inventory.DepInfo, pkg, fix, lock string, noCom
 	if tool == ToolPipenv {
 		return "Run pipenv lock to refresh Pipfile.lock inside the Pipfile ranges. It refreshes every package. If " + pkg + " stays old, update " + parent + "."
 	}
-	override := OverrideKey(tool)
+	override := OverrideKey(tool, d.Workspace)
 	if noCommand && tool == ToolYarn {
 		return "Update " + parent + ", or set " + pkg + " to " + fix + " or later in " + override + " and run yarn install."
 	}
@@ -986,12 +989,20 @@ func indirectStep(tool string, d inventory.DepInfo, pkg, fix, lock string, noCom
 }
 
 // OverrideKey names the override key of a tool and the file that holds it,
-// or "" for a tool with none (the sources are those of indirectStep).
-func OverrideKey(tool string) string {
+// or "" for a tool with none (the sources are those of indirectStep). A pnpm
+// project with no workspace has no pnpm-workspace.yaml, so its override goes
+// in package.json; workspace is DepInfo.Workspace (agent dry run 3, P4; this
+// changes ruling R150, which named pnpm-workspace.yaml for every pnpm
+// project). The repo plan uses this function too, so that the steps of an
+// action and the override snippet of the plan name one file.
+func OverrideKey(tool string, workspace bool) string {
 	switch tool {
 	case ToolNPM:
 		return `"overrides" in package.json`
 	case ToolPnpm:
+		if !workspace {
+			return `"pnpm.overrides" in package.json`
+		}
 		return `"overrides" in pnpm-workspace.yaml ("pnpm.overrides" in package.json for an older pnpm)`
 	case ToolYarn:
 		return `"resolutions" in package.json`

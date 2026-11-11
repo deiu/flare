@@ -1,6 +1,7 @@
 package finding
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -143,6 +144,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		devSection    bool
 		noDep, noRepo bool // a component with no DepInfo, or with no repo
 		requirers     []inventory.Requirer
+		version       string // the installed version, "0.0.1" when empty
 	}
 	tests := []struct {
 		name      string
@@ -176,20 +178,20 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			"", []string{"not safe"}, nil, ""},
 		{"pnpm direct", "npm", "next", dep{lock: "pnpm-lock.yaml", direct: true, known: true}, "15.5.24",
 			"pnpm update 'next@15.5.24'", nil, nil, ""},
-		{"pnpm indirect in a plain repo stays in its project", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true}, "4.5.4",
-			"pnpm update 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
-		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true, workspace: true}, "4.5.4",
+		{"pnpm indirect in a plain repo stays in its project", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0"}, "4.5.4",
+			"pnpm update 'fast-xml-parser'", []string{`"pnpm.overrides" in package.json`}, []string{"pnpm-workspace.yaml"}, ""},
+		{"pnpm indirect runs in every workspace member", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", known: true, workspace: true, version: "4.5.0"}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm-workspace.yaml"}, nil, ""},
 		// An importer of the workspace lists the package (agent dry run, I1),
 		// maybe a member and not the root, so the command runs in every
 		// member, and no note doubts whether package.json lists it.
 		{"pnpm direct in a workspace runs in every member", "npm", "left-pad", dep{lock: "pnpm-lock.yaml", direct: true, known: true, workspace: true}, "1.3.0",
 			"pnpm update -r 'left-pad@1.3.0'", nil, []string{"cannot tell"}, ""},
-		{"pnpm known indirect in a workspace has no doubt note", "npm", "left-pad", dep{lock: "pnpm-lock.yaml", known: true, workspace: true}, "1.3.0",
+		{"pnpm known indirect in a workspace has no doubt note", "npm", "left-pad", dep{lock: "pnpm-lock.yaml", known: true, workspace: true, version: "1.2.0"}, "1.3.0",
 			"pnpm update -r 'left-pad'", nil, []string{"cannot tell"}, ""},
-		{"pnpm unknown in a workspace names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", workspace: true}, "4.5.4",
+		{"pnpm unknown in a workspace names the workspace command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", workspace: true, version: "4.5.0"}, "4.5.4",
 			"pnpm update -r 'fast-xml-parser'", []string{"pnpm update -r 'fast-xml-parser@4.5.4'"}, nil, ""},
-		{"pnpm unknown in a plain repo names the plain command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml"}, "4.5.4",
+		{"pnpm unknown in a plain repo names the plain command", "npm", "fast-xml-parser", dep{lock: "pnpm-lock.yaml", version: "4.5.0"}, "4.5.4",
 			"pnpm update 'fast-xml-parser'", []string{"pnpm update 'fast-xml-parser@4.5.4'"}, []string{"-r"}, ""},
 		// A parent that holds the package at an old version stops npm update
 		// (ruling R179). Flare cannot see which version of the parent brings
@@ -247,11 +249,47 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"npm package held by the root and another parent names the override", "npm", "minimist",
 			dep{lock: "package-lock.json", requirers: []inventory.Requirer{{Range: "1.0.0", Root: true}, {Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
 			"", []string{"Other packages hold it too", `"overrides"`}, []string{"cannot tell"}, ""},
-		// The refresh command of another tool is not changed by a range.
-		{"pnpm package keeps its refresh command", "npm", "minimist",
-			dep{lock: "pnpm-lock.yaml", known: true,
-				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
-			"pnpm update 'minimist'", nil, []string{"requires"}, ""},
+		// A pnpm lock file gives the parent but no range, so an empty range is
+		// "not known" and the refresh command stays; a range that the engine
+		// read from the parent's package.json can hold the package as for npm
+		// (agent dry run 3, P3).
+		{"pnpm package held by the exact range of its parent has no command", "npm", "minimist",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.2.0", chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "1.2.0"}}}, "1.2.6",
+			"", []string{"mkdirp 0.5.1", "pnpm update cannot move", `"pnpm.overrides" in package.json`}, []string{"try npm", "and run npm", "still has an older version"}, ""},
+		{"pnpm package held in a workspace names pnpm-workspace.yaml", "npm", "minimist",
+			dep{lock: "pnpm-lock.yaml", known: true, workspace: true, version: "1.2.0", chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "1.2.0"}}}, "1.2.6",
+			"", []string{"pnpm update -r 'mkdirp'", `"overrides" in pnpm-workspace.yaml`}, []string{"try npm", "and run npm"}, ""},
+		{"pnpm package whose parent range is not known keeps its refresh command", "npm", "minimist",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.2.0", chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1"}}}, "1.2.6",
+			"pnpm update 'minimist'", []string{"still has an older version", `"pnpm.overrides" in package.json`}, []string{"cannot move"}, ""},
+		{"pnpm package that the range of its parent allows keeps the refresh command", "npm", "minimist",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.2.0", chain: []string{"mkdirp", "minimist"},
+				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "1.0.0", Range: "^1.2.0"}}}, "1.2.6",
+			"pnpm update 'minimist'", nil, []string{"cannot move"}, ""},
+		// A refresh stays inside the ranges of the parents, so it reaches
+		// another major only when every parent allows it; two actions of one
+		// package must not give one command for two versions (P12).
+		{"pnpm indirect fixed only in another major with parents not known gets no command", "npm", "fast-xml-parser",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0", chain: []string{"@aws-sdk/client-s3", "fast-xml-parser"},
+				requirers: []inventory.Requirer{{Name: "@aws-sdk/client-s3", Version: "3.0.0"}}}, "5.7.0",
+			"", []string{"@aws-sdk/client-s3", `"pnpm.overrides" in package.json`, "5.7.0"}, []string{"still has an older version"}, ""},
+		{"pnpm indirect with no parent data fixed only in another major gets no command", "npm", "fast-xml-parser",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0"}, "5.7.0",
+			"", []string{`"pnpm.overrides" in package.json`}, nil, ""},
+		{"pnpm indirect in another major keeps the command when every parent range allows it", "npm", "fast-xml-parser",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0",
+				requirers: []inventory.Requirer{{Name: "a", Version: "1.0.0", Range: "^5.0.0"}, {Name: "b", Version: "1.0.0", Range: "4 || 5"}}}, "5.7.0",
+			"pnpm update 'fast-xml-parser'", nil, []string{"cannot move"}, ""},
+		{"pnpm indirect in another major with one parent range unknown gets no command", "npm", "fast-xml-parser",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0",
+				requirers: []inventory.Requirer{{Name: "a", Version: "1.0.0", Range: "^5.0.0"}, {Name: "b", Version: "1.0.0"}}}, "5.7.0",
+			"", nil, nil, ""},
+		{"npm indirect in another major keeps its command as before", "npm", "fast-xml-parser",
+			dep{lock: "package-lock.json", known: true, version: "4.5.0", chain: []string{"top", "fast-xml-parser"}}, "5.7.0",
+			"npm update 'fast-xml-parser'", nil, nil, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
 			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
 		{"yarn classic indirect has no command", "npm", "fast-xml-parser", dep{lock: "yarn.lock", known: true, yarn: inventory.YarnClassic}, "4.5.4",
@@ -325,8 +363,9 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			installed := cmp.Or(tt.d.version, "0.0.1")
 			c := inventory.Component{
-				Kind: inventory.KindPackage, Ecosystem: tt.eco, Name: tt.pkg, Version: "0.0.1",
+				Kind: inventory.KindPackage, Ecosystem: tt.eco, Name: tt.pkg, Version: installed,
 				Location: inventory.Location{Path: filepath.Join(repo, tt.d.lock), Repo: repo},
 				Dep: &inventory.DepInfo{
 					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,

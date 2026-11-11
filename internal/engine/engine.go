@@ -65,7 +65,10 @@ var ErrBadOptions = errors.New("engine: bad options")
 // (R471). Version 27: a match keeps the clean fix target that the match step
 // worked out from every record of the package (R603), so a stored row of an
 // older build has no target and its finding would keep the lowest fix.
-const cacheVersion = 27
+// Version 28: a pnpm package carries its chain, its parents and whether an
+// importer lists its name (agent dry run 3, P3), so every pnpm lock file is
+// read again.
+const cacheVersion = 28
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -535,6 +538,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// the same reason as the ports: the node_modules folder can come and go
 	// while the lock file, and so the cached component, stays the same.
 	applyInstalled(mr.matches)
+	// The ranges of the parents of a pnpm package are read on every scan for
+	// the same reason (pnpmranges.go).
+	applyParentRanges(mr.matches)
 	// The Go call check sets GoCalled on the matches before Build reads it,
 	// and needs the signals to know which findings it could lower. The
 	// stored matches hold no component, so they never keep a result.

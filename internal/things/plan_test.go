@@ -228,8 +228,9 @@ func TestCommandsOfAStepAreCombined(t *testing.T) {
 			fnd(dep(repo, "go.mod", "golang.org/x/net", "0.30.0", direct), "GO-1", feed.SeverityHigh, bump("0.38.0")),
 			fnd(dep(repo, "go.mod", "golang.org/x/text", "0.3.0", indirect), "GO-2", feed.SeverityHigh, bump("0.3.8")),
 		}, StepUpdate, []string{"go get 'golang.org/x/net@v0.38.0' 'golang.org/x/text@v0.3.8'", "go mod tidy"}},
-		// pnpm and yarn lock files give no chain, so a nested copy of a direct
-		// name stays direct (ruling R148). One command never asks for two
+		// A pnpm importer lists the versions that are direct, and a yarn lock
+		// file gives no chain, so these copies are direct (rulings R148 and
+		// R435). One command never asks for two
 		// versions of one package.
 		{"two copies of one name get two commands", []finding.Finding{
 			fnd(dep(repo, "pnpm-lock.yaml", "x", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.5.0")),
@@ -1122,4 +1123,100 @@ func TestTheMainFoldersComeBeforeTheWorktreesAndEqualOnesFold(t *testing.T) {
 	if !reflect.DeepEqual(folders, want) {
 		t.Errorf("folders with same_in = %q, want %q", folders, want)
 	}
+}
+
+// TestAPnpmRefreshNeverMixesDirectAndIndirectNames checks agent dry run 3,
+// P3: pnpm 10 and 11.0 to 11.7 update only the direct names of a command
+// that lists one, so a name that an importer lists goes in its own command,
+// also for a copy that only a parent brings in. Without such a name there is
+// one command, as before.
+func TestAPnpmRefreshNeverMixesDirectAndIndirectNames(t *testing.T) {
+	const repo = "/r/app"
+	copyOfDirectName := inventory.DepInfo{DirectKnown: true, NameDirect: true, Chain: []string{"top", "acorn"}}
+	indirectOnly := func(chain ...string) inventory.DepInfo {
+		return inventory.DepInfo{DirectKnown: true, Chain: chain}
+	}
+	ws := func(d inventory.DepInfo) inventory.DepInfo { d.Workspace = true; return d }
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want []string
+	}{
+		{"a direct name and indirect names", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "acorn", "6.2.0", copyOfDirectName), "CVE-1", feed.SeverityHigh, bump("6.2.1")),
+			fnd(dep(repo, "pnpm-lock.yaml", "detect-libc", "2.0.0", indirectOnly("node-gyp", "detect-libc")), "CVE-2", feed.SeverityHigh, bump("2.0.3")),
+			fnd(dep(repo, "pnpm-lock.yaml", "semver", "7.0.0", indirectOnly("node-gyp", "semver")), "CVE-3", feed.SeverityHigh, bump("7.5.2")),
+		}, []string{"pnpm update 'detect-libc' 'semver'", "pnpm update 'acorn'"}},
+		{"direct names only", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "acorn", "6.2.0", copyOfDirectName), "CVE-1", feed.SeverityHigh, bump("6.2.1")),
+		}, []string{"pnpm update 'acorn'"}},
+		{"indirect names only", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "detect-libc", "2.0.0", indirectOnly("node-gyp", "detect-libc")), "CVE-2", feed.SeverityHigh, bump("2.0.3")),
+			fnd(dep(repo, "pnpm-lock.yaml", "semver", "7.0.0", indirectOnly("node-gyp", "semver")), "CVE-3", feed.SeverityHigh, bump("7.5.2")),
+		}, []string{"pnpm update 'detect-libc' 'semver'"}},
+		{"a workspace keeps -r in both commands", []finding.Finding{
+			fnd(dep(repo, "pnpm-lock.yaml", "acorn", "6.2.0", ws(copyOfDirectName)), "CVE-1", feed.SeverityHigh, bump("6.2.1")),
+			fnd(dep(repo, "pnpm-lock.yaml", "detect-libc", "2.0.0", ws(indirectOnly("node-gyp", "detect-libc"))), "CVE-2", feed.SeverityHigh, bump("2.0.3")),
+		}, []string{"pnpm update -r 'detect-libc'", "pnpm update -r 'acorn'"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := stepOf(t, planOf(t, tt.fs...)[0], StepRefresh)
+			if !slices.Equal(s.Commands, tt.want) {
+				t.Errorf("commands = %q, want %q", s.Commands, tt.want)
+			}
+			split := len(tt.want) == 2
+			said := slices.Contains(s.Notes, PnpmSplitNote)
+			if said != split {
+				t.Errorf("notes = %q, want the note about two commands: %v", s.Notes, split)
+			}
+			for _, p := range s.Packages {
+				if p.Via == "" {
+					t.Errorf("package %s has no via, want the top of its chain", p.Name)
+				}
+			}
+		})
+	}
+}
+
+// TestAnIndirectPnpmPackageHeldByItsParentOrFixedInAnotherMajorHasNoCommand
+// checks agent dry run 3, P3 and P12: a parent range that the engine read
+// from the parent's package.json holds a package as it does for npm (the
+// override snippet keeps it), and an indirect package that is fixed only in
+// another major gets no command unless every parent is known to allow it, so
+// two actions of one package never give one command for two versions.
+func TestAnIndirectPnpmPackageHeldByItsParentOrFixedInAnotherMajorHasNoCommand(t *testing.T) {
+	const repo = "/r/app"
+	parent := func(rng string) inventory.DepInfo {
+		return inventory.DepInfo{DirectKnown: true, Workspace: true, Chain: []string{"mkdirp", "minimist"},
+			Requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: rng}}}
+	}
+	t.Run("a parent range that stops the fix holds the package and the override keeps it", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "minimist", "1.2.0", parent("1.2.0")), "CVE-1", feed.SeverityHigh, bump("1.2.6")))[0], StepRefresh)
+		if len(s.Commands) != 0 || !s.Packages[0].NoCommand {
+			t.Errorf("commands %q, packages %+v, want no command", s.Commands, s.Packages)
+		}
+		if !strings.Contains(s.Override, `"minimist@>=1.2.0 <1.2.6": "1.2.6"`) {
+			t.Errorf("override = %q, want the row of minimist", s.Override)
+		}
+	})
+	t.Run("an unknown parent range keeps the command", func(t *testing.T) {
+		s := stepOf(t, planOf(t, fnd(dep(repo, "pnpm-lock.yaml", "minimist", "1.2.0", parent("")), "CVE-1", feed.SeverityHigh, bump("1.2.6")))[0], StepRefresh)
+		if want := []string{"pnpm update -r 'minimist'"}; !slices.Equal(s.Commands, want) {
+			t.Errorf("commands = %q, want %q", s.Commands, want)
+		}
+	})
+	t.Run("a fix in another major with unknown parents leaves the command to the lower major only", func(t *testing.T) {
+		folder := planOf(t,
+			fnd(dep(repo, "pnpm-lock.yaml", "fast-xml-parser", "4.5.3", parent("")), "CVE-A", feed.SeverityCritical, bump("4.5.5")),
+			fnd(dep(repo, "pnpm-lock.yaml", "fast-xml-parser", "4.5.3", parent("")), "CVE-B", feed.SeverityHigh, majorBump("5.7.0")),
+		)[0]
+		in, major := stepOf(t, folder, StepRefresh), stepOf(t, folder, StepMajor)
+		if want := []string{"pnpm update -r 'fast-xml-parser'"}; !slices.Equal(in.Commands, want) || in.Packages[0].NoCommand {
+			t.Errorf("refresh step = %+v, want the one command", in)
+		}
+		if len(major.Commands) != 0 || !major.Packages[0].NoCommand {
+			t.Errorf("major step = %+v, want no command for the other major", major)
+		}
+	})
 }

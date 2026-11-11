@@ -117,8 +117,18 @@ type DepInfo struct {
 	// package, one for each copy that resolves to it the way Node finds it.
 	// They tell finding.FixOfDep whether a range stops the refresh command
 	// (ruling R179). It is empty when they are not known, as for LockKeys,
-	// and it comes from the bytes of the lock file only.
+	// and it comes from the bytes of the lock file only. A pnpm lock file
+	// gives the parents but no range: Range is "" there, which means not
+	// known, and the engine fills it from the parent's package.json when
+	// that file is on disk (outside the scan cache, as Installed is).
 	Requirers []Requirer `json:"requirers,omitempty"`
+	// NameDirect is set on a pnpm package whose name an importer of the lock
+	// file lists (at any version), or that the root package.json lists when
+	// the lock file has no importers. A pnpm refresh command keeps these
+	// names apart from the others, because pnpm 10 and 11.0 to 11.7 update
+	// only the direct names when one command holds both (agent dry run 3,
+	// P3). It comes from the bytes of the lock file and its manifest only.
+	NameDirect bool `json:"name_direct,omitempty"`
 	// Installed says whether npm has put a copy of this package on disk next
 	// to the lock file. It is nil when it is not known, and for every package
 	// that no finding needs it for. It is not a fact of the lock file: the

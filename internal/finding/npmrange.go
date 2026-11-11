@@ -11,6 +11,7 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/version"
 )
 
 // This file decides whether the range that a parent package gives to a
@@ -251,11 +252,16 @@ func npmRangeReaches(rng, fix string) (reaches, known bool) {
 	return false, !unknown
 }
 
-// pinnedBy returns the requirers of an npm package whose range has no
-// version at or above fix, the root first and then by name.
-func pinnedBy(d inventory.DepInfo, fix string) []inventory.Requirer {
+// pinnedBy returns the requirers of an npm or pnpm package whose range has no
+// version at or above fix, the root first and then by name. An npm lock file
+// always has the range, and an empty one means "*". A pnpm lock file has
+// none, so there an empty range is "not known" and holds nothing.
+func pinnedBy(tool string, d inventory.DepInfo, fix string) []inventory.Requirer {
 	var out []inventory.Requirer
 	for _, r := range d.Requirers {
+		if tool == ToolPnpm && r.Range == "" {
+			continue
+		}
 		if reaches, known := npmRangeReaches(r.Range, fix); known && !reaches && printable(r.Name) {
 			out = append(out, r)
 		}
@@ -278,13 +284,13 @@ func printable(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
-// npmAfterParentNote is the note of a held npm package whose one parent an
-// earlier step of the plan updates (FixAfterParent). It states what the lock
-// file says, that the earlier step moves the parent, and that the override
-// is only for a lock file that still has the old version after that step.
-// A version that is not a plain version (the lock file and the feed are data
-// that Flare does not control) is not written into the sentence.
-func npmAfterParentNote(holder inventory.Requirer, pkg, from, fix, lock, parentTo string) string {
+// afterParentNote is the note of a held npm or pnpm package whose one parent
+// an earlier step of the plan updates (FixAfterParent). It states what the
+// lock file says, that the earlier step moves the parent, and that the
+// override is only for a lock file that still has the old version after that
+// step. A version that is not a plain version (the lock file and the feed are
+// data that Flare does not control) is not written into the sentence.
+func afterParentNote(tool string, workspace bool, holder inventory.Requirer, pkg, from, fix, lock, parentTo string) string {
 	who := holder.Name
 	if holder.Version != "" && versionRe.MatchString(holder.Version) {
 		who += " " + holder.Version
@@ -299,21 +305,23 @@ func npmAfterParentNote(holder inventory.Requirer, pkg, from, fix, lock, parentT
 	}
 	return who + " requires " + pkg + " " + holder.Range + " (" + lock + "). An earlier step of this plan " + moves +
 		", which can allow a newer " + pkg + ", so run this refresh after that step. Only if " + lock + " still has " +
-		old + " after it, set " + pkg + " to " + fix + " or later in " + OverrideKey(ToolNPM) + " and run npm install."
+		old + " after it, set " + pkg + " to " + fix + " or later in " + OverrideKey(tool, workspace) + " and run " + tool + " install."
 }
 
-// npmPinNote is the note of an npm package that its parent holds at an old
-// version, or "" when no parent does. It states what the lock file says and
-// what Flare cannot see: the parent version that allows the fix (R179).
+// pinNote is the note of an npm or pnpm package that its parent holds at an
+// old version, or "" when no parent does. It states what the lock file says
+// and what Flare cannot see: the parent version that allows the fix (R179).
 // When the one holder is a direct dependency of the root, the note starts
 // with a thing to try, never a proven fix: a newer holder inside the range of
 // package.json can allow the fix (agent dry run 3, P6; this changes the note
-// of R179 for that case).
-func npmPinNote(d inventory.DepInfo, pkg, installed, fix, lock string) string {
-	pins := pinnedBy(d, fix)
+// of R179 for that case). A pnpm lock file has no ranges, so a range is known
+// there only when the engine read it from the parent's package.json.
+func pinNote(tool string, d inventory.DepInfo, pkg, installed, fix, lock string) string {
+	pins := pinnedBy(tool, d, fix)
 	if len(pins) == 0 {
 		return ""
 	}
+	override := OverrideKey(tool, d.Workspace)
 	first := pins[0]
 	more := ""
 	switch n := len(pins) - 1; n {
@@ -323,13 +331,13 @@ func npmPinNote(d inventory.DepInfo, pkg, installed, fix, lock string) string {
 	default:
 		more = " and so do " + strconv.Itoa(n) + " more packages"
 	}
-	cannot := ", so npm update cannot move " + pkg + " to " + fix + ". "
+	cannot := ", so " + tool + " update cannot move " + pkg + " to " + fix + ". "
 	if first.Root {
 		note := "package.json requires " + pkg + " " + first.Range + " (as " + lock + " records it)" + more + cannot +
-			"Change the range of " + pkg + " in package.json to allow " + fix + " or later and run npm install."
+			"Change the range of " + pkg + " in package.json to allow " + fix + " or later and run " + tool + " install."
 		if more != "" {
 			// A change of package.json alone does not move the other holders.
-			note += " Other packages hold it too, so also set " + pkg + " to " + fix + " or later in " + OverrideKey(ToolNPM) + "."
+			note += " Other packages hold it too, so also set " + pkg + " to " + fix + " or later in " + override + "."
 		}
 		return note
 	}
@@ -350,22 +358,22 @@ func npmPinNote(d inventory.DepInfo, pkg, installed, fix, lock string) string {
 		if len(d.Chain) > 0 && d.Chain[0] == first.Name {
 			where = "the range of package.json"
 		}
-		inRange = "npm update '" + first.Name + "' stays inside " + where + "; " + inRange
+		inRange = refreshCommand(tool, d, first.Name) + " stays inside " + where + "; " + inRange
 	}
-	return tryHolderFirst(d, first, pkg, installed, fix, more) + who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot +
+	return tryHolderFirst(tool, d, first, pkg, installed, fix, more) + who + " requires " + pkg + " " + first.Range + " (" + lock + ")" + more + cannot +
 		"Update " + subject + " to a newer version that allows " + pkg + " " + fix + " or later (" + inRange + "), or set " +
-		pkg + " to " + fix + " or later in " + OverrideKey(ToolNPM) + " and run npm install."
+		pkg + " to " + fix + " or later in " + override + " and run " + tool + " install."
 }
 
-// tryHolderFirst is the start of the note of a held npm package whose only
+// tryHolderFirst is the start of the note of a held package whose only
 // holder is a direct dependency of the root, or "" for any other holder. The
 // chain of a direct holder starts with the holder itself, which is the same
 // test that says the range of package.json is the holder's range. The name
 // goes in single quotes, so only a name that npm accepts gets the command.
 // A holder that asks for exactly its own version of the package (a monorepo
-// whose packages are released together) is not moved by npm update inside its
+// whose packages are released together) is not moved by a refresh inside its
 // range, so the note says that its next release is the thing to look for.
-func tryHolderFirst(d inventory.DepInfo, holder inventory.Requirer, pkg, installed, fix, more string) string {
+func tryHolderFirst(tool string, d inventory.DepInfo, holder inventory.Requirer, pkg, installed, fix, more string) string {
 	if more != "" || len(d.Chain) == 0 || d.Chain[0] != holder.Name || !npmNameRe.MatchString(holder.Name) {
 		return ""
 	}
@@ -374,6 +382,54 @@ func tryHolderFirst(d inventory.DepInfo, holder inventory.Requirer, pkg, install
 		return holder.Name + " asks for exactly " + pkg + " " + installed + ", the same version as itself; a release of " +
 			holder.Name + " at " + fix + " may bring " + pkg + " " + fix + ". "
 	}
-	return "First try npm update '" + holder.Name + "'. A newer " + holder.Name +
+	return "First try " + refreshCommand(tool, d, holder.Name) + ". A newer " + holder.Name +
 		" inside the range of package.json may allow the fix, or no longer need " + pkg + ". "
+}
+
+// pnpmMajorNote is the note of an indirect pnpm package whose fix is in
+// another major than the installed version, when no parent range is known to
+// stop it, and "" otherwise. A refresh stays inside the ranges of the
+// parents, so it reaches the other major only when every parent allows it;
+// the lock file has no ranges, and the engine reads one only from the
+// package.json of a parent on disk. With any parent that is not known to
+// allow the major, the command would do nothing, and it would be the same
+// command as the one of the action for the lower major of the same package
+// (agent dry run 3, P12; this changes R148 for pnpm).
+func pnpmMajorNote(d inventory.DepInfo, pkg, installed, fix string) string {
+	if !otherMajor(installed, fix) || everyParentAllows(d, fix) {
+		return ""
+	}
+	parent := "the package that brings it in"
+	if len(d.Chain) > 0 {
+		parent = d.Chain[0]
+	}
+	return fix + " is in another major version than " + installed + ", and a refresh stays inside the ranges of the parents, " +
+		"which Flare cannot all see. Update " + parent + " to a newer version that allows " + pkg + " " + fix + " or later, or set " +
+		pkg + " to " + fix + " or later in " + OverrideKey(ToolPnpm, d.Workspace) + " and run pnpm install."
+}
+
+// otherMajor says that fix is in another major line than installed. A
+// version that cannot be compared gives false, so the old command stays
+// (doubt-means-not-sure).
+func otherMajor(installed, fix string) bool {
+	a, err1 := version.Major("npm", installed)
+	b, err2 := version.Major("npm", fix)
+	return err1 == nil && err2 == nil && a != b
+}
+
+// everyParentAllows says that Flare knows the range of every parent and that
+// each has a version at or above fix. With no parent known it is false.
+func everyParentAllows(d inventory.DepInfo, fix string) bool {
+	if len(d.Requirers) == 0 {
+		return false
+	}
+	for _, r := range d.Requirers {
+		if r.Range == "" {
+			return false
+		}
+		if reaches, known := npmRangeReaches(r.Range, fix); !known || !reaches {
+			return false
+		}
+	}
+	return true
 }

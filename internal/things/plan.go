@@ -654,7 +654,7 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			s.PackagesWithoutCommand++
 		}
 		s.Packages = append(s.Packages, pkg)
-		cmds = addCommand(cmds, r.c.Name, p.Command)
+		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p))
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
 			s.Checks = append(s.Checks, p.Check)
 		}
@@ -682,6 +682,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.Notes = append(s.Notes, notes.render()...)
+	if f.Tool == finding.ToolPnpm && len(s.Commands) > 1 && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.group != "" }) {
+		s.Notes = append(s.Notes, PnpmSplitNote)
+	}
 	if slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "go get ") }) {
 		s.Notes = append(s.Notes, finding.GoLineNote)
 	}
@@ -914,6 +917,26 @@ type planCommand struct {
 	prefix string
 	args   []string
 	names  []string
+	// group keeps commands with one prefix apart: the names of a pnpm
+	// refresh that an importer lists (pnpmGroup).
+	group string
+}
+
+// PnpmSplitNote says why a pnpm refresh step has two commands that look
+// alike. pnpm 10 and 11.0 to 11.7 keep only the direct names of one command
+// when it lists one, and then resolve again only their subtrees, so an
+// indirect name in the same command does not move (pnpm issue 12103, fixed in
+// pnpm 11.8.0). Two commands are right for every pnpm version.
+const PnpmSplitNote = "Run both pnpm update commands, one after the other. They stay apart on purpose: pnpm 10 and early pnpm 11 update only the direct dependencies of a command that lists one."
+
+// pnpmGroup is the group of a refresh command of a pnpm package: "direct" when
+// an importer lists the name (at any version, so also for a copy that only a
+// parent brings in), else "". Any other command has no group.
+func pnpmGroup(tool string, c inventory.Component, p finding.DepFix) string {
+	if tool == finding.ToolPnpm && p.Refresh && c.Dep != nil && c.Dep.NameDirect {
+		return "direct"
+	}
+	return ""
 }
 
 // addCommand adds the command of one package. Commands that share all text
@@ -922,8 +945,9 @@ type planCommand struct {
 // update, pipenv install, pip install and go get take many packages). One
 // name goes in one command only once, so two copies of one name with two
 // fixes get two commands, and the tool is never asked for two versions of
-// one package at once. A package with no command adds nothing.
-func addCommand(cmds []planCommand, name, cmd string) []planCommand {
+// one package at once. A package with no command adds nothing. Commands of
+// two groups never join, even with one prefix.
+func addCommand(cmds []planCommand, name, cmd, group string) []planCommand {
 	if cmd == "" {
 		return cmds
 	}
@@ -933,7 +957,7 @@ func addCommand(cmds []planCommand, name, cmd string) []planCommand {
 	}
 	for i := range cmds {
 		c := &cmds[i]
-		if c.prefix != prefix || arg == "" {
+		if c.prefix != prefix || c.group != group || arg == "" {
 			continue
 		}
 		if slices.Contains(c.args, arg) {
@@ -948,7 +972,7 @@ func addCommand(cmds []planCommand, name, cmd string) []planCommand {
 	if arg == "" && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.prefix == prefix }) {
 		return cmds
 	}
-	c := planCommand{prefix: prefix}
+	c := planCommand{prefix: prefix, group: group}
 	if arg != "" {
 		c.args, c.names = []string{arg}, []string{name}
 	}
@@ -961,6 +985,9 @@ func addCommand(cmds []planCommand, name, cmd string) []planCommand {
 // go get, go mod tidy removes what the new versions no longer need
 // (https://go.dev/ref/mod#go-mod-tidy).
 func renderCommands(tool string, cmds []planCommand) []string {
+	// The names that no importer lists come first, so that the order of two
+	// commands with one prefix does not depend on the order of the packages.
+	slices.SortStableFunc(cmds, func(a, b planCommand) int { return strings.Compare(a.group, b.group) })
 	out := make([]string, 0, len(cmds)+1)
 	goGet := false
 	for _, c := range cmds {
@@ -1003,7 +1030,7 @@ func staysOldNote(f PlanFolder, vias []string, noCommand bool) string {
 	if tool == finding.ToolPipenv {
 		return "Run pipenv lock to refresh Pipfile.lock inside the Pipfile ranges. It refreshes every package. If a package stays old, update " + parent + "."
 	}
-	key := overrideKey(f)
+	key := finding.OverrideKey(f.Tool, f.workspace)
 	if noCommand && tool == finding.ToolYarn {
 		return "Update " + parent + ", or set each package to its fixed version or later in " + key + " and run yarn install."
 	}
@@ -1078,17 +1105,6 @@ func indent(lines []string) string {
 		out[i] = "  " + l
 	}
 	return strings.Join(out, ",\n")
-}
-
-// overrideKey names the override key of the tool of a folder and the file
-// that holds it. A pnpm project with no workspace has no pnpm-workspace.yaml,
-// so its override goes in package.json (agent dry run 3, P4; this changes
-// ruling R150, which named pnpm-workspace.yaml for every pnpm project).
-func overrideKey(f PlanFolder) string {
-	if f.Tool == finding.ToolPnpm && !f.workspace {
-		return `"pnpm.overrides" in package.json`
-	}
-	return finding.OverrideKey(f.Tool)
 }
 
 // pinnable reports whether a row can go into an override snippet: it has a
