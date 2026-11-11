@@ -33,26 +33,12 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 - The listing of skipped folders has no cap and no context (cancel); see the owner decision above.
 - Deferred minors of the task reviews, none blocking: from the final review: the MCP `not_pulled` list can repeat a FROM line once per stage; `ShownDockerGroup` flaw counts no view reads; a few test gaps); from the task reviews of Tasks 2 to 11 (no engine test of a `--folders` scan of the owner folder; the label check matches whole labels; one row per stage of `not_checked`).
 
-## 3. Scans that follow events
+## 3. Scans that follow events: built, waiting for the owner's check
 
-- Spec: `docs/superpowers/specs/2026-11-10-event-scans-design.md` (approved on 2026-11-10).
-- Plan: `docs/superpowers/plans/2026-11-11-event-scans.md` (written on 2026-11-11 by an agent, `74627a6` and `d786815`; 9 tasks; rulings R584 to R598; the owner has not read it). Engine commands `feed-check` (exit 0 newer, 8 not newer), `watchlist` and `docker-events` (exit 9 when Docker is off), then the app (FSEvents with 60 s of quiet, the scheduler, the feed check every 30 minutes, the daily safety scan in place of the 4-hour timer, the switch, the Health words), then docs.
-- State: a fresh reviewer checked the plan before the build (8 Important points, all settled in `d786815`). The build runs subagent-driven, as for the Docker group; Tasks 1, 4, 6 and 7 likely need Opus.
-
-| Task | State | Commits |
-|---|---|---|
-| 1. The manifest check | Done, reviewed | `0f5727c`, `cfd0433` |
-| 2. The watch list and the names that count | Done, reviewed | `c02da33`, `7ee5767`, `56c7ac2` |
-| 3. The Docker event stream | Done, reviewed | `a8b7b90`, `edf6d2f` |
-| 4. The scheduler merges, queues and keeps a daily scan | Done, reviewed | `3f3b779`, `0ff2118` |
-| 5. The engine commands in the runner | Done, reviewed | `7edea64`, `3d8c23f` |
-| 6. The watch rules and the FSEvents source | Done, reviewed | `b354770` |
-| 7. The event watch | Done, reviewed | `78cd29a` |
-| 8. The switch, the reason line and the wiring | Done, reviewed | `c87a8ae` |
-| 9. Docs | Done, reviewed | `384dbd6`, `f3151bb` |
-
-- Rulings made during the build (Task 9 writes them): Task 1: on a 304 the check does not verify the stored manifest again (one request, R585); cost: after a key change it says "not newer" until the next sync. Task 2 for Task 6: FSEvents gets no exclusion that holds a chosen code folder, and `classify` lets the deepest code folder win, so a chosen folder inside `~/Library` (iCloud Drive) still gives events; the token format of `watch-cases.json` is a path or `<token>:<rest>` with `app0`, `app1`, `code0`, `code1`. Task 4 (R593): after a failed scan a retry is owed 30 minutes after it, and a scan in between never moves it later; the daily summary waits for a queued scan. Task 8 must call `scheduler.woke()` from the wake observer (nothing calls it yet).
-- The owner questions below move to `docs/DECISIONS.md` section 4 in Task 9. **Owner questions from the plan:** with the 4-hour timer gone (R593), a change of macOS, Safari, a runtime or an extension can wait up to 24 hours for a scan (the spec watches only apps, Homebrew, code and Docker); the header can say "Checked 20 hours ago" on a healthy Mac (R594); a container start or stop starts no scan.
+- Built, reviewed and pushed on 2026-11-11: Tasks 1 to 9 of `docs/superpowers/plans/2026-11-11-event-scans.md`, the final review and its one fix wave (`bb6c66f`, `bd1135b`, `4edca58`). Go, Swift (369 tests) and Docs pass.
+- The rulings are in `docs/superpowers/rulings.md` (R584 to R602, with the additions of the build); the approved rules that change and the owner's questions are in `docs/DECISIONS.md` section 4, item 21. Among them: the 4-hour timer is gone, so a change of macOS, Safari, a runtime, an extension or an open port can wait up to 24 hours; the header can say "Checked 20 hours ago" on a healthy Mac; while scans fail, a new feed waits for the owed retry (30 minutes), and up to 24 hours when that retry fails too.
+- **Owner:** `make app`, `make install`, then `docs/QA.md` section 4q (with 4o and 4p, the same build).
+- Left, small: the review minors not fixed (the wake order race, a cut Docker stream that gives one scan per feed tick, the exit codes 8 and 9 copied from Go with nothing tying them, `stop()` of the FSEvents source on the caller's thread, `reasonLine` in `Engine/`, a silent default in `SettingsView.init`).
 
 ## 4. Small follow-ups (no design needed; `docs/DECISIONS.md`, Next, item 15)
 
