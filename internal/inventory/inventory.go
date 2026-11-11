@@ -64,6 +64,15 @@ type Location struct {
 	// (GroupOf, ruling R436). It is "" when the things use Repo. It is never part of a
 	// finding key, which keeps Repo, so marks and first seen times stay.
 	Group string `json:"group,omitempty"`
+	// Branch is the branch that a linked Git worktree has checked out
+	// (WorktreeBranch), "" for the main tree, a detached HEAD, a HEAD that Flare cannot read and every file
+	// that is no worktree's. The plan shows it as a label (ruling R654). It
+	// is never part of a finding key, and no command holds it.
+	Branch string `json:"branch,omitempty"`
+	// Detached is true for a file in a linked worktree whose HEAD is a bare
+	// commit. A worktree whose HEAD Flare cannot read has neither Branch nor
+	// Detached, and the plan says that it cannot read the branch.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // Override is one entry of the overrides map of a pnpm lock file: Range is
@@ -137,6 +146,16 @@ type DepInfo struct {
 	// only the direct names when one command holds both (agent dry run 3,
 	// P3). It comes from the bytes of the lock file and its manifest only.
 	NameDirect bool `json:"name_direct,omitempty"`
+	// PeerOf is set on a pnpm package that the lock file shows only as an
+	// auto-installed peer: the "name@version" of the packages that it is a
+	// peer of, sorted (agent dry run 2, P13, ruling R656). An override may
+	// not move such a package, and the plan says so. It comes from the bytes
+	// of the lock file only, and it is empty when any doubt remains.
+	PeerOf []string `json:"peer_of,omitempty"`
+	// PeerDirect names the packages of PeerOf, by name, that an importer of
+	// the lock file lists. Only for those can the plan say which project
+	// lists the parent.
+	PeerDirect []string `json:"peer_direct,omitempty"`
 	// Overrides are the entries of the "overrides" map of a pnpm lock file
 	// whose key names this package, as a plain name or as a name with a
 	// range, the entries with a range first. pnpm records there the

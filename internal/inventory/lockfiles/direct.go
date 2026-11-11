@@ -77,6 +77,9 @@ type depInfo struct {
 	// pnpm 10 and 11.0 to 11.7 then update only the direct ones (agent dry
 	// run 3, P3). It is nil for every other lock file.
 	directNames map[string]bool
+	// peerOf holds, for a pnpm package that is only an auto-installed peer,
+	// the "name@version" of the packages that it is a peer of (pnpmPeerOnly).
+	peerOf map[string][]string
 	// overrides holds the usable entries of the "overrides" map of a pnpm
 	// lock file, by key (pnpmOverrides). It is nil for every other lock file.
 	overrides map[string]string
@@ -200,6 +203,19 @@ func overrideText(s string) bool {
 // nameDirect says whether a pnpm importer lists the name, at any version.
 func (d depInfo) nameDirect(name string) bool { return d.directNames[name] }
 
+// peerDirect gives the names among the "name@version" parents that an
+// importer lists, sorted and with no repeat.
+func (d depInfo) peerDirect(parents []string) []string {
+	var out []string
+	for _, p := range parents {
+		if i := strings.LastIndex(p, "@"); i > 0 && d.directNames[p[:i]] && !slices.Contains(out, p[:i]) {
+			out = append(out, p[:i])
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // dev says whether a package is reachable from no runtime root. It is false
 // whenever the lock file cannot give the graph.
 func (d depInfo) dev(name, version string) bool {
@@ -287,6 +303,7 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 		if count > 0 {
 			d.directNames = imported
 		}
+		d.peerOf = pnpmPeerOnly(lock, d.directNames)
 	case fmtYarn:
 		var roots []string
 		for n, raw := range pkg.Dependencies {
@@ -542,6 +559,74 @@ type pnpmLock struct {
 		Dependencies         map[string]string `yaml:"dependencies"`
 		OptionalDependencies map[string]string `yaml:"optionalDependencies"`
 	} `yaml:"snapshots"`
+	// Settings and Packages are read only for the peer check (pnpmPeerOnly).
+	Settings struct {
+		AutoInstallPeers bool `yaml:"autoInstallPeers"`
+	} `yaml:"settings"`
+	Packages map[string]struct {
+		PeerDependencies     map[string]string `yaml:"peerDependencies"`
+		PeerDependenciesMeta map[string]struct {
+			Optional bool `yaml:"optional"`
+		} `yaml:"peerDependenciesMeta"`
+	} `yaml:"packages"`
+}
+
+// pnpmPeerOnly finds the packages of a pnpm lock file that are there only as
+// auto-installed peers, and returns the "name@version" of the parents for
+// each such "name@version" (agent dry run 2, P13, ruling R656). It is only
+// what the lock file shows, and it needs all of: the setting
+// "autoInstallPeers: true"; no importer lists the name (direct names; the
+// peer is then not one that a project asked for); a parent whose snapshot
+// lists the package; and, for each snapshot that lists it, a peer
+// dependency of that package with the same name, not optional (pnpm
+// installs no optional peer). A snapshot that lists the package as a plain
+// dependency makes it a real dependency that an override moves, so then it
+// is no peer, and any doubt gives no entry. An alias is never a peer.
+func pnpmPeerOnly(lock []byte, direct map[string]bool) map[string][]string {
+	var doc pnpmLock
+	if yaml.Unmarshal(lock, &doc) != nil || len(doc.Importers) == 0 || !doc.Settings.AutoInstallPeers {
+		return nil
+	}
+	parents := map[string][]string{}
+	notPeer := map[string]bool{}
+	for key, snap := range doc.Snapshots {
+		if i := strings.Index(key, "("); i >= 0 {
+			key = key[:i]
+		}
+		key = strings.Trim(key, "'")
+		pname, pver, ok := cutLastAt(key)
+		if !ok {
+			continue
+		}
+		pkg := doc.Packages[key]
+		for _, deps := range []map[string]string{snap.Dependencies, snap.OptionalDependencies} {
+			for n, v := range deps {
+				id, ok := pnpmID(n, v)
+				if !ok {
+					continue
+				}
+				_, isPeer := pkg.PeerDependencies[n]
+				plain, _, _ := strings.Cut(v, "(")
+				if !isPeer || pkg.PeerDependenciesMeta[n].Optional || id != n+"@"+plain {
+					notPeer[id] = true
+					continue
+				}
+				if parent := pname + "@" + pver; !slices.Contains(parents[id], parent) {
+					parents[id] = append(parents[id], parent)
+				}
+			}
+		}
+	}
+	out := map[string][]string{}
+	for id, ps := range parents {
+		name, _, _ := cutLastAt(id)
+		if notPeer[id] || direct[name] {
+			continue
+		}
+		slices.Sort(ps)
+		out[id] = ps
+	}
+	return out
 }
 
 // pnpmImporters reads what each importer of a pnpm lock file lists in its

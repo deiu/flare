@@ -39,6 +39,14 @@ type PlanFolder struct {
 	// steps as this folder of the main tree, as absolute paths. Those
 	// worktrees are no folders of the plan.
 	SameIn []string `json:"same_in,omitempty"`
+	// Worktree is true for a folder in a linked Git worktree that is not
+	// folded into the main tree, WorktreeBranch is the branch that the
+	// worktree has checked out ("" for a detached HEAD), and WorktreeNote
+	// says what to do about it (ruling R654). The label never hides the
+	// folder: its flaws are real in that copy.
+	Worktree       bool   `json:"worktree,omitempty"`
+	WorktreeBranch string `json:"worktree_branch,omitempty"`
+	WorktreeNote   string `json:"worktree_note,omitempty"`
 	// Closing is the last line of the folder: test, commit and scan again.
 	Closing string `json:"closing"`
 	// workspace is set when the scan saw a pnpm workspace in the folder of
@@ -51,6 +59,9 @@ type PlanFolder struct {
 	// decide the order and the fold of the folders (ruling R611).
 	worktree bool
 	treeRel  string
+	// detached says that the HEAD of the worktree is a bare commit, which
+	// tells it from a branch that Flare cannot read.
+	detached bool
 }
 
 // Step kinds, in the order in which a folder shows its steps.
@@ -235,6 +246,8 @@ func foldWorktrees(folders []PlanFolder) []PlanFolder {
 			return m.treeRel == w.treeRel && m.Tool == w.Tool && m.LockFile == w.LockFile && sameSteps(m.Steps, w.Steps)
 		})
 		if i < 0 {
+			w.Worktree = true
+			w.WorktreeNote = worktreeNote(w)
 			kept = append(kept, w)
 			continue
 		}
@@ -246,6 +259,25 @@ func foldWorktrees(folders []PlanFolder) []PlanFolder {
 		slices.Sort(main[i].SameIn)
 	}
 	return append(main, kept...)
+}
+
+// worktreeNote is the one general note of a worktree folder that stays in
+// the plan: it says where the folder lives and what to do. It names no
+// command with a path: git worktree remove deletes ignored files such as .env
+// and node_modules with no warning, and a worktree can be in use by an agent
+// now, so the words are all (ruling R654). The branch is only in the words.
+func worktreeNote(f PlanFolder) string {
+	on := "that Flare cannot read the branch of"
+	fix := "Fix it where the worktree is"
+	switch {
+	case f.WorktreeBranch != "":
+		on = "on branch " + f.WorktreeBranch
+		fix = "Fix it on that branch"
+	case f.detached:
+		on = "with no branch checked out"
+	}
+	return "This folder is in a linked Git worktree " + on + ". " + fix +
+		", or remove the worktree when you no longer need it (git worktree remove takes it out, but it also deletes the ignored files in it, so check it first)."
 }
 
 // sameSteps reports whether two lists of steps ask for the same work: the
@@ -287,6 +319,7 @@ func groupOf(f finding.Finding) (string, *planGroup) {
 	if isWorktree(c.Location) {
 		g.folder.worktree = true
 		g.folder.treeRel = relativeTo(c.Location.Repo, p.Folder)
+		g.folder.WorktreeBranch, g.folder.detached = c.Location.Branch, c.Location.Detached
 	}
 	g.lockFile = lock
 	return lock, g
@@ -815,6 +848,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		if n, cause := raiseOf(r); n != "" {
 			notes.addCaused(n, r.c.Name, r.to, cause, slices.ContainsFunc(rows, func(o *planRow) bool { return o.c.Name == cause }))
 		}
+		if n := peerNote(f.Tool, r); n != "" && kind != StepUpdate {
+			notes.addOwn(n, r.c.Name)
+		}
 		if p.OverrideBlocked {
 			// Its override exists, and its note says to change it, so the
 			// snippet and the stays-old step must not add a second row.
@@ -855,6 +891,9 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	}
 	if f.Tool == finding.ToolPnpm && len(s.Commands) > 1 && slices.ContainsFunc(cmds, func(c planCommand) bool { return c.group != "" }) {
 		s.addNotes(PnpmSplitNote)
+	}
+	if f.Tool == finding.ToolPnpm && slices.ContainsFunc(s.Commands, func(c string) bool { return strings.HasPrefix(c, "pnpm update ") }) {
+		s.addNotes(PnpmRangesNote)
 	}
 	if tiers := commandTiers(cmds); len(tiers) > 1 {
 		s.addNotes(TierSplitNote)
@@ -1307,6 +1346,41 @@ func commandTiers(cmds []planCommand) []string {
 // indirect name in the same command does not move (pnpm issue 12103, fixed in
 // pnpm 11.8.0). Two commands are right for every pnpm version.
 const PnpmSplitNote = "Run all the pnpm update commands, one after the other. They stay apart on purpose: pnpm 10 and early pnpm 11 update only the direct dependencies of a command that lists one."
+
+// PnpmRangesNote is the note of a step with a pnpm update command. pnpm 10
+// has no option that keeps the ranges of package.json as they are for
+// "pnpm update" (checked with "pnpm update --help"), so the command writes
+// the new versions there too, also in a refresh that changes only the lock
+// file (agent dry run 2, P10, ruling R655).
+const PnpmRangesNote = "pnpm update also writes the new versions into the ranges of package.json. Expect that diff, and commit it with the lock file."
+
+// peerNote is the note of a pnpm package that the lock file shows only as an
+// auto-installed peer (DepInfo.PeerOf, ruling R656): an override may not
+// move it, because pnpm picks the peer by the version of the project, and
+// the sure way is to list the package in the package.json of the project
+// that lists its parent, when an importer lists a parent (PeerDirect), else
+// the package.json of the project. It is "" for any other row.
+func peerNote(tool string, r *planRow) string {
+	d := r.c.Dep
+	if tool != finding.ToolPnpm || d == nil || len(d.PeerOf) == 0 || r.to == "" {
+		return ""
+	}
+	var parents []string
+	for _, p := range d.PeerOf {
+		if i := strings.LastIndex(p, "@"); i > 0 && !slices.Contains(parents, p[:i]) {
+			parents = append(parents, p[:i])
+		}
+	}
+	if len(parents) == 0 {
+		return ""
+	}
+	where := "your project"
+	if len(d.PeerDirect) > 0 {
+		where = "the project that lists " + d.PeerDirect[0]
+	}
+	return "pnpm installed " + r.c.Name + " as a peer of " + listNames(parents) + ". An override may not move it. Add " +
+		r.c.Name + " at " + r.to + " or later to the package.json of " + where + "."
+}
 
 // holderGroup is the group of the refresh of a holder (R646). Only pnpm has
 // groups. The group of the holder's own row in the folder decides, because

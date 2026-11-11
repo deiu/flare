@@ -281,11 +281,16 @@ public struct PlanFolder: Decodable, Sendable, Hashable {
     /// The absolute folders of linked Git worktrees that need the same steps
     /// as this folder, or none. The engine leaves them out as folders.
     public let sameIn: [String]
+    /// What to do about a folder in a linked Git worktree that the engine kept
+    /// as a folder of its own, with the branch of the worktree in the words,
+    /// or "" for a folder of the main tree.
+    public let worktreeNote: String
 
     enum CodingKeys: String, CodingKey {
         case folder, relative, tool, steps, closing
         case lockFile = "lock_file"
         case sameIn = "same_in"
+        case worktreeNote = "worktree_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -298,6 +303,7 @@ public struct PlanFolder: Decodable, Sendable, Hashable {
         steps = try c.decodeIfPresent([PlanStep].self, forKey: .steps) ?? []
         closing = try c.decodeIfPresent(String.self, forKey: .closing) ?? ""
         sameIn = try c.decodeIfPresent([String].self, forKey: .sameIn) ?? []
+        worktreeNote = try c.decodeIfPresent(String.self, forKey: .worktreeNote) ?? ""
     }
 }
 

@@ -124,6 +124,13 @@ struct PlanFolderView: View {
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if !folder.worktreeNote.isEmpty {
+                    // A folder of a linked Git worktree that did not fold.
+                    Text(folder.worktreeNote)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 let lines = planCopyLines(folder)
                 let checkLines = planCopyLines(folder, of: \.checks)
                 ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in

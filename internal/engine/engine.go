@@ -71,8 +71,11 @@ var ErrBadOptions = errors.New("engine: bad options")
 // read again. Version 29: a pnpm package carries the override that the
 // "overrides" map of its lock file gives it, and a fix that the override keeps
 // out has no command and a note (harness dry run 2, P2), so every pnpm lock
-// file is read again and the stored findings get the new actions.
-const cacheVersion = 29
+// file is read again and the stored findings get the new actions. Version 30:
+// a component of a lock file in a linked Git worktree carries its branch, and
+// a pnpm package says when the lock file shows it only as an auto-installed
+// peer (agent dry run 2, P6 and P13), so the lock files are read again.
+const cacheVersion = 30
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
