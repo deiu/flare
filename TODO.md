@@ -1,6 +1,6 @@
 # Flare: what is left
 
-Date: 2026-11-10. This file holds the work that is not done yet, and the build notes that until now lived only in the git-ignored folder `.superpowers/` of one Mac. A new session reads `AGENTS.md`, then `docs/DECISIONS.md`, then this file. `docs/DECISIONS.md` section 1, "Next", stays the order of the owner's checks; this file adds what an agent needs to build the rest. Remove a section when its work is done, and delete the file when it is empty.
+Date: 2026-11-11. This file holds the work that is not done yet, and the build notes that until now lived only in the git-ignored folder `.superpowers/` of one Mac. A new session reads `AGENTS.md`, then `docs/DECISIONS.md`, then this file. `docs/DECISIONS.md` section 1, "Next", stays the order of the owner's checks; this file adds what an agent needs to build the rest. Remove a section when its work is done, and delete the file when it is empty.
 
 ## 1. The popover redesign: built, waiting for the owner's check
 
@@ -40,13 +40,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4q (with 4o and 4p, the same build).
 - Left, small: the review minors not fixed (the wake order race, a cut Docker stream that gives one scan per feed tick, the exit codes 8 and 9 copied from Go with nothing tying them, `stop()` of the FSEvents source on the caller's thread, `reasonLine` in `Engine/`, a silent default in `SettingsView.init`).
 
-## 4. Small follow-ups (no design needed; `docs/DECISIONS.md`, Next, item 15)
-
-- The image scan maps the Debian source `shim-signed` to `shim`, which `feed.LeftOutSource` names, as R523 does for `linux-signed-<arch>`. `grub2` and `fwupd` are not filtered, so their signed sources need nothing.
-- `TestOSVStopsReadingEarly` in `internal/source/osv` sleeps (`docs/conventions/unit-tests-do-not-sleep.md`).
-- `TestReplaceEPSSBatch` failed once on wall time (5.03 s against 5 s) in a plain `go test ./...`.
-
-## 5. The owner's checks and the watch list
+## 4. The owner's checks and the watch list
 
 - **Urgent (2026-11-11): the feed workflow restores an old state.** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. Run 42842255415 had saved `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35) and moved `current` to it at 15:19:58 UTC; something wrote `current` back to the manual archive before 22:25 (`state.sh` cannot do that). The failed run then saved a seq-34 copy and moved `current` to it. With `FLARE_STATE_KEEP` 3, the second failed run after it deletes the seq-35 archive. **Owner:** disable the workflow (`gh workflow disable feed.yml`), check the last-modified time of `current` in R2, extract the seq-35 archive into an empty folder and `state.sh put` it (`deploy/ci/README.md` section 3), then enable the workflow again. The workflow is disabled since 2026-11-11 (by the owner). Built on 2026-11-11 with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). Docker group Task 12 numbers any new ruling from R579.
 

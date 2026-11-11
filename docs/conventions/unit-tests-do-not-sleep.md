@@ -12,7 +12,7 @@ purpose: >
   fails for reasons that have nothing to do with the code.
 ---
 
-The three sleeps of 100 to 200 ms in `internal/fetch/fetch_test.go` and
-`internal/source/osv/osv_test.go` came before this rule. Replace them when
+The sleeps of 30 to 200 ms in `internal/fetch/fetch_test.go` came before
+this rule. Replace them when
 you change those tests for another reason. Live test exemplar:
 `internal/source/nodejs/live_test.go`.
