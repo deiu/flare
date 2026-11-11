@@ -349,7 +349,7 @@ The full design, with the calls the author made, is in the spec. Each item there
    - R648 makes the short plan the default for agents. Keep it, or make `full` the default.
    - R650 widens the landmine "Commands are never data" of `AGENTS.md`: besides a cask token, a Homebrew formula name from the Cellar folder of this Mac, checked by `feed.ValidFormulaName`, goes into `brew upgrade <name>`. Keep it, or keep formulas without a command (a step only).
    - R651 gives the Go of a go.mod the command `go mod edit -toolchain=goX`, which writes a toolchain line into go.mod, so every builder of the repo with `GOTOOLCHAIN=auto` downloads that Go. Keep it, or give steps only.
-   - R654 labels a worktree folder of another branch, but the worktree still counts for the repo's urgency and Today. Keep it, or show each worktree as its own update (the second dry run had two worktrees that alone kept a repo in Today).
+   - R654: the owner's answer of 2026-11-11 is to keep the worktrees of a repo in the update of that repo, under the same label, as built (no update of their own). Still open: whether the scan should leave linked worktrees out and look only at the main tree. In the saved scan of 2026-11-11, 661 of 1,612 code findings (41%) were in 9 linked worktrees of 3 repos; 14 of them had a package and flaw that the main tree did not have, all of tier `list`, and no repo had a higher urgency because of its worktrees.
    The owner's steps are in `docs/QA.md`, section 4s.
 ## 5. Decisions for the engine plan
 
