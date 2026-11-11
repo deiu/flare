@@ -5,14 +5,17 @@ import (
 	"time"
 )
 
-// DockerFileKindFolder is the Kind of the row that says a scan read a chosen
-// folder in full (R573). The other kinds are those of the file use
-// (dockerfile and compose).
+// DockerFileKindFolder is the Kind of the row that an older build wrote to
+// say that a scan read a chosen folder in full (R573). A scan no longer
+// writes it, because only the walk of the scan itself proves a folder
+// complete (this narrows R573 and R574); the engine skips such a row, and
+// the next scan that reads its folder in full deletes it as gone. The other
+// kinds are those of the file use (dockerfile and compose).
 const DockerFileKindFolder = "folder"
 
 // DockerFileRow is one row of docker_files (R557): the use of images that
-// one Dockerfile or Compose file gave, as JSON, or a folder row (JSON {}),
-// with the time of the scan that read it.
+// one Dockerfile or Compose file gave, as JSON, or the folder row of an
+// older build (JSON {}), with the time of the scan that read it.
 type DockerFileRow struct {
 	Path, Kind string
 	JSON       json.RawMessage

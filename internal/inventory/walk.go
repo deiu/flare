@@ -43,7 +43,7 @@ var skipDirs = map[string]bool{
 // data), so nothing in it is installed and it is skipped with no word. When
 // no root could be read, the error is ErrNoFolder, as in ResolveFolders.
 func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
-	return walk(roots, skip, nil, fn)
+	return walk(roots, skip, nil, fn, nil)
 }
 
 // walk is Walk that also skips the folders at the exact paths in skipPaths
@@ -51,7 +51,10 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 // a folder is skipped only when the walk comes to it from a parent, so a
 // root at one of these paths is read, because the person chose it on
 // purpose; and it is never opened, so it is never listed as not read.
-func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path string, d fs.DirEntry) error) (Folders, error) {
+// skipped, when it is not nil, is given each folder that the walk skips by
+// name (skipDirs or skip), but not one that it skips by path: the Dockerfile
+// scan must know where a file that it did not read can be.
+func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
 	var unread Folders
 	anyRead := false
 	for _, root := range roots {
@@ -72,7 +75,16 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path
 				return fs.SkipDir
 			}
 			if d.IsDir() {
-				if path != root && (skipDirs[d.Name()] || skip[d.Name()] || slices.Contains(skipPaths, path)) {
+				if path == root {
+					return nil
+				}
+				if slices.Contains(skipPaths, path) {
+					return fs.SkipDir
+				}
+				if skipDirs[d.Name()] || skip[d.Name()] {
+					if skipped != nil {
+						skipped(path)
+					}
 					return fs.SkipDir
 				}
 				return nil
@@ -104,3 +116,34 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path
 
 // errNotAFolder files a root that is no longer a folder as an error line.
 var errNotAFolder = errors.New("not a folder")
+
+// FindName lists the files under dir by name only, and returns the first
+// regular file whose name match accepts, or "" when there is none. It opens
+// no file and never follows a link, like Walk, so a link to a folder outside
+// dir is not listed. The Dockerfile scan calls it for a folder that the walk
+// skips by name (build, vendor, node_modules): it does not read the files
+// there, but it must know whether one of them could use an image (this
+// narrows rulings R559 and R573). A folder under dir that is gone when the
+// listing comes to it was deleted during the scan, as in Walk, and dir
+// itself gone gives "". Any other folder that cannot be listed is an error,
+// because a file in it could match.
+func FindName(dir string, match func(name string) bool) (string, error) {
+	found := ""
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				if path == dir {
+					return fs.SkipAll
+				}
+				return fs.SkipDir
+			}
+			return err
+		}
+		if !d.IsDir() && d.Type().IsRegular() && match(d.Name()) {
+			found = path
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found, err
+}

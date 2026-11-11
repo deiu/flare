@@ -58,9 +58,15 @@ type Result struct {
 	Containers []Container
 	// Files holds the use of each Dockerfile and Compose file that the
 	// Dockerfile walk read, and Read the chosen folders that it read in full
-	// (ruling R573): the proof that no other file there uses an image.
-	Files []FileUse
-	Read  []string
+	// (ruling R573): the files that it met there are understood, so their
+	// stored rows can be replaced. Skipped holds each file with a Dockerfile
+	// or Compose name in a folder that the walk skips by name, or such a
+	// folder that cannot be listed in full: a chosen folder that holds one
+	// is in Read when the walk understood the rest, but it gives no proof
+	// that no other file there uses an image.
+	Files   []FileUse
+	Read    []string
+	Skipped []string
 }
 
 // API is what the image scan needs from Docker. *Client is the real one,

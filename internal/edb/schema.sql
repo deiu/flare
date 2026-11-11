@@ -245,10 +245,11 @@ CREATE TABLE IF NOT EXISTS thing_marks (
 
 -- The use of images that the Dockerfile and Compose files of the owner's
 -- chosen folders gave (R557): one row for each file (kind dockerfile or
--- compose, json the use of the file) and one folder row for each chosen
--- folder that a scan read in full (R573), with the time of that scan. A scan
--- with Docker off, or one that cannot read a folder, still knows what the
--- files said, so an image is unused only on proof. It is a cache of facts
+-- compose, json the use of the file), with the time of that scan; an older
+-- build also wrote a folder row (kind folder), which no rule reads now
+-- (R573). A scan with Docker off, or one that cannot read a folder, still
+-- knows what the files said, so the use that they gave holds; an image is
+-- unused only when the scan itself read every file that could use it. It is a cache of facts
 -- that the scans write, not of the rules, so a new cacheVersion keeps it.
 -- The table has no schema version of its own, as app_guides (R509).
 CREATE TABLE IF NOT EXISTS docker_files (

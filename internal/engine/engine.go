@@ -1095,6 +1095,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 			out.docker.dockerfiles = len(res.Errors) == 0
 			out.unread = res.Unread
 			out.dockerRaw.files, out.dockerRaw.read, out.dockerRaw.walked = res.Files, res.Read, env.folders
+			out.dockerRaw.skipped = res.Skipped
 		}
 	}
 	return out, nil

@@ -19,13 +19,17 @@ import (
 // (all=1) in this scan: only then do the lists prove that no container uses
 // an image. files and read are the result of the Dockerfile walk: the use
 // that each Dockerfile and Compose file gave, and the chosen folders that it
-// read in full (R573). walked is the folders that the walk was given.
+// read in full (R573). skipped is the files with a Dockerfile or Compose
+// name that the walk did not read, because their folder is skipped by name
+// (docker.Result.Skipped): a chosen folder that holds one proves nothing.
+// walked is the folders that the walk was given.
 type dockerRaw struct {
 	answered   bool
 	images     []docker.Image
 	containers []docker.Container
 	files      []docker.FileUse
 	read       []string
+	skipped    []string
 	walked     inventory.Folders
 }
 
@@ -41,13 +45,17 @@ func (r dockerRaw) readInFull(path string) bool {
 // applyDockerUse puts the use of its image on each image package component,
 // and returns the image_not_pulled entries and the docker_files rows of this
 // scan. chosen is the owner's chosen folders, resolved: the proof that
-// nothing uses an image needs each of them read in full now or in an earlier
-// scan (R574). The files of a folder that this scan did not read in full
-// come from the stored rows, so a folder that is gone, cannot be read or
-// holds a broken file keeps the use that an earlier scan saw (R573). The use
-// is set only when Docker answered, because without the containers no image
-// is proven unused; a component with no use counts as used (R556). Each
-// component gets its own copy of the use, as with the exposure.
+// nothing uses an image needs at least one of them, and each of them read in
+// full by this scan (R574). With no chosen folder Flare read no Dockerfile,
+// so no image is proven unused by files. A stored row gives use and never
+// proof: the files of a folder that this scan did not read in full come from
+// the stored rows, so a folder that is gone, cannot be read or holds a broken
+// file keeps the use that an earlier scan saw (R573), but that folder may
+// also hold a new file that no scan read, so it blocks the proof (this
+// narrows R573 and R574). The use is set only when Docker answered, because
+// without the containers no image is proven unused; a component with no use
+// counts as used (R556). Each component gets its own copy of the use, as
+// with the exposure.
 func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerRaw, comps []inventory.Component) ([]inventory.Component, []inventory.NotChecked, []edb.DockerFileRow, error) {
 	now := time.Now
 	if o.Now != nil {
@@ -60,18 +68,15 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	complete := true
-	folderRow := map[string]bool{}
+	complete := len(roots) > 0
 	// kept holds the use of each stored file of a chosen folder that this
 	// scan did not read in full: a stored file in a folder that it read in
 	// full is gone, or this scan read it again.
 	kept := map[string]docker.FileUse{}
 	for _, r := range stored {
-		if !underAny(r.Path, roots) {
-			continue
-		}
-		if r.Kind == edb.DockerFileKindFolder {
-			folderRow[r.Path] = true
+		// A folder row of an older build holds no use, and no longer
+		// proves anything, so it is skipped.
+		if !underAny(r.Path, roots) || r.Kind == edb.DockerFileKindFolder {
 			continue
 		}
 		if raw.readInFull(r.Path) {
@@ -87,7 +92,7 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 		kept[r.Path] = f
 	}
 	for _, root := range roots {
-		if !raw.readInFull(root) && !folderRow[root] {
+		if !raw.readInFull(root) || slices.ContainsFunc(raw.skipped, func(p string) bool { return underAny(p, []string{root}) }) {
 			complete = false
 		}
 	}
@@ -110,9 +115,6 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 		rows = append(rows, edb.DockerFileRow{Path: f.Path, Kind: f.Kind, JSON: body, ReadAt: at})
 		files = append(files, f)
 		scanned[f.Path] = true
-	}
-	for _, p := range raw.read {
-		rows = append(rows, edb.DockerFileRow{Path: p, Kind: edb.DockerFileKindFolder, JSON: json.RawMessage(`{}`), ReadAt: at})
 	}
 	for _, path := range slices.Sorted(maps.Keys(kept)) {
 		files = append(files, kept[path])

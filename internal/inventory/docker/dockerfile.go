@@ -450,9 +450,21 @@ func officialName(name string) string {
 	return strings.TrimPrefix(name, "library/")
 }
 
-// isDockerfile matches the names Docker and its tools use for a Dockerfile.
+// isDockerfile matches the names Docker and its tools use for a Dockerfile:
+// Dockerfile and dockerfile, a name that starts with "Dockerfile." or
+// "Dockerfile-" or ends with ".Dockerfile" or ".dockerfile", and
+// Containerfile, the name of Podman and Buildah, alone or with a "." part.
+// The walk reads no other file, and the absence of a use in the files that
+// it reads proves an image unused, so a name left out here would make an
+// image that only such a file uses look unused (this narrows R559 and R573).
 func isDockerfile(base string) bool {
-	return base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")
+	switch {
+	case base == "Dockerfile", base == "dockerfile", base == "Containerfile":
+		return true
+	case strings.HasPrefix(base, "Dockerfile."), strings.HasPrefix(base, "Dockerfile-"), strings.HasPrefix(base, "Containerfile."):
+		return true
+	}
+	return strings.HasSuffix(base, ".Dockerfile") || strings.HasSuffix(base, ".dockerfile")
 }
 
 // FileUse is what one Dockerfile or Compose file says about the images that
@@ -701,7 +713,9 @@ func (c composeInfo) targetsFor(path string, stages []Stage) []string {
 // Compose image with a variable, extends, include, a build of a Dockerfile
 // that the walk did not read). A folder that is not in Read may hold a use
 // that Flare did not understand, so no caller may take the absence of a use
-// there as proof. The Compose files are read before the Dockerfiles, because
+// there as proof. Neither may a caller for a folder that holds a path of
+// Skipped (unreadInSkipped): a file there with a Dockerfile or Compose name
+// was never read. The Compose files are read before the Dockerfiles, because
 // a build target that a Compose file names decides which stage of a
 // Dockerfile is shipped; when a Compose file cannot be read, or a folder
 // cannot be listed, every stage of every Dockerfile of the same repo counts
@@ -719,8 +733,8 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	res.Errors = append(res.Errors, folders.Errors...)
 	resolved := folders.Resolved
 	repos, groups := map[string]string{}, map[string]string{}
-	var dockerfiles, composes []string
-	unread, err := folders.Walk(nil, func(path string, d fs.DirEntry) error {
+	var dockerfiles, composes, skipped []string
+	unread, err := folders.WalkNoting(nil, func(path string, d fs.DirEntry) error {
 		switch {
 		case isDockerfile(d.Name()):
 			dockerfiles = append(dockerfiles, path)
@@ -728,7 +742,7 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 			composes = append(composes, path)
 		}
 		return nil
-	})
+	}, func(dir string) { skipped = append(skipped, dir) })
 	// A folder inside a chosen folder that the walk could not list is not
 	// checked like a chosen folder that was not read (ruling R292).
 	res.NotChecked = append(res.NotChecked, unread.NotChecked(inventory.KindBaseImage)...)
@@ -795,7 +809,48 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		}
 	}
 	res.Read = readInFull(resolved, broken, unread)
+	res.Skipped = unreadInSkipped(resolved, skipped, broken, unread)
 	return res, nil
+}
+
+// unreadInSkipped returns, for each folder that the walk skipped by name
+// (build, vendor, node_modules and the others), the first file there with a
+// Dockerfile or Compose name, or the folder itself when it cannot be listed
+// in full: Flare did not read that file, so the chosen folder that holds it
+// proves no image unused (Result.Skipped; this narrows rulings R559 and
+// R573). It does not take the folder out of Read: the files that the walk
+// met are understood, so their rows are replaced, else a FROM line that
+// changed would stay a use for as long as the skipped file exists. The
+// files are listed by name and never read, because a file there is someone
+// else's code or a generated one, whose findings the person cannot act on.
+// The path of the file, and not its repo, marks the chosen folder: a repo
+// can be above the chosen folder, and then it would mark none. A folder
+// under a chosen folder that gives no proof already is not listed, because
+// its answer would change nothing, and node_modules can hold many files.
+// The listing adds no error line and no not checked entry, because a
+// skipped folder is no problem to fix.
+func unreadInSkipped(chosen, skipped, broken []string, unread inventory.Folders) []string {
+	isFile := func(name string) bool { return isDockerfile(name) || isComposeFile(name) }
+	var out []string
+	for _, dir := range skipped {
+		var holding []string
+		for _, root := range chosen {
+			if strings.HasPrefix(dir, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator)) {
+				holding = append(holding, root)
+			}
+		}
+		if len(readInFull(holding, slices.Concat(broken, out), unread)) == 0 {
+			continue
+		}
+		p, err := inventory.FindName(dir, isFile)
+		switch {
+		case err != nil:
+			out = append(out, dir)
+		case p != "":
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // unreadFolders lists the folders that a walk could not list, except the
@@ -849,8 +904,8 @@ type dockerfileScan struct {
 	in  inventory.Input
 	use *FileUse // nil for a file that was left out for its size
 	// unreadable says that the file's use is not known in full: it was left
-	// out for its size, its here-document never closes, or a FROM names an
-	// image with a variable.
+	// out for its size, its here-document never closes, or a FROM reference
+	// holds a variable.
 	unreadable bool
 	// problem is an error line for a file that was still read.
 	problem string
@@ -909,9 +964,12 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 			// "scratch" or an earlier stage: no image from a registry.
 			continue
 		}
-		if strings.Contains(s.Image, "$") {
-			// The image is known only at build time: a use that Flare
-			// cannot name.
+		if strings.Contains(s.Ref, "$") {
+			// The image, its tag or its digest is known only at build
+			// time: a use that Flare cannot name. The whole reference is
+			// checked, because "node:${V}" matches no local image (R560),
+			// so it would prove nothing about the node images that the
+			// line may use. A flag such as --platform is not in Ref.
 			out.unreadable = true
 		}
 		role := RoleShipped

@@ -358,11 +358,17 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 		return nil, err
 	}
 	// The group ID names every entry (R570); an entry ID names one.
-	flat := flattenRaw(list)
+	flat, err := flattenRaw(list)
+	if err != nil {
+		return nil, err
+	}
 	in := func(id string) bool { return id == a.UpdateID }
 	if g := thingByID(list, a.UpdateID); g != nil && field(g, "kind") == things.KindDocker {
 		members := map[string]bool{}
-		entries, _ := groupEntries(g)
+		entries, _, err := groupEntries(g)
+		if err != nil {
+			return nil, err
+		}
 		for _, e := range entries {
 			members[field(e.thing, "id")] = true
 		}
@@ -540,7 +546,9 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 				m[name] = v
 			}
 		}
-		addCounts(m, t, false)
+		if err := addCounts(m, t, false); err != nil {
+			return nil, err
+		}
 		small = append(small, m)
 	}
 	fields["last_scan"], fields["updates"] = out.Generated, small
@@ -568,16 +576,20 @@ const longCommand = 400
 // and, for a repo, the number of steps of its plan and its first command
 // (ruling R449). The agent then sees the next command without the plan,
 // which flare_repo_plan gives. The scan output does not change: the app
-// reads the plan itself.
-func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) {
+// reads the plan itself. It fails only for a Docker group that does not
+// decode, whose entry count would read as no entry.
+func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) error {
 	m["finding_count"] = len(keysOf(t))
 	if field(t, "kind") == things.KindDocker {
-		_, g := groupEntries(t)
+		_, g, err := groupEntries(t)
+		if err != nil {
+			return err
+		}
 		m["entry_count"], m["summary"] = len(g), orEmpty(dockerPart(t, "summary"), `{}`)
-		return
+		return nil
 	}
 	if field(t, "kind") != things.KindRepo {
-		return
+		return nil
 	}
 	var plan []things.PlanFolder
 	_ = json.Unmarshal(t["plan"], &plan)
@@ -598,6 +610,7 @@ func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) {
 	if first != nil {
 		m["first_command"] = first
 	}
+	return nil
 }
 
 // update gives one update of the saved scan with its actions and its
@@ -621,7 +634,11 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	}
 	t := thingByID(list, id)
 	if t == nil {
-		t = thingByID(flattenRaw(list), id)
+		flat, err := flattenRaw(list)
+		if err != nil {
+			return nil, err
+		}
+		t = thingByID(flat, id)
 	}
 	if t == nil {
 		return nil, noThing(id)
@@ -639,7 +656,9 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	_ = json.Unmarshal(t["actions"], &actions)
 	m["action_count"] = len(actions)
 	m["actions"] = actions[:min(len(actions), thingActions)]
-	addCounts(m, t, true)
+	if err := addCounts(m, t, true); err != nil {
+		return nil, err
+	}
 
 	byKey := findingsByKey(out.Findings, out.Marked)
 	var fs []finding.Finding
@@ -757,8 +776,11 @@ type groupEntry struct {
 // The sections are the machine names of the view: dockerfiles (the FROM
 // lines and the images built from a repo), containers, built, no_fix, other
 // and unused. The group is read from raw fields, so a field that a later
-// build adds to an entry reaches the agent only through the lists below.
-func groupEntries(g map[string]json.RawMessage) ([]groupEntry, []map[string]json.RawMessage) {
+// build adds to an entry reaches the agent only through the lists below. A
+// group that does not decode is an error, as a list of updates that does
+// not decode is (thingsOf): no entry with no error would read as nothing to
+// do (doubt-means-not-sure).
+func groupEntries(g map[string]json.RawMessage) ([]groupEntry, []map[string]json.RawMessage, error) {
 	var d struct {
 		Repos []struct {
 			Lines []struct {
@@ -772,7 +794,9 @@ func groupEntries(g map[string]json.RawMessage) ([]groupEntry, []map[string]json
 		Others     []map[string]json.RawMessage `json:"other"`
 		Unused     []map[string]json.RawMessage `json:"unused"`
 	}
-	_ = json.Unmarshal(g["docker"], &d)
+	if err := json.Unmarshal(g["docker"], &d); err != nil {
+		return nil, nil, fmt.Errorf("read the Docker group of the saved scan: %w", err)
+	}
 	var out []groupEntry
 	add := func(section string, list []map[string]json.RawMessage) {
 		for _, t := range list {
@@ -794,7 +818,7 @@ func groupEntries(g map[string]json.RawMessage) ([]groupEntry, []map[string]json
 	for _, e := range out {
 		flat = append(flat, e.thing)
 	}
-	return out, flat
+	return out, flat, nil
 }
 
 // dockerPart returns one field of the sections of a saved group thing.
@@ -807,17 +831,20 @@ func dockerPart(g map[string]json.RawMessage, name string) json.RawMessage {
 // flattenRaw returns the saved updates with the group thing replaced by its
 // entries, as things.Flatten does for the engine (R570), so that every
 // reader of an update by its ID finds an entry too.
-func flattenRaw(list []map[string]json.RawMessage) []map[string]json.RawMessage {
+func flattenRaw(list []map[string]json.RawMessage) ([]map[string]json.RawMessage, error) {
 	out := make([]map[string]json.RawMessage, 0, len(list))
 	for _, t := range list {
 		if field(t, "kind") != things.KindDocker || len(t["docker"]) == 0 {
 			out = append(out, t)
 			continue
 		}
-		_, flat := groupEntries(t)
+		_, flat, err := groupEntries(t)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, flat...)
 	}
-	return out
+	return out, nil
 }
 
 // entryLimit is the number of entries that a page of the group gives when
@@ -844,7 +871,10 @@ func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.R
 	if err != nil {
 		return nil, err
 	}
-	entries, _ := groupEntries(g)
+	entries, _, err := groupEntries(g)
+	if err != nil {
+		return nil, err
+	}
 	m := map[string]any{}
 	for name, v := range g {
 		if !slices.Contains(bigFields, name) {
@@ -854,7 +884,9 @@ func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.R
 	var actions []json.RawMessage
 	_ = json.Unmarshal(g["actions"], &actions)
 	m["action_count"] = len(actions)
-	addCounts(m, g, true)
+	if err := addCounts(m, g, true); err != nil {
+		return nil, err
+	}
 	m["docker_off"] = string(dockerPart(g, "docker_off")) == "true"
 	var notPulled []json.RawMessage
 	_ = json.Unmarshal(dockerPart(g, "not_checked"), &notPulled)

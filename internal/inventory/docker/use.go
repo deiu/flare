@@ -91,8 +91,9 @@ func refMatches(ref string, img Image) bool {
 // container lists of a scan where Docker answered, the use of each
 // Dockerfile and Compose file of the chosen folders (from this scan and the
 // stored rows of folders that it did not read), and FilesComplete, which says
-// that every chosen folder was read in full now or before (rulings R573 and
-// R574). RepoPage gives the GitHub page of a repo folder, "" when it has
+// that there is a chosen folder and that this scan read each one in full,
+// with no file left unread in a folder that the walk skips (rulings R573 and
+// R574; a stored row gives use, never this proof). RepoPage gives the GitHub page of a repo folder, "" when it has
 // none; it is a parameter so that this package reads no Git file. A nil
 // RepoPage links no image by its label.
 type UseInput struct {

@@ -512,8 +512,15 @@ func shut(t *testing.T, dir string) {
 func TestAnUnusedImageNeverAlertsUntilAContainerUsesIt(t *testing.T) {
 	d := workerDocker(alpineImage(t))
 	o := codeOptions(t, builtFeed(t, "seq1"))
-	// A whole scan of the Mac saves the output that the summary reads.
+	// A whole scan of the Mac saves the output that the summary reads. It
+	// reads the owner's folder, whose Dockerfile does not use the image:
+	// with no chosen folder nothing proves the image unused.
 	o.Areas, o.NoNotifyState = nil, false
+	a := filepath.Join(resolved(t, t.TempDir()), "a")
+	writeFile(t, filepath.Join(a, "Dockerfile"), "FROM debian:12\n")
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{a}}) }); err != nil {
+		t.Fatal(err)
+	}
 	o.Docker = (&fakeDocker{}).connect
 	// The first scan never alerts (R69), so the test starts after it.
 	mustRun(t, o)
@@ -544,8 +551,9 @@ func TestAnUnusedImageNeverAlertsUntilAContainerUsesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Reused == 0 {
-		t.Errorf("stats = %+v, want the stored match of the image reused", stats)
+	// No component is matched again, so the tier rose on the stored match.
+	if stats.Reused == 0 || stats.Matched != 0 {
+		t.Errorf("stats = %+v, want the stored match of the image reused and nothing matched again", stats)
 	}
 	if got := muslFinding(t, out); got.Tier != finding.Notify {
 		t.Errorf("tier of the image with a container = %q, want %q", got.Tier, finding.Notify)
@@ -555,35 +563,148 @@ func TestAnUnusedImageNeverAlertsUntilAContainerUsesIt(t *testing.T) {
 	}
 }
 
-// TestAFolderThatCannotBeReadKeepsAnUnusedImageQuiet is Review Focus 3: a
-// chosen folder that one scan cannot read keeps the proof that an earlier
-// scan read in it, so an unused image with a KEV flaw stays quiet.
-func TestAFolderThatCannotBeReadKeepsAnUnusedImageQuiet(t *testing.T) {
+// TestAnImageThatAFileFlareDidNotReadMayUseKeepsItsUrgency checks the one
+// rule of the proof that nothing uses an image (R556, R573 and R574): an
+// image is unused only when this scan read, and understood, every file in
+// the chosen folders that could use it. Each row leaves one such file unread
+// or not understood, so the KEV flaw of the image keeps its tier. A row with
+// a change scans twice: its first scan reads every file and proves the image
+// unused, and the change after it breaks the proof, because a stored row of
+// the folder never vouches for a file that only the later scan met.
+func TestAnImageThatAFileFlareDidNotReadMayUseKeepsItsUrgency(t *testing.T) {
+	tests := []struct {
+		name   string
+		files  map[string]string // relative to the root
+		chosen []string          // relative to the root
+		change func(t *testing.T, root string)
+		want   string
+	}{
+		{"every file read and understood, and none uses the image",
+			map[string]string{"a/Dockerfile": "FROM debian:12\n"}, []string{"a"}, nil, finding.List},
+		{"a FROM line whose tag is a variable",
+			map[string]string{"a/Dockerfile": "ARG V=1\nFROM worker:${V}\n"}, []string{"a"}, nil, finding.Notify},
+		{"no chosen code folder", nil, nil, nil, finding.Notify},
+		{"a Dockerfile in a folder that the walk skips",
+			map[string]string{"a/Dockerfile": "FROM debian:12\n", "a/build/package/Dockerfile": "FROM worker:1\n"}, []string{"a"}, nil, finding.Notify},
+		{"a Containerfile",
+			map[string]string{"a/Containerfile": "FROM worker:1\n"}, []string{"a"}, nil, finding.Notify},
+		{"a new file that Flare cannot read, after a clean read",
+			map[string]string{"a/Dockerfile": "FROM debian:12\n"}, []string{"a"},
+			func(t *testing.T, root string) {
+				writeFile(t, filepath.Join(root, "a", "svc", "Dockerfile"), "ARG BASE=worker:1\nFROM ${BASE}\n")
+			}, finding.Notify},
+		{"a chosen folder that cannot be read, after a clean read",
+			map[string]string{"a/Dockerfile": "FROM debian:12\n", "b/Dockerfile": "FROM debian:12\n"}, []string{"a", "b"},
+			func(t *testing.T, root string) { shut(t, filepath.Join(root, "b")) }, finding.Notify},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := resolved(t, t.TempDir())
+			for name, body := range tc.files {
+				writeFile(t, filepath.Join(root, name), body)
+			}
+			var chosen []string
+			for _, c := range tc.chosen {
+				chosen = append(chosen, filepath.Join(root, c))
+			}
+			o := ownerDockerOptions(t, chosen...)
+			o.Docker = workerDocker(alpineImage(t)).connect
+			if tc.change != nil {
+				if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.List {
+					t.Fatalf("tier before the change = %q, want %q: the first scan reads every file", f.Tier, finding.List)
+				}
+				tc.change(t, root)
+				o.Now = func() time.Time { return testNow.Add(time.Hour) }
+			}
+			if f := muslFinding(t, mustRun(t, o)); f.Tier != tc.want {
+				t.Errorf("tier = %q, want %q", f.Tier, tc.want)
+			}
+		})
+	}
+}
+
+// TestAScanOfOtherFoldersKeepsTheOwnersUseOfFiles checks the --folders
+// branch of R574: a scan given other folders stores no use of files and
+// keeps the owner's rows. It did not read the owner's folders, so it proves
+// no image unused (this narrows R573), and the next scan of the owner's
+// folders proves it again from its own walk, with no done row between.
+func TestAScanOfOtherFoldersKeepsTheOwnersUseOfFiles(t *testing.T) {
 	root := resolved(t, t.TempDir())
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	writeFile(t, filepath.Join(a, "Dockerfile"), "FROM debian:12\n")
 	writeFile(t, filepath.Join(b, "Dockerfile"), "FROM debian:12\n")
-	o := ownerDockerOptions(t, a, b)
-	o.NoNotifyState = false
-	o.Docker = (&fakeDocker{}).connect
-	mustRun(t, o)
-
-	shut(t, b)
+	o := ownerDockerOptions(t, a)
 	o.Docker = workerDocker(alpineImage(t)).connect
-	o.Now = func() time.Time { return testNow.Add(time.Hour) }
-	out := mustRun(t, o)
-	if f := muslFinding(t, out); f.Tier != finding.List {
-		t.Errorf("tier = %q, want %q: the stored files of the folder prove that nothing uses the image", f.Tier, finding.List)
+	if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.List {
+		t.Fatalf("tier after the owner's scan = %q, want %q", f.Tier, finding.List)
 	}
-	if len(out.Notifications) != 0 {
-		t.Errorf("notifications = %+v, want none", out.Notifications)
+
+	other := o
+	other.Folders = []string{b}
+	other.Now = func() time.Time { return testNow.Add(time.Hour) }
+	out := mustRun(t, other)
+	if f := muslFinding(t, out); f.Tier != finding.Notify {
+		t.Errorf("tier in a scan of other folders = %q, want %q: it did not read the owner's folder", f.Tier, finding.Notify)
+	}
+	if _, done, _ := outThings(t, out); len(done) != 0 {
+		t.Errorf("done = %+v, want none after a scan of other folders", done)
+	}
+	var paths []string
+	if err := withDB(o, func(db *edb.DB) error {
+		rows, err := db.DockerFiles()
+		for _, r := range rows {
+			paths = append(paths, r.Path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(a, "Dockerfile")}; !slices.Equal(paths, want) {
+		t.Errorf("docker_files rows = %q, want only the owner's %q", paths, want)
+	}
+
+	o.Now = func() time.Time { return testNow.Add(2 * time.Hour) }
+	out = mustRun(t, o)
+	if f := muslFinding(t, out); f.Tier != finding.List {
+		t.Errorf("tier in the next owner's scan = %q, want %q", f.Tier, finding.List)
+	}
+	if _, done, _ := outThings(t, out); len(done) != 0 {
+		t.Errorf("done = %+v, want none when the owner's scan proves the image unused again", done)
+	}
+}
+
+// TestAFileInASkippedFolderLetsTheReadFilesReplaceTheirRows checks that a
+// Dockerfile under a folder that the walk skips by name blocks only the
+// proof: the files that the walk read are understood in full, so their rows
+// are replaced, and a FROM line that changes or goes no longer counts as a
+// use. Else the old use would stay for as long as the skipped file exists.
+func TestAFileInASkippedFolderLetsTheReadFilesReplaceTheirRows(t *testing.T) {
+	root := resolved(t, t.TempDir())
+	a := filepath.Join(root, "a")
+	writeFile(t, filepath.Join(a, "Dockerfile"), "FROM worker:1\n")
+	writeFile(t, filepath.Join(a, "vendor", "x", "Dockerfile"), "FROM other:1\n")
+	o := ownerDockerOptions(t, a)
+	o.Docker = workerDocker(alpineImage(t)).connect
+	if u := muslFinding(t, mustRun(t, o)).Component.Docker; u == nil || len(u.Froms) != 1 {
+		t.Fatalf("docker use = %+v, want the FROM line of a/Dockerfile", u)
+	}
+	writeFile(t, filepath.Join(a, "Dockerfile"), "FROM debian:12\n")
+	o.Now = func() time.Time { return testNow.Add(time.Hour) }
+	f := muslFinding(t, mustRun(t, o))
+	if f.Tier != finding.Notify {
+		t.Errorf("tier = %q, want %q: the skipped Dockerfile blocks the proof", f.Tier, finding.Notify)
+	}
+	if u := f.Component.Docker; u != nil && len(u.Froms) != 0 {
+		t.Errorf("froms = %+v, want none: the FROM line that used the image changed", u.Froms)
 	}
 }
 
 // TestAFolderWithABrokenDockerfileKeepsItsStoredUse checks R573: a folder
 // that a scan cannot read in full keeps the use that an earlier scan read
 // there, also in a file that the scan read again, because the part that it
-// could not read may be the use.
+// could not read may be the use. Such a folder also blocks the proof that
+// nothing uses an image, so the tier holds in any case; the stored use is
+// what still ties the image to the file that uses it.
 func TestAFolderWithABrokenDockerfileKeepsItsStoredUse(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -630,8 +751,12 @@ func TestAFolderWithABrokenDockerfileKeepsItsStoredUse(t *testing.T) {
 				t.Fatalf("tier of the used image = %q, want %q", f.Tier, finding.Notify)
 			}
 			tc.change(t, root)
-			if f := muslFinding(t, mustRun(t, o)); f.Tier != finding.Notify {
-				t.Errorf("tier = %q, want %q: the stored use holds", f.Tier, finding.Notify)
+			f := muslFinding(t, mustRun(t, o))
+			if f.Tier != finding.Notify {
+				t.Errorf("tier = %q, want %q", f.Tier, finding.Notify)
+			}
+			if u := f.Component.Docker; u == nil || len(u.Froms)+len(u.Compose) == 0 {
+				t.Errorf("docker use = %+v, want the stored use of the file", u)
 			}
 		})
 	}

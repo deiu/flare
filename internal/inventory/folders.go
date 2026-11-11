@@ -107,7 +107,8 @@ func (f Folders) All() []string {
 // form its stored rows have: resolved when it was read, else where its files
 // were (gone, no permission, or another problem). The proof that nothing in
 // the chosen folders uses an image needs the folders that were not read too,
-// because a file there can still use one (ruling R574). A cloud folder that
+// because a file there can still use one, so such a folder blocks the proof
+// (ruling R574). A cloud folder that
 // SkipHomeData added is no chosen folder, so it is left out. Call it before
 // With, which adds the folders that a walk met inside the chosen ones.
 func (f Folders) Chosen() []string {
@@ -198,7 +199,16 @@ func (f *Folders) notReadAt(where string, err error) {
 // that f already lists as not read (a chosen folder inside another chosen
 // folder) is left out, so that the scan lists it once.
 func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
-	walked, err := walk(f.Resolved, skip, f.skipPaths, fn)
+	return f.WalkNoting(skip, fn, nil)
+}
+
+// WalkNoting is Walk that also gives skipped each folder that the walk skips
+// by name, and never one that it skips by path (the app data, the trash and
+// the cloud folders of the home, ruling R293), which Flare reads only when
+// the person chooses it. The Dockerfile scan lists the names in those
+// folders (FindName), because a Dockerfile there may use an image.
+func (f Folders) WalkNoting(skip map[string]bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
+	walked, err := walk(f.Resolved, skip, f.skipPaths, fn, skipped)
 	var out Folders
 	for i, p := range walked.notRead {
 		if !slices.Contains(f.notRead, p) {

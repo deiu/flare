@@ -937,3 +937,38 @@ func TestAGroupThatDoesNotFitGivesFewerEntries(t *testing.T) {
 		t.Error("a shortened page has no page_note")
 	}
 }
+
+// TestAGroupThatDoesNotDecodeIsAnError checks that a saved Docker group
+// whose sections do not decode gives an error on every tool that reads its
+// entries, as a list of updates that does not decode does: an answer with
+// no entry and no error would tell the agent that there is nothing to do
+// (doubt-means-not-sure).
+func TestAGroupThatDoesNotDecodeIsAnError(t *testing.T) {
+	o, out := dockerScan(t, []string{"web"}, 1)
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(out.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	list[0]["docker"] = json.RawMessage(`{"repos": 5}`)
+	body, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Things = body
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"flare_updates", nil},
+		{"flare_update", map[string]any{"update_id": "docker"}},
+		{"flare_update", map[string]any{"update_id": "docker|containers|web"}},
+		{"flare_actions", map[string]any{"update_id": "docker"}},
+		{"flare_actions", nil},
+	} {
+		if r := c.tool(tc.tool, tc.args); !r.isError {
+			t.Errorf("%s %v gave no error for a group that does not decode", tc.tool, tc.args)
+		}
+	}
+}

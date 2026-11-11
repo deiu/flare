@@ -1273,10 +1273,12 @@ func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
 			t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
 		}, true, 0},
 		{"a FROM line whose image is a variable", map[string]string{"Dockerfile": "ARG B=debian:12\nFROM ${B}\n"}, nil, false, 0},
+		{"a FROM line whose tag is a variable", map[string]string{"Dockerfile": "ARG V=12\nFROM debian:${V}\n"}, nil, false, 0},
+		{"a FROM line whose digest is a variable", map[string]string{"Dockerfile": "ARG D\nFROM debian@${D}\n"}, nil, false, 0},
 		{"a Compose image with a variable", map[string]string{"compose.yaml": "services:\n  a:\n    image: app:${TAG}\n"}, nil, false, 0},
 		{"a Compose service that extends another", map[string]string{"compose.yaml": "services:\n  a:\n    extends:\n      file: other.yaml\n      service: b\n"}, nil, false, 0},
 		{"a Compose include", map[string]string{"compose.yaml": "include:\n  - other.yaml\n"}, nil, false, 0},
-		{"a Compose build of a Dockerfile that the walk does not read", map[string]string{"compose.yaml": "services:\n  a:\n    build:\n      context: .\n      dockerfile: Containerfile\n"}, nil, false, 0},
+		{"a Compose build of a Dockerfile that the walk does not read", map[string]string{"compose.yaml": "services:\n  a:\n    build:\n      context: .\n      dockerfile: app.build\n"}, nil, false, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1288,7 +1290,9 @@ func TestAFolderWithABrokenFileIsNotRead(t *testing.T) {
 			writeTree(t, bad, tt.files)
 			// A copied stage that a lost Compose target could name.
 			writeTree(t, bad, map[string]string{"app/Dockerfile": "FROM a:1 AS b\nFROM c:1\nCOPY --from=b /x /x\n"})
-			writeTree(t, good, map[string]string{"Dockerfile": "FROM debian:12\n"})
+			// A variable in a FROM flag names no image, so the good folder
+			// still reads in full.
+			writeTree(t, good, map[string]string{"Dockerfile": "FROM --platform=$BUILDPLATFORM debian:12\n"})
 			if tt.setup != nil {
 				tt.setup(t, bad)
 			}
@@ -1371,7 +1375,7 @@ func TestATargetOfABuildThatTheWalkDidNotReadCountsOnlyForStagesItNames(t *testi
 		t.Fatal(err)
 	}
 	writeTree(t, root, map[string]string{
-		"compose.yaml":   "services:\n  web:\n    build:\n      context: .\n      dockerfile: Containerfile\n      target: b\n",
+		"compose.yaml":   "services:\n  web:\n    build:\n      context: .\n      dockerfile: app.build\n      target: b\n",
 		"one/Dockerfile": "FROM python:3.9 AS b\nFROM node:22\nCOPY --from=b /x /x\n",
 		"two/Dockerfile": "FROM debian:12 AS x\nFROM alpine:3.20\nCOPY --from=x /x /x\n",
 	})
@@ -1386,5 +1390,128 @@ func TestATargetOfABuildThatTheWalkDidNotReadCountsOnlyForStagesItNames(t *testi
 	want := map[string]string{"python": "shipped", "node": "shipped", "debian": "build", "alpine": "shipped"}
 	if !reflect.DeepEqual(roles, want) {
 		t.Errorf("roles = %v, want %v", roles, want)
+	}
+}
+
+// TestTheDockerfileNamesAreTheNamesThatBuildToolsRead checks the names that
+// the walk reads as Dockerfiles: a file of another name that builds an image
+// would never count as use, and an image that only it uses would look
+// unused (R559). A Go file named after the parser is no Dockerfile.
+func TestTheDockerfileNamesAreTheNamesThatBuildToolsRead(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want bool
+	}{
+		{"Dockerfile", true},
+		{"dockerfile", true},
+		{"Dockerfile.dev", true},
+		{"Dockerfile-dev", true},
+		{"api.Dockerfile", true},
+		{"api.dockerfile", true},
+		{"Containerfile", true},
+		{"Containerfile.prod", true},
+		{"dockerfile.go", false},
+		{"README.md", false},
+		{"Dockerfiles", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isDockerfile(tt.name); got != tt.want {
+				t.Errorf("isDockerfile(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestADockerfileInAFolderThatTheWalkSkipsGivesNoProof checks that a file
+// with a Dockerfile or Compose name in a folder that the walk skips by name
+// (build, vendor, node_modules and the others) is in Skipped, so the chosen
+// folder gives no proof: Flare did not read the file, so it cannot prove
+// that the file uses no image. The folder stays in Read, because the files
+// that the walk met are understood. The file is only listed by name, never
+// read, and a link is never followed.
+func TestADockerfileInAFolderThatTheWalkSkipsGivesNoProof(t *testing.T) {
+	tests := []struct {
+		name   string
+		setup  func(t *testing.T, top string) (chosen string, folders inventory.Folders)
+		proven bool
+	}{
+		{"a Dockerfile under build", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{"build/package/Dockerfile": "FROM worker:1\n"})
+			return top, inventory.ResolveFolders([]string{top})
+		}, false},
+		{"a Compose file under vendor", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{"vendor/x/compose.yaml": "services:\n  w:\n    image: worker:1\n"})
+			return top, inventory.ResolveFolders([]string{top})
+		}, false},
+		{"a Containerfile in a package under node_modules", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{"node_modules/pkg/Containerfile": "FROM worker:1\n"})
+			return top, inventory.ResolveFolders([]string{top})
+		}, false},
+		{"a skipped folder in a repo above the chosen folder", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{".git/HEAD": "ref: refs/heads/main\n", "sub/dist/Dockerfile": "FROM worker:1\n"})
+			chosen := filepath.Join(top, "sub")
+			return chosen, inventory.ResolveFolders([]string{chosen})
+		}, false},
+		{"a folder under node_modules that cannot be listed", func(t *testing.T, top string) (string, inventory.Folders) {
+			if os.Geteuid() == 0 {
+				t.Skip("root lists a folder with no permissions")
+			}
+			writeTree(t, top, map[string]string{"node_modules/pkg/index.js": "x"})
+			p := filepath.Join(top, "node_modules", "pkg")
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
+			return top, inventory.ResolveFolders([]string{top})
+		}, false},
+		{"a skipped folder with no Dockerfile name", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{"build/notes.txt": "FROM worker:1\n", "target/app.jar": "x"})
+			return top, inventory.ResolveFolders([]string{top})
+		}, true},
+		{"a link in a skipped folder to a folder with a Dockerfile", func(t *testing.T, top string) (string, inventory.Folders) {
+			other := t.TempDir()
+			writeTree(t, other, map[string]string{"Dockerfile": "FROM worker:1\n"})
+			writeTree(t, top, map[string]string{"build/notes.txt": "x"})
+			if err := os.Symlink(other, filepath.Join(top, "build", "other")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(other, "Dockerfile"), filepath.Join(top, "build", "Dockerfile")); err != nil {
+				t.Fatal(err)
+			}
+			return top, inventory.ResolveFolders([]string{top})
+		}, true},
+		{"a Dockerfile in the Library of the home, which the walk skips by path", func(t *testing.T, top string) (string, inventory.Folders) {
+			writeTree(t, top, map[string]string{"Library/x/Dockerfile": "FROM worker:1\n"})
+			return top, inventory.ResolveFolders([]string{top}).SkipHomeData(top)
+		}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			top, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTree(t, top, map[string]string{"app/Dockerfile": "FROM debian:12\n"})
+			chosen, folders := tt.setup(t, top)
+			res, err := ScanDockerfiles(folders)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(res.Read, chosen) {
+				t.Errorf("Read = %q, want the chosen folder: the walk understood every file that it met", res.Read)
+			}
+			under := func(p string) bool { return strings.HasPrefix(p, chosen+string(filepath.Separator)) }
+			if got := !slices.ContainsFunc(res.Skipped, under); got != tt.proven {
+				t.Errorf("proof of the chosen folder = %v, want %v (Skipped = %q)", got, tt.proven, res.Skipped)
+			}
+			for _, in := range res.Inputs {
+				if in.Path != filepath.Join(top, "app", "Dockerfile") {
+					t.Errorf("input %s, want only the Dockerfile that the walk reads", in.Path)
+				}
+			}
+			if len(res.Errors) != 0 {
+				t.Errorf("errors = %q, want none: a file that the walk skips is no error", res.Errors)
+			}
+		})
 	}
 }
