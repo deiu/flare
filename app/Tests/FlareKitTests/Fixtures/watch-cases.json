@@ -1,0 +1,391 @@
+{
+  "names": [
+    {
+      "name": "package-lock.json",
+      "counts": true
+    },
+    {
+      "name": "npm-shrinkwrap.json",
+      "counts": true
+    },
+    {
+      "name": "yarn.lock",
+      "counts": true
+    },
+    {
+      "name": "pnpm-lock.yaml",
+      "counts": true
+    },
+    {
+      "name": "requirements.txt",
+      "counts": true
+    },
+    {
+      "name": "dev-requirements.txt",
+      "counts": true
+    },
+    {
+      "name": "requirements-dev.txt",
+      "counts": true
+    },
+    {
+      "name": "poetry.lock",
+      "counts": true
+    },
+    {
+      "name": "uv.lock",
+      "counts": true
+    },
+    {
+      "name": "Pipfile.lock",
+      "counts": true
+    },
+    {
+      "name": "go.mod",
+      "counts": true
+    },
+    {
+      "name": "Cargo.lock",
+      "counts": true
+    },
+    {
+      "name": "Gemfile.lock",
+      "counts": true
+    },
+    {
+      "name": "composer.lock",
+      "counts": true
+    },
+    {
+      "name": "pom.xml",
+      "counts": true
+    },
+    {
+      "name": "bun.lock",
+      "counts": true
+    },
+    {
+      "name": "bun.lockb",
+      "counts": true
+    },
+    {
+      "name": "package.json",
+      "counts": true
+    },
+    {
+      "name": "pyproject.toml",
+      "counts": true
+    },
+    {
+      "name": "Pipfile",
+      "counts": true
+    },
+    {
+      "name": "Dockerfile",
+      "counts": true
+    },
+    {
+      "name": "dockerfile",
+      "counts": true
+    },
+    {
+      "name": "Containerfile",
+      "counts": true
+    },
+    {
+      "name": "Dockerfile.dev",
+      "counts": true
+    },
+    {
+      "name": "Dockerfile-api",
+      "counts": true
+    },
+    {
+      "name": "api.Dockerfile",
+      "counts": true
+    },
+    {
+      "name": "compose.yaml",
+      "counts": true
+    },
+    {
+      "name": "compose.override.yaml",
+      "counts": true
+    },
+    {
+      "name": "docker-compose.yml",
+      "counts": true
+    },
+    {
+      "name": "docker-compose.prod.yml",
+      "counts": true
+    },
+    {
+      "name": "README.md",
+      "counts": false
+    },
+    {
+      "name": "go.sum",
+      "counts": false
+    },
+    {
+      "name": "main.go",
+      "counts": false
+    },
+    {
+      "name": "requirements.md",
+      "counts": false
+    },
+    {
+      "name": "package-lock.json.bak",
+      "counts": false
+    },
+    {
+      "name": "node_modules",
+      "counts": false
+    },
+    {
+      "name": ".git",
+      "counts": false
+    },
+    {
+      "name": "dist",
+      "counts": false
+    }
+  ],
+  "paths": [
+    {
+      "why": "a lock file in a repo",
+      "path": "code0:repo/package-lock.json",
+      "flags": [
+        "created",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a removed lock file",
+      "path": "code0:repo/yarn.lock",
+      "flags": [
+        "removed",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a changed lock file",
+      "path": "code0:group/repo/go.mod",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a lock file in node_modules",
+      "path": "code0:repo/node_modules/dep/package-lock.json",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a Dockerfile.dev",
+      "path": "code0:repo/Dockerfile.dev",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a Dockerfile under a skipped folder",
+      "path": "code0:repo/build/Dockerfile",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a new <code>/repo/.git",
+      "path": "code0:repo/.git",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a new <code>/group/repo/.git",
+      "path": "code0:group/repo/.git",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a new <code>/a/b/repo/.git",
+      "path": "code0:a/b/repo/.git",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a removed <code>/repo/dist",
+      "path": "code0:repo/dist",
+      "flags": [
+        "removed",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a renamed <code>/group/repo/build",
+      "path": "code0:group/repo/build",
+      "flags": [
+        "renamed",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a new <code>/repo/node_modules",
+      "path": "code0:repo/node_modules",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a file inside .git",
+      "path": "code0:repo/.git/HEAD",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a project folder renamed at depth 1",
+      "path": "code0:proj",
+      "flags": [
+        "renamed",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a project folder removed at depth 2",
+      "path": "code0:group/proj",
+      "flags": [
+        "removed",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a README",
+      "path": "code0:repo/README.md",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a lock file in Library under a chosen home",
+      "path": "code0:Library/Caches/tool/package-lock.json",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "the engine data folder",
+      "path": "code0:Library/Application Support/Flare/engine/gocall123/go.mod",
+      "flags": [
+        "created",
+        "file"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a new bundle in an app folder",
+      "path": "app0:Foo.app",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "apps"
+    },
+    {
+      "why": "only an xattr change of a bundle",
+      "path": "app0:Foo.app/Contents/Info.plist",
+      "flags": [
+        "xattr"
+      ],
+      "want": "none"
+    },
+    {
+      "why": "a chosen folder named build/app with a lock file inside",
+      "path": "code1:package-lock.json",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a change in the Homebrew Cellar",
+      "path": "app1:wget/1.0",
+      "flags": [
+        "created",
+        "dir"
+      ],
+      "want": "apps"
+    },
+    {
+      "why": "dropped events in a code folder",
+      "path": "code0:repo",
+      "flags": [
+        "mustScanSubDirs",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "the code folder itself moved",
+      "path": "code0:",
+      "flags": [
+        "rootChanged",
+        "dir"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a path under /System/Volumes/Data",
+      "path": "/System/Volumes/Data/tmp/flare-fixture/home/repo/package-lock.json",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "code"
+    },
+    {
+      "why": "a path under no folder",
+      "path": "/tmp/flare-fixture/elsewhere/package-lock.json",
+      "flags": [
+        "modified",
+        "file"
+      ],
+      "want": "none"
+    }
+  ]
+}

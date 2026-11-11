@@ -450,6 +450,15 @@ func officialName(name string) string {
 	return strings.TrimPrefix(name, "library/")
 }
 
+// dockerfileGlobs lists the same names for the app's watch (WatchNames), as
+// globs of `*` and literal characters. A glob may match more than the
+// function reads, never fewer; the test of the names ties the two.
+var dockerfileGlobs = []string{
+	"Dockerfile", "dockerfile", "Containerfile",
+	"Dockerfile.*", "Dockerfile-*", "Containerfile.*",
+	"*.Dockerfile", "*.dockerfile",
+}
+
 // isDockerfile matches the names Docker and its tools use for a Dockerfile:
 // Dockerfile and dockerfile, a name that starts with "Dockerfile." or
 // "Dockerfile-" or ends with ".Dockerfile" or ".dockerfile", and

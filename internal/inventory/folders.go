@@ -284,6 +284,22 @@ func (f Folders) SkipHomeData(home string) Folders {
 	return out
 }
 
+// SkipPaths returns the exact paths that the walk does not enter from a
+// parent, set by SkipHomeData: home/Library, home/.Trash, then the cloud
+// folders, in that order. The copies of the first two under dataVolume are
+// left out: the app's file watch reads a path with no such prefix (R588), so
+// the copies would only use up its few exclusion slots. It is nil before
+// SkipHomeData.
+func (f Folders) SkipPaths() []string {
+	var out []string
+	for _, p := range f.skipPaths {
+		if !strings.HasPrefix(p, dataVolume+string(filepath.Separator)) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // cloudFolders returns the cloud folders of the home that exist: iCloud
 // Drive and each folder in Library/CloudStorage. It reads no deeper than
 // the list of CloudStorage, so it downloads nothing. When that list cannot

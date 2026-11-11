@@ -3,9 +3,11 @@ package lockfiles
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/osv-scalibr/extractor/filesystem"
@@ -699,5 +701,80 @@ func TestALockFileWithNoPackagesMapGivesNoFolders(t *testing.T) {
 	}
 	if _, _, keys, _ := npmLockInfo([]byte("{not json")); len(keys) != 0 {
 		t.Errorf("keys of an unreadable lock file = %v, want none", keys)
+	}
+}
+
+// TestTheWatchNamesMatchEveryNameTheScanReads checks that the app, which
+// watches the chosen folders for these names, never misses a file that the
+// scan reads or lists as not checked, and that a glob matches nothing else
+// but a manifest that the scan reads next to a lock file. The globs use only
+// `*`, so that Go's path.Match and the fnmatch of macOS agree.
+func TestTheWatchNamesMatchEveryNameTheScanReads(t *testing.T) {
+	globs := WatchNames()
+	for _, g := range globs {
+		if strings.ContainsAny(g, `?[]\`) {
+			t.Errorf("glob %q holds a character other than `*` that a pattern can mean", g)
+		}
+	}
+	// scanKnows is the scan's own rule: a format that reads the name, or a
+	// lock file that it lists as not checked.
+	scanKnows := func(name string) bool {
+		for _, f := range formatSpecs {
+			if f.match(name) {
+				return true
+			}
+		}
+		return unsupportedLockFiles[name] || unreadLockFiles[name]
+	}
+	tests := []struct {
+		name     string
+		manifest bool // a name that the scan reads next to a lock file
+	}{
+		{name: "package-lock.json"},
+		{name: "npm-shrinkwrap.json"},
+		{name: "yarn.lock"},
+		{name: "pnpm-lock.yaml"},
+		{name: "requirements.txt"},
+		{name: "dev-requirements.txt"},
+		{name: "requirements-dev.txt"},
+		{name: "poetry.lock"},
+		{name: "uv.lock"},
+		{name: "Pipfile.lock"},
+		{name: "go.mod"},
+		{name: "Cargo.lock"},
+		{name: "Gemfile.lock"},
+		{name: "composer.lock"},
+		{name: "pom.xml"},
+		{name: "gradle.lockfile"},
+		{name: "buildscript-gradle.lockfile"},
+		{name: "bun.lock"},
+		{name: "bun.lockb"},
+		{name: "package.json", manifest: true},
+		{name: "pyproject.toml", manifest: true},
+		{name: "Pipfile", manifest: true},
+		{name: "README.md"},
+		{name: "go.sum"},
+		{name: "main.go"},
+		{name: "requirements.md"},
+		{name: "package-lock.json.bak"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			matched := slices.ContainsFunc(globs, func(g string) bool {
+				ok, err := path.Match(g, tt.name)
+				if err != nil {
+					t.Fatalf("glob %q: %v", g, err)
+				}
+				return ok
+			})
+			switch {
+			case scanKnows(tt.name) && !matched:
+				t.Errorf("the scan reads %q but no glob matches it", tt.name)
+			case !scanKnows(tt.name) && matched && !tt.manifest:
+				t.Errorf("a glob matches %q, which the scan neither reads nor lists", tt.name)
+			case !scanKnows(tt.name) && !matched && tt.manifest:
+				t.Errorf("the manifest %q is read next to a lock file but no glob matches it", tt.name)
+			}
+		})
 	}
 }

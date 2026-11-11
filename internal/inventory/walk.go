@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +28,13 @@ var skipDirs = map[string]bool{
 	"__pycache__": true, ".next": true, ".cache": true, "Pods": true,
 	"DerivedData": true, ".terraform": true, ".gradle": true,
 	".cargo": true, ".rustup": true, ".pnpm-store": true, "managed_components": true,
+}
+
+// SkipDirNames returns the folder names that the walk skips at any depth, sorted:
+// the keys of skipDirs. The app reads them from the engine, so that its file
+// watch ignores what the walk ignores, with no copy of the list.
+func SkipDirNames() []string {
+	return slices.Sorted(maps.Keys(skipDirs))
 }
 
 // Walk calls fn for every regular file under each root. It never follows a

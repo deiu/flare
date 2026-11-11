@@ -5,6 +5,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -92,6 +93,23 @@ func parseCompose(r io.Reader) (svcs []ComposeService, include bool, err error) 
 }
 
 var composeOverride = regexp.MustCompile(`^(docker-)?compose\..+\.ya?ml$`)
+
+// composeGlobs lists the same names for the app's watch, as globs of `*` and
+// literal characters (the override pattern has a part that is never empty;
+// the glob may match a name with an empty part, never fewer names).
+var composeGlobs = []string{
+	"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml",
+	"compose.*.yaml", "compose.*.yml", "docker-compose.*.yaml", "docker-compose.*.yml",
+}
+
+// WatchNames returns the file names that the app watches in the chosen code
+// folders for the Docker scan: the Dockerfile and Compose names that the
+// scan reads, as globs of `*` and literal characters, sorted (R587).
+func WatchNames() []string {
+	out := append(slices.Clone(dockerfileGlobs), composeGlobs...)
+	slices.Sort(out)
+	return out
+}
 
 // isComposeFile matches the names that Compose reads by default and its
 // override files (compose.override.yaml, docker-compose.prod.yml).

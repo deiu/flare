@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,27 +89,64 @@ func named(names ...string) func(string) bool {
 	return func(base string) bool { return slices.Contains(names, base) }
 }
 
+// formatSpec is the static part of a format: which file names it reads. globs
+// lists the same names for the app's watch (WatchNames): a name with only `*`
+// and literal characters, so that Go and macOS read it alike. match is the
+// rule that the scan applies; the test of the names ties the two.
+type formatSpec struct {
+	id, eco string
+	globs   []string
+	match   func(string) bool
+}
+
+// exact is a format that reads the files with exactly these names.
+func exact(id, eco string, names ...string) formatSpec {
+	return formatSpec{id: id, eco: eco, globs: names, match: named(names...)}
+}
+
+var formatSpecs = []formatSpec{
+	exact(fmtNPM, "npm", "package-lock.json", "npm-shrinkwrap.json"),
+	exact(fmtYarn, "npm", "yarn.lock"),
+	exact(fmtPnpm, "npm", "pnpm-lock.yaml"),
+	{fmtRequirements, "PyPI", []string{"*requirements*.txt"}, func(b string) bool {
+		return filepath.Ext(b) == ".txt" && strings.Contains(b, "requirements")
+	}},
+	exact(fmtPoetry, "PyPI", "poetry.lock"),
+	exact(fmtUV, "PyPI", "uv.lock"),
+	exact(fmtPipfile, "PyPI", "Pipfile.lock"),
+	exact(fmtGoMod, "Go", "go.mod"),
+}
+
+// WatchNames returns the file names that the app watches in the chosen code
+// folders, as globs of `*` and literal characters, sorted: the names of every
+// lock file format, the lock files that Scan lists as not checked, and the
+// manifests that it reads next to them. A glob may match more names than the
+// scan reads, never fewer, so that a changed file is never missed; `.go`
+// files are no part of it, and the daily scan covers the Go call check.
+func WatchNames() []string {
+	var out []string
+	for _, f := range formatSpecs {
+		out = append(out, f.globs...)
+		if m := manifestFor(f.id); m != "" {
+			out = append(out, m)
+		}
+	}
+	out = append(out, slices.Collect(maps.Keys(unsupportedLockFiles))...)
+	out = append(out, slices.Collect(maps.Keys(unreadLockFiles))...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 func newScanner() (*scanner, error) {
 	type ctor func(*cpb.PluginConfig) (filesystem.Extractor, error)
-	defs := []struct {
-		id, eco string
-		match   func(string) bool
-		newEx   ctor
-	}{
-		{fmtNPM, "npm", named("package-lock.json", "npm-shrinkwrap.json"), packagelockjson.New},
-		{fmtYarn, "npm", named("yarn.lock"), yarnlock.New},
-		{fmtPnpm, "npm", named("pnpm-lock.yaml"), pnpmlock.New},
-		{fmtRequirements, "PyPI", func(b string) bool {
-			return filepath.Ext(b) == ".txt" && strings.Contains(b, "requirements")
-		}, requirements.New},
-		{fmtPoetry, "PyPI", named("poetry.lock"), poetrylock.New},
-		{fmtUV, "PyPI", named("uv.lock"), uvlock.New},
-		{fmtPipfile, "PyPI", named("Pipfile.lock"), pipfilelock.New},
-		{fmtGoMod, "Go", named("go.mod"), gomod.New},
+	ctors := map[string]ctor{
+		fmtNPM: packagelockjson.New, fmtYarn: yarnlock.New, fmtPnpm: pnpmlock.New,
+		fmtRequirements: requirements.New, fmtPoetry: poetrylock.New, fmtUV: uvlock.New,
+		fmtPipfile: pipfilelock.New, fmtGoMod: gomod.New,
 	}
 	s := &scanner{}
-	for _, d := range defs {
-		ex, err := d.newEx(&cpb.PluginConfig{})
+	for _, d := range formatSpecs {
+		ex, err := ctors[d.id](&cpb.PluginConfig{})
 		if err != nil {
 			return nil, fmt.Errorf("lockfiles: build the %s extractor: %w", d.id, err)
 		}

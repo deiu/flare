@@ -42,11 +42,11 @@ const (
 // feedtrust.Keys; a test replaces it to give the test key or no key.
 var buildKeys func() ([]ed25519.PublicKey, error)
 
-const usage = "usage: flare-engine <sync|feed-check|scan|last|mark|tomorrow|summary|agent|folders|settings|mcp> [flags]"
+const usage = "usage: flare-engine <sync|feed-check|scan|last|mark|tomorrow|summary|agent|folders|settings|watchlist|mcp> [flags]"
 
 // subcommands has gocall too, which usage does not show: it is the child
 // process of the Go call check, which only the engine starts.
-var subcommands = []string{"sync", "feed-check", "scan", "last", "mark", "tomorrow", "summary", "agent", "folders", "settings", "mcp", "gocall"}
+var subcommands = []string{"sync", "feed-check", "scan", "last", "mark", "tomorrow", "summary", "agent", "folders", "settings", "watchlist", "mcp", "gocall"}
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
@@ -83,6 +83,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return foldersCmd(args[1:], stdout, stderr)
 	case "settings":
 		return settingsCmd(args[1:], stdout, stderr)
+	case "watchlist":
+		return watchlistCmd(args[1:], stdout, stderr)
 	case "mcp":
 		return mcpCmd(args[1:], stderr)
 	case "gocall":
