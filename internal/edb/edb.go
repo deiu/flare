@@ -110,9 +110,11 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("edb: init schema: %w", err)
 	}
-	if err := addThingsFilters(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("edb: add things.filters: %w", err)
+	for _, col := range []string{"filters", "worktrees"} {
+		if err := addThingsColumn(db, col); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("edb: add things.%s: %w", col, err)
+		}
 	}
 	vacuumErr := settleAutoVacuum(db, filepath.Dir(path))
 	rd, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
@@ -290,20 +292,20 @@ func migrate(db *sql.DB) error {
 	return tx.Commit()
 }
 
-// addThingsFilters adds the column filters to a things table made before it
-// (ruling R521). It is no step of migrate and no new schema version, as with
-// app_guides (R509): an older engine keeps reading the database, its SELECT
+// addThingsColumn adds the text column col (filters, ruling R521, or
+// worktrees, ruling R661) to a things table made before it. It is no step
+// of migrate and no new schema version, as with app_guides (R509): an older engine keeps reading the database, its SELECT
 // and INSERT name their columns, and a row that it inserts gets the empty
 // stamp, which is the safe side. A table made by schema.sql has the column.
-func addThingsFilters(db *sql.DB) error {
+func addThingsColumn(db *sql.DB, col string) error {
 	var has int
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('things') WHERE name = 'filters'`).Scan(&has); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('things') WHERE name = ?`, col).Scan(&has); err != nil {
 		return err
 	}
 	if has > 0 {
 		return nil
 	}
-	_, err := db.Exec(`ALTER TABLE things ADD COLUMN filters TEXT NOT NULL DEFAULT ''`)
+	_, err := db.Exec(`ALTER TABLE things ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 

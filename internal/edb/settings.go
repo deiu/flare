@@ -19,6 +19,10 @@ type Settings struct {
 	// Folders are the code folders that a scan reads when it is given none,
 	// so a scan that the agent starts reads the same folders as the owner's.
 	Folders []string
+	// ScanWorktrees makes the code scan read the linked Git worktrees below
+	// a chosen folder. It is off by default: a flaw on a branch reaches the
+	// main tree only through a merge, and Flare sees it then (ruling R659).
+	ScanWorktrees bool
 }
 
 // Setting keys in the settings table.
@@ -26,6 +30,7 @@ const (
 	settingAgentAccess      = "agent_access"
 	settingAgentAccessSince = "agent_access_since"
 	settingFolders          = "folders"
+	settingScanWorktrees    = "scan_worktrees"
 )
 
 // Settings returns the stored settings. A key with no row keeps its default,
@@ -54,6 +59,10 @@ func (d *DB) Settings() (Settings, error) {
 			if s.AgentAccessSince, err = time.Parse(time.RFC3339Nano, v); err != nil {
 				return Settings{}, fmt.Errorf("edb: setting %s has a bad date %q: %w", k, v, err)
 			}
+		case settingScanWorktrees:
+			// Only the exact stored word turns it on, as for agent access:
+			// a damaged value leaves the default, which is off.
+			s.ScanWorktrees = v == "on"
 		case settingFolders:
 			if err := json.Unmarshal([]byte(v), &s.Folders); err != nil {
 				return Settings{}, fmt.Errorf("edb: setting %s cannot be read: %w", k, err)
@@ -81,12 +90,16 @@ func (d *DB) SaveSettings(s Settings) error {
 	if err != nil {
 		return err
 	}
+	worktrees := "off"
+	if s.ScanWorktrees {
+		worktrees = "on"
+	}
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for k, v := range map[string]string{settingAgentAccess: access, settingAgentAccessSince: since, settingFolders: string(body)} {
+	for k, v := range map[string]string{settingAgentAccess: access, settingAgentAccessSince: since, settingFolders: string(body), settingScanWorktrees: worktrees} {
 		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
 			return err

@@ -99,6 +99,16 @@ func SetAccess(o engine.Options, on bool, now time.Time) error {
 	})
 }
 
+// SetScanWorktrees turns the scan of linked Git worktrees on or off (ruling
+// R659). Off is the default. The caller has confirmed with a person, because
+// the setting decides what the owner's and the agent's scans read.
+func SetScanWorktrees(o engine.Options, on bool) error {
+	return writeSettings(o, func(s *edb.Settings) error {
+		s.ScanWorktrees = on
+		return nil
+	})
+}
+
 // SetFolders stores the code folders that a scan given none reads. Each is
 // stored as an absolute path, because the MCP server starts in whatever
 // folder the agent runs in.

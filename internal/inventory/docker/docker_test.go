@@ -1524,3 +1524,25 @@ func TestADockerfileInAFolderThatTheWalkSkipsGivesNoProof(t *testing.T) {
 		})
 	}
 }
+
+// TestBadComposeFilesAreReportedInMergeOrder checks that the error lines of
+// Compose files that cannot be read come in the order that Compose merges
+// the files (a file before its override), and not in the order of the walk.
+func TestBadComposeFilesAreReportedInMergeOrder(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"compose.yaml", "compose.override.yaml"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("services: [unclosed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 2 || !strings.HasPrefix(res.Errors[0], filepath.Join(root, "compose.yaml")+":") {
+		t.Errorf("errors = %q, want compose.yaml first and its override second", res.Errors)
+	}
+}

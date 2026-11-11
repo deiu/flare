@@ -297,6 +297,22 @@ func aFolderWithACommaIsPassedWhole(folders: [String]) async throws {
     #expect(args == ["folders", "set", "--app", "--"] + folders)
 }
 
+// The switch "Scan Git worktrees" runs `worktrees on --app` or `worktrees
+// off --app` (R660). The arguments are the contract with the engine; the
+// exit codes are those of every settings change, tested below.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    (true, ["worktrees", "on", "--app"]),
+    (false, ["worktrees", "off", "--app"]),
+])
+func theWorktreeSwitchRunsItsCommand(on: Bool, want: [String]) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path])
+    #expect(await runner.worktrees(on) == .done)
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == want)
+}
+
 // The exit codes of a settings change (Task 13): 3 is the engine lock, 5 is
 // the refusal of `--app` with its reason after the engine's own words (ruling
 // R235), and every other code is a failure with the engine's last line.

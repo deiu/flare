@@ -25,6 +25,11 @@ type ThingRow struct {
 	Body      []byte
 	SeenAt    time.Time
 	Filters   string
+	// Worktrees is the setting "scan worktrees" ("on" or "off") of the last
+	// scan that checked the thing (ruling R661), "" for a row of a build
+	// before the column. It is kept per row, as Filters is, so that a thing
+	// that a scan did not check keeps the setting of the scan that did.
+	Worktrees string
 }
 
 // DoneRow is a thing that a scan saw done. When is the time word the thing
@@ -60,7 +65,7 @@ func parseThingTime(s string) (time.Time, error) {
 // failing the read, because one damaged row must not stop every scan; the
 // caller drops it (ruling R103).
 func (d *DB) Things() (map[string]ThingRow, []string, error) {
-	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at, filters FROM things`)
+	rows, err := d.rd.Query(`SELECT id, place, paths, body, seen_at, filters, worktrees FROM things`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -70,7 +75,7 @@ func (d *DB) Things() (map[string]ThingRow, []string, error) {
 	for rows.Next() {
 		var r ThingRow
 		var paths, body, seen string
-		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen, &r.Filters); err != nil {
+		if err := rows.Scan(&r.ID, &r.Place, &paths, &body, &seen, &r.Filters, &r.Worktrees); err != nil {
 			return nil, nil, err
 		}
 		if json.Unmarshal([]byte(paths), &r.Paths) != nil {
@@ -146,10 +151,10 @@ func (d *DB) SaveThings(put []ThingRow, drop []string, done []DoneRow, rules int
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO things (id, place, paths, body, seen_at, filters) VALUES (?, ?, ?, ?, ?, ?)
+		if _, err := tx.Exec(`INSERT INTO things (id, place, paths, body, seen_at, filters, worktrees) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET place = excluded.place, paths = excluded.paths,
-			body = excluded.body, seen_at = excluded.seen_at, filters = excluded.filters`,
-			r.ID, r.Place, string(paths), string(r.Body), thingTime(r.SeenAt), r.Filters); err != nil {
+			body = excluded.body, seen_at = excluded.seen_at, filters = excluded.filters, worktrees = excluded.worktrees`,
+			r.ID, r.Place, string(paths), string(r.Body), thingTime(r.SeenAt), r.Filters, r.Worktrees); err != nil {
 			return err
 		}
 	}

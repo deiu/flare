@@ -155,6 +155,11 @@ func blocksDone(e inventory.NotChecked) bool {
 		// never gave a finding that is now gone. Say it here, so that the
 		// entry's name format is not what decides whether an image is done.
 		return false
+	case inventory.ReasonLinkedWorktree:
+		// The person turned worktrees off. A thing that only a worktree
+		// held leaves with no done row (R661), and a thing that is kept as
+		// not checked for ever would never leave (R659).
+		return false
 	case inventory.ReasonImageNotPulled:
 		// The image of the FROM line is not on this Mac, so it has no
 		// package to give a finding; the entry hides none (R565).

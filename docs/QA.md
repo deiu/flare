@@ -768,6 +768,17 @@ On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found pro
 
 Tell the agent what looks wrong.
 
+## 4t. Worktree switch, please verify
+
+On 2026-11-11 the owner asked to leave linked Git worktrees out of the code scan by default, with a switch in Settings. Agents built it (rulings R659 to R661) with made-up repos and worktrees in temporary folders; a fresh review agent checked it. No test read or wrote the owner's engine database.
+
+1. **The default.** After `make app` and your install, open the popover and let a scan finish. The repos with linked worktrees have fewer findings, the plan of a repo shows no worktree folder, and the Health tab lists each worktree once under "Not checked" with the sentence that names "Scan Git worktrees". No repo update becomes "done" only because its worktree findings left.
+2. **The switch.** Settings, Code folders: the switch "Scan Git worktrees" is off, with its help line under the folder list. Turn it on: a scan starts, the Health tab says "Reason: the code folders changed", the worktree folders come back in the plans with their branch labels (R654), and the "Not checked" entries go. Turn it off again: they leave, and still no update becomes "done".
+3. **A terminal.** `flare-engine worktrees on` asks you to type yes; `flare-engine settings` shows `"scan_worktrees": true`. Set it back with `flare-engine worktrees off`.
+4. **A chosen worktree.** A worktree folder that you add as a code folder of its own is scanned with the switch off.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

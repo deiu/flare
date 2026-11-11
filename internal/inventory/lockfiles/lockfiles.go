@@ -244,6 +244,10 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 	// A folder inside a chosen folder that the walk could not list is not
 	// checked like a chosen folder that was not read (ruling R292).
 	res.NotChecked = append(res.NotChecked, unread.NotChecked(inventory.KindPackage)...)
+	// A linked worktree that the walk did not enter is listed here and in the
+	// Dockerfile scan, so that each area alone lists it. The engine keeps one
+	// entry for each folder, so the person sees it once (ruling R659).
+	res.NotChecked = append(res.NotChecked, inventory.WorktreeNotChecked(unread.Worktrees, inventory.KindPackage)...)
 	res.Errors = append(res.Errors, unread.Errors...)
 	res.Unread = unread
 	return res, err

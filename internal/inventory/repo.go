@@ -131,6 +131,17 @@ func worktreeMain(repo string) string {
 	return main
 }
 
+// IsLinkedWorktree says whether dir is the working folder of a linked Git
+// worktree: its .git entry is a regular file "gitdir: <main>/.git/worktrees/
+// <name>" of a main repo that is still there. A submodule, whose .git file
+// points into .git/modules, a plain repo, and a worktree whose main repo is
+// gone are not (ruling R659). It reads one small file and never follows a
+// link.
+func IsLinkedWorktree(dir string) bool {
+	admin, _ := worktreeGitdir(dir)
+	return admin != ""
+}
+
 // worktreeGitdir reads the .git file of repo, and returns the admin folder
 // of the linked worktree ("<main>/.git/worktrees/<name>") with the resolved
 // working folder of the main repo, or two empty strings when repo is no

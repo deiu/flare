@@ -56,6 +56,14 @@ type Folders struct {
 	skipPaths []string
 	// home is the resolved home folder that SkipHomeData was given, or "".
 	home string
+	// skipWorktrees tells the walk not to enter a linked Git worktree below
+	// a chosen folder (SkipWorktrees, ruling R659).
+	skipWorktrees bool
+	// Worktrees holds, in the Folders that a walk returns, each linked Git
+	// worktree that the walk did not enter, in walk order, and none that is
+	// a chosen folder itself. The code scan and the Dockerfile scan list
+	// each as not checked.
+	Worktrees []string
 }
 
 // Home returns the home folder that SkipHomeData was given, absolute and
@@ -208,14 +216,35 @@ func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) 
 // the person chooses it. The Dockerfile scan lists the names in those
 // folders (FindName), because a Dockerfile there may use an image.
 func (f Folders) WalkNoting(skip map[string]bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
-	walked, err := walk(f.Resolved, skip, f.skipPaths, fn, skipped)
+	walked, err := walk(f.Resolved, skip, f.skipPaths, f.skipWorktrees, fn, skipped)
 	var out Folders
+	out.Worktrees = walked.Worktrees
 	for i, p := range walked.notRead {
 		if !slices.Contains(f.notRead, p) {
 			out.notReadAt(p, walked.causes[i])
 		}
 	}
 	return out, err
+}
+
+// SkipWorktrees returns f with its walk told not to enter a linked Git
+// worktree below a chosen folder (ruling R659). A chosen folder that is a
+// linked worktree is still read, because the person chose it. The engine
+// calls it unless the setting "scan worktrees" is on.
+func (f Folders) SkipWorktrees() Folders {
+	f.skipWorktrees = true
+	return f
+}
+
+// WorktreeNotChecked returns the not checked entries of the linked worktrees
+// that the walk did not enter, with kind as their kind. Each folder is
+// listed once, whatever the number of walks that met it.
+func WorktreeNotChecked(worktrees []string, kind Kind) []NotChecked {
+	var out []NotChecked
+	for _, p := range slices.Compact(slices.Sorted(slices.Values(worktrees))) {
+		out = append(out, NotChecked{Kind: kind, Name: filepath.Base(p), Location: p, Reason: ReasonLinkedWorktree})
+	}
+	return out
 }
 
 // homeData names the folders in the home that hold app data (Library) and

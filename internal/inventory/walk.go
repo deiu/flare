@@ -51,7 +51,7 @@ func SkipDirNames() []string {
 // data), so nothing in it is installed and it is skipped with no word. When
 // no root could be read, the error is ErrNoFolder, as in ResolveFolders.
 func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
-	return walk(roots, skip, nil, fn, nil)
+	return walk(roots, skip, nil, false, fn, nil)
 }
 
 // walk is Walk that also skips the folders at the exact paths in skipPaths
@@ -62,7 +62,15 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 // skipped, when it is not nil, is given each folder that the walk skips by
 // name (skipDirs or skip), but not one that it skips by path: the Dockerfile
 // scan must know where a file that it did not read can be.
-func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
+//
+// With noWorktrees the walk does not enter a linked Git worktree that it
+// comes to from a parent (IsLinkedWorktree; ruling R659). A root that is one
+// is read, because the person chose it, and so is a folder that is a root
+// and is also met below another root: it is read once, from its own root.
+// Each other skipped worktree is in the Worktrees of the Folders that walk
+// returns. It is not given to skipped, because the Dockerfile scan reads its
+// Dockerfiles for the use of images itself.
+func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
 	var unread Folders
 	anyRead := false
 	for _, root := range roots {
@@ -92,6 +100,15 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, fn func(path
 				if skipDirs[d.Name()] || skip[d.Name()] {
 					if skipped != nil {
 						skipped(path)
+					}
+					return fs.SkipDir
+				}
+				if noWorktrees && IsLinkedWorktree(path) {
+					// A worktree that is itself a root is read when the
+					// walk comes to that root, so it is neither listed nor
+					// read twice.
+					if !slices.Contains(roots, path) {
+						unread.Worktrees = append(unread.Worktrees, path)
 					}
 					return fs.SkipDir
 				}

@@ -433,6 +433,10 @@ public protocol SettingsRunning: Sendable {
     /// `agent disable` (Task 17). The caller turns it on only after the
     /// person confirmed the warning in the app (ruling R191).
     func agent(_ on: Bool) async -> CommandResult
+    /// worktrees turns the scan of linked Git worktrees on with `worktrees
+    /// on --app`, or off with `worktrees off --app` (R660). The caller runs
+    /// it only for a press of the person on the switch.
+    func worktrees(_ on: Bool) async -> CommandResult
     /// agentSetup runs `agent setup` and gives what it printed: the lines
     /// that connect the common agents to this engine.
     func agentSetup() async -> Result<String, CommandError>
@@ -499,6 +503,19 @@ extension EngineRunner: SettingsRunning {
         let arguments = on ? Self.agentEnableArguments : Self.agentDisableArguments
         let end = await run(arguments, timeout: Self.settingsTimeout, what: "change")
         return commandResult(end, what: "agent access")
+    }
+
+    /// The command that sets whether the code scan reads linked Git
+    /// worktrees (R660). Both ways carry `--app`, as `folders set` does,
+    /// because the setting changes what the scans read; the person's press
+    /// on the switch is the confirmation.
+    static func worktreesArguments(_ on: Bool) -> [String] {
+        ["worktrees", on ? "on" : "off", "--app"]
+    }
+
+    public func worktrees(_ on: Bool) async -> CommandResult {
+        let end = await run(Self.worktreesArguments(on), timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "the worktree setting")
     }
 
     public func agentSetup() async -> Result<String, CommandError> {

@@ -118,8 +118,26 @@ type UseInput struct {
 // stage image or unused only on proof: when FilesComplete is false, a file
 // that Flare did not read could name it, so it counts as used
 // (docs/conventions/hide-only-on-evidence.md).
+//
+// The files of a skipped worktree (FileUse.Worktree, ruling R659) are split
+// off first. Everything but the use state comes from the real files only: the
+// FROM lines, the Compose services, the stages, the builds, the repo link and
+// the images that are not pulled. A worktree ref only raises the use state of
+// an image, so an image is never unused while a worktree uses it, and its
+// Froms can be empty for an image that only a worktree stage uses.
 func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked) {
-	builds := buildsByDockerfile(in.Files)
+	var worktree []FileUse
+	real := in
+	real.Files = nil
+	for _, f := range in.Files {
+		if f.Worktree {
+			worktree = append(worktree, f)
+		} else {
+			real.Files = append(real.Files, f)
+		}
+	}
+	builds := buildsByDockerfile(real.Files)
+	// Every file counts here: the guess only leans to used.
 	buildOnly := buildOnlyServices(in.Files)
 	pages := map[string]string{}
 	uses := make(map[string]inventory.DockerUse, len(in.Images))
@@ -135,7 +153,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		}
 		shipped := false
 		stages := map[fromKey][]string{}
-		for _, f := range in.Files {
+		for _, f := range real.Files {
 			for _, r := range f.Refs {
 				if !refMatches(r.Ref, img) {
 					continue
@@ -169,8 +187,9 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		default:
 			u.Use = inventory.UseUnused
 		}
+		u.Use = raisedByWorktree(u.Use, img, worktree)
 		if u.Built {
-			u.Repo, u.Build = linkBuilt(img, in, pages)
+			u.Repo, u.Build = linkBuilt(img, real, pages)
 		} else {
 			// A built image came from no registry, so it has nothing to
 			// pull: docker pull of its tag could fetch an unrelated image
@@ -179,7 +198,31 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		}
 		uses[img.ID] = u
 	}
-	return uses, notPulled(in)
+	return uses, notPulled(real)
+}
+
+// raisedByWorktree returns the use state after the files of skipped
+// worktrees (ruling R659): a shipped FROM line or a Compose image of the
+// image there makes it used, and a build-stage FROM line makes an unused
+// image a build stage image. It never lowers the state, and it is the only
+// way that a worktree changes the use.
+func raisedByWorktree(use string, img Image, worktree []FileUse) string {
+	for _, f := range worktree {
+		for _, r := range f.Refs {
+			if !refMatches(r.Ref, img) {
+				continue
+			}
+			switch r.Role {
+			case RoleShipped, RoleComposeImage:
+				return inventory.UseUsed
+			case RoleBuildStage:
+				if use == inventory.UseUnused {
+					use = inventory.UseBuildStage
+				}
+			}
+		}
+	}
+	return use
 }
 
 // buildOnlyServices returns the names of the Compose services that build

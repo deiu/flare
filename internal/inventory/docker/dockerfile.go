@@ -485,6 +485,11 @@ type FileUse struct {
 	Kind string   `json:"kind"`
 	Repo string   `json:"repo"`
 	Refs []RefUse `json:"refs"`
+	// Worktree is true for a file of a linked Git worktree that the walk
+	// left out and that was read for its image uses only (ruling R659). Its
+	// refs keep an image from being proven unused, but they are no FROM line
+	// of the image and never name an image that is not pulled.
+	Worktree bool `json:"worktree,omitempty"`
 }
 
 // The Kind of a FileUse and the Role of a RefUse.
@@ -755,10 +760,56 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	// A folder inside a chosen folder that the walk could not list is not
 	// checked like a chosen folder that was not read (ruling R292).
 	res.NotChecked = append(res.NotChecked, unread.NotChecked(inventory.KindBaseImage)...)
+	// The worktrees that the walk left out are listed as not checked here
+	// too, so that a scan of the docker area alone lists them. The engine
+	// keeps one entry for each folder, as the entries have the same kind.
+	res.NotChecked = append(res.NotChecked, inventory.WorktreeNotChecked(unread.Worktrees, inventory.KindPackage)...)
 	res.Errors = append(res.Errors, unread.Errors...)
 	res.Unread = unread
 	if err != nil {
 		return res, err
+	}
+	// A skipped worktree is read for the use of images only (ruling R659):
+	// its Dockerfiles and Compose files may use an image, and without them
+	// no image could be proven unused. Its files give no base image, no
+	// component and no error line, because the person turned the worktrees
+	// off. A worktree that cannot be read in full stays in skipped, so that
+	// it gives no proof (unreadInSkipped).
+	inWorktree := map[string]bool{}
+	// A worktree met from two chosen folders is read once.
+	for _, wt := range slices.Compact(slices.Sorted(slices.Values(unread.Worktrees))) {
+		var found []string
+		// The chosen folders inside this worktree: the walk of each reads
+		// its files in full.
+		var inner []string
+		for _, r := range resolved {
+			if underAnyPath(r, []string{wt}) {
+				inner = append(inner, r)
+			}
+		}
+		// The path is one that the walk gave, so it is already resolved; a
+		// second resolve could follow a link that appeared during the scan.
+		wf := inventory.Folders{Resolved: []string{wt}}
+		wu, werr := wf.WalkNoting(nil, func(path string, d fs.DirEntry) error {
+			// A path under a chosen folder is read in full from that
+			// folder's own walk, so the use-only read leaves it alone.
+			if (isDockerfile(d.Name()) || isComposeFile(d.Name())) && !underAnyPath(path, inner) {
+				found = append(found, path)
+			}
+			return nil
+		}, func(dir string) { skipped = append(skipped, dir) })
+		if werr != nil || len(unreadFolders(wu)) > 0 {
+			skipped = append(skipped, wt)
+			continue
+		}
+		for _, p := range found {
+			inWorktree[p] = true
+			if isDockerfile(filepath.Base(p)) {
+				dockerfiles = append(dockerfiles, p)
+			} else {
+				composes = append(composes, p)
+			}
+		}
 	}
 	repoOf := func(path string) string { return inventory.RepoOf(path, resolved, repos) }
 	groupOf := func(path string) string {
@@ -768,19 +819,41 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	for _, p := range dockerfiles {
 		scanned[p] = true
 	}
-	ci := readCompose(composes, scanned, func(p string) string {
+	// The Compose files of the real folders and those of skipped worktrees
+	// are read apart, so that a worktree file never gives a target or a
+	// wildcard to a real Dockerfile, and never merges with a real service.
+	// A Dockerfile is scanned with the Compose files of its own side.
+	var realComposes, wtComposes []string
+	for _, p := range composes {
+		if inWorktree[p] {
+			wtComposes = append(wtComposes, p)
+		} else {
+			realComposes = append(realComposes, p)
+		}
+	}
+	composeRepo := func(p string) string {
 		if g := groupOf(p); g != "" {
 			return g
 		}
 		return repoOf(p)
-	})
+	}
+	ci := readCompose(realComposes, scanned, composeRepo)
+	ciWorktree := readCompose(wtComposes, scanned, composeRepo)
 	// broken holds each path that Flare could not read in full, and lost
 	// each repo that has a Compose file or a folder that Flare could not
 	// read (a target there could name any stage).
-	broken, lost := slices.Clone(ci.unproven), map[string]bool{}
-	for _, p := range composes {
-		if err, ok := ci.bad[p]; ok {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", p, err))
+	broken, lost := slices.Concat(ci.unproven, ciWorktree.unproven), map[string]bool{}
+	// The order is the one that readCompose sorted the real files into, as
+	// before worktrees, so the error lines keep their order.
+	for _, p := range slices.Concat(realComposes, wtComposes) {
+		bad := ci.bad
+		if inWorktree[p] {
+			bad = ciWorktree.bad
+		}
+		if err, ok := bad[p]; ok {
+			if !inWorktree[p] {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", p, err))
+			}
 			broken = append(broken, p)
 			lost[repoOf(p)] = true
 		}
@@ -789,20 +862,69 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		lost[repoOf(filepath.Join(p, "x"))] = true
 	}
 	res.Files = append(res.Files, ci.uses...)
+	for _, u := range ciWorktree.uses {
+		u.Worktree = true
+		res.Files = append(res.Files, u)
+	}
+	// A build can cross between the real folders and a skipped worktree. A
+	// worktree Dockerfile is scanned with the targets of both sides, which
+	// leans to shipped and so only raises the use. A real Dockerfile that a
+	// worktree build targets is scanned again with both, and each image of a
+	// stage that only the worktree target ships goes as a shipped ref on a
+	// worktree Compose file (never as a second use of the same path).
+	both := composeInfo{targets: map[string][]string{}}
+	for _, side := range []composeInfo{ci, ciWorktree} {
+		for df, ts := range side.targets {
+			both.targets[df] = append(both.targets[df], ts...)
+		}
+		both.wildcard = append(both.wildcard, side.wildcard...)
+	}
+	wtBuilds := len(ciWorktree.targets) > 0 || len(ciWorktree.wildcard) > 0
+	var crossed []RefUse
 	for _, path := range dockerfiles {
 		d, err := fileEntry(path)
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			if !inWorktree[path] {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			}
 			broken = append(broken, path)
 			continue
 		}
 		repo := repoOf(path)
 		loc := inventory.Location{Path: path, Repo: repo, Group: groupOf(path)}
-		r, err := scanDockerfile(path, d, loc, ci, lost[repo])
+		side := ci
+		if inWorktree[path] {
+			side = both
+		}
+		r, err := scanDockerfile(path, d, loc, side, lost[repo])
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			if !inWorktree[path] {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", path, err))
+			}
 			broken = append(broken, path)
 			continue
+		}
+		if inWorktree[path] {
+			// Only the use of the file counts. A file that cannot be read
+			// in full gives no proof, as for any other file.
+			if r.unreadable {
+				broken = append(broken, path)
+			}
+			if r.use != nil {
+				u := *r.use
+				u.Worktree = true
+				res.Files = append(res.Files, u)
+			}
+			continue
+		}
+		if wtBuilds && r.use != nil {
+			if r2, err := scanDockerfile(path, d, loc, both, lost[repo]); err == nil && r2.use != nil {
+				for _, ref := range r2.use.Refs {
+					if ref.Role == RoleShipped && !slices.ContainsFunc(r.use.Refs, func(n RefUse) bool { return n.Role == RoleShipped && n.Ref == ref.Ref }) {
+						crossed = append(crossed, RefUse{Ref: ref.Ref, Role: RoleShipped, Image: ref.Image})
+					}
+				}
+			}
 		}
 		if r.problem != "" {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s", path, r.problem))
@@ -815,6 +937,20 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		res.NotChecked = append(res.NotChecked, r.in.NotChecked...)
 		if r.use != nil {
 			res.Files = append(res.Files, *r.use)
+		}
+	}
+	if len(crossed) > 0 {
+		// The host is the first worktree Compose file: its use row is one
+		// that exists already, so no path gets a second row.
+		for i := range res.Files {
+			if res.Files[i].Worktree && res.Files[i].Kind == KindFileCompose {
+				for _, ref := range crossed {
+					if !slices.ContainsFunc(res.Files[i].Refs, func(n RefUse) bool { return n.Role == RoleShipped && n.Ref == ref.Ref }) {
+						res.Files[i].Refs = append(res.Files[i].Refs, ref)
+					}
+				}
+				break
+			}
 		}
 	}
 	res.Read = readInFull(resolved, broken, unread)
@@ -1032,4 +1168,14 @@ func scanDockerfile(path string, d fs.DirEntry, loc inventory.Location, ci compo
 		})
 	}
 	return out, nil
+}
+
+// underAnyPath says whether path is one of the folders or inside one.
+func underAnyPath(path string, folders []string) bool {
+	for _, f := range folders {
+		if path == f || strings.HasPrefix(path, strings.TrimSuffix(f, string(filepath.Separator))+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }

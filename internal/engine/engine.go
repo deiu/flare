@@ -75,7 +75,12 @@ var ErrBadOptions = errors.New("engine: bad options")
 // a component of a lock file in a linked Git worktree carries its branch, and
 // a pnpm package says when the lock file shows it only as an auto-installed
 // peer (agent dry run 2, P6 and P13), so the lock files are read again.
-const cacheVersion = 30
+// Version 31: the code scan skips linked Git worktrees unless the setting is
+// on (R659). The stored things of older builds were made with worktrees
+// read, and a database with no stamp of the setting reads as off, so the bump
+// makes the first recording scan record no done rows for the worktree
+// findings that leave (R661).
+const cacheVersion = 31
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -370,6 +375,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// the home out (ruling R293). Home comes from the options, so that
 	// tests scan a fake home.
 	folders := inventory.ResolveFolders(o.Folders).SkipHomeData(o.Home)
+	// The setting is read at the start of each scan, like the folders. With
+	// it off (the default) the walks do not enter a linked Git worktree
+	// below a chosen folder (ruling R659).
+	if !settings.ScanWorktrees {
+		folders = folders.SkipWorktrees()
+	}
 	chosen := folders
 	if !ownFolders {
 		chosen = inventory.ResolveFolders(settings.Folders)
@@ -638,6 +649,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("the thing marks were not updated: %v", err))
 		}
 	}
+	// The code area and the docker area both list a skipped worktree, so
+	// that each alone does; the person sees it once (ruling R659).
+	out.NotChecked = dedupeWorktrees(out.NotChecked)
 	// The things come after the marks, because a marked finding makes no
 	// thing and its thing is never done, and before the notifications. The
 	// not checked list is complete here (the Go call entries and the
@@ -652,7 +666,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !slices.Equal(settings.Folders, o.Folders) {
 		owner = inventory.ResolveFolders(settings.Folders)
 	}
-	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), !o.NoNotifyState, out.Generated)
+	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), settings.ScanWorktrees, !o.NoNotifyState, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -1541,4 +1555,18 @@ func storeFindings(db *edb.DB, fs []finding.Finding, covered func(key, area, pat
 		})
 	}
 	return db.SaveFindings(rows, covered)
+}
+
+// dedupeWorktrees keeps the first linked_worktree entry of each folder and
+// every other entry as it is.
+func dedupeWorktrees(list []inventory.NotChecked) []inventory.NotChecked {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(list, func(e inventory.NotChecked) bool {
+		if e.Reason != inventory.ReasonLinkedWorktree {
+			return false
+		}
+		dup := seen[e.Location]
+		seen[e.Location] = true
+		return dup
+	})
 }

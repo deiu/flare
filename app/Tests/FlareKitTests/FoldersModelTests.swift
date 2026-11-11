@@ -29,6 +29,9 @@ final class FakeSettingsRunner: SettingsRunning {
         var agentCalls: [Bool] = []
         var setup: Result<String, CommandError> = .success("claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
         var setupReads = 0
+        var scanWorktrees = false
+        var worktreesResult: CommandResult = .done
+        var worktreesCalls: [Bool] = []
     }
 
     private let state: Mutex<State>
@@ -112,13 +115,32 @@ final class FakeSettingsRunner: SettingsRunning {
     /// The number of `agent setup` reads.
     var setupReads: Int { state.withLock { $0.setupReads } }
 
+    /// Whether the engine scans linked Git worktrees now (R660). A test
+    /// sets it to stand in for a change made in a terminal.
+    var scanWorktrees: Bool {
+        get { state.withLock { $0.scanWorktrees } }
+        set { state.withLock { $0.scanWorktrees = newValue } }
+    }
+
+    /// How a worktree change ends; `done` until a test sets another.
+    var worktreesResult: CommandResult {
+        get { state.withLock { $0.worktreesResult } }
+        set { state.withLock { $0.worktreesResult = newValue } }
+    }
+
+    /// Each worktree change, in order: true for on, false for off.
+    var worktreesCalls: [Bool] { state.withLock { $0.worktreesCalls } }
+
     func settings() async -> Result<EngineSettings, CommandError> {
         let (result, gate) = state.withLock { s in
             s.reads += 1
             defer { s.readGate = nil }
             if let error = s.readError { return (Result<EngineSettings, CommandError>.failure(error), s.readGate) }
             return (
-                .success(EngineSettings(agentAccess: s.access, agentAccessSince: s.accessSince, folders: s.stored)),
+                .success(
+                    EngineSettings(
+                        agentAccess: s.access, agentAccessSince: s.accessSince, folders: s.stored,
+                        scanWorktrees: s.scanWorktrees)),
                 s.readGate
             )
         }
@@ -151,6 +173,20 @@ final class FakeSettingsRunner: SettingsRunning {
                 if let error = s.readErrorAfterChange { s.readError = error }
             }
             return s.agentResult
+        }
+    }
+
+    /// worktrees stores the setting as the engine does when the change ends
+    /// `done`. It waits for `gate` as a folder change does.
+    func worktrees(_ on: Bool) async -> CommandResult {
+        if let gate { await gate.wait() }
+        return state.withLock { s in
+            s.worktreesCalls.append(on)
+            if s.worktreesResult == .done {
+                s.scanWorktrees = on
+                if let error = s.readErrorAfterChange { s.readError = error }
+            }
+            return s.worktreesResult
         }
     }
 
@@ -436,4 +472,70 @@ func aRefusedChangeSaysSo(name: String, chosen: [String], command: String?) asyn
     #expect(model.folders == ["/Users/me/work"])
     #expect(model.problem == nil)
     #expect(scans.count == 1)
+}
+
+// The switch "Scan Git worktrees" (R660). A change that the engine stores
+// shows the stored state and starts a scan, as a folder change does
+// (ruling R195), because it changes what the code scan reads. A change that
+// fails keeps the state that the engine stores, says why and starts no
+// scan. A refusal gives the terminal form of the change, where the person
+// types yes. The model reads the engine first, so the rows whose engine
+// stores "on" also show that a read shows the stored state.
+@MainActor
+@Test(arguments: [
+    ("on", false, true, CommandResult.done, true, FoldersProblem?.none, 1),
+    ("off", true, false, .done, false, nil, 1),
+    ("locked", false, true, .locked, false, .locked, 0),
+    ("locked while on", true, false, .locked, true, .locked, 0),
+    ("refused", false, true, .refused("this build of Flare is not signed"), false,
+     .refused(
+        reason: "this build of Flare is not signed",
+        command: "'/Applications/Flare.app/Contents/MacOS/flare-engine' worktrees on"), 0),
+    ("failed", false, true, .failed("flare-engine worktrees: open the database: busy"), false,
+     .failed("flare-engine worktrees: open the database: busy"), 0),
+] as [(String, Bool, Bool, CommandResult, Bool, FoldersProblem?, Int)])
+func aWorktreeChangeShowsWhatTheEngineStores(
+    name: String, stored: Bool, wanted: Bool, result: CommandResult, shown: Bool, problem: FoldersProblem?,
+    wantScans: Int
+) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.scanWorktrees = stored
+    runner.worktreesResult = result
+    let scans = ScanCount()
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker(),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+    ) { scans.count += 1 }
+    await model.load()
+    await model.setWorktrees(wanted)
+    #expect(runner.worktreesCalls == [wanted], "\(name)")
+    #expect(model.scanWorktrees == shown, "\(name)")
+    #expect(model.problem == problem, "\(name)")
+    if problem != nil {
+        #expect(model.problemAtSwitch, "\(name)")
+    }
+    #expect(scans.count == wantScans, "\(name)")
+    #expect(runner.sets.isEmpty, "\(name)")
+}
+
+// The tab shows a problem next to the control that made it (R660): the
+// switch sits under the scrolling list, so a problem of the switch at the
+// end of a long list would be out of sight. A folder change that fails
+// after a failed switch change, even with the same problem, shows in the
+// list again, and a switch change after it moves it back.
+@MainActor
+@Test func aProblemShowsAtTheControlThatMadeIt() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"])
+    runner.worktreesResult = .locked
+    runner.setResult = .locked
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    await model.load()
+    await model.setWorktrees(true)
+    #expect(model.problem == .locked)
+    #expect(model.problemAtSwitch)
+    await model.remove("/Users/me/dev")
+    #expect(model.problem == .locked)
+    #expect(!model.problemAtSwitch)
+    await model.setWorktrees(true)
+    #expect(model.problemAtSwitch)
 }

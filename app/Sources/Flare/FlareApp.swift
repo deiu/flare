@@ -299,11 +299,14 @@ final class AppModel: ObservableObject {
         // says nothing about when the marks were written.
         scheduler.afterResult = { [ignore] result in await ignore.scanEnded(result) }
         self.scheduler = scheduler
-        // A change of the folders asks the scheduler for a scan, so it never
-        // runs next to the app's own scan (ruling R195), and one made while
-        // a scan runs waits for it (R590). The folder list comes only from
-        // the person's action in the Settings window and from the engine;
-        // see FoldersModel.
+        // A change of the folders, or of the switch "Scan Git worktrees"
+        // (R660), asks the scheduler for a scan, so it never runs next to
+        // the app's own scan (ruling R195), and one made while a scan runs
+        // waits for it (R590). Both give the reason `folders`, because the
+        // scheduler has no reason for another setting and both change the
+        // code that the scan reads. The folder list comes only from the
+        // person's action in the Settings window and from the engine; see
+        // FoldersModel.
         folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
             scheduler.request(.folders)
             Task { await eventWatch.reload() }

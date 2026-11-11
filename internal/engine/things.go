@@ -47,8 +47,11 @@ import (
 //     with no done row, because the thing may have left only because the
 //     match or scan rules changed or a filter of the feed removed its
 //     records, and progress must not count it as fixed (rulings R471 and
-//     R521). A feed that names no set differs from a stored set too, and a
-//     sync --reset empties every stamp, which is the safe side;
+//     R521). The same holds when the row was last checked with another
+//     setting "scan worktrees" (its stamp, edb.ThingRow.Worktrees, is not
+//     this scan's setting, ruling R661): a thing may have left only because
+//     its worktree findings were added or removed. A feed that names no set
+//     differs from a stored set too, and a sync --reset empties every stamp, which is the safe side;
 //   - else it is done: the row is dropped and a done row keeps its last time
 //     word.
 //
@@ -91,7 +94,7 @@ import (
 // the new data. The stamp is per row and not one for the table, so that a
 // thing that is never checked again (an image while Docker stays off) does
 // not keep every other thing from being done.
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, worktrees, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, nil, err
@@ -101,6 +104,11 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		return nil, nil, nil, err
 	}
 	rulesChanged := rules != cacheVersion
+	// The setting of this scan, as the row stamp has it (ruling R661).
+	worktreeStamp := "off"
+	if worktrees {
+		worktreeStamp = "on"
+	}
 	feedFilters, err := db.FeedFilters()
 	if err != nil {
 		return nil, nil, nil, err
@@ -137,10 +145,10 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		check := *t
 		check.Paths = paths
 		ok, reason := checked(check)
-		stamp := old.Filters
+		stamp, wtStamp := old.Filters, old.Worktrees
 		if ok {
 			paths = t.Paths
-			stamp = feedFilters
+			stamp, wtStamp = feedFilters, worktreeStamp
 		}
 		// The body is marshalled before NotChecked is set, because the flag
 		// is about this scan and must not come back from the store.
@@ -148,7 +156,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now, Filters: stamp})
+		put = append(put, edb.ThingRow{ID: t.ID, Place: t.Place, Paths: paths, Body: body, SeenAt: now, Filters: stamp, Worktrees: wtStamp})
 		if !ok {
 			t.NotChecked = reason
 		}
@@ -183,7 +191,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 				continue
 			}
 			drop = append(drop, id)
-			if rulesChanged || row.Filters != feedFilters {
+			if rulesChanged || row.Filters != feedFilters || row.Worktrees != worktreeStamp {
 				continue
 			}
 			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})

@@ -96,14 +96,23 @@ func theHeaderKeepsCheckedNextToTheGear(age: Double, name: String) throws {
 // a change that the engine refused, with the reason and the terminal command
 // (ruling R189). The model reads the fake engine before the draw, so the PNG
 // shows the list and not the state before the read.
+// The worktree switch shows off in the first three and on in the fourth
+// (R660), each with its help line. In the last, a switch change that the
+// engine refused shows its reason under the switch, in sight, below a list
+// of seven folders that scrolls.
 @MainActor
 @Test(arguments: [
-    (["/Users/me/dev", "/Users/me/Documents/Projects"], false, "settings-folders"),
-    ([], false, "settings-folders-none"),
-    (["/Users/me/dev"], true, "settings-folders-refused"),
-] as [([String], Bool, String)])
-func theFoldersTabRenders(stored: [String], refused: Bool, name: String) async throws {
+    (["/Users/me/dev", "/Users/me/Documents/Projects"], false, false, false, "settings-folders"),
+    ([], false, false, false, "settings-folders-none"),
+    (["/Users/me/dev"], true, false, false, "settings-folders-refused"),
+    (["/Users/me/dev"], false, true, false, "settings-folders-worktrees-on"),
+    ((1...7).map { "/Users/me/dev/project-\($0)" }, false, false, true, "settings-folders-worktrees-refused"),
+] as [([String], Bool, Bool, Bool, String)])
+func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, switchRefused: Bool, name: String)
+    async throws
+{
     let runner = FakeSettingsRunner(stored: stored)
+    runner.scanWorktrees = worktrees
     let model = FoldersModel(
         runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/work", directoryHint: .isDirectory)]),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
@@ -111,6 +120,10 @@ func theFoldersTabRenders(stored: [String], refused: Bool, name: String) async t
     if refused {
         runner.setResult = .refused("this build of Flare is not signed")
         await model.add()
+    }
+    if switchRefused {
+        runner.worktreesResult = .refused("this build of Flare is not signed")
+        await model.setWorktrees(true)
     }
     let size = try renderSettings(FoldersTab(model: model), name: name)
     #expect(size.width == settingsWidth)

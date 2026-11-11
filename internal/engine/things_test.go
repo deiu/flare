@@ -625,7 +625,7 @@ func TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone(t *testing.T) {
 	}
 	hidden := []finding.Finding{{Key: key, Tier: finding.Hidden}}
 	checked := func(things.Thing) (bool, string) { return true, "" }
-	list, done, _, err := thingStep(db, hidden, nil, checked, []string{"/code/app"}, true, now.Add(time.Hour))
+	list, done, _, err := thingStep(db, hidden, nil, checked, []string{"/code/app"}, false, true, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

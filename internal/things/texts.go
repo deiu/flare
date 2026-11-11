@@ -67,6 +67,7 @@ var sentences = map[string]string{
 	inventory.ReasonFolderNotFound:         "Flare could not find this code folder. Its disk may not be connected, or the folder was moved. Flare keeps its last problems until you remove the folder from Flare's code folders.",
 	inventory.ReasonFolderNotReadable:      "Flare has no permission to read this code folder. Give Flare access in System Settings, Privacy & Security, Files and Folders or Full Disk Access, or check the permissions of the folder. Flare keeps its last problems until it can read the folder.",
 	inventory.ReasonCloudFolderNotWalked:   "This is a cloud folder. Flare does not look inside cloud folders on its own, because that can download files. Add the folders with your code to Flare's code folders to check them.",
+	inventory.ReasonLinkedWorktree:         "This is a linked Git worktree. Flare skips worktrees, because a flaw on a branch reaches your main folder only through a merge, and Flare sees it then. Turn on \"Scan Git worktrees\" in the Settings of Flare to check them.",
 	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
 	inventory.ReasonKernelHeaders:          "Kernel headers: a container uses the host's kernel. Flare did not check these packages of the image, because the headers hold no running code.",
 	inventory.ReasonImageNotPulled:         "Image not pulled: Flare has no package data for this image. Pull it with docker pull, and the next scan checks it.",

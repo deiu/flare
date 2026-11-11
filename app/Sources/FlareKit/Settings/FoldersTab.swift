@@ -3,8 +3,8 @@ import SwiftUI
 // The Code folders tab of the Settings window (app stages 3 and 4 plan,
 // Task 16; rulings R191, R195 and R199): the folders whose lock files Flare
 // reads, with "Add folder…" (the macOS open panel) and a remove button on
-// each folder. The model decides what each action runs; this view only
-// shows it.
+// each folder, and under them the switch "Scan Git worktrees" (R660). The
+// model decides what each action runs; this view only shows it.
 
 /// FoldersTab is the second tab of the Settings window.
 struct FoldersTab: View {
@@ -54,10 +54,18 @@ struct FoldersTab: View {
                             Task { await model.remove(folder) }
                         }
                     }
-                    if let problem = model.problem {
+                    if let problem = model.problem, !model.problemAtSwitch {
                         ProblemLine(problem: problem)
                     }
                 }
+            }
+            // The switch sits under the list and not in it, so a long list
+            // never scrolls it out of sight. Its own problem shows right
+            // under it for the same reason; the list then takes less room
+            // and scrolls.
+            WorktreesRow(model: model)
+            if let problem = model.problem, model.problemAtSwitch {
+                ProblemLine(problem: problem)
             }
         }
         .padding(.vertical, 8)
@@ -71,8 +79,55 @@ struct FoldersTab: View {
 
     /// The height of the tab in points: the add row, three folders and a
     /// refused change with its command show whole, or seven folders with no
-    /// problem (ruling R296).
-    static let height: CGFloat = 400
+    /// problem (ruling R296), and the worktree switch under them (R660). A
+    /// problem of the switch shows under the switch, and the list above
+    /// it scrolls.
+    static let height: CGFloat = 470
+}
+
+/// WorktreesRow is the switch "Scan Git worktrees" (R660). The switch shows
+/// the state that the engine stores and changes only when the engine
+/// stored the change; a failure shows in the problem line of the list.
+private struct WorktreesRow: View {
+    @ObservedObject var model: FoldersModel
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Scan Git worktrees")
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(Theme.text)
+                Text(
+                    model.scanWorktrees
+                        ? "Flare also scans each linked worktree of a repo."
+                        : "Flare scans the main checkout of each repo, and lists its linked worktrees as not checked."
+                )
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Toggle("Scan Git worktrees", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(model.busy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    /// isOn asks the model for the change and does not set the state
+    /// itself, so the switch goes back when the engine does not store it.
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: { model.scanWorktrees },
+            set: { wanted in
+                guard wanted != model.scanWorktrees else { return }
+                Task { await model.setWorktrees(wanted) }
+            })
+    }
 }
 
 /// FolderRow is one code folder with its remove button. Removing needs no

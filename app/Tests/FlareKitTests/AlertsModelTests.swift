@@ -112,15 +112,25 @@ import Testing
       "folders": [
         "/Users/me/dev",
         "/Users/me/Documents/a,b"
-      ]
+      ],
+      "scan_worktrees": true
     }
-    """#, true, Date?.some(Date(timeIntervalSince1970: 1_793_957_415.123)), ["/Users/me/dev", "/Users/me/Documents/a,b"]),
-    ("access off", #"{"agent_access": false, "agent_access_since": null, "folders": []}"#, false, nil, []),
-] as [(String, String, Bool, Date?, [String])])
-func decodesTheSettings(name: String, json: String, access: Bool, since: Date?, folders: [String]) throws {
+    """#, true, Date?.some(Date(timeIntervalSince1970: 1_793_957_415.123)), ["/Users/me/dev", "/Users/me/Documents/a,b"],
+     true),
+    ("access off",
+     #"{"agent_access": false, "agent_access_since": null, "folders": [], "scan_worktrees": false}"#, false, nil, [],
+     false),
+    // An engine of a build before R660 writes no scan_worktrees; the
+    // switch then shows the default of the setting, off.
+    ("an older engine", #"{"agent_access": false, "agent_access_since": null, "folders": []}"#, false, nil, [], false),
+] as [(String, String, Bool, Date?, [String], Bool)])
+func decodesTheSettings(name: String, json: String, access: Bool, since: Date?, folders: [String], worktrees: Bool)
+    throws
+{
     let settings = try decodeSettings(Data(json.utf8))
     #expect(settings.agentAccess == access, "\(name)")
     #expect(settings.folders == folders, "\(name)")
+    #expect(settings.scanWorktrees == worktrees, "\(name)")
     switch (settings.agentAccessSince, since) {
     case (nil, nil): break
     case (let got?, let want?):

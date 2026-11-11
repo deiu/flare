@@ -281,8 +281,10 @@ const (
 // of the image, sorted. Built says that the image has no registry digest:
 // it was built on this Mac. Repo and Build link a built image to the repo
 // that builds it, only on evidence (R561). Pull is the reference that
-// docker pull may fetch (R575), "" when none is proven. No field holds the
-// text of an image label.
+// docker pull may fetch (R575), "" when none is proven. Froms and Compose
+// hold only the files of the chosen folders: a skipped worktree (R659) can
+// make the image used or a build stage image with nothing in Froms. No field
+// holds the text of an image label.
 type DockerUse struct {
 	Use        string         `json:"use,omitempty"`
 	Tags       []string       `json:"tags,omitempty"`
@@ -454,6 +456,11 @@ const (
 	// only in a scan where Docker answered, and never for a reference with a
 	// variable.
 	ReasonImageNotPulled = "image_not_pulled"
+	// ReasonLinkedWorktree marks a linked Git worktree below a chosen code
+	// folder that the walk did not enter, because the setting "scan
+	// worktrees" is off (the default, ruling R659). A flaw on a branch
+	// reaches the main tree only through a merge, and Flare sees it then.
+	ReasonLinkedWorktree = "linked_worktree"
 )
 
 // Reasons lists every reason code above. The MCP tool flare_not_checked
@@ -465,5 +472,5 @@ var Reasons = []string{
 	ReasonDockerNotRunning, ReasonImageTooLarge, ReasonLinkNotFollowed, ReasonGoCallCheckFailed,
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
-	ReasonKernelHeaders, ReasonSourceLeftOut, ReasonImageNotPulled,
+	ReasonKernelHeaders, ReasonSourceLeftOut, ReasonImageNotPulled, ReasonLinkedWorktree,
 }

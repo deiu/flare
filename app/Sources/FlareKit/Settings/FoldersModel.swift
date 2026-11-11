@@ -49,8 +49,9 @@ public enum FoldersProblem: Sendable, Equatable {
     }
 }
 
-/// FoldersModel is the Code folders tab: the stored folders, and the add and
-/// remove actions.
+/// FoldersModel is the Code folders tab: the stored folders, the add and
+/// remove actions, and the switch that says whether the code scan reads
+/// linked Git worktrees (R660).
 @MainActor
 public final class FoldersModel: ObservableObject {
     /// The line of a list with no folder.
@@ -58,8 +59,23 @@ public final class FoldersModel: ObservableObject {
 
     /// The folders as the engine stores them, in their order.
     @Published public private(set) var folders: [String] = []
+    /// Whether the code scan also reads each linked Git worktree, as the
+    /// engine stores it (R660). The switch shows only this value, so it
+    /// never shows a state that the engine did not store.
+    @Published public private(set) var scanWorktrees = false
     /// Why the last action changed nothing, or nil.
-    @Published public private(set) var problem: FoldersProblem?
+    @Published public private(set) var problem: FoldersProblem? {
+        // Each problem notes the action that set it, so the tab can show
+        // it next to the control that the person used (R660).
+        didSet { problemAtSwitch = inSwitchChange }
+    }
+    /// True when the worktree switch set `problem`. The switch sits under
+    /// the scrolling folder list, so the tab shows its problem under the
+    /// switch, where a list of many folders cannot push it out of sight.
+    @Published public private(set) var problemAtSwitch = false
+    /// True while setWorktrees runs, so the didSet of `problem` can tell
+    /// a problem of the switch from one of the folders.
+    private var inSwitchChange = false
     /// True while an action reads or changes the folders. The tab turns its
     /// buttons off then, and a second action does nothing, so the app never
     /// runs a second engine process that would only meet the lock.
@@ -150,6 +166,49 @@ public final class FoldersModel: ObservableObject {
         await change(to: list)
     }
 
+    /// setWorktrees turns the scan of linked Git worktrees on or off (R660)
+    /// with `worktrees on --app` or `worktrees off --app`. The press on the
+    /// switch is the confirmation, as the open panel is for a folder: the
+    /// setting only widens or narrows the code that the scans read, inside
+    /// the folders that the person chose. It reads nothing first, because
+    /// the command sets the state and does not toggle it.
+    public func setWorktrees(_ on: Bool) async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        inSwitchChange = true
+        defer {
+            busy = false
+            inSwitchChange = false
+        }
+        switch await runner.worktrees(on) {
+        case .done:
+            problem = nil
+            scanWorktrees = on
+            // The change is stored; a read after it that fails says nothing
+            // about the change, so the switch keeps the state that it sent.
+            if case .success(let settings) = await runner.settings() {
+                scanWorktrees = settings.scanWorktrees
+            }
+            // The scan reads or skips the worktrees at once, and the app's
+            // watch list follows the code folders, as after a folder change
+            // (ruling R195).
+            scanNow()
+        case .locked:
+            problem = .locked
+        case .refused(let reason):
+            // The engine takes the same change in a terminal, where the
+            // person types yes, as for a folder change (ruling R189).
+            problem = .refused(reason: reason, command: worktreesCommand(on))
+        case .failed(let line):
+            problem = .failed(line)
+        case .changed:
+            // Only an ignore gives exit 7; a worktree change never does, so
+            // it is a failure like any other unknown end.
+            problem = .failed("Flare could not change the worktree setting (exit 7)")
+        }
+    }
+
     /// read gives the folders that the engine stores now and shows them, or
     /// nil after it shows why it could not. Each change starts from this
     /// read and not from the list on screen: a terminal may have changed the
@@ -165,6 +224,7 @@ public final class FoldersModel: ObservableObject {
         switch result {
         case .success(let settings):
             folders = settings.folders
+            scanWorktrees = settings.scanWorktrees
             return settings.folders
         case .failure(.locked):
             problem = .locked
@@ -224,6 +284,17 @@ public final class FoldersModel: ObservableObject {
         guard carried, !([enginePath] + list).contains(where: Self.hasControl) else { return nil }
         let quote = Copied.shellQuote
         return "\(quote(enginePath)) folders set \(quote(list.joined(separator: ",")))"
+    }
+
+    /// worktreesCommand gives the command that sets the worktree setting
+    /// from a terminal, where the person types yes. Only the engine path is
+    /// text from outside, so it gets the same control character check as
+    /// the folder command.
+    private func worktreesCommand(_ on: Bool) -> String? {
+        guard let engine else { return nil }
+        let enginePath = engine.path(percentEncoded: false)
+        guard !Self.hasControl(enginePath) else { return nil }
+        return "\(Copied.shellQuote(enginePath)) worktrees \(on ? "on" : "off")"
     }
 
     /// hasControl says whether `text` holds a control character (Unicode

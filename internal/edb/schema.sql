@@ -199,7 +199,8 @@ CREATE TABLE IF NOT EXISTS things (
     paths   TEXT NOT NULL,
     body    TEXT NOT NULL,
     seen_at TEXT NOT NULL,
-    filters TEXT NOT NULL DEFAULT ''
+    filters TEXT NOT NULL DEFAULT '',
+    worktrees TEXT NOT NULL DEFAULT ''
 ) WITHOUT ROWID;
 
 -- The things that were done (the update happened), with the time word of the

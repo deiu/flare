@@ -257,3 +257,49 @@ func TestDamagedThingRowsDoNotStopTheRead(t *testing.T) {
 		t.Errorf("Tomorrows = %+v, %v; want both marks, the damaged one with the zero end time", marks, err)
 	}
 }
+
+// TestAThingsTableOfAnOlderBuildGetsTheWorktreesColumn checks ruling R661:
+// the row stamp of the setting "scan worktrees" is a column that Open adds to
+// a table made before it, with no schema version. An old row reads as "",
+// which no scan's setting equals, and a new row keeps its stamp.
+func TestAThingsTableOfAnOlderBuildGetsTheWorktreesColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSaveThings(t, d, []ThingRow{thing("old")}, nil, nil)
+	d.Close()
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`ALTER TABLE things DROP COLUMN worktrees`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got, _, err := d.Things()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["old"].Worktrees != "" {
+		t.Errorf("stamp of the old row = %q, want empty", got["old"].Worktrees)
+	}
+	fresh := thing("new")
+	fresh.Worktrees = "on"
+	mustSaveThings(t, d, []ThingRow{fresh}, nil, nil)
+	if got, _, _ = d.Things(); got["new"].Worktrees != "on" {
+		t.Errorf("stamp of the new row = %q, want on", got["new"].Worktrees)
+	}
+	fresh.Worktrees = "off"
+	mustSaveThings(t, d, []ThingRow{fresh}, nil, nil)
+	if got, _, _ = d.Things(); got["new"].Worktrees != "off" {
+		t.Errorf("stamp of the row after a second save = %q, want off", got["new"].Worktrees)
+	}
+}

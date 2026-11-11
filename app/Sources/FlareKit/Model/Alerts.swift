@@ -119,8 +119,9 @@ public func decodeSummary(_ data: Data) throws -> SummaryOutput {
 }
 
 /// EngineSettings is what `flare-engine settings` prints (ruling R192): the
-/// agent access, the time it was turned on, and the code folders that a
-/// scan given none reads. The Settings window shows them.
+/// agent access, the time it was turned on, the code folders that a scan
+/// given none reads, and whether the code scan reads linked Git worktrees
+/// (R660). The Settings window shows them.
 public struct EngineSettings: Decodable, Sendable, Equatable {
     /// True when a local agent may read Flare's results (engine design 12).
     public let agentAccess: Bool
@@ -129,11 +130,16 @@ public struct EngineSettings: Decodable, Sendable, Equatable {
     /// The code folders as the engine stores them: absolute paths, in the
     /// order that the person added them.
     public let folders: [String]
+    /// True when the code scan also reads each linked Git worktree; false
+    /// when it reads only the main checkout of each repo and lists the
+    /// worktrees as not checked (R660).
+    public let scanWorktrees: Bool
 
     enum CodingKeys: String, CodingKey {
         case folders
         case agentAccess = "agent_access"
         case agentAccessSince = "agent_access_since"
+        case scanWorktrees = "scan_worktrees"
     }
 }
 
@@ -149,6 +155,12 @@ extension EngineSettings {
         // read, so reading "none" here would remove every stored folder at
         // the next add.
         folders = try c.decode([String].self, forKey: .folders)
+        // The engine always writes the field. Only an engine of a build
+        // before R660 leaves it out, and the app bundle carries its own
+        // engine, so that happens only in development; the switch then shows
+        // the default of the setting, off. A change sends the state that the
+        // person chose, never one derived from this value.
+        scanWorktrees = try c.decodeIfPresent(Bool.self, forKey: .scanWorktrees) ?? false
     }
 }
 
