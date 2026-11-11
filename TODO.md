@@ -42,7 +42,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | Task | State | Commits |
 |---|---|---|
 | 1. The manifest check | Done, reviewed | `0f5727c`, `cfd0433` |
-| 2. The watch list and the names that count | Not started | |
+| 2. The watch list and the names that count | Done, reviewed | `c02da33`, `7ee5767`, `56c7ac2` |
 | 3. The Docker event stream | Not started | |
 | 4. The scheduler merges, queues and keeps a daily scan | Not started | |
 | 5. The engine commands in the runner | Not started | |
@@ -51,6 +51,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 | 8. The switch, the reason line and the wiring | Not started | |
 | 9. Docs | Not started | |
 
+- Rulings made during the build (Task 9 writes them): Task 1: on a 304 the check does not verify the stored manifest again (one request, R585); cost: after a key change it says "not newer" until the next sync. Task 2 for Task 6: FSEvents gets no exclusion that holds a chosen code folder, and `classify` lets the deepest code folder win, so a chosen folder inside `~/Library` (iCloud Drive) still gives events; the token format of `watch-cases.json` is a path or `<token>:<rest>` with `app0`, `app1`, `code0`, `code1`.
 - The owner questions below move to `docs/DECISIONS.md` section 4 in Task 9. **Owner questions from the plan:** with the 4-hour timer gone (R593), a change of macOS, Safari, a runtime or an extension can wait up to 24 hours for a scan (the spec watches only apps, Homebrew, code and Docker); the header can say "Checked 20 hours ago" on a healthy Mac (R594); a container start or stop starts no scan.
 
 ## 4. Small follow-ups (no design needed; `docs/DECISIONS.md`, Next, item 15)
