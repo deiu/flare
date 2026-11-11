@@ -29,6 +29,11 @@ struct FlareApp: App {
                     // (NSWorkspace); the render tests give a fixed source.
                     .environment(\.iconSource, WorkspaceIcons())
             }
+            // The panel can keep its old height when the content gets
+            // shorter, with the content in its middle (R663). The fit wraps
+            // all the content of the panel, because it measures the height
+            // that the whole content asks for.
+            .fitsPanelToContent()
         } label: {
             // The image has no count, so the label says it (ruling R423).
             Image(nsImage: MenuIcon.image(for: model.presenter.screen.icon))

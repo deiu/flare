@@ -1,0 +1,191 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import FlareKit
+
+// The popover's panel takes the height of its content (ruling R663). The
+// owner saw the panel stay tall after its content got shorter, with the
+// content in its middle. The real MenuBarExtra panel cannot be made in a
+// unit test, so these tests use a panel whose hosting view does not size
+// it, as the panel that kept its old height.
+
+/// Rows is the content of the test panel: a number of rows that the test
+/// changes, as a scan changes the things of the popover.
+@MainActor
+private final class Rows: ObservableObject {
+    @Published var count: Int
+    init(_ count: Int) { self.count = count }
+}
+
+/// RowsView is a view of `rows.count` rows of 24 points.
+private struct RowsView: View {
+    @ObservedObject var rows: Rows
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<rows.count, id: \.self) { index in
+                Text("Row \(index)").frame(height: 24)
+            }
+        }
+        .frame(width: 360)
+    }
+}
+
+/// hostedPanel puts `view` in a window of `kind` whose hosting view does
+/// not size the window. The window is never shown.
+@MainActor
+private func hostedPanel(
+    _ view: some View, kind: NSWindow.Type, height: CGFloat, style: NSWindow.StyleMask = [.borderless]
+) -> (NSWindow, NSView) {
+    let hosting = NSHostingView(rootView: view)
+    hosting.sizingOptions = []
+    let window = kind.init(
+        contentRect: NSRect(x: 100, y: 200, width: 360, height: height), styleMask: style,
+        backing: .buffered, defer: false)
+    window.contentView = hosting
+    return (window, hosting)
+}
+
+/// room is the height that the content can use: the hosting view's height
+/// less its safe area, which holds a title bar that the content runs under.
+@MainActor
+private func room(_ hosting: NSView) -> CGFloat {
+    hosting.frame.height - hosting.safeAreaInsets.top - hosting.safeAreaInsets.bottom
+}
+
+/// fits lays out `hosting` and gives the other tasks turns until the
+/// content has a room of `height`, and records an issue after a bound.
+@MainActor
+private func fits(_ hosting: NSView, height: CGFloat) async {
+    for _ in 0..<2_000 {
+        hosting.layoutSubtreeIfNeeded()
+        if room(hosting) == height { return }
+        await Task.yield()
+    }
+    Issue.record("the content has \(room(hosting)) points, not \(height)")
+}
+
+/// turns gives the queued tasks of the fitter their turns, with layout,
+/// and no sleep.
+@MainActor
+private func turns(_ hosting: NSView) async {
+    for _ in 0..<200 {
+        hosting.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+}
+
+// The popover's panel gives its content the content's height, with its top
+// edge in place under the menu bar: when the content gets shorter while it
+// shows, and when something gives the panel its old height again, as an
+// open of the MenuBarExtra panel can. The style of the real panel is not
+// known, so a panel whose content runs under its title bar must give the
+// content its whole height inside the safe area. A plain titled panel has
+// no safe area in its content view, so it would test nothing that the
+// borderless row does not.
+@MainActor
+@Test(arguments: [NSWindow.StyleMask.borderless, [.titled, .fullSizeContentView]] as [NSWindow.StyleMask])
+func thePopoverPanelTakesTheHeightOfItsContentAndKeepsItsTop(style: NSWindow.StyleMask) async throws {
+    let rows = Rows(20)
+    let (panel, hosting) = hostedPanel(
+        RowsView(rows: rows).fitsPanelToContent(), kind: NSPanel.self, height: 900, style: style)
+    let top = panel.frame.maxY
+    await fits(hosting, height: 20 * 24)
+    #expect(panel.frame.maxY == top)
+    rows.count = 4
+    await fits(hosting, height: 4 * 24)
+    #expect(panel.frame.maxY == top)
+    // The fitter's own resizes are done before the resize from outside, so
+    // that resize is the one that the allowance must answer.
+    await turns(hosting)
+    panel.setFrame(NSRect(x: 100, y: top - 700, width: 360, height: 700), display: false)
+    await fits(hosting, height: 4 * 24)
+    #expect(panel.frame.maxY == top)
+    rows.count = 10
+    await fits(hosting, height: 10 * 24)
+    #expect(panel.frame.maxY == top)
+}
+
+// An open gives one more fit after the allowance for resizes from outside
+// is used up: MenuBarExtra can give the panel its old height when it opens.
+@MainActor
+@Test func anOpenOfThePanelFitsItAgain() async throws {
+    let (panel, hosting) = hostedPanel(RowsView(rows: Rows(4)).fitsPanelToContent(), kind: NSPanel.self, height: 900)
+    let top = panel.frame.maxY
+    await fits(hosting, height: 4 * 24)
+    await turns(hosting)
+    // The first resize from outside uses the allowance; the second stays.
+    panel.setFrame(NSRect(x: 100, y: top - 700, width: 360, height: 700), display: false)
+    await fits(hosting, height: 4 * 24)
+    await turns(hosting)
+    panel.setFrame(NSRect(x: 100, y: top - 700, width: 360, height: 700), display: false)
+    await turns(hosting)
+    #expect(room(hosting) == 700)
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
+    await fits(hosting, height: 4 * 24)
+    #expect(panel.frame.maxY == top)
+}
+
+// Another writer of the frame that wants another height (MenuBarExtra
+// itself, or a container with insets) does not start an endless fight: the
+// panel gets one more fit after a resize from outside, and then the other
+// writer keeps its height.
+@MainActor
+@Test func aPanelThatAnotherWriterResizesStopsFitting() async throws {
+    let (panel, hosting) = hostedPanel(RowsView(rows: Rows(10)).fitsPanelToContent(), kind: NSPanel.self, height: 900)
+    let wanted: CGFloat = 10 * 24 + 16
+    var resizes = 0
+    // The other writer answers each resize, after it, with its own height.
+    let observer = NotificationCenter.default.addObserver(
+        forName: NSWindow.didResizeNotification, object: panel, queue: nil
+    ) { _ in
+        MainActor.assumeIsolated {
+            resizes += 1
+            Task { @MainActor in
+                guard panel.frame.height != wanted else { return }
+                let top = panel.frame.maxY
+                panel.setFrame(NSRect(x: 100, y: top - wanted, width: 360, height: wanted), display: false)
+            }
+        }
+    }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    for _ in 0..<2_000 {
+        hosting.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    #expect(resizes <= 6, "\(resizes) resizes")
+    #expect(panel.frame.height == wanted)
+}
+
+/// ContentFrame keeps the last frame of the test content.
+@MainActor
+private final class ContentFrame {
+    var frame = CGRect.zero
+}
+
+// The content sits at the top of the room that its window gives, also when
+// no fit happens, as in a window that is not a panel: a host puts a shorter
+// view in the middle of its room, the gap that the owner saw.
+@MainActor
+@Test func theContentSitsAtTheTopOfItsRoomWithoutAFit() async throws {
+    let content = ContentFrame()
+    let view = RowsView(rows: Rows(4))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { content.frame = $0 }
+        .fitsPanelToContent()
+    let (window, hosting) = hostedPanel(view, kind: NSWindow.self, height: 900)
+    await turns(hosting)
+    #expect(window.frame.height == 900)
+    #expect(abs(content.frame.minY - hosting.safeAreaInsets.top) < 0.5)
+    #expect(abs(content.frame.height - 4 * 24) < 0.5)
+}
+
+// Only a panel is resized: a plain window, as the Settings window, keeps
+// the size that SwiftUI gives it.
+@MainActor
+@Test func aWindowThatIsNotAPanelKeepsItsHeight() async throws {
+    let (window, hosting) = hostedPanel(RowsView(rows: Rows(4)).fitsPanelToContent(), kind: NSWindow.self, height: 900)
+    await turns(hosting)
+    #expect(window.frame.height == 900)
+}
