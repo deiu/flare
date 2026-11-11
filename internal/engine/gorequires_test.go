@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,13 @@ func (r recordMap) RecordsFor(_, name string) ([]feed.Record, error) { return r[
 type noRecords struct{}
 
 func (noRecords) RecordsFor(string, string) ([]feed.Record, error) { return nil, nil }
+
+// failingRecords is a source whose read of records fails.
+type failingRecords struct{}
+
+func (failingRecords) RecordsFor(string, string) ([]feed.Record, error) {
+	return nil, errors.New("database is locked")
+}
 
 // goRecord is a record of one Go module with one interval: introduced and,
 // when fixed is not empty, fixed.
@@ -398,6 +406,60 @@ func TestBothGoGetNotesComeWhenAStepNamesSeveralModulesAndOtherStepsExist(t *tes
 	for _, s := range folder.Steps {
 		if slices.Contains(s.Notes, finding.GoGetSetsNote) || slices.Contains(s.Notes, finding.GoGetNamesNote) {
 			t.Errorf("%s step notes = %q, want no go get note for one module", s.Kind, s.Notes)
+		}
+	}
+}
+
+// TestAGoTargetIsNotRaisedWhenItsRecordsCannotBeRead checks that R641 raises
+// only a version that it checked: with a read error of the records, the
+// target stays and the notes of R642 are there.
+func TestAGoTargetIsNotRaisedWhenItsRecordsCannotBeRead(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0")}
+	applyGoRequires(failingRecords{}, ms, cache)
+	if ms[1].Target != nil {
+		t.Errorf("target = %+v, want none", ms[1].Target)
+	}
+	fs, _ := goPlanOf(t, ms)
+	if a := actionOf(t, fs, "example.com/b"); a.Command != "go get 'example.com/b@v1.1.0'" || !slices.Contains(a.Steps, finding.GoGetSetsNote) {
+		t.Errorf("action = %+v, want the own fix and the notes of R642", a)
+	}
+}
+
+// TestOnlyTheGoVersionThatThePlanInstallsRaisesAModule checks that the lower
+// fix of a module with two flaws proves nothing: a has a fix at 1.2.0 whose
+// go.mod needs b 1.3.0 and a fix at 1.9.0 that the plan installs, whose go.mod
+// does not, so b stays at its own fix.
+func TestOnlyTheGoVersionThatThePlanInstallsRaisesAModule(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	writeCachedMod(t, cache, "example.com/a", "v1.9.0", "module example.com/a\n")
+	second := goMatch("example.com/a", "1.9.0")
+	second.Record.ID = "GO-second"
+	ms := []match.Match{goMatch("example.com/a", "1.2.0"), second, goMatch("example.com/b", "1.1.0")}
+	applyGoRequires(noRecords{}, ms, cache)
+	if ms[2].Target != nil {
+		t.Errorf("target of b = %+v, want none: the plan installs a 1.9.0, which does not need b 1.3.0", ms[2].Target)
+	}
+}
+
+// TestAGoRaiseGoesBackWhenNoFinalVersionNeedsIt checks that a note never
+// names a version that was not shown to need the raise: a needs b at 1.2.0,
+// and c, raised for b, raises a to 1.4.0 whose go.mod no longer needs b. The
+// raise of b has no cause, so it goes back, and so do the raises that rested
+// on it.
+func TestAGoRaiseGoesBackWhenNoFinalVersionNeedsIt(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	writeCachedMod(t, cache, "example.com/a", "v1.4.0", "module example.com/a\n")
+	writeCachedMod(t, cache, "example.com/b", "v1.3.0", "module example.com/b\n\nrequire example.com/c v1.5.0\n")
+	writeCachedMod(t, cache, "example.com/c", "v1.5.0", "module example.com/c\n\nrequire example.com/a v1.4.0\n")
+	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0"), goMatch("example.com/c", "1.1.0")}
+	applyGoRequires(noRecords{}, ms, cache)
+	for _, m := range ms {
+		if m.Target != nil {
+			t.Errorf("target of %s = %+v, want none", m.Component.Name, m.Target)
 		}
 	}
 }

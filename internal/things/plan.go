@@ -462,13 +462,14 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	liftLockstep(g.rows)
 	// The row of a name in this folder, for what a step needs to know about
 	// a package that is not its own (the pnpm group of a holder, R646).
-	rowOf := func(name string) *planRow {
+	rowOf := func(name string) []*planRow {
+		var out []*planRow
 		for _, r := range g.rows {
 			if r.c.Name == name && r.coveredBy == nil {
-				return r
+				out = append(out, r)
 			}
 		}
-		return nil
+		return out
 	}
 	f := g.folder
 	byKind := map[string][]*planRow{}
@@ -706,7 +707,7 @@ func lastCheck(steps []PlanStep) {
 // update step of the folder by name, for a refresh of a package whose parent
 // that step moves. goGets says which modules the go get steps of the folder
 // change, in every step.
-func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow, rowOf func(string) *planRow, goGets goGetScope) PlanStep {
+func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow, rowOf func(string) []*planRow, goGets goGetScope) PlanStep {
 	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	switch kind {
 	case StepUpdate:
@@ -805,8 +806,8 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			}
 			notes.add(n, r.c.Name, r.to)
 		}
-		if n := raiseNoteOf(r); n != "" {
-			notes.add(n, r.c.Name, r.to)
+		if n, cause := raiseOf(r); n != "" {
+			notes.addCaused(n, r.c.Name, r.to, cause, slices.ContainsFunc(rows, func(o *planRow) bool { return o.c.Name == cause }))
 		}
 		if p.OverrideBlocked {
 			// Its override exists, and its note says to change it, so the
@@ -830,10 +831,16 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		}
 	}
 	for _, h := range pending {
-		if hasArg(cmds, h.Command) {
+		holder := rowOf(h.Name)
+		// A holder that the remove step removes is not updated.
+		if hasArg(cmds, h.Command) || slices.ContainsFunc(holder, func(r *planRow) bool { return r.kind == StepRemove }) {
 			continue
 		}
-		cmds = addCommand(cmds, h.Name, h.Command, holderGroup(f.Tool, h.Holder, rowOf(h.Name)), h.tier)
+		var row *planRow
+		if len(holder) > 0 {
+			row = holder[0]
+		}
+		cmds = addCommand(cmds, h.Name, h.Command, holderGroup(f.Tool, h.Holder, row), h.tier)
 	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.addList(notes)
@@ -1040,6 +1047,12 @@ type stepNote struct {
 	// named is set for a note that never holds the name (UnsafeNote), so
 	// the names always go in front of it.
 	named bool
+	// also are owners that are not names of the note: the packages that the
+	// note explains although it is written for one name (addCaused).
+	also []string
+	// general is set for a note that has no owner, although one name wrote
+	// it, so the short form never cuts it.
+	general bool
 }
 
 // noteList holds the notes of a step in the order of their first package.
@@ -1052,6 +1065,25 @@ func (l *noteList) add(text, name, to string) {
 		t = replaceToken(t, to, "<version>", versionInside, versionAfter)
 	}
 	l.put(&stepNote{template: t, names: []string{name}, texts: []string{text}})
+}
+
+// addCaused puts the note of one package that another package of the step
+// causes: both own it, so it stays while either of them is shown. A cause
+// that is no row of the step is no owner, and then the note is general, as a
+// note with no package to keep it would be cut with its package while the
+// command that needs it stays.
+func (l *noteList) addCaused(text, name, to, cause string, causeInStep bool) {
+	t := replaceToken(text, name, "<name>", nameInside, nameAfter)
+	if to != "" {
+		t = replaceToken(t, to, "<version>", versionInside, versionAfter)
+	}
+	n := &stepNote{template: t, names: []string{name}, texts: []string{text}}
+	if causeInStep {
+		n.also = []string{cause}
+	} else {
+		n.general = true
+	}
+	l.put(n)
 }
 
 // addNamed puts a note that the names go in front of.
@@ -1067,8 +1099,13 @@ func (l *noteList) addOwn(text, name string) {
 
 func (l *noteList) put(n *stepNote) {
 	for _, have := range *l {
-		if have.template != n.template || have.named != n.named {
+		if have.template != n.template || have.named != n.named || have.general != n.general {
 			continue
+		}
+		for _, a := range n.also {
+			if !slices.Contains(have.also, a) {
+				have.also = append(have.also, a)
+			}
 		}
 		if !slices.Contains(have.names, n.names[0]) {
 			have.names = append(have.names, n.names[0])
@@ -1089,6 +1126,14 @@ func (l noteList) render() []string {
 	return out
 }
 
+// ownersOf are the packages that a note was written for.
+func ownersOf(n *stepNote) []string {
+	if n.general {
+		return []string{}
+	}
+	return append(slices.Clone(n.names), n.also...)
+}
+
 // renderOwned is render with the names of the packages that each note was
 // written for, in the same order. The owners come from the packages that
 // added the note, never from the words of the note (R648).
@@ -1099,18 +1144,18 @@ func (l noteList) renderOwned() ([]string, [][]string) {
 		switch {
 		case n.named:
 			out = append(out, listNames(n.names)+": "+n.template)
-			owners = append(owners, n.names)
+			owners = append(owners, ownersOf(n))
 		case !strings.Contains(n.template, "<name>"):
 			out = append(out, n.texts[0])
-			owners = append(owners, n.names)
+			owners = append(owners, ownersOf(n))
 		case len(n.names) == 1:
 			for _, t := range n.texts {
 				out = append(out, t)
-				owners = append(owners, n.names)
+				owners = append(owners, ownersOf(n))
 			}
 		default:
 			out = append(out, listNames(n.names)+": "+n.template)
-			owners = append(owners, n.names)
+			owners = append(owners, ownersOf(n))
 		}
 	}
 	return out, owners
@@ -1242,7 +1287,7 @@ func commandTiers(cmds []planCommand) []string {
 // when it lists one, and then resolve again only their subtrees, so an
 // indirect name in the same command does not move (pnpm issue 12103, fixed in
 // pnpm 11.8.0). Two commands are right for every pnpm version.
-const PnpmSplitNote = "Run both pnpm update commands, one after the other. They stay apart on purpose: pnpm 10 and early pnpm 11 update only the direct dependencies of a command that lists one."
+const PnpmSplitNote = "Run all the pnpm update commands, one after the other. They stay apart on purpose: pnpm 10 and early pnpm 11 update only the direct dependencies of a command that lists one."
 
 // holderGroup is the group of the refresh of a holder (R646). Only pnpm has
 // groups. The group of the holder's own row in the folder decides, because
@@ -1578,18 +1623,18 @@ func changesManifest(f PlanFolder) bool {
 	})
 }
 
-// raiseNoteOf is the sentence that says why the version of a Go module row is
+// raiseOf is the sentence that says why the version of a Go module row is
 // above its own fix: the fix of another module needs it (R641). It reads the
-// finding whose fix is the version of the row, and is "" for any other row.
-func raiseNoteOf(r *planRow) string {
+// finding whose fix is the version of the row, and is "" for any other row. It also gives the module that needs the raise.
+func raiseOf(r *planRow) (note, cause string) {
 	for _, f := range r.fs {
 		if f.Fix.Version == r.to {
 			if n := finding.RaiseNote(r.c.Name, f.Fix); n != "" {
-				return n
+				return n, f.Fix.NeededBy
 			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // goGetScope is what the go get steps of one folder change: how many

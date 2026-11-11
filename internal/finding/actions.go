@@ -961,11 +961,18 @@ func overrideEffect(tool string, d inventory.DepInfo, pkg, installed, fix string
 			}
 			continue
 		case reaches:
-			return overrideHit{}
+			if unknown == nil {
+				return overrideHit{}
+			}
+			// The doubt of an earlier entry stays: only a later entry that
+			// blocks changes it.
+			continue
 		}
 		if direct && e.Range != "" {
 			if fixHolds, fixKnown := npmRangeHolds(e.Range, fix); fixKnown && !fixHolds {
-				return overrideHit{}
+				// The update of the direct package leaves this key, but a
+				// later entry can still hold the package.
+				continue
 			}
 		}
 		return overrideHit{entry: e, effect: overrideBlocks}
@@ -976,19 +983,53 @@ func overrideEffect(tool string, d inventory.DepInfo, pkg, installed, fix string
 	return overrideHit{}
 }
 
+// overrideTextRe is the text of an override that goes into a note as it is:
+// no space, no quote and none of the characters that a shell reads as syntax
+// (semicolon, ampersand, pipe, angle brackets, parentheses, dollar, backtick,
+// backslash, exclamation mark), so that no text of a lock file can read as a
+// second command next to the command of the note. It holds an exact version,
+// an alias or a link such as npm:x@1, file:../x or workspace:*, and a tag.
+var overrideTextRe = regexp.MustCompile(`^[A-Za-z0-9@*][A-Za-z0-9._/@:+~^*-]*$`)
+
+// overrideShown says whether the text of a key range or a value can go into a
+// note: it is a range that Flare reads (comparators of digits and x, which
+// have no other character than the operators and spaces), or it matches
+// overrideTextRe. Any other text is left out of the sentence.
+func overrideShown(s string) bool {
+	if overrideTextRe.MatchString(s) {
+		return true
+	}
+	for _, alt := range strings.Split(s, "||") {
+		if _, ok := parseNpmAlt(alt); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // overrideNote is the note of a pnpm package that an override of the lock
 // file concerns. A blocking override gives the command after the change, as a
 // sentence and never as the command of the action. The command has passed
 // safeForShell with the name and the version, as every command has. For a
 // note about an override that Flare cannot read, command is the command of
-// the action, or "" when it has none.
+// the action, or "" when it has none. The range and the value of the entry
+// are text of the lock file: one that overrideShown does not accept is left
+// out, and the note says so.
 func overrideNote(d inventory.DepInfo, ov overrideHit, pkg, fix, lock, command string) string {
 	key := OverrideKey(ToolPnpm, d.Workspace)
 	subject := "The overrides of this project set " + pkg
 	if ov.entry.Range != "" {
-		subject += " (" + ov.entry.Range + ")"
+		if overrideShown(ov.entry.Range) {
+			subject += " (" + ov.entry.Range + ")"
+		} else {
+			subject += " (under a key that Flare does not print)"
+		}
 	}
-	subject += " to " + ov.entry.Value
+	if overrideShown(ov.entry.Value) {
+		subject += " to " + ov.entry.Value
+	} else {
+		subject += " to a value that Flare does not print"
+	}
 	if ov.effect == overrideBlocks {
 		return subject + ", which keeps out " + fix +
 			". Change that override (" + key + ") to " + fix + " or later first, then run " + command + "."

@@ -17,8 +17,8 @@ func heldPackage(chain []string, requirers ...inventory.Requirer) inventory.Comp
 	}
 }
 
-// TestAHeldPackageNamesTheRefreshOfItsHolderAsTheFirstThingToRun checks agent
-// dry run 4, P4 (ruling R646): when a holder has a name that npm accepts, the
+// TestAHeldPackageNamesTheRefreshOfItsHolderAsTheFirstThingToRun checks harness
+// dry run 2, P4 (ruling R646): when a holder has a name that npm accepts, the
 // fix gives its refresh inside its own range as a thing to run first, and the
 // note points to that command in place of "Flare cannot see which version
 // allows it". The root and an odd name give no such command.

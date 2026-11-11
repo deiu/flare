@@ -11,7 +11,7 @@ import (
 )
 
 // TestAHolderThatPinsAPackageToItsOwnVersionIsMovedToTheFixOfThePackage
-// checks agent dry run 4, P3 (ruling R645): test-runner asks for exactly its
+// checks harness dry run 2, P3 (ruling R645): test-runner asks for exactly its
 // own version of test-runner-mock, so a step that moves test-runner to a
 // version below the fix of the mock leaves the mock with its flaw. The plan
 // raises the target of the holder to the fix of the mock, in the update step
@@ -143,7 +143,7 @@ func TestAHolderThatPinsAPackageToItsOwnVersionIsMovedToTheFixOfThePackage(t *te
 	})
 }
 
-// TestAHeldPackageGetsTheRefreshOfItsHolderAsACommand checks agent dry run 4,
+// TestAHeldPackageGetsTheRefreshOfItsHolderAsACommand checks harness dry run 2,
 // P4 (ruling R646): a newer holder inside its own range can allow the fix or
 // drop the package, so the refresh step runs that update first, as a command.
 // The root has no such command, and one command is never given twice.
@@ -196,7 +196,7 @@ func TestAHeldPackageGetsTheRefreshOfItsHolderAsACommand(t *testing.T) {
 }
 
 // TestAnIndirectPackageFixedInAnotherMajorGetsTheOverrideInTheMajorStep
-// checks agent dry run 4, P5 (ruling R647, which changes R619): the parents
+// checks harness dry run 2, P5 (ruling R647, which changes R619): the parents
 // of shortid ask for an older major, so the major step has no command for
 // it, but it gives the override row, with a key that covers the installed
 // line, and a note that says to check how the parents use the package.

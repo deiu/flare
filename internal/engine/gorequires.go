@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
@@ -57,15 +58,13 @@ type goTarget struct {
 	file    string // the go.mod of the project, as the scan stored it
 	module  string
 	version string // without the "v" unless the feed had it
+	orig    string // the version before any raise
 	vPrefix bool   // the fix version of the feed had a "v"
 	own     string // the lowest version that fixes the flaw
 	raised  bool
 	// has lists the records that affect the raised version with proof, from
 	// the check that the pass makes before it raises.
 	has []string
-	// cause is the target whose version needs the raised version. The note
-	// is built from its final version, after the pass is done.
-	cause *goTarget
 }
 
 // recordSource gives the records of one package; edb.DB is one.
@@ -97,39 +96,50 @@ func applyGoRequires(recs recordSource, ms []match.Match, modCache string) {
 		return
 	}
 	cache := map[module.Version][]module.Version{}
-	records := map[string][]feed.Record{}
+	// A module whose records cannot be read is never raised: R641 promises
+	// that a raised version was checked, so the notes of R642 stay.
+	type checked struct {
+		recs []feed.Record
+		ok   bool
+	}
+	records := map[string]checked{}
 	recordsOf := func(name string) ([]feed.Record, bool) {
-		if r, ok := records[name]; ok {
-			return r, r != nil
+		c, done := records[name]
+		if !done {
+			r, err := recs.RecordsFor("Go", name)
+			c = checked{recs: r, ok: err == nil}
+			records[name] = c
 		}
-		r, err := recs.RecordsFor("Go", name)
-		if err != nil || r == nil {
-			r = nil
-		}
-		records[name] = r
-		return r, r != nil
+		return c.recs, c.ok
 	}
 	for round := 0; round < maxRequireRounds; round++ {
 		moved := false
 		for _, a := range ts {
+			// Only the version of a module that the plan installs counts:
+			// a lower fix of the same module is not run, so its go.mod
+			// proves nothing about what the person needs.
+			if !installed(ts, a) {
+				continue
+			}
 			for _, req := range requiresOf(modCache, a.module, a.version, cache) {
 				want := strings.TrimPrefix(req.Version, "v")
 				for _, b := range ts {
 					if b.file != a.file || b.module != req.Path || !raises(b, want) {
 						continue
 					}
-					var has []string
-					if r, ok := recordsOf(b.module); ok {
-						var malicious bool
-						if has, malicious = match.ProvenAt(ms[b.index].Component, r, want); malicious {
-							continue
-						}
+					r, ok := recordsOf(b.module)
+					if !ok {
+						continue
+					}
+					has, malicious := match.ProvenAt(ms[b.index].Component, r, want)
+					if malicious {
+						continue
 					}
 					b.version = want
 					if b.vPrefix {
 						b.version = "v" + want
 					}
-					b.raised, b.has, b.cause = true, has, a
+					b.raised, b.has = true, has
 					moved = true
 				}
 			}
@@ -138,11 +148,31 @@ func applyGoRequires(recs recordSource, ms []match.Match, modCache string) {
 			break
 		}
 	}
+	// A raise stays only while the final version of some target needs it. A
+	// target that raised another can be raised itself in a later round, and
+	// its new go.mod may not ask for what the old one did; the raise then
+	// goes back to the version before it, and the loop checks the rest again.
+	causes := map[*goTarget]*goTarget{}
+	for changed := true; changed; {
+		changed = false
+		for _, t := range ts {
+			if !t.raised {
+				continue
+			}
+			if by := finalCause(modCache, ts, t, cache); by != nil {
+				causes[t] = by
+				continue
+			}
+			t.version, t.raised, t.has = t.orig, false, nil
+			delete(causes, t)
+			changed = true
+		}
+	}
 	for _, t := range ts {
 		if !t.raised {
 			continue
 		}
-		by := finalCause(modCache, ts, t, cache)
+		by := causes[t]
 		// A copy, because the stored target is shared with the match cache.
 		nt := &match.Target{From: t.own, Version: t.version}
 		if old := ms[t.index].Target; old != nil && old.From == t.own {
@@ -158,14 +188,29 @@ func applyGoRequires(recs recordSource, ms []match.Match, modCache string) {
 	}
 }
 
+// installed says that a is the fix of its module that the plan installs: no
+// other target of the same module in the same go.mod is higher in the same
+// major version. A plan row takes the highest fix of its major version.
+func installed(ts []*goTarget, a *goTarget) bool {
+	av := "v" + strings.TrimPrefix(a.version, "v")
+	for _, o := range ts {
+		if o == a || o.file != a.file || o.module != a.module {
+			continue
+		}
+		ov := "v" + strings.TrimPrefix(o.version, "v")
+		if semver.Major(ov) == semver.Major(av) && semver.Compare(ov, av) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // finalCause gives the target whose final version needs the final version of
-// t, so that the note names versions that the fix really has. A target that
-// raised t can be raised itself in a later round, and a requirement is then
-// read again from its new go.mod; when none of the final versions needs it,
-// the one that raised it stands.
+// t, so that the note names versions that the fix really has, or nil when
+// none does.
 func finalCause(modCache string, ts []*goTarget, t *goTarget, cache map[module.Version][]module.Version) *goTarget {
 	for _, a := range ts {
-		if a.file != t.file {
+		if a.file != t.file || !installed(ts, a) {
 			continue
 		}
 		for _, req := range requiresOf(modCache, a.module, a.version, cache) {
@@ -174,7 +219,7 @@ func finalCause(modCache string, ts []*goTarget, t *goTarget, cache map[module.V
 			}
 		}
 	}
-	return t.cause
+	return nil
 }
 
 // goTargetOf is the fix of a match of a Go module of a go.mod file, or nil
@@ -193,7 +238,7 @@ func goTargetOf(i int, m match.Match) *goTarget {
 	}
 	return &goTarget{
 		index: i, file: c.Location.Repo + "\x00" + c.Dep.LockFile, module: c.Name,
-		version: fix.Version, vPrefix: strings.HasPrefix(fix.Version, "v"), own: fix.OwnVersion(),
+		version: fix.Version, orig: fix.Version, vPrefix: strings.HasPrefix(fix.Version, "v"), own: fix.OwnVersion(),
 	}
 }
 
@@ -231,11 +276,17 @@ func readRequires(modCache, path, version string) []module.Version {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGoModFile {
 		return nil
 	}
-	f, err := os.Open(file)
+	// The file can change between the Lstat and the open, so the open never
+	// blocks (a FIFO put there) and never follows a link, and the opened file
+	// is checked to be regular again.
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxGoModFile {
+		return nil
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxGoModFile+1))
 	if err != nil || len(data) > maxGoModFile {
 		return nil

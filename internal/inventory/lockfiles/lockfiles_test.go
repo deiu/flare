@@ -847,7 +847,7 @@ func TestAPnpmPackageHasTheChainAndTheNameFactThatItsCommandNeeds(t *testing.T) 
 // pnpm-workspace.yaml and of package.json) gives each package the entries
 // whose key names it, the ranged keys first and then the plain name, and
 // leaves out a parent selector and a value over 256 bytes. Which entry applies
-// is decided later, with the installed version and the fix (agent dry run 4,
+// is decided later, with the installed version and the fix (harness dry run 2,
 // P2).
 func TestAPnpmLockFileOverridesReachTheirPackages(t *testing.T) {
 	res := scanFixture(t, "pnpmoverrides")
