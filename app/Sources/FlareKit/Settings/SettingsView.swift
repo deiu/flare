@@ -19,6 +19,7 @@ public struct SettingsView: View {
     let now: () -> Date
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
+    let scanOnChange: (Bool) -> Void
 
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
@@ -27,14 +28,17 @@ public struct SettingsView: View {
     /// notification state and its button. `folders` is the Code folders
     /// tab and `agent` the Agent access tab; nil leaves a tab out, in a
     /// build without the engine, where no command can run. `presenter` gives
-    /// the last scan output to the Health tab, which counts ages from `now`;
-    /// nil leaves the tab out.
+    /// the last scan output to the Health tab, which counts ages from `now`
+    /// and reads the reasons of the last scan from `store`; nil leaves the
+    /// tab out. `scanOnChange` is called with the new state of the switch
+    /// "Scan when something changes".
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
         folders: FoldersModel? = nil, agent: AgentModel? = nil, presenter: Presenter? = nil,
         now: @escaping () -> Date = Date.init,
         notificationsButton: @escaping (NotificationsOff) -> Void,
-        timeChanged: @escaping () -> Void
+        timeChanged: @escaping () -> Void,
+        scanOnChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.navigation = navigation
         self.store = store
@@ -46,13 +50,14 @@ public struct SettingsView: View {
         self.now = now
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
+        self.scanOnChange = scanOnChange
     }
 
     public var body: some View {
         TabView(selection: $navigation.tab) {
             GeneralTab(
                 store: store, teller: teller, login: login, notificationsButton: notificationsButton,
-                timeChanged: timeChanged
+                timeChanged: timeChanged, scanOnChange: scanOnChange
             )
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(SettingsTab.general)
@@ -67,7 +72,7 @@ public struct SettingsView: View {
                     .tag(SettingsTab.agent)
             }
             if let presenter {
-                HealthTab(presenter: presenter, now: now)
+                HealthTab(presenter: presenter, now: now, store: store)
                     .tabItem { Label("Health", systemImage: "stethoscope") }
                     .tag(SettingsTab.health)
             }

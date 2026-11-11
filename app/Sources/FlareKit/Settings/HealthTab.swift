@@ -15,6 +15,8 @@ struct HealthTab: View {
     /// The time that the ages count from; the app gives the real clock, a
     /// test a fixed time.
     let now: () -> Date
+    /// Where the reasons of the last scan are kept (R592); nil shows none.
+    var store: (any ChoiceStore)?
 
     var body: some View {
         // The ages are words such as "2 min ago", so the tab draws them
@@ -38,7 +40,8 @@ struct HealthTab: View {
         CappedScroll(maxHeight: lastScanHeight + 16 + Self.maxPartsHeight, shrinks: true) {
             VStack(alignment: .leading, spacing: 0) {
                 LastScanSection(
-                    page: page, footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
+                    page: page, reason: reasonLine(store.flatMap(ScanReasonRecord.load(from:)), lastScan: page.lastScan),
+                    footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
                     now: now, scanning: presenter.screen.scanning,
                     laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lastScanHeight = $0 }
@@ -113,6 +116,8 @@ struct HealthTab: View {
 /// line in the output that the rest of the page reads.
 private struct LastScanSection: View {
     let page: HealthPage
+    /// The line "Reason: …" of the scan shown, or nil (R592).
+    let reason: String?
     let footerError: String?
     /// What the section says before the first output.
     let noOutput: String
@@ -148,6 +153,12 @@ private struct LastScanSection: View {
                 Text("Checked \(checkedAgo(lastScan, now: now))")
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.soft)
+                if let reason {
+                    Text(reason)
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // The age line is warm for old data, which includes an
                 // expired feed before 3 days, so it agrees with the light
                 // and the causes (R318).

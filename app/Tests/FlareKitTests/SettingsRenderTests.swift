@@ -42,19 +42,21 @@ private func renderSettings(_ view: some View, name: String) throws -> CGSize {
 // and the line of each login state that needs one (Task 15). The last row
 // is a register that failed outside the Applications folder (ruling R245).
 // The time is 18:30, so the PNG shows whether the picker keeps the hour and
-// the minute.
+// the minute. The last row has the switch "Scan when something changes" off.
 @MainActor
 @Test(arguments: [
-    (NotifyPermission.allowed, LoginState.off, false, "settings-general"),
-    (.denied, .off, false, "settings-general-notifications-off"),
-    (.allowed, .on, false, "settings-general-login-on"),
-    (.allowed, .needsApproval, false, "settings-general-login-needs-approval"),
-    (.allowed, .off, true, "settings-general-login-outside-applications"),
+    (NotifyPermission.allowed, LoginState.off, false, false, "settings-general"),
+    (.denied, .off, false, false, "settings-general-notifications-off"),
+    (.allowed, .on, false, false, "settings-general-login-on"),
+    (.allowed, .needsApproval, false, false, "settings-general-login-needs-approval"),
+    (.allowed, .off, true, false, "settings-general-login-outside-applications"),
+    (.allowed, .off, false, true, "settings-general-scan-on-change-off"),
 ])
 func theGeneralTabRenders(
-    permission: NotifyPermission, login: LoginState, failedOutside: Bool, name: String
+    permission: NotifyPermission, login: LoginState, failedOutside: Bool, scanOff: Bool, name: String
 ) async throws {
     let store = DictStore()
+    EventScanSetting.set(!scanOff, in: store)
     SummaryTime(hour: 18, minute: 30).save(to: store)
     let teller = Teller(notifier: FakeNotifier(permission), clock: TestClock())
     await teller.refreshPermission()
@@ -570,4 +572,23 @@ private func differentRows(_ top: NSBitmapImageRep, _ whole: NSBitmapImageRep) -
 private func firstScroll(in view: NSView) -> NSScrollView? {
     if let scroll = view as? NSScrollView { return scroll }
     return view.subviews.lazy.compactMap { firstScroll(in: $0) }.first
+}
+
+// The Health tab names why the last scan ran, under "Checked" (R592). The
+// record has the time of the scan shown, so the line shows.
+@MainActor
+@Test func theHealthTabRendersTheReasonOfTheLastScan() async throws {
+    let (presenter, now) = try healthPresenter("clean")
+    let scan = try #require(presenter.output).generated
+    let store = DictStore()
+    ScanReasonRecord(generated: scan, reasons: [.feed, .code]).save(to: store)
+    let with = try await renderMeasured(
+        HealthTab(presenter: presenter, now: { now }, store: store).environment(\.scanNow, ScanNowAction {}),
+        name: "settings-health-reason")
+    let without = try await renderMeasured(
+        HealthTab(presenter: presenter, now: { now }).environment(\.scanNow, ScanNowAction {}),
+        name: "settings-health-clear-no-reason")
+    #expect(with.width == settingsWidth)
+    // The reason line adds one line of 12 point text.
+    #expect(with.height > without.height)
 }

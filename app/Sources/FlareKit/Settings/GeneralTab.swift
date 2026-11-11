@@ -15,6 +15,9 @@ struct GeneralTab: View {
     let login: LoginModel
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
+    /// Called with the new state when the person turns the switch "Scan
+    /// when something changes" on or off; the tab has saved it already.
+    let scanOnChange: (Bool) -> Void
 
     /// The time that the picker shows. It is read from the store once, when
     /// the tab is made; only this tab writes the time.
@@ -27,13 +30,15 @@ struct GeneralTab: View {
     /// the popover's line does.
     init(
         store: any ChoiceStore, teller: Teller?, login: LoginModel,
-        notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void
+        notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void,
+        scanOnChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.store = store
         self.teller = teller
         self.login = login
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
+        self.scanOnChange = scanOnChange
         _time = State(initialValue: SummaryTime.load(from: store))
     }
 
@@ -64,6 +69,7 @@ struct GeneralTab: View {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             LoginRow(login: login)
+            ScanOnChangeRow(store: store, changed: scanOnChange)
             if let teller {
                 NotificationsState(teller: teller, action: notificationsButton)
             }
@@ -210,5 +216,57 @@ struct LoginRow: View {
         Binding(
             get: { login.state == .on || login.state == .needsApproval },
             set: { login.set($0) })
+    }
+}
+
+/// ScanOnChangeRow is the switch "Scan when something changes" (R598). It is
+/// on until the person turns it off; the choice is saved in the store, and
+/// `changed` tells the running event watch.
+struct ScanOnChangeRow: View {
+    let store: any ChoiceStore
+    let changed: (Bool) -> Void
+    @State private var on: Bool
+
+    init(store: any ChoiceStore, changed: @escaping (Bool) -> Void) {
+        self.store = store
+        self.changed = changed
+        _on = State(initialValue: EventScanSetting.isOn(in: store))
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Scan when something changes")
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(Theme.text)
+                Text(
+                    on
+                        ? "Flare scans when the feed has new data, or when an app, a repo or Docker changes."
+                        : "Flare scans once a day and when you press Scan now."
+                )
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Toggle("Scan when something changes", isOn: binding)
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    private var binding: Binding<Bool> {
+        Binding(
+            get: { on },
+            set: { value in
+                guard value != on else { return }
+                on = value
+                EventScanSetting.set(value, in: store)
+                changed(value)
+            })
     }
 }

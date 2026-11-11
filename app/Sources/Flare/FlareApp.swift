@@ -43,7 +43,7 @@ struct FlareApp: App {
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
                 folders: model.folders, agent: model.agent, presenter: model.presenter,
                 notificationsButton: model.notificationsButton,
-                timeChanged: model.summaryTimeChanged
+                timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged
             )
             // The Health tab's "Scan now" goes through the same scheduler
             // as the popover's, so one scan runs at a time.
@@ -174,6 +174,9 @@ final class AppModel: ObservableObject {
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
     private let scheduler: FlareKit.Scheduler?
+    /// The event watch (event scans design): file, Docker and feed events
+    /// that ask the scheduler for scans; nil when the engine is missing.
+    private let eventWatch: EventWatch?
     /// The "Flare cannot see" alert for scans that give no output at all,
     /// which the engine cannot see (ruling R186).
     private let blind: BlindWatch
@@ -214,6 +217,7 @@ final class AppModel: ObservableObject {
             agent = nil
             ignore = nil
             scheduler = nil
+            eventWatch = nil
             summaries = nil
             return
         }
@@ -225,6 +229,15 @@ final class AppModel: ObservableObject {
         // with notifications off, every scan stays dry and "done" does not
         // work.
         let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
+        // The watch gets the watch list, the feed check and the Docker stream
+        // from the engine (the data folder comes in the list), and asks the
+        // scheduler for scans. The switch is read from the same defaults as
+        // the General tab's.
+        let eventWatch = EventWatch(
+            scheduler: scheduler, lists: runner, feed: runner, docker: runner, makeSource: { FSEventsSource() },
+            enabled: EventScanSetting.isOn(in: DefaultsChoiceStore()),
+            sleep: { try await ContinuousClock().sleep(for: $0) })
+        self.eventWatch = eventWatch
         // The date in the mark reason is always Gregorian, whatever calendar
         // the Mac uses, and its day is the day of the Mac's time zone (R538,
         // R550; in place of the plan's `.autoupdatingCurrent`, which takes
@@ -246,7 +259,15 @@ final class AppModel: ObservableObject {
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [presenter, teller, blind] result, recorded, _ in
+        scheduler.onResult = { [presenter, teller, blind, eventWatch] result, recorded, reasons in
+            // The reasons are saved with the scan's time before the screen
+            // changes, so the Health tab never shows the new scan with the
+            // reasons of the old one (R592).
+            if case .output(let output) = result {
+                ScanReasonRecord(
+                    generated: output.generated, reasons: ScanReason.allCases.filter { reasons.contains($0) }
+                ).save(to: DefaultsChoiceStore())
+            }
             presenter.apply(result, now: Date())
             Task {
                 if !(await teller.scanFinished(result, recorded: recorded)) {
@@ -265,6 +286,9 @@ final class AppModel: ObservableObject {
             case .needsUpdate:
                 break
             }
+            // Read the watch list again after each scan; this comes before
+            // the ignore writes of afterResult, as R591 orders it.
+            eventWatch.scanEnded()
         }
         // The controller settles its entries against this result after
         // the presenter shows it, and runs the writes that waited for the
@@ -281,6 +305,7 @@ final class AppModel: ObservableObject {
         // see FoldersModel.
         folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
             scheduler.request(.folders)
+            Task { await eventWatch.reload() }
         }
         // Access goes on only from the "Turn on" button of the tab's dialog,
         // never from a stored value or an argument; see AgentModel.
@@ -312,6 +337,9 @@ final class AppModel: ObservableObject {
         // The task runs on the main actor, but the engine runs in a child
         // process, so the wait never blocks it.
         scheduler.start()
+        // The launch scan covers what changed while the app did not run, so
+        // the watch starts after it (R595, R597).
+        eventWatch.start()
         Task { [presenter, blind] in
             let saved = await runner.last()
             presenter.applySaved(saved, now: Date())
@@ -334,7 +362,14 @@ final class AppModel: ObservableObject {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { _ in
-            Task { @MainActor in await summaries.check() }
+            Task { @MainActor in
+                // A deadline that passed in the sleep moves to the quiet
+                // time after the wake (R593), and the watch checks the feed
+                // and the Docker stream (R595).
+                scheduler.woke()
+                eventWatch.woke()
+                await summaries.check()
+            }
         }
         // macOS asks the person at the first launch. The first scan does not
         // wait for the answer: it reads the gate as it stands and may run
@@ -391,6 +426,12 @@ final class AppModel: ObservableObject {
         case .turnOn:
             _ = openNotificationSettings(bundleID: Bundle.main.bundleIdentifier) { NSWorkspace.shared.open($0) }
         }
+    }
+
+    /// scanOnChangeChanged follows the switch "Scan when something
+    /// changes"; the General tab has saved it in the defaults already.
+    func scanOnChangeChanged(_ on: Bool) {
+        eventWatch?.setEnabled(on)
     }
 
     func scanNow() {

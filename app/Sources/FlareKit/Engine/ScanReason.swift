@@ -7,3 +7,75 @@ import Foundation
 public enum ScanReason: String, Codable, CaseIterable, Sendable {
     case launch, feed, apps, code, docker, daily, scanNow, folders, showAgain, summary
 }
+
+extension ScanReason {
+    /// words is the reason in the words of the Health tab (R592). The spec
+    /// names the first six; the other four are the paths that start a scan
+    /// today, and a wrong word would be false.
+    public var words: String {
+        switch self {
+        case .launch: "Flare started"
+        case .feed: "new feed data"
+        case .apps: "an app changed"
+        case .code: "a repo changed"
+        case .docker: "Docker"
+        case .daily: "daily"
+        case .scanNow: "Scan now"
+        case .folders: "the code folders changed"
+        case .showAgain: "Show again"
+        case .summary: "the daily summary"
+        }
+    }
+}
+
+/// ScanReasonRecord is the reasons of the last scan with an output, kept in
+/// the app's defaults with that scan's `generated` time (R592). The Health
+/// tab shows the reasons only for the scan that they were saved with, so a
+/// scan from a terminal or an agent shows none.
+public struct ScanReasonRecord: Codable, Sendable, Equatable {
+    public let generated: Date
+    public let reasons: [ScanReason]
+
+    public init(generated: Date, reasons: [ScanReason]) {
+        self.generated = generated
+        self.reasons = reasons
+    }
+
+    public static let key = "lastScanReasons"
+
+    /// load reads the record; nil when none is stored or it cannot be read.
+    public static func load(from store: any ChoiceStore) -> ScanReasonRecord? {
+        guard let text = store.string(forKey: key), let data = text.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(ScanReasonRecord.self, from: data)
+    }
+
+    /// save keeps the record. The default date coding is the exact number of
+    /// seconds, so a time with a fraction still equals the scan time.
+    public func save(to store: any ChoiceStore) {
+        guard let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8) else { return }
+        store.set(text, forKey: Self.key)
+    }
+}
+
+/// reasonLine is the Health line "Reason: <words>" for the scan shown at
+/// `lastScan`: the words in enum order, joined with ", ". It is nil unless
+/// the record was saved with that scan's time, or when it holds no reason.
+func reasonLine(_ record: ScanReasonRecord?, lastScan: Date?) -> String? {
+    guard let record, let lastScan, record.generated == lastScan else { return nil }
+    let words = ScanReason.allCases.filter { record.reasons.contains($0) }.map(\.words)
+    return words.isEmpty ? nil : "Reason: " + words.joined(separator: ", ")
+}
+
+/// EventScanSetting is the switch "Scan when something changes" (R598). It
+/// is on until the person turns it off, so only `off` is stored.
+public enum EventScanSetting {
+    public static let key = "scanOnChange"
+
+    public static func isOn(in store: any ChoiceStore) -> Bool {
+        store.string(forKey: key) != "off"
+    }
+
+    public static func set(_ on: Bool, in store: any ChoiceStore) {
+        store.set(on ? nil : "off", forKey: key)
+    }
+}

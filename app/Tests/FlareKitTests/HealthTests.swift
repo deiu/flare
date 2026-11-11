@@ -479,3 +479,36 @@ func theFeedLineNamesTheHostOrAFolder(name: String, source: String?, line: Strin
     let page = healthPage(try healthOutput(feedGenerated: "2026-11-04T01:00:00Z", feedSource: source))
     #expect(feedLine(page) == line, "\(name)")
 }
+
+// The Health tab names why the last scan ran, but only for the scan that the
+// app saved the reasons with: a scan from a terminal or an agent has another
+// time and shows no reason.
+@Test(arguments: [
+    ("the same time gives the words in order", true, [ScanReason.code, .feed], "Reason: new feed data, a repo changed"),
+    ("another time gives none", false, [.feed], nil),
+    ("no record gives none", true, nil, nil),
+] as [(String, Bool, [ScanReason]?, String?)])
+func theReasonLineShowsOnlyForTheScanItWasSavedWith(
+    row: String, sameTime: Bool, reasons: [ScanReason]?, line: String?
+) {
+    let scan = Date(timeIntervalSince1970: 1_793_000_000)
+    let record = reasons.map { ScanReasonRecord(generated: sameTime ? scan : scan.addingTimeInterval(60), reasons: $0) }
+    #expect(reasonLine(record, lastScan: scan) == line, "\(row)")
+}
+
+@Test func aRecordSavedAndLoadedWithAFractionOfASecondStillEqualsTheScanTime() {
+    let scan = Date(timeIntervalSince1970: 1_793_000_000.123456)
+    let store = DictStore()
+    ScanReasonRecord(generated: scan, reasons: [.docker]).save(to: store)
+    let loaded = ScanReasonRecord.load(from: store)
+    #expect(reasonLine(loaded, lastScan: scan) == "Reason: Docker")
+}
+
+@Test func theSwitchIsOnUntilThePersonTurnsItOff() {
+    let store = DictStore()
+    #expect(EventScanSetting.isOn(in: store))
+    EventScanSetting.set(false, in: store)
+    #expect(!EventScanSetting.isOn(in: store))
+    EventScanSetting.set(true, in: store)
+    #expect(EventScanSetting.isOn(in: store))
+}
