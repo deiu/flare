@@ -55,9 +55,9 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 ## 3c. Dry run 2 fixes: built, waiting for the owner's check
 
-- Built on 2026-11-11 and merged into `main`: the fixes of P1 to P5, P7, P14 and P17 of the report of dry run 20261111T143001Z (`~/.flare-dry-run/runs/20261111T143001Z/work/report.md`, with its sort in `triage.md`), rulings R641 to R649. Go, Swift and Docs pass. The engine `cacheVersion` is 29; the cvelist converter version is 3, so the next feed run converts every record again.
+- Built on 2026-11-11 and merged into `main`: the fixes of every Flare problem of the report of dry run 20261111T143001Z (`~/.flare-dry-run/runs/20261111T143001Z/work/report.md`, with its sort in `triage.md`): P1 to P5, P7, P14 and P17 (rulings R641 to R649), then P6, P10 to P13, P15, P16, P18 and P19 (rulings R650 to R658). P8 and P9 were the harness (R640). Go, Swift and Docs pass. The engine `cacheVersion` is 30; the cvelist converter version is 3, so the next feed run converts every record again.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4s, and `docs/DECISIONS.md` section 4, item 24.
-- Left: the minor problems of that report, P6 and P10 to P19 (P8 and P9 were the harness, R640). The worktrees of other branches (P6) need the owner's choice of how to show them.
+- Left: the owner's choice of how to show worktrees of other branches (P6, R654 labels them only). The action of a holder such as vitest is not raised, only its plan step (R645). A `before V` version text next to a `<` text of another branch still gives a range (R649 covers only two `before` texts).
 
 ## 4. The owner's checks and the watch list
 

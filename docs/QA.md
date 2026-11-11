@@ -749,7 +749,7 @@ Tell the agent what looks wrong.
 
 ## 4s. Dry run 2 fixes, please verify
 
-On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found problems in Flare's commands and plans, and the owner asked to fix them, the most important first. Agents built the fixes of P1 to P5, P7, P14 and P17 (rulings R641 to R649), each with test lock files, a fake module cache, golden conversion cases or a probe of Go and pnpm in a scratch folder; a fresh review agent checked each one, and its findings were fixed. No fix read or wrote the owner's engine database.
+On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found problems in Flare's commands and plans, and the owner asked to fix them, the most important first. Agents built the fixes of P1 to P5, P7, P14 and P17 (rulings R641 to R649), and then of P6, P10 to P13, P15, P16, P18 and P19 (rulings R650 to R658), each with test lock files, a fake module cache, golden conversion cases or a probe of Go and pnpm in a scratch folder; a fresh review agent checked each one, and its findings were fixed. No fix read or wrote the owner's engine database.
 
 1. **A dry run again.** `make dry-run` (it costs tokens). Then compare its `work/report.md` with the one of run 20261111T143001Z: P1, P2, P3, P4, P5, P7, P14 and P17 should not come back, and `summary.json` should have done rows (R640).
 2. **Go** (R641, R642). In a Go repo with several flawed `golang.org/x` modules, `flare_repo_plan` gives one `go get` command that Go accepts. When the module cache has the go.mod of a fix target, the plan names the raised version and says why ("... needs ... , so Flare moves ..."). Every go get action of such a go.mod says that go get sets the exact version.
@@ -759,6 +759,12 @@ On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found pro
 6. **A held package** (R646, R647). A refresh step of a held package gives `npm update '<parent>'` (or the pnpm form) as a command before the override. A major step of an indirect package that only an override can move gives the range-key override snippet and the note to check its parents.
 7. **A short plan** (R648). `flare_repo_plan` of the biggest repo gives all folders in few pages, each step with only its urgent packages and a `list_packages` count; the pip and Go checks and notes are still there; `detail: "full"` gives every package and note.
 8. **Old browser flaws** (R649). After the next run of the feed workflow (converter version 3), Chrome and Arc no longer have the action "Flare cannot tell which versions ... CVE-2016-5194". CVE-2011-2335 ("before Blink M12") stays as it is.
+9. **Homebrew formulas** (R650). A Homebrew formula with a flaw, for example `node` or `brotli`, has the command `brew upgrade <name>` on its card and in the thing.
+10. **The Go of a go.mod** (R651, R653). A repo whose Go version has a flaw says "Update Go to X", with the command `go mod edit -toolchain=goX` and steps; when the repo has a Dockerfile with a golang image, the steps name it. A go get step names those Dockerfiles in its go line note.
+11. **A Go commit fix** (R652). A Go fix that is a pseudo-version (an untagged commit) says that it has no release tag and names its records.
+12. **Worktrees** (R654). A repo with a linked worktree on another branch, whose steps differ from the main tree, shows that folder with its branch and a note with no command, in `flare_repo_plan` and in the plan view of the app.
+13. **pnpm notes** (R655, R656). A pnpm update step says that pnpm also rewrites the ranges of package.json. A package that pnpm installed only as a peer says that an override may not move it.
+14. **Agent words and counts** (R657, R658). The closing line of a plan in `flare_repo_plan` says "call flare_scan". `not_checked` of `flare_status` equals the sum of the groups of `flare_not_checked`.
 
 Tell the agent what looks wrong.
 
