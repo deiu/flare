@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,19 +53,37 @@ func goModCache(home string) string {
 
 // goTarget is the fix of one Go match while the pass runs.
 type goTarget struct {
-	index    int    // the match in ms
-	file     string // the go.mod of the project, as the scan stored it
-	module   string
-	version  string // without the "v"
-	vPrefix  bool   // the fix version of the feed had a "v"
-	own      string // the lowest version that fixes the flaw
-	neededBy string
-	neededAt string
+	index   int    // the match in ms
+	file    string // the go.mod of the project, as the scan stored it
+	module  string
+	version string // without the "v" unless the feed had it
+	vPrefix bool   // the fix version of the feed had a "v"
+	own     string // the lowest version that fixes the flaw
+	raised  bool
+	// has lists the records that affect the raised version with proof, from
+	// the check that the pass makes before it raises.
+	has []string
+	// cause is the target whose version needs the raised version. The note
+	// is built from its final version, after the pass is done.
+	cause *goTarget
+}
+
+// recordSource gives the records of one package; edb.DB is one.
+type recordSource interface {
+	RecordsFor(ecosystem, name string) ([]feed.Record, error)
 }
 
 // applyGoRequires raises the target of each Go module that a go.mod
 // requirement of another fix target needs at a higher version. See above.
-func applyGoRequires(ms []match.Match, modCache string) {
+//
+// The raised version is checked against the records of its module with
+// match.ProvenAt, as the walk of R614 checks a version. A malicious record
+// at the raised version stops the raise, so the notes of R642 stay. Any other
+// record does not, because go get cannot work without the raise, and the
+// records go in the note. The pass follows the matches, not the findings that
+// are shown: marks and tiers are applied to findings later, so a hidden flaw
+// can still raise a module.
+func applyGoRequires(recs recordSource, ms []match.Match, modCache string) {
 	if modCache == "" {
 		return
 	}
@@ -78,6 +97,18 @@ func applyGoRequires(ms []match.Match, modCache string) {
 		return
 	}
 	cache := map[module.Version][]module.Version{}
+	records := map[string][]feed.Record{}
+	recordsOf := func(name string) ([]feed.Record, bool) {
+		if r, ok := records[name]; ok {
+			return r, r != nil
+		}
+		r, err := recs.RecordsFor("Go", name)
+		if err != nil || r == nil {
+			r = nil
+		}
+		records[name] = r
+		return r, r != nil
+	}
 	for round := 0; round < maxRequireRounds; round++ {
 		moved := false
 		for _, a := range ts {
@@ -87,11 +118,18 @@ func applyGoRequires(ms []match.Match, modCache string) {
 					if b.file != a.file || b.module != req.Path || !raises(b, want) {
 						continue
 					}
+					var has []string
+					if r, ok := recordsOf(b.module); ok {
+						var malicious bool
+						if has, malicious = match.ProvenAt(ms[b.index].Component, r, want); malicious {
+							continue
+						}
+					}
 					b.version = want
 					if b.vPrefix {
 						b.version = "v" + want
 					}
-					b.neededBy, b.neededAt = a.module, a.version
+					b.raised, b.has, b.cause = true, has, a
 					moved = true
 				}
 			}
@@ -101,21 +139,42 @@ func applyGoRequires(ms []match.Match, modCache string) {
 		}
 	}
 	for _, t := range ts {
-		if t.neededBy == "" {
+		if !t.raised {
 			continue
 		}
+		by := finalCause(modCache, ts, t, cache)
 		// A copy, because the stored target is shared with the match cache.
-		nt := &match.Target{From: t.own, Version: t.version, NeededBy: t.neededBy, NeededByVersion: t.neededAt}
+		nt := &match.Target{From: t.own, Version: t.version}
 		if old := ms[t.index].Target; old != nil && old.From == t.own {
 			c := *old
-			// What the walk found about its own version says nothing about
-			// the raised one, so only the versions that it left stay.
-			c.Version, c.StillHas, c.Blocked = t.version, nil, nil
-			c.NeededBy, c.NeededByVersion = nt.NeededBy, nt.NeededByVersion
 			nt = &c
 		}
+		// What the walk found about its own version says nothing about the
+		// raised one, so only the versions that it left stay; the records of
+		// the raised version replace what the walk still had.
+		nt.Version, nt.StillHas, nt.Blocked = t.version, t.has, nil
+		nt.NeededBy, nt.NeededByVersion = by.module, by.version
 		ms[t.index].Target = nt
 	}
+}
+
+// finalCause gives the target whose final version needs the final version of
+// t, so that the note names versions that the fix really has. A target that
+// raised t can be raised itself in a later round, and a requirement is then
+// read again from its new go.mod; when none of the final versions needs it,
+// the one that raised it stands.
+func finalCause(modCache string, ts []*goTarget, t *goTarget, cache map[module.Version][]module.Version) *goTarget {
+	for _, a := range ts {
+		if a.file != t.file {
+			continue
+		}
+		for _, req := range requiresOf(modCache, a.module, a.version, cache) {
+			if req.Path == t.module && strings.TrimPrefix(req.Version, "v") == strings.TrimPrefix(t.version, "v") {
+				return a
+			}
+		}
+	}
+	return t.cause
 }
 
 // goTargetOf is the fix of a match of a Go module of a go.mod file, or nil
@@ -172,16 +231,21 @@ func readRequires(modCache, path, version string) []module.Version {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGoModFile {
 		return nil
 	}
-	data, err := os.ReadFile(file)
-	if err != nil || len(data) > maxGoModFile {
-		return nil
-	}
-	f, err := modfile.ParseLax(file, data, nil)
+	f, err := os.Open(file)
 	if err != nil {
 		return nil
 	}
-	reqs := make([]module.Version, 0, len(f.Require))
-	for _, r := range f.Require {
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxGoModFile+1))
+	if err != nil || len(data) > maxGoModFile {
+		return nil
+	}
+	mf, err := modfile.ParseLax(file, data, nil)
+	if err != nil {
+		return nil
+	}
+	reqs := make([]module.Version, 0, len(mf.Require))
+	for _, r := range mf.Require {
 		reqs = append(reqs, r.Mod)
 	}
 	return reqs

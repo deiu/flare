@@ -509,6 +509,9 @@ type DepFix struct {
 	// override first. The package is in no override snippet, because its
 	// override exists already (harness dry run 2, P2).
 	OverrideBlocked bool
+	// UnknownOverride is the note of an override that Flare cannot read as a
+	// range, which is also in Notes, or "". FixAfterParent keeps it.
+	UnknownOverride string
 	// Lockstep is set when HeldBy asks for exactly its own version of the
 	// package and is a direct dependency (isLockstep). Moving the holder to
 	// the fix of the package then fixes the package too, which the repo plan
@@ -660,8 +663,14 @@ func RaiseNote(name string, fix match.Fix) string {
 		return ""
 	}
 	to := "v" + strings.TrimPrefix(fix.Version, "v")
-	return fix.NeededBy + " v" + strings.TrimPrefix(fix.NeededByVersion, "v") + " needs " + name + " " + to +
-		", so Flare moves " + name + " to " + to + "."
+	note := fix.NeededBy + " v" + strings.TrimPrefix(fix.NeededByVersion, "v") + " needs " + name + " " + to +
+		", so Flare moves " + name + " to " + to
+	// The raised version was checked against the records of the module (R641),
+	// and go get cannot work without it, so the flaws that it has are named.
+	if len(fix.StillHas) > 0 {
+		note += ", which has " + strings.Join(fix.StillHas, ", ")
+	}
+	return note + "."
 }
 
 // GoGetSetsNote is the step of a go get command for a module of a go.mod that
@@ -728,9 +737,10 @@ func targetNote(name string, t *match.Target, fix match.Fix) string {
 	if t == nil || (fix.Lowest == "" && len(fix.StillHas) == 0) {
 		return ""
 	}
-	// A target that the engine raised for a Go module (R641) was not checked
-	// against the records again, so the sentences about the walk stop at the
-	// versions that the walk left, and the raise sentence follows them.
+	// A target that the engine raised for a Go module (R641) was checked
+	// once, by the engine, and the raise sentence names what it found; the
+	// sentences about the walk stop at the versions that the walk left, and
+	// the raise sentence follows them.
 	raise := RaiseNote(name, fix)
 	if raise != "" && len(t.Passed) == 0 {
 		return raise
@@ -783,7 +793,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 	safe := tool == "" || safeForShell(tool, pkg, fix)
 	p := DepFix{Tool: tool, Unsafe: !safe, Notes: []string{}}
 	p.Folder, p.Relative = lockFolder(c)
-	override := overrideEffect(tool, d, pkg, fix, safe)
+	ov := overrideEffect(tool, d, pkg, c.Version, fix, safe, direct)
 	// When the package is unsafe, the command is "" and UnsafeNote leaves
 	// out the name. The title and the other steps still name the package, and
 	// the repo plan puts the name in front of UnsafeNote, because its package
@@ -850,7 +860,7 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 				}
 			}
 		}
-		if !d.DirectKnown && safe && !p.Pinned && override != overrideBlocks {
+		if !d.DirectKnown && safe && !p.Pinned && ov.effect != overrideBlocks {
 			if alt := directCommand(tool, d, pkg, fix); alt != "" && alt != p.Command {
 				p.Notes = append(p.Notes, "Flare cannot tell whether "+manifestOf(tool)+" lists "+pkg+". If it does, run "+alt+" instead.")
 			}
@@ -859,15 +869,24 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 			p.StaysOld = indirectStep(tool, d, pkg, fix, lock, p.Command == "" || !safe)
 		}
 	}
-	if override != overrideNone && p.Command != "" {
-		note := overrideNote(d, pkg, fix, lock, p.Command, override == overrideBlocks)
-		p.Notes = append(p.Notes, note)
-		if override == overrideBlocks {
-			// Run as it is, the command leaves the old copy next to the new
-			// one, and a person who pastes only the command gets that lock
-			// file. The note carries the command for after the override.
-			p.Command, p.StaysOld, p.OverrideBlocked = "", "", true
+	switch ov.effect {
+	case overrideBlocks:
+		// Run as it is, the command leaves the old copy next to the new one,
+		// and a person who pastes only the command gets that lock file. The
+		// note carries the command for after the override. A package that a
+		// parent holds is no longer held in the plan: the override keeps it
+		// out whatever the parent does, so no refresh after the parent and no
+		// second override row are right for it.
+		after := directCommand(tool, d, pkg, fix)
+		if !direct {
+			after = refreshCommand(tool, d, pkg)
 		}
+		p.Notes = []string{overrideNote(d, ov, pkg, fix, lock, after)}
+		p.Command, p.StaysOld, p.OverrideBlocked = "", "", true
+		p.Pinned, p.HeldBy, p.Lockstep, p.TryFirst = false, nil, false, nil
+	case overrideUnknown:
+		p.UnknownOverride = overrideNote(d, ov, pkg, fix, lock, p.Command)
+		p.Notes = append(p.Notes, p.UnknownOverride)
 	}
 	if !safe {
 		p.Command = ""
@@ -879,41 +898,109 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 const (
 	overrideNone    = iota // no override applies, or the tool has none in its lock file
 	overrideBlocks         // the override is a range that keeps out the fix
-	overrideUnknown        // an override names the package, but not as a range Flare reads
+	overrideUnknown        // an override names the package, but Flare cannot read its key or value as a range
 )
 
-// overrideEffect says what the override that the pnpm lock file records for a
-// package does to a fix. Only pnpm records its overrides in the lock file;
-// package-lock.json has no such map, so npm keeps its behavior. The value
-// is data that Flare does not control, so it counts only when it is short
-// and printable, and nothing goes into a sentence or a command from an
-// unsafe package (doubt-means-not-sure: a value that is not a range hides
-// nothing, and the command stays).
-func overrideEffect(tool string, d inventory.DepInfo, pkg, fix string, safe bool) int {
-	if tool != ToolPnpm || !safe || d.Override == "" || len(d.Override) > 256 || !printable(d.Override) {
-		return overrideNone
+// overrideHit is the entry of the overrides map that decides, with its effect.
+type overrideHit struct {
+	entry     inventory.Override
+	effect    int
+	unreadKey bool
+}
+
+// overrideEffect says what the overrides that the pnpm lock file records for
+// a package do to a fix. Only pnpm records its overrides in the lock file;
+// package-lock.json has no such map, so npm keeps its behavior. The data is
+// not under Flare's control, so an entry counts only when its key and value
+// are short and printable, and nothing goes into a sentence or a command from
+// an unsafe package. The entries come with the ranged keys first, and the
+// first that applies decides:
+//   - a plain name applies to every copy;
+//   - a key with a range applies when the installed version is inside it, or
+//     equals the value (an override that Flare's own snippet wrote put the
+//     package there, at a version outside the key range, and it keeps the
+//     package there for every later fix);
+//   - a key that Flare cannot read as a range may apply, so it is an unknown
+//     override unless another entry decides.
+//
+// An entry whose value reaches the fix changes nothing. One whose value does
+// not reach it blocks, except for a direct package and a key with a range
+// that the fix is outside of: pnpm update of the direct package rewrites the
+// range that it asks for, and that range no longer meets the key, so the
+// command works. A plain name always blocks. A value that is not a range
+// (npm:, link:, file:) is unknown: nothing is hidden on doubt, and the
+// command stays with a note (doubt-means-not-sure).
+func overrideEffect(tool string, d inventory.DepInfo, pkg, installed, fix string, safe, direct bool) overrideHit {
+	var unknown *overrideHit
+	if tool != ToolPnpm || !safe {
+		return overrideHit{}
 	}
-	if reaches, known := npmRangeReaches(d.Override, fix); known {
-		if reaches {
-			return overrideNone
+	for _, e := range d.Overrides {
+		if e.Value == "" || len(e.Value) > 256 || len(e.Range) > 256 || !printable(e.Value) || !printable(e.Range) {
+			continue
 		}
-		return overrideBlocks
+		if e.Range != "" {
+			holds, known := npmRangeHolds(e.Range, installed)
+			switch {
+			case installed == e.Value:
+				// The override put the package here.
+			case !known:
+				if unknown == nil {
+					unknown = &overrideHit{entry: e, effect: overrideUnknown, unreadKey: true}
+				}
+				continue
+			case !holds:
+				continue
+			}
+		}
+		reaches, known := npmRangeReaches(e.Value, fix)
+		switch {
+		case !known:
+			if unknown == nil {
+				unknown = &overrideHit{entry: e, effect: overrideUnknown}
+			}
+			continue
+		case reaches:
+			return overrideHit{}
+		}
+		if direct && e.Range != "" {
+			if fixHolds, fixKnown := npmRangeHolds(e.Range, fix); fixKnown && !fixHolds {
+				return overrideHit{}
+			}
+		}
+		return overrideHit{entry: e, effect: overrideBlocks}
 	}
-	return overrideUnknown
+	if unknown != nil {
+		return *unknown
+	}
+	return overrideHit{}
 }
 
 // overrideNote is the note of a pnpm package that an override of the lock
 // file concerns. A blocking override gives the command after the change, as a
 // sentence and never as the command of the action. The command has passed
-// safeForShell with the name and the version, as every command has.
-func overrideNote(d inventory.DepInfo, pkg, fix, lock, command string, blocks bool) string {
+// safeForShell with the name and the version, as every command has. For a
+// note about an override that Flare cannot read, command is the command of
+// the action, or "" when it has none.
+func overrideNote(d inventory.DepInfo, ov overrideHit, pkg, fix, lock, command string) string {
 	key := OverrideKey(ToolPnpm, d.Workspace)
-	if blocks {
-		return "The overrides of this project set " + pkg + " to " + d.Override + ", which keeps out " + fix +
+	subject := "The overrides of this project set " + pkg
+	if ov.entry.Range != "" {
+		subject += " (" + ov.entry.Range + ")"
+	}
+	subject += " to " + ov.entry.Value
+	if ov.effect == overrideBlocks {
+		return subject + ", which keeps out " + fix +
 			". Change that override (" + key + ") to " + fix + " or later first, then run " + command + "."
 	}
-	return "The overrides of this project set " + pkg + " to " + d.Override + ", which Flare cannot read as a range. If " + lock +
-		" still has an older version after the command, check that override (" + key + ")."
+	why := ", which Flare cannot read as a range."
+	if ov.unreadKey {
+		why = ", and Flare cannot read the key as a range to tell whether it applies."
+	}
+	if command == "" {
+		return subject + why + " Check that override (" + key + ")."
+	}
+	return subject + why + " If " + lock + " still has an older version after the command, check that override (" + key + ")."
 }
 
 // FixAfterParent gives the fix of an npm package that one parent holds at an
@@ -936,6 +1023,9 @@ func FixAfterParent(c inventory.Component, pkg, fix, parentTo string) DepFix {
 	p.Pinned, p.Lockstep, p.TryFirst = false, false, nil
 	p.Command = refreshCommand(p.Tool, *c.Dep, pkg)
 	p.Notes = []string{afterParentNote(p.Tool, c.Dep.Workspace, *p.HeldBy, pkg, c.Version, fix, lock, parentTo)}
+	if p.UnknownOverride != "" {
+		p.Notes = append(p.Notes, p.UnknownOverride)
+	}
 	return p
 }
 

@@ -460,6 +460,16 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		return cmp.Or(strings.Compare(a.c.Name, b.c.Name), strings.Compare(a.c.Version, b.c.Version))
 	})
 	liftLockstep(g.rows)
+	// The row of a name in this folder, for what a step needs to know about
+	// a package that is not its own (the pnpm group of a holder, R646).
+	rowOf := func(name string) *planRow {
+		for _, r := range g.rows {
+			if r.c.Name == name && r.coveredBy == nil {
+				return r
+			}
+		}
+		return nil
+	}
 	f := g.folder
 	byKind := map[string][]*planRow{}
 	for _, r := range g.rows {
@@ -492,13 +502,22 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 	}
 	// The modules that a go get step can change: go get sets the exact
 	// version, so each of these steps can undo another one (R642).
-	goGets := 0
+	var goGets goGetScope
 	if f.Tool == finding.ToolGo {
-		goGets = len(byKind[StepUpdate]) + len(byKind[StepMajor])
+		names := map[string]bool{}
+		for _, kind := range []string{StepUpdate, StepMajor} {
+			for _, r := range byKind[kind] {
+				names[r.c.Name] = true
+			}
+			if len(byKind[kind]) > 0 {
+				goGets.steps++
+			}
+		}
+		goGets.modules = len(names)
 	}
 	for _, kind := range []string{StepUpdate, StepRefresh, StepMajor} {
 		if rows := byKind[kind]; len(rows) > 0 {
-			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf, updated, goGets))
+			f.Steps = append(f.Steps, fixStep(kind, f, rows, pkgOf, updated, rowOf, goGets))
 		}
 	}
 	f.Steps = append(f.Steps, otherSteps(byKind[StepOther], pkgOf)...)
@@ -685,9 +704,9 @@ func lastCheck(steps []PlanStep) {
 // refreshed package the step for a package that stays old, with the override
 // snippet of the tool in a refresh step. updated holds the rows of the
 // update step of the folder by name, for a refresh of a package whose parent
-// that step moves. goGets is the number of modules of the folder that a go
-// get step changes, in every step.
-func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow, goGets int) PlanStep {
+// that step moves. goGets says which modules the go get steps of the folder
+// change, in every step.
+func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) PlanPackage, updated map[string][]*planRow, rowOf func(string) *planRow, goGets goGetScope) PlanStep {
 	s := PlanStep{Kind: kind, Commands: []string{}, Notes: []string{}, Checks: []string{}, Packages: []PlanPackage{}}
 	switch kind {
 	case StepUpdate:
@@ -719,9 +738,18 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	// snippet does, because an override is the way to move them.
 	var held []*planRow
 	var viasWith, viasNo []string
-	// The notes of the held packages that a holder of this step also fixes.
+	// The notes of the held packages that a holder of this step also fixes,
+	// and those packages, whose override rows are the fallback (R645).
 	var lockstep []string
 	var lockstepOwners [][]string
+	var covered []*planRow
+	// The refreshes of the holders of held packages, added after every row so
+	// that a holder that is a row of this step is never added twice (R646).
+	type pendingHolder struct {
+		finding.Holder
+		tier string
+	}
+	var pending []pendingHolder
 	for _, r := range rows {
 		pkg := pkgOf(r)
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
@@ -733,29 +761,33 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			pkg.NoCommand = true
 			s.PackagesWithoutCommand++
 		}
-		s.Packages = append(s.Packages, pkg)
-		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, f.Tool, pkg))
+		// The held packages that the move of this row also fixes are listed
+		// with the version that they will be at, which is the target of the
+		// holder, and the command has the most urgent tier of them all.
+		var covPkgs []PlanPackage
+		var covNames []string
 		for _, cov := range r.covers {
-			// The held package comes with its holder, so it is listed here
-			// with no command of its own (ruling R645).
-			s.Packages = append(s.Packages, pkgOf(cov))
-			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, cov.c.Name, r.to, r.was))
-			lockstepOwners = append(lockstepOwners, []string{r.c.Name, cov.c.Name})
+			cp := pkgOf(cov)
+			if tierRank[cp.Tier] > tierRank[pkg.Tier] {
+				pkg.Tier = cp.Tier
+			}
+			cp.To = r.to
+			covPkgs, covNames, covered = append(covPkgs, cp), append(covNames, cov.c.Name), append(covered, cov)
 		}
-		if kind == StepRefresh && p.Pinned && !freed {
+		s.Packages = append(s.Packages, pkg)
+		s.Packages = append(s.Packages, covPkgs...)
+		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, f.Tool, pkg))
+		if len(covNames) > 0 {
+			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, covNames, r.to, r.was, finding.OverrideKey(f.Tool, f.workspace)))
+			lockstepOwners = append(lockstepOwners, append([]string{r.c.Name}, covNames...))
+		}
+		if kind == StepRefresh && p.Pinned && !freed && !p.OverrideBlocked {
 			// A newer holder inside its own range can allow the fix, so its
-			// refresh runs before the override (ruling R646). The same
-			// command is never added twice, also when the holder is a row of
-			// this step in another pnpm group.
+			// refresh runs before the override (ruling R646). With an
+			// override in the lock file that keeps out the fix, a newer
+			// holder does not help.
 			for _, h := range p.TryFirst {
-				if hasArg(cmds, h.Command) {
-					continue
-				}
-				group := ""
-				if f.Tool == finding.ToolPnpm && h.Direct {
-					group = "direct"
-				}
-				cmds = addCommand(cmds, h.Name, h.Command, group, tierOf(kind, f.Tool, pkg))
+				pending = append(pending, pendingHolder{h, tierOf(kind, f.Tool, pkg)})
 			}
 		}
 		if p.Check != "" && !slices.Contains(s.Checks, p.Check) {
@@ -765,6 +797,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			notes.addNamed(finding.UnsafeNote, r.c.Name)
 		}
 		for _, n := range p.Notes {
+			if p.OverrideBlocked {
+				// The note holds the command for this package, and a joined
+				// note would show it with <name> and <version> in it.
+				notes.addOwn(n, r.c.Name)
+				continue
+			}
 			notes.add(n, r.c.Name, r.to)
 		}
 		if n := raiseNoteOf(r); n != "" {
@@ -791,6 +829,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			withCmd, viasWith = append(withCmd, r), addVia(viasWith, pkg.Via)
 		}
 	}
+	for _, h := range pending {
+		if hasArg(cmds, h.Command) {
+			continue
+		}
+		cmds = addCommand(cmds, h.Name, h.Command, holderGroup(f.Tool, h.Holder, rowOf(h.Name)), h.tier)
+	}
 	s.Commands = renderCommands(f.Tool, cmds)
 	s.addList(notes)
 	for i, n := range lockstep {
@@ -811,10 +855,14 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 				modules += len(c.args)
 			}
 		}
-		switch {
-		case modules > 1:
+		if modules > 1 {
 			s.addNotes(finding.GoGetNamesNote)
-		case goGets > 1:
+		}
+		// go get sets the exact version, so a step can undo another one:
+		// when the folder has several modules and either this step names one
+		// module (the others are in other steps) or there is more than one
+		// go get step (R642).
+		if goGets.modules > 1 && (modules == 1 || goGets.steps > 1) {
 			s.addNotes(finding.GoGetSetsNote)
 		}
 	}
@@ -837,12 +885,15 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 	if kind == StepRefresh && len(noCmd)+len(withCmd)+len(held) > 0 {
 		s.Override = overrideSnippet(f, slices.Concat(withCmd, noCmd, held))
 	}
-	if kind == StepMajor && len(held) > 0 {
+	if kind != StepRefresh && len(held)+len(covered) > 0 {
 		// A package in another major has no command, because a refresh stays
 		// inside the ranges of its parents. The override is the way to move
-		// it, so the step gives the row, and a note that its parents may not
-		// work with the new major (ruling R647).
-		if s.Override = overrideSnippet(f, held); s.Override != "" {
+		// it, so a major step gives the row, and a note that its parents may
+		// not work with the new major (ruling R647). A package that its
+		// holder brings has its row too, as the fallback of the move of the
+		// holder (R645), and no such note: the holder asks for its own
+		// version of it. Only a major step has held packages.
+		if s.Override = overrideSnippet(f, slices.Concat(held, covered)); s.Override != "" && len(held) > 0 {
 			var older noteList
 			for _, r := range held {
 				older.addNamed(parentsMajorNote, r.c.Name)
@@ -863,20 +914,25 @@ const parentsMajorNote = "Its parents ask for an older major version, and Flare 
 // that holder to a version below the fix of the held package, in the major
 // line of that fix. It raises the target of the holder to the fix, so that the
 // holder brings the held package at the fixed version, and takes the held
-// package out of the refresh step (ruling R645). Flare reads no registry, so
-// it cannot prove that the holder has that version; the note of the step says
-// what to use when it does not. A holder with a second pinning package, one
+// package out of its own step (ruling R645). Flare reads no registry, so it
+// cannot prove that the holder has that version; the note of the step says
+// what to use when it does not, and the step keeps the override row of the
+// package as the fallback. A held package that an override of the lock file
+// keeps out is not lifted, because a newer holder does not help it. A holder with a second pinning package, one
 // that moves to the fix or above already, or two candidate rows, is left to
 // the old rules (R465 and R605).
 func liftLockstep(rows []*planRow) {
 	type pair struct{ held, holder *planRow }
 	var pairs []pair
 	for _, r := range rows {
-		if r.kind != StepRefresh || r.c.Dep == nil || r.to == "" {
+		// A held package is a row of the refresh step, or of the major step
+		// when its fix is in another major than the version that it has: its
+		// holder, with the same version, then moves to that major too.
+		if r.kind != StepRefresh && r.kind != StepMajor || r.c.Dep == nil || r.to == "" {
 			continue
 		}
 		p := finding.FixOfDep(r.c, r.c.Name, r.to)
-		if !p.Pinned || !p.Lockstep || p.HeldBy == nil {
+		if !p.Pinned || !p.Lockstep || p.HeldBy == nil || p.OverrideBlocked {
 			continue
 		}
 		var holders []*planRow
@@ -1001,6 +1057,12 @@ func (l *noteList) add(text, name, to string) {
 // addNamed puts a note that the names go in front of.
 func (l *noteList) addNamed(text, name string) {
 	l.put(&stepNote{template: text, names: []string{name}, texts: []string{text}, named: true})
+}
+
+// addOwn puts a note that is never joined with the note of another package,
+// because it holds a command that must stay whole.
+func (l *noteList) addOwn(text, name string) {
+	l.put(&stepNote{template: text, names: []string{name}, texts: []string{text}})
 }
 
 func (l *noteList) put(n *stepNote) {
@@ -1151,12 +1213,14 @@ type planCommand struct {
 const TierSplitNote = "Run the commands one at a time, first one first. They are in order of urgency, and the first one fixes the most urgent packages without the others."
 
 // tierOf is the tier that keeps a command apart from the commands of other
-// tiers: the tier of the package in a major step, and "" in every other step,
-// where one command for all packages stays. Go keeps one command too: go get
-// sets exact versions, so a second go get can lower a module that the first
-// one raised (ruling R642).
+// tiers: the tier of the package in a major step of a pnpm project, and "" in
+// every other step and tool, where one command for all packages stays. npm
+// stops with ERESOLVE when a command moves one package of a peer pair (react
+// and react-dom) and not the other, yarn and pip can fail the same way, and
+// go get sets exact versions, so a second go get can lower a module that the
+// first one raised (rulings R642 and R644). pnpm only warns about a peer range.
 func tierOf(kind, tool string, p PlanPackage) string {
-	if kind != StepMajor || tool == finding.ToolGo {
+	if kind != StepMajor || tool != finding.ToolPnpm {
 		return ""
 	}
 	return p.Tier
@@ -1179,6 +1243,26 @@ func commandTiers(cmds []planCommand) []string {
 // indirect name in the same command does not move (pnpm issue 12103, fixed in
 // pnpm 11.8.0). Two commands are right for every pnpm version.
 const PnpmSplitNote = "Run both pnpm update commands, one after the other. They stay apart on purpose: pnpm 10 and early pnpm 11 update only the direct dependencies of a command that lists one."
+
+// holderGroup is the group of the refresh of a holder (R646). Only pnpm has
+// groups. The group of the holder's own row in the folder decides, because
+// that is the NameDirect that the scan read for the name; with no row, a
+// holder that heads the chain of the held package is listed by an importer.
+// Flare does not know it for any other holder, so its refresh gets a command
+// of its own, never merged with other names, as pnpm 10 would then update
+// only the direct ones (PnpmSplitNote).
+func holderGroup(tool string, h finding.Holder, row *planRow) string {
+	if tool != finding.ToolPnpm {
+		return ""
+	}
+	switch {
+	case row != nil && row.c.Dep != nil && row.c.Dep.NameDirect, row == nil && h.Direct:
+		return "direct"
+	case row != nil && row.c.Dep != nil && row.c.Dep.DirectKnown:
+		return ""
+	}
+	return "own:" + h.Name
+}
 
 // pnpmGroup is the group of a refresh command of a pnpm package: "direct" when
 // an importer lists the name (at any version, so also for a copy that only a
@@ -1507,3 +1591,8 @@ func raiseNoteOf(r *planRow) string {
 	}
 	return ""
 }
+
+// goGetScope is what the go get steps of one folder change: how many
+// distinct modules (a module with a fix in its own major and in a new major
+// is two rows and one module, R608) and how many steps have a go get command.
+type goGetScope struct{ modules, steps int }

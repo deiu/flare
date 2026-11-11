@@ -844,27 +844,31 @@ func TestAPnpmPackageHasTheChainAndTheNameFactThatItsCommandNeeds(t *testing.T) 
 
 // TestAPnpmLockFileOverridesReachTheirPackages checks that the "overrides"
 // map of a pnpm lock file (where pnpm records the overrides of
-// pnpm-workspace.yaml and of package.json) gives each package the value that
-// applies to its name: a range key only when the installed version is inside
-// the range (and then before the plain name), and a parent selector or a
-// value over 256 bytes never (harness dry run 2, P2).
+// pnpm-workspace.yaml and of package.json) gives each package the entries
+// whose key names it, the ranged keys first and then the plain name, and
+// leaves out a parent selector and a value over 256 bytes. Which entry applies
+// is decided later, with the installed version and the fix (agent dry run 4,
+// P2).
 func TestAPnpmLockFileOverridesReachTheirPackages(t *testing.T) {
 	res := scanFixture(t, "pnpmoverrides")
 	if len(res.Errors) != 0 {
 		t.Fatalf("errors: %v", res.Errors)
 	}
-	tests := []struct{ id, want string }{
-		{"left-pad@1.3.0", "^1.0.0"},
-		{"foo@1.5.0", "1.9.0"},
-		{"bar@2.0.0", ""},
-		{"ms@2.1.3", "^2.0.0"},
-		{"zed@1.0.0", ""},
-		{"@acme/pkg@2.0.0", "^2.0.0"},
+	tests := []struct {
+		id   string
+		want []inventory.Override
+	}{
+		{"left-pad@1.3.0", []inventory.Override{{Value: "^1.0.0"}}},
+		{"foo@1.5.0", []inventory.Override{{Range: ">=1.0.0 <2", Value: "1.9.0"}}},
+		{"bar@2.0.0", []inventory.Override{{Range: ">=3", Value: "3.1.0"}}},
+		{"ms@2.1.3", []inventory.Override{{Range: "^1", Value: "1.0.1"}, {Value: "^2.0.0"}}},
+		{"zed@1.0.0", nil},
+		{"@acme/pkg@2.0.0", []inventory.Override{{Value: "^2.0.0"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
-			if got := depOf(t, res, tt.id).Override; got != tt.want {
-				t.Errorf("override of %s = %q, want %q", tt.id, got, tt.want)
+			if got := depOf(t, res, tt.id).Overrides; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("overrides of %s = %+v, want %+v", tt.id, got, tt.want)
 			}
 		})
 	}

@@ -150,9 +150,10 @@ func targetFor(c inventory.Component, m Match, recs []feed.Record) *Target {
 // hit is one record that affects a version with proof, with the fixed
 // versions of each entry that proves it.
 type hit struct {
-	id    string
-	fixes [][]string
-	eco   string
+	id        string
+	fixes     [][]string
+	eco       string
+	malicious bool
 }
 
 // provenHits lists the records that affect v with no doubt, ordered by
@@ -183,7 +184,7 @@ func provenHits(c inventory.Component, recs []feed.Record, v string) []hit {
 			if ok, err := Affects(eco, a, v); err != nil || !ok {
 				continue
 			}
-			h.id, h.eco = rec.ID, eco
+			h.id, h.eco, h.malicious = rec.ID, eco, rec.Kind == feed.KindMalicious
 			h.fixes = append(h.fixes, usableFixedVersions(eco, a))
 		}
 		if h.id != "" {
@@ -191,6 +192,19 @@ func provenHits(c inventory.Component, recs []feed.Record, v string) []hit {
 		}
 	}
 	return out
+}
+
+// ProvenAt lists the IDs of the records of recs that affect version v of the
+// package of c with no doubt, in record order, and whether one of them is a
+// malicious record. It is the check of one version that the walk to a clean
+// target makes (R614), for a version that the engine chose by other means
+// (R641): a doubt proves nothing, so it is not listed.
+func ProvenAt(c inventory.Component, recs []feed.Record, v string) (ids []string, malicious bool) {
+	for _, h := range provenHits(c, recs, v) {
+		ids = append(ids, h.id)
+		malicious = malicious || h.malicious
+	}
+	return ids, malicious
 }
 
 // nextTarget gives the lowest version in the given line that is above cur and

@@ -66,6 +66,14 @@ type Location struct {
 	Group string `json:"group,omitempty"`
 }
 
+// Override is one entry of the overrides map of a pnpm lock file: Range is
+// the range of the key ("uuid@>=8.0.0 <11.1.1" has ">=8.0.0 <11.1.1"), "" for
+// a key that is the name only, and Value is what the entry sets.
+type Override struct {
+	Range string `json:"range,omitempty"`
+	Value string `json:"value"`
+}
+
 // DepInfo describes a code dependency. DirectKnown is false when the lock file
 // cannot say whether the dependency is direct; the blast radius then assumes
 // the worst. GoCalled is nil when no Go call data exists.
@@ -129,16 +137,18 @@ type DepInfo struct {
 	// only the direct names when one command holds both (agent dry run 3,
 	// P3). It comes from the bytes of the lock file and its manifest only.
 	NameDirect bool `json:"name_direct,omitempty"`
-	// Override is the value that the "overrides" map of a pnpm lock file
-	// gives this package: a key that is its name, or its name with a range
-	// that holds the installed version. pnpm records there the overrides of
-	// pnpm-workspace.yaml and of package.json, and an override changes what
-	// every command resolves, so a fix that it keeps out needs the override
-	// changed first (harness dry run 2, P2). It is "" when none applies. A key
-	// with a parent selector, and a key or value that is not printable or is
-	// over 256 bytes, are left out. It comes from the bytes of the lock file
-	// only and is never part of a finding key.
-	Override string `json:"override,omitempty"`
+	// Overrides are the entries of the "overrides" map of a pnpm lock file
+	// whose key names this package, as a plain name or as a name with a
+	// range, the entries with a range first. pnpm records there the
+	// overrides of pnpm-workspace.yaml and of package.json, and an override
+	// changes what every command resolves, so a fix that one keeps out needs
+	// the override changed first (harness dry run 2, P2). Which entry
+	// applies, and whether it keeps out a fix, is for finding.FixOfDep: it
+	// depends on the installed version, the fix and whether the package is
+	// direct. A key with a parent selector, and a key or value that is not
+	// printable or is over 256 bytes, are left out. It comes from the bytes
+	// of the lock file only and is never part of a finding key.
+	Overrides []Override `json:"overrides,omitempty"`
 	// Installed says whether npm has put a copy of this package on disk next
 	// to the lock file. It is nil when it is not known, and for every package
 	// that no finding needs it for. It is not a fact of the lock file: the

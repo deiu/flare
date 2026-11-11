@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
-	"github.com/Masterminds/semver/v3"
 	"github.com/deiu/flare/internal/inventory"
 	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
@@ -117,28 +116,25 @@ func (d depInfo) direct(name, version string) (direct, known bool) {
 	return false, true
 }
 
-// overrideOf gives the value of the override that applies to a pnpm
-// package, or "". A key with a range applies only when the installed version
-// is inside it, and it comes before the plain name, as the more exact key.
-func (d depInfo) overrideOf(name, version string) string {
-	if len(d.overrides) == 0 {
-		return ""
-	}
-	v, err := semver.NewVersion(version)
-	if err != nil {
-		return d.overrides[name]
-	}
-	keys := slices.Sorted(maps.Keys(d.overrides))
-	for _, k := range keys {
+// overridesOf gives the entries of the overrides map of a pnpm lock file whose
+// key names the package, the entries with a range first (by range, so that the
+// order is the same in every scan, because the component is hashed for the
+// match cache) and the plain name last. Which one applies depends on the
+// installed version, the fix and the directness, so finding decides it with
+// its own range reader (ruling R643).
+func (d depInfo) overridesOf(name string) []inventory.Override {
+	var ranged, plain []inventory.Override
+	for _, k := range slices.Sorted(maps.Keys(d.overrides)) {
 		n, rng := splitOverrideKey(k)
-		if n != name || rng == "" {
-			continue
-		}
-		if c, err := semver.NewConstraint(rng); err == nil && c.Check(v) {
-			return d.overrides[k]
+		switch {
+		case n != name:
+		case rng == "":
+			plain = append(plain, inventory.Override{Value: d.overrides[k]})
+		default:
+			ranged = append(ranged, inventory.Override{Range: rng, Value: d.overrides[k]})
 		}
 	}
-	return d.overrides[name]
+	return append(ranged, plain...)
 }
 
 // splitOverrideKey splits a pnpm override key into the package name and the

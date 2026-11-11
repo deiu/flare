@@ -144,8 +144,8 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		devSection    bool
 		noDep, noRepo bool // a component with no DepInfo, or with no repo
 		requirers     []inventory.Requirer
-		version       string // the installed version, "0.0.1" when empty
-		override      string // the override of the pnpm lock file for the name
+		version       string               // the installed version, "0.0.1" when empty
+		overrides     []inventory.Override // the overrides of the pnpm lock file for the name
 	}
 	tests := []struct {
 		name      string
@@ -302,29 +302,68 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		// 4, P2). The command is the contract, so it is "" and the note
 		// names the override to change first, and then the command.
 		{"pnpm direct package whose override keeps out the fix has no command", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", direct: true, known: true, workspace: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, workspace: true, version: "1.3.0", overrides: plain("^1.0.0")}, "2.0.0",
 			"", []string{`"overrides" in pnpm-workspace.yaml`, "left-pad to ^1.0.0, which keeps out 2.0.0", "to 2.0.0 or later first, then run pnpm update -r 'left-pad@2.0.0'"},
 			[]string{"cannot tell", "still has an older version"}, ""},
 		{"pnpm indirect package whose override keeps out the fix has no command", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.0", chain: []string{"top", "left-pad"}, override: "1.9.0"}, "1.9.5",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.0", chain: []string{"top", "left-pad"}, overrides: plain("1.9.0")}, "1.9.5",
 			"", []string{`"pnpm.overrides" in package.json`, "left-pad to 1.9.0", "then run pnpm update 'left-pad'"}, []string{"still has an older version"}, ""},
 		{"pnpm package whose override unknown directness keeps out the fix has no command", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", version: "1.3.0", overrides: plain("^1.0.0")}, "2.0.0",
 			"", []string{"left-pad to ^1.0.0"}, []string{"cannot tell", "If it does"}, ""},
 		{"pnpm package whose override reaches the fix keeps its command", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: ">=2.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", overrides: plain(">=2.0.0")}, "2.0.0",
 			"pnpm update 'left-pad@2.0.0'", nil, []string{"override"}, ""},
 		{"pnpm package whose override is the fix itself keeps its command", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "2.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", overrides: plain("2.0.0")}, "2.0.0",
 			"pnpm update 'left-pad@2.0.0'", nil, []string{"override"}, ""},
 		{"pnpm package whose override is not a range keeps its command and says that an override names it", "npm", "left-pad",
-			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "npm:other@1.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", overrides: plain("npm:other@1.0.0")}, "2.0.0",
 			"pnpm update 'left-pad@2.0.0'", []string{"left-pad to npm:other@1.0.0", "cannot read"}, nil, ""},
 		{"pnpm package with an unsafe name gets no override note", "npm", "x'; rm -rf ~; '",
-			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.3.0", overrides: plain("^1.0.0")}, "2.0.0",
 			"", []string{"not safe"}, []string{"rm -rf", "override"}, ""},
+		// The override check holds on every path, also for a package that a
+		// parent holds or that is fixed only in another major: the override
+		// keeps it out whatever the parent does, so no pin note and no second
+		// override row are right for it.
+		{"pnpm package held by its parent and kept out by an override has the override note and no pin note", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.0", chain: []string{"top", "left-pad"}, overrides: plain("1.3.0"),
+				requirers: []inventory.Requirer{{Name: "top", Version: "1.0.0", Range: "1.3.0"}}}, "1.3.5",
+			"", []string{"left-pad to 1.3.0, which keeps out 1.3.5", "then run pnpm update 'left-pad'"}, []string{"cannot move"}, ""},
+		{"pnpm package fixed in another major and kept out by an override has the override note", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.0", overrides: plain("^1.0.0")}, "2.0.0",
+			"", []string{"left-pad to ^1.0.0, which keeps out 2.0.0"}, []string{"another major version"}, ""},
+		// The row that Flare's own snippet writes puts the package at the
+		// value, outside the range of the key, and the key still holds it.
+		{"pnpm package that the row of the Flare snippet put at its value is kept there", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "1.3.5", chain: []string{"top", "left-pad"},
+				overrides: []inventory.Override{{Range: ">=1.0.0 <1.3.5", Value: "1.3.5"}}}, "1.3.9",
+			"", []string{"left-pad (>=1.0.0 <1.3.5) to 1.3.5, which keeps out 1.3.9"}, nil, ""},
+		{"pnpm package outside the range of a key and not at its value keeps its command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", known: true, version: "3.0.0", chain: []string{"top", "left-pad"},
+				overrides: []inventory.Override{{Range: "<2", Value: "1.9.0"}}}, "3.1.0",
+			"pnpm update 'left-pad'", nil, []string{"overrides of this project"}, ""},
+		// pnpm update of a direct package rewrites the range that it asks
+		// for, so a fix outside the range of a key is no longer under it.
+		{"pnpm direct package with a fix outside the range of a key keeps its command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.5.0",
+				overrides: []inventory.Override{{Range: "<2", Value: "1.9.0"}}}, "2.0.0",
+			"pnpm update 'left-pad@2.0.0'", nil, []string{"overrides of this project"}, ""},
+		{"pnpm direct package with a fix inside the range of a key has no command", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.5.0",
+				overrides: []inventory.Override{{Range: "<2", Value: "1.9.0"}}}, "1.9.5",
+			"", []string{"left-pad (<2) to 1.9.0, which keeps out 1.9.5", "then run pnpm update 'left-pad@1.9.5'"}, nil, ""},
+		{"pnpm key that Flare cannot read as a range keeps the command and says so", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.5.0",
+				overrides: []inventory.Override{{Range: "workspace:*", Value: "1.0.0"}}}, "2.0.0",
+			"pnpm update 'left-pad@2.0.0'", []string{"cannot read the key as a range"}, nil, ""},
+		{"a plain override decides before a key that cannot be read", "npm", "left-pad",
+			dep{lock: "pnpm-lock.yaml", direct: true, known: true, version: "1.5.0",
+				overrides: []inventory.Override{{Range: "workspace:*", Value: "1.0.0"}, {Value: "^1.0.0"}}}, "2.0.0",
+			"", []string{"left-pad to ^1.0.0, which keeps out 2.0.0"}, nil, ""},
 		{"an npm package ignores the override field", "npm", "left-pad",
-			dep{lock: "package-lock.json", direct: true, known: true, version: "1.3.0", override: "^1.0.0"}, "2.0.0",
+			dep{lock: "package-lock.json", direct: true, known: true, version: "1.3.0", overrides: plain("^1.0.0")}, "2.0.0",
 			"npm install 'left-pad@2.0.0'", nil, []string{"override"}, ""},
 		{"yarn classic direct", "npm", "next", dep{lock: "yarn.lock", direct: true, known: true, yarn: inventory.YarnClassic}, "15.5.24",
 			"yarn upgrade 'next@15.5.24'", nil, nil, ""},
@@ -406,7 +445,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 				Dep: &inventory.DepInfo{
 					LockFile: tt.d.lock, Direct: tt.d.direct, DirectKnown: tt.d.known, Dev: tt.d.dev,
 					Chain: tt.d.chain, Yarn: tt.d.yarn, Workspace: tt.d.workspace, DevSection: tt.d.devSection,
-					Requirers: tt.d.requirers, Override: tt.d.override,
+					Requirers: tt.d.requirers, Overrides: tt.d.overrides,
 				},
 			}
 			wantFolder := filepath.Join(repo, filepath.Dir(tt.d.lock))
@@ -459,6 +498,9 @@ func TestDependencyFixFolderTakesAnAbsoluteLockFile(t *testing.T) {
 		t.Errorf("a lock file at the repo root needs no folder step: %q", a.Steps)
 	}
 }
+
+// plain is the one plain-name entry of an overrides map.
+func plain(value string) []inventory.Override { return []inventory.Override{{Value: value}} }
 
 func bumpMatch(c inventory.Component, fix string) match.Match {
 	return match.Match{

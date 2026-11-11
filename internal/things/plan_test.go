@@ -1067,6 +1067,9 @@ func TestThePnpmOverrideGoesInTheFileTheProjectHas(t *testing.T) {
 	}
 }
 
+// plain is the one plain-name entry of an overrides map.
+func plain(value string) []inventory.Override { return []inventory.Override{{Value: value}} }
+
 // TestAPnpmOverrideThatKeepsOutTheFixGivesNoCommand checks harness dry run 2,
 // P2: pnpm records the overrides of the project in its lock file, and a
 // command that resolves the package cannot go past one that keeps out the
@@ -1077,7 +1080,7 @@ func TestThePnpmOverrideGoesInTheFileTheProjectHas(t *testing.T) {
 func TestAPnpmOverrideThatKeepsOutTheFixGivesNoCommand(t *testing.T) {
 	const repo = "/r/app"
 	withOverride := func(d inventory.DepInfo, value string) inventory.DepInfo {
-		d.Workspace, d.Override = true, value
+		d.Workspace, d.Overrides = true, plain(value)
 		return d
 	}
 	t.Run("a major step has no command and a note that names the override", func(t *testing.T) {
@@ -1124,6 +1127,60 @@ func TestAPnpmOverrideThatKeepsOutTheFixGivesNoCommand(t *testing.T) {
 	})
 }
 
+// TestAHeldPackageThatAnOverrideKeepsOutIsNotRefreshedAfterItsParent checks
+// the override on the path of a package that a parent holds: with the parent
+// in the update step of the folder, a package that the overrides of the lock
+// file keep out gets the override note and no refresh command, and no second
+// override row next to its existing key.
+func TestAHeldPackageThatAnOverrideKeepsOutIsNotRefreshedAfterItsParent(t *testing.T) {
+	const repo = "/r/app"
+	d := via("top", "left-pad")
+	d.Workspace, d.Overrides = true, plain("1.3.0")
+	d.Requirers = []inventory.Requirer{{Name: "top", Version: "1.0.0", Range: "1.3.0"}}
+	held := fnd(dep(repo, "pnpm-lock.yaml", "left-pad", "1.3.0", d), "CVE-2", feed.SeverityHigh, bump("1.3.5"))
+	top := fnd(dep(repo, "pnpm-lock.yaml", "top", "1.0.0", pnpmWorkspaceDirect), "CVE-1", feed.SeverityHigh, bump("1.1.0"))
+	folder := planOf(t, top, held)[0]
+	for _, st := range folder.Steps {
+		if slices.ContainsFunc(st.Commands, func(c string) bool { return strings.Contains(c, "left-pad") }) {
+			t.Errorf("step %s commands = %q, want no command for left-pad", st.Kind, st.Commands)
+		}
+		if strings.Contains(st.Override, "left-pad") {
+			t.Errorf("step %s override = %q, want no second row next to the existing key", st.Kind, st.Override)
+		}
+	}
+	s := stepOf(t, folder, StepRefresh)
+	if !slices.ContainsFunc(s.Notes, func(n string) bool {
+		return strings.Contains(n, "left-pad to 1.3.0, which keeps out 1.3.5") && strings.Contains(n, "then run pnpm update -r 'left-pad'")
+	}) {
+		t.Errorf("notes = %q, want the override note", s.Notes)
+	}
+}
+
+// TestTwoPackagesThatAnOverrideKeepsOutKeepOneNoteEach checks that a note with
+// a command is never joined with the note of another package: a joined note
+// would show the command with a placeholder for the name and the version.
+func TestTwoPackagesThatAnOverrideKeepsOutKeepOneNoteEach(t *testing.T) {
+	const repo = "/r/app"
+	mk := func(name string) finding.Finding {
+		d := pnpmWorkspaceDirect
+		d.Overrides = plain("^1.0.0")
+		return fnd(dep(repo, "pnpm-lock.yaml", name, "1.0.0", d), "CVE-"+name, feed.SeverityCritical, majorBump("2.0.0"))
+	}
+	s := stepOf(t, planOf(t, mk("left-pad"), mk("right-pad"))[0], StepMajor)
+	for _, name := range []string{"left-pad", "right-pad"} {
+		want := "then run pnpm update -r '" + name + "@2.0.0'."
+		if !slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, name+" to ^1.0.0") && strings.HasSuffix(n, want) }) {
+			t.Errorf("notes = %q, want a note of %s that ends with the command", s.Notes, name)
+		}
+	}
+	if slices.ContainsFunc(s.Notes, func(n string) bool { return strings.Contains(n, "<name>") || strings.Contains(n, "<version>") }) {
+		t.Errorf("notes = %q, want no placeholder", s.Notes)
+	}
+	if len(s.NotePackages) != len(s.Notes) {
+		t.Errorf("note_packages = %q for notes %q, want one owner list for each note", s.NotePackages, s.Notes)
+	}
+}
+
 // TestAMajorStepGivesOneCommandForEachTier checks harness dry run 2, P14: a
 // major step whose packages have different tiers gives a command for each
 // tier, the most urgent first, so that the urgent move runs alone; with one
@@ -1162,6 +1219,18 @@ func TestAMajorStepGivesOneCommandForEachTier(t *testing.T) {
 		gets := slices.DeleteFunc(slices.Clone(s.Commands), func(c string) bool { return !strings.HasPrefix(c, "go get ") })
 		if len(gets) != 1 || slices.Contains(s.Notes, TierSplitNote) {
 			t.Errorf("commands = %q, notes = %q, want one go get command and no note of a split", s.Commands, s.Notes)
+		}
+	})
+	t.Run("npm keeps one command, because a split can leave a peer pair apart", func(t *testing.T) {
+		npm := func(name, sev string) finding.Finding {
+			return fnd(dep(repo, "package-lock.json", name, "1.0.0", direct), "CVE-"+name, sev, majorBump("2.0.0"))
+		}
+		s := stepOf(t, planOf(t, npm("a-low", feed.SeverityMedium), npm("b-urgent", feed.SeverityCritical))[0], StepMajor)
+		if len(s.Commands) != 1 {
+			t.Errorf("commands = %q, want one", s.Commands)
+		}
+		if slices.Contains(s.Notes, TierSplitNote) {
+			t.Errorf("notes = %q, want no note of a split", s.Notes)
 		}
 	})
 	t.Run("an update step keeps one command whatever the tiers", func(t *testing.T) {

@@ -17,6 +17,29 @@ import (
 
 // writeCachedMod writes the go.mod of one version of a module into a fake
 // module cache, where the go command keeps it.
+// recordMap is a fake source of records by module name.
+type recordMap map[string][]feed.Record
+
+func (r recordMap) RecordsFor(_, name string) ([]feed.Record, error) { return r[name], nil }
+
+// noRecords is a source that knows no record, so no raised version is
+// checked.
+type noRecords struct{}
+
+func (noRecords) RecordsFor(string, string) ([]feed.Record, error) { return nil, nil }
+
+// goRecord is a record of one Go module with one interval: introduced and,
+// when fixed is not empty, fixed.
+func goRecord(id, kind, name, introduced, fixed string) feed.Record {
+	events := []feed.Event{{Introduced: introduced}}
+	if fixed != "" {
+		events = append(events, feed.Event{Fixed: fixed})
+	}
+	return feed.Record{ID: id, Kind: kind, Affected: []feed.Affected{{
+		Ecosystem: "Go", Package: name, Ranges: []feed.Range{{Type: "SEMVER", Events: events}},
+	}}}
+}
+
 func writeCachedMod(t *testing.T, cache, path, version, body string) {
 	t.Helper()
 	dir := filepath.Join(cache, "cache", "download", filepath.FromSlash(path), "@v")
@@ -77,7 +100,7 @@ func TestAGoTargetIsRaisedToWhatAnotherTargetNeeds(t *testing.T) {
 	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\ngo 1.22\n\nrequire (\n\texample.com/b v1.3.0\n\texample.com/other v1.9.9\n)\n")
 	writeCachedMod(t, cache, "example.com/b", "v1.3.0", "module example.com/b\n\nrequire example.com/c v1.4.0 // indirect\n")
 	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0"), goMatch("example.com/c", "1.1.0")}
-	applyGoRequires(ms, cache)
+	applyGoRequires(noRecords{}, ms, cache)
 	fs, folder := goPlanOf(t, ms)
 
 	step := folder.Steps[0]
@@ -124,7 +147,7 @@ func TestAGoTargetIsRaisedToWhatAnotherTargetNeeds(t *testing.T) {
 // command with several modules, one for a command of a single module.
 func TestAGoTargetStaysWhenTheModuleCacheHasNoGoMod(t *testing.T) {
 	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0")}
-	applyGoRequires(ms, t.TempDir())
+	applyGoRequires(noRecords{}, ms, t.TempDir())
 	for _, m := range ms {
 		if m.Target != nil {
 			t.Errorf("target of %s = %+v, want none", m.Component.Name, m.Target)
@@ -209,7 +232,7 @@ func TestABadGoModInTheModuleCacheChangesNothing(t *testing.T) {
 			cache := t.TempDir()
 			tt.setup(t, cache)
 			ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0")}
-			applyGoRequires(ms, cache)
+			applyGoRequires(noRecords{}, ms, cache)
 			for _, m := range ms {
 				if m.Target != nil {
 					t.Errorf("target of %s = %+v, want none", m.Component.Name, m.Target)
@@ -230,7 +253,7 @@ func TestARaisedGoTargetKeepsTheWalkAndNeverChangesTheStoredTarget(t *testing.T)
 	stored := &match.Target{From: "1.1.0", Version: "1.2.0", Passed: []match.TargetHit{{Version: "1.1.0", IDs: []string{"GO-2"}}}}
 	b.Target = stored
 	ms := []match.Match{goMatch("example.com/a", "1.2.0"), b}
-	applyGoRequires(ms, cache)
+	applyGoRequires(noRecords{}, ms, cache)
 
 	if stored.Version != "1.2.0" || stored.NeededBy != "" {
 		t.Errorf("stored target = %+v, want it unchanged", stored)
@@ -248,5 +271,133 @@ func TestARaisedGoTargetKeepsTheWalkAndNeverChangesTheStoredTarget(t *testing.T)
 	}
 	if strings.Contains(notes, "has no known flaw") {
 		t.Errorf("steps = %q, want no claim about the raised version", act.Steps)
+	}
+}
+
+func hasNote(notes []string, part string) bool {
+	return slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, part) })
+}
+
+// TestARaisedGoVersionIsCheckedAgainstTheRecordsOfItsModule checks that the
+// raise keeps the rule of R614: the version that the walk stopped before,
+// because it has a flaw with no fix, is still named when a requirement moves
+// the target there, and a malicious version is never raised to.
+func TestARaisedGoVersionIsCheckedAgainstTheRecordsOfItsModule(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	flaw := goRecord("GO-1", feed.KindVuln, "example.com/b", "0", "1.1.0")
+
+	t.Run("a flaw at the raised version is named", func(t *testing.T) {
+		b := goMatch("example.com/b", "1.1.0")
+		// The walk stopped at 1.1.0 because 1.3.0 has a flaw with no fix.
+		b.Target = &match.Target{From: "1.1.0", Version: "1.1.0", StillHas: []string{"GO-X"}, Blocked: &match.TargetHit{Version: "1.3.0", IDs: []string{"GO-X"}}}
+		ms := []match.Match{goMatch("example.com/a", "1.2.0"), b}
+		recs := recordMap{"example.com/b": {flaw, goRecord("GO-X", feed.KindVuln, "example.com/b", "1.3.0", "")}}
+		applyGoRequires(recs, ms, cache)
+		act := actionOf(t, finding.Build(ms, nil, time.Unix(0, 0)), "example.com/b")
+		if act.Command != "go get 'example.com/b@v1.3.0'" {
+			t.Errorf("command = %q, want the raised version", act.Command)
+		}
+		if want := "example.com/a v1.2.0 needs example.com/b v1.3.0, so Flare moves example.com/b to v1.3.0, which has GO-X."; !slices.Contains(act.Steps, want) {
+			t.Errorf("steps = %q, want %q", act.Steps, want)
+		}
+	})
+	t.Run("a clean raised version has no flaw named", func(t *testing.T) {
+		ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0")}
+		applyGoRequires(recordMap{"example.com/b": {flaw}}, ms, cache)
+		act := actionOf(t, finding.Build(ms, nil, time.Unix(0, 0)), "example.com/b")
+		if want := "example.com/a v1.2.0 needs example.com/b v1.3.0, so Flare moves example.com/b to v1.3.0."; !slices.Contains(act.Steps, want) {
+			t.Errorf("steps = %q, want %q", act.Steps, want)
+		}
+	})
+	t.Run("a malicious raised version is not raised to", func(t *testing.T) {
+		ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0")}
+		recs := recordMap{"example.com/b": {flaw, goRecord("MAL-1", feed.KindMalicious, "example.com/b", "1.3.0", "")}}
+		applyGoRequires(recs, ms, cache)
+		if ms[1].Target != nil {
+			t.Errorf("target = %+v, want none: 1.3.0 is malicious", ms[1].Target)
+		}
+		fs, folder := goPlanOf(t, ms)
+		if act := actionOf(t, fs, "example.com/b"); act.Command != "go get 'example.com/b@v1.1.0'" || !slices.Contains(act.Steps, finding.GoGetSetsNote) {
+			t.Errorf("action = %+v, want the own fix and the notes of R642", act)
+		}
+		if !slices.Contains(folder.Steps[0].Notes, finding.GoGetNamesNote) {
+			t.Errorf("plan notes = %q, want the names note", folder.Steps[0].Notes)
+		}
+	})
+}
+
+// TestAGoRequirementIsReadFromAnEscapedCachePathAndOnlyInItsOwnGoMod checks
+// that a module path with capital letters is found in the cache under the
+// "!" form that the go command uses, and that a requirement of a module in
+// one go.mod never raises the same module in another go.mod.
+func TestAGoRequirementIsReadFromAnEscapedCachePathAndOnlyInItsOwnGoMod(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/!alpha", "v1.2.0", "module example.com/Alpha\n\nrequire example.com/b v1.3.0\n")
+	other := goMatch("example.com/b", "1.1.0")
+	other.Component.Location = inventory.Location{Path: "/code/other/go.mod", Repo: "/code/other"}
+	ms := []match.Match{goMatch("example.com/Alpha", "1.2.0"), goMatch("example.com/b", "1.1.0"), other}
+	applyGoRequires(noRecords{}, ms, cache)
+	if ms[1].Target == nil || ms[1].Target.Version != "1.3.0" {
+		t.Errorf("target of b in the same go.mod = %+v, want 1.3.0 (read from the escaped path)", ms[1].Target)
+	}
+	if ms[2].Target != nil {
+		t.Errorf("target of b in another go.mod = %+v, want none", ms[2].Target)
+	}
+}
+
+// TestTheRaiseNoteNamesTheFinalVersionOfTheModuleThatNeedsIt checks that a
+// module that is raised in a later round is named with its final version:
+// a needs b, b needs c, and c needs a at a version above the fix of a.
+func TestTheRaiseNoteNamesTheFinalVersionOfTheModuleThatNeedsIt(t *testing.T) {
+	cache := t.TempDir()
+	writeCachedMod(t, cache, "example.com/a", "v1.2.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	writeCachedMod(t, cache, "example.com/a", "v1.4.0", "module example.com/a\n\nrequire example.com/b v1.3.0\n")
+	writeCachedMod(t, cache, "example.com/b", "v1.3.0", "module example.com/b\n\nrequire example.com/c v1.5.0\n")
+	writeCachedMod(t, cache, "example.com/c", "v1.5.0", "module example.com/c\n\nrequire example.com/a v1.4.0\n")
+	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "1.1.0"), goMatch("example.com/c", "1.1.0")}
+	applyGoRequires(noRecords{}, ms, cache)
+	fs := finding.Build(ms, nil, time.Unix(0, 0))
+	if act := actionOf(t, fs, "example.com/a"); act.Command != "go get 'example.com/a@v1.4.0'" {
+		t.Fatalf("command of a = %q, want it raised by c", act.Command)
+	}
+	b := actionOf(t, fs, "example.com/b")
+	if want := "example.com/a v1.4.0 needs example.com/b v1.3.0, so Flare moves example.com/b to v1.3.0."; !slices.Contains(b.Steps, want) {
+		t.Errorf("steps of b = %q, want %q (the final version of a)", b.Steps, want)
+	}
+	if hasNote(b.Steps, "example.com/a v1.2.0") {
+		t.Errorf("steps of b = %q, name an old version of a", b.Steps)
+	}
+}
+
+// TestBothGoGetNotesComeWhenAStepNamesSeveralModulesAndOtherStepsExist
+// checks R642 for a plan with two go get steps: a step of one module and a
+// major step of two modules, with no go.mod in the cache. Both notes are in
+// the step of two modules, because the steps are run one after another. One
+// module with a fix in its own major and in a new major is two rows and one
+// module, so it gets neither the sets note nor the names note.
+func TestBothGoGetNotesComeWhenAStepNamesSeveralModulesAndOtherStepsExist(t *testing.T) {
+	ms := []match.Match{goMatch("example.com/a", "1.2.0"), goMatch("example.com/b", "2.0.0"), goMatch("example.com/c", "2.0.0")}
+	_, folder := goPlanOf(t, ms)
+	for _, s := range folder.Steps {
+		wantNames := len(s.Packages) > 1
+		if got := slices.Contains(s.Notes, finding.GoGetNamesNote); got != wantNames {
+			t.Errorf("%s step: names note = %v, want %v (%d packages)", s.Kind, got, wantNames, len(s.Packages))
+		}
+		if !slices.Contains(s.Notes, finding.GoGetSetsNote) {
+			t.Errorf("%s step notes = %q, want the sets note, as the steps run one after another", s.Kind, s.Notes)
+		}
+	}
+
+	inOwnMajor, inNewMajor := goMatch("example.com/a", "1.2.0"), goMatch("example.com/a", "2.0.0")
+	inNewMajor.Record.ID = "GO-second"
+	_, folder = goPlanOf(t, []match.Match{inOwnMajor, inNewMajor})
+	if len(folder.Steps) != 2 {
+		t.Fatalf("steps = %+v, want an update step and a major step of one module", folder.Steps)
+	}
+	for _, s := range folder.Steps {
+		if slices.Contains(s.Notes, finding.GoGetSetsNote) || slices.Contains(s.Notes, finding.GoGetNamesNote) {
+			t.Errorf("%s step notes = %q, want no go get note for one module", s.Kind, s.Notes)
+		}
 	}
 }
