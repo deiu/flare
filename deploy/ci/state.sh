@@ -84,10 +84,13 @@ pointer_exists() {
 }
 
 # read_pointer sets pointer_key and pointer_sha from the object "current".
+# It reads into its own file: "put" has the new pointer in $tmp/current when
+# it calls this, and an overwrite there uploaded the old pointer again, so
+# "current" never moved (run 42914312276).
 read_pointer() {
-	s3 cp "s3://$bucket/current" - >"$tmp/current" 2>/dev/null || die "cannot read the pointer"
-	pointer_key=$(sed -n 's/^key=//p' "$tmp/current")
-	pointer_sha=$(sed -n 's/^sha256=//p' "$tmp/current")
+	s3 cp "s3://$bucket/current" - >"$tmp/pointer.read" 2>/dev/null || die "cannot read the pointer"
+	pointer_key=$(sed -n 's/^key=//p' "$tmp/pointer.read")
+	pointer_sha=$(sed -n 's/^sha256=//p' "$tmp/pointer.read")
 	case "$pointer_key" in
 	states/*.tar.zst) ;;
 	*) die "the pointer names no archive" ;;
@@ -141,7 +144,6 @@ cmd_put() {
 	[ ! -e "$tmp/failed" ] || die "cannot make the archive"
 	sha=$(sha256_of "$tmp/state.tar.zst")
 	[ -n "$sha" ] || die "cannot compute the SHA-256"
-	printf 'key=%s\nsha256=%s\n' "$key" "$sha" >"$tmp/current"
 	# One second and one label give one name. An upload under a name that is
 	# taken would overwrite an archive that "current" may still name, before
 	# the pointer moves.
@@ -158,6 +160,9 @@ cmd_put() {
 	fi
 	[ ! -s "$tmp/ls.err" ] || die "cannot read the bucket"
 	s3 cp "$tmp/state.tar.zst" "s3://$bucket/$key" >/dev/null || die "cannot upload $key"
+	# The pointer is written just before its upload, so that no read between
+	# them can replace it.
+	printf 'key=%s\nsha256=%s\n' "$key" "$sha" >"$tmp/current"
 	s3 cp "$tmp/current" "s3://$bucket/current" >/dev/null || die "cannot upload the pointer"
 	echo "state.sh: saved $key"
 }

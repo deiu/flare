@@ -232,6 +232,27 @@ func TestStateGetRefusesAnArchiveWithOtherBytes(t *testing.T) {
 	}
 }
 
+// Every run of the workflow saves over a state that is already there, so the
+// second put is the normal case. Run 42914312276 restored an old state
+// because a put left "current" on the archive before it.
+func TestStateSecondPutMovesThePointerToItsArchive(t *testing.T) {
+	e := newEnv(t)
+	src := t.TempDir()
+	writeFiles(t, src, map[string]string{"pipeline.db": "first", "feed/manifest.json": "{}"})
+	e.extra = []string{"FAKE_NOW=20260102T030405Z"}
+	mustRun(t, e, "put", src)
+
+	second := map[string]string{"pipeline.db": "second", "feed/manifest.json": "{}"}
+	writeFiles(t, src, second)
+	e.extra = []string{"FAKE_NOW=20260102T030406Z"}
+	mustRun(t, e, "put", src)
+	e.extra = nil
+
+	dst := filepath.Join(t.TempDir(), "restored")
+	mustRun(t, e, "get", dst)
+	equalTrees(t, readTree(t, dst), second)
+}
+
 func TestStateFailedArchiveUploadKeepsTheOldPointer(t *testing.T) {
 	e := newEnv(t)
 	first := map[string]string{"pipeline.db": "first", "feed/manifest.json": "{}"}
