@@ -483,3 +483,34 @@ private final class ReasonLog {
     clock.advance(by: .seconds(1))
     await eventually("the daily scan") { log.scans.count == 4 }
 }
+
+enum FailureRow: String, CaseIterable, Sendable {
+    case failed, failedThenLocked, failedThenNeedsUpdate, failedThenOutput, lockedAlone
+}
+
+// The feed check asks for no scan while the last scan failed (R595 as
+// narrowed by the final review). A locked scan never ran, so it neither
+// sets nor clears the flag (R602); a needs-update result ran to its end, so
+// it ends a row of failures as an output does.
+@MainActor
+@Test(arguments: FailureRow.allCases)
+func lastScanFailedHoldsFromAFailureToAScanWithNoFailure(row: FailureRow) async throws {
+    let results: [ScanResult]
+    let want: Bool
+    switch row {
+    case .failed: (results, want) = ([.failed("broken")], true)
+    case .failedThenLocked: (results, want) = ([.failed("broken"), .locked], true)
+    case .failedThenNeedsUpdate: (results, want) = ([.failed("broken"), .needsUpdate(schema: 99)], false)
+    case .failedThenOutput: (results, want) = ([.failed("broken"), .output(try smallOutput())], false)
+    case .lockedAlone: (results, want) = ([.locked], false)
+    }
+    let runner = ScriptedRunner(results, fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    var count = 0
+    scheduler.onResult = { _, _, _ in count += 1 }
+    for scan in 1...results.count {
+        scheduler.request(.code)
+        await eventually("scan \(scan)") { count == scan && !scheduler.isScanning }
+    }
+    #expect(scheduler.lastScanFailed == want)
+}

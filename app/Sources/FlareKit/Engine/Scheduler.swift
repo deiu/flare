@@ -16,6 +16,10 @@ public protocol ScanRequesting: AnyObject {
     /// True from the start of a scan until the scheduler is done with its
     /// result.
     var isScanning: Bool { get }
+    /// True from a failed scan until a scan ends without failure. While it
+    /// is true, the safety wait of R593 brings the next scan, so the feed
+    /// check asks for none (R595 as narrowed by the final review).
+    var lastScanFailed: Bool { get }
     /// request asks for a scan now, or after the running one.
     func request(_ reason: ScanReason)
     /// event asks for a scan after the quiet time with no new event.
@@ -71,6 +75,13 @@ public final class Scheduler: ScanRequesting {
     /// through a pending scan that starts then. The daily summary reads it to
     /// wait for a running scan rather than start a second engine process.
     public var isScanning: Bool { scanning }
+
+    /// True from a failed scan (`.failed`) until a scan ends with an output
+    /// or "needs update". A locked scan never ran, so it leaves the flag as
+    /// it is (R602). A scan that fails before its sync records no seq, so
+    /// the host's feed stays newer: the feed check reads this flag, so that
+    /// failing scans cannot start one scan every 30 minutes through it.
+    public private(set) var lastScanFailed = false
 
     /// True while a retry after a locked scan waits for its time. Only the
     /// tests read it: it shows whether a retry follows a result.
@@ -312,6 +323,7 @@ public final class Scheduler: ScanRequesting {
             // engine does not scan every 30 minutes. A scan that failed
             // between the first failure and the retry leaves the retry as
             // it is.
+            lastScanFailed = true
             if isRetry && retryOwed {
                 retryOwed = false
                 waitDaily(until: start + every)
@@ -322,6 +334,7 @@ public final class Scheduler: ScanRequesting {
         case .output, .needsUpdate:
             // A scan that ends without failure pays the retry, and the daily
             // wait starts from it.
+            lastScanFailed = false
             if retryOwed {
                 retryOwed = false
                 retryDue = false

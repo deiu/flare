@@ -269,7 +269,13 @@ public final class EventWatch {
         // read shows in the next scan's sync, so a failed check shows
         // nothing (R595). A scan that started during the check gets one
         // more scan after it: it may have synced before the new seq.
-        if result == .newer { scheduler.request(.feed) }
+        // While the last scan failed, a newer feed asks for no scan: a scan
+        // that fails before its sync records no seq, so the feed would stay
+        // newer and start a failed scan at every tick. The owed retry of
+        // R593 brings the next scan, and after a failed retry the daily
+        // wait does (R595 as narrowed by the final review).
+        guard result == .newer, !scheduler.lastScanFailed else { return }
+        scheduler.request(.feed)
     }
 
     // MARK: The Docker stream

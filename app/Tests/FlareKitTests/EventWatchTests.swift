@@ -27,6 +27,7 @@ private func watchList(code: [String] = [home], appFolders: [String] = [apps]) -
 @MainActor
 private final class FakeScheduler: ScanRequesting {
     var isScanning = false
+    var lastScanFailed = false
     private(set) var requests: [ScanReason] = []
     private(set) var events: [ScanReason] = []
 
@@ -547,4 +548,58 @@ func aStreamThatEndsIsNotRestartedByAScanResult(code: Int32) async throws {
     #expect(rig.feed.calls == 1)
     rig.clock.advance(by: .seconds(660))
     await eventually("the check 30 minutes after the wake") { rig.feed.calls == 2 }
+}
+
+// Final review, Important 2: a scan that fails before its sync records no
+// seq, so the host's feed stays newer and each feed tick would start one
+// more failed scan. While the last scan failed, a newer feed asks for no
+// scan: the owed retry of R593 brings the next one, and after the retry
+// fails too, the daily wait does. A scan with no failure lets the feed ask
+// again (R595, narrowed by the final review).
+@MainActor
+@Test func aNewerFeedStartsNoScanWhileScansFail() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner(
+        [.failed("broken before the sync"), .failed("still broken")], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    var scans: [Set<ScanReason>] = []
+    scheduler.onResult = { _, _, reasons in scans.append(reasons) }
+    let feed = FakeFeed(.newer)
+    let sources = Sources()
+    let watch = EventWatch(
+        scheduler: scheduler, lists: FakeLists(watchList()), feed: feed, docker: FakeDocker(),
+        makeSource: { sources.make() }, enabled: true, sleep: { try await clock.sleep(for: $0) })
+
+    // The feed ticks at 30, 60, 90 and 120 minutes; the launch scan at 10
+    // minutes fails, so its retry comes at 40.
+    watch.start()
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(600))
+    scheduler.start()
+    await eventually("the failed launch scan") { scans.count == 1 }
+
+    await clock.waitForSleepers(2)
+    clock.advance(by: .seconds(1200))
+    await eventually("the check while the retry is owed") { feed.calls == 1 }
+    await settle()
+    #expect(runner.calls == 1, "a newer feed started a scan while the retry was owed")
+
+    clock.advance(by: .seconds(600))
+    await eventually("the retry, which fails too") { scans.count == 2 }
+
+    for check in 2...3 {
+        await clock.waitForSleepers(2)
+        clock.advance(by: check == 2 ? .seconds(1200) : thirtyMinutes)
+        await eventually("check \(check)") { feed.calls == check }
+        await settle()
+        #expect(runner.calls == 2, "a newer feed started a scan after the retry failed (check \(check))")
+    }
+
+    // A scan with no failure ends the row, and the next newer feed asks.
+    scheduler.scanNow()
+    await eventually("the scan that works") { scans.count == 3 }
+    await clock.waitForSleepers(2)
+    clock.advance(by: thirtyMinutes)
+    await eventually("the feed scan") { scans.count == 4 }
+    #expect(scans == [[.launch], [.daily], [.scanNow], [.feed]])
 }
