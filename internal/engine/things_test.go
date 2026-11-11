@@ -148,6 +148,61 @@ func TestARemovedAppIsDoneAfterACheckedScan(t *testing.T) {
 	}
 }
 
+// TestARemovedAppIsDoneWithAFrozenFeedButNotWithNoSync checks the defect of
+// the dry run: its scans send no request, and a scan with plain NoSync covers
+// nothing, so a thing that left stayed "not checked" and no done row was
+// made. A frozen feed sends no request either, but it treats the stored feed
+// as current, so the thing is done.
+func TestARemovedAppIsDoneWithAFrozenFeedButNotWithNoSync(t *testing.T) {
+	tests := []struct {
+		name     string
+		set      func(*Options)
+		wantDone bool
+	}{
+		{"a frozen feed", func(o *Options) { o.FrozenFeed = true }, true},
+		// The contrast row: R88, a scan with no sync covers nothing, is
+		// tested on its own above; this row tells the two modes apart.
+		{"no sync", func(o *Options) { o.NoSync = true }, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := thingOptions(t, AreaMac)
+			app := writeChrome(t, o.Root, "100.0.4896.60")
+			mustRun(t, at(o, 0))
+			// The baseline of the dry run: a recording scan that sends no request.
+			// The feed folder is gone from here on, so a request would fail
+			// the scan: the row proves that the mode sends none.
+			o.FeedURL = filepath.Join(t.TempDir(), "gone")
+			tc.set(&o)
+			first, _, _ := outThings(t, mustRun(t, at(o, 1)))
+			chrome := thingOfKind(t, first, things.KindApp)
+			if err := os.RemoveAll(app); err != nil {
+				t.Fatal(err)
+			}
+			list, done, _ := outThings(t, mustRun(t, at(o, 2)))
+			rows, doneRows := thingState(t, o)
+			if !tc.wantDone {
+				if len(done) != 0 || len(doneRows) != 0 {
+					t.Errorf("done = %+v, done rows %+v, want none with no sync", done, doneRows)
+				}
+				if len(list) != 1 || list[0].ID != chrome.ID || list[0].NotChecked != things.NotCheckedScanIncomplete {
+					t.Errorf("things = %+v, want Chrome kept as scan_incomplete", list)
+				}
+				return
+			}
+			if len(list) != 0 {
+				t.Errorf("things = %+v, want none (no not_checked left over)", list)
+			}
+			if len(done) != 1 || done[0].ID != chrome.ID {
+				t.Errorf("done = %+v, want the thing of Chrome", done)
+			}
+			if len(rows) != 0 || len(doneRows) != 1 || doneRows[0].ID != chrome.ID {
+				t.Errorf("stored things %v and done rows %+v, want no thing and the one done row of Chrome", rows, doneRows)
+			}
+		})
+	}
+}
+
 // TestAThingThatLeavesAfterARuleChangeIsNotDone checks ruling R471: the
 // stored things were made by the rules of an older build, so a thing that
 // leaves at the first recording scan of a new build may leave because the
@@ -1117,5 +1172,61 @@ func TestARepoWhoseUrgentFlawIsFixedIsDoneWhileAHiddenFlawStays(t *testing.T) {
 	}
 	if len(done) != 1 || done[0].ID != r.ID {
 		t.Errorf("done = %+v, want the repo %s done: its shown flaws were fixed", done, r.ID)
+	}
+}
+
+// TestAFrozenFeedReadsTheGapsFromTheStoredManifest checks that a frozen scan
+// reads the gaps as a sync does (R46): a needed shard that the stored
+// manifest does not list is missing, a listed shard that the database does
+// not hold or holds at another seq than the manifest is stale, and with no
+// readable stored manifest nothing can be covered, so a core shard is stale.
+func TestAFrozenFeedReadsTheGapsFromTheStoredManifest(t *testing.T) {
+	tests := []struct {
+		name      string
+		eco       string
+		change    string // SQL run on the database after the first scan
+		wantStale string // the shard that must be stale, or ""
+		wantMiss  string // the shard that must be missing, or ""
+	}{
+		{"a shard that the manifest does not list is missing", "crates.io", "", "", "crates.io"},
+		{"a listed shard that the database does not hold is stale", "PyPI", `DELETE FROM shard_state WHERE shard = 'pypi'`, "pypi", ""},
+		{"a listed shard older than the manifest is stale", "npm", `UPDATE shard_state SET seq = seq - 1 WHERE shard = 'npm'`, "npm", ""},
+		{"a listed shard at the seq of the manifest is current", "npm", "", "", ""},
+		{"no stored manifest makes the kev shard stale", "npm", `DELETE FROM feed_meta WHERE key = 'manifest_env'`, feed.ShardKEV, ""},
+		{"a stored manifest that does not parse makes the kev shard stale", "npm", `UPDATE feed_meta SET value = 'x' WHERE key = 'manifest_env'`, feed.ShardKEV, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := thingOptions(t, AreaCode)
+			writeLodash(t, filepath.Join(o.Root, "repo"))
+			o.Folders = []string{filepath.Join(o.Root, "repo")}
+			mustRun(t, o)
+			if tc.change != "" {
+				execDB(t, o, tc.change)
+			}
+			db, err := edb.Open(filepath.Join(o.DataDir, "engine.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			got, err := frozenSync(db, []inventory.Component{{Ecosystem: tc.eco}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wantMissing []string
+			if tc.wantMiss != "" {
+				wantMissing = []string{tc.wantMiss}
+			}
+			if !slices.Equal(got.missing, wantMissing) {
+				t.Errorf("missing = %v, want %v", got.missing, wantMissing)
+			}
+			wantStale := 0
+			if tc.wantStale != "" {
+				wantStale = 1
+			}
+			if len(got.stale) != wantStale || (wantStale == 1 && got.stale[tc.wantStale] == "") {
+				t.Errorf("stale = %v, want only %q", got.stale, tc.wantStale)
+			}
+		})
 	}
 }

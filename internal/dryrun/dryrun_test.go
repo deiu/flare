@@ -566,7 +566,7 @@ func TestPrepareWritesTheMCPConfigAndThePromptWithTheRunPaths(t *testing.T) {
 	if srv.Command != filepath.Join(res.Dir, "bin", "flare-engine") {
 		t.Errorf("command = %q, want the engine copy of the run", srv.Command)
 	}
-	want := []string{"mcp", "--no-sync", "--data", filepath.Join(res.Dir, "data")}
+	want := []string{"mcp", "--frozen-feed", "--data", filepath.Join(res.Dir, "data")}
 	if strings.Join(srv.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("args = %v, want %v", srv.Args, want)
 	}
@@ -1197,10 +1197,12 @@ func TestSandboxRefusesAPathOutsideTheRunFolder(t *testing.T) {
 	}
 }
 
-// TestExecScanPassesTheRunFoldersAndAcceptsExitCodeTwo uses a shell script as
-// the engine: it records its arguments and answers like a scan with a failed
-// area (exit 2, output still written).
-func TestExecScanPassesTheRunFoldersAndAcceptsExitCodeTwo(t *testing.T) {
+// TestExecScanPassesTheFlagsAndTheRunFoldersAndAcceptsExitCodeTwo uses a shell
+// script as the engine: it records its arguments and answers like a scan with
+// a failed area (exit 2, output still written). The arguments are a contract
+// between the two programs: the scan must use the frozen feed and record
+// (--notify), as the dry run needs done rows (ruling R640).
+func TestExecScanPassesTheFlagsAndTheRunFoldersAndAcceptsExitCodeTwo(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh is not on PATH")
 	}
@@ -1220,8 +1222,8 @@ func TestExecScanPassesTheRunFoldersAndAcceptsExitCodeTwo(t *testing.T) {
 		t.Fatalf("exit 2: out %q, err %v; want the output and no error", out, err)
 	}
 	got, _ := os.ReadFile(args)
-	if strings.TrimSpace(string(got)) != "scan --no-sync --data "+data {
-		t.Errorf("the engine got %q, want scan --no-sync --data <run data>", got)
+	if strings.TrimSpace(string(got)) != "scan --frozen-feed --notify --data "+data {
+		t.Errorf("the engine got %q, want scan --frozen-feed --notify --data <run data>", got)
 	}
 	// The temporary files, the build cache and the module cache of the
 	// engine are in the run, and the module cache is the agent's.

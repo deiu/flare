@@ -1232,6 +1232,7 @@ func TestPruningNeedsAScanThatKnowsTheShardsOfTheMac(t *testing.T) {
 		{"a whole clean scan", Options{}, true, nil, images, true, true},
 		{"a scan of one area", Options{}, false, nil, images, false, false},
 		{"a scan with no sync", Options{NoSync: true}, true, nil, images, false, false},
+		{"a scan with a frozen feed", Options{FrozenFeed: true}, true, nil, images, false, false},
 		{"a mac area error", Options{}, true, map[string]bool{AreaMac: true}, images, false, false},
 		{"a code area error", Options{}, true, map[string]bool{AreaCode: true}, images, false, false},
 		{"images that were not all read", Options{}, true, nil, dockerCoverage{}, true, false},

@@ -225,6 +225,7 @@ func mcpCmd(args []string, stderr io.Writer) int {
 	pubKey := set.String("pubkey", "", "the one public key file that verifies the manifest, instead of the keys of this build; empty means the keys of this build")
 	dataDir := set.String("data", def.DataDir, "engine data folder")
 	noSync := set.Bool("no-sync", false, "the flare_scan tool scans with the feed data already stored and sends no request")
+	frozen := set.Bool("frozen-feed", false, "for the dry run: the flare_scan tool scans with the stored feed, sends no request, and treats the stored feed as current")
 	if err := set.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	} else if err != nil {
@@ -234,10 +235,14 @@ func mcpCmd(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "flare-engine mcp: unexpected arguments %v\n", set.Args())
 		return exitUsage
 	}
+	if !frozenFlagsOK("mcp", *noSync, *frozen, *dataDir, def.DataDir, stderr) {
+		return exitUsage
+	}
 	o := def
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
 	o.BuildKeys = buildKeys
 	o.NoSync = *noSync
+	o.FrozenFeed = *frozen
 	// The server runs beside the person's work for a whole agent session, so
 	// it keeps the limits of a background run.
 	o.Background = true

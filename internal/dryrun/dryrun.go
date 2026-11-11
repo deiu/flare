@@ -58,7 +58,9 @@ func DefaultRoot() string {
 	return filepath.Join(home, ".flare-dry-run")
 }
 
-// ScanFunc runs `engine scan --no-sync --data dataDir` and returns its JSON.
+// ScanFunc runs `engine scan --frozen-feed --notify --data dataDir` and returns
+// its JSON. The feed is frozen so that no request goes to the feed host (R623)
+// and every scan reads the same records.
 type ScanFunc func(ctx context.Context, engine, dataDir, workDir string) ([]byte, error)
 
 // Options are the settings of Prepare.
@@ -404,7 +406,11 @@ func Prepare(ctx context.Context, o Options) (res Result, err error) {
 	}
 
 	// The baseline scan is a recording one, so that finish can tell which
-	// things the run made done.
+	// things the run made done. It runs with the frozen feed, which sends no
+	// request and still covers the Mac as after a sync that found nothing
+	// newer: the baseline and every later scan read the same records, so a
+	// thing that leaves left because of the agent's change, and plain
+	// --no-sync would keep it as not checked.
 	out, err := o.Scan(ctx, eng, dataDir, dir)
 	if err != nil {
 		return res, err
@@ -432,7 +438,7 @@ func Prepare(ctx context.Context, o Options) (res Result, err error) {
 	// same folders for temporary files and caches as the scans of the harness.
 	mcp := map[string]any{"mcpServers": map[string]any{"flare": map[string]any{
 		"command": eng,
-		"args":    []string{"mcp", "--no-sync", "--data", dataDir},
+		"args":    []string{"mcp", "--frozen-feed", "--data", dataDir},
 		"env":     engineEnv(dir),
 	}}}
 	mb, err := json.MarshalIndent(mcp, "", "  ")
@@ -508,7 +514,14 @@ func engineEnv(runDir string) map[string]string {
 
 // ExecScan runs the engine of the run on the data folder of the run, with
 // engineEnv. Exit code 2 means that an area failed and the output is still
-// written, as for the app.
+// written, as for the app. The scan uses the frozen feed (--frozen-feed): it
+// sends no request (R623), and unlike --no-sync it covers what it scanned, so
+// that a thing which left is done and not "not checked" (ruling R640). The
+// scan records (--notify), as the app's scans do:
+// without it the engine saves no things, so the baseline would leave the
+// copy with no stored things, the agent's flare_scan (never a recording one,
+// R39) would find nothing done, and neither would finish (ruling R640). The
+// notifications that it records as sent are in the copy only.
 func ExecScan(ctx context.Context, engineBin, dataDir, workDir string) ([]byte, error) {
 	env := engineEnv(workDir)
 	sb := sandbox{dir: workDir}
@@ -517,7 +530,7 @@ func ExecScan(ctx context.Context, engineBin, dataDir, workDir string) ([]byte, 
 			return nil, err
 		}
 	}
-	cmd := exec.CommandContext(ctx, engineBin, "scan", "--no-sync", "--data", dataDir)
+	cmd := exec.CommandContext(ctx, engineBin, "scan", "--frozen-feed", "--notify", "--data", dataDir)
 	cmd.Dir = workDir
 	cmd.Env = os.Environ()
 	for k, v := range env {

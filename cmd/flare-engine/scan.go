@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -36,6 +37,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	format := set.String("format", "json", "output format: json or text")
 	background := set.Bool("background", false, "a quiet run with 2 workers, for launchd")
 	noSync := set.Bool("no-sync", false, "scan with the feed data already stored")
+	frozen := set.Bool("frozen-feed", false, "for the dry run: scan with the stored feed, send no request, and treat the stored feed as current")
 	// Ruling R39: only the scans that the app schedules record notifications
 	// as sent, so an agent that runs this command cannot use one up.
 	notify := set.Bool("notify", false, "record the notifications of this scan as sent (the app passes it)")
@@ -53,6 +55,9 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "flare-engine scan: unexpected arguments %v\n", set.Args())
 		return exitUsage
 	}
+	if !frozenFlagsOK("scan", *noSync, *frozen, *dataDir, def.DataDir, stderr) {
+		return exitUsage
+	}
 	if *format != "json" && *format != "text" {
 		fmt.Fprintf(stderr, "flare-engine scan: unknown format %q\n", *format)
 		return exitUsage
@@ -63,6 +68,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	o.Areas = splitList(*areas)
 	o.Background = *background
 	o.NoSync = *noSync
+	o.FrozenFeed = *frozen
 	o.NoNotifyState = !*notify
 	o.Home, o.Root = *home, *root
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
@@ -163,4 +169,37 @@ func writeText(w io.Writer, out finding.Output, st engine.Stats) {
 			fmt.Fprintf(w, "  %s\n", e)
 		}
 	}
+}
+
+// sameFolder says whether two paths name one folder: the cleaned absolute
+// paths are equal, or both exist and are the same file after links (a symlink
+// to the default folder must not get past the refusal).
+func sameFolder(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA == nil && errB == nil && filepath.Clean(absA) == filepath.Clean(absB) {
+		return true
+	}
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
+}
+
+// frozenFlagsOK checks --frozen-feed. It is refused with --no-sync, because
+// together they would give the stale shards of a frozen scan but no coverage,
+// and with the default data folder, because only the dry run sets it and the
+// dry run always gives its own copy of the database, so a person or an agent
+// cannot run it on the real one by mistake.
+func frozenFlagsOK(cmd string, noSync, frozen bool, dataDir, defaultDataDir string, stderr io.Writer) bool {
+	switch {
+	case !frozen:
+		return true
+	case noSync:
+		fmt.Fprintf(stderr, "flare-engine %s: --frozen-feed and --no-sync cannot be used together\n", cmd)
+	case sameFolder(dataDir, defaultDataDir):
+		fmt.Fprintf(stderr, "flare-engine %s: --frozen-feed needs --data with a folder other than the default one\n", cmd)
+	default:
+		return true
+	}
+	return false
 }

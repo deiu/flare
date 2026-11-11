@@ -55,6 +55,17 @@ type Options struct {
 	// NoSync scans with the feed data already in the database. The app sets
 	// it on a network that it must not use (main design 11.1).
 	NoSync bool
+	// FrozenFeed also sends no request and prunes no shard, but it treats the
+	// stored feed as current, as a scan does after a sync that found nothing
+	// newer (R394): coverage works, so a thing that leaves is done. The
+	// missing and stale shards come from the stored manifest: a listed shard
+	// that the database lacks or holds at another seq is stale, and with no
+	// stored manifest nothing is covered. It excludes
+	// NoSync, which the commands refuse to combine with it. Only the
+	// dry run sets it, because there the baseline and every later scan read
+	// the same frozen records and a thing can only leave by the agent's
+	// change. The app must not, since its stored shards may be old (R88).
+	FrozenFeed bool
 	// Procs lists the running processes for the pending relaunch check of
 	// Mac apps. Nil means the processes of this Mac; tests give a fixed list.
 	Procs macapps.ProcessLister

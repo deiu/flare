@@ -326,6 +326,8 @@ func TestScanCommandExitCodeTellsHowTheScanEnded(t *testing.T) {
 		{"an empty home folder is a usage error", []string{"--home", ""}, false, exitUsage},
 		{"an unknown area is a usage error", []string{"--areas", "phone"}, false, exitUsage},
 		{"an unknown format is a usage error", []string{"--format", "xml"}, false, exitUsage},
+		{"a frozen feed with no sync is a usage error", []string{"--frozen-feed", "--no-sync"}, false, exitUsage},
+		{"a frozen feed is a scan of a data folder of its own", []string{"--frozen-feed"}, false, exitOK},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1027,5 +1029,37 @@ func TestTheSummaryCommandWithNoScanFails(t *testing.T) {
 	}
 	if _, code := runSummary(t, t.TempDir(), "--format", "xml"); code != exitUsage {
 		t.Fatalf("unknown format: exit code = %d, want %d", code, exitUsage)
+	}
+}
+
+// TestFrozenFlagsAreRefusedForTheDefaultDataFolderAndNoSync checks
+// frozenFlagsOK on its own, so that a broken refusal never runs a scan of the
+// real Mac. The temporary folder stands in for the default data folder.
+func TestFrozenFlagsAreRefusedForTheDefaultDataFolderAndNoSync(t *testing.T) {
+	def := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(def, link); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		noSync bool
+		dir    string
+		want   bool
+	}{
+		{"the default folder as it is", false, def, false},
+		{"the default folder with a trailing slash", false, def + "/", false},
+		{"the default folder with a .. part", false, filepath.Join(def, "sub", ".."), false},
+		{"a symlink to the default folder", false, link, false},
+		{"no sync together", true, t.TempDir(), false},
+		{"another folder", false, t.TempDir(), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if got := frozenFlagsOK("scan", tc.noSync, true, tc.dir, def, &stderr); got != tc.want {
+				t.Errorf("frozenFlagsOK = %v, want %v (stderr %q)", got, tc.want, stderr.String())
+			}
+		})
 	}
 }

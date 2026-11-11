@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1129,8 +1130,19 @@ type feedSync struct {
 // syncFeed brings the shards that the components need up to date and
 // returns the feed seq, the stale shards, the needed shards that the feed
 // does not list and the lines about a signed move. With NoSync it only reads
-// the stored seq.
+// the stored seq. With FrozenFeed it also sends no request, and it plans from
+// the stored manifest as a 304 does (it was verified when it was stored): a
+// needed shard that the manifest does not list is missing (R46), and a listed
+// shard that the database does not hold, or holds at another seq than the
+// manifest, is stale, as feedsync.plan finds after a 304. A listed shard that
+// is held at the manifest seq is current.
+// With no stored manifest there is nothing to say which shards the feed lists,
+// so the scan cannot be covered: the core shard kev is marked stale, which
+// turns coverage off, the safe side.
 func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Component, at time.Time) (feedSync, error) {
+	if o.FrozenFeed {
+		return frozenSync(db, comps)
+	}
 	if o.NoSync {
 		_, seq, err := db.FeedState()
 		return feedSync{seq: seq}, err
@@ -1148,6 +1160,67 @@ func syncFeed(ctx context.Context, o Options, db *edb.DB, comps []inventory.Comp
 		return feedSync{}, mapSyncError(err)
 	}
 	return feedSync{seq: res.Seq, stale: res.Stale, missing: res.Missing, notes: res.Notes, info: res.Info}, nil
+}
+
+// frozenSync is the part of syncFeed for FrozenFeed.
+func frozenSync(db *edb.DB, comps []inventory.Component) (feedSync, error) {
+	_, seq, err := db.FeedState()
+	if err != nil {
+		return feedSync{}, err
+	}
+	res := feedSync{seq: seq, stale: map[string]string{}}
+	env, _, _, ok, err := db.StoredManifest()
+	if err != nil {
+		return feedSync{}, err
+	}
+	var m feed.Manifest
+	if ok {
+		m, err = parseStoredManifest(env)
+	}
+	if !ok || err != nil {
+		res.stale[feed.ShardKEV] = "the stored feed has no readable manifest"
+		return res, nil
+	}
+	for _, shard := range neededShards(comps) {
+		if _, listed := m.Shards[shard]; !listed {
+			res.missing = append(res.missing, shard)
+			continue
+		}
+		stored, has, err := db.ShardSeq(shard)
+		if err != nil {
+			return feedSync{}, err
+		}
+		switch {
+		case !has:
+			res.stale[shard] = "the stored feed has no data for it"
+		case stored != m.Shards[shard].Seq:
+			// A sync whose download of the shard failed leaves old rows
+			// beside the new manifest, and a real scan plans from the
+			// manifest as after a 304 (feedsync.plan), so the old rows are
+			// stale here too.
+			res.stale[shard] = "the stored data is older than the stored manifest"
+		}
+	}
+	return res, nil
+}
+
+// parseStoredManifest reads the body of a manifest envelope with no signature
+// check, because the envelope was verified when feedsync stored it. The engine
+// does not import internal/publish for this, since that package pulls in the
+// pipeline's store.
+func parseStoredManifest(env []byte) (feed.Manifest, error) {
+	var e struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal(env, &e); err != nil {
+		return feed.Manifest{}, err
+	}
+	body, err := base64.StdEncoding.DecodeString(e.Body)
+	if err != nil {
+		return feed.Manifest{}, err
+	}
+	var m feed.Manifest
+	return m, json.Unmarshal(body, &m)
 }
 
 // neededShards returns the shards that the components need.
@@ -1175,7 +1248,7 @@ const unusedShardAge = 30 * 24 * time.Hour
 // A distro shard is also known only when Docker answered and every image was
 // read, so a stopped Docker never drops one.
 func mayPruneShards(o Options, wholeMac bool, errored map[string]bool, dock dockerCoverage) (packages, distro bool) {
-	if o.NoSync || !wholeMac || errored[AreaMac] || errored[AreaCode] {
+	if o.NoSync || o.FrozenFeed || !wholeMac || errored[AreaMac] || errored[AreaCode] {
 		return false, false
 	}
 	return true, dock.images && !errored[AreaDocker]
@@ -1332,7 +1405,9 @@ func signalIDs(ms []match.Match) []string {
 // that one Ubuntu image does not stop every other finding from clearing. A
 // missing distro signal shard changes no coverage (R525). A
 // scan with NoSync covers nothing: the engine cannot know whether its stored
-// shards are current. It returns nil when nothing is covered.
+// shards are current; FrozenFeed is the exception, because the dry run
+// scans the same stored records every time. It returns nil when nothing is
+// covered.
 func coverage(o Options, folders inventory.Folders, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
 	if o.NoSync {
 		return nil
