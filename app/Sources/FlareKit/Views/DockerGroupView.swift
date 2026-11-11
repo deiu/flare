@@ -134,6 +134,58 @@ struct DockerEntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // With no note, "Ignore" takes the line of the title when it
+            // fits, so it adds no line; else it has a line of its own.
+            if notes.isEmpty, let ignore {
+                ViewThatFits(in: .horizontal) {
+                    titleRow(ignore: ignore)
+                    VStack(alignment: .leading, spacing: 6) {
+                        titleRow(ignore: nil)
+                        HStack {
+                            Spacer(minLength: 0)
+                            ignoreButton(ignore)
+                        }
+                    }
+                }
+            } else {
+                titleRow(ignore: nil)
+                if !notes.isEmpty || ignore != nil {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(notes, id: \.self) { note in
+                                Text(note)
+                                    .font(Theme.font(11))
+                                    .foregroundStyle(Theme.quiet)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if let ignore { ignoreButton(ignore) }
+                    }
+                }
+            }
+            ForEach(Array(dockerCommands(of: entry).enumerated()), id: \.offset) { _, line in
+                DockerCommandBlock(line: line)
+            }
+            // The steps come after the commands (ruling R562): the pull
+            // before the step that starts the container again.
+            ForEach(Array(visibleSteps(entry).enumerated()), id: \.offset) { _, step in
+                Text(step)
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
+        .padding(.horizontal, 8)
+    }
+
+    private func titleRow(ignore: (() -> Void)?) -> some View {
+        HStack(alignment: .center, spacing: 8) {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 8) {
                     Text(entry.action.title)
@@ -151,49 +203,30 @@ struct DockerEntryRow: View {
                         .fixedSize()
                     Chevron()
                 }
-                .padding(.top, 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
             .help("Show this entry")
-            // The notes and "Ignore" share the line, so an entry with no
-            // command is not taller for its button.
-            HStack(alignment: .bottom, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(notes, id: \.self) { note in
-                        Text(note)
-                            .font(Theme.font(11))
-                            .foregroundStyle(Theme.quiet)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let ignore {
-                    Button(action: ignore) {
-                        Text("Ignore")
-                            .font(Theme.font(11, .medium))
-                            .foregroundStyle(Theme.soft)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .help("Hide this entry until you show it again")
-                    .accessibilityLabel("Ignore \(entry.action.title)")
-                }
-            }
-            ForEach(Array(dockerCommands(of: entry).enumerated()), id: \.offset) { _, line in
-                DockerCommandBlock(line: line)
-            }
+            if let ignore { ignoreButton(ignore) }
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
-        .padding(.horizontal, 8)
+        .padding(.top, 6)
+    }
+
+    private func ignoreButton(_ ignore: @escaping () -> Void) -> some View {
+        Button(action: ignore) {
+            Text("Ignore")
+                .font(Theme.font(11, .medium))
+                .foregroundStyle(Theme.soft)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Hide this entry until you show it again")
+        .accessibilityLabel("Ignore \(entry.action.title)")
     }
 }
 
@@ -209,8 +242,7 @@ struct DockerCommandBlock: View {
                 Text("In \(line.folder)")
                     .font(Theme.font(11))
                     .foregroundStyle(Theme.quiet)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             CodeBlock(
                 text: line.command, copyText: line.copy, moreWords: "Show the full command",

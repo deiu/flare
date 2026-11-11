@@ -112,7 +112,7 @@ func dockerSections(_ group: DockerGroup) -> [DockerSection] {
 /// a build stage that is not shipped, a Compose line that no container
 /// runs, the containers of the entry, and the other entries that use its
 /// images, named by their words (`among` holds the entries that show; an ID
-/// that is not there is named by the last part of the ID).
+/// that is not there is left out).
 func dockerEntryNotes(_ entry: Thing, among entries: [Thing]) -> [String] {
     guard let docker = entry.dockerEntry else { return [] }
     var notes: [String] = []
@@ -128,10 +128,12 @@ func dockerEntryNotes(_ entry: Thing, among entries: [Thing]) -> [String] {
                 .joined(separator: ", "))
     }
     if !docker.alsoUsedBy.isEmpty {
-        let names = docker.alsoUsedBy.map { id in
-            entries.first { $0.id == id }?.name ?? String(id.split(separator: "|").last ?? Substring(id))
+        // An entry that does not show (a pending ignore hides it) is left
+        // out: its ID ends in "pull" or "tag" and would read as a name.
+        let names = docker.alsoUsedBy.compactMap { id in entries.first { $0.id == id }?.name }
+        if !names.isEmpty {
+            notes.append("Also used by " + names.joined(separator: ", "))
         }
-        notes.append("Also used by " + names.joined(separator: ", "))
     }
     return notes
 }

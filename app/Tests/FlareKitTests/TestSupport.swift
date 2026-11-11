@@ -304,3 +304,27 @@ final class FakeNotifier: Notifying {
         posted.append(content)
     }
 }
+
+/// dockerFixtureOutput is the app's Docker fixture. With `dockerOff` it is
+/// the same scan with Docker not running (no FROM line that Flare cannot
+/// check), and with `ignored` it also lists an ignored entry.
+func dockerFixtureOutput(dockerOff: Bool = false, ignored: Bool = false) throws -> ScanOutput {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    if dockerOff {
+        docker["docker_off"] = true
+        docker["not_checked"] = []
+    }
+    things[0]["docker"] = docker
+    json["things"] = things
+    if ignored {
+        json["ignored"] = [
+            ["id": "docker|containers|cache:7", "place": "mac", "kind": "docker_entry", "name": "cache:7",
+             "location": "", "when": "this_week", "ignored_at": "2026-11-10T09:00:00Z", "by_agent": false]
+        ]
+    }
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}

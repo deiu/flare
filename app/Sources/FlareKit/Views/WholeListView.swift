@@ -88,10 +88,12 @@ struct WholeListRow: View {
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    // The count of the group may take two lines, so it
+                    // shows whole; every other title is one line.
                     Text(group.map { dockerSummaryLine($0.sections.summary) } ?? thing.action.title)
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.quiet)
-                        .lineLimit(1)
+                        .lineLimit(group == nil ? 1 : 2)
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)

@@ -176,7 +176,7 @@ struct CardStepLines: View {
                     Text("In \(folder)")
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.quiet)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.middle)
                 case .more:
                     Text("…")

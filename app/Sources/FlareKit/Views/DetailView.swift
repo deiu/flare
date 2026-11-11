@@ -368,28 +368,37 @@ struct ActionBlock: View {
                 .font(Theme.font(13, .medium))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(Array(action.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(index + 1)")
-                        .font(Theme.font(11, .medium))
-                        .foregroundStyle(Theme.soft)
-                        .frame(width: 20, height: 20)
-                        .background(Circle().fill(Theme.softFill))
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                    Text(step)
-                        .font(Theme.font(13))
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
+            // A Docker entry gives its commands first and its steps after
+            // them (ruling R562); every other action keeps its order.
+            if commands.isEmpty {
+                numberedSteps
+                if !action.command.isEmpty {
+                    CodeBlock(
+                        text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command",
+                        copiedWords: "Copied. Paste it into a terminal.")
                 }
-            }
-            if !commands.isEmpty {
+            } else {
                 ForEach(Array(commands.enumerated()), id: \.offset) { _, line in
                     DockerCommandBlock(line: line)
                 }
-            } else if !action.command.isEmpty {
-                CodeBlock(
-                    text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command",
-                    copiedWords: "Copied. Paste it into a terminal.")
+                numberedSteps
+            }
+        }
+    }
+
+    private var numberedSteps: some View {
+        ForEach(Array(action.steps.enumerated()), id: \.offset) { index, step in
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(index + 1)")
+                    .font(Theme.font(11, .medium))
+                    .foregroundStyle(Theme.soft)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Theme.softFill))
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                Text(step)
+                    .font(Theme.font(13))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

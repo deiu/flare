@@ -1023,28 +1023,8 @@ private func differentPixels(_ a: CGImage, _ b: CGImage) throws -> Int {
 
 // MARK: The Docker group
 
-/// dockerOutput is the app's Docker fixture, and with `dockerOff` the same
-/// scan with Docker not running: no FROM line that Flare cannot check, and
-/// the line that says so. `ignored` adds an ignored entry.
 private func dockerOutput(dockerOff: Bool = false, ignored: Bool = false) throws -> ScanOutput {
-    let url = try #require(
-        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
-    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    var things = try #require(json["things"] as? [[String: Any]])
-    var docker = try #require(things[0]["docker"] as? [String: Any])
-    if dockerOff {
-        docker["docker_off"] = true
-        docker["not_checked"] = []
-    }
-    things[0]["docker"] = docker
-    json["things"] = things
-    if ignored {
-        json["ignored"] = [
-            ["id": "docker|containers|cache:7", "place": "mac", "kind": "docker_entry", "name": "cache:7",
-             "location": "", "when": "this_week", "ignored_at": "2026-11-10T09:00:00Z", "by_agent": false]
-        ]
-    }
-    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    try dockerFixtureOutput(dockerOff: dockerOff, ignored: ignored)
 }
 
 @MainActor

@@ -109,7 +109,14 @@ public struct PopoverView: View {
             case .detail(let id):
                 if let group = presenter.dockerGroup(id) {
                     dockerGroupView(group)
-                } else if let thing = presenter.thing(id), thing.kind != dockerGroupKind {
+                } else if presenter.thing(id)?.kind == dockerGroupKind {
+                    // Every entry is ignored or put aside: the group is not
+                    // gone, and "Show again" is in the Ignored list.
+                    header(back: true, title: "Docker images")
+                    MessageBlock(
+                        symbol: "checkmark", title: "No Docker entry is left to show",
+                        line: "Entries that you ignored are in the Ignored list.")
+                } else if let thing = presenter.thing(id) {
                     // The detail view scrolls its lower part itself and keeps
                     // its top in place.
                     DetailView(

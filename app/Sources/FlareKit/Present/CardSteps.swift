@@ -55,40 +55,63 @@ func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
     }
     var lines: [CardLine] = []
     var number = 0
-    let showsSteps = thing.action.type != "check_advisory"
-    let flawIDs = thing.flawList.map(\.id).filter { !$0.isEmpty }
+    let steps = visibleSteps(thing)
     func step(_ text: String) {
-        guard showsSteps, !text.contains("://"), !flawIDs.contains(where: text.contains) else { return }
         number += 1
         lines.append(.step(number: number, text: text))
+    }
+    // A Docker entry gives its commands first and its steps after them
+    // (ruling R562): the pull comes before the step that starts the
+    // container again. Every other thing keeps the order of the redesign.
+    let docker = dockerCommands(of: thing)
+    func dockerLines() {
+        for command in docker {
+            if !command.folder.isEmpty {
+                lines.append(.folder(command.folder))
+            }
+            lines.append(.command(text: command.command, copy: command.copy))
+        }
     }
     if DetailView.showsPlan(thing) {
         for folder in thing.plan {
             for (planStep, copies) in zip(folder.steps, planCopyLines(folder)) {
-                step(planStep.title)
+                if showsSteps(thing) && isVisibleStep(planStep.title, thing) { step(planStep.title) }
                 for (command, copy) in zip(planStep.commands, copies) {
                     lines.append(.command(text: command, copy: copy))
                 }
             }
         }
+    } else if !docker.isEmpty {
+        dockerLines()
+        steps.forEach(step)
     } else {
-        thing.action.steps.forEach(step)
-        // A Docker entry has its own commands, each with the folder to run
-        // it in, in place of the one command of its action (ruling R562).
-        let docker = dockerCommands(of: thing)
-        if !docker.isEmpty {
-            for command in docker {
-                if !command.folder.isEmpty {
-                    lines.append(.folder(command.folder))
-                }
-                lines.append(.command(text: command.command, copy: command.copy))
-            }
-        } else if !thing.action.command.isEmpty {
+        steps.forEach(step)
+        if !thing.action.command.isEmpty {
             lines.append(.command(text: thing.action.command, copy: ActionBlock.copyText(thing.action)))
         }
     }
     guard lines.count > cardLineLimit else { return lines }
-    return Array(lines.prefix(cardLineLimit)) + [.more]
+    var kept = Array(lines.prefix(cardLineLimit))
+    // A folder line stays with its command: with the command cut off, the
+    // folder would name nothing.
+    if case .folder = kept.last { kept.removeLast() }
+    return kept + [.more]
+}
+
+private func showsSteps(_ thing: Thing) -> Bool { thing.action.type != "check_advisory" }
+
+/// isVisibleStep says whether a step may show in a view that is not the
+/// detail view: the main view never shows a vulnerability ID (spec 2), so a
+/// step that names a flaw of the thing or holds a link is left out (R544).
+private func isVisibleStep(_ text: String, _ thing: Thing) -> Bool {
+    !text.contains("://") && !thing.flawList.map(\.id).filter { !$0.isEmpty }.contains(where: text.contains)
+}
+
+/// visibleSteps gives the action steps of a thing that the card and the
+/// group view show: none for a `check_advisory` action, whose step names the
+/// advisory, and none that name a flaw or hold a link (ruling R544).
+func visibleSteps(_ thing: Thing) -> [String] {
+    showsSteps(thing) ? thing.action.steps.filter { isVisibleStep($0, thing) } : []
 }
 
 /// showsIgnore says whether the card of a thing has an Ignore button. The

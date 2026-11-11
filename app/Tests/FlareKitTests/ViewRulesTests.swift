@@ -557,12 +557,12 @@ private func dockerFixture() throws -> Presenter {
     #expect(lines.first == .summary(dockerSummaryLine(shown.sections.summary)))
     #expect(
         lines.dropFirst() == [
-            .step(number: 1, text: "Stop api-old and start it again from the new image."),
             .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
             .folder("/tmp/flare-fixture/002/app"),
             .command(
                 text: "docker compose -p 'app' -f 'compose.yaml' up -d",
                 copy: "cd '/tmp/flare-fixture/002/app' && docker compose -p 'app' -f 'compose.yaml' up -d"),
+            .step(number: 1, text: "Stop api-old and start it again from the new image."),
         ])
 }
 
@@ -624,16 +624,7 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
         dockerSections(shown.sections).map(\.title) == [
             "Dockerfiles", "Containers", "No fix yet", "Unused images", "Flare cannot check these",
         ])
-    let url = try #require(
-        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
-    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    var things = try #require(json["things"] as? [[String: Any]])
-    var docker = try #require(things[0]["docker"] as? [String: Any])
-    docker["docker_off"] = true
-    docker["not_checked"] = []
-    things[0]["docker"] = docker
-    json["things"] = things
-    let off = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let off = try dockerFixtureOutput(dockerOff: true)
     let offGroup = try #require(off.things[0].docker)
     #expect(dockerSections(offGroup).last == .dockerOff)
     #expect(dockerSections(offGroup).last?.title == "Docker is not running")
@@ -653,4 +644,68 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
     #expect(notes("docker|compose|db:1") == ["Not running now"])
     #expect(notes("docker|containers|web:1") == ["api running, api-old stopped"])
     #expect(notes("docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag") == ["Build stage, not shipped"])
+}
+
+/// dockerEntry is an entry thing with these steps and commands, each command
+/// a (folder, command) pair.
+private func dockerEntryThing(steps: [String], commands: [(String, String)], flawIDs: [String] = []) throws -> Thing {
+    let fields: [String: Any] = [
+        "id": "docker|containers|web:1", "place": "mac", "kind": "docker_entry", "name": "web:1",
+        "location": "", "when": "today", "reason": ["code": "critical", "label": "Critical flaw"],
+        "not_sure": false, "effort": ["code": "pull", "label": "Pull a new copy"],
+        "action": ["type": "rebuild_image", "title": "Pull web:1", "steps": steps, "command": commands.first?.1 ?? ""],
+        "flaws": 1, "critical": 1,
+        "flaw_list": flawIDs.map {
+            ["id": $0, "title": "A flaw", "level": "high", "exploited": false, "likely": false, "fixed": "",
+             "url": "", "attack_url": "", "fixed_in": ""]
+        },
+        "docker_entry": ["entry": "containers", "commands": commands.map { ["folder": $0.0, "command": $0.1] }],
+    ]
+    return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
+}
+
+// A Docker entry gives its commands before its steps (R562: the pull comes
+// before the step that starts the container again). A folder line stays
+// with its command when the card cuts the list: the fourth line here would
+// be a folder with no command under it.
+@Test func aDockerEntryCardGivesItsCommandsBeforeItsSteps() throws {
+    let entry = try dockerEntryThing(steps: ["Start it again."], commands: [("", "docker pull 'web:1'")])
+    #expect(
+        cardLines(entry) == [
+            .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"), .step(number: 1, text: "Start it again."),
+        ])
+    let cut = try dockerEntryThing(
+        steps: ["Start it again."], commands: [("", "a"), ("", "b"), ("", "c"), ("/r/app", "d")])
+    #expect(
+        cardLines(cut) == [
+            .command(text: "a", copy: "a"), .command(text: "b", copy: "b"), .command(text: "c", copy: "c"), .more,
+        ])
+}
+
+// The group view draws the steps of an entry (the unused note, the advice
+// of a package with no fix), but never a step that names a flaw or links.
+@MainActor
+@Test func theGroupViewDrawsTheStepsOfEachEntry() throws {
+    let presenter = try dockerFixture()
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let byID = Dictionary(uniqueKeysWithValues: shown.entries.map { ($0.id, $0) })
+    #expect(visibleSteps(byID["docker|unused"]!) == ["If you still need one, pull a new copy: docker pull <ref>"])
+    #expect(
+        visibleSteps(byID["docker|no_fix|Debian|glibc"]!) == [
+            "In db:1.", "Wait for a fix, or move these images to another base image.",
+        ])
+    let flawed = try dockerEntryThing(
+        steps: ["Fix CVE-2026-1 now.", "Read https://example.com/a.", "Start it again."], commands: [],
+        flawIDs: ["CVE-2026-1"])
+    #expect(visibleSteps(flawed) == ["Start it again."])
+}
+
+// An entry that does not show is left out of "Also used by": its ID ends in
+// "pull" or "tag" and is no name.
+@MainActor
+@Test func anEntryThatDoesNotShowIsLeftOutOfAlsoUsedBy() throws {
+    let presenter = try dockerFixture()
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let glibc = try #require(shown.entries.first { $0.id == "docker|no_fix|Debian|glibc" })
+    #expect(dockerEntryNotes(glibc, among: shown.entries.filter { $0.id != "docker|compose|db:1" }) == [])
 }
