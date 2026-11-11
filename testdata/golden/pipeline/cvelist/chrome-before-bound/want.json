@@ -1,0 +1,55 @@
+{
+  "CVE": "CVE-2016-5194",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2016-5194",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2016-5194",
+      "modified": "2016-10-10T00:00:00Z",
+      "kind": "vuln",
+      "summary": "Unspecified vulnerabilities in Google Chrome before 54.0.2840.59.",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "chrome",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "54.0.2840.59"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "54.0.2840.59"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2016-5194",
+        "https://chromereleases.googleblog.com/2016/10/stable-channel-update-for-desktop.html"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

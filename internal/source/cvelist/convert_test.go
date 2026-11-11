@@ -611,3 +611,45 @@ func TestNotMacProductName(t *testing.T) {
 		}
 	}
 }
+
+// TestAUpperBoundInWordsGivesARange covers ruling R649: a version text
+// "before V" or "prior to V" gives a range, one bound only; the description
+// is never read, and two different bounds give none.
+func TestAUpperBoundInWordsGivesARange(t *testing.T) {
+	withText := func(text, versions string) string {
+		return `{"descriptions":[{"lang":"en","value":"` + text + `"}],"affected":[{"vendor":"Google","product":"Chrome","versions":[` + versions + `]}]}`
+	}
+	cases := map[string]struct {
+		cna  string
+		want string // the fixed version, or "" for no range
+		typ  string
+	}{
+		"before":                 {chromeCNA("", `{"version":"Before 3.1.2","status":"affected"}`), "3.1.2", "ECOSYSTEM"},
+		"prior to":               {chromeCNA("", `{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
+		"semver type":            {chromeCNA("", `{"version":"before 3.1","versionType":"semver","status":"affected"}`), "3.1", "SEMVER"},
+		"same bound twice":       {chromeCNA("", `{"version":"before 3.1","status":"affected"},{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
+		"two different bounds":   {chromeCNA("", `{"version":"before 3.1.5","status":"affected"},{"version":"before 4.0.2","status":"affected"}`), "", ""},
+		"milestone":              {chromeCNA("", `{"version":"before Blink M12","status":"affected"}`), "", ""},
+		"wildcard":               {chromeCNA("", `{"version":"before 3.x","status":"affected"}`), "", ""},
+		"bound only in the text": {withText("Flaw in Chrome before 3.1.2.", `{"version":"n/a","status":"affected"}`), "", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(cveDoc(c.cna, ""), testMapping(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, aff := oneAffected(t, res, "flare-macapp")
+			if c.want == "" {
+				if len(aff.Ranges) != 0 || !slices.Contains(rec.ConfidenceHints, "no_version_range") {
+					t.Errorf("want no range, got %+v hints %v", aff.Ranges, rec.ConfidenceHints)
+				}
+				return
+			}
+			want := []feed.Range{{Type: c.typ, Events: []feed.Event{{Introduced: "0"}, {Fixed: c.want}}}}
+			if !reflect.DeepEqual(aff.Ranges, want) || slices.Contains(rec.ConfidenceHints, "no_version_range") || slices.Contains(rec.ConfidenceHints, "partial_version_range") {
+				t.Errorf("ranges %+v hints %v", aff.Ranges, rec.ConfidenceHints)
+			}
+		})
+	}
+}

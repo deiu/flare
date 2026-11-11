@@ -1,0 +1,1 @@
+An old Chrome record has the bound only as version text, "before 54.0.2840.59". The converter reads it as a range from 0 to a fixed event, so a current Chrome is not a match. Cut down from the public CVE-2016-5194 of the cache cvelist baseline.zip.

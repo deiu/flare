@@ -1,0 +1,38 @@
+{
+    "dataType": "CVE_RECORD",
+    "dataVersion": "5.0",
+    "cveMetadata": {
+        "cveId": "CVE-2019-5796",
+        "state": "PUBLISHED",
+        "assignerShortName": "Chrome",
+        "datePublished": "2019-04-23T00:00:00.000Z",
+        "dateUpdated": "2019-04-23T00:00:00.000Z"
+    },
+    "containers": {
+        "cna": {
+            "affected": [
+                {
+                    "vendor": "Google",
+                    "product": "Chrome",
+                    "versions": [
+                        {
+                            "status": "affected",
+                            "version": "prior to 73.0.3683.75"
+                        }
+                    ]
+                }
+            ],
+            "descriptions": [
+                {
+                    "lang": "en",
+                    "value": "Data race in extensions guest view in Google Chrome prior to 73.0.3683.75 allowed a remote attacker to potentially exploit heap corruption via a crafted HTML page."
+                }
+            ],
+            "references": [
+                {
+                    "url": "https://chromereleases.googleblog.com/2019/03/stable-channel-update-for-desktop_12.html"
+                }
+            ]
+        }
+    }
+}

@@ -199,8 +199,13 @@ type hit struct {
 	ranges   []feed.Range
 	versions []string
 	fixed    []string
-	skipped  int  // affected version entries that gave no range or version; placeholders count
-	affected bool // some matched CNA entry says the product is affected
+	skipped  int // affected version entries that gave no range or version; placeholders count
+	// before holds the distinct bounds of the version texts "before V" and
+	// "prior to V" (ruling R649), and beforeType the range type of the first.
+	before     []string
+	beforeN    int // how many such entries there were
+	beforeType string
+	affected   bool // some matched CNA entry says the product is affected
 }
 
 // matchProducts matches each CNA affected entry to the mapping and merges the
@@ -246,6 +251,7 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]str
 	}
 	kept := hits[:0]
 	for _, h := range hits {
+		h.finishBefore()
 		if h.affected {
 			kept = append(kept, h)
 		}
@@ -497,6 +503,21 @@ func (h *hit) addVersion(v versionEntry) string {
 		}
 	}
 	if lt == "" && lte == "" {
+		// "before 54.0.2840.59" and "prior to 73.0.3683.75" are an upper
+		// bound in words (ruling R649). finishBefore makes the range.
+		if m := boundText.FindStringSubmatch(version); m != nil {
+			if reason := unusable(v, ""); reason != "" {
+				return reason
+			}
+			if h.beforeN == 0 {
+				h.beforeType = rangeType(v)
+			}
+			h.beforeN++
+			h.before = appendUnique(h.before, m[1])
+			return ""
+		}
+	}
+	if lt == "" && lte == "" {
 		if isPlaceholder(version, false) {
 			return noInfo
 		}
@@ -532,6 +553,26 @@ func (h *hit) addVersion(v versionEntry) string {
 	}
 	h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: []feed.Event{{Introduced: introduced}, end}})
 	return ""
+}
+
+// boundText is a whole version text that only gives an upper bound in words.
+var boundText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(\d+(?:\.\d+)*)$`)
+
+// finishBefore turns the "before V" version texts of the hit into a range.
+// One bound gives the range from 0 up to, but not including, V. Two or more
+// different bounds give none, because one range from 0 to each would make a
+// version that a later branch fixed a certain match: the entries count as
+// skipped, so the record keeps its doubt (doubt-means-not-sure). The same
+// bound twice is one bound.
+func (h *hit) finishBefore() {
+	switch {
+	case h.beforeN == 0:
+	case len(h.before) == 1:
+		h.fixed = appendUnique(h.fixed, h.before[0])
+		h.ranges = append(h.ranges, feed.Range{Type: h.beforeType, Events: []feed.Event{{Introduced: "0"}, {Fixed: h.before[0]}}})
+	default:
+		h.skipped += h.beforeN
+	}
 }
 
 // rangeType is the OSV range type of a version entry.

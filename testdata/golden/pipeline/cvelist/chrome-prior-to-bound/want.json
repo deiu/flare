@@ -1,0 +1,55 @@
+{
+  "CVE": "CVE-2019-5796",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2019-5796",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2019-5796",
+      "modified": "2019-04-23T00:00:00Z",
+      "kind": "vuln",
+      "summary": "Data race in extensions guest view in Google Chrome prior to 73.0.3683.75 allowed a remote attacker to potentially exploit heap corruption via a crafted HTML page.",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "chrome",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "73.0.3683.75"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "73.0.3683.75"
+            ]
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2019-5796",
+        "https://chromereleases.googleblog.com/2019/03/stable-channel-update-for-desktop_12.html"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

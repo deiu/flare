@@ -1,0 +1,38 @@
+{
+    "dataType": "CVE_RECORD",
+    "dataVersion": "5.0",
+    "cveMetadata": {
+        "cveId": "CVE-2011-2335",
+        "state": "PUBLISHED",
+        "assignerShortName": "Chrome",
+        "datePublished": "2011-06-01T00:00:00.000Z",
+        "dateUpdated": "2011-06-01T00:00:00.000Z"
+    },
+    "containers": {
+        "cna": {
+            "affected": [
+                {
+                    "vendor": "Google",
+                    "product": "Chrome",
+                    "versions": [
+                        {
+                            "status": "affected",
+                            "version": "before Blink M12"
+                        }
+                    ]
+                }
+            ],
+            "descriptions": [
+                {
+                    "lang": "en",
+                    "value": "A double-free vulnerability exists in WebKit in Google Chrome before Blink M12 in the WebCore::CSSSelector function."
+                }
+            ],
+            "references": [
+                {
+                    "url": "https://chromereleases.googleblog.com/2011/06/chrome-stable-release.html"
+                }
+            ]
+        }
+    }
+}

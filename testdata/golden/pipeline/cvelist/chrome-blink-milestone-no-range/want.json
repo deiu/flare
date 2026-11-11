@@ -1,0 +1,44 @@
+{
+  "CVE": "CVE-2011-2335",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2011-2335",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2011-2335",
+      "modified": "2011-06-01T00:00:00Z",
+      "kind": "vuln",
+      "summary": "A double-free vulnerability exists in WebKit in Google Chrome before Blink M12 in the WebCore::CSSSelector function.",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "chrome",
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "no_version_range"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2011-2335",
+        "https://chromereleases.googleblog.com/2011/06/chrome-stable-release.html"
+      ]
+    }
+  },
+  "Warnings": [
+    "CVE-2011-2335 Google/Chrome: skipped version entry \"before Blink M12\": unusable version"
+  ],
+  "PlatformSkipped": 0
+}
