@@ -996,6 +996,9 @@ func TestTheDoneUpdatesFollowTheFiltersAndComeOnTheFirstPageOnly(t *testing.T) {
 	done := []things.Done{
 		{ID: "repo|/old", Name: "old", Place: "code", Kind: "repo", When: "today", DoneAt: testNow},
 		{ID: "app|Old", Name: "Old", Place: "mac", Kind: "app", When: "later", DoneAt: testNow},
+		// The done rows come from the flat list of things, where a Docker
+		// entry has its own kind that the filter does not take.
+		{ID: "docker|old/img", Name: "old/img", Place: "mac", Kind: "docker_entry", When: "later", DoneAt: testNow},
 	}
 	o := withDone(t, twoRepos(), done)
 	c := startServer(t, o)
@@ -1018,11 +1021,12 @@ func TestTheDoneUpdatesFollowTheFiltersAndComeOnTheFirstPageOnly(t *testing.T) {
 		args map[string]any
 		want []string
 	}{
-		{"no filter", nil, []string{"repo|/old", "app|Old"}},
+		{"no filter", nil, []string{"repo|/old", "app|Old", "docker|old/img"}},
 		{"kind", map[string]any{"kind": "repo"}, []string{"repo|/old"}},
-		{"place", map[string]any{"place": "mac"}, []string{"app|Old"}},
-		{"when", map[string]any{"when": "later"}, []string{"app|Old"}},
-		{"a filter that no done update passes", map[string]any{"kind": "docker"}, nil},
+		{"kind docker gives a done Docker entry", map[string]any{"kind": "docker"}, []string{"docker|old/img"}},
+		{"place", map[string]any{"place": "mac"}, []string{"app|Old", "docker|old/img"}},
+		{"when", map[string]any{"when": "later"}, []string{"app|Old", "docker|old/img"}},
+		{"a filter that no done update passes", map[string]any{"kind": "image"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

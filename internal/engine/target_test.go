@@ -12,7 +12,7 @@ import (
 
 // TestAStoredMatchRowKeepsTheFixTarget checks that a match that the next scan
 // takes from its stored row still has the clean fix target, which only the
-// match step can work out (agent dry run 3, P2, R603).
+// match step can work out (agent dry run 3, P2, R614).
 func TestAStoredMatchRowKeepsTheFixTarget(t *testing.T) {
 	db, err := edb.Open(filepath.Join(t.TempDir(), "engine.db"))
 	if err != nil {

@@ -207,11 +207,11 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"npm package held by a direct parent says to try updating that parent first", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "0.5.1", Range: "0.0.8"}}}, "1.2.6",
-			"", []string{"First try npm update 'mkdirp'. A newer mkdirp inside the range of package.json may allow the fix, or no longer need minimist.", `"overrides" in package.json`}, nil, ""},
+			"", []string{"npm update 'mkdirp'", `"overrides" in package.json`}, nil, ""},
 		{"npm package held by a parent at its own version says that the parent needs a release", "npm", "@vitest/mocker",
 			dep{lock: "package-lock.json", known: true, chain: []string{"vitest", "@vitest/mocker"},
 				requirers: []inventory.Requirer{{Name: "vitest", Version: "0.0.1", Range: "0.0.1"}}}, "0.0.2",
-			"", []string{"vitest asks for exactly @vitest/mocker 0.0.1, the same version as itself; a release of vitest at 0.0.2 may bring @vitest/mocker 0.0.2.", `"overrides" in package.json`}, []string{"First try"}, ""},
+			"", []string{"vitest", "@vitest/mocker 0.0.1", "@vitest/mocker 0.0.2", `"overrides" in package.json`}, []string{"First try"}, ""},
 		{"npm package that the range of its parent allows keeps the refresh command", "npm", "minimist",
 			dep{lock: "package-lock.json", known: true, chain: []string{"mkdirp", "minimist"},
 				requirers: []inventory.Requirer{{Name: "mkdirp", Version: "1.0.0", Range: "^1.0.0"}}}, "1.2.6",
@@ -276,6 +276,11 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0", chain: []string{"@aws-sdk/client-s3", "fast-xml-parser"},
 				requirers: []inventory.Requirer{{Name: "@aws-sdk/client-s3", Version: "3.0.0"}}}, "5.7.0",
 			"", []string{"@aws-sdk/client-s3", `"pnpm.overrides" in package.json`, "5.7.0"}, []string{"still has an older version"}, ""},
+		// With the directness not known, no parent is proven to bring the
+		// package in, so the note must not say that one does.
+		{"pnpm unknown directness fixed only in another major keeps the direct alternative", "npm", "fast-xml-parser",
+			dep{lock: "pnpm-lock.yaml", version: "4.5.0"}, "5.7.0",
+			"pnpm update 'fast-xml-parser'", []string{"pnpm update 'fast-xml-parser@5.7.0'"}, []string{"another major version"}, ""},
 		{"pnpm indirect with no parent data fixed only in another major gets no command", "npm", "fast-xml-parser",
 			dep{lock: "pnpm-lock.yaml", known: true, version: "4.5.0"}, "5.7.0",
 			"", []string{`"pnpm.overrides" in package.json`}, nil, ""},
@@ -346,7 +351,7 @@ func TestDependencyFixFollowsTheLockFileAndTheDependencyPath(t *testing.T) {
 		{"PyPI with no lock file falls back to pip", "PyPI", "requests", dep{noDep: true}, "2.32.4",
 			"pip install 'requests>=2.32.4'", nil, []string{"pin", "Commit"}, ""},
 		{"go direct", "Go", "golang.org/x/net", dep{lock: "go.mod", direct: true, known: true}, "0.38.0",
-			"go get 'golang.org/x/net@v0.38.0'", []string{"Commit go.mod and go.sum.", "go get can raise the go line of go.mod. If it does, raise the Go version of your Dockerfiles and CI to match."},
+			"go get 'golang.org/x/net@v0.38.0'", []string{"go.mod and go.sum", GoLineNote},
 			[]string{"lock file go.mod"}, ""},
 		{"go indirect", "Go", "golang.org/x/text", dep{lock: "go.mod", known: true}, "0.3.8",
 			"go get 'golang.org/x/text@v0.3.8'", nil, []string{"override"}, ""},
@@ -668,10 +673,13 @@ func TestTheRunInStepNamesTheFolderFromTheGroup(t *testing.T) {
 	tests := []struct {
 		name, lock, group string
 		wantStep          string
+		wantLock          string // the lock file as the commit step names it
 	}{
-		{"a folder below the group", "dev/proj/web/package-lock.json", "/home/u/dev/proj", RunInStep("web")},
-		{"a lock file at the root of its group", "dev/proj/package-lock.json", "/home/u/dev/proj", ""},
-		{"no group keeps the folder relative to the repo", "dev/proj/package-lock.json", "", RunInStep("dev/proj")},
+		{"a folder below the group", "dev/proj/web/package-lock.json", "/home/u/dev/proj", RunInStep("web"), "web/package-lock.json"},
+		{"a lock file at the root of its group", "dev/proj/package-lock.json", "/home/u/dev/proj", "", "package-lock.json"},
+		{"no group keeps the folder relative to the repo", "dev/proj/package-lock.json", "", RunInStep("dev/proj"), "dev/proj/package-lock.json"},
+		// A folder outside the group is named by its absolute path in both steps.
+		{"a folder outside the group", "dev/other/package-lock.json", "/home/u/dev/proj", RunInStep("/home/u/dev/other"), "/home/u/dev/other/package-lock.json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -685,6 +693,9 @@ func TestTheRunInStepNamesTheFolderFromTheGroup(t *testing.T) {
 			}
 			if got != tt.wantStep {
 				t.Errorf("first step = %q, want %q (steps %q)", got, tt.wantStep, a.Steps)
+			}
+			if last := a.Steps[len(a.Steps)-1]; !strings.HasPrefix(last, "Commit") || !strings.HasSuffix(last, " "+tt.wantLock+".") {
+				t.Errorf("commit step = %q, want it to name %q", last, tt.wantLock)
 			}
 		})
 	}
@@ -713,7 +724,7 @@ func TestAnOsUpdateHasTheSteps(t *testing.T) {
 // command and the Fix use the clean target, that the step that explains the
 // move comes after the "Run this in" step and before the commit step, and
 // that the flaw whose own fix is lower still joins the one action of its
-// line (agent dry run 3, P2, R603).
+// line (agent dry run 3, P2, R614).
 func TestAMovedFixTargetIsTheVersionOfTheWholeAction(t *testing.T) {
 	c := npmComp("lodash", "4.17.21")
 	c.Location = inventory.Location{Path: "/home/u/proj/web/package-lock.json", Repo: "/home/u/proj"}
@@ -766,6 +777,18 @@ func TestAFixTargetThatStillHasAFlawNamesIt(t *testing.T) {
 	}
 	if !slices.ContainsFunc(f.Action.Steps, func(s string) bool { return strings.Contains(s, "CVE-2026-0203") }) {
 		t.Errorf("steps %q must name the record that the target still has", f.Action.Steps)
+	}
+
+	// A walk that did not move names the version that it left alone and what
+	// that version has, so that the step does not say that Flare is unable.
+	m = bumpMatch(c, "4.18.0")
+	m.Target = &match.Target{From: "4.18.0", Version: "4.18.0", StillHas: []string{"CVE-2026-0203"},
+		Blocked: &match.TargetHit{Version: "4.18.1", IDs: []string{"MAL-1"}}}
+	f = Build([]match.Match{m}, nil, now)[0]
+	if !slices.ContainsFunc(f.Action.Steps, func(s string) bool {
+		return strings.Contains(s, "4.18.1") && strings.Contains(s, "MAL-1") && strings.Contains(s, "CVE-2026-0203")
+	}) {
+		t.Errorf("steps %q must name the version not taken and its record", f.Action.Steps)
 	}
 
 	// A target for another fix is ignored, as is any target of a fix that is unknown.

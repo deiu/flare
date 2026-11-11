@@ -5,7 +5,7 @@ import SwiftUI
 
 /// rowTitle gives the words of a row: the action title, with the name of the
 /// thing in front only when the title does not already hold it. An engine
-/// title such as "Update python to 3.12.6 (a new major version)" would not say which
+/// title such as "Update the Command Line Tools" would not say which
 /// runtime it is about without the name, and "Update Chrome to …" already
 /// says it. The name must be a whole word of the title: a thing "web" with
 /// the title "Update website" still needs its name. A repo with a name is

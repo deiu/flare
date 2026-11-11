@@ -1070,7 +1070,8 @@ func TestTheTextsHoldTheReasonOfEveryThing(t *testing.T) {
 }
 
 // TestARepoWhoseUrgentFlawIsFixedIsDoneWhileAHiddenFlawStays reproduces the
-// lost done row of the sample repo. The repo has lodash (shown) and
+// lost done row of a repo that had one shown flaw and one hidden one. The
+// repo has lodash (shown) and
 // two-entries (hidden from the start, so it is in no stored thing). The
 // person fixes lodash; the hidden flaw stays, as it was. The repo thing
 // leaves the list because its shown flaws are gone, and the person did fix

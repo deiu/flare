@@ -95,18 +95,23 @@ func TestTheFixTargetFollowsAChainOfTwoMoves(t *testing.T) {
 	}
 }
 
-func TestTheFixTargetKeepsTheLastStepAndNamesARecordWithNoFixInTheLine(t *testing.T) {
+func TestTheFixTargetStaysAtTheFixWhenTheWalkGetsStuckAndNamesWhatItHas(t *testing.T) {
 	a := lodashRecord("A", [2]string{"0", "4.18.0"})
 	b := lodashRecord("B", [2]string{"4.17.23", "4.18.1"})
 	// C has no fix at all, and a fix of D lies in the next major only.
 	c := lodashRecord("C", [2]string{"4.18.1", ""})
 	d := lodashRecord("D", [2]string{"4.18.1", "5.0.0"})
 	m := targetOf(t, "4.17.21", "A", a, b, c, d)
-	if m.Target == nil || m.Target.Version != "4.18.1" || !slices.Equal(m.Target.StillHas, []string{"C", "D"}) {
-		t.Fatalf("target = %+v, want 4.18.1 that still has C and D", m.Target)
+	// 4.18.1 has a flaw with no fix, 4.18.0 has one with a fix: the walk
+	// does not trade the second for the first.
+	if m.Target == nil || m.Target.Version != "4.18.0" || !slices.Equal(m.Target.StillHas, []string{"B"}) {
+		t.Fatalf("target = %+v, want 4.18.0 that still has B", m.Target)
+	}
+	if m.Target.Blocked == nil || m.Target.Blocked.Version != "4.18.1" || !slices.Equal(m.Target.Blocked.IDs, []string{"C", "D"}) {
+		t.Errorf("blocked = %+v, want 4.18.1 with C and D", m.Target.Blocked)
 	}
 	fix := ChooseFix("npm", m.Version, m.Affected.Action.FixedVersions).WithTarget(m.Target)
-	if fix.Version != "4.18.1" || !slices.Equal(fix.StillHas, []string{"C", "D"}) {
+	if fix.Version != "4.18.0" || fix.Lowest != "" || !slices.Equal(fix.StillHas, []string{"B"}) {
 		t.Errorf("fix = %+v", fix)
 	}
 	// With the first target already stuck, the version stays the fix of the record.
@@ -114,6 +119,21 @@ func TestTheFixTargetKeepsTheLastStepAndNamesARecordWithNoFixInTheLine(t *testin
 	m = targetOf(t, "4.17.21", "A", a, e)
 	if m.Target == nil || m.Target.Version != "4.18.0" || !slices.Equal(m.Target.StillHas, []string{"E"}) {
 		t.Errorf("target = %+v, want 4.18.0 that still has E", m.Target)
+	}
+}
+
+func TestTheFixTargetNeverMovesToAVersionThatAMaliciousRecordHits(t *testing.T) {
+	a := lodashRecord("A", [2]string{"0", "4.18.0"})
+	b := lodashRecord("B", [2]string{"4.17.23", "4.18.1"})
+	mal := feed.Record{ID: "MAL-1", Kind: feed.KindMalicious, Affected: []feed.Affected{{
+		Ecosystem: "npm", Package: "lodash", Versions: []string{"4.18.1"},
+	}}}
+	m := targetOf(t, "4.17.21", "A", a, b, mal)
+	if m.Target == nil || m.Target.Version != "4.18.0" || !slices.Equal(m.Target.StillHas, []string{"B"}) {
+		t.Fatalf("target = %+v, want 4.18.0 that still has B, never 4.18.1", m.Target)
+	}
+	if len(m.Target.Passed) != 0 {
+		t.Errorf("passed = %+v, want none: the walk did not leave 4.18.0", m.Target.Passed)
 	}
 }
 

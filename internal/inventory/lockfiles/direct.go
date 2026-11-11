@@ -190,7 +190,10 @@ func loadNode(id string, lock, manifest []byte) (depInfo, error) {
 		}
 		d.importers = ids
 		d.runtime, d.graph = pnpmRuntime(lock)
-		d.workspaces = d.workspaces || count > 1
+		// pnpm reads the members of a workspace from pnpm-workspace.yaml, never
+		// from the "workspaces" field of package.json, and a lock file of a
+		// workspace has one importer for each member, so the importers decide.
+		d.workspaces = count > 1
 		var imported map[string]bool
 		d.chains, d.requirers, imported = pnpmGraph(lock)
 		d.directNames = d.names

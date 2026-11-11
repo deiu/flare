@@ -109,3 +109,5 @@ The rulings R603 onward, with "this changes R…" notes on R150, R179, R465, R46
 ## Review
 
 A fresh review of the whole change against `AGENTS.md` and `docs/conventions/` before the last commit.
+
+The final review found one bug (the fix target walk could stop on a version that a malicious record names) and some gaps (the done filter of a Docker entry, the pnpm note of unknown directness, the pnpm workspace fact, a folded worktree that the app did not show, wrong ruling numbers in comments, test words, stale comments, the base of the commit step, and a private repo name in a test comment). One fix wave fixed all of them; R614 is changed and R622 records the rest.

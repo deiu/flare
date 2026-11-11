@@ -117,6 +117,13 @@ struct PlanFolderView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if isOpen {
+                if !folder.sameIn.isEmpty {
+                    // The worktrees that the engine folded into this folder.
+                    Text("Same steps in \(folder.sameIn.joined(separator: ", "))")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 let lines = planCopyLines(folder)
                 let checkLines = planCopyLines(folder, of: \.checks)
                 ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in

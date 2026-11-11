@@ -63,7 +63,7 @@ var ErrBadOptions = errors.New("engine: bad options")
 // Docker use and the base images their stage, and the things come from new
 // rules (R553, R566), so the first recording scan records no done rows
 // (R471). Version 27: a match keeps the clean fix target that the match step
-// worked out from every record of the package (R603), so a stored row of an
+// worked out from every record of the package (R614), so a stored row of an
 // older build has no target and its finding would keep the lowest fix.
 // Version 28: a pnpm package carries its chain, its parents and whether an
 // importer lists its name (agent dry run 3, P3), so every pnpm lock file is
@@ -777,7 +777,7 @@ type storedMatch struct {
 	Version    string        `json:"version"`
 	Confidence string        `json:"confidence"`
 	Reasons    []string      `json:"reasons"`
-	// Target is the clean fix target of the match (R603). A row of an older
+	// Target is the clean fix target of the match (R614). A row of an older
 	// build has none; the cache version makes such a row be matched again.
 	Target *match.Target `json:"target,omitempty"`
 }

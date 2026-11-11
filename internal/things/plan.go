@@ -48,7 +48,7 @@ type PlanFolder struct {
 	workspace bool
 	// worktree is set when the lock file is in a linked Git worktree of the
 	// repo, and treeRel is the folder inside its own working tree. They
-	// decide the order and the fold of the folders (ruling R603).
+	// decide the order and the fold of the folders (ruling R611).
 	worktree bool
 	treeRel  string
 }

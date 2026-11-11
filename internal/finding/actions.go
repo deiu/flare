@@ -513,9 +513,10 @@ type DepFix struct {
 const GoLineNote = "go get can raise the go line of go.mod. If it does, raise the Go version of your Dockerfiles and CI to match."
 
 // RunInStep is the step that names the folder to run a fix in, with the
-// folder relative to the group of the finding (see groupRelative). The repo
-// plan and the MCP layer call it too, so that all of them compare and write
-// one sentence and none matches on free text.
+// folder relative to the group of the finding (see groupRelative). The MCP
+// layer calls it too, so that it compares the first step of an action with
+// this sentence and never matches on free text. The repo plan names its
+// folders in its own fields and does not use it.
 func RunInStep(relative string) string {
 	return "Run this in " + relative + "."
 }
@@ -572,7 +573,7 @@ func depFix(c inventory.Component, pkg, fix string) (command, folder string, ste
 
 // depFixWith is depFix with one more step, why, that comes right after the
 // "Run this in" step: the person reads where to run the command, then why the
-// version is not the lowest fix (R603). The "Run this in" step stays first,
+// version is not the lowest fix (R614). The "Run this in" step stays first,
 // because the MCP layer drops it by position when the action has a folder.
 func depFixWith(c inventory.Component, pkg, fix, why string) (command, folder string, steps []string) {
 	p := FixOfDep(c, pkg, fix)
@@ -608,14 +609,25 @@ func depFixWith(c inventory.Component, pkg, fix, why string) (command, folder st
 			// go.mod is not a lock file, and go get changes go.sum too.
 			steps = append(steps, "Commit go.mod and go.sum.")
 		} else {
-			steps = append(steps, "Commit the updated lock file "+c.Dep.LockFile+".")
+			steps = append(steps, "Commit the updated lock file "+lockFileFrom(c, p.Folder, rel)+".")
 		}
 	}
 	return p.Command, p.Folder, steps
 }
 
+// lockFileFrom names the lock file of c from the same base as the "Run this
+// in" step: the group when the scan set one, else the repo, where the scan
+// stores the lock file already. rel is the folder of that step, folder is
+// the absolute lock folder, and a folder outside the group stays absolute.
+func lockFileFrom(c inventory.Component, folder, rel string) string {
+	if c.Location.Group == "" || folder == "" {
+		return c.Dep.LockFile
+	}
+	return filepath.Join(rel, filepath.Base(c.Dep.LockFile))
+}
+
 // targetNote is the step that says why the target of a fix is above the
-// lowest version that fixes the flaw, or why it still has a flaw (R603). It
+// lowest version that fixes the flaw, or why it still has a flaw (R614). It
 // is "" when the walk changed nothing. The record IDs are text of the feed and
 // go into this sentence only, never into a command.
 func targetNote(name string, t *match.Target, fix match.Fix) string {
@@ -638,6 +650,8 @@ func targetNote(name string, t *match.Target, fix match.Fix) string {
 	switch {
 	case len(t.StillHas) == 0:
 		b.WriteString(" " + t.Version + " has no known flaw of " + name + ".")
+	case t.Blocked != nil:
+		b.WriteString(" Flare did not move to " + t.Blocked.Version + ", which has " + strings.Join(t.Blocked.IDs, ", ") + ".")
 	case len(steps) > 0:
 		b.WriteString(" " + t.Version + " still has " + strings.Join(t.StillHas, ", ") + ", and Flare cannot move past it.")
 	default:
@@ -710,7 +724,10 @@ func FixOfDep(c inventory.Component, pkg, fix string) DepFix {
 		if (tool == ToolNPM || tool == ToolPnpm) && safe {
 			pin = pinNote(tool, d, pkg, c.Version, fix, lock)
 		}
-		if pin == "" && tool == ToolPnpm && safe {
+		if pin == "" && tool == ToolPnpm && safe && d.DirectKnown && !d.Direct {
+			// Only a package that is known to be indirect has a parent that
+			// holds it; for an unknown one the note below says to try the
+			// direct command too.
 			pin = pnpmMajorNote(d, pkg, c.Version, fix)
 		}
 		if pin != "" {

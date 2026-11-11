@@ -47,6 +47,13 @@ public protocol PromptPlanFolder {
     /// names the file that an override snippet goes in.
     var tool: String { get }
     var steps: [Step] { get }
+    /// The absolute folders of linked Git worktrees that need the same steps,
+    /// which the engine folds into this folder (ruling R611).
+    var sameIn: [String] { get }
+}
+
+extension PromptPlanFolder {
+    public var sameIn: [String] { [] }
 }
 
 /// Copied builds the text that goes to the clipboard.
@@ -169,6 +176,22 @@ public enum Copied {
                     for snippetLine in step.override.split(separator: "\n", omittingEmptySubsequences: false) {
                         lines.append("      " + shown(String(snippetLine)))
                     }
+                }
+            }
+            // A worktree of the same repo has no folder of its own in the
+            // plan, so an agent that reads only this text learns of it here.
+            var trees: [String] = []
+            for tree in planFolder.sameIn {
+                if holdsControl(tree) {
+                    leftOut += 1
+                } else {
+                    trees.append(tree)
+                }
+            }
+            if !trees.isEmpty {
+                lines.append("Run the same steps in each of these folders:")
+                for tree in trees {
+                    lines.append("   \(tree)")
                 }
             }
         }

@@ -57,7 +57,7 @@ func usableFixedVersions(ecosystem string, a feed.Affected) []string {
 type Fix struct {
 	Version string `json:"version"`
 	// OtherMajor is true when Version is in a higher major line than the
-	// installed version, so the advice is "upgrade to a supported major".
+	// installed version, so the title says "(a new major version)" (R604).
 	OtherMajor bool `json:"other_major"`
 	// NoFix is true when no fixed version qualifies.
 	NoFix bool `json:"no_fix"`
@@ -75,10 +75,10 @@ type Fix struct {
 	LastAffected string `json:"last_affected,omitempty"`
 	// Lowest is the lowest version that fixes this flaw, set only when
 	// Version moved up to a version that no known record affects (ruling
-	// R603). ChooseFix never sets it; Fix.WithTarget does.
+	// R614). ChooseFix never sets it; Fix.WithTarget does.
 	Lowest string `json:"lowest,omitempty"`
 	// StillHas lists the IDs of the records that still affect Version when
-	// the walk to a clean target could not clear them (ruling R603).
+	// the walk to a clean target could not clear them (ruling R614).
 	StillHas []string `json:"still_has,omitempty"`
 }
 

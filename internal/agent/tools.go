@@ -658,7 +658,13 @@ func doneOf(raw json.RawMessage, a toolArgs) ([]json.RawMessage, error) {
 	}
 	out := []json.RawMessage{}
 	for _, d := range list {
-		if a.When != "" && field(d, "when") != a.When || a.Place != "" && field(d, "place") != a.Place || a.Kind != "" && field(d, "kind") != a.Kind {
+		kind := field(d, "kind")
+		// The agent never sees an entry as a thing of its own, so a done
+		// entry belongs to the kind of its group.
+		if kind == things.KindDockerEntry {
+			kind = things.KindDocker
+		}
+		if a.When != "" && field(d, "when") != a.When || a.Place != "" && field(d, "place") != a.Place || a.Kind != "" && kind != a.Kind {
 			continue
 		}
 		body, err := json.Marshal(d)

@@ -593,6 +593,9 @@ func TestScanRecordsWhatTheFixCommandNeeds(t *testing.T) {
 	}{
 		{"pnpmworkspace", "left-pad", true, false, false},
 		{"pnpm9", "left-pad", false, false, false},
+		// pnpm reads pnpm-workspace.yaml and not the "workspaces" field of
+		// package.json, so one importer is no workspace whatever the field says.
+		{"pnpmworkspacefield", "left-pad", false, false, false},
 		{"pipenvdev", "werkzeug", false, true, false},
 		{"pipenvdev", "pytest", false, true, true},
 		{"pipenvdev", "flask", false, false, false},

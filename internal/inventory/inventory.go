@@ -86,8 +86,8 @@ type DepInfo struct {
 	// apart. It is "" for every other lock file, and when it is not known.
 	Yarn string `json:"yarn,omitempty"`
 	// Workspace is set when the lock file belongs to a workspace with
-	// members (package.json "workspaces", more than one pnpm importer, or a
-	// uv workspace). A pnpm fix then runs in every member, and only then:
+	// members (package.json "workspaces" for npm and Yarn, more than one
+	// importer for pnpm, which ignores that field, or a uv workspace). A pnpm fix then runs in every member, and only then:
 	// pnpm update -r at the root of a plain repo would also update nested
 	// projects that are not part of it.
 	Workspace bool `json:"workspace,omitempty"`

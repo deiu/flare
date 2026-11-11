@@ -42,9 +42,9 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 ## 3a. Agent dry run 3 fixes: built, waiting for the owner's check
 
-- Built on 2026-11-11 on the branch `deiu/dry-run` (not pushed): Tasks 1 to 7 of `docs/superpowers/plans/2026-11-11-agent-dry-run-3-fixes.md`, rulings R603 to R621. Go, Swift and Docs pass. The engine `cacheVersion` is 28; the output `schema` stays 4.
+- Built on 2026-11-11 and merged into `main`: Tasks 1 to 7 of `docs/superpowers/plans/2026-11-11-agent-dry-run-3-fixes.md`, the final review and its fix wave, rulings R603 to R622. Go, Swift and Docs pass. The engine `cacheVersion` is 28; the output `schema` stays 4.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4r, and `docs/DECISIONS.md` section 4, item 22.
-- Left, small: a pnpm lock file older than version 9 gives no parents (R615); the 1 MiB cap of the parent `package.json` read has no test (a cut read fails the JSON parse anyway); the repo plan step notes do not repeat the moved-target step of R614 (the action has it).
+- Left, small: a pnpm lock file older than version 9 gives no parents (R615); the repo plan step notes do not repeat the moved-target step of R614 (the action has it).
 
 ## 4. The owner's checks and the watch list
 

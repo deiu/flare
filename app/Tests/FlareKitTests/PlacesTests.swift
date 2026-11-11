@@ -180,6 +180,7 @@ private struct TestFolder: PromptPlanFolder {
     let folder: String
     let tool: String
     let steps: [TestStep]
+    var sameIn: [String] = []
 }
 
 // The prompt must hold the whole plan for an agent without the Flare tools.
@@ -237,6 +238,35 @@ private struct TestFolder: PromptPlanFolder {
     let check = try #require(pip.range(
         of: "Optional check, after the change: cd '/Users/test/dev/web/apps/api' && pip install -r 'requirements.txt'"))
     #expect(lastNote.upperBound < check.lowerBound)
+}
+
+// A linked worktree that needs the same steps is no folder of the plan any
+// more (ruling R611), so the prompt must name it after the steps of the
+// main folder, or an agent that has only the prompt never fixes its lock
+// file. A path with a control character is left out and counted, as for a
+// folder.
+@Test func thePromptNamesTheWorktreesThatNeedTheSameSteps() throws {
+    let step = TestStep(title: "Update the direct packages", commands: ["npm install 'next@14.2.30'"],
+                        packages: [TestPackage(name: "next", from: "14.2.3", to: "14.2.30")])
+    let plan = [
+        TestFolder(folder: "/Users/test/dev/web", tool: "npm", steps: [step],
+                   sameIn: ["/Users/test/dev/web-tree-a", "/Users/test/dev/web-tree-b", "/Users/test/dev/bad\u{1B}[201~"]),
+        TestFolder(folder: "/Users/test/dev/web/api", tool: "npm", steps: [step]),
+    ]
+    let prompt = try #require(Copied.agentPrompt(thingID: "repo:1", repoName: "web", plan: plan))
+    let main = try #require(prompt.range(of: "In /Users/test/dev/web:"))
+    let treeA = try #require(prompt.range(of: "/Users/test/dev/web-tree-a"))
+    let treeB = try #require(prompt.range(of: "/Users/test/dev/web-tree-b"))
+    let next = try #require(prompt.range(of: "In /Users/test/dev/web/api:"))
+    // Both worktrees come after the steps of their folder and before the next folder.
+    #expect(main.upperBound < treeA.lowerBound && treeA.lowerBound < treeB.lowerBound && treeB.lowerBound < next.lowerBound)
+    #expect(prompt.contains("Run the same steps in"))
+    // The unsafe path is not pasted, and the prompt says that one was left out.
+    #expect(!prompt.contains("\u{1B}"))
+    #expect(prompt.contains("left out one folder"))
+    // A folder with no worktree has no such line.
+    let api = prompt[next.upperBound...]
+    #expect(!api.contains("Run the same steps in"))
 }
 
 // A pnpm project with no workspace file gets its override as the "pnpm"

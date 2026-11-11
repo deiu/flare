@@ -187,7 +187,7 @@ func fromMatch(m match.Match, sig map[string]feed.Signal, now time.Time) Finding
 	}
 
 	// The match step checked the fix against every record of the package
-	// and may have moved it to a version with no known flaw (R603). An
+	// and may have moved it to a version with no known flaw (R614). An
 	// unknown fix and no fix stay as they are.
 	fix = fix.WithTarget(m.Target)
 

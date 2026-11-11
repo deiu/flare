@@ -14,12 +14,12 @@ import (
 const maxTargetMoves = 10
 
 // Target is the fix target of one match after the check against every record
-// of the package (agent dry run 3, P2, ruling R603). ChooseFix gives From, the
+// of the package (agent dry run 3, P2, ruling R614). ChooseFix gives From, the
 // lowest version that fixes this flaw; that version can have a flaw of its
 // own (lodash 4.18.0 fixes one flaw and has another that 4.18.1 fixes), and
 // a person who updates to it then has to scan and update again. Version is
 // the lowest version at or above From, in the line of From, that no record
-// affects with proof, or the last step that the walk could reach.
+// affects with proof, else From when the walk cannot reach one.
 type Target struct {
 	From    string `json:"from"`
 	Version string `json:"version"`
@@ -27,9 +27,13 @@ type Target struct {
 	// records that affect it, so that the steps can say why.
 	Passed []TargetHit `json:"passed,omitempty"`
 	// StillHas lists the IDs of the records that still affect Version when
-	// the walk could not clear them: one has no fix in the line, or the
-	// limit of moves came first.
+	// the walk could not clear them: a record has no fix in the line or is
+	// malicious (Version is then From), or the limit of moves came first.
 	StillHas []string `json:"still_has,omitempty"`
+	// Blocked is the version that the walk did not move to, with the records
+	// that affect it, when a record there has no fix in the line or is
+	// malicious. Version then stays at From.
+	Blocked *TargetHit `json:"blocked,omitempty"`
 }
 
 // TargetHit is the set of records that affect one version that the walk left.
@@ -71,7 +75,7 @@ func (f Fix) OwnVersion() string {
 // person picks any version of the same line and the records name versions
 // exactly. A Homebrew formula or a cask moves with its tap, an app with its
 // maker, and an image package with its distro release: for them a fixed
-// version is not a version that the person can choose between (ruling R604).
+// version is not a version that the person can choose between (ruling R614).
 // A malicious record and an unknown or missing fix are never changed.
 //
 // Only a proven hit moves the target (doubt-means-not-sure): a record that
@@ -95,6 +99,7 @@ func targetFor(c inventory.Component, m Match, recs []feed.Record) *Target {
 		return nil
 	}
 	t := &Target{From: fix.Version, Version: fix.Version}
+	var fromIDs []string
 	for moves := 0; ; moves++ {
 		hits := provenHits(c, recs, t.Version)
 		if len(hits) == 0 {
@@ -104,8 +109,25 @@ func targetFor(c inventory.Component, m Match, recs []feed.Record) *Target {
 		for i, h := range hits {
 			ids[i] = h.id
 		}
+		if moves == 0 {
+			fromIDs = ids
+		}
 		next, ok := nextTarget(eco, hits, t.Version, line)
-		if !ok || moves == maxTargetMoves {
+		if !ok {
+			// Every version that the walk left had a hit, so none is clean.
+			// Moving on would trade a flaw that has a fix for one that has
+			// none, or for a malicious package, so the target goes back to
+			// the fix that ChooseFix gave and names what that version has.
+			t.Blocked = &TargetHit{Version: t.Version, IDs: ids}
+			t.Version, t.Passed, t.StillHas = t.From, nil, fromIDs
+			if t.Blocked.Version == t.From {
+				t.Blocked = nil
+			}
+			break
+		}
+		if moves == maxTargetMoves {
+			// Each hit of this version has a fix in the line, so staying
+			// here is no worse than the version that the walk started at.
 			t.StillHas = ids
 			break
 		}

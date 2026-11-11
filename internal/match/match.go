@@ -72,7 +72,7 @@ type Match struct {
 	Confidence string
 	Reasons    []string
 	// Target is the clean fix target of the match, set only when it differs
-	// from the fix that ChooseFix gives or still has a flaw (ruling R603).
+	// from the fix that ChooseFix gives or still has a flaw (ruling R614).
 	// It is computed here because only here are all records of the package
 	// at hand, and it is kept in the stored match row.
 	Target *Target
