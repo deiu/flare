@@ -269,6 +269,16 @@ func TestBuildDecisions(t *testing.T) {
 	})
 }
 
+// imageComp is an image package of myapp:latest with the given Docker use.
+func imageComp(use *inventory.DockerUse) inventory.Component {
+	return inventory.Component{Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Version: "3.0.1",
+		Location: inventory.Location{ImageRef: "myapp:latest", ImageDigest: "sha256:abc"}, Docker: use}
+}
+
+// TestActionCommands checks the command and the title of each action. The
+// title of an image package follows the use of its image, so an alert, the
+// banner and the summary say what the entry of the Docker group says (the
+// controller's ruling on Task 10); no command changes.
 func TestActionCommands(t *testing.T) {
 	mk := func(c inventory.Component, typ string, fixed ...string) match.Match {
 		return match.Match{
@@ -298,8 +308,17 @@ func TestActionCommands(t *testing.T) {
 			ActionUpdateOS, []string{"15.1"}, "", "Update macOS to 15.1"},
 		{"safari", inventory.Component{Kind: inventory.KindOS, Ecosystem: "Flare:apple-os", Name: "Safari", Version: "18.0"},
 			ActionUpdateOS, []string{"18.1"}, "", "Update Safari to 18.1"},
-		{"image", inventory.Component{Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Version: "3.0.1",
-			Location: inventory.Location{ImageRef: "myapp:latest", ImageDigest: "sha256:abc"}},
+		{"image of an older build, whose use is not known", imageComp(nil),
+			ActionRebuildImage, []string{"3.0.2"}, "", "Rebuild myapp:latest on a newer tag"},
+		{"image whose use is not proven", imageComp(&inventory.DockerUse{}),
+			ActionRebuildImage, []string{"3.0.2"}, "", "Rebuild myapp:latest on a newer tag"},
+		{"pulled image in use", imageComp(&inventory.DockerUse{Use: inventory.UseUsed, Pull: "myapp:latest"}),
+			ActionRebuildImage, []string{"3.0.2"}, "", "Pull a new copy of myapp:latest"},
+		{"image built on this Mac", imageComp(&inventory.DockerUse{Use: inventory.UseUsed, Built: true}),
+			ActionRebuildImage, []string{"3.0.2"}, "", "Rebuild myapp:latest"},
+		{"unused image", imageComp(&inventory.DockerUse{Use: inventory.UseUnused}),
+			ActionRebuildImage, []string{"3.0.2"}, "", "Remove myapp:latest, or pull a new copy before you use it"},
+		{"image of a build stage only", imageComp(&inventory.DockerUse{Use: inventory.UseBuildStage}),
 			ActionRebuildImage, []string{"3.0.2"}, "", "Rebuild myapp:latest on a newer tag"},
 	}
 	for _, tt := range tests {

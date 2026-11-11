@@ -322,6 +322,11 @@ func TestNotificationTakesTheMostUrgentFinding(t *testing.T) {
 	if n.Title != "CVE-2021-23337 in lodash" || !n.KEV || n.Action != "Update lodash in tools" {
 		t.Errorf("notification = %+v, want the title, KEV and action of the exposed finding", n)
 	}
+	// The keys are sorted, so only Key tells the app which finding the
+	// action is of, and so which thing a click opens.
+	if n.Key != urgent.Key || n.FindingKeys[0] == urgent.Key {
+		t.Errorf("key = %q of keys %v, want the exposed finding's key %q, which does not sort first", n.Key, n.FindingKeys, urgent.Key)
+	}
 }
 
 // TestNotifyOncePerVulnID checks ruling R28: a notification is per primary
@@ -444,6 +449,9 @@ func TestFindingsOfOneAppUpdateGiveOneNotification(t *testing.T) {
 	}
 	if n.Action != "Update Chrome to 121.0.6167.140" {
 		t.Errorf("the action must be the one of the highest fix, got %q", n.Action)
+	}
+	if n.Key != fs[7].Key {
+		t.Errorf("key = %q, want %q, the key of the finding whose action the notification shows", n.Key, fs[7].Key)
 	}
 	for _, s := range rec {
 		if s.VulnID != n.VulnID {

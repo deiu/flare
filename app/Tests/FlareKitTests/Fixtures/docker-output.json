@@ -260,7 +260,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild web:1 on a newer tag",
+        "title": "Pull a new copy of web:1",
         "command": "",
         "steps": []
       },
@@ -355,7 +355,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild worker:1 on a newer tag",
+        "title": "Pull a new copy of worker:1",
         "command": "",
         "steps": []
       },
@@ -536,7 +536,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild db:1 on a newer tag",
+        "title": "Pull a new copy of db:1",
         "command": "",
         "steps": []
       },
@@ -628,7 +628,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild db:1 on a newer tag",
+        "title": "Pull a new copy of db:1",
         "command": "",
         "steps": []
       },
@@ -711,7 +711,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild old:1 on a newer tag",
+        "title": "Remove old:1, or pull a new copy before you use it",
         "command": "",
         "steps": []
       },
@@ -794,7 +794,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild old:1 on a newer tag",
+        "title": "Remove old:1, or pull a new copy before you use it",
         "command": "",
         "steps": []
       },
@@ -877,7 +877,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild spare:1 on a newer tag",
+        "title": "Remove spare:1, or pull a new copy before you use it",
         "command": "",
         "steps": []
       },
@@ -960,7 +960,7 @@
       },
       "action": {
         "type": "rebuild_image",
-        "title": "Rebuild spare:1 on a newer tag",
+        "title": "Remove spare:1, or pull a new copy before you use it",
         "command": "",
         "steps": []
       },
@@ -1001,17 +1001,18 @@
       "title": "musl: test flaw in the KEV list for the golden Docker image case",
       "severity": "high",
       "kev": true,
-      "action": "Rebuild web:1 on a newer tag",
+      "action": "Pull a new copy of web:1",
       "finding_keys": [
         "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302",
         "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302"
       ],
+      "key": "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302",
       "exploited": true
     }
   ],
   "banner": {
     "title": "musl: test flaw in the KEV list for the golden Docker image case",
-    "body": "Rebuild web:1 on a newer tag",
+    "body": "Pull a new copy of web:1",
     "count": 1
   },
   "errors": [],

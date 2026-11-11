@@ -287,7 +287,7 @@ func buildNotifications(due map[string][]Finding, active []Finding, reminder map
 		for _, f := range fs {
 			keys = append(keys, f.Key)
 		}
-		action := top.Action.Title
+		action, key := top.Action.Title, top.Key
 		severity, kev := top.Severity.Level, top.KEV != nil
 		// Only a certain finding proves the problem. With none, the
 		// notification is there only for the engine of a host browser
@@ -326,7 +326,7 @@ func buildNotifications(due map[string][]Finding, active []Finding, reminder map
 			if top.Component.Kind == inventory.KindOS {
 				if high != nil {
 					title = osTitle(osProduct(top.Component.Name), high.Fix.Version)
-					action = title
+					action, key = title, high.Key
 				}
 			} else {
 				title = appTitle(groupName(top.Component), len(seen), len(seenCritical), kev)
@@ -334,7 +334,7 @@ func buildNotifications(due map[string][]Finding, active []Finding, reminder map
 					title = engineTitle(top.Component, high, len(seen), len(seenCritical), kev)
 				}
 				if high != nil {
-					action = high.Action.Title
+					action, key = high.Action.Title, high.Key
 				}
 				if reminder[id] != nil {
 					days := int(now.Sub(engineSince[id]) / (24 * time.Hour))
@@ -347,7 +347,7 @@ func buildNotifications(due map[string][]Finding, active []Finding, reminder map
 		sort.Strings(keys)
 		out = append(out, Notification{
 			VulnID: id, Title: title, Severity: severity, KEV: kev,
-			Action: action, FindingKeys: keys, NotSure: notSure,
+			Action: action, FindingKeys: keys, Key: key, NotSure: notSure,
 			Reminder:  reminder[id] != nil,
 			Malicious: slices.ContainsFunc(fs, func(f Finding) bool { return f.Facts.Malicious }),
 			Exploited: slices.ContainsFunc(fs, func(f Finding) bool { return Exploited(f.Facts) }),

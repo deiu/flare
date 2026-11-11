@@ -114,6 +114,14 @@ type Notification struct {
 	KEV         bool     `json:"kev"`
 	Action      string   `json:"action"`
 	FindingKeys []string `json:"finding_keys"`
+	// Key is the key of the finding whose action the notification shows:
+	// the most urgent due finding, or the member of an app group with the
+	// highest fix. FindingKeys are sorted, so a reader that opens the thing
+	// of the notification looks for this key first: a Docker flaw in two
+	// images is in two entries of the Docker group, and the click must open
+	// the one that the action names (the controller's ruling on Task 10).
+	// It is left out of the JSON when empty, for the engine's blind alert.
+	Key string `json:"key,omitempty"`
 	// NotSure is true when no due finding of the notification is certain:
 	// it exists only for the engine of a host browser (ruling R66). It is
 	// left out of the JSON when false, so every other notification keeps

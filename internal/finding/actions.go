@@ -166,7 +166,7 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	case ActionRelaunch:
 		a.Title = "Relaunch " + name
 	case ActionRebuildImage:
-		a.Title = "Rebuild " + imageOr(c) + " on a newer tag"
+		a.Title = imageTitle(c)
 	default:
 		a.Title = fmt.Sprintf("Update %s to %s", name, fix.Version)
 	}
@@ -379,6 +379,31 @@ func sourceOr(c inventory.Component) string {
 }
 
 // imageOr returns the image reference, else the component name.
+// imageTitle is the title of the fix of an image package, by the use of
+// its image, so that an alert, the banner and the summary say what the
+// entry of the Docker group that owns the finding says (rulings R555 and
+// R562; the controller's ruling on Task 10). A pulled image in use gets a
+// new copy of the same tag, a built one is built again (never pulled, which
+// could fetch another image of that name), and an unused one is removed. An
+// image used only to build, and one whose use is not proven (or a finding
+// stored by an older build), keep the words of before: Flare cannot tell
+// which fix fits. Only the title changes; the command stays empty.
+func imageTitle(c inventory.Component) string {
+	ref := imageOr(c)
+	d := c.Docker
+	switch {
+	case d == nil:
+	case d.Use == inventory.UseUnused:
+		return "Remove " + ref + ", or pull a new copy before you use it"
+	case d.Use != inventory.UseUsed:
+	case d.Built:
+		return "Rebuild " + ref
+	default:
+		return "Pull a new copy of " + ref
+	}
+	return "Rebuild " + ref + " on a newer tag"
+}
+
 func imageOr(c inventory.Component) string {
 	if c.Location.ImageRef != "" {
 		return c.Location.ImageRef
