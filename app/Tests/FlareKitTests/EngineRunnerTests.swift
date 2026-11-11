@@ -511,3 +511,21 @@ func theEventCommandsSendTheirArguments(command: String, want: [String]) async t
     let runner = EngineRunner(executable: URL(filePath: "/nonexistent/flare-engine"))
     #expect(await runner.dockerEvents { _ in } == nil)
 }
+
+@Test(.timeLimit(.minutes(1))) func aStreamThatIsKilledGivesTheSignalCodeAndNotNine() async throws {
+    // The fake engine ignores the end of input and SIGTERM, so the cancel
+    // ends in SIGKILL; a bare signal number 9 would read as "Docker is off".
+    let folder = try scratchFolder()
+    let outputFile = folder.appending(path: "events")
+    try Data("{\"type\":\"ready\"}\n".utf8).write(to: outputFile)
+    let runner = try fakeRunner(
+        [
+            "FAKE_OUTPUT": outputFile.path, "FAKE_HANG": "ignore-term",
+            "FAKE_PID_FILE": folder.appending(path: "pid").path,
+        ], killGrace: .milliseconds(100))
+    let (lines, continuation) = AsyncStream.makeStream(of: DockerEventLine.self)
+    let stream = Task { await runner.dockerEvents { continuation.yield($0) } }
+    for await _ in lines { break }
+    stream.cancel()
+    #expect(await stream.value == 137)
+}

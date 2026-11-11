@@ -663,6 +663,10 @@ extension EngineRunner: FeedChecking, WatchListReading, DockerEventStreaming {
             }
         }
         await reader.value
+        // An end by a signal gives the shell's code, 128 plus the signal, so
+        // a kill (137) can never read as exit 9, "Docker is off" (R589,
+        // R597).
+        if process.terminationReason == .uncaughtSignal { return 128 + process.terminationStatus }
         return process.terminationStatus
     }
 }

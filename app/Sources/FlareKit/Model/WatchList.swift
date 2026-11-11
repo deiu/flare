@@ -85,6 +85,8 @@ public protocol WatchListReading: Sendable {
 public protocol DockerEventStreaming: Sendable {
     /// dockerEvents runs the engine until it ends or the task is cancelled
     /// and gives each decoded line to `onLine` as it comes. It returns the
-    /// exit code, or nil when the engine did not start.
+    /// exit code, or nil when the engine did not start. An end by a signal
+    /// gives 128 plus the signal number (137 for a kill), never a bare
+    /// signal number, so it cannot read as exit 9.
     func dockerEvents(_ onLine: @escaping @Sendable (DockerEventLine) -> Void) async -> Int32?
 }
