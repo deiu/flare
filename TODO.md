@@ -43,7 +43,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 |---|---|---|
 | 1. The manifest check | Done, reviewed | `0f5727c`, `cfd0433` |
 | 2. The watch list and the names that count | Done, reviewed | `c02da33`, `7ee5767`, `56c7ac2` |
-| 3. The Docker event stream | Not started | |
+| 3. The Docker event stream | Done, reviewed | `a8b7b90`, `edf6d2f` |
 | 4. The scheduler merges, queues and keeps a daily scan | Not started | |
 | 5. The engine commands in the runner | Not started | |
 | 6. The watch rules and the FSEvents source | Not started | |
