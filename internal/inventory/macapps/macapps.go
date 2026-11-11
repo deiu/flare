@@ -51,6 +51,20 @@ type Result struct {
 	Inputs     []inventory.Input
 }
 
+// Folders lists the folders that Scan reads for apps: <root>/Applications,
+// then <home>/Applications. The system folder comes first, and a base that is
+// empty gives none. The app watches the same list for new apps, so the scan
+// and the watch read one list.
+func Folders(root, home string) []string {
+	var out []string
+	for _, base := range []string{root, home} {
+		if base != "" {
+			out = append(out, filepath.Join(base, "Applications"))
+		}
+	}
+	return out
+}
+
 // Scan reads every app in <root>/Applications and <home>/Applications: the
 // bundles there and in one level of subfolders such as Utilities. A link is
 // never followed, so a link to a bundle outside these folders is not read;
@@ -70,13 +84,11 @@ func Scan(root, home string, cache inventory.Cache, procs ProcessLister, previou
 	var res Result
 	var apps []string
 	seen := map[string]bool{}
-	for i, base := range []string{root, home} {
-		if base == "" {
-			continue
-		}
+	for i, dir := range Folders(root, home) {
 		// Only the system Applications folder (the first) holds the system
-		// Safari.
-		for _, app := range findApps(filepath.Join(base, "Applications"), i == 0, &res) {
+		// Safari. Folders leaves out an empty root, so the first folder is
+		// the system one only when there is a root.
+		for _, app := range findApps(dir, i == 0 && root != "", &res) {
 			if !seen[app] {
 				seen[app] = true
 				apps = append(apps, app)

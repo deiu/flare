@@ -43,12 +43,28 @@ type Result struct {
 // ("/" on a real Mac). A nil cache means every folder is read again.
 func Scan(root string, cache inventory.Cache) (Result, error) {
 	var res Result
-	for _, prefix := range prefixes {
-		base := filepath.Join(root, filepath.FromSlash(prefix))
-		scanDir(filepath.Join(base, "Cellar"), inventory.KindFormula, cache, &res)
-		scanDir(filepath.Join(base, "Caskroom"), inventory.KindCask, cache, &res)
+	for i, dir := range Folders(root) {
+		// The folders come in pairs: the Cellar (formulas), then the Caskroom
+		// (casks), of each prefix.
+		kind := inventory.KindFormula
+		if i%2 == 1 {
+			kind = inventory.KindCask
+		}
+		scanDir(dir, kind, cache, &res)
 	}
 	return res, nil
+}
+
+// Folders lists the Cellar and the Caskroom of each Homebrew prefix under
+// root, in that order for each prefix. Scan reads them, and the app watches
+// the same list for new apps and tools, so there is one list.
+func Folders(root string) []string {
+	var out []string
+	for _, prefix := range prefixes {
+		base := filepath.Join(root, filepath.FromSlash(prefix))
+		out = append(out, filepath.Join(base, "Cellar"), filepath.Join(base, "Caskroom"))
+	}
+	return out
 }
 
 // scanDir reads every formula or cask folder in one Cellar or Caskroom.
