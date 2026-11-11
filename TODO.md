@@ -36,7 +36,7 @@ Date: 2026-11-10. This file holds the work that is not done yet, and the build n
 ## 3. Scans that follow events
 
 - Spec: `docs/superpowers/specs/2026-11-10-event-scans-design.md` (approved on 2026-11-10).
-- Next step: the builder check of the brainstorming skill, then a plan. It goes after the Docker group, because it touches the schedule, the General tab and the Health tab only.
+- State (2026-11-11): an agent is writing the plan, `docs/superpowers/plans/2026-11-11-event-scans.md`, with the builder check of the spec settled as rulings from R584. Then a fresh reviewer checks the plan before the build, as for the Docker group. If the plan file is not on `main`, start this step again.
 - Points for the plan: a new engine command for the manifest check (for example `flare-engine feed-check`, exit 0 when the feed is newer, 2 when not), so the app never speaks HTTP; FSEvents on `/Applications`, `~/Applications`, the Homebrew Cellar and Caskroom and the chosen code folders, with 60 seconds of quiet time; the Docker event stream when Docker runs; one safety scan a day; the switch "Scan when something changes" (on by default). The pending ignores of the redesign (Task 7) write their marks after a scan ends and start no extra scan; keep that when events start scans.
 
 ## 4. Small follow-ups (no design needed; `docs/DECISIONS.md`, Next, item 15)
