@@ -78,6 +78,11 @@ func TestComposeMakesOneGroupInTheViewOrder(t *testing.T) {
 	if g.When != top.When || g.Reason != top.Reason || g.Effort != top.Effort || !sameAction(g.Action, top.Action) {
 		t.Errorf("group when %q, reason %v, effort %v, action %+v; want those of its first entry %s", g.When, g.Reason, g.Effort, g.Action, top.ID)
 	}
+	// The app picks the main entry by the engine's rule, which needs the
+	// order of the list; the view holds the entries in another order.
+	if !slices.Equal(g.Docker.Order, ids(entries)) {
+		t.Errorf("group order = %v, want the entries in the order of the list %v", g.Docker.Order, ids(entries))
+	}
 	if len(g.Actions) != len(entries) || len(g.FlawList) != 0 {
 		t.Errorf("group has %d actions and %d flaws in its list, want %d and 0", len(g.Actions), len(g.FlawList), len(entries))
 	}

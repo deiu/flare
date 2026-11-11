@@ -39,6 +39,12 @@ type DockerGroup struct {
 	// group shows the line "Docker is not running" in place of the FROM
 	// lines that Flare cannot check.
 	DockerOff bool `json:"docker_off"`
+	// Order holds the entry IDs in the order of the list, the most urgent
+	// first, which is not the order of the view. The app hides an entry
+	// that the person just ignored and then picks the main entry of what is
+	// left by the rule of mainEntry, which needs this order (the
+	// controller's ruling on Task 10).
+	Order []string `json:"order"`
 }
 
 // DockerSummary holds the counts of the short line of the group row: the
@@ -234,6 +240,10 @@ func groupThing(entries []Thing, main int, nc []inventory.NotChecked) Thing {
 	}
 	t.Flaws, t.Critical, t.Counts = groupCounts(entries)
 	t.Docker = dockerGroup(entries, nc)
+	t.Docker.Order = make([]string, 0, len(entries))
+	for _, e := range entries {
+		t.Docker.Order = append(t.Docker.Order, e.ID)
+	}
 	return t
 }
 

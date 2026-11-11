@@ -1651,7 +1651,15 @@
             "command": "docker pull 'node:16-alpine'"
           }
         ],
-        "docker_off": false
+        "docker_off": false,
+        "order": [
+          "docker|containers|web:1",
+          "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull",
+          "docker|compose|db:1",
+          "docker|unused",
+          "docker|no_fix|Debian|glibc",
+          "docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag"
+        ]
       }
     }
   ],
