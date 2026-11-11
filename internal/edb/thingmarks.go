@@ -8,7 +8,8 @@ import (
 )
 
 // ThingFlaw names one row of the thing marks: a flaw in a thing, in one
-// place, which finding.MarkPlace gives (R535).
+// place, which finding.MarkPlace gives (R535; for an image package the place
+// is the image name, R567).
 type ThingFlaw struct{ ThingID, FlawID, Place string }
 
 // ThingMark is the owner's ignore of one flaw in one thing (R534). Tier and

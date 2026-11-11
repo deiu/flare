@@ -271,8 +271,8 @@ func savedThings(db *edb.DB) (finding.Output, []things.Thing, error) {
 // findings of a scan, so that finding.ApplyMarks hides them by the rule of
 // every mark: a finding hides while it is not more urgent than the row
 // (R535). A finding matches a row by its thing, its flaw and its place
-// (finding.MarkPlace: the package and the lock file or Dockerfile), whatever
-// its version.
+// (finding.MarkPlace: the package and the lock file or Dockerfile, or the
+// image name for an image package), whatever its version.
 func expandThingMarks(marks []edb.ThingMark, fs []finding.Finding) []edb.MarkRecord {
 	if len(marks) == 0 {
 		return nil

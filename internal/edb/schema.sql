@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS things_tomorrow (
 ) WITHOUT ROWID;
 
 -- The thing marks: one row for each flaw and place (the package, and its
--- lock file or Dockerfile; finding.MarkPlace) that the owner ignored in one
+-- lock file or Dockerfile, or the image name of an image package;
+-- finding.MarkPlace) that the owner ignored in one
 -- thing, with the tier and facts of the most urgent finding then, so that a
 -- worse fact brings the thing back (R534, R535). Only the owner makes them,
 -- so there is no who. keys holds the finding
