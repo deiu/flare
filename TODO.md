@@ -48,8 +48,9 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 ## 3b. The dry run harness
 
-- Built on 2026-11-11: `make dry-run` (`scripts/dry-run.sh`, `flare-harness dryrun`, `internal/dryrun`, `harness/dryrun/prompt.md`), plan `docs/superpowers/plans/2026-11-11-dry-run-harness.md`, rulings R623 to R633. README section 3, "A dry run of an agent", says how to run it.
+- Built on 2026-11-11: `make dry-run` (`scripts/dry-run.sh`, `flare-harness dryrun`, `internal/dryrun`, `harness/dryrun/prompt.md`), plan `docs/superpowers/plans/2026-11-11-dry-run-harness.md`, rulings R623 to R638. README section 3, "A dry run of an agent", says how to run it.
 - Not reproduced by a copy (R626): a repo that is the home folder or above, and a linked worktree checkout outside its repo folder. A run lists them in `baseline.json`.
+- A copy does not carry the "Tomorrow" marks (`things_tomorrow` is emptied).
 - Later, if useful: a compare of two runs (`problems.json` of each), and metrics from `transcript.jsonl`.
 
 ## 4. The owner's checks and the watch list
