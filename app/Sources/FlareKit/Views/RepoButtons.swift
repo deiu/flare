@@ -127,7 +127,7 @@ struct RepoButtons: View {
             if actions.copiesPrompt || actions.dependabot != nil {
                 HStack(spacing: 12) {
                     if actions.copiesPrompt {
-                        SoftButton(symbol: "doc.on.doc", words: "Copy prompt") {
+                        SoftButton(symbol: "sparkles", words: "Copy prompt") {
                             if let text = prompt() {
                                 Opener.copy(text)
                                 copied.show()

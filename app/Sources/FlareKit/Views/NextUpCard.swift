@@ -154,7 +154,7 @@ struct CardButtons: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "doc.on.doc")
+                            Image(systemName: "sparkles")
                                 .font(.system(size: 10, weight: .semibold))
                             Text("Copy prompt")
                                 .font(Theme.font(12, .medium))

@@ -538,7 +538,7 @@ struct FixPromptButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SoftButton(symbol: "doc.on.doc", words: "Copy prompt") {
+            SoftButton(symbol: "sparkles", words: "Copy prompt") {
                 if let text = prompt() {
                     Opener.copy(text)
                     copied.show()
