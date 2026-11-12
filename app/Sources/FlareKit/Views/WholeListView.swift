@@ -37,18 +37,17 @@ struct WholeListView: View {
     }
 }
 
-/// WholeListGroupTitle is the sign, the engine's reason label and the count.
+/// WholeListGroupTitle is the engine's reason label and the count. The
+/// label has the color of the sign and no glyph in front (owner,
+/// 2026-11-12: "keep only the text"), so the color still tells the reason.
 struct WholeListGroupTitle: View {
     let group: ReasonGroup
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: group.sign.symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(group.sign.color)
             Text(group.title)
                 .font(Theme.font(12, .medium))
-                .foregroundStyle(Theme.soft)
+                .foregroundStyle(group.sign.color)
                 .lineLimit(1)
             Text("· \(group.ids.count)")
                 .font(Theme.font(12))

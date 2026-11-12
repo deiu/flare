@@ -25,40 +25,40 @@ func shortEffort(_ effort: CodedLabel) -> String {
     }
 }
 
-/// ReasonSign is the sign of the reason of a row: an SF Symbol and, for most
-/// reasons, a word (R545). `code` is the reason code, or `not_sure`, for the
-/// color and for the grouping.
+/// ReasonSign is the sign of the reason of a row: its short words, which the
+/// views draw in the reason color (R545; with no glyph since the owner's
+/// "keep only the text", 2026-11-12). `code` is the reason code, or
+/// `not_sure`, for the color and for the grouping.
 struct ReasonSign: Equatable {
-    let symbol: String
-    let words: String?
+    let words: String
     let code: String
 
     static func of(_ thing: Thing) -> ReasonSign {
         // may_be_behind always comes with not_sure, but the code decides too,
         // so a thing in doubt never shows a certain sign.
         if thing.notSure || thing.reason.code == "may_be_behind" {
-            return ReasonSign(symbol: "questionmark", words: "Not sure", code: "not_sure")
+            return ReasonSign(words: "Not sure", code: "not_sure")
         }
         let code = thing.reason.code
         switch code {
         // A row shows only the words of its sign (owner, 2026-11-12), so
         // the common case needs words too; before, its bolt stood alone.
-        case "exploited": return ReasonSign(symbol: "bolt.fill", words: "Exploited", code: code)
-        case "malicious": return ReasonSign(symbol: "bolt.fill", words: "Malicious", code: code)
-        case "reachable": return ReasonSign(symbol: "globe", words: "Internet", code: code)
-        case "critical": return ReasonSign(symbol: "exclamationmark", words: "Critical", code: code)
+        case "exploited": return ReasonSign(words: "Exploited", code: code)
+        case "malicious": return ReasonSign(words: "Malicious", code: code)
+        case "reachable": return ReasonSign(words: "Internet", code: code)
+        case "critical": return ReasonSign(words: "Critical", code: code)
         // A critical flaw only in dev dependencies (ruling R668): the
         // owner's words. It keeps the critical sign, and its own code puts
         // it in its own group of the whole list.
-        case "critical_dev": return ReasonSign(symbol: "exclamationmark", words: "Critical (deps)", code: code)
-        case "out_of_support": return ReasonSign(symbol: "clock", words: "No support", code: code)
-        case "security_fix": return ReasonSign(symbol: "checkmark.shield", words: "Fix", code: code)
+        case "critical_dev": return ReasonSign(words: "Critical (deps)", code: code)
+        case "out_of_support": return ReasonSign(words: "No support", code: code)
+        case "security_fix": return ReasonSign(words: "Fix", code: code)
         // The reasons of a Docker image that nothing uses, or that only a
         // build stage uses (ruling R563, and the controller ruling on Task
         // 7). Both are never urgent, so they keep the calm default color.
-        case "unused": return ReasonSign(symbol: "archivebox", words: "Unused", code: code)
-        case "build_only": return ReasonSign(symbol: "hammer", words: "Build only", code: code)
-        default: return ReasonSign(symbol: "info.circle", words: thing.reason.label, code: code)
+        case "unused": return ReasonSign(words: "Unused", code: code)
+        case "build_only": return ReasonSign(words: "Build only", code: code)
+        default: return ReasonSign(words: thing.reason.label, code: code)
         }
     }
 }

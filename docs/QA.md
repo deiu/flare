@@ -655,7 +655,7 @@ Tell the agent what looks wrong.
 
 ## 4o. Popover redesign, please verify
 
-On 2026-11-10 the owner approved the redesign of the popover (`docs/superpowers/specs/2026-11-10-popover-redesign-design.md`) and an agent built it (plan `docs/superpowers/plans/2026-11-10-popover-redesign.md`, rulings R534 to R552). The agent tested it with fakes, a test engine database and drawn views (`docs/design/ui/renders/app-redesign-*.png`). It did not open the installed app. The words changed too: "How to fix" is "View finding", "Today", "This week" and "Later" are "Urgent", "High" and "Low", and the VoiceOver label of the menu bar icon is "Flare, N urgent things" (it was "Flare, N things today"; section 4c, step 31 has the old words). Do these steps **(owner)** after `make app` and `make install`, with some Urgent, High and Low things, and with a Mac that has Docker, VS Code or Cursor, Homebrew and a code folder if you can.
+On 2026-11-10 the owner approved the redesign of the popover (`docs/superpowers/specs/2026-11-10-popover-redesign-design.md`) and an agent built it (plan `docs/superpowers/plans/2026-11-10-popover-redesign.md`, rulings R534 to R552). The agent tested it with fakes, a test engine database and drawn views (`docs/design/ui/renders/app-redesign-*.png`). It did not open the installed app. The words changed too: "How to fix" is "View finding", "Today", "This week" and "Later" are "Urgent", "High" and "Low", and the VoiceOver label of the menu bar icon is "Flare, N urgent things" (it was "Flare, N things today"; section 4c, step 31 has the old words). Do these steps **(owner)** after `make app` and `make install`, with some Urgent, High and Low things, and with a Mac that has Docker, VS Code or Cursor, Homebrew and a code folder if you can. Since 2026-11-12, a sign in the steps below is its words only, in the color of the reason, with no glyph (section 4z).
 
 1. **The first scan is slow.** The engine cache version went from 24 to 25 (R541), so the first scan after the update reads every input again and records no done things. The progress line shows no done things after it. That is expected.
 2. **The tabs.** Open the popover. The tabs "Urgent", "High" and "Low" show their counts. A small red dot shows next to "Urgent" while it has things. The popover opens on the most urgent tab with things.
@@ -839,10 +839,11 @@ Tell the agent what looks wrong.
 
 ## 4z. Row signs with no marks, please verify
 
-On 2026-11-12 the owner asked to remove the marks before the reason words of a row, such as "? Not sure" and "! Critical", and to keep only the words. The rows of "Then" and of the Docker images group now show only the words, in the color of the reason. A thing used in real attacks had only a bolt and no words, so it now shows "Exploited". The card and the headings of the whole list keep their glyphs.
+On 2026-11-12 the owner asked to remove the marks before the reason words of a row, such as "? Not sure" and "! Critical", and to keep only the words. The rows of "Then" and of the Docker images group now show only the words, in the color of the reason. A thing used in real attacks had only a bolt and no words, so it now shows "Exploited". Later the same day the owner saw that the card still had a mark, so the card and the headings of the whole list also show only the words; a heading of the whole list now has the color of its reason. The detail view keeps the small glyph in its column of icons.
 
 1. **Then.** After `make app` and your install, look at the rows under "Then". Each row shows its reason as words only ("Critical", "Not sure", "Internet", "Malicious", "Exploited"), with no mark in front, and the words still fit next to the effort.
 2. **Docker images.** Open the Docker images group. Each entry shows its reason as words only.
+3. **The card and the whole list.** The reason line of the card shows its words with no mark, for example "Critical flaw · One command". Press "See the whole list": each heading shows its words in the color of the reason, with no mark.
 
 Tell the agent what looks wrong.
 

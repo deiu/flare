@@ -196,7 +196,7 @@ struct DockerEntryRow: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    SignLabel(sign: ReasonSign.of(entry), reason: entry.reason.label)
+                    SignLabel(sign: ReasonSign.of(entry))
                     Text(shortEffort(entry.effort))
                         .font(Theme.font(11))
                         .foregroundStyle(Theme.quiet)

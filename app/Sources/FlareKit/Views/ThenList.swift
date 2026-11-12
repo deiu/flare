@@ -2,7 +2,8 @@ import SwiftUI
 
 // "Then" under the card (popover redesign, spec 3.5; rulings R543 and R545):
 // the 3 things after the card in the tab, each with its icon, its name, the
-// sign of its reason and its short effort, and the link to the whole list.
+// short words of its reason and its short effort, and the link to the whole
+// list.
 
 extension ReasonSign {
     /// The color of the sign (ruling R545): the color of the reason label,
@@ -15,20 +16,18 @@ extension ReasonSign {
 }
 
 /// SignLabel is the sign of a row: its words in the reason color, with no
-/// glyph in front (owner, 2026-11-12: "keep only the text"). The card and
-/// the headings of the whole list keep their glyphs.
+/// glyph in front (owner, 2026-11-12: "keep only the text"), as on the card
+/// and in the headings of the whole list.
 struct SignLabel: View {
     let sign: ReasonSign
-    /// The engine's words of the reason, for VoiceOver.
-    let reason: String
 
     var body: some View {
-        Text(sign.words ?? reason)
+        Text(sign.words)
             .font(Theme.font(11, .medium))
             .foregroundStyle(sign.color)
             .lineLimit(1)
             .fixedSize()
-            .accessibilityLabel(sign.words ?? reason)
+            .accessibilityLabel(sign.words)
     }
 }
 
@@ -99,7 +98,7 @@ struct ThenRow: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 let words = group?.main ?? thing
-                SignLabel(sign: ReasonSign.of(words), reason: words.reason.label)
+                SignLabel(sign: ReasonSign.of(words))
                 Text(shortEffort(words.effort))
                     .font(Theme.font(11))
                     .foregroundStyle(Theme.quiet)

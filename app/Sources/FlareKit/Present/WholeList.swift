@@ -29,7 +29,7 @@ func wholeListGroups(_ things: [Thing], docker: [Thing.ID: ShownDockerGroup] = [
         if let at = groups.firstIndex(where: { $0.sign.code == sign.code }) {
             groups[at] = ReasonGroup(sign: groups[at].sign, title: groups[at].title, ids: groups[at].ids + [thing.id])
         } else {
-            let title = sign.code == "not_sure" ? (sign.words ?? words.reason.label) : words.reason.label
+            let title = sign.code == "not_sure" ? sign.words : words.reason.label
             groups.append(ReasonGroup(sign: sign, title: title, ids: [thing.id]))
         }
     }

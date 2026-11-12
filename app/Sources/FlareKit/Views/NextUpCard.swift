@@ -2,7 +2,7 @@ import SwiftUI
 
 // The card of the main view: one thing of the shown tab, above everything
 // else (board D, "one card first; the rest waits"; popover redesign, spec
-// 3.4). Its icon, a small label, its title, its reason with its sign and its
+// 3.4). Its icon, a small label, its title, its reason words and its
 // effort, its fix steps, "View finding", "Ignore" and "Copy prompt", and the
 // steps through the tab (ruling R533). No button runs a command: a command
 // line and the prompt only copy.
@@ -84,12 +84,13 @@ struct NextUpCard: View {
         .padding(.bottom, 4)
     }
 
-    /// The reason line (spec 3.4): the sign, the reason words in the reason
-    /// color, then "· " and the full effort words. It is one Text, so it
-    /// wraps as text and never cuts the effort.
+    /// The reason line (spec 3.4): the reason words in the reason color,
+    /// with no glyph in front (owner, 2026-11-12: "keep only the text"),
+    /// then "· " and the full effort words. It is one Text, so it wraps as
+    /// text and never cuts the effort.
     private var reasonLine: some View {
         let sign = ReasonSign.of(words)
-        return Text("\(Image(systemName: sign.symbol)) \(words.reason.label)\(Text(" · \(words.effort.label)").foregroundStyle(Theme.muted))")
+        return Text("\(words.reason.label)\(Text(" · \(words.effort.label)").foregroundStyle(Theme.muted))")
             .font(Theme.font(12))
             .foregroundStyle(sign.color)
             .fixedSize(horizontal: false, vertical: true)

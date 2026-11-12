@@ -30,23 +30,23 @@ func shortEffortWordsFollowTheTable(code: String, want: String) throws {
 }
 
 @Test(arguments: [
-    ("exploited", false, "bolt.fill", "Exploited", "exploited"),
-    ("malicious", false, "bolt.fill", "Malicious", "malicious"),
-    ("reachable", false, "globe", "Internet", "reachable"),
-    ("critical", false, "exclamationmark", "Critical", "critical"),
-    ("critical_dev", false, "exclamationmark", "Critical (deps)", "critical_dev"),
-    ("out_of_support", false, "clock", "No support", "out_of_support"),
-    ("security_fix", false, "checkmark.shield", "Fix", "security_fix"),
-    ("unused", false, "archivebox", "Unused", "unused"),
-    ("build_only", false, "hammer", "Build only", "build_only"),
-    ("exploited", true, "questionmark", "Not sure", "not_sure"),
-    ("may_be_behind", true, "questionmark", "Not sure", "not_sure"),
-    ("may_be_behind", false, "questionmark", "Not sure", "not_sure"),
-    ("something_new", false, "info.circle", "Engine words", "something_new"),
+    ("exploited", false, "Exploited", "exploited"),
+    ("malicious", false, "Malicious", "malicious"),
+    ("reachable", false, "Internet", "reachable"),
+    ("critical", false, "Critical", "critical"),
+    ("critical_dev", false, "Critical (deps)", "critical_dev"),
+    ("out_of_support", false, "No support", "out_of_support"),
+    ("security_fix", false, "Fix", "security_fix"),
+    ("unused", false, "Unused", "unused"),
+    ("build_only", false, "Build only", "build_only"),
+    ("exploited", true, "Not sure", "not_sure"),
+    ("may_be_behind", true, "Not sure", "not_sure"),
+    ("may_be_behind", false, "Not sure", "not_sure"),
+    ("something_new", false, "Engine words", "something_new"),
 ])
-func eachReasonHasItsSign(code: String, notSure: Bool, symbol: String, words: String?, signCode: String) throws {
+func eachReasonHasItsSign(code: String, notSure: Bool, words: String, signCode: String) throws {
     let sign = ReasonSign.of(try thing(reason: code, label: "Engine words", notSure: notSure))
-    #expect(sign == ReasonSign(symbol: symbol, words: words, code: signCode))
+    #expect(sign == ReasonSign(words: words, code: signCode))
 }
 
 @Test(arguments: [
