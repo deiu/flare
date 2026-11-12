@@ -8,7 +8,7 @@ It has three parts:
 - **The engine** (`flare-engine`, Go) downloads the feed, scans the Mac and matches what it finds. It runs inside the app, and you can also run it in a terminal.
 - **The app** (`Flare.app`, Swift) is the menu bar app. It runs the engine and shows the results.
 
-The app reads the feed from an address that is built into it. The address comes from `FLARE_FEED_URL`, `feed-url.local` or `feed_url` in `internal/feedtrust/trust.json`. An app with a feed address shares no files with the pipeline. A build without an address reads the local feed folder of the pipeline, `~/Library/Application Support/flare-pipeline/feed`, so the pipeline must run on the same Mac for such a build.
+The app reads the feed from an address that is built into it. The address comes from `FLARE_FEED_URL`, `feed-url.local` or `feed_url` in `internal/feedtrust/trust.json`. `trust.json` holds the public feed, `https://feed.flarescan.dev/`, so a build with no `FLARE_FEED_URL` and no `feed-url.local` reads that feed. An app with a feed address shares no files with the pipeline. To read the local feed folder of the pipeline, `~/Library/Application Support/flare-pipeline/feed`, build with `FLARE_FEED_URL=file:///Users/<you>/Library/Application%20Support/flare-pipeline/feed`. The pipeline must then run on the same Mac.
 
 ## What you need
 
@@ -88,7 +88,7 @@ curl -I http://127.0.0.1:8787/manifest.json
 
 `make docker-start` refuses while the launchd job is loaded, and while the volume holds no database and no feed (then it prints the import command above). To start a new feed on purpose, run `make docker-start NEW_FEED=1`. `make docker-stop` stops the services (a run that goes stops without a publish; the data stays). After a `git pull`, `make docker-rebuild` builds the image again with new base images and restarts the services on the same volume.
 
-Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the folder on the Mac, which the volume does not update.
+Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the public feed of `trust.json`, not this service.
 
 The owner plans to move the writer of the public feed to a GitHub workflow; the Docker service is then the fallback (`deploy/ci/README.md`). Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources (a config folder of your own, `FLARE_PIPELINE_CONFIG_DIR`) and the NVD key (`.env`).
 
@@ -133,8 +133,8 @@ make app
 
 This builds the engine and the app into `build/Flare.app`. It prints the signing identity and the feed address that it built in:
 
-- `feed: development fallback: the local feed folder`: no address was given. The app reads the local feed folder.
-- `feed: <url> (from FLARE_FEED_URL)`, `(from feed-url.local)` or `(from trust.json)`: the app reads the feed from that address. The script uses `feed_url` of `internal/feedtrust/trust.json` only when the other two give no address.
+- `feed: <url> (from FLARE_FEED_URL)`, `(from feed-url.local)` or `(from trust.json)`: the app reads the feed from that address. The script uses `feed_url` of `internal/feedtrust/trust.json` only when the other two give no address. With neither, it prints `feed: https://feed.flarescan.dev/ (from trust.json)`.
+- `feed: development fallback: the local feed folder`: no address was given and `trust.json` has no URL. The app then reads the local feed folder. This does not occur while `trust.json` holds the public feed.
 
 To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
 

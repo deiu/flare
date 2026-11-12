@@ -170,7 +170,7 @@ Build the app with the address of the feed service:
 FLARE_FEED_URL=http://127.0.0.1:8787/ make app
 ```
 
-You can also put the address on the first line of `feed-url.local` in the repo folder. A build with no address reads the folder `~/Library/Application Support/flare-pipeline/feed` on the Mac, and the Docker volume does not update that folder. When you imported your feed in step 4, the app continues with the same feed. `make notarize` needs an `https://` address, so a notarized app cannot read this local address.
+You can also put the address on the first line of `feed-url.local` in the repo folder. A build with no address reads the public feed `https://feed.flarescan.dev/` of `internal/feedtrust/trust.json`, not this service. When you imported your feed in step 4, the app continues with the same feed. `make notarize` needs an `https://` address, so a notarized app cannot read this local address.
 
 ## Upload to Cloudflare R2
 
