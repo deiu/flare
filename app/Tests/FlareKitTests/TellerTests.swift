@@ -288,6 +288,50 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     #expect(teller.permission == .notAsked)
 }
 
+// Owner, 2026-11-12: turning the switch on shows the macOS dialog when
+// macOS has never asked, and never again once macOS has an answer.
+@MainActor
+@Test func turningTheSwitchOnAsksMacOSOnlyWhenItNeverAsked() async {
+    let notifier = FakeNotifier(.notAsked, answer: .allowed)
+    let store = DictStore()
+    NotificationSetting.set(false, in: store)
+    let teller = Teller(notifier: notifier, store: store, clock: TestClock())
+    await teller.turnOn()
+    #expect(teller.switchOn)
+    #expect(notifier.asked == 1)
+    #expect(teller.permission == .allowed)
+
+    let answered = FakeNotifier(.denied, answer: .allowed)
+    let other = Teller(notifier: answered, store: DictStore(), clock: TestClock())
+    other.setSwitch(false)
+    await other.turnOn()
+    #expect(answered.asked == 0)
+    #expect(other.permission == .denied)
+}
+
+// A person who turns the switch off again while macOS is read gets no
+// dialog: the dialog would contradict the last choice.
+@MainActor
+@Test func turningTheSwitchOffDuringTheReadShowsNoDialog() async {
+    let notifier = FakeNotifier(.notAsked, answer: .allowed)
+    let store = DictStore()
+    NotificationSetting.set(false, in: store)
+    let teller = Teller(notifier: notifier, store: store, clock: TestClock())
+    let gate = Gate()
+    notifier.permissionGate = gate
+    var done = false
+    Task {
+        await teller.turnOn()
+        done = true
+    }
+    await settle()
+    teller.setSwitch(false)
+    gate.open()
+    await eventually("turnOn") { done }
+    #expect(notifier.asked == 0)
+    #expect(!teller.switchOn)
+}
+
 // R669: the read of the permission can take up to 10 seconds (R210). A
 // person who turns the switch off in that time gets a dry run, even when
 // macOS then says that Flare may show its notifications.

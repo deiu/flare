@@ -278,15 +278,19 @@ struct NotificationsRow: View {
 
     /// binding saves the switch through the teller, which the gate and the
     /// popover line read. Turning it on reads the permission again, so the
-    /// macOS line is true at once; the read never asks.
+    /// macOS line is true at once, and shows the macOS dialog when macOS has
+    /// never asked (Teller.turnOn).
     private var binding: Binding<Bool> {
         Binding(
             get: { teller.switchOn },
             set: { value in
                 guard value != teller.switchOn else { return }
+                // The switch changes at once, so the toggle never shows the
+                // old state and a second fast click reads the new one; turnOn
+                // then finds it on and only reads and asks.
                 teller.setSwitch(value)
                 if value {
-                    Task { await teller.refreshPermission() }
+                    Task { await teller.turnOn() }
                 }
             })
     }

@@ -62,13 +62,25 @@ public final class Teller: ObservableObject {
     /// macOS has not asked yet. The app does not wait for it before the first
     /// scan: that scan reads the gate as it stands and may run dry. With the
     /// switch off it does not ask: a macOS dialog would contradict the
-    /// person's choice (R669). The "Allow" button of the switch row asks.
+    /// person's choice (R669). turnOn calls it too when the person turns the
+    /// switch on; the switch is read after the read of the permission, so a
+    /// person who turns it off again during that read gets no dialog.
     public func start() async {
         guard let notifier, let now = await readPermission(notifier) else { return }
         keep(now)
         if now == .notAsked && switchOn {
             keep(await notifier.askPermission())
         }
+    }
+
+    /// turnOn turns the switch on and shows the macOS dialog when macOS has
+    /// never asked (owner, 2026-11-12): the person who turns notifications
+    /// on wants them, so a second press on "Allow" would be one step too
+    /// many. When macOS already said yes or no, it only reads the state
+    /// again, because macOS shows its dialog once only.
+    public func turnOn() async {
+        setSwitch(true)
+        await start()
     }
 
     /// askPermission asks the person (the "Allow" button of Task 10) and
@@ -93,8 +105,8 @@ public final class Teller: ObservableObject {
 
     /// setSwitch saves Flare's own switch and tells the observers, so the
     /// popover line follows at once. A set to the same value does nothing,
-    /// so a redraw never tells the observers. Turning it on never asks
-    /// macOS: the switch row then shows the macOS state with its button.
+    /// so a redraw never tells the observers. It never asks macOS itself;
+    /// turnOn does, when macOS has never asked.
     /// The due findings that no scan recorded while it was off alert at the
     /// next scan that records, as after a change in System Settings.
     public func setSwitch(_ on: Bool) {
