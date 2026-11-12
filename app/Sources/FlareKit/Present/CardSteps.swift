@@ -122,6 +122,23 @@ func showsIgnore(_ thing: Thing) -> Bool {
     thing.kind != dockerGroupKind
 }
 
+/// cardCopiesPrompt says whether the card of `thing` has "Copy prompt"
+/// (owner, 2026-11-12). The card gives the prompt that the detail view of
+/// the thing gives: the repo plan prompt for a repo with a fix plan, else the
+/// generic prompt (ruling R666). The Docker group has neither, because its
+/// entries are its updates. It is true exactly when cardPrompt is not nil.
+func cardCopiesPrompt(_ thing: Thing) -> Bool {
+    DetailView.showsPlan(thing)
+        ? Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name) : copiesFixPrompt(thing)
+}
+
+/// cardPrompt gives the text of "Copy prompt" on the card of `thing`, or nil
+/// when the card has no such button (cardCopiesPrompt).
+func cardPrompt(for thing: Thing) -> String? {
+    DetailView.showsPlan(thing)
+        ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
+}
+
 /// cardLabel gives the small label over the title of the card (spec 3.4):
 /// "Do this first" only for the first thing of the Urgent tab, because only
 /// that one is the most urgent thing of all; else the tab's name.

@@ -795,3 +795,31 @@ private func fixPromptRepo() throws -> Thing {
             FixPromptAction(title: "Fix web", steps: ["Open web."], runs: ["brew upgrade --cask 'web'"]),
         ])
 }
+
+// The card gives the prompt that the detail view of its thing gives (owner,
+// 2026-11-12): the repo plan prompt for a repo with a plan, the generic one
+// for every other thing, and none for the Docker group. The button shows
+// exactly when there is a prompt to copy.
+@Test(arguments: [
+    ("an app", "app", "flare_update"),
+    ("a repo with a plan", "repo", "flare_repo_plan"),
+    ("a repo with no plan", "repo with no plan", "flare_update"),
+    ("the Docker group", "docker", nil),
+    ("a repo path with a control character", "bad repo", nil),
+] as [(String, String, String?)])
+func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: String?) throws {
+    let thing: Thing
+    switch which {
+    case "app": thing = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    case "repo": thing = try repoThing()
+    case "repo with no plan": thing = try repoThing(plan: false)
+    case "docker": thing = try repoThing(kind: "docker", plan: false)
+    default: thing = try repoThing(id: #"repo|/r/w\u001b[201~eb"#)
+    }
+    let prompt = cardPrompt(for: thing)
+    #expect(cardCopiesPrompt(thing) == (tool != nil), "\(name)")
+    #expect((prompt != nil) == (tool != nil), "\(name)")
+    if let tool {
+        #expect(prompt?.contains(tool) == true, "\(name)")
+    }
+}

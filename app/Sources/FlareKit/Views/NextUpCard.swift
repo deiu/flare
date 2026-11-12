@@ -3,9 +3,9 @@ import SwiftUI
 // The card of the main view: one thing of the shown tab, above everything
 // else (board D, "one card first; the rest waits"; popover redesign, spec
 // 3.4). Its icon, a small label, its title, its reason with its sign and its
-// effort, its fix steps, "View finding" and "Ignore", and the steps through
-// the tab (ruling R533). No button runs a command: a command line only
-// copies.
+// effort, its fix steps, "View finding", "Ignore" and "Copy prompt", and the
+// steps through the tab (ruling R533). No button runs a command: a command
+// line and the prompt only copy.
 
 struct NextUpCard: View {
     let thing: Thing
@@ -54,7 +54,10 @@ struct NextUpCard: View {
             if !lines.isEmpty {
                 CardStepLines(lines: lines)
             }
-            buttons
+            // The id gives each thing its own copied flag, so a step to the
+            // next card never shows the copied line of the card before it.
+            CardButtons(thing: thing, open: open, ignore: ignore)
+                .id(thing.id)
             if let stepper, stepper.showsButtons {
                 HStack(spacing: 10) {
                     stepButton("Previous", symbol: "chevron.left", enabled: stepper.canGoPrevious, key: .leftArrow) {
@@ -91,37 +94,84 @@ struct NextUpCard: View {
             .foregroundStyle(sign.color)
             .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    /// "View finding" is the main button, in the accent color, and "Ignore"
-    /// the soft one next to it (owner). Each is as wide as its words, because
-    /// a full-width button was louder than the card's title (owner,
-    /// 2026-11-06).
-    private var buttons: some View {
-        HStack(spacing: 8) {
-            Button(action: open) {
-                Text("View finding")
-                    .font(Theme.font(12, .semibold))
-                    .foregroundStyle(Theme.ground)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 28)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if let ignore, showsIgnore(thing) {
-                Button(action: ignore) {
-                    Text("Ignore")
-                        .font(Theme.font(12, .medium))
-                        .foregroundStyle(Theme.soft)
-                        .padding(.horizontal, 12)
+/// CardButtons is the row of buttons of the card. "View finding" is the
+/// main button, in the accent color, and "Ignore" the soft one next to it
+/// (owner). Each is as wide as its words, because a full-width button was
+/// louder than the card's title (owner, 2026-11-06). "Copy prompt" sits at
+/// the right edge (owner, 2026-11-12), apart from the two that act on the
+/// list. The row is its own view, so the copied flag is its own state.
+struct CardButtons: View {
+    let thing: Thing
+    let open: () -> Void
+    let ignore: (() -> Void)?
+
+    /// The copied line shows for 4 seconds, as under the fix of the detail
+    /// view.
+    private var copied = CopiedFlag(for: .seconds(4))
+
+    init(thing: Thing, open: @escaping () -> Void, ignore: (() -> Void)?) {
+        self.thing = thing
+        self.open = open
+        self.ignore = ignore
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 8) {
+                Button(action: open) {
+                    Text("View finding")
+                        .font(Theme.font(12, .semibold))
+                        .foregroundStyle(Theme.ground)
+                        .padding(.horizontal, 14)
                         .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Hide this until you show it again")
+                if let ignore, showsIgnore(thing) {
+                    Button(action: ignore) {
+                        Text("Ignore")
+                            .font(Theme.font(12, .medium))
+                            .foregroundStyle(Theme.soft)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 28)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Hide this until you show it again")
+                }
+                Spacer(minLength: 0)
+                if cardCopiesPrompt(thing) {
+                    // The prompt is made only on a press, because a repo plan
+                    // can hold hundreds of packages and the card draws often.
+                    Button {
+                        if let text = cardPrompt(for: thing) {
+                            Opener.copy(text)
+                            copied.show()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("Copy prompt")
+                                .font(Theme.font(12, .medium))
+                        }
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy a prompt for your agent")
+                }
             }
-            Spacer(minLength: 0)
+            if copied.isOn {
+                CopiedLine(words: "Copied. Paste it into your agent.")
+            }
         }
     }
 }

@@ -374,7 +374,8 @@ public struct DetailView: View {
     /// with a plan. A repo from an older engine has no plan and keeps its
     /// action blocks (with the generic prompt under them, R666); a plan on
     /// any other kind is not a repo plan, so it is
-    /// not shown. The card of the main view asks it too (cardLines), so the
+    /// not shown. The card of the main view asks it too (cardLines,
+    /// cardCopiesPrompt and cardPrompt), so the
     /// card and the detail view never disagree on what a plan is; it reads
     /// only the thing, so it needs no actor.
     nonisolated static func showsPlan(_ thing: Thing) -> Bool {

@@ -198,6 +198,8 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 
 - 2026-11-12 (owner, "can we have a generic prompt?", "agree with your recommendation for point 3", then "go with your recommendation" after the agent gave the pros and cons of point 2): the detail view of every thing except the Docker group gets "Copy prompt" under its fix: one generic prompt with the name and place of the thing, a line that an agent with the Flare tools reads it with flare_update, the action title, its steps, each command that has a Copy button, at most 10 flaw IDs, and the last sentence "Show me each command, and run it only when I agree." A thing whose fix has no command gets it too. A repo without a fix plan (only from a scan that an older engine saved) gets the generic prompt; this changes the rule of the repo fix plan design, section 4.0, that such a repo gets no prompt. A repo with a fix plan keeps its own prompt and button under the title. Ruling R666.
 
+- 2026-11-12 (owner, "can we also add the copy prompt button to the main page (align right)"): the card of the main view has "Copy prompt" at the right edge of its button row. It copies the prompt of the detail view of the same thing: the repo plan prompt for a repo with a fix plan, else the generic prompt (R666). The card of the Docker group has none. The check is `docs/QA.md` section 4x, step 7.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner

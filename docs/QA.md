@@ -814,7 +814,7 @@ Tell the agent what looks wrong.
 
 ## 4x. Copy prompt for every fix, please verify
 
-On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt" under the fix of every detail view, except the Docker group, which has its own view (R666). The prompt names the thing and its update ID for an agent with the Flare tools. For any other agent it gives the action title, the steps, a "Run:" line for each command that has a Copy button, and at most 10 flaw IDs. It ends with "Show me each command, and run it only when I agree." A repo with a fix plan keeps its own prompt under the title.
+On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt" under the fix of every detail view, except the Docker group, which has its own view (R666). The prompt names the thing and its update ID for an agent with the Flare tools. For any other agent it gives the action title, the steps, a "Run:" line for each command that has a Copy button, and at most 10 flaw IDs. It ends with "Show me each command, and run it only when I agree." A repo with a fix plan keeps its own prompt under the title. Later on the same day, the owner asked for the same button on the card of the main view, at the right.
 
 1. **An app.** After `make app` and your install, open the detail view of an app. "Copy prompt" is under the steps of "How to fix" and above "Flare never runs a command.". Press it: "Copied. Paste it into your agent." shows and goes away after about 4 seconds. Paste the text into a text editor. It names the app and its place, the update ID, the action title, the numbered steps and the flaw IDs.
 2. **A thing with no command.** Open macOS, Safari or the Command Line Tools. The prompt has the steps and no "Run:" line, or only the `softwareupdate --list` line for the Command Line Tools.
@@ -822,6 +822,7 @@ On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt
 4. **A Docker entry.** Open the Docker images group, then one entry with a Compose command. The prompt gives the "Run:" lines first, the Compose line as `cd '<folder>' && docker compose ...`, then the steps. The group view itself has no "Copy prompt".
 5. **A repo with a plan.** Open a repo with a fix plan. "Copy prompt" is under the title only, and there is no second button under the plan.
 6. **An agent.** Paste the prompt of step 1 or 3 into an agent with the Flare tools, and into one without them. The first calls `flare_update` with the update ID. Both show the command and ask before they run it.
+7. **The card.** On the main view, the card has "Copy prompt" at the right of "View finding" and "Ignore". It copies the same prompt as the detail view of that thing: the plan prompt for a repo with a plan, the generic prompt for the others. The card of the Docker images group has no "Copy prompt". "Copied. Paste it into your agent." shows under the buttons for 4 seconds.
 
 Tell the agent what looks wrong.
 
