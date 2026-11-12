@@ -230,11 +230,11 @@ final class AppModel: ObservableObject {
         }
         notice = nil
         let runner = EngineRunner(executable: engine)
-        // A scan passes --notify only when macOS says, right before that
-        // scan, that Flare may show its notifications (ruling R180). Such a
-        // scan also records the thing state, so "done" works then (R39);
-        // with notifications off, every scan stays dry and "done" does not
-        // work.
+        // A scan passes --notify only when the switch is on and macOS says,
+        // right before that scan, that Flare may show its notifications
+        // (ruling R180, R669). Every other scan passes --keep-state: it saves
+        // the things, so "done" and the progress work with notifications off
+        // too, and it records no notification (R670).
         let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
         // The watch gets the watch list, the feed check and the Docker stream
         // from the engine (the data folder comes in the list), and asks the
@@ -384,7 +384,7 @@ final class AppModel: ObservableObject {
         }
         // macOS asks the person at the first launch, while the switch
         // "Notifications" is on (R669). The first scan does not wait for the
-        // answer: it reads the gate as it stands and may run dry.
+        // answer: it reads the gate as it stands and may record no notification.
         Task { [teller] in
             await teller.start()
         }

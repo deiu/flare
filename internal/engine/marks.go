@@ -29,8 +29,8 @@ var ErrNoFinding = errors.New("engine: no stored finding with this key")
 //
 // Before that the thing marks follow a thing whose ID changed (R537): the
 // rows of a thing with no finding go, in memory, to the new thing that holds
-// only findings that those rows hid. state says what a recording scan
-// stores: the moves, and for each row the finding keys that it hid in this
+// only findings that those rows hid. state says what a recording scan or a
+// KeepState scan stores: the moves, and for each row the finding keys that it hid in this
 // scan; it also holds the rows that could not be read, which hide nothing
 // (edb.ThingMarks). applyMarks writes nothing, because a dry scan and the summary call
 // it too.
@@ -62,8 +62,8 @@ func applyMarks(db *edb.DB, fs []finding.Finding, follow bool) (active, marked [
 // at now, each on the channel that finding.Notifications gives (ruling R69).
 // It adds the reminders of alerts that stayed open for 3 days, recorded on
 // channel reminder. With first true it is the first scan, which never alerts. With record false
-// (Options.NoNotifyState) it reads the state and writes nothing, so a dry run
-// does not use up an alert. returning is the keys of the findings whose
+// (Options.NoNotifyState, also with KeepState) it reads the state and writes
+// nothing, so a dry run does not use up an alert. returning is the keys of the findings whose
 // "Tomorrow" mark ended in this scan (finding.Notifications).
 func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.Time, returning map[string]bool) ([]finding.Notification, error) {
 	sent, err := sentRows(db)
@@ -97,7 +97,8 @@ func notify(db *edb.DB, active []finding.Finding, record, first bool, now time.T
 // isFirstScan reports whether this scan is the first one, which never alerts
 // (rulings R69 and R70): no recording scan has stored its date yet. A dry
 // scan never stores it, so a dry scan (an agent's, or one without --notify)
-// does not use up the person's first scan. A database from before ruling R69
+// does not use up the person's first scan. A scan with KeepState does not
+// store it either, because it records no row on channel first (R670). A database from before ruling R69
 // that has a saved output and a notified row gets the date from its upgrade
 // (edb, rulings R70 and R74), because its person was told by the old rule.
 func isFirstScan(db *edb.DB) (bool, error) {
@@ -334,7 +335,7 @@ func withDB(o Options, fn func(db *edb.DB) error) error {
 }
 
 // checkBlind runs the alert "Flare cannot see" (ruling R69) for a scan that
-// records its notifications. complete says that the scan reached its end with
+// saves its state. complete says that the scan reached its end with
 // no area that failed as a whole and no stale shard (ruling R73). An error
 // line about one input does not count against it, unlike in the agent's
 // complete flag: a broken file that stays would else make Flare alert that it
@@ -345,7 +346,12 @@ func withDB(o Options, fn func(db *edb.DB) error) error {
 // The state is read and written in one step, so the fields that other code
 // sets (the first scan, the last summary) are kept. The alert is returned
 // only when the state was stored, so that a failed write cannot alert twice.
-func checkBlind(db *edb.DB, complete bool, now time.Time) (*finding.Notification, error) {
+//
+// With tell false (a scan that keeps its state without telling, R670) it
+// stores the last complete scan and the start or end of a blind period, but
+// never the alert: the person did not see it, so the alert stays due and the
+// first recording scan of the same period gives it.
+func checkBlind(db *edb.DB, complete bool, now time.Time, tell bool) (*finding.Notification, error) {
 	st, err := db.AlertState()
 	if err != nil {
 		return nil, err
@@ -367,6 +373,9 @@ func checkBlind(db *edb.DB, complete bool, now time.Time) (*finding.Notification
 		return nil, err
 	}
 	n, bs := finding.Blind(feed, lastComplete, finding.BlindState{Since: st.BlindSince, Alerted: st.BlindAlerted}, now)
+	if !tell && n != nil {
+		n, bs.Alerted = nil, st.BlindAlerted
+	}
 	st.BlindSince, st.BlindAlerted = bs.Since, bs.Alerted
 	if err := db.SaveAlertState(st); err != nil {
 		return nil, err

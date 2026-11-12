@@ -59,16 +59,16 @@ import (
 // the things that Build would make of them: a marked finding can be hidden
 // too, and either way the thing did not leave because the person fixed it.
 //
-// Only a scan that records its notifications (record) writes the rows. A dry
-// scan computes the same list and the same done list, with the things that it
-// finds done at now, and writes nothing, so the next recording scan still
-// sees them (rulings R39 and R70).
+// Only a scan that saves its state (save: a recording scan or a KeepState
+// scan, R670) writes the rows. A dry scan computes the same list and the same
+// done list, with the things that it finds done at now, and writes nothing,
+// so the next scan that saves still sees them (rulings R39 and R70).
 //
 // done is every thing done since the last daily summary, or since the start
 // of the local day of now when no summary was recorded yet.
 //
 // carry maps a new thing ID to the old ID whose "Tomorrow" mark it takes. A
-// recording scan stores the copies with the things; tomorrowStep applies
+// recording scan or a KeepState scan stores the copies with the things; tomorrowStep applies
 // carry in memory too, so that a dry scan shows the same marks.
 //
 // A stored thing whose own finding is still there, hidden or not, leaves with
@@ -94,7 +94,7 @@ import (
 // the new data. The stamp is per row and not one for the table, so that a
 // thing that is never checked again (an image while Docker stays off) does
 // not keep every other thing from being done.
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, worktrees, record bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, worktrees, save bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, nil, err
@@ -210,7 +210,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if record {
+	if save {
 		if err := db.SaveThings(put, drop, doneRows, cacheVersion, carry); err != nil {
 			return nil, nil, nil, err
 		}

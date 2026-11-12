@@ -41,6 +41,10 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	// Ruling R39: only the scans that the app schedules record notifications
 	// as sent, so an agent that runs this command cannot use one up.
 	notify := set.Bool("notify", false, "record the notifications of this scan as sent (the app passes it)")
+	// Ruling R670: while the app may not show notifications, its scans keep
+	// the things, the done things and the progress, and record and show no
+	// notification, so the due alerts come when notifications are on again.
+	keepState := set.Bool("keep-state", false, "save the things, the done things and the progress, but record no notification as sent and show none (the app passes it while notifications are off; not with --notify)")
 	home := set.String("home", def.Home, "home folder to scan")
 	root := set.String("root", def.Root, "filesystem root to scan")
 	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address that a signed move stored, else the address of this build")
@@ -69,7 +73,9 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	o.Background = *background
 	o.NoSync = *noSync
 	o.FrozenFeed = *frozen
-	o.NoNotifyState = !*notify
+	// --notify with --keep-state is a usage error: the engine refuses
+	// KeepState without NoNotifyState (ErrBadOptions, exit 64).
+	o.NoNotifyState, o.KeepState = !*notify, *keepState
 	o.Home, o.Root = *home, *root
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
 	o.BuildKeys = buildKeys

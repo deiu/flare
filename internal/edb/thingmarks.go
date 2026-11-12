@@ -15,7 +15,8 @@ type ThingFlaw struct{ ThingID, FlawID, Place string }
 // ThingMark is the owner's ignore of one flaw in one thing (R534). Tier and
 // Facts are those of the most urgent finding of the flaw at the time of the
 // ignore; Facts stays raw JSON for the reason that MarkRecord gives. Keys
-// are the finding keys that the row hid in the last recording scan (R537).
+// are the finding keys that the row hid in the last recording scan or
+// KeepState scan (R537, R670).
 type ThingMark struct {
 	ThingID, FlawID, Place, Reason string
 	Date                           time.Time

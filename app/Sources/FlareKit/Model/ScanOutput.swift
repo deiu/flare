@@ -44,9 +44,10 @@ public struct ScanOutput: Decodable, Sendable {
     public let notChecked: [NotCheckedEntry]
     public let errors: [String]
     /// The one notification of a scan that recorded alerts (`--notify`);
-    /// nil for a scan with no alert and for a dry scan.
+    /// nil for a scan with no alert and for a scan without `--notify`.
     public let banner: Banner?
-    /// The alerts that the banner stands for; empty for a dry scan.
+    /// The alerts that the banner stands for; empty for a scan with
+    /// `--keep-state` (R670).
     public let notifications: [EngineNotification]
     /// The things that the person ignored and that are not in `things`
     /// (popover redesign, R540). Empty from an engine, or a saved output,

@@ -18,6 +18,7 @@ import (
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/testfeed"
+	"github.com/deiu/flare/internal/things"
 )
 
 // mustRun runs one scan and fails the test on an error.
@@ -98,6 +99,72 @@ func TestNotifyStateIsReadButNotWrittenWithNoNotifyState(t *testing.T) {
 		}
 		if s.want == 1 && len(out.Notifications[0].FindingKeys) != 2 {
 			t.Errorf("%s: notification = %+v, want one for the CVE in both repos", s.name, out.Notifications[0])
+		}
+	}
+}
+
+// TestAScanThatKeepsItsStateSavesTheProgressAndTellsNothing checks ruling
+// R670: while notifications are off, the app's scans keep the things, the
+// done rows, the progress and the end of the last complete scan, but they
+// show no alert, record no notified row and do not record the blind alert as
+// sent. The first recording scan after that still gives every alert that
+// was due. Repo A keeps its pillow finding (KEV, so it alerts); repo B loses
+// its own and is done. The frozen feed is 83 hours old at testNow, so Flare
+// is blind from the first scan, at testNow, and the blind alert is due from
+// hour 12.
+func TestAScanThatKeepsItsStateSavesTheProgressAndTellsNothing(t *testing.T) {
+	repoA, repoB := resolved(t, t.TempDir()), resolved(t, t.TempDir())
+	writePillow(t, repoA)
+	writePillow(t, repoB)
+	o := tomorrowOptions(t, repoA, repoB)
+	first := blindState(t, o).FirstScan
+	keep := o
+	keep.NoNotifyState, keep.KeepState = true, true
+
+	out := mustRun(t, at(keep, 1))
+	if len(out.Notifications) != 0 || out.Banner != nil {
+		t.Fatalf("hour 1: notifications %+v and banner %+v, want none", out.Notifications, out.Banner)
+	}
+	a := repoThing(t, out, repoA)
+	if rows, _ := thingState(t, o); len(rows) != 2 {
+		t.Fatalf("hour 1: %d stored things, want both repos", len(rows))
+	}
+	st := blindState(t, o)
+	if !st.LastComplete.Equal(testNow.Add(time.Hour)) || !st.BlindSince.Equal(testNow) || st.BlindAlerted || !st.FirstScan.Equal(first) {
+		t.Fatalf("hour 1: alert state = %+v", st)
+	}
+
+	if err := os.Remove(filepath.Join(repoB, "requirements.txt")); err != nil {
+		t.Fatal(err)
+	}
+	out = mustRun(t, at(keep, 14))
+	if len(out.Notifications) != 0 {
+		t.Fatalf("hour 14: notifications %+v, want none, also no blind alert", out.Notifications)
+	}
+	if _, done, p := outThings(t, out); len(done) != 1 || p[things.PlaceCode].Done != 1 {
+		t.Fatalf("hour 14: done %+v and progress %+v, want repo B done", done, p)
+	}
+	if _, doneRows := thingState(t, o); len(doneRows) != 1 {
+		t.Fatalf("hour 14: %d done rows, want repo B stored as done", len(doneRows))
+	}
+	st = blindState(t, o)
+	if !st.LastComplete.Equal(testNow.Add(14*time.Hour)) || st.BlindAlerted {
+		t.Fatalf("hour 14: alert state = %+v, want the complete scan moved and no blind alert recorded", st)
+	}
+	if rows := notifiedRows(t, o); len(rows) != 0 {
+		t.Fatalf("notified rows = %v after the scans that tell nothing, want none", rows)
+	}
+
+	out = scanAt(t, o, 15, false)
+	if got := alertKeys(out, a.FindingKeys...); !slices.Equal(got, a.FindingKeys) {
+		t.Errorf("hour 15: alerts %v, want %v, which no scan told", got, a.FindingKeys)
+	}
+	if blindAlerts(out) != 1 {
+		t.Errorf("hour 15: notifications %+v, want the blind alert that was due", out.Notifications)
+	}
+	for _, key := range a.FindingKeys {
+		if r, ok := notifiedRows(t, o)[key]; !ok || r.Channel != finding.ChannelAlert {
+			t.Errorf("hour 15: the row of %s = %+v, want one on channel %q", key, r, finding.ChannelAlert)
 		}
 	}
 }
@@ -207,6 +274,50 @@ func TestTheFirstScanOfTheEngineNeverAlerts(t *testing.T) {
 		o.NoNotifyState = false
 		if out := mustRun(t, o); len(out.Notifications) != 0 {
 			t.Errorf("the first recording scan after a dry scan alerted: %+v", out.Notifications)
+		}
+	})
+
+	// Ruling R670: a scan that keeps its state while notifications are off
+	// records no row on channel first, so it must not end the first scan
+	// either. The first recording scan after it is the first scan: it stays
+	// quiet and records on channel first, so the first summary lists what
+	// it found and the person gets no flood of alerts.
+	t.Run("a scan that keeps its state does not end the first scan", func(t *testing.T) {
+		o := codeOptions(t, feedDir, pypi)
+		o.KeepState = true
+		mustRun(t, o)
+		if st := blindState(t, o); !st.FirstScan.IsZero() {
+			t.Fatalf("the scan that keeps its state ended the first scan at %v", st.FirstScan)
+		}
+		o.NoNotifyState, o.KeepState = false, false
+		o.Now = func() time.Time { return testNow.Add(time.Hour) }
+		if out := mustRun(t, o); len(out.Notifications) != 0 {
+			t.Errorf("the first recording scan alerted: %+v", out.Notifications)
+		}
+		rows := notifiedRows(t, o)
+		if len(rows) != 1 {
+			t.Fatalf("notified rows = %v, want the pillow finding", rows)
+		}
+		for key, r := range rows {
+			if r.Channel != finding.ChannelFirst {
+				t.Errorf("row %s is on channel %q, want %q", key, r.Channel, finding.ChannelFirst)
+			}
+		}
+	})
+
+	// A scan that keeps its state stores the start of a blind period while
+	// no first scan is stored, so a real blind period alerts: the first
+	// recording scan 12 hours or more later gives the blind alert, and
+	// still no finding alert (R670). The frozen feed is 83 hours old.
+	t.Run("the first recording scan after a blind period while off gives the blind alert", func(t *testing.T) {
+		o := codeOptions(t, feedDir, pypi)
+		o.KeepState = true
+		mustRun(t, o)
+		o.NoNotifyState, o.KeepState = false, false
+		o.Now = func() time.Time { return testNow.Add(13 * time.Hour) }
+		out := mustRun(t, o)
+		if blindAlerts(out) != 1 || len(out.Notifications) != 1 {
+			t.Errorf("notifications = %+v, want only the blind alert", out.Notifications)
 		}
 	})
 }

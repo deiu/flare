@@ -294,27 +294,47 @@ func TestAMarkOnOneRepoDoesNotSilenceTheSameCVEInAnotherRepo(t *testing.T) {
 }
 
 // TestADryScanAfterTheEndDoesNotEndTheMark pins Review Focus 5: only a
-// recording scan ends a mark, or the alert would never come.
+// recording scan ends a mark, or the alert would never come. A scan that
+// keeps its state while notifications are off shows no alert, so it leaves
+// the mark too (R670).
 func TestADryScanAfterTheEndDoesNotEndTheMark(t *testing.T) {
-	o, th := pillowAlertedAndMarked(t, 10)
-	before := notifiedRows(t, o)
-	out := scanAt(t, o, 11, true)
-	if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
-		t.Errorf("dry scan: alerts %v, want it to show %v", got, th.FindingKeys)
+	tests := []struct {
+		name      string
+		keepState bool
+		shows     bool // the scan shows the alert of the ended mark
+	}{
+		{"a dry scan", false, true},
+		{"a scan that keeps its state", true, false},
 	}
-	if _, ok := tomorrows(t, o)[th.ID]; !ok {
-		t.Fatal("the dry scan ended the mark")
-	}
-	for _, key := range th.FindingKeys {
-		if !notifiedRows(t, o)[key].Date.Equal(before[key].Date) {
-			t.Errorf("the dry scan recorded a row for %s", key)
-		}
-	}
-	if got := alertKeys(scanAt(t, o, 12, false), th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
-		t.Errorf("recording scan: alerts %v, want %v", got, th.FindingKeys)
-	}
-	if rows := tomorrows(t, o); len(rows) != 0 {
-		t.Errorf("marks = %v after the recording scan, want none", rows)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o, th := pillowAlertedAndMarked(t, 10)
+			before := notifiedRows(t, o)
+			quiet := at(o, 11)
+			quiet.NoNotifyState, quiet.KeepState = true, tc.keepState
+			out := mustRun(t, quiet)
+			want := th.FindingKeys
+			if !tc.shows {
+				want = nil
+			}
+			if got := alertKeys(out, th.FindingKeys...); !slices.Equal(got, want) {
+				t.Errorf("first scan after the end: alerts %v, want %v", got, want)
+			}
+			if _, ok := tomorrows(t, o)[th.ID]; !ok {
+				t.Fatal("the scan ended the mark")
+			}
+			for _, key := range th.FindingKeys {
+				if !notifiedRows(t, o)[key].Date.Equal(before[key].Date) {
+					t.Errorf("the scan recorded a row for %s", key)
+				}
+			}
+			if got := alertKeys(scanAt(t, o, 12, false), th.FindingKeys...); !slices.Equal(got, th.FindingKeys) {
+				t.Errorf("recording scan: alerts %v, want %v", got, th.FindingKeys)
+			}
+			if rows := tomorrows(t, o); len(rows) != 0 {
+				t.Errorf("marks = %v after the recording scan, want none", rows)
+			}
+		})
 	}
 }
 

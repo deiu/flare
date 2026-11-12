@@ -52,6 +52,16 @@ type Options struct {
 	// NoNotifyState stops the run from recording which findings were already
 	// notified, so a dry run does not use up a notification.
 	NoNotifyState bool
+	// KeepState makes a scan with NoNotifyState save all the state that a
+	// recording scan saves, except what tells the person: the things, the
+	// done rows, the follows of the marks, the end of a complete scan and
+	// the start of a blind period are saved, but no notified row, no end of
+	// the first scan, no end of a Tomorrow mark and no blind alert, and the
+	// output has no notification (R670). The app passes it while it may not
+	// show notifications, so the progress stays and the due alerts still
+	// come at the first recording scan after they are on again. It needs
+	// NoNotifyState, because a scan that tells must also save.
+	KeepState bool
 	// NoSync scans with the feed data already in the database. The app sets
 	// it on a network that it must not use (main design 11.1).
 	NoSync bool

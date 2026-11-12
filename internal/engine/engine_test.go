@@ -107,6 +107,7 @@ func TestRunRefusesOptionsItCannotUse(t *testing.T) {
 		{"an empty home folder", func(o *Options) { o.Home = "" }},
 		{"an empty data folder", func(o *Options) { o.DataDir = "" }},
 		{"an unknown area", func(o *Options) { o.Areas = []string{"phone"} }},
+		{"a scan that keeps its state and records notifications", func(o *Options) { o.NoNotifyState, o.KeepState = false, true }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

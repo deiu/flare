@@ -327,6 +327,7 @@ func TestScanCommandExitCodeTellsHowTheScanEnded(t *testing.T) {
 		{"an unknown area is a usage error", []string{"--areas", "phone"}, false, exitUsage},
 		{"an unknown format is a usage error", []string{"--format", "xml"}, false, exitUsage},
 		{"a frozen feed with no sync is a usage error", []string{"--frozen-feed", "--no-sync"}, false, exitUsage},
+		{"--notify with --keep-state is a usage error", []string{"--notify", "--keep-state"}, false, exitUsage},
 		{"a frozen feed is a scan of a data folder of its own", []string{"--frozen-feed"}, false, exitOK},
 	}
 	for _, tc := range tests {
@@ -667,7 +668,9 @@ func TestAgentEnableNeedsAPerson(t *testing.T) {
 // records its notifications as sent only with --notify, which the app
 // passes, so an agent that runs the command cannot use one up before the
 // person sees it. The malicious package alerts (ruling R69), and the first
-// step is the first scan, of an empty folder, which never alerts.
+// step is the first scan, of an empty folder, which never alerts. A scan
+// with --keep-state, which the app passes while notifications are off,
+// shows no notification and records none (R670).
 func TestScanRecordsNotificationsOnlyWithNotify(t *testing.T) {
 	feedDir := t.TempDir()
 	testfeed.Build(t, feedDir, filepath.Join(testfeed.Root(), "seq1"))
@@ -676,20 +679,21 @@ func TestScanRecordsNotificationsOnlyWithNotify(t *testing.T) {
 	steps := []struct {
 		name   string
 		folder string
-		notify bool
-		want   int // notifications in the output
+		flag   string // --notify, --keep-state or none
+		want   int    // notifications in the output
 	}{
-		{"the first scan with --notify ends the first scan", empty, true, 0},
-		{"a scan without --notify shows the notification", repo, false, 1},
-		{"a second scan without --notify shows it again, because nothing was recorded", repo, false, 1},
-		{"a scan with --notify sends it and records it", repo, true, 1},
-		{"the next scan with --notify sends nothing new", repo, true, 0},
+		{"the first scan with --notify ends the first scan", empty, "--notify", 0},
+		{"a scan without --notify shows the notification", repo, "", 1},
+		{"a scan with --keep-state shows none", repo, "--keep-state", 0},
+		{"a second scan without --notify shows it again, because nothing was recorded", repo, "", 1},
+		{"a scan with --notify sends it and records it", repo, "--notify", 1},
+		{"the next scan with --notify sends nothing new", repo, "--notify", 0},
 	}
 	for _, s := range steps {
 		args := []string{"scan", "--feed", feedDir, "--pubkey", testfeed.PubKeyPath(), "--data", data,
 			"--home", home, "--root", root, "--areas", "code", "--folders", s.folder}
-		if s.notify {
-			args = append(args, "--notify")
+		if s.flag != "" {
+			args = append(args, s.flag)
 		}
 		var stdout bytes.Buffer
 		if code := dispatch(args, &stdout, &bytes.Buffer{}); code != exitOK {

@@ -60,9 +60,9 @@ public final class Teller: ObservableObject {
 
     /// start reads the permission at launch and asks the person once, when
     /// macOS has not asked yet. The app does not wait for it before the first
-    /// scan: that scan reads the gate as it stands and may run dry. With the
-    /// switch off it does not ask: a macOS dialog would contradict the
-    /// person's choice (R669). turnOn calls it too when the person turns the
+    /// scan: that scan reads the gate as it stands and may record no
+    /// notification (it keeps its state, R670). With the switch off it does
+    /// not ask: a macOS dialog would contradict the person's choice (R669). turnOn calls it too when the person turns the
     /// switch on; the switch is read after the read of the permission, so a
     /// person who turns it off again during that read gets no dialog.
     public func start() async {
@@ -131,8 +131,9 @@ public final class Teller: ObservableObject {
     /// Flare's own switch is on (R669) and macOS says now that Flare may show
     /// its notifications (ruling R180). The answer is never kept, because the
     /// person can turn notifications off at any time. When macOS does not
-    /// answer within `limit`, the run is dry (ruling R210): a dry scan loses
-    /// nothing, and the next one asks again.
+    /// answer within `limit`, the run records nothing that tells (ruling
+    /// R210): such a scan loses no alert, and the next one asks again. A scan
+    /// that may not record still keeps its state (`--keep-state`, R670).
     public func mayRecord() async -> Bool {
         guard switchOn, let notifier, let now = await readPermission(notifier) else { return false }
         keep(now)
@@ -146,8 +147,8 @@ public final class Teller: ObservableObject {
     /// recorded as sent: the post failed (ruling R187), the permission was
     /// gone when the banner was ready (ruling R212), or the scan recorded
     /// and gave no output that the app can read, so there is nothing to post
-    /// (ruling R209). The caller then sets the footer error. A dry scan never
-    /// posts, even with a banner in its output: the engine did not record
+    /// (ruling R209). The caller then sets the footer error. A scan that
+    /// records no notification never posts, even with a banner in its output: the engine did not record
     /// that banner, so the next recording scan gives it again.
     public func scanFinished(_ result: ScanResult, recorded: Bool) async -> Bool {
         guard recorded else { return true }

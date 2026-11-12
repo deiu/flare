@@ -45,12 +45,13 @@ func exitOneIsAFailureWithTheLastErrorLine(name: String, code: Int, stderr: Stri
     }
 }
 
-// A scan records notifications as sent only when the app may show them
-// (R39, R180), and the gate gives that answer to each scan as `record`. The
-// arguments are read from what the engine received, because they are the
-// contract with the engine.
-@Test(.timeLimit(.minutes(1)), arguments: [false, true])
-func aScanRecordsOnlyWhenTheGateSaysYes(record: Bool) async throws {
+// A scan records notifications as sent only when the gate says yes (R39,
+// R180, R669): `record` true gives --notify. Every other scan keeps its
+// state with --keep-state, so the progress works while notifications are off
+// (R670). The gate states are in TellerTests. The arguments are read from
+// what the engine received, because they are the contract with the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [(false, "--keep-state"), (true, "--notify")])
+func aScanRecordsOnlyWhenTheGateSaysYes(record: Bool, flag: String) async throws {
     let folder = try scratchFolder()
     let argsFile = folder.appending(path: "args")
     let runner = try fakeRunner([
@@ -59,8 +60,7 @@ func aScanRecordsOnlyWhenTheGateSaysYes(record: Bool) async throws {
     ])
     #expect(await runner.scan(record: record).output != nil)
     let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
-    let want = ["scan", "--format", "json", "--background"] + (record ? ["--notify"] : [])
-    #expect(args == want, "record: \(record)")
+    #expect(args == ["scan", "--format", "json", "--background", flag], "record: \(record)")
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: ["sleep", "ignore-term"])

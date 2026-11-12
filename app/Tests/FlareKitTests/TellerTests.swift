@@ -40,9 +40,9 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
 }
 
 // The person can turn notifications off in System Settings while Flare runs;
-// the next scan reads the permission again and runs dry.
+// the next scan reads the permission again and records no notification.
 @MainActor
-@Test func aPermissionTurnedOffLaterMakesTheNextScanDry() async throws {
+@Test func aPermissionTurnedOffLaterMakesTheNextScanRecordNothing() async throws {
     let notifier = FakeNotifier(.allowed)
     let teller = Teller(notifier: notifier, clock: TestClock())
     let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
@@ -70,10 +70,11 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
     #expect(notifier.posted == [try #require(scanNotification(output))])
 }
 
-// The engine did not record the banner of a dry scan, so the next recording
-// scan gives it again; posting it now would tell the person twice.
+// The engine did not record the banner of a scan without --notify, so the
+// next recording scan gives it again; posting it now would tell the person
+// twice.
 @MainActor
-@Test func aDryScanWithABannerPostsNothing() async throws {
+@Test func aScanThatRecordedNothingPostsNoBanner() async throws {
     let notifier = FakeNotifier(.allowed)
     let teller = Teller(notifier: notifier, clock: TestClock())
     #expect(await teller.scanFinished(.output(try bannerOutput()), recorded: false))
@@ -108,13 +109,13 @@ func aDeniedPermissionNeverRecords(permission: NotifyPermission?) async throws {
 
 // Ruling R209: a scan that was asked to record and gave no output that the
 // app can read may have recorded alerts that the app cannot post. A locked
-// scan recorded nothing (R203), and a dry scan never records.
+// scan recorded nothing (R203), and a scan without --notify never records.
 @MainActor
 @Test(arguments: [
     ("a recorded failure", ScanResult.failed("Flare could not read the scan result"), true, false),
     ("a recorded unknown schema", ScanResult.needsUpdate(schema: 5), true, false),
     ("a recorded lock", ScanResult.locked, true, true),
-    ("a dry failure", ScanResult.failed("boom"), false, true),
+    ("a failure that recorded nothing", ScanResult.failed("boom"), false, true),
 ])
 func aRecordingScanWithNoOutputMayHaveMissedANotification(
     name: String, result: ScanResult, recorded: Bool, nothingMissed: Bool
@@ -145,7 +146,7 @@ func aRecordingScanWithNoOutputMayHaveMissedANotification(
 
 // Ruling R210: the scheduler waits for the gate before every scan, so a
 // notification center that never answers must not stop the scans. After the
-// limit the scan runs dry, and the permission that the main view shows does
+// limit the scan records no notification, and the permission that the main view shows does
 // not change, because macOS said nothing.
 @MainActor
 @Test func aGateThatGetsNoAnswerSaysNoAfterTheLimit() async {
@@ -238,12 +239,12 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     #expect(Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock()).switchOn)
 }
 
-// R669: with the switch off a scan runs dry even when macOS allows the
-// notifications, so the engine records nothing that the person does not
-// see. Turned on again, the next scan records, so the due alerts that were
+// R669: with the switch off a scan records no notification even when macOS
+// allows the notifications, so the engine records nothing that the person
+// does not see. Turned on again, the next scan records, so the due alerts that were
 // not recorded come then, as after a change in System Settings.
 @MainActor
-@Test func theSwitchOffMakesEveryScanDryUntilItIsOnAgain() async throws {
+@Test func theSwitchOffMakesEveryScanRecordNothingUntilItIsOnAgain() async throws {
     let notifier = FakeNotifier(.allowed)
     let teller = Teller(notifier: notifier, store: DictStore(), clock: TestClock())
     let runner = ScriptedRunner([], fallback: .output(try bannerOutput()))
@@ -253,7 +254,7 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
 
     teller.setSwitch(false)
     scheduler.scanNow()
-    await eventually("the dry scan") { results == 1 }
+    await eventually("the scan that records nothing") { results == 1 }
     teller.setSwitch(true)
     scheduler.scanNow()
     await eventually("the recording scan") { results == 2 }
@@ -333,10 +334,11 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
 }
 
 // R669: the read of the permission can take up to 10 seconds (R210). A
-// person who turns the switch off in that time gets a dry run, even when
-// macOS then says that Flare may show its notifications.
+// person who turns the switch off in that time gets a run that records no
+// notification, even when macOS then says that Flare may show its
+// notifications.
 @MainActor
-@Test func theSwitchTurnedOffDuringTheReadGivesADryRun() async {
+@Test func theSwitchTurnedOffDuringTheReadRecordsNothing() async {
     let notifier = FakeNotifier(.allowed)
     let teller = Teller(notifier: notifier, store: DictStore(), clock: TestClock())
     let gate = Gate()

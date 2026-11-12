@@ -236,9 +236,9 @@ func withoutHeld(fs []finding.Finding, held map[string]bool) []finding.Finding {
 // Focus 5 of the things plan, rulings R39 and R70).
 //
 // carry is the marks that thingStep moves from an old thing ID to a new one
-// (ruling R474). A recording scan stored them already; a dry scan stores
-// nothing, so they are applied here too, and a new ID that has a mark of
-// its own keeps it, as in edb.SaveThings.
+// (ruling R474). A recording scan or a KeepState scan stored them already
+// (R670); a dry scan stores nothing, so they are applied here too, and a new
+// ID that has a mark of its own keeps it, as in edb.SaveThings.
 func tomorrowStep(db *edb.DB, list []things.Thing, active []finding.Finding, now time.Time, carry map[string]string) (forNotify []finding.Finding, returning map[string]bool, ended []string, err error) {
 	marks, err := db.Tomorrows()
 	if err != nil {

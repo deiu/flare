@@ -144,8 +144,9 @@ func IgnoreThing(o Options, thingID, reason string, seen []string, check bool) e
 // only, so after an ID change the rows stay under the old ID while the
 // output names the new one, and the app's Show again sends the new ID.
 // Without this the next dry scan would follow the old rows again and hide
-// the thing again; with notifications off every scan of the app is dry
-// (R180), so the thing would never come back.
+// the thing again: an agent that calls flare_scan after each change runs only
+// dry scans, so the thing would not come back until the next scan of the app
+// stores the follow.
 func UnignoreThing(o Options, thingID string, alsoAgent bool) error {
 	if err := notTheGroup(thingID); err != nil {
 		return err
@@ -303,9 +304,10 @@ func thingFlawOf(f finding.Finding) edb.ThingFlaw {
 	return edb.ThingFlaw{ThingID: id, FlawID: f.VulnID, Place: finding.MarkPlace(f)}
 }
 
-// thingMarkState is what a recording scan stores of the thing marks
-// (R537): carry is new thing ID to old thing ID, and keys is, for each row
-// under its new ID, the finding keys that the row hid in this scan.
+// thingMarkState is what a recording scan or a KeepState scan stores of the
+// thing marks (R537): carry is new thing ID to old thing ID, and keys is,
+// for each row under its new ID, the finding keys that the row hid in this
+// scan.
 type thingMarkState struct {
 	carry map[string]string
 	keys  map[edb.ThingFlaw][]string

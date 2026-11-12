@@ -37,8 +37,8 @@ public final class Scheduler: ScanRequesting {
     /// recorded nothing. A scan with no output that the app can read (a
     /// failed or "needs update" result) can have recorded with the flag set,
     /// and the app cannot show what it recorded. Only an `.output` result
-    /// can be posted, and only when its scan was asked to record: a dry
-    /// scan's banner was never recorded, so posting it would tell the person
+    /// can be posted, and only when its scan was asked to record: the banner
+    /// of a scan that records no notification was never recorded, so posting it would tell the person
     /// again at the next scan.
     public var onResult: (ScanResult, _ recorded: Bool, _ reasons: Set<ScanReason>) -> Void = { _, _, _ in }
 
@@ -130,9 +130,10 @@ public final class Scheduler: ScanRequesting {
     /// code 3), it tries again after `lockedRetry`. `mayRecord` says whether
     /// a scan may record its notifications as sent: true only when macOS lets
     /// the app show them at that moment (ruling R180). The default says no,
-    /// so a scheduler that is given no gate scans dry, as in stage 1. The app
-    /// gives `ContinuousClock`, which counts the time that the Mac sleeps, so
-    /// a day of sleep counts as a day (R593).
+    /// so a scheduler that is given no gate records no notification, and its
+    /// scans keep their state (R670). The app gives `ContinuousClock`, which
+    /// counts the time that the Mac sleeps, so a day of sleep counts as a day
+    /// (R593).
     public init(
         runner: some ScanRunning, clock: some Clock<Duration>, every: Duration = Scheduler.safetyInterval,
         quiet: Duration = Scheduler.quietTime, lockedRetry: Duration = .seconds(300),

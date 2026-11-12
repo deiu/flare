@@ -657,10 +657,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if n := len(marksState.unread); n > 0 {
 		out.Errors = append(out.Errors, fmt.Sprintf("%d ignore rows could not be read, so their things show: %v", n, marksState.unread[0]))
 	}
+	// saves is a scan that keeps its state: a recording scan, and one that
+	// keeps it without telling (KeepState, R670). tells is only a recording
+	// scan: it alone writes what says that the person was told.
+	saves, tells := !o.NoNotifyState || o.KeepState, !o.NoNotifyState
 	// The thing marks already hid the findings in memory, so a failed write
-	// is an error line and not the end of the scan: the next recording scan
+	// is an error line and not the end of the scan: the next scan that saves
 	// follows the thing again from the same rows (R537).
-	if !o.NoNotifyState && (len(marksState.carry) > 0 || len(marksState.keys) > 0) {
+	if saves && (len(marksState.carry) > 0 || len(marksState.keys) > 0) {
 		if err := db.UpdateThingMarks(marksState.carry, marksState.keys); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the thing marks were not updated: %v", err))
 		}
@@ -682,7 +686,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !slices.Equal(settings.Folders, o.Folders) {
 		owner = inventory.ResolveFolders(settings.Folders)
 	}
-	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), settings.ScanWorktrees, !o.NoNotifyState, out.Generated)
+	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), settings.ScanWorktrees, saves, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -709,16 +713,25 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if out.Notifications, err = notify(db, forNotify, !o.NoNotifyState, first, out.Generated, returning); err != nil {
+	if out.Notifications, err = notify(db, forNotify, tells, first, out.Generated, returning); err != nil {
 		return finding.Output{}, Stats{}, err
+	}
+	// A scan that keeps its state without telling shows no notification:
+	// the app shows none of it, and a caller must not read one as sent
+	// (R670). The next recording scan gives the same alerts again.
+	if o.KeepState {
+		out.Notifications = []finding.Notification{}
 	}
 	// A mark that ended is deleted only by a scan that records, and only
 	// after its alert is recorded: a dry scan must leave it for the next
-	// recording scan, which sends the alert (rulings R39 and R70). The
+	// recording scan, which sends the alert (rulings R39 and R70). A scan
+	// that keeps its state without telling leaves it too, for the same
+	// reason: its alert was not shown (R670). The ended mark hides nothing
+	// and holds no progress back, because tomorrowStep ends it again. The
 	// notifications are recorded already, so a failure is an error line; the
 	// mark then ends again at the next scan, and an alert twice is the
 	// smaller error than an alert lost.
-	if !o.NoNotifyState {
+	if tells {
 		for _, id := range endedMarks {
 			if err := db.DeleteTomorrow(id); err != nil {
 				out.Errors = append(out.Errors, fmt.Sprintf("the end of the Tomorrow mark of %s was not stored: %v", id, err))
@@ -747,9 +760,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// Ruling R69: a scan that records its notifications also tells the person
 	// when Flare cannot see. The alert is not a finding, so it has no row.
 	// The scan counts as complete when every area ran and no shard is stale
-	// (ruling R73).
-	if !o.NoNotifyState {
-		if n, err := checkBlind(db, !areaFailed && len(out.Stale) == 0, out.Generated); err != nil {
+	// (ruling R73). A scan that keeps its state without telling moves the
+	// end of the last complete scan and the start of a blind period, so that
+	// a long time with notifications off gives no false alert later, but it
+	// never records the alert as sent (R670).
+	if saves {
+		if n, err := checkBlind(db, !areaFailed && len(out.Stale) == 0, out.Generated, tells); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the state of the blind alert was not stored: %v", err))
 		} else if n != nil {
 			out.Notifications = append(out.Notifications, *n)
@@ -769,17 +785,20 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// scan. The notifications are recorded already, so a failure to save is
 	// an error line and not a failed run: a lost output would lose them.
 	if wholeMac {
-		if err := saveOutput(db, out, o.NoNotifyState); err != nil {
+		if err := saveOutput(db, out, !tells); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
 		}
 	}
 	// Ruling R69: a scan that records its notifications ends the first scan,
 	// whatever its areas or folders, so the next scan of any kind can alert.
-	// A dry run records nothing, so it does not end it. The notifications
+	// A dry run records nothing, so it does not end it, and neither does a
+	// scan that keeps its state without telling: it records no row on
+	// channel first, so a later end would make the first recording scan
+	// alert about all it found at once (R670). The notifications
 	// are recorded already, so a failure here is an error line: the next
 	// scan is then a first scan again and stays quiet, which is the smaller
 	// error than a failed scan.
-	if !o.NoNotifyState {
+	if tells {
 		if err := recordFirstScan(db, out.Generated); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the end of the first scan was not stored: %v", err))
 		}
@@ -994,6 +1013,9 @@ func componentID(c inventory.Component) (string, error) {
 func checkOptions(o Options) ([]string, error) {
 	if o.Home == "" || o.DataDir == "" {
 		return nil, fmt.Errorf("%w: the home folder and the data folder must be set", ErrBadOptions)
+	}
+	if o.KeepState && !o.NoNotifyState {
+		return nil, fmt.Errorf("%w: a scan that keeps its state without telling cannot record notifications", ErrBadOptions)
 	}
 	areas := o.Areas
 	if len(areas) == 0 {

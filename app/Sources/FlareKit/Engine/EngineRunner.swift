@@ -60,7 +60,9 @@ public protocol ScanRunning: Sendable {
     /// scan runs one scan and gives its result; it never throws, because
     /// every failure is a result that the footer shows. With `record` the
     /// scan records its notifications as sent (`--notify`), so the caller
-    /// passes true only when the person can see them (ruling R180).
+    /// passes true only when the person can see them (ruling R180). Without
+    /// it the scan keeps the things, the done things and the progress, but
+    /// records and shows no notification (`--keep-state`, R670).
     func scan(record: Bool) async -> ScanResult
 }
 
@@ -85,6 +87,13 @@ public struct EngineRunner: ScanRunning, SummaryRunning {
 
     /// The flag that makes a scan record its notifications as sent.
     static let recordScanArgument = "--notify"
+
+    /// The flag of every other scan of the app: the scan saves its state, so
+    /// the progress and "done" work while notifications are off, and it
+    /// records no notification, so the due alerts come at the first scan
+    /// that records (R670). The app never runs a scan with neither flag,
+    /// which would save no things and no done things.
+    static let keepStateScanArgument = "--keep-state"
 
     /// The arguments of the daily summary. `--record` is added only when the
     /// caller asks, for the reason of `--notify`.
@@ -141,7 +150,7 @@ public struct EngineRunner: ScanRunning, SummaryRunning {
     /// scan runs the engine once and waits until it exits or the timeout
     /// stops it.
     public func scan(record: Bool) async -> ScanResult {
-        let arguments = record ? arguments + [Self.recordScanArgument] : arguments
+        let arguments = arguments + [record ? Self.recordScanArgument : Self.keepStateScanArgument]
         switch await run(arguments, timeout: timeout) {
         case .exited(let code, let stdout, let stderr):
             return result(exitCode: code, stdout: stdout, stderr: stderr)

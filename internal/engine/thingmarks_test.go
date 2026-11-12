@@ -560,40 +560,55 @@ func thingIDsOf(rows []edb.ThingMark) []string {
 	return sorted(ids)
 }
 
+// TestAnIgnoreFollowsItsThingToANewID checks R537: a dry scan follows the
+// rows in memory only, and a scan that saves stores the follow. A scan that
+// keeps its state while notifications are off saves it too (R670).
 func TestAnIgnoreFollowsItsThingToANewID(t *testing.T) {
-	o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
-	const oldID = "repo|/old/place"
-	renameThingMarks(t, o, th.ID, oldID)
+	for _, tc := range []struct {
+		name      string
+		keepState bool
+	}{
+		{"a recording scan", false},
+		{"a scan that keeps its state", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, repo, th := ignoredRepo(t, "pillow==9.5.0\n")
+			const oldID = "repo|/old/place"
+			renameThingMarks(t, o, th.ID, oldID)
 
-	out := scanAt(t, o, 2, true)
-	findingOf(t, out.Marked, "pillow")
-	if hasRepoThing(t, out, repo) {
-		t.Errorf("a dry scan lists the repo, want the ignore followed in memory")
-	}
-	if got := thingIDsOf(thingMarks(t, o)); !slices.Equal(got, []string{oldID}) {
-		t.Errorf("after a dry scan the rows have IDs %v, want only %s", got, oldID)
-	}
+			out := scanAt(t, o, 2, true)
+			findingOf(t, out.Marked, "pillow")
+			if hasRepoThing(t, out, repo) {
+				t.Errorf("a dry scan lists the repo, want the ignore followed in memory")
+			}
+			if got := thingIDsOf(thingMarks(t, o)); !slices.Equal(got, []string{oldID}) {
+				t.Errorf("after a dry scan the rows have IDs %v, want only %s", got, oldID)
+			}
 
-	out = scanAt(t, o, 3, false)
-	findingOf(t, out.Marked, "pillow")
-	if hasRepoThing(t, out, repo) {
-		t.Errorf("a recording scan lists the repo, want it still ignored")
-	}
-	rows := thingMarks(t, o)
-	if got := thingIDsOf(rows); !slices.Equal(got, []string{th.ID}) {
-		t.Fatalf("after a recording scan the rows have IDs %v, want only %s", got, th.ID)
-	}
-	// The carried row keeps what the ignore stored, and its keys name the
-	// finding that it hid under the new ID.
-	pillow := findingOf(t, out.Marked, "pillow")
-	r := rows[0]
-	if len(rows) != 1 || r.FlawID != pillow.VulnID || r.Place != finding.MarkPlace(pillow) || r.Reason != ignoreReason ||
-		!r.Date.Equal(testNow.Add(time.Hour)) || r.Tier != pillow.Tier || !slices.Equal(r.Keys, []string{pillow.Key}) {
-		t.Errorf("carried rows = %+v, want one row of %s with the ignore's reason, date and tier and the key %s", rows, pillow.VulnID, pillow.Key)
-	}
-	var facts finding.Facts
-	if err := json.Unmarshal(r.Facts, &facts); err != nil || !reflect.DeepEqual(facts, finding.FactsOf(pillow)) {
-		t.Errorf("carried row facts = %s, want those of %s", r.Facts, pillow.Key)
+			saving := at(o, 3)
+			saving.NoNotifyState, saving.KeepState = tc.keepState, tc.keepState
+			out = mustRun(t, saving)
+			findingOf(t, out.Marked, "pillow")
+			if hasRepoThing(t, out, repo) {
+				t.Errorf("the scan lists the repo, want it still ignored")
+			}
+			rows := thingMarks(t, o)
+			if got := thingIDsOf(rows); !slices.Equal(got, []string{th.ID}) {
+				t.Fatalf("after the scan the rows have IDs %v, want only %s", got, th.ID)
+			}
+			// The carried row keeps what the ignore stored, and its keys name
+			// the finding that it hid under the new ID.
+			pillow := findingOf(t, out.Marked, "pillow")
+			r := rows[0]
+			if len(rows) != 1 || r.FlawID != pillow.VulnID || r.Place != finding.MarkPlace(pillow) || r.Reason != ignoreReason ||
+				!r.Date.Equal(testNow.Add(time.Hour)) || r.Tier != pillow.Tier || !slices.Equal(r.Keys, []string{pillow.Key}) {
+				t.Errorf("carried rows = %+v, want one row of %s with the ignore's reason, date and tier and the key %s", rows, pillow.VulnID, pillow.Key)
+			}
+			var facts finding.Facts
+			if err := json.Unmarshal(r.Facts, &facts); err != nil || !reflect.DeepEqual(facts, finding.FactsOf(pillow)) {
+				t.Errorf("carried row facts = %s, want those of %s", r.Facts, pillow.Key)
+			}
+		})
 	}
 }
 
