@@ -4,7 +4,7 @@ import SwiftUI
 // D, "Detail: Chrome"; stage 1 polish plan, Task 3). It shows only what the
 // engine gives: the reason with its plain sentence, the effort, the action
 // with its steps and command, for a repo the commands of its other actions,
-// and what the update fixes, flaw by flaw; a repo with a fix plan shows the
+// and then what the update fixes, flaw by flaw; a repo with a fix plan shows the
 // plan in place of its actions. Vulnerability IDs show only in the flaw
 // rows. The open button of an app opens the app or System Settings, which is
 // not a fix command (owner, stage 1 polish, point 3). A repo has its own
@@ -69,8 +69,8 @@ public struct DetailView: View {
     }
 
     public var body: some View {
-        // The top stays in place and only what the update fixes, and what
-        // comes below it, scrolls (owner, 2026-11-10). The scroll area takes
+        // The top stays in place and only the fix and what the update
+        // fixes scroll (owner, 2026-11-10). The scroll area takes
         // the rest of the height cap. Only a top so tall that less than
         // `minScrollHeight` is left makes the view taller than the cap
         // (ruling R532).
@@ -162,14 +162,11 @@ public struct DetailView: View {
         }
     }
 
-    /// The part that scrolls: what the update fixes, the fix, and the
-    /// closing line.
+    /// The part that scrolls: the fix with its closing line, then what the
+    /// update fixes. The fix comes first, because it is what the person
+    /// opened the view to do (owner, 2026-11-12).
     private var scrolling: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if thing.flaws > 0 {
-                FlawsSection(thing: thing, showAll: showFlaws)
-                Rule()
-            }
             if Self.showsPlan(thing) {
                 // A new scan can change the plan while the view is open; the
                 // id gives the section new state then, and the folding starts
@@ -183,13 +180,17 @@ public struct DetailView: View {
                     otherFixes
                 }
             }
-            // The line closes the view, below every command that it is
+            // The line closes the fix, right under every command that it is
             // about (board D puts it under the command block).
             Text("Flare never runs a command.")
                 .font(Theme.font(11))
                 .foregroundStyle(Theme.quiet)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
+            if thing.flaws > 0 {
+                Rule()
+                FlawsSection(thing: thing, showAll: showFlaws)
+            }
         }
     }
 

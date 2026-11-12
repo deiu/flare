@@ -356,8 +356,8 @@ func flawsOutput() throws -> ScanOutput {
 // cap far below the height of the top: the top is outside the scroll, so it
 // keeps its whole height and only the scroll area shrinks, to its floor.
 // A view whose whole content scrolls would be as tall as that cap. The
-// picture shows the top, then the part from "What this fixes" down cut at
-// the bottom of the scroll area.
+// picture shows the top, then the part from "How to fix" down cut at the
+// bottom of the scroll area.
 @MainActor
 @Test func theDetailOfAThingWithManyFlawsKeepsItsTopAndScrollsTheRest() async throws {
     let output = try flawsOutput()

@@ -194,6 +194,8 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 
 - 2026-11-11 (owner, "do it", after the agent named a remove command as one choice and a "Show in Finder" step as the other, and the agent then chose the command): the card of a Go toolchain that Go downloaded into the module cache gives a command that removes only that toolchain folder (`chmod -R u+w` and `rm -rf` of the one folder, built only from the scan of this Mac), names the go.mod files that still ask for that version, and has the title "Remove the old Go toolchain X". It is the first command of Flare that removes a folder. Ruling R664.
 
+- 2026-11-12 (owner, "when viewing a finding, let's show 'How to fix' before 'What this fixes'"): in the detail view, the fix (the action and the other fixes of a repo, or the fix plan) comes first in the part that scrolls, with "Flare never runs a command." right under it, and "What this fixes" comes after it. The check is `docs/QA.md` section 4w.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner
