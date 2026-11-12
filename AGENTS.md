@@ -242,6 +242,10 @@ gate fails on one that is not):
 - **Integration**: commit and push straight to `main` (owner decision,
   2026-11-03). No feature branches unless the owner asks.
 - **Commits** carry no AI co-author trailer.
+- **Commit when the work is checked** (owner, 2026-11-12): when the
+  review pass finds nothing that still needs a fix and the verification
+  layers pass, commit at once, without asking the owner. Push only when the
+  owner asks.
 - **Push**: when `git push` over SSH fails with "Permission denied
   (publickey)", push over HTTPS with the GitHub CLI token instead of asking
   the owner:
