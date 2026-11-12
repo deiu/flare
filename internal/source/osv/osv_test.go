@@ -66,7 +66,9 @@ type fakeOSV struct {
 
 	zipHits    atomic.Int32
 	recordHits atomic.Int32
-	csvBytes   atomic.Int64
+	// csvSize is the size of the last CSV list that the fake built, so that a
+	// test can compare what the client read with the whole list.
+	csvSize atomic.Int64
 	// csvEnded gets one value each time a CSV response ends, whether the
 	// whole list went out or a write failed because the client closed.
 	csvEnded chan struct{}
@@ -148,13 +150,13 @@ func (f *fakeOSV) serveCSV(w http.ResponseWriter) {
 	}
 	f.mu.Unlock()
 	data := sb.String()
+	f.csvSize.Store(int64(len(data)))
 	fl := w.(http.Flusher)
 	for len(data) > 0 {
 		n := min(4096, len(data))
 		if _, err := io.WriteString(w, data[:n]); err != nil {
 			return
 		}
-		f.csvBytes.Add(int64(n))
 		fl.Flush()
 		data = data[n:]
 	}
@@ -184,6 +186,16 @@ func newHarnessEco(t *testing.T, eco string) *harness {
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Workers: 2,
 	}}
+}
+
+// waitCSVEnd waits until a CSV response of the fake has ended.
+func (h *harness) waitCSVEnd() {
+	h.t.Helper()
+	select {
+	case <-h.f.csvEnded:
+	case <-time.After(30 * time.Second):
+		h.t.Fatal("the CSV response never ended")
+	}
 }
 
 func (h *harness) sync() source.Stats {
@@ -285,27 +297,34 @@ func TestOSVStopsReadingEarly(t *testing.T) {
 	h := newHarness(t)
 	h.seedFour()
 	h.sync()
+	// The first sync is a full one, which asks for the CSV once. Its handler
+	// can signal the end after the sync has returned, so wait for that signal
+	// here; else the wait below could take it for the end of the next response.
+	h.waitCSVEnd()
 	h.f.padOld = 200000
 	h.f.set("N-1", ts(11), osvRec("N-1", ts(11), "npm"))
 	h.f.set("N-2", ts(12), osvRec("N-2", ts(12), "npm"))
-	h.f.csvBytes.Store(0)
-	for len(h.f.csvEnded) > 0 {
-		<-h.f.csvEnded
-	}
+	before := h.env.Fetch.Metrics()
 	s := h.sync()
 	if s.Puts != 2 {
 		t.Fatalf("stats %+v", s)
 	}
-	// The server ends its CSV response when the client has closed the
-	// connection (a failed write) or when the whole list is out; wait for that
-	// event, not for a fixed time.
-	select {
-	case <-h.f.csvEnded:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the CSV response never ended")
-	}
-	if n := h.f.csvBytes.Load(); n >= 1<<20 {
-		t.Fatalf("server wrote %d bytes of CSV, want < 1 MB", n)
+	// The server ends its CSV response only when the client has closed the
+	// connection (a failed write) or when the whole list is out. Waiting for
+	// that event, not for a fixed time, also shows that the body was closed.
+	// After it the client reads no more, so its byte count is final: net/http
+	// can still read part of a closed body after Close has returned.
+	h.waitCSVEnd()
+	// Count what the client read, not what the server wrote. The server's
+	// writes succeed while the socket buffers of the kernel take them, and
+	// those buffers grow to some MB on loopback, so a bound on them fails at
+	// random. The client needs only the first lines. net/http (Go 1.27 and
+	// later) reads up to 256 KiB more of a closed body of unknown length, to
+	// keep the connection, so the bound is an eighth of the whole list and not
+	// a few KB. The count also holds the two record files, which are small.
+	read := h.env.Fetch.Metrics().Sub(before).Bytes
+	if full := h.f.csvSize.Load(); read >= full/8 {
+		t.Fatalf("client read %d bytes, want < %d (an eighth of the %d byte list)", read, full/8, full)
 	}
 }
 
