@@ -826,6 +826,15 @@ On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt
 
 Tell the agent what looks wrong.
 
+## 4z. Row signs with no marks, please verify
+
+On 2026-11-12 the owner asked to remove the marks before the reason words of a row, such as "? Not sure" and "! Critical", and to keep only the words. The rows of "Then" and of the Docker images group now show only the words, in the color of the reason. A thing used in real attacks had only a bolt and no words, so it now shows "Exploited". The card and the headings of the whole list keep their glyphs.
+
+1. **Then.** After `make app` and your install, look at the rows under "Then". Each row shows its reason as words only ("Critical", "Not sure", "Internet", "Malicious", "Exploited"), with no mark in front, and the words still fit next to the effort.
+2. **Docker images.** Open the Docker images group. Each entry shows its reason as words only.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

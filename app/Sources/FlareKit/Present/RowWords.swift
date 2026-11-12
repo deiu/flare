@@ -41,7 +41,9 @@ struct ReasonSign: Equatable {
         }
         let code = thing.reason.code
         switch code {
-        case "exploited": return ReasonSign(symbol: "bolt.fill", words: nil, code: code)
+        // A row shows only the words of its sign (owner, 2026-11-12), so
+        // the common case needs words too; before, its bolt stood alone.
+        case "exploited": return ReasonSign(symbol: "bolt.fill", words: "Exploited", code: code)
         case "malicious": return ReasonSign(symbol: "bolt.fill", words: "Malicious", code: code)
         case "reachable": return ReasonSign(symbol: "globe", words: "Internet", code: code)
         case "critical": return ReasonSign(symbol: "exclamationmark", words: "Critical", code: code)

@@ -30,7 +30,7 @@ func shortEffortWordsFollowTheTable(code: String, want: String) throws {
 }
 
 @Test(arguments: [
-    ("exploited", false, "bolt.fill", nil, "exploited"),
+    ("exploited", false, "bolt.fill", "Exploited", "exploited"),
     ("malicious", false, "bolt.fill", "Malicious", "malicious"),
     ("reachable", false, "globe", "Internet", "reachable"),
     ("critical", false, "exclamationmark", "Critical", "critical"),

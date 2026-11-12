@@ -200,6 +200,8 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 
 - 2026-11-12 (owner, "can we also add the copy prompt button to the main page (align right)"): the card of the main view has "Copy prompt" at the right edge of its button row. It copies the prompt of the detail view of the same thing: the repo plan prompt for a repo with a fix plan, else the generic prompt (R666). The card of the Docker group has none. The check is `docs/QA.md` section 4x, step 7.
 
+- 2026-11-12 (owner, "remove the marks before the text '? Not sure' or '! Critical'. Keep only the text."): the reason sign of a row of "Then" and of the Docker images group shows only its words, with no glyph. `exploited` gets the words "Exploited", because it had only a glyph. The card and the headings of the whole list keep their glyphs. This changes R545 for the rows. The check is `docs/QA.md` section 4z.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner

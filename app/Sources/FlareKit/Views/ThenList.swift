@@ -14,26 +14,21 @@ extension ReasonSign {
     }
 }
 
-/// SignLabel is the sign of a row: the glyph and its words in the reason
-/// color. The bolt of `exploited` has no words, because it is the common
-/// case (spec 5.2); VoiceOver still reads the reason.
+/// SignLabel is the sign of a row: its words in the reason color, with no
+/// glyph in front (owner, 2026-11-12: "keep only the text"). The card and
+/// the headings of the whole list keep their glyphs.
 struct SignLabel: View {
     let sign: ReasonSign
     /// The engine's words of the reason, for VoiceOver.
     let reason: String
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: sign.symbol).font(.system(size: 10, weight: .semibold))
-            if let words = sign.words {
-                Text(words).font(Theme.font(11, .medium))
-            }
-        }
-        .foregroundStyle(sign.color)
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sign.words ?? reason)
+        Text(sign.words ?? reason)
+            .font(Theme.font(11, .medium))
+            .foregroundStyle(sign.color)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel(sign.words ?? reason)
     }
 }
 
