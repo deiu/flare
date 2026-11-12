@@ -826,6 +826,17 @@ On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt
 
 Tell the agent what looks wrong.
 
+## 4y. Command Line Tools Python, please verify
+
+On 2026-11-12 the owner saw that the Python of the Command Line Tools stayed in the High tab with "May be behind on security fixes", and that its card could never close when Software Update has no update. The owner chose the Low list and new steps, with a check for another Python on this Mac (ruling R667). An agent built it with made-up components and the golden test feed. No test read or wrote the owner's engine database.
+
+1. **The tab.** After `make app` and your install, let a scan finish. "python 3.9" (the Command Line Tools) is in the Low tab, not in the High tab. If a high or critical flaw of it is on the KEV list, it keeps its tier and stays in the High tab, as before, and the card has no Low step. It gives no notification and is not in the daily summary, as before.
+2. **Another Python.** If this Mac has a Python from Homebrew, pyenv, asdf or the python.org installer on a line that is still supported, the second step names it, for example "use Python 3.13.1 from Homebrew, which is on this Mac, for your work.". It never names a Python that is older than Apple's, a pre-release, a line that is out of support, or a Python that Flare shows with a flaw of its own.
+3. **No other Python.** Without such a Python, the second step says to install a current Python (brew install python, python.org or pyenv) and use it for your work.
+4. **The card.** The card shows three short steps and then `softwareupdate --list`. The last step says that Flare keeps this in the Low list, because only an update from Apple can fix this copy of Python. The title is still "Update the Command Line Tools".
+
+Tell the agent what looks wrong.
+
 ## 4z. Row signs with no marks, please verify
 
 On 2026-11-12 the owner asked to remove the marks before the reason words of a row, such as "? Not sure" and "! Critical", and to keep only the words. The rows of "Then" and of the Docker images group now show only the words, in the color of the reason. A thing used in real attacks had only a bolt and no words, so it now shows "Exploited". The card and the headings of the whole list keep their glyphs.

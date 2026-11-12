@@ -62,6 +62,11 @@ type Facts struct {
 	// names it (DockerUse.Use is build_stage or unused, R556). A use that is
 	// not proven leaves it false. Tier and Alerts read it (R558).
 	ImageUnused bool `json:"image_unused,omitempty"`
+	// CommandLineTools is true for a runtime of the Command Line Tools
+	// (Runtime.Manager apple), which today is only their Python. Apple builds
+	// it with fixes of its own, and only an update from Apple can change it.
+	// Tier reads it (R667).
+	CommandLineTools bool `json:"command_line_tools,omitempty"`
 }
 
 // lacksFix reports whether the facts give no fix to install, proven or not.
@@ -112,10 +117,26 @@ func Tier(f Facts) string {
 	if f.Class == ClassImage && (f.ImageUnused || f.NoFix && !f.Malicious) && (t == Notify || t == Top) {
 		return List
 	}
+	// Ruling R667 changes the same tier table, by owner decision of
+	// 2026-11-12: a flaw of the Command Line Tools Python that Flare is not
+	// sure of is the list tier at most. Every CPython match of that copy is
+	// not sure (Apple's build carries fixes that the version does not show),
+	// and only an update from Apple can close it, which Flare cannot see
+	// coming, so near the top it would stay there for good. A malicious
+	// record keeps its tier, and so does a flaw that attackers use (KEV or a
+	// vendor note, Exploited): it stays near the top (the High tab), as
+	// before, so the person still sees it even when the copy may not have it.
+	// It never alerts, before or after this cap, because Alerts needs a
+	// certain match. A certain match keeps its tier too, which no flaw of
+	// this copy gives today (match adds vendor_build to every match). A
+	// hidden result stays hidden: the cap only lowers.
+	if f.CommandLineTools && f.Confidence != certain && !f.Malicious && !Exploited(f) && (t == Notify || t == Top) {
+		return List
+	}
 	return t
 }
 
-// tierByRules is the tier before the cap of R558.
+// tierByRules is the tier before the caps of R558 and R667.
 func tierByRules(f Facts) string {
 	// Main design 7.4: a malicious package is treated like KEV, and main
 	// design 7.2 keeps a KEV match that is not certain out of the

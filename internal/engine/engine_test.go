@@ -1901,3 +1901,58 @@ func TestCodeIsReadInFullOnlyWhenEveryGoModWasRead(t *testing.T) {
 		})
 	}
 }
+
+// TestTheCommandLineToolsStepsComeFromTheScanOfThisMac checks R667 through a
+// whole scan: the action of the Command Line Tools Python names another
+// Python that the runtime scan found on this Mac, and has the Low step. A
+// Python with a flaw of its own that Flare shows is never named; the test feed
+// gives Homebrew 3.12.1 a CPython flaw that 3.12.6 fixes.
+func TestTheCommandLineToolsStepsComeFromTheScanOfThisMac(t *testing.T) {
+	golden := filepath.Join(filepath.Dir(testfeed.Root()), "layer1", "mac-runtimes", "input", "root",
+		"Library", "Developer", "CommandLineTools", "Library", "Frameworks", "Python3.framework", "Versions", "3.9", "Resources", "Info.plist")
+	plist, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, brew string
+		named      bool
+	}{
+		{"a Homebrew Python with no flaw is named", "3.13.1", true},
+		{"a Homebrew Python with a flaw of its own is not named", "3.12.1", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := codeOptions(t, builtFeed(t, "seq1"))
+			o.Areas = []string{AreaMac}
+			resources := filepath.Join(o.Root, "Library", "Developer", "CommandLineTools", "Library", "Frameworks", "Python3.framework", "Versions", "3.9", "Resources")
+			if err := os.MkdirAll(resources, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(resources, "Info.plist"), plist, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(o.Root, "opt", "homebrew", "Cellar", "python@3.13", tt.brew), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			out := mustRun(t, o)
+			found := false
+			for _, f := range out.Findings {
+				if f.Component.Runtime == nil || f.Component.Runtime.Manager != "apple" || f.Action.Title != "Update the Command Line Tools" {
+					continue
+				}
+				found = true
+				if len(f.Action.Steps) != 3 {
+					t.Errorf("steps = %q, want three with the Low step", f.Action.Steps)
+					continue
+				}
+				if named := strings.Contains(f.Action.Steps[1], tt.brew) && strings.Contains(f.Action.Steps[1], "Homebrew"); named != tt.named {
+					t.Errorf("second step = %q, want Homebrew %s named = %v", f.Action.Steps[1], tt.brew, tt.named)
+				}
+			}
+			if !found {
+				t.Fatalf("no Command Line Tools finding in %v", keysOf(out.Findings))
+			}
+		})
+	}
+}

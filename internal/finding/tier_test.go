@@ -5,6 +5,7 @@ import (
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 )
 
 func no() *bool  { b := false; return &b }
@@ -88,6 +89,17 @@ func TestTier(t *testing.T) {
 		{"a malicious package in a used image with no fix keeps notify", Facts{Confidence: "certain", Malicious: true, Class: "image", Severity: feed.SeverityCritical, NoFix: true}, Notify},
 		{"a malicious package in an unused image is list", Facts{Confidence: "certain", Malicious: true, Class: "image", Severity: feed.SeverityCritical, NoFix: true, ImageUnused: true}, List},
 		{"an unknown fix is not capped for an image", Facts{Confidence: "certain", KEV: true, Class: "image", Severity: feed.SeverityHigh, FixUnknown: true}, Notify},
+
+		// Ruling R667: a flaw of the Command Line Tools Python that Flare is
+		// not sure of is the list tier at most, by owner decision of
+		// 2026-11-12. A certain, malicious or exploited one keeps its tier.
+		{"a not sure high flaw of the Command Line Tools Python is list", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, CommandLineTools: true}, List},
+		{"a not sure critical exposed flaw of the Command Line Tools Python is list", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, Exposed: true, CommandLineTools: true}, List},
+		{"a not sure KEV flaw of the Command Line Tools Python keeps top", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, KEV: true, CommandLineTools: true}, Top},
+		{"a not sure vendor exploited flaw of the Command Line Tools Python keeps top", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, VendorExploited: true, CommandLineTools: true}, Top},
+		{"a not sure malicious record of the Command Line Tools Python keeps top", Facts{Malicious: true, Confidence: "not_sure", Class: "tool", Severity: feed.SeverityUnknown, CommandLineTools: true}, Top},
+		{"a certain critical exposed flaw of the Command Line Tools Python keeps notify", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityCritical, Exposed: true, CommandLineTools: true}, Notify},
+		{"a not sure medium flaw of the Command Line Tools Python stays hidden", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, CommandLineTools: true}, Hidden},
 
 		// Rule 7: the rest.
 		{"high tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityHigh, Exposed: true}, List},
@@ -234,5 +246,32 @@ func TestANewVendorNoteIsMoreUrgent(t *testing.T) {
 	both.VendorExploited = true
 	if MoreUrgent(kev, both, Notify, Notify) {
 		t.Error("a vendor note on a finding that had KEV was more urgent")
+	}
+}
+
+// TestOnlyTheCommandLineToolsPythonIsCapped checks where the fact of R667 is
+// set: from the component of a finding, by its manager. The same not sure high
+// CPython flaw is list for the Command Line Tools Python and stays top for a
+// Python of any other manager. The end-of-life finding of the Command Line
+// Tools Python is certain and list by its own rule.
+func TestOnlyTheCommandLineToolsPythonIsCapped(t *testing.T) {
+	for _, tt := range []struct {
+		name, manager, want string
+	}{
+		{"the Command Line Tools Python", "apple", List},
+		{"a Homebrew Python", "homebrew", Top},
+		{"a pyenv Python", "pyenv", Top},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := npmMatch(runtimeComp(feed.EcoRuntime, "python", "3.9.6", tt.manager), "CVE-2026-0400", "3.9.25")
+			m.Confidence = "not_sure"
+			if got := Build([]match.Match{m}, nil, now)[0].Tier; got != tt.want {
+				t.Errorf("tier = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	eol, err := BuildEOL([]inventory.Component{runtimeComp(feed.EcoRuntime, "python", "3.8.10", "apple")}, eolData, now)
+	if err != nil || len(eol) != 1 || eol[0].Tier != List || eol[0].Confidence != "certain" {
+		t.Fatalf("end of life finding = %+v, %v; want one certain list finding", eol, err)
 	}
 }

@@ -202,6 +202,8 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 
 - 2026-11-12 (owner, "remove the marks before the text '? Not sure' or '! Critical'. Keep only the text."): the reason sign of a row of "Then" and of the Docker images group shows only its words, with no glyph. `exploited` gets the words "Exploited", because it had only a glyph. The card and the headings of the whole list keep their glyphs. This changes R545 for the rows. The check is `docs/QA.md` section 4z.
 
+- 2026-11-12 (owner, "go with option 3", after the agent named three options for the Python of the Command Line Tools, whose card never closes while Apple has no update; and a side note, which the agent accepted, that attacked flaws must keep their place): a finding of the Command Line Tools Python that is not certain, not malicious and not exploited (KEV or the vendor note) is at tier `list` at most (the Low tab), with no alert and no daily summary. This changes the tier table of the engine design, section 3.3, as R558 did. An exploited flaw keeps its tier (the High tab), as before; it does not alert, because every match of this Python is not sure and only a certain match alerts (R69), before and after this change. Its steps say that Apple may not have a fix yet, name another current Python that the scan found on this Mac (Homebrew, pyenv, asdf or the python.org installer), else tell the person to install a current Python (the words name `brew install python`, python.org and pyenv), and say that Flare keeps it in the Low list. Ruling R667; the check is `docs/QA.md` section 4y.
+
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner

@@ -22,7 +22,7 @@
     {
       "key": "vuln|Flare:runtime|python|$INPUT/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232",
       "confidence": "not_sure",
-      "tier": "top",
+      "tier": "list",
       "action_type": "update_os",
       "fix": {
         "version": "3.12.6",

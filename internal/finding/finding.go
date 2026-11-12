@@ -280,6 +280,7 @@ func FactsOf(f Finding) Facts {
 	if d := f.Component.Docker; d != nil {
 		facts.ImageUnused = d.Use == inventory.UseBuildStage || d.Use == inventory.UseUnused
 	}
+	facts.CommandLineTools = isCommandLineTools(f.Component)
 	return facts
 }
 

@@ -538,13 +538,14 @@ func theLastScanIsOverdueAfterADayAndAHalfHour(age: TimeInterval, overdue: Bool)
     let data = try Data(contentsOf: engineOutputFixture())
     let presenter = shown(try decodeScanOutput(data))
     let screen = presenter.screen
-    // The fixture has two Today repos, one This week Mac thing and three
-    // Later things, so a real engine output fills every tab.
+    // The fixture has two Today repos and four Later things. The Command
+    // Line Tools Python, its one Mac thing near the top before, is Later
+    // since R667, so the High tab of a real engine output is empty.
     let today = presenter.output!.things.filter { $0.when == "today" }.map(\.id)
     #expect(screen.state == .things)
     #expect(screen.tabs[.urgent] == today)
-    #expect(screen.tabs[.high]?.count == 1)
-    #expect(screen.tabs[.low]?.count == 3)
+    #expect(screen.tabs[.high]?.isEmpty ?? true)
+    #expect(screen.tabs[.low]?.count == 4)
     #expect(screen.icon == .attention(count: 2))
     #expect(presenter.shownTab == .urgent)
 }

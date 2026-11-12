@@ -1,9 +1,9 @@
 {
   "schema": 4,
-  "generated": "2026-11-11T18:07:52.21448+01:00",
+  "generated": "2026-11-12T09:12:43.104866+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
-  "feed_checked": "2026-11-11T17:07:52.216244Z",
+  "feed_checked": "2026-11-12T08:12:43.107068Z",
   "feed_source": "folder",
   "stale": {},
   "missing": [],
@@ -37,21 +37,6 @@
       "tier": "notify",
       "finding_keys": [
         "malicious|npm|evil-pkg|/tmp/flare-fixture/code-malicious:package-lock.json|1.0.1|MAL-2024-1001"
-      ]
-    },
-    {
-      "action": {
-        "type": "update_os",
-        "title": "Update the Command Line Tools",
-        "command": "softwareupdate --list",
-        "steps": [
-          "Install the Command Line Tools update in System Settings, Software Update.",
-          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
-        ]
-      },
-      "tier": "top",
-      "finding_keys": [
-        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
       ]
     },
     {
@@ -91,6 +76,22 @@
       "tier": "list",
       "finding_keys": [
         "vuln|Homebrew|node|/tmp/flare-fixture/mac/root/opt/homebrew/Cellar/node/20.12.0|20.12.0|CVE-2024-27980"
+      ]
+    },
+    {
+      "action": {
+        "type": "update_os",
+        "title": "Update the Command Line Tools",
+        "command": "softwareupdate --list",
+        "steps": [
+          "Install the Command Line Tools update in System Settings, Software Update.",
+          "If there is none, Apple has not shipped a fix yet: install a current Python (brew install python, python.org or pyenv) and use it for your work.",
+          "Flare keeps this in the Low list, because only an update from Apple can fix this copy of Python."
+        ]
+      },
+      "tier": "list",
+      "finding_keys": [
+        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
       ]
     },
     {
@@ -161,7 +162,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -246,7 +247,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -325,7 +326,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -403,12 +404,13 @@
         "command": "softwareupdate --list",
         "steps": [
           "Install the Command Line Tools update in System Settings, Software Update.",
-          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
+          "If there is none, Apple has not shipped a fix yet: install a current Python (brew install python, python.org or pyenv) and use it for your work.",
+          "Flare keeps this in the Low list, because only an update from Apple can fix this copy of Python."
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
-      "tier": "top",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
+      "tier": "list",
       "blast": {
         "direct": false,
         "direct_known": false,
@@ -483,7 +485,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -582,7 +584,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -681,7 +683,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-11T18:07:52.21448+01:00",
+      "first_seen": "2026-11-12T09:12:43.104866+01:00",
       "tier": "list",
       "blast": {
         "direct": true,
@@ -912,69 +914,6 @@
       ]
     },
     {
-      "id": "runtime|apple|python|3.9",
-      "place": "mac",
-      "kind": "runtime",
-      "name": "python 3.9",
-      "location": "apple",
-      "when": "this_week",
-      "reason": {
-        "code": "may_be_behind",
-        "label": "May be behind on security fixes"
-      },
-      "not_sure": true,
-      "effort": {
-        "code": "update",
-        "label": "Update, a few min"
-      },
-      "action": {
-        "type": "update_os",
-        "title": "Update the Command Line Tools",
-        "command": "softwareupdate --list",
-        "steps": [
-          "Install the Command Line Tools update in System Settings, Software Update.",
-          "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
-        ]
-      },
-      "actions": [
-        {
-          "type": "update_os",
-          "title": "Update the Command Line Tools",
-          "command": "softwareupdate --list",
-          "steps": [
-            "Install the Command Line Tools update in System Settings, Software Update.",
-            "If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work."
-          ]
-        }
-      ],
-      "flaws": 1,
-      "critical": 0,
-      "finding_keys": [
-        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
-      ],
-      "counts": {
-        "exploited": 0,
-        "likely": 0,
-        "critical": 0,
-        "high": 1,
-        "medium": 0,
-        "low": 0,
-        "unknown": 0
-      },
-      "flaw_list": [
-        {
-          "id": "CVE-2024-6232",
-          "title": "Regular expression denial of service when parsing tar archives in CPython",
-          "level": "high",
-          "exploited": false,
-          "likely": false,
-          "fixed": "3.12.6",
-          "url": "",
-          "attack_url": ""
-        }
-      ]
-    },
-    {
       "id": "repo|/tmp/flare-fixture/code-npm/tools",
       "place": "code",
       "kind": "repo",
@@ -1130,6 +1069,71 @@
           "exploited": false,
           "likely": false,
           "fixed": "20.12.2",
+          "url": "",
+          "attack_url": ""
+        }
+      ]
+    },
+    {
+      "id": "runtime|apple|python|3.9",
+      "place": "mac",
+      "kind": "runtime",
+      "name": "python 3.9",
+      "location": "apple",
+      "when": "later",
+      "reason": {
+        "code": "may_be_behind",
+        "label": "May be behind on security fixes"
+      },
+      "not_sure": true,
+      "effort": {
+        "code": "update",
+        "label": "Update, a few min"
+      },
+      "action": {
+        "type": "update_os",
+        "title": "Update the Command Line Tools",
+        "command": "softwareupdate --list",
+        "steps": [
+          "Install the Command Line Tools update in System Settings, Software Update.",
+          "If there is none, Apple has not shipped a fix yet: install a current Python (brew install python, python.org or pyenv) and use it for your work.",
+          "Flare keeps this in the Low list, because only an update from Apple can fix this copy of Python."
+        ]
+      },
+      "actions": [
+        {
+          "type": "update_os",
+          "title": "Update the Command Line Tools",
+          "command": "softwareupdate --list",
+          "steps": [
+            "Install the Command Line Tools update in System Settings, Software Update.",
+            "If there is none, Apple has not shipped a fix yet: install a current Python (brew install python, python.org or pyenv) and use it for your work.",
+            "Flare keeps this in the Low list, because only an update from Apple can fix this copy of Python."
+          ]
+        }
+      ],
+      "flaws": 1,
+      "critical": 0,
+      "finding_keys": [
+        "vuln|Flare:runtime|python|/tmp/flare-fixture/mac/root/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Info.plist|3.9.6|CVE-2024-6232"
+      ],
+      "counts": {
+        "exploited": 0,
+        "likely": 0,
+        "critical": 0,
+        "high": 1,
+        "medium": 0,
+        "low": 0,
+        "unknown": 0
+      },
+      "flaw_list": [
+        {
+          "id": "CVE-2024-6232",
+          "title": "Regular expression denial of service when parsing tar archives in CPython",
+          "level": "high",
+          "exploited": false,
+          "likely": false,
+          "fixed": "3.12.6",
           "url": "",
           "attack_url": ""
         }

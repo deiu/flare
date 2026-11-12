@@ -8,7 +8,7 @@
 # The scan reads only golden layer 1 inputs and the frozen test feed, never
 # this Mac and never ~/Library/Application Support/Flare/:
 #   - mac-runtimes gives --root and --home (things on this Mac, with the time
-#     words this_week and later),
+#     word later; the Command Line Tools Python is later since R667),
 #   - code-npm and code-malicious give --folders (things in the code, with the
 #     time words today and later).
 # No single case has both places, so the scan takes the root and home of one

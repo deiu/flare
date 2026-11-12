@@ -243,14 +243,14 @@ func runtimeAction(c inventory.Component, typ string, fix match.Fix) (Action, bo
 	}
 	switch c.Runtime.Manager {
 	case managerApple:
+		// The steps name no other Python and leave out the Low step:
+		// only ApplyCommandLineToolsPython sees the scan and the tiers
+		// (R667).
 		return Action{
 			Type:    ActionUpdateOS,
-			Title:   "Update the Command Line Tools",
+			Title:   cltTitle,
 			Command: "softwareupdate --list",
-			Steps: []string{
-				"Install the Command Line Tools update in System Settings, Software Update.",
-				"If there is none, Apple has not shipped a fix yet: use a Python from python.org, Homebrew or pyenv for your work.",
-			},
+			Steps:   cltSteps(nil, false),
 		}, true
 	case managerGoToolchain:
 		return goToolchainAction(c, typ, fix.Version, toolchainScan{}), true

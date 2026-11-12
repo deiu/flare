@@ -603,6 +603,17 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// (R664). The raw components keep the version that each go.mod names;
 	// resolveStdlib gives Resolve a copy with the Go that builds it.
 	finding.ApplyGoToolchains(fs, comps, runtimes.ToolchainFolder(o.Home), codeReadInFull(clean, out.NotChecked))
+	// The Command Line Tools Python gets another Python of this Mac to work
+	// with, which only the scan knows (R667). The end-of-life data says which
+	// lines are supported. When the scan found that Python, BuildEOL above
+	// read the same rows and would have stopped the scan on an error, so an
+	// error here is not expected; without the data the pass only takes a
+	// higher line, which it can still prove.
+	pythonCycles, err := db.EOL("python")
+	if err != nil {
+		pythonCycles = nil
+	}
+	finding.ApplyCommandLineToolsPython(fs, comps, pythonCycles)
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
