@@ -523,7 +523,8 @@ struct ScanNowButton: View {
 /// as the popover observes the presenter, so it changes as soon as a read
 /// of the permission changes it. It is quiet, as the footer: Flare still
 /// shows everything in the popover, and the person may have said no on
-/// purpose.
+/// purpose. It shows nothing while Flare's own switch is off (R669): the
+/// person chose the quiet in Flare, and the line would nag.
 struct NotificationsOffLine: View {
     @ObservedObject var teller: Teller
     /// Called with the line that the person saw, so a permission that
@@ -531,7 +532,7 @@ struct NotificationsOffLine: View {
     let action: (NotificationsOff) -> Void
 
     var body: some View {
-        if let line = NotificationsOff(teller.permission) {
+        if case .needed(let line)? = MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission) {
             content(line)
         }
     }

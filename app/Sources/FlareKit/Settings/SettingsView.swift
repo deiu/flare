@@ -25,8 +25,9 @@ public struct SettingsView: View {
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
     /// `store` and calls `timeChanged` after each change; `login` is the
-    /// start at login setting; `teller` and `notificationsButton` give the
-    /// notification state and its button. `folders` is the Code folders
+    /// start at login setting; `teller` holds the switch "Notifications"
+    /// (R669) and the macOS state, and `notificationsButton` is the button
+    /// of that state. `folders` is the Code folders
     /// tab and `agent` the Agent access tab; nil leaves a tab out, in a
     /// build without the engine, where no command can run. `presenter` gives
     /// the last scan output to the Health tab, which counts ages from `now`

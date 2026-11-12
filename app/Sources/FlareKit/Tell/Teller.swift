@@ -3,7 +3,9 @@ import Foundation
 // The Teller decides when a run may record its notifications as sent, and
 // shows the banner of a scan that recorded (app stages 3 and 4 plan, Task 5;
 // rulings R180, R187 and R188). The spec's anti-goal rules it: the app must
-// never record a notification as sent that the person did not see.
+// never record a notification as sent that the person did not see. Flare's
+// own switch "Notifications" (R669) joins the permission here, in the one
+// gate, so no caller can forget it.
 
 /// Teller reads the notification permission for each run that may record,
 /// and posts the banner of each scan that recorded. It never sees the output
@@ -12,9 +14,16 @@ import Foundation
 @MainActor
 public final class Teller: ObservableObject {
     /// The permission as macOS said it at the last read. The main view shows
-    /// "Notifications are off" from it (Task 10). A read that timed out does
-    /// not change it, because macOS said nothing then.
+    /// "Notifications are off" from it (Task 10) while the switch is on
+    /// (R669). A read that timed out does not change it, because macOS
+    /// said nothing then.
     @Published public private(set) var permission: NotifyPermission
+
+    /// switchOn is Flare's own switch "Notifications" of the General tab
+    /// (R669). Off acts as a macOS "no": the gate gives false, so no scan
+    /// records and no summary or alert runs, and the popover line does not
+    /// show, because the person chose the quiet.
+    @Published public private(set) var switchOn: Bool
 
     /// permissionLimit is how long the gate waits for macOS to say the
     /// permission (ruling R210). The scheduler waits for the gate before
@@ -23,6 +32,9 @@ public final class Teller: ObservableObject {
     nonisolated public static let permissionLimit: Duration = .seconds(10)
 
     private let notifier: (any Notifying)?
+    /// Where the switch is kept; nil keeps it in memory only, for tests and
+    /// previews, so they never read the app's defaults.
+    private let store: (any ChoiceStore)?
     // The clock is kept as its sleep only, as in Scheduler, so the class
     // needs no generic parameter for the clock type.
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -30,12 +42,15 @@ public final class Teller: ObservableObject {
 
     /// Makes a teller for `notifier`; nil is a build without an app bundle,
     /// which can never show a notification, so its runs never record. The
+    /// switch is read from and saved to `store`; nil reads as on. The
     /// `clock` times the wait for the permission (`limit`).
     public init(
-        notifier: (any Notifying)?, clock: some Clock<Duration> = ContinuousClock(),
-        limit: Duration = Teller.permissionLimit
+        notifier: (any Notifying)?, store: (any ChoiceStore)? = nil,
+        clock: some Clock<Duration> = ContinuousClock(), limit: Duration = Teller.permissionLimit
     ) {
         self.notifier = notifier
+        self.store = store
+        switchOn = store.map(NotificationSetting.isOn(in:)) ?? true
         self.sleep = { try await clock.sleep(for: $0) }
         self.limit = limit
         // Without a notifier nothing can show, which is what "off" means to
@@ -45,11 +60,13 @@ public final class Teller: ObservableObject {
 
     /// start reads the permission at launch and asks the person once, when
     /// macOS has not asked yet. The app does not wait for it before the first
-    /// scan: that scan reads the gate as it stands and may run dry.
+    /// scan: that scan reads the gate as it stands and may run dry. With the
+    /// switch off it does not ask: a macOS dialog would contradict the
+    /// person's choice (R669). The "Allow" button of the switch row asks.
     public func start() async {
         guard let notifier, let now = await readPermission(notifier) else { return }
         keep(now)
-        if now == .notAsked {
+        if now == .notAsked && switchOn {
             keep(await notifier.askPermission())
         }
     }
@@ -74,6 +91,20 @@ public final class Teller: ObservableObject {
         keep(now)
     }
 
+    /// setSwitch saves Flare's own switch and tells the observers, so the
+    /// popover line follows at once. A set to the same value does nothing,
+    /// so a redraw never tells the observers. Turning it on never asks
+    /// macOS: the switch row then shows the macOS state with its button.
+    /// The due findings that no scan recorded while it was off alert at the
+    /// next scan that records, as after a change in System Settings.
+    public func setSwitch(_ on: Bool) {
+        guard on != switchOn else { return }
+        switchOn = on
+        if let store {
+            NotificationSetting.set(on, in: store)
+        }
+    }
+
     /// keep sets the permission only when it changed. A published value
     /// tells its observers at each set, also with the same value, and the
     /// permission is read before each scan, for the summary and each time a
@@ -84,16 +115,18 @@ public final class Teller: ObservableObject {
         }
     }
 
-    /// mayRecord is the gate of every run that records: true only when macOS
-    /// says now that Flare may show its notifications (ruling R180). The
-    /// answer is never kept, because the person can turn notifications off
-    /// at any time. When macOS does not answer within `limit`, the run is
-    /// dry (ruling R210): a dry scan loses nothing, and the next one asks
-    /// again.
+    /// mayRecord is the gate of every run that records: true only when
+    /// Flare's own switch is on (R669) and macOS says now that Flare may show
+    /// its notifications (ruling R180). The answer is never kept, because the
+    /// person can turn notifications off at any time. When macOS does not
+    /// answer within `limit`, the run is dry (ruling R210): a dry scan loses
+    /// nothing, and the next one asks again.
     public func mayRecord() async -> Bool {
-        guard let notifier, let now = await readPermission(notifier) else { return false }
+        guard switchOn, let notifier, let now = await readPermission(notifier) else { return false }
         keep(now)
-        return now == .allowed
+        // The read can take up to `limit`, and the person can turn the
+        // switch off in that time.
+        return now == .allowed && switchOn
     }
 
     /// scanFinished shows the banner of a scan that recorded. It gives false
@@ -113,7 +146,9 @@ public final class Teller: ObservableObject {
             // minutes. A person who turned banners off since then would get
             // the alert only in the Notification Center list, which is not a
             // notification that the person saw (ruling R212). The read has
-            // the limit of the gate; no answer counts as not allowed.
+            // the limit of the gate; no answer counts as not allowed. A switch
+            // that the person turned off while the scan ran posts nothing
+            // too, and the footer then says what may be missed (R669).
             guard await mayRecord() else { return false }
             return await post(content)
         case .locked:

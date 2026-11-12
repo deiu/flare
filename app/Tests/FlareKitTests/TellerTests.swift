@@ -223,3 +223,85 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     #expect(notifier.posted.isEmpty)
     #expect(teller.permission == .denied)
 }
+
+// R669: Flare's own switch "Notifications" is on until the person turns it
+// off, and the choice outlives a relaunch, which makes a new teller on the
+// same store.
+@MainActor
+@Test func theNotificationsSwitchIsOnUntilThePersonTurnsItOff() {
+    let store = DictStore()
+    #expect(Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock()).switchOn)
+    Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock()).setSwitch(false)
+    let relaunched = Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock())
+    #expect(!relaunched.switchOn)
+    relaunched.setSwitch(true)
+    #expect(Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock()).switchOn)
+}
+
+// R669: with the switch off a scan runs dry even when macOS allows the
+// notifications, so the engine records nothing that the person does not
+// see. Turned on again, the next scan records, so the due alerts that were
+// not recorded come then, as after a change in System Settings.
+@MainActor
+@Test func theSwitchOffMakesEveryScanDryUntilItIsOnAgain() async throws {
+    let notifier = FakeNotifier(.allowed)
+    let teller = Teller(notifier: notifier, store: DictStore(), clock: TestClock())
+    let runner = ScriptedRunner([], fallback: .output(try bannerOutput()))
+    let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: teller.mayRecord)
+    var results = 0
+    scheduler.onResult = { _, _, _ in results += 1 }
+
+    teller.setSwitch(false)
+    scheduler.scanNow()
+    await eventually("the dry scan") { results == 1 }
+    teller.setSwitch(true)
+    scheduler.scanNow()
+    await eventually("the recording scan") { results == 2 }
+
+    #expect(runner.records == [false, true])
+}
+
+// R669: a person who turned the switch off while a scan recorded gets no
+// banner, and the footer says that a notification may be missed, as for a
+// permission turned off during the scan (R212).
+@MainActor
+@Test func theSwitchTurnedOffDuringTheScanPostsNothing() async throws {
+    let notifier = FakeNotifier(.allowed)
+    let teller = Teller(notifier: notifier, store: DictStore(), clock: TestClock())
+    #expect(await teller.mayRecord())
+    teller.setSwitch(false)
+    #expect(await teller.scanFinished(.output(try bannerOutput()), recorded: true) == false)
+    #expect(notifier.posted.isEmpty)
+}
+
+// R669: with the switch off, the launch does not show the macOS dialog,
+// which would contradict the person's choice. The "Allow" button of the
+// switch row asks when the person turns it on.
+@MainActor
+@Test func theLaunchDoesNotAskWhileTheSwitchIsOff() async {
+    let notifier = FakeNotifier(.notAsked, answer: .allowed)
+    let store = DictStore()
+    NotificationSetting.set(false, in: store)
+    let teller = Teller(notifier: notifier, store: store, clock: TestClock())
+    await teller.start()
+    #expect(notifier.asked == 0)
+    #expect(teller.permission == .notAsked)
+}
+
+// R669: the read of the permission can take up to 10 seconds (R210). A
+// person who turns the switch off in that time gets a dry run, even when
+// macOS then says that Flare may show its notifications.
+@MainActor
+@Test func theSwitchTurnedOffDuringTheReadGivesADryRun() async {
+    let notifier = FakeNotifier(.allowed)
+    let teller = Teller(notifier: notifier, store: DictStore(), clock: TestClock())
+    let gate = Gate()
+    notifier.permissionGate = gate
+    var answer: Bool?
+    Task { answer = await teller.mayRecord() }
+    await settle()
+    teller.setSwitch(false)
+    gate.open()
+    await eventually("the gate") { answer != nil }
+    #expect(answer == false)
+}

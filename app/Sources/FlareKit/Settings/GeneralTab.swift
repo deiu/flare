@@ -1,9 +1,10 @@
 import SwiftUI
 
 // The General tab of the Settings window (app stages 3 and 4 plan, Task 14;
-// rulings R193 and R194): the time of the daily summary, and whether Flare
-// may show its notifications, with the button of the popover line (Task 10,
-// ruling R198), and start at login (Task 15, ruling R197).
+// rulings R193 and R194): Flare's own switch "Notifications" with the macOS
+// state and the button of the popover line (Task 10, rulings R198 and R669),
+// the time of the daily summary, start at login (Task 15, ruling R197) and
+// the switch "Scan when something changes" (R598).
 
 /// settingsWidth is the width of the Settings window's content in points.
 public let settingsWidth: CGFloat = 480
@@ -25,9 +26,9 @@ struct GeneralTab: View {
 
     /// Makes the tab. The summary time is read from and saved to `store`,
     /// and each change calls `timeChanged`, so the running summary loop reads
-    /// it at once. `login` is the start at login setting. `teller` gives
-    /// the notification state, and its button calls `notificationsButton` as
-    /// the popover's line does.
+    /// it at once. `login` is the start at login setting. `teller` holds
+    /// the switch "Notifications" and the macOS state, and the button of
+    /// that state calls `notificationsButton` as the popover's line does.
     init(
         store: any ChoiceStore, teller: Teller?, login: LoginModel,
         notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void,
@@ -44,35 +45,16 @@ struct GeneralTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Daily summary at")
-                        .font(Theme.font(13, .medium))
-                        .foregroundStyle(Theme.text)
-                    Text("Flare tells you then what is new.")
-                        .font(Theme.font(12))
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
-                // The native picker follows the Mac's choice of a 12 or 24
-                // hour clock, and takes typed digits and the arrow keys, so
-                // any minute is quick to set (ruling R194). It shows and sets
-                // the time in GMT, as the picker date is made (see
-                // SummaryTime.pickerDate), so no time zone or daylight saving
-                // change can move the hour that the person sees.
-                DatePicker("Daily summary at", selection: pickerTime, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .datePickerStyle(.stepperField)
-                    .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
-                    .environment(\.calendar, SummaryTime.pickerCalendar)
+            // The switch comes first, because the summary below it depends
+            // on it (R669).
+            if let teller {
+                NotificationsRow(teller: teller, action: notificationsButton)
+                FollowingSummaryRow(teller: teller, time: pickerTime)
+            } else {
+                SummaryRow(time: pickerTime, switchOn: true, ruleOnTop: false)
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             LoginRow(login: login)
             ScanOnChangeRow(store: store, changed: scanOnChange)
-            if let teller {
-                NotificationsState(teller: teller, action: notificationsButton)
-            }
         }
         .padding(.vertical, 8)
         .frame(width: settingsWidth, alignment: .topLeading)
@@ -80,7 +62,15 @@ struct GeneralTab: View {
         .foregroundStyle(Theme.text)
         // The person can change login items in System Settings, so the
         // toggle reads the system each time the tab shows (ruling R197).
-        .onAppear { login.refresh() }
+        // The same holds for the notification permission, so the macOS line
+        // of the switch row is true when the person looks (R669). The read
+        // never asks.
+        .onAppear {
+            login.refresh()
+            if let teller {
+                Task { await teller.refreshPermission() }
+            }
+        }
     }
 
     /// pickerTime binds the picker to the stored time. A change saves the
@@ -123,32 +113,182 @@ extension SummaryTime {
     }
 }
 
-/// NotificationsState says whether Flare may show its notifications. When
-/// it may not, it is the line of the popover with its button (ruling R198);
-/// when it may, it says so, because the Settings window is where the person
-/// looks for the state, and an empty place would say nothing (ruling R239).
-struct NotificationsState: View {
+/// SummaryRow is the time of the daily summary. While Flare's switch
+/// "Notifications" is off, no summary shows (R669), so the picker is
+/// disabled and the line says why; the stored time stays for when the person
+/// turns the switch on again.
+struct SummaryRow: View {
+    let time: Binding<Date>
+    let switchOn: Bool
+    /// False when macOS does not show Flare's notifications; the line then
+    /// says where to turn them on.
+    var macOSAllows = true
+    /// False for the first row of the tab, which has no rule above it.
+    let ruleOnTop: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Daily summary at")
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(switchOn ? Theme.text : Theme.muted)
+                Text(line)
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+            // The native picker follows the Mac's choice of a 12 or 24
+            // hour clock, and takes typed digits and the arrow keys, so
+            // any minute is quick to set (ruling R194). It shows and sets
+            // the time in GMT, as the picker date is made (see
+            // SummaryTime.pickerDate), so no time zone or daylight saving
+            // change can move the hour that the person sees.
+            DatePicker("Daily summary at", selection: time, displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                .datePickerStyle(.stepperField)
+                .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
+                .environment(\.calendar, SummaryTime.pickerCalendar)
+                .disabled(!switchOn)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .overlay(alignment: .top) {
+            if ruleOnTop { Rule() }
+        }
+    }
+
+    /// line is the help line: what the summary does, or what keeps it from
+    /// showing.
+    private var line: String {
+        if !switchOn { return "Turn on notifications to get the summary." }
+        if !macOSAllows { return "Turn on notifications in macOS to get the summary." }
+        return "Flare tells you then what is new."
+    }
+}
+
+/// FollowingSummaryRow is the summary row that follows the switch of
+/// `teller`, so the picker turns off and on with it.
+struct FollowingSummaryRow: View {
     @ObservedObject var teller: Teller
+    let time: Binding<Date>
+
+    var body: some View {
+        SummaryRow(
+            time: time, switchOn: teller.switchOn, macOSAllows: teller.permission == .allowed, ruleOnTop: true)
+    }
+}
+
+/// NotificationsRow is Flare's own switch "Notifications" (R669), with the
+/// macOS state under it while the switch is on: a quiet line when macOS
+/// shows Flare's notifications, and else a line in the warning color with
+/// the button of the popover line (R198). It replaces the separate state
+/// row of R239, which would say the same thing twice.
+///
+/// The Settings window takes the height of a tab when the tab shows and
+/// does not grow later (R296). The macOS line comes and goes with the switch
+/// and the permission, so the row holds hidden copies of its tallest states
+/// and keeps one height in every state; nothing is cut when the person
+/// turns the switch on with the window open. The spare height is under the
+/// visible row.
+struct NotificationsRow: View {
+    @ObservedObject var teller: Teller
+    /// Called with the line that the person saw, so a permission that
+    /// changes between the drawing and the click cannot change the action.
     let action: (NotificationsOff) -> Void
 
     var body: some View {
-        if NotificationsOff(teller.permission) == nil {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "bell")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.quiet)
-                Text("Notifications are on.")
-                    .font(Theme.font(12))
-                    .foregroundStyle(Theme.soft)
-                Spacer(minLength: 0)
+        // The row is pinned to the top and the spare height is under it, so
+        // the switch stays in one place in every state and a second click
+        // does not miss it.
+        ZStack(alignment: .topLeading) {
+            // The copies are laid out only to be measured: they are never
+            // drawn, hit or read by VoiceOver, and disabled, so the Tab key
+            // never stops on their switches and buttons.
+            Group {
+                content(on: true, line: .needed(.turnOn), isOn: .constant(true))
+                content(on: true, line: .needed(.allow), isOn: .constant(true))
+                content(on: false, line: nil, isOn: .constant(false))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .overlay(alignment: .top) { Rule() }
-        } else {
-            NotificationsOffLine(teller: teller, action: action)
+            .hidden()
+            .disabled(true)
+            .accessibilityHidden(true)
+            content(
+                on: teller.switchOn,
+                line: MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission),
+                isOn: binding)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+    }
+
+    private func content(on: Bool, line: MacNotificationsLine?, isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notifications")
+                        .font(Theme.font(13, .medium))
+                        .foregroundStyle(Theme.text)
+                    Text(
+                        on
+                            ? "Flare tells you about urgent flaws, sends the daily summary and tells you when scans stop."
+                            : "Flare sends no notifications. The menu bar icon and the list still show every flaw."
+                    )
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Toggle("Notifications", isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+            if let line {
+                macLine(line)
+            }
+        }
+    }
+
+    private func macLine(_ line: MacNotificationsLine) -> some View {
+        let color = line == .allowed ? Theme.quiet : Theme.apricot
+        return HStack(alignment: .center, spacing: 8) {
+            Image(systemName: line == .allowed ? "bell" : "bell.slash")
+                .font(.system(size: 11))
+                .foregroundStyle(color)
+            Text(line.sentence)
+                .font(Theme.font(12))
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if case .needed(let off) = line {
+                Button { action(off) } label: {
+                    Text(off.button)
+                        .font(Theme.font(12, .medium))
+                        .foregroundStyle(Theme.soft)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+        }
+    }
+
+    /// binding saves the switch through the teller, which the gate and the
+    /// popover line read. Turning it on reads the permission again, so the
+    /// macOS line is true at once; the read never asks.
+    private var binding: Binding<Bool> {
+        Binding(
+            get: { teller.switchOn },
+            set: { value in
+                guard value != teller.switchOn else { return }
+                teller.setSwitch(value)
+                if value {
+                    Task { await teller.refreshPermission() }
+                }
+            })
     }
 }
 

@@ -536,3 +536,23 @@ func aNewTimeAfterTodaysRunWaitsForTomorrow(name: String, hour: Int, minute: Int
     await rig.loop.check()
     #expect(rig.notifier.posted.map(\.thingID) == ["docker|containers|web:1"])
 }
+
+// R669: with Flare's switch "Notifications" off, the due summary does not
+// run, so the engine records nothing and nothing shows, and the day does not
+// count. Turned on again, the next check runs that day's summary, as after
+// a change of the macOS permission (R180).
+@MainActor
+@Test func theSwitchOffHoldsTheSummaryUntilItIsOnAgain() async throws {
+    let rig = try Rig(
+        now: at(6, 9), lastRun: at(5, 9), lastScan: at(6, 8), fallback: .summary(try dueSummary()))
+    rig.teller.setSwitch(false)
+    await rig.loop.check()
+    #expect(rig.summaries.calls == 0)
+    #expect(rig.notifier.posted.isEmpty)
+    #expect(rig.store.string(forKey: "summaryLastRun") == String(at(5, 9).timeIntervalSince1970))
+
+    rig.teller.setSwitch(true)
+    await rig.loop.check()
+    #expect(rig.summaries.records == [true])
+    #expect(rig.notifier.posted == [try #require(summaryNotification(try dueSummary(), things: []))])
+}

@@ -47,3 +47,20 @@ func turnOnOpensTheNotificationSettingsOfFlare(
     #expect(tried == wantTried, "\(name)")
     #expect(opened == wantOpened, "\(name)")
 }
+
+// R669: the one pick of what Flare says about the macOS permission, for the
+// switch row of the General tab and for the popover line. With Flare's own
+// switch off nothing shows, whatever macOS says, so the popover does not
+// nag a person who chose the quiet.
+@Test(arguments: [
+    ("allowed gives the quiet line", true, NotifyPermission.allowed, MacNotificationsLine?.some(.allowed)),
+    ("a no opens System Settings", true, .denied, .some(.needed(.turnOn))),
+    ("not asked asks", true, .notAsked, .some(.needed(.allow))),
+    ("the switch off gives no line", false, .denied, .none),
+    ("the switch off gives no line when allowed", false, .allowed, .none),
+])
+func theMacLineFollowsTheSwitchAndThePermission(
+    name: String, switchOn: Bool, permission: NotifyPermission, want: MacNotificationsLine?
+) {
+    #expect(MacNotificationsLine(switchOn: switchOn, permission: permission) == want, "\(name)")
+}

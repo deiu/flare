@@ -154,8 +154,9 @@ final class AppModel: ObservableObject {
     /// left it.
     let router = PopoverRouter()
     /// The teller decides when a scan may record its notifications as sent,
-    /// and shows the banner of a scan that recorded.
-    let teller = Teller(notifier: AppDelegate.notifier)
+    /// and shows the banner of a scan that recorded. It keeps the switch
+    /// "Notifications" of the General tab in the app's defaults (R669).
+    let teller = Teller(notifier: AppDelegate.notifier, store: DefaultsChoiceStore())
     /// The editor list of a repo reads the real Mac (Launch Services) and
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
@@ -381,9 +382,9 @@ final class AppModel: ObservableObject {
                 await summaries.check()
             }
         }
-        // macOS asks the person at the first launch. The first scan does not
-        // wait for the answer: it reads the gate as it stands and may run
-        // dry.
+        // macOS asks the person at the first launch, while the switch
+        // "Notifications" is on (R669). The first scan does not wait for the
+        // answer: it reads the gate as it stands and may run dry.
         Task { [teller] in
             await teller.start()
         }

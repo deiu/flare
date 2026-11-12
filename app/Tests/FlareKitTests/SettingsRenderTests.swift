@@ -37,28 +37,51 @@ private func renderSettings(_ view: some View, name: String) throws -> CGSize {
     return hosting.bounds.size
 }
 
-// The General tab shows the stored summary time, start at login and the
-// notification state, with the button when notifications are off (Task 14)
-// and the line of each login state that needs one (Task 15). The last row
-// is a register that failed outside the Applications folder (ruling R245).
-// The time is 18:30, so the PNG shows whether the picker keeps the hour and
-// the minute. The last row has the switch "Scan when something changes" off.
+// The General tab shows the switch "Notifications" with the macOS state
+// under it (R669), the stored summary time, start at login and the switch
+// "Scan when something changes". The macOS line is quiet when macOS allows
+// Flare's notifications and has its button when it does not; with the
+// switch off it does not show, and the summary picker is off. The login
+// rows show the line of each login state that needs one (Task 15); one is a
+// register that failed outside the Applications folder (ruling R245). The
+// time is 18:30, so the PNG shows whether the picker keeps the hour and the
+// minute. The last row has the switch "Scan when something changes" off.
 @MainActor
 @Test(arguments: [
-    (NotifyPermission.allowed, LoginState.off, false, false, "settings-general"),
-    (.denied, .off, false, false, "settings-general-notifications-off"),
-    (.allowed, .on, false, false, "settings-general-login-on"),
-    (.allowed, .needsApproval, false, false, "settings-general-login-needs-approval"),
-    (.allowed, .off, true, false, "settings-general-login-outside-applications"),
-    (.allowed, .off, false, true, "settings-general-scan-on-change-off"),
-])
+    (NotifyPermission.allowed, true, LoginState.off, false, false, "settings-general"),
+    (.denied, true, .off, false, false, "settings-general-macos-denied"),
+    (.notAsked, true, .off, false, false, "settings-general-macos-not-asked"),
+    (.denied, false, .off, false, false, "settings-general-notifications-off"),
+    (.allowed, true, .on, false, false, "settings-general-login-on"),
+    (.allowed, true, .needsApproval, false, false, "settings-general-login-needs-approval"),
+    (.allowed, true, .off, true, false, "settings-general-login-outside-applications"),
+    (.allowed, true, .off, false, true, "settings-general-scan-on-change-off"),
+] as [(NotifyPermission, Bool, LoginState, Bool, Bool, String)])
 func theGeneralTabRenders(
-    permission: NotifyPermission, login: LoginState, failedOutside: Bool, scanOff: Bool, name: String
+    permission: NotifyPermission, notifications: Bool, login: LoginState, failedOutside: Bool, scanOff: Bool,
+    name: String
 ) async throws {
+    let size = try await renderGeneralTab(
+        permission: permission, notifications: notifications, login: login, failedOutside: failedOutside,
+        scanOff: scanOff, name: name)
+    #expect(size.width == settingsWidth)
+    // The notifications row, the summary row, the login row and the scan
+    // row, each at least 44 points.
+    #expect(size.height >= 4 * 44)
+}
+
+/// renderGeneralTab draws the General tab with the given states and gives
+/// its size.
+@MainActor
+private func renderGeneralTab(
+    permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
+    scanOff: Bool = false, name: String
+) async throws -> CGSize {
     let store = DictStore()
     EventScanSetting.set(!scanOff, in: store)
+    NotificationSetting.set(notifications, in: store)
     SummaryTime(hour: 18, minute: 30).save(to: store)
-    let teller = Teller(notifier: FakeNotifier(permission), clock: TestClock())
+    let teller = Teller(notifier: FakeNotifier(permission), store: store, clock: TestClock())
     await teller.refreshPermission()
     let control = FakeLoginControl(login)
     let model = LoginModel(control: control, app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
@@ -68,11 +91,21 @@ func theGeneralTabRenders(
     }
     let tab = GeneralTab(
         store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
-    let size = try renderSettings(tab, name: name)
-    #expect(size.width == settingsWidth)
-    // The summary row, the login row and the notification line, each at
-    // least 44 points.
-    #expect(size.height >= 3 * 44)
+    return try renderSettings(tab, name: name)
+}
+
+// R296: the Settings window takes the height of the tab when the tab shows
+// and does not grow later. The macOS line comes and goes with the switch and
+// the permission, so the tab must keep one height in each of their states,
+// or a line would be cut when the person turns the switch on.
+@MainActor
+@Test func theGeneralTabKeepsOneHeightInEveryNotificationState() async throws {
+    var heights: [CGFloat] = []
+    for (permission, on) in [(NotifyPermission.allowed, true), (.denied, true), (.notAsked, true), (.allowed, false)] {
+        let name = "settings-general-height-\(permission)-\(on ? "on" : "off")"
+        heights.append(try await renderGeneralTab(permission: permission, notifications: on, name: name).height)
+    }
+    #expect(Set(heights).count == 1, "heights: \(heights)")
 }
 
 // The gear of the Settings window sits in the popover header (Task 14). The

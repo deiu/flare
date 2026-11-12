@@ -78,7 +78,7 @@ The plan `docs/superpowers/plans/2026-11-05-things.md` built all of these in the
 
 The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). Their app work is built in stage 3 (plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`): the banner of each scan that records, the daily summary at 9:00 (the person chooses the time in the General tab of the Settings window, R194), the app's own "Flare cannot see" alert, and the line "Notifications are off" in the popover. `app/Tests/FlareKitTests/TellRenderTests.swift` draws that line to the temporary folder; no stage 3 render is in `renders/`.
 
-Stage 4 is built in the same plan: the Settings window, opened from the gear in the popover header, with the tabs General (the summary time, the notification state, start at login), Code folders, Agent access and Health. `app/Tests/FlareKitTests/SettingsRenderTests.swift` draws the tabs to the temporary folder; no stage 4 render is in `renders/`.
+Stage 4 is built in the same plan: the Settings window, opened from the gear in the popover header, with the tabs General (the switch "Notifications" with the macOS state, the summary time, start at login), Code folders, Agent access and Health. `app/Tests/FlareKitTests/SettingsRenderTests.swift` draws the tabs to the temporary folder; no stage 4 render is in `renders/`.
 
 ## The popover redesign
 

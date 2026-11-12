@@ -19,6 +19,8 @@ private enum BlindStep: Sendable {
     case permission(NotifyPermission)
     /// Whether macOS refuses the posts from now on.
     case failPosts(Bool)
+    /// Flare's own switch "Notifications" from now on (R669).
+    case switchOn(Bool)
     /// The app quits and starts again: a new watch on the same store.
     case relaunch
 }
@@ -90,6 +92,12 @@ private func hour(_ h: Double) -> Date {
         name: "an alert without permission is not given and comes later",
         steps: [.output(0), .failure(73), .permission(.denied), .failure(85), .permission(.allowed), .failure(97)],
         want: [4]),
+    // R669: with Flare's own switch off, the alert does not show; it
+    // comes at a failure after the switch is on again.
+    BlindRow(
+        name: "an alert with the switch off is not given and comes later",
+        steps: [.output(0), .failure(73), .switchOn(false), .failure(85), .switchOn(true), .failure(97)],
+        want: [4]),
     BlindRow(
         name: "an alert that macOS refused comes later",
         steps: [.output(0), .failure(73), .failPosts(true), .failure(85), .failPosts(false), .failure(97)],
@@ -108,6 +116,7 @@ private func theBlindWatchAlertsOncePerEpisode(row: BlindRow) async {
         case .failure(let h): await watch.scanFailed(at: hour(h))
         case .permission(let permission): notifier.current = permission
         case .failPosts(let fail): notifier.failPosts = fail
+        case .switchOn(let on): teller.setSwitch(on)
         case .relaunch: watch = BlindWatch(store: store, teller: teller)
         }
     }

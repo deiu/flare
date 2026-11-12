@@ -3,10 +3,13 @@ import Foundation
 // The line "Notifications are off" of the main view and what its button does
 // (app stages 3 and 4 plan, Task 10; ruling R198). With ruling R180, a scan
 // records only when Flare may show its notifications, so a person who said
-// no would otherwise get no word that Flare stays quiet.
+// no would otherwise get no word that Flare stays quiet. A person who turned
+// Flare's own switch off chose the quiet, so the line does not show then
+// (R669).
 
 /// NotificationsOff is the line that the main view shows when Flare may not
-/// show its notifications, named by its button.
+/// show its notifications, while the switch "Notifications" is on (R669),
+/// named by its button.
 public enum NotificationsOff: Sendable, Equatable {
     /// macOS has not asked the person yet: "Allow" asks. This is also the
     /// state when the read at launch got no answer within its limit, so the
@@ -35,6 +38,56 @@ public enum NotificationsOff: Sendable, Equatable {
         switch self {
         case .allow: "Allow"
         case .turnOn: "Turn on"
+        }
+    }
+}
+
+/// NotificationSetting is Flare's own switch "Notifications" in the General
+/// tab (R669). It is on until the person turns it off, so only `off` is
+/// stored, as for EventScanSetting. Off acts as a macOS "no" (R180): the
+/// Teller's gate reads it first, so no run records and nothing is posted.
+public enum NotificationSetting {
+    public static let key = "notifications"
+
+    public static func isOn(in store: any ChoiceStore) -> Bool {
+        store.string(forKey: key) != "off"
+    }
+
+    public static func set(_ on: Bool, in store: any ChoiceStore) {
+        store.set(on ? nil : "off", forKey: key)
+    }
+}
+
+/// MacNotificationsLine is what Flare says about the macOS permission, for
+/// the switch row of the General tab and for the popover (R669). The
+/// popover shows only `needed`, with the words of R198; the switch row shows
+/// both. There is no line while the person has turned Flare's own switch
+/// off: then Flare is quiet by choice, and a reminder to allow macOS
+/// notifications would nag.
+public enum MacNotificationsLine: Sendable, Equatable {
+    /// macOS shows Flare's notifications.
+    case allowed
+    /// macOS does not show them; the button of the line says how to change
+    /// that.
+    case needed(NotificationsOff)
+
+    /// Makes the line for Flare's switch and the macOS permission; nil when
+    /// the switch is off.
+    public init?(switchOn: Bool, permission: NotifyPermission) {
+        guard switchOn else { return nil }
+        if let off = NotificationsOff(permission) {
+            self = .needed(off)
+        } else {
+            self = .allowed
+        }
+    }
+
+    /// The sentence of the switch row.
+    public var sentence: String {
+        switch self {
+        case .allowed: "macOS allows Flare's notifications."
+        case .needed(.allow): "macOS has not asked you yet. Allow Flare's notifications to get them."
+        case .needed(.turnOn): "macOS does not show Flare's notifications. Turn them on in System Settings."
         }
     }
 }
