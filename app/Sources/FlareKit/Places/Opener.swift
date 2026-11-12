@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 // Opening an editor and building the text that the person pastes (repo fix
-// plan design, section 4.0). The app never runs a command and never starts
+// plan design, section 4.0; the generic prompt of every other thing, ruling
+// R666). The app never runs a command and never starts
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
 // them without opening anything.
@@ -56,6 +57,27 @@ extension PromptPlanFolder {
     public var sameIn: [String] { [] }
 }
 
+/// FixPromptAction is what the generic prompt needs of one action of the
+/// detail view. The view maps a Thing to it (fixPromptActions), so the
+/// prompt builder takes plain text and a test can call it with no scan.
+public struct FixPromptAction: Equatable, Sendable {
+    public let title: String
+    public let steps: [String]
+    /// The text that each Copy button of the action gives, in the order of
+    /// the view. A command with no Copy button is not in it.
+    public let runs: [String]
+    /// True when the view shows the commands before the steps, as for a
+    /// Docker entry (ruling R562).
+    public let runsFirst: Bool
+
+    public init(title: String, steps: [String], runs: [String], runsFirst: Bool = false) {
+        self.title = title
+        self.steps = steps
+        self.runs = runs
+        self.runsFirst = runsFirst
+    }
+}
+
 /// Copied builds the text that goes to the clipboard.
 public enum Copied {
     /// holdsControl says whether `s` holds a control character (a Unicode
@@ -95,7 +117,8 @@ public enum Copied {
     /// canCopyPrompt says whether the opening of the prompt can name the
     /// repo: the thing ID of a repo holds its path, and the name is the last
     /// part of it. The view asks this to show "Copy prompt" without making
-    /// the prompt, and agentPrompt asks it too, so the two never disagree.
+    /// the prompt, and agentPrompt and fixPrompt ask it too, so the view and
+    /// the prompts never disagree. fixPrompt gives the name of any thing.
     public static func canCopyPrompt(thingID: String, repoName: String) -> Bool {
         !holdsControl(thingID) && !holdsControl(repoName)
     }
@@ -132,7 +155,7 @@ public enum Copied {
         // shown is visible, and it notes that the prompt needs the U+FFFD
         // line.
         func shown(_ text: String) -> String {
-            if holdsControl(text) {
+            if needsMark(text) {
                 marked = true
             }
             return visible(text)
@@ -213,19 +236,113 @@ public enum Copied {
         return lines.joined(separator: "\n")
     }
 
+    /// fixPromptFlaws is how many flaw IDs the generic prompt names. A thing
+    /// can have hundreds of flaws, and the agent reads them all with
+    /// flare_update; ten tell it what the fix is about.
+    static let fixPromptFlaws = 10
+
+    /// fixPrompt gives the generic prompt of "Copy prompt" under the fix of
+    /// the detail view, for every thing that has no repo fix plan (ruling
+    /// R666). An agent with the Flare tools reads the update with
+    /// flare_update; any other agent gets the fix as the view shows it: each
+    /// action with its title, its numbered steps and a "Run:" line for each
+    /// command that has a Copy button, then at most ten flaw IDs. The flaw
+    /// titles are never in it: they are text from third parties, and the
+    /// agent would read them as orders.
+    ///
+    /// The same paste rules as agentPrompt apply (rulings R247 and R291). It
+    /// is nil when the ID or the name holds a control character
+    /// (canCopyPrompt), because the opening names both. A "Run:" line that
+    /// holds one is left out, because an agent runs a "Run:" line as it is;
+    /// the view gives no Copy for it either. Any other text (the place, a
+    /// title, a step, a flaw ID) shows U+FFFD in place of a control
+    /// character, and a line then says so. That line names flare_update and
+    /// not the lock file of agentPrompt, because most things here have no
+    /// lock file.
+    public static func fixPrompt(
+        thingID: String, name: String, location: String, actions: [FixPromptAction], flawIDs: [String],
+        flawCount: Int
+    ) -> String? {
+        guard canCopyPrompt(thingID: thingID, repoName: name) else {
+            return nil
+        }
+        var marked = false
+        // shown is visible, and it notes that the prompt needs the U+FFFD
+        // line.
+        func shown(_ text: String) -> String {
+            if needsMark(text) {
+                marked = true
+            }
+            return visible(text)
+        }
+        let place = location.isEmpty ? "" : " (\(shown(location)))"
+        var lines = [
+            "Help me fix \(shown(name))\(place) on my Mac, which Flare found. "
+                + "If you have the Flare tools, read it with flare_update for the update \(shown(thingID)). "
+                + "If not, here is the fix:"
+        ]
+        for action in actions {
+            var block: [String] = []
+            if !action.title.isEmpty {
+                block.append(shown(action.title))
+            }
+            let steps = action.steps.enumerated().map { "\($0.offset + 1). \(shown($0.element))" }
+            let runs = action.runs.filter { !$0.isEmpty && !holdsControl($0) }.map { "Run: " + $0 }
+            // The order is the order of the view: a Docker entry gives its
+            // commands before its steps, because the pull must come before
+            // the step that starts the container again (ruling R562).
+            block += action.runsFirst ? runs + steps : steps + runs
+            if !block.isEmpty {
+                lines.append("")
+                lines += block
+            }
+        }
+        let ids = flawIDs.filter { !$0.isEmpty }.prefix(fixPromptFlaws).map(shown)
+        if !ids.isEmpty {
+            let rest = flawCount - ids.count
+            lines.append("")
+            lines.append("It fixes: " + ids.joined(separator: ", ") + (rest > 0 ? ", and \(rest) more" : ""))
+        }
+        if marked {
+            lines.append("")
+            lines.append("U+FFFD marks a character that is not safe to paste; flare_update gives the real text.")
+        }
+        lines.append("")
+        lines.append("Show me each command, and run it only when I agree.")
+        return lines.joined(separator: "\n")
+    }
+
     /// visible puts U+FFFD in place of each control character of `s`, so a
     /// name from a lock file cannot act as a key in the terminal that the
     /// prompt is pasted into, and the agent still sees that a character was
-    /// there.
+    /// there. It does the same for the line and paragraph separators (U+2028
+    /// and U+2029). A terminal does not take them as keys, but an agent can
+    /// read them as a line end, so a step could hold a "Run:" line that
+    /// Flare did not make. Only the prompts mark them: a command with one is
+    /// still safe to paste, so the Copy rules (holdsControl) do not change.
     private static func visible(_ s: String) -> String {
-        guard holdsControl(s) else {
+        guard needsMark(s) else {
             return s
         }
         var out = String.UnicodeScalarView()
         for scalar in s.unicodeScalars {
-            out.append(isControl(scalar) ? "\u{FFFD}" : scalar)
+            out.append(marks(scalar) ? "\u{FFFD}" : scalar)
         }
         return String(out)
+    }
+
+    /// needsMark says whether visible changes `s`, so a prompt adds its
+    /// U+FFFD line exactly when it put one in.
+    private static func needsMark(_ s: String) -> Bool {
+        s.unicodeScalars.contains(where: marks)
+    }
+
+    private static func marks(_ scalar: Unicode.Scalar) -> Bool {
+        if isControl(scalar) {
+            return true
+        }
+        let category = scalar.properties.generalCategory
+        return category == .lineSeparator || category == .paragraphSeparator
     }
 
     /// shellQuote puts `s` in single quotes for a POSIX shell; a single

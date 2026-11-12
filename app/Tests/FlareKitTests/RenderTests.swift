@@ -297,7 +297,9 @@ func flawsOutput() throws -> ScanOutput {
 }
 
 // An app with a description, a release notes link and three steps: the
-// description under the title, the button and the link in one row.
+// description under the title, the button and the link in one row, and
+// "Copy prompt" under the steps, above "Flare never runs a command."
+// (ruling R666).
 @MainActor
 @Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() async throws {
     let json = """

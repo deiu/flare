@@ -724,3 +724,74 @@ private func dockerEntryThing(steps: [String], commands: [(String, String)], fla
     let glibc = try #require(shown.entries.first { $0.id == "docker|no_fix|Debian|glibc" })
     #expect(dockerEntryNotes(glibc, among: shown.entries.filter { $0.id != "docker|compose|db:1" }) == [])
 }
+
+// Every detail view with no repo fix plan shows the generic "Copy prompt"
+// under its fix, a repo from an older engine too (ruling R666). A repo with a
+// plan has its own prompt under the title, and the Docker group has its own
+// view, so neither gets a second one. An ID with a control character gives
+// no button, and the prompt is nil exactly when the button does not show.
+@Test(arguments: [
+    ("an app", "app", true),
+    ("a repo with no plan", "repo with no plan", true),
+    ("a Docker entry", "docker_entry", true),
+    ("a repo with a plan", "repo", false),
+    ("the Docker group", "docker", false),
+    ("a repo path with a control character", "bad repo", false),
+])
+func everyThingButAPlanAndTheGroupCopiesTheFixPrompt(name: String, which: String, want: Bool) throws {
+    let thing: Thing
+    switch which {
+    case "app": thing = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    case "repo with no plan": thing = try repoThing(plan: false)
+    case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
+    case "repo": thing = try repoThing()
+    case "docker": thing = try repoThing(kind: "docker", plan: false)
+    default: thing = try repoThing(plan: false, id: #"repo|/r/w\u001b[201~eb"#)
+    }
+    #expect(copiesFixPrompt(thing) == want, "\(name)")
+    #expect((fixPrompt(for: thing) != nil) == want, "\(name)")
+}
+
+/// fixPromptRepo is a repo with no plan, from an older engine, whose main
+/// action has a command with an escape character and whose other action has
+/// a plain command.
+private func fixPromptRepo() throws -> Thing {
+    func action(_ title: String, _ command: String) -> [String: Any] {
+        ["type": "bump_dependency", "title": title, "steps": ["Run the tests."], "command": command]
+    }
+    let main = action("Update the dependencies of web", "npm install \u{1B}[201~'x'")
+    let fields: [String: Any] = [
+        "id": "repo|/r/web", "place": "code", "kind": "repo", "name": "web", "location": "/r/web", "when": "today",
+        "reason": ["code": "critical", "label": "Critical flaw"], "not_sure": false,
+        "effort": ["code": "code_change", "label": "Code change"], "action": main,
+        "actions": [main, action("Update lodash", "npm install 'lodash@4.17.21'")], "flaws": 1, "critical": 1,
+    ]
+    return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
+}
+
+// The prompt holds the actions that the view shows, with the text of each
+// Copy button: a repo with no plan gives its other actions too, a command
+// with no Copy button (R291) gives no line but keeps its steps, and a Docker
+// entry gives the copy line of each command, with its folder, before its
+// steps (R562), and not the command of its action a second time.
+@Test func theFixPromptHoldsTheActionsThatTheViewShows() throws {
+    #expect(
+        fixPromptActions(of: try fixPromptRepo()) == [
+            FixPromptAction(title: "Update the dependencies of web", steps: ["Run the tests."], runs: []),
+            FixPromptAction(title: "Update lodash", steps: ["Run the tests."], runs: ["npm install 'lodash@4.17.21'"]),
+        ])
+    let entry = try dockerEntryThing(
+        steps: ["Start it again."], commands: [("", "docker pull 'web:1'"), ("/r/app", "docker compose up -d")])
+    #expect(
+        fixPromptActions(of: entry) == [
+            FixPromptAction(
+                title: "Pull web:1", steps: ["Start it again."],
+                runs: ["docker pull 'web:1'", "cd '/r/app' && docker compose up -d"], runsFirst: true),
+        ])
+    // An app gives only its main action, whatever else the engine lists.
+    let app = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    #expect(
+        fixPromptActions(of: app) == [
+            FixPromptAction(title: "Fix web", steps: ["Open web."], runs: ["brew upgrade --cask 'web'"]),
+        ])
+}

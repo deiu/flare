@@ -11,7 +11,9 @@ import SwiftUI
 // buttons in that place: an editor, the agent prompt and Dependabot (repo
 // fix plan design, section 4.0). Every command has "Copy", the commands of an
 // action and of a plan alike (owner decision, 2026-11-10; before it only the
-// commands of a plan had it). Stage 1 has no "Not relevant…" button.
+// commands of a plan had it). Every thing with no plan, a repo from an older
+// engine too, has "Copy prompt" under its fix, with one generic prompt for
+// any agent (ruling R666). Stage 1 has no "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -178,6 +180,13 @@ public struct DetailView: View {
                 howToFix
                 if thing.kind == "repo", !otherActions.isEmpty {
                     otherFixes
+                }
+                // The button sits under the fix that it copies, and above the
+                // line that says Flare runs nothing (ruling R666).
+                if copiesFixPrompt(thing) {
+                    FixPromptButton { fixPrompt(for: thing) }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
                 }
             }
             // The line closes the fix, right under every command that it is
@@ -347,9 +356,14 @@ public struct DetailView: View {
         .padding(.bottom, 12)
     }
 
-    /// The actions of the thing other than its main one. The engine lists
-    /// the main action in `actions` too.
     private var otherActions: [Action] {
+        Self.otherActions(of: thing)
+    }
+
+    /// otherActions gives the actions of the thing other than its main one.
+    /// The engine lists the main action in `actions` too. The generic prompt
+    /// asks it as well, so the prompt holds the actions that the view shows.
+    nonisolated static func otherActions(of thing: Thing) -> [Action] {
         thing.actions.filter {
             !($0.type == thing.action.type && $0.title == thing.action.title && $0.command == thing.action.command)
         }
@@ -357,8 +371,9 @@ public struct DetailView: View {
 
     /// showsPlan says whether the detail view shows the fix plan in place of
     /// the action block (repo fix plan design, section 4.0): only for a repo
-    /// with a plan. A repo from an older engine has no plan and keeps the
-    /// view it had; a plan on any other kind is not a repo plan, so it is
+    /// with a plan. A repo from an older engine has no plan and keeps its
+    /// action blocks (with the generic prompt under them, R666); a plan on
+    /// any other kind is not a repo plan, so it is
     /// not shown. The card of the main view asks it too (cardLines), so the
     /// card and the detail view never disagree on what a plan is; it reads
     /// only the thing, so it needs no actor.
@@ -503,6 +518,84 @@ struct BackButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
     }
+}
+
+/// FixPromptButton is "Copy prompt" under the fix of a thing with no repo
+/// fix plan (ruling R666). It copies the generic prompt and says where to
+/// paste it, as the button of a repo does (RepoButtons).
+struct FixPromptButton: View {
+    /// Makes the prompt. It is called only on a press, as for a repo, so the
+    /// view does not build text that nobody copies each time it draws.
+    let prompt: () -> String?
+
+    /// The copied line shows for 4 seconds, as for a repo.
+    private var copied = CopiedFlag(for: .seconds(4))
+
+    init(prompt: @escaping () -> String?) {
+        self.prompt = prompt
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SoftButton(symbol: "doc.on.doc", words: "Copy prompt") {
+                if let text = prompt() {
+                    Opener.copy(text)
+                    copied.show()
+                }
+            }
+            if copied.isOn {
+                CopiedLine(words: "Copied. Paste it into your agent.")
+            }
+        }
+    }
+}
+
+/// copiesFixPrompt says whether the detail view of `thing` shows the generic
+/// "Copy prompt" under its fix (ruling R666). A repo with a fix plan has its
+/// own prompt under the title, and the Docker group has its own view, so
+/// neither gets it. A thing whose ID or name holds a control character gets
+/// none, because the prompt names both (ruling R291); fixPrompt is nil then
+/// too, so the button never copies nothing.
+func copiesFixPrompt(_ thing: Thing) -> Bool {
+    thing.kind != dockerGroupKind && !DetailView.showsPlan(thing)
+        && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name)
+}
+
+/// fixPromptActions gives the actions that the detail view shows under "How
+/// to fix" and "Other fixes", with the text of each Copy button, as
+/// ActionBlock draws them. A Docker entry with commands gives the copy line
+/// of each one, with its folder (ruling R562), and not the command of its
+/// action, which is the first of them. Any other action gives the text of
+/// its one Copy button. A command with no Copy button (a control character,
+/// R291) gives no line.
+func fixPromptActions(of thing: Thing) -> [FixPromptAction] {
+    let docker = dockerCommands(of: thing)
+    let main: FixPromptAction
+    if docker.isEmpty {
+        main = FixPromptAction(
+            title: thing.action.title, steps: thing.action.steps, runs: [ActionBlock.copyText(thing.action)].compactMap { $0 })
+    } else {
+        main = FixPromptAction(
+            title: thing.action.title, steps: thing.action.steps, runs: docker.compactMap(\.copy), runsFirst: true)
+    }
+    guard thing.kind == "repo" else {
+        return [main]
+    }
+    return [main] + DetailView.otherActions(of: thing).map {
+        FixPromptAction(title: $0.title, steps: $0.steps, runs: [ActionBlock.copyText($0)].compactMap { $0 })
+    }
+}
+
+/// fixPrompt gives the generic prompt of `thing`, or nil when the view shows
+/// no button for it (copiesFixPrompt). The count of the flaws is the length
+/// of the flaw list, which holds every flaw once, as "Show all N flaws" does.
+func fixPrompt(for thing: Thing) -> String? {
+    guard copiesFixPrompt(thing) else {
+        return nil
+    }
+    return Copied.fixPrompt(
+        thingID: thing.id, name: thing.name, location: thing.location, actions: fixPromptActions(of: thing),
+        flawIDs: thing.flawList.map(\.id), flawCount: thing.flawList.count)
 }
 
 /// detailSubtitle gives the line under the title of the detail view, or nil

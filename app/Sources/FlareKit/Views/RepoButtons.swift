@@ -52,9 +52,10 @@ func repoPlace(for thing: Thing, open: Int) -> RepoPlace? {
 /// repoActions gives what the buttons of a repo act on, or nil for any other
 /// kind. `editors` is the editor list of the place, the best first; `open`
 /// is the index of the folder that is open in the plan. A repo with no plan
-/// gets no "Copy prompt", because the prompt would promise a plan that it
-/// does not hold, and neither does a repo whose path holds a control
-/// character, because the prompt names it (ruling R291).
+/// gets no "Copy prompt" here, because this prompt would promise a plan that
+/// it does not hold; it gets the generic prompt under its fix instead
+/// (copiesFixPrompt, ruling R666). A repo whose path holds a control
+/// character gets neither, because each prompt names it (ruling R291).
 func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActions? {
     guard let place = repoPlace(for: thing, open: open) else {
         return nil
