@@ -8,7 +8,7 @@
       "who": "owner",
       "verdict": "irrelevant",
       "reason": "tools is a build script that never runs on untrusted input",
-      "tier": "list",
+      "tier": "top",
       "facts": { "severity": "critical", "kev": false, "malicious": false, "exposed": false, "confidence": "certain", "class": "code", "dev": true, "go_called": null, "eol": false }
     },
     {

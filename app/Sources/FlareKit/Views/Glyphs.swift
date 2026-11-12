@@ -129,7 +129,7 @@ enum ReasonColor {
         switch code {
         case "exploited", "malicious": Theme.urgent
         case "reachable": Color(hex: 0xA9C8F0)
-        case "critical": Theme.apricot
+        case "critical", "critical_dev": Theme.apricot
         case "may_be_behind": Theme.notSure
         case "out_of_support": Color(hex: 0xE6B4C9)
         default: Theme.soft

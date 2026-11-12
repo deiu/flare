@@ -389,7 +389,7 @@ public struct DetailView: View {
         case "exploited": "bolt"
         case "malicious": "xmark.octagon"
         case "reachable": "globe"
-        case "critical": "exclamationmark.triangle"
+        case "critical", "critical_dev": "exclamationmark.triangle"
         case "may_be_behind": "questionmark.circle"
         case "out_of_support": "calendar"
         default: "info.circle"

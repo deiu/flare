@@ -61,6 +61,7 @@ func TestMarkHidesUntilMoreUrgent(t *testing.T) {
 	high := Facts{Severity: feed.SeverityHigh, Confidence: "certain", Class: ClassTool}
 	unknownDoubt := Facts{Severity: feed.SeverityUnknown, Confidence: "not_sure", Class: ClassTool}
 	lowDoubt := Facts{Severity: feed.SeverityLow, Confidence: "not_sure", Class: ClassTool}
+	devCritical := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode, Dev: true}
 
 	tests := []struct {
 		name       string
@@ -82,6 +83,10 @@ func TestMarkHidesUntilMoreUrgent(t *testing.T) {
 		{"a builder review does not move the finding", factsJSON(t, high), List, edb.WhoBuilder, edb.VerdictAccepted, "", high, false, false},
 		{"an owner review that is not irrelevant does not move the finding", factsJSON(t, high), List, edb.WhoOwner, edb.VerdictFlareWrong, "", high, false, false},
 		{"a mark on another key does not touch the finding", factsJSON(t, high), List, edb.WhoOwner, edb.VerdictIrrelevant, "vuln|npm|other|x|1|CVE-1", high, false, false},
+		// Ruling R668: a dev critical flaw was list and is top now. A mark
+		// stored at list sees a higher tier with the same facts, so the
+		// finding comes back once, with its mark (engine design 6.3).
+		{"a dev critical marked at list comes back at top", factsJSON(t, devCritical), List, edb.WhoAgent, edb.VerdictIrrelevant, "", devCritical, false, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

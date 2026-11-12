@@ -67,11 +67,18 @@ func TestTier(t *testing.T) {
 		// Rule 6: critical, by class.
 		{"critical tool exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Notify},
 		{"critical tool not exposed", Facts{Confidence: "certain", Class: "tool", Severity: feed.SeverityCritical}, Top},
-		{"critical code runtime", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical}, Notify},
+		// Dev is false when the lock file gives no dev flag (FactsOf leaves
+		// it false with no Dep), so this row is also the missing flag:
+		// missing data counts as runtime.
+		{"critical code runtime or with no dev flag", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical}, Notify},
 		{"critical code go called", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, GoCalled: yes()}, Notify},
-		{"critical code dev", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true}, List},
+		// Ruling R668 (owner, 2026-11-12): a dev dependency runs on the Mac
+		// during a build or a test, so its critical flaw is near the top,
+		// and it still never notifies.
+		{"critical code dev is top", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true}, Top},
 		{"critical code go not called", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, GoCalled: no()}, List},
-		{"critical code exposed flag is ignored", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true, Exposed: true}, List},
+		{"critical code dev and go not called is list", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true, GoCalled: no()}, List},
+		{"critical code exposed flag is ignored", Facts{Confidence: "certain", Class: "code", Severity: feed.SeverityCritical, Dev: true, Exposed: true}, Top},
 		{"critical image not exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical}, Top},
 		{"critical image exposed", Facts{Confidence: "certain", Class: "image", Severity: feed.SeverityCritical, Exposed: true}, Notify},
 		{"critical with no class never notifies", Facts{Confidence: "certain", Severity: feed.SeverityCritical, Exposed: true}, Top},

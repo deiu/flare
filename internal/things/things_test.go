@@ -49,6 +49,15 @@ func eol(f *finding.Finding) {
 	f.Kind = finding.KindEOL
 	f.Severity = feed.Severity{Level: feed.SeverityUnknown}
 }
+
+// notCalled sets the Go call result of a package to "not called", on a copy
+// of its dependency data.
+func notCalled(f *finding.Finding) {
+	d := *f.Component.Dep
+	called := false
+	d.GoCalled = &called
+	f.Component.Dep = &d
+}
 func action(typ string) func(*finding.Finding) {
 	return func(f *finding.Finding) { f.Action.Type = typ }
 }
@@ -453,6 +462,9 @@ func TestTheStrongestReasonWins(t *testing.T) {
 	c := pkg("/r/app", "lodash")
 	zed := app("/Applications/Zed.app", "1")
 	web := imagePkg("web:1", "openssl")
+	devTool := devPkg("/r/app", "rollup")
+	noDevFlag := pkg("/r/app", "flatted")
+	noDevFlag.Dep = nil
 	tests := []struct {
 		name    string
 		fs      []finding.Finding
@@ -487,6 +499,25 @@ func TestTheStrongestReasonWins(t *testing.T) {
 			fnd(c, "eol:nodejs:16", feed.SeverityUnknown, eol), fnd(c, "CVE-1", feed.SeverityHigh)}, ReasonSecurityFix, false},
 		{"a certain high gives security fix", []finding.Finding{
 			fnd(c, "CVE-1", feed.SeverityHigh)}, ReasonSecurityFix, false},
+		// Ruling R668: the critical flaws that decide the reason are all in
+		// dev dependencies.
+		{"a critical flaw only in a dev dependency gives critical dev", []finding.Finding{
+			fnd(devTool, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityHigh)}, ReasonCriticalDev, false},
+		{"a runtime critical beside a dev critical gives critical", []finding.Finding{
+			fnd(devTool, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityCritical)}, ReasonCritical, false},
+		// The Go check proved that the code calls neither flaw, so both are
+		// in the list and decide the reason together: the only way that a
+		// certain runtime and a certain dev critical share the highest tier.
+		{"a runtime and a dev critical in one tier give critical", []finding.Finding{
+			fnd(devTool, "CVE-1", feed.SeverityCritical, notCalled), fnd(c, "CVE-2", feed.SeverityCritical, notCalled)}, ReasonCritical, false},
+		// A not sure runtime critical is top too, but only certain flaws
+		// give a critical reason (doubt-means-not-sure).
+		{"a not sure runtime critical beside a certain dev critical gives critical dev", []finding.Finding{
+			fnd(devTool, "CVE-1", feed.SeverityCritical), fnd(c, "CVE-2", feed.SeverityCritical, notSure)}, ReasonCriticalDev, false},
+		{"a critical with no dev flag counts as runtime", []finding.Finding{
+			fnd(noDevFlag, "CVE-1", feed.SeverityCritical)}, ReasonCritical, false},
+		{"a high flaw in a dev dependency gives security fix", []finding.Finding{
+			fnd(devTool, "CVE-1", feed.SeverityHigh)}, ReasonSecurityFix, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -625,9 +656,9 @@ func TestThingsAreOrderedByTimeWordThenUrgency(t *testing.T) {
 		fnd(app("/Applications/C.app", "1"), "CVE-3", feed.SeverityCritical),               // this week
 		fnd(app("/Applications/D.app", "1"), "CVE-4", feed.SeverityCritical, notSure, kev), // this week, exploited
 		fnd(app("/Applications/E.app", "1"), "CVE-5", feed.SeverityMedium, kev),            // today
-		// Later too, because a dev dependency does not notify, but critical
-		// comes before high in the same tier.
-		fnd(devPkg("/r/tools", "minimist"), "CVE-6", feed.SeverityCritical),
+		// Later too, because the code does not call the flawed function,
+		// but critical comes before high in the same tier.
+		fnd(pkg("/r/tools", "minimist"), "CVE-6", feed.SeverityCritical, notCalled),
 	})
 	want := []string{
 		"app|/Applications/E.app",

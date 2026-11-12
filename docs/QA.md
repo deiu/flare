@@ -846,6 +846,18 @@ On 2026-11-12 the owner asked to remove the marks before the reason words of a r
 
 Tell the agent what looks wrong.
 
+## 4aa. Critical flaws of dev dependencies, please verify
+
+On 2026-11-12 the owner saw a repo with "Critical flaw" in the Low tab, while all its critical flaws were in npm dev dependencies (rollup, flatted, shell-quote). The owner chose the High tab for a certain critical flaw of a dev dependency, and the row words "Critical (deps)" (ruling R668). An agent built it with made-up components and the golden test feed. No test read or wrote the owner's engine database.
+
+1. **The tab.** After `make app` and your install, let a scan finish. A repo whose only critical flaws are in dev dependencies is in the High tab, not in the Low tab. It gives no notification and is not in the daily summary. A repo with a critical flaw in a runtime dependency stays in the Urgent tab.
+2. **The words.** The row of such a repo shows "Critical (deps)" in the critical color. The detail view shows the label "Critical flaw in a dev dependency" with the critical glyph, and the sentence "A critical flaw is in a package that builds or tests the code. It runs on this Mac when you build or test. Update it soon.". Check that the label and the sentence are the words you want. A repo with a runtime critical flaw still shows "Critical" and "Critical flaw".
+3. **The whole list.** In the whole list of the High tab, the repos with "Critical flaw in a dev dependency" are a group of their own, apart from "Critical flaw".
+4. **Marks.** A dev flaw that you or your agent marked irrelevant, or a repo that you ignored, while it was in the Low tab, comes back once after the first scan, because its tier went up. Ignore it again if it still does not matter; it then stays hidden. A "Tomorrow" mark on such a repo ends at that scan.
+5. **Go.** A Go module whose flaw the call check proves not called stays in the Low tab, as before.
+
+Tell the agent what looks wrong.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

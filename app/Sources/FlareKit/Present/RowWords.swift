@@ -47,6 +47,10 @@ struct ReasonSign: Equatable {
         case "malicious": return ReasonSign(symbol: "bolt.fill", words: "Malicious", code: code)
         case "reachable": return ReasonSign(symbol: "globe", words: "Internet", code: code)
         case "critical": return ReasonSign(symbol: "exclamationmark", words: "Critical", code: code)
+        // A critical flaw only in dev dependencies (ruling R668): the
+        // owner's words. It keeps the critical sign, and its own code puts
+        // it in its own group of the whole list.
+        case "critical_dev": return ReasonSign(symbol: "exclamationmark", words: "Critical (deps)", code: code)
         case "out_of_support": return ReasonSign(symbol: "clock", words: "No support", code: code)
         case "security_fix": return ReasonSign(symbol: "checkmark.shield", words: "Fix", code: code)
         // The reasons of a Docker image that nothing uses, or that only a

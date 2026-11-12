@@ -57,6 +57,7 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		ReasonExploited,
 		ReasonReachable,
 		ReasonCritical,
+		ReasonCriticalDev,
 		ReasonMayBeBehind,
 		ReasonOutOfSupport,
 		ReasonSecurityFix,

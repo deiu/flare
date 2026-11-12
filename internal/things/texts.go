@@ -94,6 +94,7 @@ var reasonSentences = map[string]string{
 	ReasonExploited:    "Attackers already use this flaw. Update as soon as you can.",
 	ReasonReachable:    "This software talks to the network or the internet, so a flaw here can be used from outside. Update soon.",
 	ReasonCritical:     "A flaw here is very serious. Update soon.",
+	ReasonCriticalDev:  "A critical flaw is in a package that builds or tests the code. It runs on this Mac when you build or test. Update it soon.",
 	ReasonMayBeBehind:  "Flare cannot tell if this has the latest security fixes. It may be behind.",
 	ReasonOutOfSupport: "The maker no longer gives security fixes for this version. Move to a version that is still supported.",
 	ReasonSecurityFix:  "This has a known security flaw. Update when you can.",

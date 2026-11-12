@@ -104,13 +104,17 @@ type Thing struct {
 }
 
 // Reason codes, from the strongest to the weakest (things design, section
-// 3.2). The first five come from a finding; the last two are what a thing
-// has when no finding gives one of the first five.
+// 3.2). The first six come from a finding; the last two are what a thing
+// has when no finding gives one of the first six.
 const (
-	ReasonMalicious    = "malicious"
-	ReasonExploited    = "exploited"
-	ReasonReachable    = "reachable"
-	ReasonCritical     = "critical"
+	ReasonMalicious = "malicious"
+	ReasonExploited = "exploited"
+	ReasonReachable = "reachable"
+	ReasonCritical  = "critical"
+	// ReasonCriticalDev ranks with critical and only names where the flaw
+	// is. It replaces critical when every certain critical flaw of the
+	// findings that decide the reason is in a dev dependency (ruling R668).
+	ReasonCriticalDev  = "critical_dev"
 	ReasonMayBeBehind  = "may_be_behind"
 	ReasonOutOfSupport = "out_of_support"
 	ReasonSecurityFix  = "security_fix"
@@ -130,6 +134,10 @@ var reasonLabels = map[string]string{
 	// the owner checks it.
 	ReasonUnused:    "Not used on this Mac",
 	ReasonBuildOnly: "Used only to build",
+	// Not a board D word either: the owner approved the row words
+	// "Critical (deps)" of the app (ruling R668), and this label is the
+	// builder's, for the owner to check.
+	ReasonCriticalDev: "Critical flaw in a dev dependency",
 }
 
 // Effort codes (things design, section 3.3).
@@ -597,8 +605,14 @@ func topTier(fs []finding.Finding) []finding.Finding {
 // are such flaws, with no doubt among them, is unused when every image is
 // unused, else used only to build (ruling R563, as the controller narrowed
 // it on Task 7).
+//
+// A critical reason whose critical flaws all are in dev dependencies is
+// critical_dev, so the row says that the flaw is in a tool that builds or
+// tests the code and not in the app (ruling R668). A package with no
+// dependency data counts as runtime, because missing data never lowers
+// urgency.
 func reason(fs []finding.Finding) string {
-	var malicious, exploited, reachable, critical, doubt bool
+	var malicious, exploited, reachable, critical, criticalRuntime, doubt bool
 	onlyEOL, notRun, buildOnly := true, len(fs) > 0, false
 	for _, f := range fs {
 		if !finding.FactsOf(f).ImageUnused {
@@ -623,7 +637,12 @@ func reason(fs []finding.Finding) string {
 		malicious = malicious || f.Kind == finding.KindMalicious
 		exploited = exploited || finding.Exploited(finding.FactsOf(f))
 		reachable = reachable || f.Exposed && (f.Tier == finding.Top || f.Tier == finding.Notify)
-		critical = critical || f.Severity.Level == feed.SeverityCritical
+		if f.Severity.Level == feed.SeverityCritical {
+			critical = true
+			// The dev flag of the tier rule: FactsOf leaves it false with
+			// no dependency data, so such a package counts as runtime.
+			criticalRuntime = criticalRuntime || !finding.FactsOf(f).Dev
+		}
 	}
 	switch {
 	case malicious:
@@ -632,6 +651,8 @@ func reason(fs []finding.Finding) string {
 		return ReasonExploited
 	case reachable:
 		return ReasonReachable
+	case critical && !criticalRuntime:
+		return ReasonCriticalDev
 	case critical:
 		return ReasonCritical
 	case doubt:

@@ -34,6 +34,7 @@ func shortEffortWordsFollowTheTable(code: String, want: String) throws {
     ("malicious", false, "bolt.fill", "Malicious", "malicious"),
     ("reachable", false, "globe", "Internet", "reachable"),
     ("critical", false, "exclamationmark", "Critical", "critical"),
+    ("critical_dev", false, "exclamationmark", "Critical (deps)", "critical_dev"),
     ("out_of_support", false, "clock", "No support", "out_of_support"),
     ("security_fix", false, "checkmark.shield", "Fix", "security_fix"),
     ("unused", false, "archivebox", "Unused", "unused"),

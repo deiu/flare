@@ -10,7 +10,8 @@
 #   - mac-runtimes gives --root and --home (things on this Mac, with the time
 #     word later; the Command Line Tools Python is later since R667),
 #   - code-npm and code-malicious give --folders (things in the code, with the
-#     time words today and later).
+#     time words today and this_week; the tools repo of code-npm is this_week
+#     since R668, because its one critical flaw is in a dev dependency).
 # No single case has both places, so the scan takes the root and home of one
 # case and the code folders of two others. That is one engine run, so no
 # merge of two outputs is needed.

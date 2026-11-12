@@ -12,7 +12,9 @@ requirement: >
   still apply as written, except that Apple's and Google's 'exploited' notes
   count like KEV (ruling R69), and that a finding of the Command Line Tools
   Python that is not certain, not malicious and not exploited is at the
-  list tier at most (owner, ruling R667). Ruling R69 decides which due findings
+  list tier at most (owner, ruling R667), and that a certain critical flaw
+  of a dev dependency is at the top tier, not the list tier (owner, ruling
+  R668). Ruling R69 decides which due findings
   interrupt the person, in place of the notification tables of the specs.
   The engine notification of a host browser (R66) interrupts only when
   attackers use the flaw. An input that Flare cannot check goes

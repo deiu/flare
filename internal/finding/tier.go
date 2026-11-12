@@ -211,10 +211,26 @@ func tierByRules(f Facts) string {
 			// runtime dependency notifies. A missing dev flag or call result
 			// counts as runtime and called, because missing data never lowers
 			// urgency (engine design 5.2 and 5.3).
-			if !f.Dev && (f.GoCalled == nil || *f.GoCalled) {
-				return Notify
+			if f.GoCalled != nil && !*f.GoCalled {
+				// The check proved that the code does not call the flawed
+				// function, so the flaw cannot run.
+				return List
 			}
-			return List
+			// Ruling R668 changes the tier table of the engine design,
+			// section 3.3, and main design 7.2, which the owner approved,
+			// by owner decision of 2026-11-12: a dev dependency was the
+			// list tier, and now it is near the top (the High tab). A
+			// build or test tool runs on this Mac, so a flaw such as an
+			// arbitrary file write can do harm during a build. It is not
+			// in the shipped app, so it does not notify, and it is in no
+			// daily summary, which takes only notify (R69). The Go branch
+			// above comes first, because a flaw that is not called cannot
+			// run in a build either; Go modules have no dev flag, so a
+			// real scan does not give both.
+			if f.Dev {
+				return Top
+			}
+			return Notify
 		case ClassImage:
 			// Engine design 5.4: an image is exposed only when a container
 			// from it runs and publishes a port.

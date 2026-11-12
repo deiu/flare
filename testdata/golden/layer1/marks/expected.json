@@ -12,7 +12,7 @@
     {
       "key": "vuln|npm|lodash|$INPUT/code/tools:package-lock.json|4.17.20|CVE-2021-23337",
       "confidence": "certain",
-      "tier": "list",
+      "tier": "top",
       "action_type": "bump_dependency",
       "fix": { "version": "4.17.21" }
     }
