@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/deiu/flare/internal/inventory"
 )
 
 // ComposeService is one service of a Compose file: the image it names, when
@@ -129,6 +131,9 @@ type parsedCompose struct {
 	order    map[string]int
 	include  bool
 	project  ComposeProject
+	// serviceUses holds the named volumes and networks of each service,
+	// which a project file that extends the service inherits.
+	serviceUses map[string][]string
 }
 
 // parseCompose is ParseCompose with the order of the services and the
@@ -148,7 +153,7 @@ func parseCompose(r io.Reader) (parsedCompose, error) {
 	// The same data parsed again cannot fail where the first parse did not.
 	var o composeOrder
 	_ = yaml.Unmarshal(data, &o)
-	p := parsedCompose{order: map[string]int{}, include: f.Include != nil}
+	p := parsedCompose{order: map[string]int{}, include: f.Include != nil, serviceUses: map[string][]string{}}
 	if o.Services.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(o.Services.Content); i += 2 {
 			p.order[o.Services.Content[i].Value] = i / 2
@@ -169,6 +174,7 @@ func parseCompose(r io.Reader) (parsedCompose, error) {
 		p.project.Unread = p.project.Unread || !ok
 		p.project.Uses = append(p.project.Uses, vols...)
 		p.project.Uses = append(p.project.Uses, nets...)
+		p.serviceUses[name] = sortedUnique(slices.Concat(vols, nets))
 	}
 	sort.Slice(p.services, func(i, j int) bool { return p.services[i].Name < p.services[j].Name })
 	for _, top := range []struct {
@@ -193,9 +199,10 @@ var volumeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // serviceVolumes returns the named volumes that the volumes: of a service
 // uses, as "volume:<name>". A bind mount, an anonymous volume and a tmpfs
-// are no named volume. A source with a variable is left out: Compose
-// fills it in at run time, mostly with a path. ok is false for a shape
-// that Flare does not read.
+// are no named volume. A source with a variable is known only at run time,
+// so it is kept as a name, and missingNames counts it as undeclared
+// (controller ruling on R707: doubt). ok is false for a shape that Flare
+// does not read.
 func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 	n = deref(n)
 	switch n.Kind {
@@ -212,8 +219,14 @@ func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 		e = deref(e)
 		switch e.Kind {
 		case yaml.ScalarNode:
-			src, _, found := strings.Cut(e.Value, ":")
-			if found && volumeNameRe.MatchString(src) {
+			// The target in the container is an absolute path, so the
+			// source ends at the first ":/"; this keeps a ":" inside a
+			// variable such as ${VOL:-data} in the source.
+			src, _, found := strings.Cut(e.Value, ":/")
+			if !found {
+				src, _, found = strings.Cut(e.Value, ":")
+			}
+			if found && (volumeNameRe.MatchString(src) || strings.Contains(src, "$")) {
 				out = append(out, "volume:"+src)
 			}
 		case yaml.MappingNode:
@@ -225,7 +238,7 @@ func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 				ok = false
 				continue
 			}
-			if m.Type == "volume" && volumeNameRe.MatchString(m.Source) {
+			if m.Type == "volume" && (volumeNameRe.MatchString(m.Source) || strings.Contains(m.Source, "$")) {
 				out = append(out, "volume:"+m.Source)
 			}
 		default:
@@ -293,6 +306,24 @@ func deref(n *yaml.Node) *yaml.Node {
 		n = n.Alias
 	}
 	return n
+}
+
+// missingNames returns the uses that the declares do not declare, sorted,
+// and inventory.ComposeUndeclaredUnread last when unread: Docker refuses a
+// project that uses such a name (controller ruling on R707). A name with a
+// variable is known only at run time, so it is never declared (doubt).
+func missingNames(uses, declares []string, unread bool) []string {
+	var out []string
+	for _, u := range uses {
+		if (strings.Contains(u, "$") || !slices.Contains(declares, u)) && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	slices.Sort(out)
+	if unread {
+		out = append(out, inventory.ComposeUndeclaredUnread)
+	}
+	return out
 }
 
 func sortedUnique(ss []string) []string {

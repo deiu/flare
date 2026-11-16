@@ -403,7 +403,6 @@ func composeRef(f FileUse, r RefUse, ext fileFacts) inventory.ComposeRef {
 		}
 		for _, u := range x.Users[r.Service] {
 			if !slices.ContainsFunc(c.Users, func(o inventory.ComposeUser) bool { return o.File == u.File && o.Service == u.Service }) {
-				u.Undeclared = undeclared([]string{u.File}, ext.proj)
 				c.Users = append(c.Users, u)
 			}
 		}
@@ -444,7 +443,7 @@ func factsOf(files []FileUse) fileFacts {
 }
 
 // undeclared returns the named volumes and networks that the services of
-// the files use and that none of the files declares, sorted, with
+// the files use and that none of the files declares (missingNames), with
 // "unread" when a file has an entry that Flare cannot read: a command that
 // loads the files with -f is refused by Docker then (controller ruling on
 // R707). A file that this scan did not read adds nothing.
@@ -458,17 +457,7 @@ func undeclared(files []string, proj map[string]*ComposeProject) []string {
 			unread = unread || x.Unread
 		}
 	}
-	var out []string
-	for _, u := range uses {
-		if !slices.Contains(declares, u) && !slices.Contains(out, u) {
-			out = append(out, u)
-		}
-	}
-	slices.Sort(out)
-	if unread {
-		out = append(out, inventory.ComposeUndeclaredUnread)
-	}
-	return out
+	return missingNames(uses, declares, unread)
 }
 
 func compareCompose(a, b inventory.ComposeRef) int {

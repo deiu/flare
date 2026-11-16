@@ -52,6 +52,7 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 	const (
 		base       = "services:\n  app:\n    build:\n      context: .\n    volumes:\n      - node_modules:/app/node_modules\n  other:\n    image: other:1\n"
 		extendsApp = "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
+		declares   = "volumes:\n  node_modules:\n"
 	)
 	tests := []struct {
 		name  string
@@ -62,8 +63,8 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 	}{
 		{"two project files, the first service of each in file order",
 			map[string]string{
-				"compose.yml":       "services:\n  deps:\n" + extendsApp + "  api:\n" + extendsApp,
-				"compose.extra.yml": "services:\n  worker:\n" + extendsApp,
+				"compose.yml":       "services:\n  deps:\n" + extendsApp + "  api:\n" + extendsApp + declares,
+				"compose.extra.yml": "services:\n  worker:\n" + extendsApp + declares,
 			},
 			inventory.ComposeRef{
 				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.extra.yml", "compose.yml"},
@@ -79,12 +80,30 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 			inventory.ComposeRef{Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"}}},
 		{"a project file that reaches the base through another base file",
 			map[string]string{
-				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n",
+				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
 				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.app-base.yml\n      service: app\n",
 			},
 			inventory.ComposeRef{
 				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
 				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps"}},
+			}},
+		// A project file is checked with the named volumes of the service
+		// that it extends, through every file of the chain (controller
+		// ruling on R707): Docker refuses it when it does not declare them.
+		{"a project file that does not declare the volume of the base service",
+			map[string]string{"compose.yml": "services:\n  deps:\n" + extendsApp},
+			inventory.ComposeRef{
+				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps", Undeclared: []string{"volume:node_modules"}}},
+			}},
+		{"a project file that does not declare the volume of a service in the chain",
+			map[string]string{
+				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
+				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.app-base.yml\n      service: app\n    volumes:\n      - cache:/cache\n",
+			},
+			inventory.ComposeRef{
+				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps", Undeclared: []string{"volume:cache"}}},
 			}},
 		{"an extends: file: that Flare cannot read makes the base file unsure",
 			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: ${BASE}\n      service: app\n"},
@@ -130,7 +149,7 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 				got.ExtendedBy = append(got.ExtendedBy, rel(f))
 			}
 			for _, u := range b.Users {
-				got.Users = append(got.Users, inventory.ComposeUser{File: rel(u.File), Service: u.Service})
+				got.Users = append(got.Users, inventory.ComposeUser{File: rel(u.File), Service: u.Service, Undeclared: u.Undeclared})
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("base of the build = %+v, want %+v", got, tt.want)
@@ -272,6 +291,11 @@ func TestAComposeFileThatUsesAnUndeclaredVolumeIsNoProject(t *testing.T) {
 			"compose.yml":          web + "    volumes:\n      - node_modules:/app/node_modules\n",
 			"compose.override.yml": "services:\n  web:\n    build:\n      context: .\nvolumes:\n  node_modules:\n",
 		}, nil},
+		// A name with a variable is known only at run time, so it counts
+		// as undeclared, also next to a declaration of the same text
+		// (controller ruling on R707: doubt).
+		{"volume and network names with a variable", map[string]string{"compose.yml": web + "    volumes:\n      - ${VOL}:/data\n      - $CACHE:/cache\n    networks:\n      - ${NET}\nvolumes:\n  ${VOL}:\n"},
+			[]string{"network:${NET}", "volume:$CACHE", "volume:${VOL}"}},
 		{"a volumes entry that Flare cannot read", map[string]string{"compose.yml": web + "    volumes: 3\n"}, []string{inventory.ComposeUndeclaredUnread}},
 	}
 	img := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
