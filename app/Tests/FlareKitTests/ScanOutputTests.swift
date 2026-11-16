@@ -367,3 +367,35 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
     #expect(output.ignored.isEmpty)
     #expect(output.progress.isEmpty)
 }
+
+@Test func aCheckOutputGivesItsAreaAndTheDoneThings() throws {
+    let with = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [], "feed_seq": 12,
+         "area_scans": {"docker": "2026-11-16T09:30:00Z"},
+         "done": [{"id": "app|Arc", "name": "Arc", "place": "mac", "kind": "app", "when": "today",
+                   "done_at": "2026-11-16T09:30:00Z"}],
+         "check": {"area": "docker", "generated": "2026-11-16T09:30:00Z", "errors": [],
+                   "not_checked": {"docker|web": "docker_not_running"}, "feed_seq": 13}}
+        """.utf8))
+    #expect(with.done.map(\.id) == ["app|Arc"])
+    #expect(with.feedSeq == 12)
+    #expect(with.check?.area == .docker)
+    #expect(with.check?.notChecked == ["docker|web": "docker_not_running"])
+    #expect(with.check?.feedSeq == 13)
+    // The Docker part is newer than `generated`; the others are as old as it.
+    #expect(with.partTime(of: "docker_entry") > with.partTime(of: "app"))
+    #expect(with.partTime(of: "app") == with.generated)
+
+    let without = try decodeScanOutput(Data(
+        #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": []}"#.utf8))
+    #expect(without.done.isEmpty)
+    #expect(without.areaScans.isEmpty)
+    #expect(without.check == nil)
+
+    // An area that a later engine adds reads as none, and the block stays.
+    let unknown = try decodeScanOutput(Data(
+        #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [], "check": {"area": "cloud"}}"#.utf8))
+    #expect(unknown.check != nil)
+    #expect(unknown.check?.area == nil)
+}

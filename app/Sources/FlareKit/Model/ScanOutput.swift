@@ -56,12 +56,27 @@ public struct ScanOutput: Decodable, Sendable {
     /// The Today things done and left, by place ("mac" and "code"). Empty
     /// from an output that has none.
     public let progress: [String: PlaceProgress]
+    /// The things that a scan found done (internal/things/progress.go). The
+    /// app reads them for the result of a check: only a done row says that
+    /// a thing is fixed (R674). Empty from an output that has none.
+    public let done: [DoneThing]
+    /// When each area's part of the output was scanned (R671). A check of
+    /// one area merges into the saved output, so `generated` stays the time
+    /// of the last full scan. Empty from an output with no such map, whose
+    /// areas all count at `generated`.
+    public let areaScans: [String: Date]
+    /// The feed seq that the scan synced; 0 from an engine older than it.
+    public let feedSeq: Int64
+    /// Set only on the output of a check (R672); nil on every other output.
+    public let check: CheckBlock?
 
     // The JSON names are written out and no key strategy is used, because
     // a key strategy of JSONDecoder may also rewrite the keys of the texts
     // map, which are reason codes such as "may_be_behind".
     enum CodingKeys: String, CodingKey {
-        case schema, generated, things, texts, errors, banner, notifications, stale, ignored, progress
+        case schema, generated, things, texts, errors, banner, notifications, stale, ignored, progress, done, check
+        case areaScans = "area_scans"
+        case feedSeq = "feed_seq"
         case feedGenerated = "feed_generated"
         case feedExpires = "feed_expires"
         case feedChecked = "feed_checked"
@@ -96,6 +111,10 @@ public struct ScanOutput: Decodable, Sendable {
         // missing key, or a null, reads as none.
         ignored = try c.decodeIfPresent([IgnoredThing].self, forKey: .ignored) ?? []
         progress = try c.decodeIfPresent([String: PlaceProgress].self, forKey: .progress) ?? [:]
+        done = try c.decodeIfPresent([DoneThing].self, forKey: .done) ?? []
+        areaScans = try c.decodeIfPresent([String: Date].self, forKey: .areaScans) ?? [:]
+        feedSeq = try c.decodeIfPresent(Int64.self, forKey: .feedSeq) ?? 0
+        check = try c.decodeIfPresent(CheckBlock.self, forKey: .check)
         // Things stay required: an output without them would show the
         // all-clear view for a scan that the app cannot read.
         things = try c.decode([Thing].self, forKey: .things)
@@ -110,6 +129,53 @@ extension ScanOutput {
     /// click on a notification of its flaws all find it by its ID.
     public var allThings: [Thing] {
         things + things.flatMap { $0.docker?.entries ?? [] }
+    }
+}
+
+extension ScanOutput {
+    /// The time of the scan that made the part of the output that holds
+    /// things of `kind`: the time of its area (R671), else `generated`.
+    public func partTime(of kind: String) -> Date {
+        areaScans[ScanArea.of(kind: kind).rawValue] ?? generated
+    }
+}
+
+/// DoneThing is a thing that a scan found done (internal/things/progress.go).
+public struct DoneThing: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let place: String
+    public let kind: String
+    public let when: String
+    public let doneAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, place, kind, when
+        case doneAt = "done_at"
+    }
+}
+
+/// CheckBlock is what a check of one area says about itself (R672): which
+/// things of the area it could not check, with the reason of each.
+public struct CheckBlock: Decodable, Sendable {
+    /// The checked area; nil for an area that a later engine adds.
+    public let area: ScanArea?
+    /// The ID of each thing that the check kept as not checked, with its reason.
+    public let notChecked: [String: String]
+    /// The feed seq that the check's sync stored.
+    public let feedSeq: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case area
+        case notChecked = "not_checked"
+        case feedSeq = "feed_seq"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        area = try c.decodeIfPresent(String.self, forKey: .area).flatMap(ScanArea.init(rawValue:))
+        notChecked = try c.decodeIfPresent([String: String].self, forKey: .notChecked) ?? [:]
+        feedSeq = try c.decodeIfPresent(Int64.self, forKey: .feedSeq) ?? 0
     }
 }
 
