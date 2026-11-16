@@ -9,6 +9,18 @@
 #   scripts/build-app.sh --notarize  Developer ID build, notarized by Apple
 #                                    and stapled; it uploads the app to
 #                                    Apple's notary service
+#   scripts/build-app.sh --release <x.y.z>
+#                                    the build of a release: --notarize, with
+#                                    the version x.y.z and the update keys of
+#                                    release/config.json (R677); only
+#                                    scripts/release-build.sh and the owner's
+#                                    /release run it
+#
+# The version of any other build is that of the newest tag v<x.y.z>, else
+# 0.0.0 (scripts/app-version.sh), and the build gets no update key, so a local
+# build never checks for updates (spec 5). The engine is built with -s -w, which
+# drops its symbol table and debug info (owner decision, 2026-11-16); Go keeps
+# the function table, so stack traces stay.
 #
 # Notarized mode (owner decision, 2026-11-06) signs only with a "Developer ID
 # Application" identity of the team in FLARE_TEAM_ID (default 9NH9RD9DM5, the
@@ -31,11 +43,20 @@
 set -euo pipefail
 
 notarize=0
+release=""
 case "${1-}" in
 "") ;;
 --notarize) notarize=1 ;;
+--release)
+	release="${2-}"
+	notarize=1
+	if [ "$#" -ne 2 ]; then
+		echo "usage: scripts/build-app.sh [--notarize | --release <x.y.z>]" >&2
+		exit 2
+	fi
+	;;
 *)
-	echo "usage: scripts/build-app.sh [--notarize]" >&2
+	echo "usage: scripts/build-app.sh [--notarize | --release <x.y.z>]" >&2
 	exit 2
 	;;
 esac
@@ -51,6 +72,20 @@ fi
 cd "$(dirname "$0")/.."
 repo="$PWD"
 app="$repo/build/Flare.app"
+
+# The version is checked before the identity search and any build, so a bad
+# version or a tag that exists costs nothing.
+if [ -n "$release" ]; then
+	version="$(scripts/app-version.sh --release "$release")" || exit 1
+	# The same refusal as app-plist.sh, here too so that it comes before the
+	# slow builds and the upload to Apple.
+	if [ -z "$(plutil -extract ed_public_key raw -expect string -o - release/config.json 2>/dev/null)" ]; then
+		echo "error: ed_public_key of release/config.json is empty; a release build needs the Sparkle public key" >&2
+		exit 1
+	fi
+else
+	version="$(scripts/app-version.sh)"
+fi
 
 # resolve_feed_url sets feed_url, engine_flags (the go build flags that embed
 # it) and feed_line (the "feed:" line that the script prints). A URL of
@@ -112,16 +147,18 @@ resolve_feed_url() {
 			;;
 		esac
 	fi
-	engine_flags=()
+	# go build takes one -ldflags; a second one would replace the first.
+	ldflags="-s -w"
 	if [ -z "$feed_url" ]; then
 		feed_line="development fallback: the local feed folder"
 	else
 		feed_line="$feed_url (from $feed_from)"
 		# The engine embeds trust.json already, so its URL needs no flag.
 		if [ "$feed_from" != "trust.json" ]; then
-			engine_flags=(-ldflags "-X github.com/deiu/flare/internal/feedtrust.buildURL=$feed_url")
+			ldflags="$ldflags -X github.com/deiu/flare/internal/feedtrust.buildURL=$feed_url"
 		fi
 	fi
+	engine_flags=(-ldflags "$ldflags")
 }
 resolve_feed_url
 # Print it now as well as in the summary, so a build that fails later still
@@ -174,12 +211,15 @@ cp bin/flare-engine "$app/Contents/MacOS/flare-engine"
 # macOS expects dotted numbers in both version keys, so the commit goes in a
 # key of its own; --dirty marks a build from a changed tree (ruling R134).
 cp app/Info.plist "$app/Contents/Info.plist"
-version="0.1.0"
 build="$(git rev-list --count HEAD)"
 commit="$(git describe --always --dirty)"
-plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
-plutil -replace FlareCommit -string "$commit" "$app/Contents/Info.plist"
+if [ -n "$release" ]; then
+	scripts/app-plist.sh "$app/Contents/Info.plist" "$version" "$build" "$commit" --release release/config.json
+	updates="on ($(plutil -extract SUFeedURL raw -o - "$app/Contents/Info.plist"))"
+else
+	scripts/app-plist.sh "$app/Contents/Info.plist" "$version" "$build" "$commit"
+	updates="off"
+fi
 
 # The icon goes in before the signing, because the signature seals every
 # file under Resources; scripts/make-app-icon.sh makes the committed file.
@@ -253,4 +293,5 @@ echo "build: $build"
 echo "commit: $commit"
 echo "identity: $label"
 echo "feed: $feed_line"
+echo "updates: $updates"
 echo "notarization: $result"

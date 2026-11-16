@@ -1,0 +1,253 @@
+package scripts
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// These tests run the real scripts against a temporary git repo and a
+// temporary copy of app/Info.plist. None of them builds, signs or sends
+// anything (R677).
+
+func needTools(t *testing.T, tools ...string) {
+	t.Helper()
+	for _, tool := range tools {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+}
+
+func run(t *testing.T, dir string, env []string, name string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return out.String(), exit.ExitCode()
+	}
+	if err != nil {
+		t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return out.String(), 0
+}
+
+func tempRepo(t *testing.T, tags ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, code := run(t, dir, nil, "git", args...); code != 0 {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	git("init", "-q")
+	commit := func(msg string) {
+		git("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", msg)
+	}
+	commit("first")
+	// Each tag sits on its own commit, because git describe names the nearest
+	// tag and two tags on one commit would leave the choice to git.
+	for _, tag := range tags {
+		git("-c", "tag.gpgsign=false", "tag", tag)
+		commit("after " + tag)
+	}
+	return dir
+}
+
+func TestTheVersionOfABuild(t *testing.T) {
+	needTools(t, "git")
+	script, err := filepath.Abs("app-version.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		name string
+		tags []string
+		args []string
+		want string
+		exit int
+	}{
+		{"the newest release tag", []string{"v0.1.0", "v0.2.0", "notes-1"}, nil, "0.2.0", 0},
+		{"no tag gives 0.0.0", nil, nil, "0.0.0", 0},
+		{"a release takes its argument", []string{"v0.2.0"}, []string{"--release", "0.3.0"}, "0.3.0", 0},
+		{"a release version with two numbers is refused", []string{"v0.2.0"}, []string{"--release", "1.2"}, "", 1},
+		{"a release whose tag exists is refused", []string{"v0.2.0"}, []string{"--release", "0.2.0"}, "", 1},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			dir := tempRepo(t, r.tags...)
+			out, code := run(t, dir, nil, "bash", append([]string{script}, r.args...)...)
+			if code != r.exit {
+				t.Fatalf("exit %d, want %d: %s", code, r.exit, out)
+			}
+			if r.exit == 0 && strings.TrimSpace(out) != r.want {
+				t.Fatalf("version %q, want %q", strings.TrimSpace(out), r.want)
+			}
+		})
+	}
+}
+
+const releaseConfig = `{"feed_url": "https://downloads.example.test/appcast.xml", "ed_public_key": "%KEY%"}`
+
+func writeConfig(t *testing.T, key string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := strings.Replace(releaseConfig, "%KEY%", key, 1)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func tempPlist(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../app/Info.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Info.plist")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// plistValue returns the raw value of a key, and false when the key is absent.
+func plistValue(t *testing.T, plist, key string) (string, bool) {
+	t.Helper()
+	out, code := run(t, "", nil, "plutil", "-extract", key, "raw", "-o", "-", plist)
+	if code != 0 {
+		return "", false
+	}
+	return strings.TrimSpace(out), true
+}
+
+func TestOnlyAReleaseBuildGetsTheUpdateKeys(t *testing.T) {
+	needTools(t, "plutil")
+	script, err := filepath.Abs("app-plist.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updateKeys := []string{"SUFeedURL", "SUPublicEDKey", "SUEnableAutomaticChecks",
+		"SUAllowsAutomaticUpdates", "SUEnableSystemProfiling", "SUScheduledCheckInterval"}
+
+	t.Run("a local build has no update key", func(t *testing.T) {
+		plist := tempPlist(t)
+		if out, code := run(t, "", nil, "bash", script, plist, "0.2.0", "57", "abc1234"); code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		for key, want := range map[string]string{"CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "57", "FlareCommit": "abc1234"} {
+			if got, ok := plistValue(t, plist, key); !ok || got != want {
+				t.Errorf("%s = %q (present %v), want %q", key, got, ok, want)
+			}
+		}
+		for _, key := range updateKeys {
+			if _, ok := plistValue(t, plist, key); ok {
+				t.Errorf("a local build has %s", key)
+			}
+		}
+	})
+
+	t.Run("a release build has the six keys", func(t *testing.T) {
+		plist := tempPlist(t)
+		config := writeConfig(t, "PUBLICKEYBASE64=")
+		if out, code := run(t, "", nil, "bash", script, plist, "0.2.0", "57", "abc1234", "--release", config); code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		want := map[string]string{
+			"SUFeedURL":                "https://downloads.example.test/appcast.xml",
+			"SUPublicEDKey":            "PUBLICKEYBASE64=",
+			"SUEnableAutomaticChecks":  "true",
+			"SUAllowsAutomaticUpdates": "false",
+			"SUEnableSystemProfiling":  "false",
+			"SUScheduledCheckInterval": "86400",
+		}
+		for _, key := range updateKeys {
+			if got, ok := plistValue(t, plist, key); !ok || got != want[key] {
+				t.Errorf("%s = %q (present %v), want %q", key, got, ok, want[key])
+			}
+		}
+	})
+
+	t.Run("a release with no public key changes nothing", func(t *testing.T) {
+		plist := tempPlist(t)
+		before, err := os.ReadFile(plist)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := writeConfig(t, "")
+		if out, code := run(t, "", nil, "bash", script, plist, "0.2.0", "57", "abc1234", "--release", config); code != 1 {
+			t.Fatalf("exit %d, want 1: %s", code, out)
+		}
+		after, err := os.ReadFile(plist)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(before, after) {
+			t.Fatal("the plist changed")
+		}
+	})
+}
+
+// A fake go, swift and security stand in for the real ones, so the build
+// stops after the engine build with no signing, no keychain read and no
+// network. The fake go records its arguments; the fake swift fails, which is
+// the stop.
+func TestEveryBuildStripsTheEngineInOneLdflags(t *testing.T) {
+	needTools(t, "plutil", "git")
+	script, err := filepath.Abs("build-app.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "go.log")
+	fakes := map[string]string{
+		"go":       "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$GO_LOG\"\n",
+		"swift":    "#!/bin/sh\nexit 1\n",
+		"security": "#!/bin/sh\nexit 0\n",
+	}
+	for name, body := range fakes {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []struct {
+		name string
+		env  string
+		want string
+	}{
+		{"with a feed address of the build", "FLARE_FEED_URL=https://feed.example.test/", "-s -w -X github.com/deiu/flare/internal/feedtrust.buildURL=https://feed.example.test/"},
+		{"with the address of trust.json", "FLARE_FEED_URL=", "-s -w"},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			os.Remove(log)
+			env := []string{r.env, "GO_LOG=" + log, "PATH=" + bin + ":" + os.Getenv("PATH")}
+			run(t, "..", env, "bash", script)
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatalf("go was not called: %v", err)
+			}
+			args := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if strings.Count(string(data), "-ldflags\n") != 1 {
+				t.Fatalf("want one -ldflags, got %q", args)
+			}
+			for i, a := range args {
+				if a == "-ldflags" && args[i+1] != r.want {
+					t.Fatalf("ldflags %q, want %q", args[i+1], r.want)
+				}
+			}
+		})
+	}
+}
