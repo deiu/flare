@@ -921,13 +921,17 @@ Tell the agent what looks wrong, with a screenshot.
 
 On 2026-11-16 the owner ran `docker pull 'golang:1.25'`, pressed "Check again", and the card still said "Pull a new copy of golang:1.25" with the same command. Go 1.25 is out of support, so a pull cannot fix it. An agent built two rules (rulings R686 to R689, spec `docs/superpowers/specs/2026-11-16-docker-pull-advice-design.md`): a tag of a release out of support gets "Move to a supported tag", and a tag that was pulled after Flare showed its flaws gets a step with no command and goes to the Low tab. The build used test feeds, a fake Docker and test data folders. No test read your Docker or your engine database, and no request went to a registry. On 2026-11-16 the agent read, on your Mac, that the containerd store fills the tag time (`golang:1.25` has the time of your pull), so that part is checked.
 
-1. **Your case, rule 1.** Scan with `golang:1.25` on the Mac. Its card says "Move golang:1.25 to golang:<newest supported>" (`golang:1.26` or the newest supported line). It names the release as out of support, has no `docker pull` command, and its row says "Move tag". Tell the agent if the named tag is not the newest supported line.
+Before the steps, install the new build and let one scan of it finish that saves its state ("Scan now", or the scan at start). That scan stores when Flare first showed each flaw of each image. A pull before it starts no clock, so rule 2 cannot apply to that pull.
+
+The Docker group is one row, and its tab is the tab of its most urgent entry. So the row moves to the Low tab only when no other Docker entry is more urgent. To see one entry move, remove the more urgent images first (for example `golang:1.25` after step 1), or ask the agent to read the `when` of the entry in the saved scan (`flare-engine last`, which only reads).
+
+1. **Your case, rule 1.** Scan with `golang:1.25` on the Mac. Its entry says "Move golang:1.25 to golang:1.27" (Go 1.27 is out, so Go 1.25 is out of support). It names the release as out of support, has no `docker pull` command, and its row in the Docker group says "Move tag". Tell the agent if the named tag is not `golang:1.27`.
 2. **Does a pull move the tag time?** For a supported tag that has flaws, run `docker image inspect --format '{{.Metadata.LastTagTime}}' <tag>` before and after `docker pull <tag>`. Do it again when the pull says "Image is up to date". Tell the agent whether the time moved in each case (R688 depends on it). Also tell it if `docker tag <image> <other tag>` moves the time of the first tag.
-3. **Rule 2 after a pull.** After a pull of a supported tag, press "Check again" or "Scan now". The card says "You pulled <tag> on <date>. The flaws are still in that copy, so a new pull helps only after the image is rebuilt.", gives no command, and the image is in the Low tab. Its row says "Wait".
+3. **Rule 2 after a pull.** After a pull of a supported tag whose flaws Flare showed before, press "Check again" or "Scan now". The entry of the image says "You pulled <tag> on <date>. The flaws are still in that copy, so a new pull helps only after the image is rebuilt.", gives no command, and its row in the Docker group says "Wait". Its `when` is Low; the Docker row is in the Low tab only when no other Docker entry is more urgent.
 4. **A restart.** Quit and start Flare. The image stays so.
-5. **A running container under attack.** An image that a running container uses, with a flaw that attackers use, keeps its tab after a pull. Only its step changes.
+5. **A running container under attack.** An image that a running container uses, with a flaw that attackers use, keeps its `when` after a pull, so the Docker row stays in its tab. Only its step changes. An alert about it says "Wait for a new copy of <tag>", never "Pull a new copy".
 6. **The reason sign.** An image that waits in the Low tab keeps the reason sign of its flaws (R687). Tell the agent if the sign reads wrong there.
-7. **A new flaw in the pulled copy.** If a pull brings a flaw that Flare did not show before, the image keeps its tab and "Pull".
+7. **A new flaw in the pulled copy.** If a pull brings a flaw that Flare did not show before, the entry of the image keeps its `when` and "Pull".
 
 Tell the agent what looks wrong, with a screenshot.
 
