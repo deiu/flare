@@ -206,14 +206,15 @@ final class Gate: Sendable {
 
 /// ScriptedRunner gives the results that the test lists, one per scan, and
 /// then `fallback`. With a gate, each scan waits until the gate opens, so a
-/// test can act while a scan runs. It keeps the `record` flag of each scan.
+/// test can act while a scan runs. It keeps the `record` flag and the area of
+/// each scan.
 final class ScriptedRunner: ScanRunning {
-    private let state: Mutex<(results: [ScanResult], records: [Bool])>
+    private let state: Mutex<(results: [ScanResult], records: [Bool], areas: [ScanArea?])>
     private let fallback: ScanResult
     private let gate: Gate?
 
     init(_ results: [ScanResult], fallback: ScanResult, gate: Gate? = nil) {
-        state = Mutex((results, []))
+        state = Mutex((results, [], []))
         self.fallback = fallback
         self.gate = gate
     }
@@ -224,9 +225,13 @@ final class ScriptedRunner: ScanRunning {
     /// The `record` flag of each scan that started, in order.
     var records: [Bool] { state.withLock { $0.records } }
 
-    func scan(record: Bool) async -> ScanResult {
+    /// The area of each scan that started, in order: nil for a full scan.
+    var areas: [ScanArea?] { state.withLock { $0.areas } }
+
+    func scan(record: Bool, area: ScanArea?) async -> ScanResult {
         let result = state.withLock { s in
             s.records.append(record)
+            s.areas.append(area)
             return s.results.isEmpty ? fallback : s.results.removeFirst()
         }
         if let gate { await gate.wait() }

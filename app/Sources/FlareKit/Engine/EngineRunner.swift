@@ -62,8 +62,18 @@ public protocol ScanRunning: Sendable {
     /// scan records its notifications as sent (`--notify`), so the caller
     /// passes true only when the person can see them (ruling R180). Without
     /// it the scan keeps the things, the done things and the progress, but
-    /// records and shows no notification (`--keep-state`, R670).
-    func scan(record: Bool) async -> ScanResult
+    /// records and shows no notification (`--keep-state`, R670). With an
+    /// `area` the scan is a check of that one area, merged into the saved
+    /// scan (R672, R673); nil scans the whole Mac.
+    func scan(record: Bool, area: ScanArea?) async -> ScanResult
+}
+
+extension ScanRunning {
+    /// scan runs a scan of the whole Mac, the scan of every caller but a
+    /// check.
+    public func scan(record: Bool) async -> ScanResult {
+        await scan(record: record, area: nil)
+    }
 }
 
 /// SummaryRunning runs the daily summary. The summary loop takes this
@@ -84,6 +94,16 @@ public struct EngineRunner: ScanRunning, SummaryRunning {
     /// records notifications as sent only when its caller asks for each scan
     /// (R39, R69, R180), so the flag is added per scan and never here.
     @usableFromInline static let defaultArguments = ["scan", "--format", "json", "--background"]
+
+    /// The check of one area (R672, R673): the engine scans only that area
+    /// and merges it into the saved scan, so the other areas keep what the
+    /// last full scan saw. It has no `--background`, because the person waits
+    /// on the card for its result. The area follows these arguments.
+    static let checkArguments = ["scan", "--format", "json", "--areas"]
+
+    /// The flag that makes the engine merge a one-area scan into the saved
+    /// output in place of replacing it (R671).
+    static let mergeArgument = "--merge"
 
     /// The flag that makes a scan record its notifications as sent.
     static let recordScanArgument = "--notify"
@@ -148,9 +168,11 @@ public struct EngineRunner: ScanRunning, SummaryRunning {
     }
 
     /// scan runs the engine once and waits until it exits or the timeout
-    /// stops it.
-    public func scan(record: Bool) async -> ScanResult {
-        let arguments = arguments + [record ? Self.recordScanArgument : Self.keepStateScanArgument]
+    /// stops it. A check takes its own arguments and not `arguments`, which
+    /// hold `--background` for the full scan.
+    public func scan(record: Bool, area: ScanArea?) async -> ScanResult {
+        let base = area.map { Self.checkArguments + [$0.rawValue, Self.mergeArgument] } ?? arguments
+        let arguments = base + [record ? Self.recordScanArgument : Self.keepStateScanArgument]
         switch await run(arguments, timeout: timeout) {
         case .exited(let code, let stdout, let stderr):
             return result(exitCode: code, stdout: stdout, stderr: stderr)

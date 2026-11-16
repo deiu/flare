@@ -26,7 +26,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     var results: [ScanResult] = []
     var starts = 0
     scheduler.onResult = { result, _, _ in results.append(result) }
-    scheduler.onScanStart = { starts += 1 }
+    scheduler.onScanStart = { _ in starts += 1 }
     scheduler.start()
     await eventually("the first scan") { results.count == 1 }
     #expect(scheduler.retryPending)
@@ -63,7 +63,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     var results: [ScanResult] = []
     var starts = 0
     scheduler.onResult = { result, _, _ in results.append(result) }
-    scheduler.onScanStart = { starts += 1 }
+    scheduler.onScanStart = { _ in starts += 1 }
     scheduler.start()
     await eventually("the first scan to start") { runner.calls == 1 }
     // The start comes while the scan runs, before its result.
@@ -513,4 +513,256 @@ func lastScanFailedHoldsFromAFailureToAScanWithNoFailure(row: FailureRow) async 
         await eventually("scan \(scan)") { count == scan && !scheduler.isScanning }
     }
     #expect(scheduler.lastScanFailed == want)
+}
+
+// A check of one thing scans only the area of that thing, with its own
+// reason, so the app can tell its result from a full scan's (R673). It asks
+// the gate as every scan does (R669, R670).
+@MainActor
+@Test func aCheckRunsOneAreaWithItsOwnReason() async throws {
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: TestClock(), mayRecord: { true })
+    let log = ReasonLog()
+    log.follow(scheduler)
+    var starts: [Set<ScanReason>] = []
+    scheduler.onScanStart = { starts.append($0) }
+
+    let result = await scheduler.check(.docker)
+    #expect(result.output != nil)
+    #expect(runner.areas == [.docker])
+    #expect(runner.records == [true])
+    #expect(log.scans == [[.checkAgain]])
+    #expect(starts == [[.checkAgain]])
+    #expect(!scheduler.isScanning)
+}
+
+// A check and a full scan never run at once (spec 5). A check asked while a
+// full scan runs waits for it and then runs, because the full scan started
+// before the person pressed and may not see the fix.
+@MainActor
+@Test func aCheckWaitsForTheRunningScanAndThenRuns() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [.failed("the full scan"), .failed("the check")], fallback: .failed("a later scan"), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { runner.calls == 1 }
+    let check = Task { await scheduler.check(.code) }
+    await settle()
+    #expect(runner.calls == 1, "a check started while a scan ran")
+
+    gate.open()
+    #expect(await check.value.failure == "the check")
+    #expect(runner.areas == [nil, .code])
+    #expect(log.scans == [[.launch], [.checkAgain]])
+}
+
+// A full scan covers every area, so a full scan that waits runs first and
+// answers the checks that wait with it, with no check run of its own (R673).
+@MainActor
+@Test func aPendingFullScanAnswersACheck() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [.failed("the scan at start"), .failed("the queued scan")], fallback: .failed("a later scan"), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { runner.calls == 1 }
+    scheduler.request(.feed)
+    let check = Task { await scheduler.check(.mac) }
+    await settle()
+
+    gate.open()
+    #expect(await check.value.failure == "the queued scan")
+    await settle()
+    #expect(runner.areas == [nil, nil])
+    // The full scan keeps its own reasons; a check reason would make the app
+    // treat a full scan as a check.
+    #expect(log.scans == [[.launch], [.feed]])
+}
+
+// The checks that wait run one per area, in the order mac, code, docker, and
+// each run answers every check of its area that waits (R673).
+@MainActor
+@Test func twoChecksOfOneAreaShareOneRun() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [.failed("the scan at start"), .failed("the mac check"), .failed("the docker check")],
+        fallback: .failed("a later scan"), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { runner.calls == 1 }
+    let first = Task { await scheduler.check(.docker) }
+    await settle()
+    let second = Task { await scheduler.check(.docker) }
+    await settle()
+    let mac = Task { await scheduler.check(.mac) }
+    await settle()
+
+    gate.open()
+    #expect(await first.value.failure == "the docker check")
+    #expect(await second.value.failure == "the docker check")
+    #expect(await mac.value.failure == "the mac check")
+    await settle()
+    #expect(runner.areas == [nil, .mac, .docker])
+    #expect(log.scans == [[.launch], [.checkAgain], [.checkAgain]])
+    #expect(!scheduler.isScanning)
+}
+
+// The safety scan covers the areas that a check did not scan, so a check
+// does not move it: it still comes a day after the last full scan (R673).
+@MainActor
+@Test func aCheckDoesNotMoveTheSafetyScan() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { log.scans.count == 1 }
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(10 * 3600))
+    _ = await scheduler.check(.mac)
+    await settle()
+    clock.advance(by: .seconds(14 * 3600) - .seconds(1))
+    await settle()
+    #expect(runner.calls == 2)
+    clock.advance(by: .seconds(1))
+    await eventually("the daily scan at 24 hours") { log.scans.count == 3 }
+    #expect(log.scans == [[.launch], [.checkAgain], [.daily]])
+}
+
+// The person waits on the card of a check and can press again, so a locked
+// check is not tried again, and a failed check shows only on its card: it
+// neither sets the flag that stops the feed check nor brings the safety scan
+// to 30 minutes (R673).
+@MainActor
+@Test func aLockedCheckIsNotTriedAgainAndDoesNotCountAsAFailure() async throws {
+    let clock = TestClock()
+    let runner = ScriptedRunner(
+        [.output(try smallOutput()), .locked, .failed("the check failed")], fallback: .output(try smallOutput()))
+    let scheduler = Scheduler(runner: runner, clock: clock)
+    let log = ReasonLog()
+    log.follow(scheduler)
+    scheduler.start()
+    await eventually("the scan at start") { log.scans.count == 1 }
+    await clock.waitForSleepers(1)
+
+    #expect(await scheduler.check(.docker).isLocked)
+    #expect(!scheduler.retryPending)
+    #expect(await scheduler.check(.code).failure == "the check failed")
+    #expect(!scheduler.lastScanFailed)
+    clock.advance(by: .seconds(1800))
+    await settle()
+    #expect(runner.calls == 3, "a check was tried again or brought a retry")
+    clock.advance(by: oneDay - .seconds(1800))
+    await eventually("the daily scan") { log.scans.count == 4 }
+    #expect(log.scans == [[.launch], [.checkAgain], [.checkAgain], [.daily]])
+}
+
+// "Scan now" during a check is a full scan after it, not a click that does
+// nothing: the check covers one area only (R673).
+@MainActor
+@Test func scanNowDuringACheckQueuesAFullScan() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner([], fallback: .output(try smallOutput()), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    let check = Task { await scheduler.check(.docker) }
+    await eventually("the check to start") { runner.calls == 1 }
+    scheduler.scanNow()
+    scheduler.scanNow()
+    await settle()
+    #expect(runner.calls == 1)
+
+    gate.open()
+    _ = await check.value
+    await eventually("the full scan") { log.scans.count == 2 }
+    await settle()
+    #expect(runner.areas == [.docker, nil])
+    #expect(log.scans == [[.checkAgain], [.scanNow]])
+}
+
+// The daily summary reads the whole saved scan, so a scanResult call during
+// a check asks for a full scan and gets its result, never the check's
+// (R673).
+@MainActor
+@Test func scanResultDuringACheckWaitsForAFullScan() async throws {
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [.failed("the check"), .failed("the full scan")], fallback: .failed("a later scan"), gate: gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    let log = ReasonLog()
+    log.follow(scheduler)
+    let check = Task { await scheduler.check(.docker) }
+    await eventually("the check to start") { runner.calls == 1 }
+    let summary = Task { await scheduler.scanResult() }
+    await settle()
+
+    gate.open()
+    #expect(await check.value.failure == "the check")
+    #expect(await summary.value.failure == "the full scan")
+    #expect(runner.areas == [.docker, nil])
+    #expect(log.scans == [[.checkAgain], [.summary]])
+}
+
+/// checkOutput is an output of a check of Docker: `feedSeq` is the seq of
+/// the saved output and `checkSeq` the seq that the check's sync stored.
+private func checkOutput(feedSeq: Int64, checkSeq: Int64) throws -> ScanOutput {
+    try decodeScanOutput(Data(#"""
+        {"schema": 4, "generated": "2026-11-04T12:00:00Z", "things": [], "feed_seq": \#(feedSeq),
+         "check": {"area": "docker", "not_checked": {}, "feed_seq": \#(checkSeq)}}
+        """#.utf8))
+}
+
+enum ResultStepsRow: String, CaseIterable, Sendable {
+    case fullScanWithOutput, failedFullScan, checkWithOutput, failedCheck, lockedCheck, checkNeedsUpdate,
+        checkSyncedANewerFeed
+}
+
+// The app does with a result only the steps that its kind of scan allows
+// (R673): a full scan does the four steps of today; a check only shows a
+// result it can show, never saves the reasons of the Health tab, never
+// reaches the blind watch or the watch list, and asks for a full scan when
+// its sync stored a newer feed than the saved output was scanned with.
+@Test(arguments: ResultStepsRow.allCases)
+func resultStepsFollowTheKindOfScan(row: ResultStepsRow) throws {
+    let full: Set<ScanReason> = [.launch, .feed]
+    let check: Set<ScanReason> = [.checkAgain]
+    let fourSteps = ResultSteps(
+        saveReasons: true, present: true, tellBlind: true, reloadWatch: true, askFeedScan: false)
+    let none = ResultSteps(saveReasons: false, present: false, tellBlind: false, reloadWatch: false, askFeedScan: false)
+    var presentOnly = none
+    presentOnly.present = true
+    var presentAndAsk = presentOnly
+    presentAndAsk.askFeedScan = true
+    let (result, reasons, want): (ScanResult, Set<ScanReason>, ResultSteps)
+    switch row {
+    case .fullScanWithOutput: (result, reasons, want) = (.output(try smallOutput()), full, fourSteps)
+    case .failedFullScan: (result, reasons, want) = (.failed("broken"), full, fourSteps)
+    case .checkWithOutput: (result, reasons, want) = (.output(try checkOutput(feedSeq: 7, checkSeq: 7)), check, presentOnly)
+    case .failedCheck: (result, reasons, want) = (.failed("broken"), check, none)
+    case .lockedCheck: (result, reasons, want) = (.locked, check, none)
+    case .checkNeedsUpdate: (result, reasons, want) = (.needsUpdate(schema: 99), check, presentOnly)
+    case .checkSyncedANewerFeed:
+        (result, reasons, want) = (.output(try checkOutput(feedSeq: 7, checkSeq: 8)), check, presentAndAsk)
+    }
+    #expect(ResultSteps.of(result, reasons: reasons) == want)
+}
+
+// The header shows "Scanning…" for every scan but a check, whose card says
+// "Checking…", so a failed check cannot leave the header on "Scanning…"
+// (R673).
+@Test func onlyACheckDoesNotShowScanning() {
+    #expect(!ResultSteps.showsScanning([.checkAgain]))
+    for reason in ScanReason.allCases where reason != .checkAgain {
+        #expect(ResultSteps.showsScanning([reason]), "\(reason)")
+    }
+    #expect(ResultSteps.showsScanning([.code, .docker]))
 }

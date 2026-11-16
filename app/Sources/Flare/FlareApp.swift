@@ -259,7 +259,7 @@ final class AppModel: ObservableObject {
         self.ignore = ignore
         // Only a scan that started after a mark was written applies it, so
         // the controller keeps the start of each scan of the scheduler.
-        scheduler.onScanStart = { [presenter, ignore] in
+        scheduler.onScanStart = { [presenter, ignore] _ in
             presenter.scanStarted()
             ignore.scanStarted()
         }

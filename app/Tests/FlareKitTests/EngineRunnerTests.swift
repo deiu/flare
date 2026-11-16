@@ -63,6 +63,25 @@ func aScanRecordsOnlyWhenTheGateSaysYes(record: Bool, flag: String) async throws
     #expect(args == ["scan", "--format", "json", "--background", flag], "record: \(record)")
 }
 
+// A check scans one area and merges it into the saved scan (R672), and it
+// runs at full speed with no `--background`, because the person waits for
+// it (R673). It records by the same gate as every scan (R670). The
+// arguments are read from what the engine received, because they are the
+// contract with the engine.
+@Test(.timeLimit(.minutes(1)), arguments: [(false, "--keep-state"), (true, "--notify")])
+func aCheckPassesItsAreaAndMerge(record: Bool, flag: String) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner([
+        "FAKE_ARGS_FILE": argsFile.path,
+        "FAKE_OUTPUT": engineOutputFixture().path,
+    ])
+    #expect(await runner.scan(record: record, area: .docker).output != nil)
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["scan", "--format", "json", "--areas", "docker", "--merge", flag], "record: \(record)")
+    #expect(!args.contains("--background"))
+}
+
 @Test(.timeLimit(.minutes(1)), arguments: ["sleep", "ignore-term"])
 func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     // A real child process must start and stop, so this test waits for real:
