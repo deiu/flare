@@ -116,12 +116,17 @@ struct RepoButtons: View {
     /// False until the detail view asked for the editor list; the row then
     /// cannot yet tell a repo with no editor from one whose list is coming.
     let editorsLoaded: Bool
+    /// Told after the editor button opens the folder, so the card of the
+    /// repo offers "Check again" in words (R704). A pick in the menu goes
+    /// through `pick`, which tells it too.
+    let opened: () -> Void
 
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void,
-        checkAgain: (() -> Void)? = nil, checking: Bool = false, editorsLoaded: Bool = true
+        checkAgain: (() -> Void)? = nil, checking: Bool = false, editorsLoaded: Bool = true,
+        opened: @escaping () -> Void = {}
     ) {
         self.actions = actions
         self.prompt = prompt
@@ -129,6 +134,7 @@ struct RepoButtons: View {
         self.checkAgain = checkAgain
         self.checking = checking
         self.editorsLoaded = editorsLoaded
+        self.opened = opened
     }
 
     var body: some View {
@@ -147,7 +153,10 @@ struct RepoButtons: View {
                     // NSWorkspace can report the result of the open in a
                     // completion handler, but Flare passes none and does not
                     // wait, so no "Opened" shows.
-                    open: { _ = Opener.open(actions.folder, with: editor) }, pick: pick)
+                    open: {
+                        _ = Opener.open(actions.folder, with: editor)
+                        opened()
+                    }, pick: pick)
             }
             if let checkAgain {
                 CheckAgainButton(checking: checking, action: checkAgain)

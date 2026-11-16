@@ -25,7 +25,7 @@ struct FlareApp: App {
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
                     notice: model.notice, chooser: model.chooser, teller: model.teller,
                     notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore,
-                    checks: model.check,
+                    checks: model.check, starts: model.starts,
                     panelOpen: { AppDelegate.notifier?.panelOpen = $0 })
                     // The icons of the rows come from this Mac only
                     // (NSWorkspace); the render tests give a fixed source.
@@ -192,6 +192,10 @@ final class AppModel: ObservableObject {
     /// The check of one thing, on the scheduler (check again design, section
     /// 5); nil when the engine is missing.
     let check: CheckController?
+    /// The fixes that the person began from the popover (R704). It lives as
+    /// long as the app, so a card still offers "Check again" in words after
+    /// the person closed the popover to run its command.
+    let starts = FixStarts()
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
     /// that ask the scheduler for scans; nil when the engine is missing.
@@ -290,7 +294,7 @@ final class AppModel: ObservableObject {
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch] result, recorded, reasons in
+        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, starts] result, recorded, reasons in
             // A check does only the steps of R673: it never saves the reason
             // record, never reaches the blind or the event watch, and a
             // failed or locked one shows only on its card.
@@ -310,6 +314,12 @@ final class AppModel: ObservableObject {
             }
             if steps.present {
                 presenter.apply(result, now: Date())
+                // A thing that left the output, fixed or not, starts at rest
+                // if it comes back (R704). Docker entries are things of their
+                // own, so the IDs hold them too.
+                if case .output(let output) = result {
+                    starts.keep(only: Set(output.allThings.map(\.id)))
+                }
                 Task {
                     if !(await teller.scanFinished(result, recorded: recorded)) {
                         presenter.notificationFailed()

@@ -66,6 +66,9 @@ public struct PopoverView: View {
     let settings: SettingsNavigation?
     let ignore: IgnoreController?
     let checks: CheckController?
+    /// The fixes that the person began (R704). The app gives the one that
+    /// lives as long as it does; a test that is not about it gets a new one.
+    @ObservedObject var starts: FixStarts
     /// The version of a ready update of Flare, or nil. Release Task 2 wires
     /// it; until then the app gives none.
     let update: String?
@@ -99,17 +102,20 @@ public struct PopoverView: View {
     /// R193); with none, it has no link. `ignore` runs Ignore and Undo and
     /// gives the note of the bottom line; with none, the card has no Ignore
     /// button, for the tests that are not about it. `checks` runs "Check again"
-    /// and holds its results; with none, no view has the button. `update` is
-    /// the version of a ready update, which the bottom line and the gear menu
-    /// offer, and `installUpdate` installs it. `panelOpen` is told when the
+    /// and holds its results; with none, no view has the button. `starts`
+    /// holds the fixes that the person began from the card's Copy or the open
+    /// button of a detail view, so the card offers "Check again" in words;
+    /// with none, the popover gets a new one, for the tests that are not
+    /// about it. `update` is the version of a ready update, which the bottom
+    /// line and the gear menu offer, and `installUpdate` installs it. `panelOpen` is told when the
     /// popover opens and when it leaves.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
         notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
-        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {},
-        panelOpen: @escaping (Bool) -> Void = { _ in }
+        checks: CheckController? = nil, starts: FixStarts? = nil, update: String? = nil,
+        installUpdate: @escaping () -> Void = {}, panelOpen: @escaping (Bool) -> Void = { _ in }
     ) {
         self.presenter = presenter
         self.router = router
@@ -122,6 +128,7 @@ public struct PopoverView: View {
         self.settings = settings
         self.ignore = ignore
         self.checks = checks
+        self.starts = starts ?? FixStarts()
         self.update = update
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
@@ -241,7 +248,7 @@ public struct PopoverView: View {
                         thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
                         showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser,
                         checkAgain: checkAgain(thing), check: checks?.state(for: thing.id),
-                        ignore: entryIgnore(thing))
+                        ignore: entryIgnore(thing), opened: { starts.started(thing.id) })
                 } else {
                     gone(id)
                 }
@@ -325,9 +332,12 @@ public struct PopoverView: View {
             // copy here.
             if textIsSelected() {
                 NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-            } else if let copy = keyCard?.copy {
+            } else if let card = keyCard, let copy = card.copy {
                 Opener.copy(copy)
                 copySignal += 1
+                // ⌘C is the card's Copy, so it starts the fix as a click
+                // does (R704).
+                starts.started(card.thing.id)
             }
         case .back:
             if !router.stack.isEmpty { router.stack.removeLast() }
@@ -368,9 +378,14 @@ public struct PopoverView: View {
     /// the output that showed the thing (R674).
     private func checkAgain(_ thing: Thing) -> (() -> Void)? {
         guard let checks else { return nil }
-        return {
+        return { [starts] in
             let shownAt = presenter.output?.partTime(of: thing.kind) ?? .distantPast
-            Task { await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil }) }
+            Task {
+                await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil })
+                // The person did the step that the words asked for, so the
+                // card shows the owner's row again (R704).
+                starts.checkEnded(thing.id)
+            }
         }
     }
 
@@ -478,18 +493,14 @@ public struct PopoverView: View {
         // The steps move the card of the shown tab only; they make no
         // tab choice, because the person did not choose one.
         NextUpCard(
-            thing: thing, label: cardLabel(tab: tab, index: labelIndex, isGroup: isDockerCard(thing)),
+            thing: thing, label: cardTopLabel(tab: tab, index: labelIndex, isGroup: isDockerCard(thing)),
             stepper: stepper,
             step: { direction in
-                // The card of a result that keeps its thing in the list
-                // is the stepper's card, so the step moves on from it. A
-                // fixed card and one that left the list are not: the
-                // stepper already shows the next thing, so the step only
-                // lets go. The code tells them by the held ID, which is
-                // the stepper's card only for the first kind.
-                let heldCard = checks?.held
-                checks?.dismissHeld()
-                if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
+                // A step lets a held card go, and moves the stepper only
+                // from its own card (stepHeldCard, R674).
+                let rule = stepHeldCard(held: checks?.held, stepperCurrent: stepper.current)
+                if rule.dismiss { checks?.dismissHeld() }
+                if rule.step { presenter.stepCard(direction) }
             },
             open: { openCardDetails(thing.id) },
             ignore: ignore.map { controller in
@@ -502,16 +513,20 @@ public struct PopoverView: View {
             },
             group: group, check: context.check,
             checkAgain: checks.map { checks in
-                {
+                { [starts] in
                     let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
                     Task {
                         await checks.check(
                             thing, shownAt: shownAt, tab: tab, group: group,
                             after: { presenter.dockerGroup(thing.id) })
+                        // The card shows the result now, so its row is the
+                        // owner's row again (R704).
+                        starts.checkEnded(thing.id)
                     }
                 }
             },
-            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal)
+            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal,
+            started: starts.hasStarted(thing.id), copied: { starts.started(thing.id) })
     }
 
     /// openIgnored opens the list of the ignored things of every tab (ruling

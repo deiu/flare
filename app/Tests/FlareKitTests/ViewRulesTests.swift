@@ -440,16 +440,72 @@ func anEmptyTabLinksToTheNearestTabWithThings(name: String, shown: UrgencyTab, c
     #expect(emptyTabLink(from: shown, tabs: tabs) == want, "\(name)")
 }
 
-// Spec 3.4: the label is "Do this first" only for the first thing of the
-// Urgent tab; a stepped card or another tab says the tab's name.
+// The card's label says only what the tab does not (R704): "Do this first"
+// for the first thing of the Urgent tab, and "Docker images" for the group
+// card, after "Do this first" when it is the first Urgent thing (R697).
+// The tab's own name is gone. The held card of a check from the group shows
+// an entry, and says the same as the group card.
 @Test(arguments: [
-    ("the first Urgent thing", UrgencyTab.urgent, 0, "Do this first"),
-    ("a stepped Urgent card", .urgent, 1, "Urgent"),
-    ("the first High thing", .high, 0, "High"),
-    ("a stepped Low card", .low, 3, "Low"),
-] as [(String, UrgencyTab, Int, String)])
-func theCardSaysDoThisFirstOnlyOnTheFirstUrgentThing(name: String, tab: UrgencyTab, index: Int, want: String) {
-    #expect(cardLabel(tab: tab, index: index) == want, "\(name)")
+    ("the first Urgent thing", UrgencyTab.urgent, 0, "app", "Do this first"),
+    ("the second Urgent thing", .urgent, 1, "app", nil),
+    ("the first High thing", .high, 0, "app", nil),
+    ("a stepped Low card", .low, 3, "app", nil),
+    ("the Docker group in the High tab", .high, 0, "docker", "Docker images"),
+    ("a stepped Urgent group", .urgent, 2, "docker", "Docker images"),
+    ("the Docker group as the first Urgent thing", .urgent, 0, "docker", "Do this first · Docker images"),
+    ("a held entry of the group", .urgent, 0, "docker_entry", "Do this first · Docker images"),
+] as [(String, UrgencyTab, Int, String, String?)])
+func theCardLabelSaysOnlyWhatTheTabDoesNot(name: String, tab: UrgencyTab, index: Int, kind: String, want: String?)
+    throws
+{
+    let card = try thing(kind: kind, name: "x", title: "y")
+    #expect(cardTopLabel(tab: tab, index: index, isGroup: isDockerCard(card)) == want, "\(name)")
+}
+
+// The top line of the card joins the label and the step position as
+// mockups 1.3 and 5.2 write them: "Do this first · 1 of 9", and a comma
+// after "Docker images", so the dot never stands between a name and its
+// count.
+@Test(arguments: [
+    ("the first Urgent thing", "Do this first", "1 of 9", "Do this first · 1 of 9"),
+    ("the group as the first thing", "Do this first · Docker images", "1 of 6", "Do this first · Docker images, 1 of 6"),
+    ("the group in another place", "Docker images", "2 of 6", "Docker images, 2 of 6"),
+    ("a card with no label", nil, "2 of 9", "2 of 9"),
+    ("the only thing of the tab", "Do this first", nil, "Do this first"),
+    ("nothing to say", nil, nil, nil),
+] as [(String, String?, String?, String?)])
+func theTopLineJoinsTheLabelAndThePosition(name: String, label: String?, position: String?, want: String?) {
+    #expect(cardTopLine(label: label, position: position) == want, "\(name)")
+}
+
+// The arrows of a card that a check holds let the card go, as the row under
+// the buttons did (R674): a fixed card or one that left the list is not the
+// stepper's card, which already shows the next thing, so the step only lets
+// go; a card whose thing is still listed is the stepper's card, so the
+// stepper moves on from it. A step with no held card still lets go, so a
+// check that runs does not pull its card back after the person moved on.
+@Test(arguments: [
+    ("no held card", nil, "app|a", true, true),
+    ("a held fixed card", "fixed", "app|b", true, false),
+    ("a held card that left the list", "left", "app|b", true, false),
+    ("a held partly fixed card that is the stepper's card", "partly", "app|a", true, true),
+] as [(String, String?, String?, Bool, Bool)])
+func stepControlOfAHeldCardLetsItGo(name: String, held: String?, current: String?, dismiss: Bool, step: Bool)
+    throws
+{
+    let snapshot = try thing(name: "a", title: "Update a")
+    let card = held.map { kind in
+        let outcome: CheckOutcome =
+            switch kind {
+            case "fixed": .fixed
+            case "left": .leftList
+            default: .partly(fixed: 1, of: 2, still: ["CVE-2"])
+            }
+        return HeldCard(id: "app|a", snapshot: snapshot, outcome: outcome, tab: .urgent)
+    }
+    let result = stepHeldCard(held: card, stepperCurrent: current)
+    #expect(result.dismiss == dismiss, "\(name)")
+    #expect(result.step == step, "\(name)")
 }
 
 // Ruling R543: the link under "Then" counts the things after its rows, and
@@ -668,21 +724,6 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
             .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
             .moreInDetails(commands: 1, steps: 1),
         ])
-}
-
-// The label of the group card names the group (R697), after "Do this first"
-// when it is the first Urgent thing. The held card of a check from the group
-// shows an entry, and says the same.
-@Test(arguments: [
-    ("the group as the first Urgent thing", UrgencyTab.urgent, 0, "docker", "Do this first · Docker images"),
-    ("the group in the High tab", .high, 0, "docker", "Docker images"),
-    ("a stepped Urgent group", .urgent, 2, "docker", "Docker images"),
-    ("a held entry of the group", .urgent, 0, "docker_entry", "Do this first · Docker images"),
-    ("an app as the first Urgent thing", .urgent, 0, "app", "Do this first"),
-] as [(String, UrgencyTab, Int, String, String)])
-func theGroupCardLabelNamesTheGroup(name: String, tab: UrgencyTab, index: Int, kind: String, want: String) throws {
-    let card = try thing(kind: kind, name: "x", title: "y")
-    #expect(cardLabel(tab: tab, index: index, isGroup: isDockerCard(card)) == want, "\(name)")
 }
 
 // The group view opens with the entry of its card open, the group's main

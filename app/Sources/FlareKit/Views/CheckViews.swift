@@ -1,10 +1,11 @@
 import SwiftUI
 
 // The views of "Check again" (check again design, sections 3 and 4; rulings
-// R674, R666 and R695): the "Check again" button (an icon on the card, words
-// in the detail view), and the result lines that sit on the card and in the
-// detail view. The words are `CheckWords`, so one test can name them. No
-// view here runs anything: a press only asks the controller for a check.
+// R674, R666, R695 and R704): the "Check again" button (an icon on the card
+// at rest, words after a copy and in the detail view), and the result lines
+// that sit on the card and in the detail view. The words are `CheckWords`,
+// so one test can name them. No view here runs anything: a press only asks
+// the controller for a check.
 
 /// CheckAgainLook is how the "Check again" arrow shows while a check runs.
 /// Nothing turns with Reduce motion on, so then the arrow stands still and
@@ -41,9 +42,11 @@ struct CheckAgainWordsLook: Equatable {
 }
 
 /// CheckAgainButton is "Check again": it takes no press while its check runs
-/// (spec 4, result 1). The card has the icon, which turns (R674); the
-/// detail view has room for the words (`words`, R695), and then the button
-/// says "Checking…" in place.
+/// (spec 4, result 1). The card has the icon at rest, and the words after a
+/// copy and while its check runs (CardRowLook, R704); the repo row and the
+/// Docker rows have the icon, which turns (R674); the detail view has room
+/// for the words (`words`, R695). With words the button says "Checking…"
+/// in place while the check runs.
 struct CheckAgainButton: View {
     var words = false
     let checking: Bool
@@ -62,14 +65,18 @@ struct CheckAgainButton: View {
     }
 }
 
-/// CheckAgainWordsButton is the neutral "Check again" of the detail view.
+/// CheckAgainWordsButton is the neutral "Check again" of the detail view and
+/// of the card after a copy.
 /// Both labels are laid out and one shows, so the button keeps the width of
 /// the wider one and does not jump when a check starts or ends.
 private struct CheckAgainWordsButton: View {
     let checking: Bool
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.forcedReduceMotion) private var forcedReduceMotion
+
+    private var reduceMotion: Bool { forcedReduceMotion ?? systemReduceMotion }
 
     var body: some View {
         let look = CheckAgainWordsLook.of(checking: checking, reduceMotion: reduceMotion)

@@ -51,6 +51,10 @@ public struct DetailView: View {
     /// (R697): its group card has no Ignore, and every other thing has one
     /// on its card.
     let ignore: (() -> Void)?
+    /// Called when the open button opens the app, the settings or the folder
+    /// of the thing: the person began its fix, so its card offers "Check
+    /// again" in words (FixStarts, R704).
+    let opened: () -> Void
 
     /// Which folder of the plan is open. The detail view keeps it, and not
     /// the plan section, because the editor button opens that folder.
@@ -70,16 +74,18 @@ public struct DetailView: View {
     /// its flaws; `chooser` makes the editor list of a repo, and with none a
     /// repo has no editor button. `checkAgain` starts a check of the thing and
     /// `check` is what that check says (check again design, section 4).
-    /// `ignore` ignores the thing, for a Docker entry (R697).
+    /// `ignore` ignores the thing, for a Docker entry (R697). `opened` is
+    /// told when the open button opens the thing.
     public init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil,
-        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil,
+        opened: @escaping () -> Void = {}
     ) {
         self.init(
             thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
             exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser,
-            checkAgain: checkAgain, check: check, ignore: ignore)
+            checkAgain: checkAgain, check: check, ignore: ignore, opened: opened)
     }
 
     // The render tests give the file check, because the apps of their
@@ -90,12 +96,14 @@ public struct DetailView: View {
         showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, foldsOpen: Bool = false,
         planSteps: PlanStepFolds? = nil,
         chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight,
-        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil,
+        opened: @escaping () -> Void = {}
     ) {
         self.heightCap = heightCap
         self.checkAgain = checkAgain
         self.check = check
         self.ignore = ignore
+        self.opened = opened
         self.thing = thing
         self.sentence = sentence
         self.back = back
@@ -188,7 +196,7 @@ public struct DetailView: View {
             if target != nil || rowCheck != nil || ignore != nil {
                 HStack(spacing: 8) {
                     if let target {
-                        OpenButton(target: target)
+                        OpenButton(target: target, opened: opened)
                     }
                     if let rowCheck {
                         // The open button gives way first, so "Check again"
@@ -210,7 +218,7 @@ public struct DetailView: View {
             if let repo, repo.hasButtons || checkAgain != nil {
                 RepoButtons(
                     actions: repo, prompt: prompt, pick: pick, checkAgain: checkAgain,
-                    checking: check?.isChecking == true, editorsLoaded: editorsLoaded)
+                    checking: check?.isChecking == true, editorsLoaded: editorsLoaded, opened: opened)
                     .padding(.horizontal, 16)
                     .padding(.bottom, shownResult == nil ? 14 : 10)
             }
@@ -302,6 +310,7 @@ public struct DetailView: View {
         }
         chooser?.remember(app, repo: thing.location)
         _ = Opener.open(place.folder, with: app)
+        opened()
         loadEditors()
     }
 
@@ -640,9 +649,15 @@ struct DetailReasonLine: View {
 /// (R691, R695), with no glyph, as in mockup 3.1. It runs no command.
 struct OpenButton: View {
     let target: OpenTarget
+    /// Told after the press, so the card of the thing offers "Check again"
+    /// in words (R704).
+    var opened: () -> Void = {}
 
     var body: some View {
-        Button { target.open() } label: {
+        Button {
+            target.open()
+            opened()
+        } label: {
             Text(target.label)
                 .lineLimit(1)
                 .truncationMode(.middle)

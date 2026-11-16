@@ -56,6 +56,19 @@ func drawsHeldCard(state: Screen.State, held: HeldCard?) -> Bool {
     return state == .things || state == .allClear
 }
 
+/// stepHeldCard says what a step of the card does while a check may hold it
+/// (R674, R704): the arrows on the top line and the arrow keys. Every step
+/// lets the held card go (`dismiss`), also with no card held, because a
+/// release counts as a change of the held card, and a check that still runs
+/// must not pull its card back after the person moved on. The stepper moves
+/// (`step`) only when no card is held or the held card is the stepper's
+/// card, that is a result that keeps its thing in the list. A fixed card and
+/// one that left the list are not: the stepper already shows the next thing,
+/// so the step only lets go.
+func stepHeldCard(held: HeldCard?, stepperCurrent: Thing.ID?) -> (dismiss: Bool, step: Bool) {
+    (dismiss: true, step: held == nil || held?.id == stepperCurrent)
+}
+
 /// mainCard gives the card that the main view shows now and its check result:
 /// the held card first, else the stepper's thing with no result (R674).
 /// A fixed thing and one that left the list show as they were at the press,

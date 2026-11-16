@@ -1646,6 +1646,91 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
         minHeight: 120)
 }
 
+// The step control sits on the top line of the card (R704, mockups 1.2, 1.3
+// and 5.2): "2 of 9" with the two arrows on a stepped card, "Do this first ·
+// 1 of 9" on the first Urgent thing, the group's label with its position,
+// and on a card that a check ended only the two arrows, because the
+// position counts the list that no longer holds that thing. Each in both
+// appearances. No row under the buttons is left, so the stepped card is no
+// taller than the same card with no stepper and a label.
+@MainActor
+@Test func theCardDrawsItsStepControlOnTheTopLine() throws {
+    let output = try mainOutput(nineUrgentThings())
+    let things = output.things
+    let ids = things.map(\.id)
+    var stepped = NextUpStepper(ids: ids)
+    stepped.step(.next)
+    let (presenter, _) = dockerPresenter(try dockerOutput())
+    let group = try #require(presenter.dockerGroup("docker"))
+    let groupStepper = NextUpStepper(ids: ["docker"] + ids.prefix(5))
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        func draw(_ card: NextUpCard, _ name: String) throws -> CGImage {
+            let image = try render(card.background(Theme.surface), name: name + suffix, scheme: scheme)
+            expectPopoverSized(image, minHeight: 120)
+            return image
+        }
+        let middle = try draw(
+            NextUpCard(thing: things[1], label: nil, stepper: stepped, open: {}, ignore: {}, checkAgain: {}),
+            "card-top-stepped")
+        let alone = try draw(
+            NextUpCard(thing: things[1], label: "Do this first", open: {}, ignore: {}, checkAgain: {}),
+            "card-top-label-only")
+        #expect(middle.height == alone.height, "the step control takes a row of its own")
+        _ = try draw(
+            NextUpCard(
+                thing: things[0], label: "Do this first", stepper: NextUpStepper(ids: ids), open: {}, ignore: {},
+                checkAgain: {}),
+            "card-top-first")
+        _ = try draw(
+            NextUpCard(
+                thing: try #require(presenter.thing("docker")), label: "Do this first · Docker images",
+                stepper: groupStepper, open: {}, ignore: {}, group: group, checkAgain: {}),
+            "card-top-docker")
+        _ = try draw(
+            NextUpCard(
+                thing: things[0], label: "Do this first", stepper: stepped, open: {}, ignore: {},
+                check: .done(.fixed, name: things[0].name, imagesLeft: nil), checkAgain: {}, nextThing: {}),
+            "card-top-fixed")
+    }
+}
+
+// After a copy the card offers "Check again" in words and folds "Copy
+// prompt" to its icon (R704, mockup 1.3). While the check runs the button
+// says "Checking…" in place, with Reduce motion on too, where nothing turns;
+// the row keeps its height in each look, so the card never jumps. Each in
+// both appearances, in a window, because ImageRenderer draws no spinner.
+@MainActor
+@Test func theCardAfterACopy() async throws {
+    let output = try mainOutput(nineUrgentThings())
+    let brew = try #require(output.things.first { $0.id == "homebrew" })
+    let stepper = NextUpStepper(ids: output.things.map(\.id), keeping: brew.id)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        func draw(started: Bool, check: CheckState?, reduceMotion: Bool, _ name: String) async throws -> CGImage {
+            let card = NextUpCard(
+                thing: brew, label: nil, stepper: stepper, open: {}, ignore: {}, check: check, checkAgain: {},
+                started: started)
+            let image = try await renderInWindow(
+                card.environment(\.forcedReduceMotion, reduceMotion).background(Theme.surface), name: name + suffix,
+                scheme: scheme)
+            expectPopoverSized(image, minHeight: 120)
+            return image
+        }
+        let rest = try await draw(started: false, check: nil, reduceMotion: false, "card-copy-rest")
+        let copied = try await draw(started: true, check: nil, reduceMotion: false, "card-after-copy")
+        let checking = try await draw(
+            started: true, check: .checking(name: brew.name), reduceMotion: false, "card-after-copy-checking")
+        let still = try await draw(
+            started: true, check: .checking(name: brew.name), reduceMotion: true,
+            "card-after-copy-checking-reduce-motion")
+        let iconPress = try await draw(
+            started: false, check: .checking(name: brew.name), reduceMotion: true,
+            "card-checking-reduce-motion")
+        #expect(copied.height == rest.height, "the copy look changes the height of the card")
+        #expect(still.height == checking.height, "Reduce motion changes the height of the checking card")
+        #expect(iconPress.height == checking.height, "a check with no copy draws another row")
+    }
+}
+
 // The name wins its room over a long label that the app does not know: the
 // name of a row with an unknown, long reason and effort is drawn as the same
 // name in a row with short words (R691). Only the label may be cut.
@@ -1712,7 +1797,9 @@ private func lavenderPixels(_ image: CGImage) -> Int {
     #expect(with - without < next * 13 / 10)
 }
 
-// Each result of a check on the card, as spec 4 words it.
+// Each result of a check on the card, as spec 4 words it. A card that the
+// check ended has no top line (mockup 1.4), so the smallest card is a
+// little lower than a card with its label.
 @MainActor
 @Test func theCardDrawsEachCheckResult() throws {
     let output = try checkOutput(flaws: 7)
@@ -1721,7 +1808,7 @@ private func lavenderPixels(_ image: CGImage) -> Int {
         let view = NextUpCard(
             thing: thing, label: "Do this first", open: {}, ignore: {}, group: group, check: state,
             checkAgain: {}, nextThing: {})
-        expectPopoverSized(try render(view.background(Theme.surface), name: name), minHeight: 140)
+        expectPopoverSized(try render(view.background(Theme.surface), name: name), minHeight: 120)
     }
     try card(.checking(name: "Example Notes"), name: "check-checking")
     try card(.done(.fixed, name: "Example Notes", imagesLeft: nil), name: "check-fixed")

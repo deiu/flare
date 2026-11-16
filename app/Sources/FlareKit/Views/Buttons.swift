@@ -92,14 +92,23 @@ struct IconButton: View {
     var enabled = true
     /// `.inRow` makes it 24 by 24 points, inside a row (proposal 4.3).
     var size: FlareButtonStyle.Size = .regular
+    /// `.plain` for a glyph that moves the person and does not act, as the
+    /// step arrows of the card (mockup 1.2 draws them with no fill).
+    var look: FlareButtonStyle.Look = .neutral
+    /// The key that presses the button with no modifier, as the arrow keys
+    /// step the card (R674). A disabled button ignores its key.
+    var key: KeyEquivalent?
     let action: () -> Void
 
     /// The turn of the glyph while `spinning`. It is state of the view and
     /// not of the check, so a check that ends stops it at once.
     @State private var angle = 0.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.forcedReduceMotion) private var forcedReduceMotion
 
-    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion) }
+    private var spin: CheckAgainLook {
+        .of(checking: spinning, reduceMotion: forcedReduceMotion ?? systemReduceMotion)
+    }
 
     var body: some View {
         Button(action: action) {
@@ -107,17 +116,18 @@ struct IconButton: View {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: .medium))
                     .rotationEffect(.degrees(angle))
-                if let words = look.words {
+                if let words = spin.words {
                     Text(words)
                 }
             }
             .frame(minWidth: size.height)
         }
-        .buttonStyle(FlareButtonStyle(.neutral, size: size, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
+        .buttonStyle(FlareButtonStyle(look, size: size, iconOnly: spin.words == nil, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
+        .plainKey(key)
         .help(help)
         .accessibilityLabel(help)
-        .onChange(of: look.turns, initial: true) { _, on in
+        .onChange(of: spin.turns, initial: true) { _, on in
             if on {
                 withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
             } else {
@@ -158,4 +168,25 @@ struct CopyLabel: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isOn ? Self.copied : words)
     }
+}
+
+extension View {
+    /// plainKey makes `key` with no modifier press the button, or does
+    /// nothing with no key.
+    @ViewBuilder fileprivate func plainKey(_ key: KeyEquivalent?) -> some View {
+        if let key {
+            keyboardShortcut(key, modifiers: [])
+        } else {
+            self
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Reduce motion as a render test sets it. The system value cannot be
+    /// set in the environment, and the render tests must draw the Check
+    /// again buttons in the form that a person with Reduce motion on sees,
+    /// to show that the card row keeps its height; nil, the value of the
+    /// app, reads the system setting.
+    @Entry var forcedReduceMotion: Bool? = nil
 }

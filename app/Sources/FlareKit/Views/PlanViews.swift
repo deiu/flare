@@ -625,18 +625,25 @@ struct CodeBlock: View {
     /// the block shows "Copied" as after a click (ruling of the Task 3
     /// review); nil for a block that no key copies.
     let copySignal: Int?
+    /// Called after a click on Copy copies the text; the card records the
+    /// start of the fix with it (FixStarts, R704).
+    let onCopy: (() -> Void)?
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
     /// `moreWords` is the button of a long text; a one-line block never
     /// shows that button, so it leaves the words out.
-    init(text: String, copyText: String?, moreWords: String = "", oneLine: Bool = false, copySignal: Int? = nil) {
+    init(
+        text: String, copyText: String?, moreWords: String = "", oneLine: Bool = false, copySignal: Int? = nil,
+        onCopy: (() -> Void)? = nil
+    ) {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords
         self.oneLine = oneLine
         self.copySignal = copySignal
+        self.onCopy = onCopy
     }
 
     /// selectsText says whether the text of the block can be selected: not
@@ -692,6 +699,7 @@ struct CodeBlock: View {
     private func copy(_ copyText: String) {
         Opener.copy(copyText)
         copied.show()
+        onCopy?()
     }
 }
 

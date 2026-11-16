@@ -191,16 +191,32 @@ func cardPrompt(for thing: Thing) -> String? {
         ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
 }
 
-/// cardLabel gives the small label over the title of the card (spec 3.4):
-/// "Do this first" only for the first thing of the Urgent tab, because only
-/// that one is the most urgent thing of all; else the tab's name. The card of
-/// the Docker group says "Docker images" in place of the tab's name, after
-/// "Do this first" when it is the first Urgent thing (R697), because its
-/// title names one entry of the group. Task 12 adds the step position.
-func cardLabel(tab: UrgencyTab, index: Int, isGroup: Bool = false) -> String {
+/// cardTopLabel gives the label of the card's top line, which says only what
+/// the tab does not (R704): "Do this first" for the first thing of the
+/// Urgent tab, because only that one is the most urgent thing of all, and
+/// "Docker images" for the card of the Docker group (R697), because its title
+/// names one entry of the group, after "Do this first" when the group is the
+/// first Urgent thing. Any other card has no label: the tab above it already
+/// names its tab.
+func cardTopLabel(tab: UrgencyTab, index: Int, isGroup: Bool = false) -> String? {
     let first = tab == .urgent && index == 0
-    guard isGroup else { return first ? "Do this first" : tab.title }
-    return first ? "Do this first · Docker images" : "Docker images"
+    guard isGroup else { return first ? cardFirstWords : nil }
+    return first ? "\(cardFirstWords) · Docker images" : "Docker images"
+}
+
+/// The label of the most urgent thing of all, which the top line draws in
+/// the accent (mockup 1.3).
+let cardFirstWords = "Do this first"
+
+/// cardTopLine gives the words of the card's top line: the label, then the
+/// step position "N of M", as mockups 1.3 and 5.2 join them. The position
+/// follows "Do this first" after " · " and a name after ", ", so the dot
+/// never stands between "Docker images" and its count. Nil when the line
+/// has no words.
+func cardTopLine(label: String?, position: String?) -> String? {
+    guard let label else { return position }
+    guard let position else { return label }
+    return label == cardFirstWords ? "\(label) · \(position)" : "\(label), \(position)"
 }
 
 /// isDockerCard says whether a card shows the Docker group: the group, or an
