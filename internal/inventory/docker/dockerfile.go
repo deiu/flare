@@ -500,18 +500,37 @@ type FileUse struct {
 }
 
 // ExtendedFile says how other Compose files extend a base file (ruling
-// R707). By names every Compose file that extends a service of it, sorted.
-// Users gives, for each service of the base file, the project services that
-// extend it: one for each project file, the first of that file in file
-// order, sorted by file. A project service that extends a service of
-// another base file stands for the project services that extend it in
-// turn. Unsure says that Flare could not read an extends: of the same repo
-// that may reach this file: By then names the files with that extends, and
-// Users is empty.
+// R707). The mark is per service (controller ruling on R707): a service of
+// the file that no file extends keeps its own command. Services names the
+// services that an extends: of another file names, sorted, and By names
+// those files, sorted. Whole says that an extends: names this file with a
+// service that Flare cannot read (none, or a variable), so every service of
+// the file counts as extended. Users gives, for each service of Services,
+// the project services that extend it: one for each project file, the
+// first of that file in file order, sorted by file. A project service that
+// is itself extended stands for the project services that extend it in
+// turn. UnsureBy names the files of the same repo with an extends: that
+// Flare cannot read, which may reach any service of this file: a service
+// that is not in Services may then be extended, and gets no command.
 type ExtendedFile struct {
-	By     []string                           `json:"by,omitempty"`
-	Users  map[string][]inventory.ComposeUser `json:"users,omitempty"`
-	Unsure bool                               `json:"unsure,omitempty"`
+	Services []string                           `json:"services,omitempty"`
+	By       []string                           `json:"by,omitempty"`
+	Whole    bool                               `json:"whole,omitempty"`
+	Users    map[string][]inventory.ComposeUser `json:"users,omitempty"`
+	UnsureBy []string                           `json:"unsure_by,omitempty"`
+}
+
+// extended says whether a service of the file is, or may be, extended by
+// another file for sure: it is named, or the extends: names no service
+// that Flare can read.
+func (x *ExtendedFile) extended(service string) bool {
+	return x != nil && (x.Whole || slices.Contains(x.Services, service))
+}
+
+// readableService says whether an extends: names its service as Compose
+// reads it: a name with no variable.
+func readableService(s string) bool {
+	return s != "" && !strings.Contains(s, "$")
 }
 
 // The Kind of a FileUse and the Role of a RefUse.
@@ -727,11 +746,12 @@ type extendEdge struct {
 // extendedFiles finds the base files of extends among the Compose files that
 // parsed (ruling R707). Docker loads a base file only through the file that
 // extends it: alone it may lack a volume or network that only the project
-// file declares, so a command must never load it. A base file is a file
-// that an extends: file: of another file names, resolved from the folder of
-// that file as Compose does. An extends: file: that Flare cannot read (a
-// variable, a remote path, a shape it does not know) may name any file of
-// its repo, so each other file of that repo may be a base file (Unsure):
+// file declares, so no command may load it for a service that another file
+// extends. A base file is a file that an extends: file: of another file
+// names, resolved from the folder of that file as Compose does; the mark is
+// per service (ExtendedFile). An extends: file: that Flare cannot read (a
+// variable, a remote path, a shape it does not know) may name any service
+// of any file of its repo, so each other file of that repo gets UnsureBy:
 // doubt gives no command (docs/conventions/doubt-means-not-sure.md).
 func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(string) string) map[string]*ExtendedFile {
 	var edges []extendEdge
@@ -773,11 +793,18 @@ func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(
 		if !slices.Contains(x.By, e.file) {
 			x.By = append(x.By, e.file)
 		}
+		switch {
+		case !readableService(e.baseService):
+			x.Whole = true
+		case !slices.Contains(x.Services, e.baseService):
+			x.Services = append(x.Services, e.baseService)
+		}
 	}
 	for b, x := range out {
 		slices.Sort(x.By)
+		slices.Sort(x.Services)
 		for _, e := range edges {
-			if e.baseFile != b {
+			if e.baseFile != b || !readableService(e.baseService) {
 				continue
 			}
 			if _, done := x.Users[e.baseService]; done {
@@ -798,14 +825,15 @@ func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(
 			}
 			x := out[q]
 			if x == nil {
-				x = &ExtendedFile{Unsure: true}
+				x = &ExtendedFile{}
 				out[q] = x
 			}
-			// A file that is a base file for sure keeps its users: an
-			// unread extends can only add a project that uses it.
-			if x.Unsure && !slices.Contains(x.By, p) {
-				x.By = append(x.By, p)
-				slices.Sort(x.By)
+			// A service that is extended for sure keeps its users: an
+			// unread extends can only add a project that uses it. Every
+			// other service of the file may be extended.
+			if !slices.Contains(x.UnsureBy, p) {
+				x.UnsureBy = append(x.UnsureBy, p)
+				slices.Sort(x.UnsureBy)
 			}
 		}
 	}
@@ -814,9 +842,9 @@ func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(
 
 // extendUsers returns the project services that extend one service of a
 // base file: the first service of each project file in file order, sorted
-// by file. A service whose own file is a base file is no project either, so
-// it stands for the services that extend it in turn; seen stops a loop of
-// files that extend each other. A service name that Flare cannot read (none,
+// by file. A service that another file extends in turn is no project
+// either, so it stands for the services that extend it; seen stops a loop
+// of files that extend each other. A service name that Flare cannot read (none,
 // or a variable) gives no user.
 func extendUsers(edges []extendEdge, bases map[string]*ExtendedFile, file, service string, seen map[string]bool) []inventory.ComposeUser {
 	// One service is enough for each project file: every service that
@@ -839,7 +867,7 @@ func extendUsers(edges []extendEdge, bases map[string]*ExtendedFile, file, servi
 // service of a base file, directly or through other base files.
 func projectEdges(edges []extendEdge, bases map[string]*ExtendedFile, file, service string, seen map[string]bool) []extendEdge {
 	key := file + "\x00" + service
-	if service == "" || strings.Contains(service, "$") || seen[key] {
+	if !readableService(service) || seen[key] {
 		return nil
 	}
 	seen[key] = true
@@ -848,7 +876,7 @@ func projectEdges(edges []extendEdge, bases map[string]*ExtendedFile, file, serv
 		if e.baseFile != file || e.baseService != service {
 			continue
 		}
-		if bases[e.file] != nil {
+		if bases[e.file].extended(e.service) {
 			out = append(out, projectEdges(edges, bases, e.file, e.service, seen)...)
 			continue
 		}

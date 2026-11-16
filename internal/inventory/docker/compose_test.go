@@ -69,8 +69,13 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.extra.yml", "compose.yml"},
 				Users: []inventory.ComposeUser{{File: "compose.extra.yml", Service: "worker"}, {File: "compose.yml", Service: "deps"}},
 			}},
-		{"a project file that extends only another service of the base file",
+		// The mark is per service (controller ruling on R707): a service
+		// that no file extends keeps the command of its own file.
+		{"a service of the file that no file extends keeps its own build",
 			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: docker/compose.app-base.yml\n      service: other\n"},
+			inventory.ComposeRef{}},
+		{"an extends whose service Flare cannot read marks every service of the file",
+			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: docker/compose.app-base.yml\n      service: ${SERVICE}\n"},
 			inventory.ComposeRef{Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"}}},
 		{"a project file that reaches the base through another base file",
 			map[string]string{

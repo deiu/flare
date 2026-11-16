@@ -361,12 +361,14 @@ type FromRef struct {
 // file with -f, in that order: with -f, Compose reads no override file by
 // itself, and the override can hold the build or its target.
 //
-// Base names the first file of Files that is a base file of extends:
-// another Compose file reaches it through extends: file:, so it may not be
-// a complete project (a volume or network that only the project file
-// declares), and Docker can refuse it. No command loads such a file (ruling
-// R707): Users are the project services that extend the service, one for
-// each project file, and each gets the command in place of the service.
+// Base names the first file of Files that is a base file of extends for
+// this service: another Compose file extends the service through extends:
+// file:, so the file may not be a complete project (a volume or network
+// that only the project file declares), and Docker can refuse it. No
+// command loads it for this service (ruling R707; the mark is per service,
+// so a service that no file extends keeps its own command): Users are the
+// project services that extend the service, one for each project file, and
+// each gets the command in place of the service.
 // ExtendedBy names every Compose file that extends a service of the base
 // file, for the words of a step. BaseUnsure says that Flare could not read
 // an extends: file: of the same repo, which could reach the file, so it may

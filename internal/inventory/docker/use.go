@@ -379,14 +379,24 @@ func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.Com
 	}
 	for _, p := range files {
 		x := ext[p]
-		if x == nil {
+		var by []string
+		switch {
+		case x.extended(r.Service):
+			by = x.By
+		case x != nil && len(x.UnsureBy) > 0:
+			// A service that no readable extends names may still be
+			// extended by one that Flare cannot read.
+			by = x.UnsureBy
+			c.BaseUnsure = true
+		default:
+			// A service that no file extends keeps its own command
+			// (controller ruling on R707).
 			continue
 		}
 		if c.Base == "" {
 			c.Base = p
 		}
-		c.BaseUnsure = c.BaseUnsure || x.Unsure
-		for _, b := range x.By {
+		for _, b := range by {
 			if !slices.Contains(c.ExtendedBy, b) {
 				c.ExtendedBy = append(c.ExtendedBy, b)
 			}

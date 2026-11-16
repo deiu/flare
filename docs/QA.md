@@ -937,14 +937,14 @@ Tell the agent what looks wrong, with a screenshot.
 
 ## 4ai. Compose base files, please verify
 
-On 2026-11-16 a card of the Docker group gave a `docker compose -f '<base file>' build --pull '<service>'` command, and Docker refused it ("refers to undefined volume ... invalid compose project"). The file is a base file: other Compose files reuse its service through `extends: file:`, and only they declare the volume. An agent built ruling R707: Flare gives no command built from a base file, and gives one command for each project file that extends it, in the folder of that file. The build used test folders with generic names and a fake Docker. No test read your folders, ran `docker compose` or read your engine database.
+On 2026-11-16 a card of the Docker group gave a `docker compose -f '<base file>' build --pull '<service>'` command, and Docker refused it ("refers to undefined volume ... invalid compose project"). The file is a base file: other Compose files reuse its service through `extends: file:`, and only they declare the volume. An agent built ruling R707: for a service that another file extends, Flare gives no command built from the base file, and gives one command for each project file that extends it, in the folder of that file. The build used test folders with generic names and a fake Docker. No test read your folders, ran `docker compose` or read your engine database.
 
 Before the steps, install the new build and let one scan finish ("Scan now", or the scan at start).
 
 1. **Your case.** Open the Docker entry that gave the refused command. It gives one `docker compose -f '<project file>' build --pull '<service>'` command for each Compose file at the repo root that extends the base file, in the repo folder, and no command names the base file. Tell the agent if a project file is missing or if one is named that does not extend it.
 2. **Run each command.** Copy each command (with its `cd` line) into a terminal and run it. Each one must build with no "invalid compose project" error. Tell the agent the error if one fails: a project file that does not declare the volume itself fails in the same way, and Flare cannot see that.
 3. **The service of each file.** Each command names the first service of its file that extends the base service. Tell the agent if you want another service.
-4. **Other Compose cards.** A Compose file that no other file extends keeps its command as before (`docker compose -f '<file>' build --pull '<service>'` or `up -d`).
+4. **Other Compose cards.** A Compose service that no other file extends keeps its command as before (`docker compose -f '<file>' build --pull '<service>'` or `up -d`), also when another service of the same file is extended. Tell the agent if Docker refuses such a command because of the extended service (Docker checks the whole file).
 5. **After the rebuild.** Press "Check again" or "Scan now". The entry is done, or it says which flaws are still there.
 
 Tell the agent what looks wrong, with a screenshot.
