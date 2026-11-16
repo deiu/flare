@@ -104,9 +104,7 @@ struct RepoButtons: View {
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
 
-    /// The copied line shows for 4 seconds, long enough to switch to the
-    /// agent and read it.
-    private var copied = CopiedFlag(for: .seconds(4))
+    private var copied = CopiedFlag(for: .seconds(2))
 
     init(actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void) {
         self.actions = actions
@@ -127,7 +125,7 @@ struct RepoButtons: View {
             if actions.copiesPrompt || actions.dependabot != nil {
                 HStack(spacing: 12) {
                     if actions.copiesPrompt {
-                        SoftButton(symbol: "sparkles", words: "Copy prompt") {
+                        SoftButton(symbol: "sparkles", words: "Copy prompt", isOn: copied.isOn) {
                             if let text = prompt() {
                                 Opener.copy(text)
                                 copied.show()
@@ -140,9 +138,6 @@ struct RepoButtons: View {
                             .frame(minHeight: 28)
                     }
                 }
-            }
-            if copied.isOn {
-                CopiedLine(words: "Copied. Paste it into your agent.")
             }
         }
     }
@@ -200,34 +195,26 @@ struct EditorButton: View {
     }
 }
 
-/// SoftButton is a quiet button with a glyph, for an act that is not the
-/// main one; its target is 32 points high.
+/// SoftButton is a neutral button with a glyph, for an act that is not the
+/// main one. With `isOn` its words become "Copied" (R691).
 struct SoftButton: View {
     let symbol: String
     let words: String
+    var isOn = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(words)
-                    .font(Theme.text(.smallMedium))
-            }
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-            .contentShape(Rectangle())
+            CopyLabel(words: words, symbol: symbol, isOn: isOn)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FlareButtonStyle(.neutral))
     }
 }
 
-/// CopiedFlag is the state of a copied line: on after a click, and off
-/// again after `duration`. The Copy of a command and "Copy prompt" share it,
-/// so both treat a second click the same way.
+/// CopiedFlag is the state of a copy button: on after a click, and off
+/// again after `duration`, when the button's words go back (R691). The Copy
+/// of a command and "Copy prompt" share it, so both treat a second click the
+/// same way.
 struct CopiedFlag: DynamicProperty {
     let duration: Duration
     @State private var on = false
@@ -237,12 +224,12 @@ struct CopiedFlag: DynamicProperty {
         self.duration = duration
     }
 
-    /// isOn says whether the copied line shows.
+    /// isOn says whether the button shows "Copied".
     var isOn: Bool { on }
 
-    /// show turns the line on and starts the time again. A second click
-    /// cancels the timer of the first, so an older timer never hides the
-    /// line of a newer click.
+    /// show turns the flag on and starts the time again. A second click
+    /// cancels the timer of the first, so an older timer never ends the
+    /// "Copied" of a newer click.
     @MainActor
     func show() {
         on = true
@@ -253,22 +240,5 @@ struct CopiedFlag: DynamicProperty {
                 on = false
             }
         }
-    }
-}
-
-/// CopiedLine is the short line that says what was copied and where to
-/// paste it, so the person knows the next step.
-struct CopiedLine: View {
-    let words: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 9, weight: .bold))
-            Text(words)
-                .font(Theme.text(.captionSemibold))
-        }
-        .foregroundStyle(Theme.accent)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

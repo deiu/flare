@@ -449,8 +449,7 @@ struct ActionBlock: View {
                 numberedSteps
                 if !action.command.isEmpty {
                     CodeBlock(
-                        text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command",
-                        copiedWords: "Copied. Paste it into a terminal.")
+                        text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command")
                 }
             } else {
                 ForEach(Array(commands.enumerated()), id: \.offset) { _, line in
@@ -509,29 +508,24 @@ struct IconLine<Content: View>: View {
     }
 }
 
-/// OpenButton is the accent button under the title of the detail view: it
+/// OpenButton is the main button under the title of the detail view: it
 /// opens the app, or System Settings at Software Update, so the person can
-/// act at once (owner, stage 1 polish). It runs no command.
+/// act at once (owner, stage 1 polish). It is as wide as its words and 28
+/// points high (R691). It runs no command.
 struct OpenButton: View {
     let target: OpenTarget
 
     var body: some View {
         Button { target.open() } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                 Text(target.label)
-                    .font(Theme.text(.bodyMedium))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.accent))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FlareButtonStyle(.main))
     }
 }
 
@@ -553,30 +547,24 @@ struct BackButton: View {
 }
 
 /// FixPromptButton is "Copy prompt" under the fix of a thing with no repo
-/// fix plan (ruling R666). It copies the generic prompt and says where to
-/// paste it, as the button of a repo does (RepoButtons).
+/// fix plan (ruling R666). It copies the generic prompt and shows "Copied"
+/// in its button, as the button of a repo does (RepoButtons).
 struct FixPromptButton: View {
     /// Makes the prompt. It is called only on a press, as for a repo, so the
     /// view does not build text that nobody copies each time it draws.
     let prompt: () -> String?
 
-    /// The copied line shows for 4 seconds, as for a repo.
-    private var copied = CopiedFlag(for: .seconds(4))
+    private var copied = CopiedFlag(for: .seconds(2))
 
     init(prompt: @escaping () -> String?) {
         self.prompt = prompt
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SoftButton(symbol: "sparkles", words: "Copy prompt") {
-                if let text = prompt() {
-                    Opener.copy(text)
-                    copied.show()
-                }
-            }
-            if copied.isOn {
-                CopiedLine(words: "Copied. Paste it into your agent.")
+        SoftButton(symbol: "sparkles", words: "Copy prompt", isOn: copied.isOn) {
+            if let text = prompt() {
+                Opener.copy(text)
+                copied.show()
             }
         }
     }

@@ -234,8 +234,7 @@ struct PlanStepView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(zip(step.commands, copyLines).enumerated()), id: \.offset) { _, pair in
                     CodeBlock(
-                        text: pair.0, copyText: pair.1, moreWords: "Show the full command",
-                        copiedWords: "Copied. Paste it into a terminal.")
+                        text: pair.0, copyText: pair.1, moreWords: "Show the full command")
                 }
                 notes
                 if !step.checks.isEmpty {
@@ -273,8 +272,7 @@ struct PlanStepView: View {
                 .foregroundStyle(Theme.quiet)
             ForEach(Array(zip(step.checks, checkLines).enumerated()), id: \.offset) { _, pair in
                 CodeBlock(
-                    text: pair.0, copyText: pair.1, moreWords: "Show the full command",
-                    copiedWords: "Copied. Paste it into a terminal.")
+                    text: pair.0, copyText: pair.1, moreWords: "Show the full command")
             }
         }
     }
@@ -317,8 +315,7 @@ struct PlanStepView: View {
                 // The snippet goes into a file as it is, so Copy gives the
                 // snippet alone, with no cd line.
                 CodeBlock(
-                    text: step.override, copyText: step.override, moreWords: "Show the full snippet",
-                    copiedWords: "Copied.")
+                    text: step.override, copyText: step.override, moreWords: "Show the full snippet")
             }
         }
     }
@@ -397,7 +394,7 @@ struct PlanPackageRow: View {
 /// CodeBlock is a command or a snippet in a mono block whose text can be
 /// selected, with a "Copy" button. The block shows `text`; Copy puts
 /// `copyText` on the clipboard, which for a command is the full cd line, and
-/// shows `copiedWords` under the block for 2 seconds. A long text shows its
+/// shows "Copied" in its Copy button for 2 seconds. A long text shows its
 /// first `lines` lines and a button with `moreWords` that shows it all; Copy
 /// gives the full text in both states.
 struct CodeBlock: View {
@@ -407,7 +404,6 @@ struct CodeBlock: View {
     /// not safe to paste (ruling R291).
     let copyText: String?
     let moreWords: String
-    let copiedWords: String
     /// With `oneLine` the block shows one line with no button that shows
     /// more, as on the card of the main view (ruling R544), where the whole
     /// command is one click away in the detail view. Copy still gives the
@@ -419,11 +415,10 @@ struct CodeBlock: View {
 
     /// `moreWords` is the button of a long text; a one-line block never
     /// shows that button, so it leaves the words out.
-    init(text: String, copyText: String?, moreWords: String = "", copiedWords: String, oneLine: Bool = false) {
+    init(text: String, copyText: String?, moreWords: String = "", oneLine: Bool = false) {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords
-        self.copiedWords = copiedWords
         self.oneLine = oneLine
     }
 
@@ -456,7 +451,7 @@ struct CodeBlock: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
                 if let copyText {
-                    CopyButton { copy(copyText) }
+                    CopyButton(isOn: copied.isOn) { copy(copyText) }
                 }
             }
             .padding(.leading, 12)
@@ -466,9 +461,6 @@ struct CodeBlock: View {
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
             if capped {
                 ShowMoreButton(words: moreWords) { showsAll = true }
-            }
-            if copied.isOn {
-                CopiedLine(words: copiedWords)
             }
         }
     }
@@ -482,23 +474,19 @@ struct CodeBlock: View {
 }
 
 /// CopyButton is the "Copy" button of a code block; the block says what was
-/// copied in the line under it. It is quieter than the command button of
-/// board D, because a plan has many commands, but its target is 28 points
-/// high, as every small button of the plan.
+/// copied by its words, which become "Copied" for a moment (R691). It is a
+/// neutral button of the row size (24 points high), as it sits inside a
+/// command block.
 struct CopyButton: View {
+    var isOn = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("Copy")
-                .font(Theme.text(.captionSemibold))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 8)
-                .frame(minWidth: 56, minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
-                .contentShape(Rectangle())
+            CopyLabel(words: "Copy", isOn: isOn)
+                .frame(minWidth: 52)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FlareButtonStyle(.neutral, size: .inRow, padding: 8))
     }
 }
 

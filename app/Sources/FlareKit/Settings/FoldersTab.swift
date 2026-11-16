@@ -14,7 +14,7 @@ struct FoldersTab: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Code folders")
+                    Text("Code Folders")
                         .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text("Flare reads the lock files in these folders to check your dependencies.")
@@ -197,8 +197,7 @@ private struct ProblemLine: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
-                    text: command, copyText: command, moreWords: "Show the whole command",
-                    copiedWords: "Copied. Paste it in a terminal.")
+                    text: command, copyText: command, moreWords: "Show the whole command")
             }
         }
         .padding(.horizontal, 16)

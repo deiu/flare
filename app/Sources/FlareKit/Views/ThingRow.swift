@@ -59,6 +59,89 @@ struct RowTitleText: View {
     }
 }
 
+/// ThingRowView is the one row of a thing in the popover (R691): "Then",
+/// the whole list and the empty tab draw it. It is one line of 32 points:
+/// the icon, the name, the reason word and the short effort in two columns
+/// of fixed width, so they line up from row to row, and a chevron. A click
+/// moves the card to the thing and never acts on the Mac. The reason says
+/// why and the tab says how bad, so the row shows no tier.
+struct ThingRowView: View {
+    let thing: Thing
+    /// The shown Docker group when `thing` is the group. Its row keeps a
+    /// count line under the name, because that line is the summary of many
+    /// entries, and takes the sign and the effort of its main entry (R571).
+    var group: ShownDockerGroup?
+    /// The thing on the card of the tab, marked with a thin accent bar at
+    /// the leading edge (R552).
+    var isCard = false
+    let select: () -> Void
+
+    @State private var hovering = false
+
+    /// The widths of the two trailing columns, measured on the longest
+    /// words of the app, "Critical (deps)" and "Code change" (builder), in
+    /// the styles that the row draws them in. A test holds them against
+    /// every word that a row can show.
+    static let reasonColumn = measure("Critical (deps)", size: 11, weight: .semibold)
+    static let effortColumn = measure("Code change", size: 11, weight: .regular)
+
+    static func measure(_ words: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
+        return ceil(NSAttributedString(string: words, attributes: [.font: font]).size().width)
+    }
+
+    var body: some View {
+        let words = group?.main ?? thing
+        Button(action: select) {
+            HStack(spacing: 8) {
+                ThingIcon(thing: thing, size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    // A repo or an app always has a name; a thing with none
+                    // shows its action title, so the row never reads blank.
+                    Text(thing.name.isEmpty ? rowTitle(thing).title : thing.name)
+                        .font(Theme.text(.bodyMedium))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    // The count of the group may take two lines, so it
+                    // shows whole.
+                    if let group {
+                        Text(dockerRowLine(group))
+                            .font(Theme.text(.caption))
+                            .foregroundStyle(Theme.quiet)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                SignLabel(sign: ReasonSign.of(words))
+                    .frame(width: Self.reasonColumn, alignment: .leading)
+                Text(shortEffort(words.effort))
+                    .font(Theme.text(.caption))
+                    .foregroundStyle(Theme.quiet)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: Self.effortColumn, alignment: .leading)
+                Chevron()
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 32)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
+            .overlay(alignment: .leading) {
+                if isCard {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3).padding(.vertical, 6)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .padding(.horizontal, 8)
+        .help("Show on the card")
+        .accessibilityValue(isCard ? "On the card" : "")
+    }
+}
+
 /// Chevron is the quiet arrow at the end of a row that opens something.
 struct Chevron: View {
     var body: some View {

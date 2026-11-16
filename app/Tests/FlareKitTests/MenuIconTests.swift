@@ -151,8 +151,8 @@ func theAttentionGlyphLeavesAGapAroundTheDot(appearance: NSAppearance.Name) thro
 @Test(arguments: [
     (IconState.idle, "Flare"),
     (.noResult, "Flare, no scan result yet"),
-    (.attention(count: 1), "Flare, 1 urgent thing"),
-    (.attention(count: 4), "Flare, 4 urgent things"),
+    (.attention(count: 1), "Flare, 1 urgent item"),
+    (.attention(count: 4), "Flare, 4 urgent items"),
 ])
 func theVoiceOverLabelSaysUrgent(state: IconState, label: String) {
     #expect(MenuIcon.accessibilityLabel(for: state) == label)

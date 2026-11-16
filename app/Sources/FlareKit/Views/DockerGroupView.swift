@@ -246,8 +246,7 @@ struct DockerCommandBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             CodeBlock(
-                text: line.command, copyText: line.copy, moreWords: "Show the full command",
-                copiedWords: "Copied. Paste it into a terminal.")
+                text: line.command, copyText: line.copy, moreWords: "Show the full command")
         }
     }
 }
@@ -276,7 +275,7 @@ private struct NotCheckedLine: View {
             if !from.command.isEmpty {
                 CodeBlock(
                     text: from.command, copyText: Copied.holdsControl(from.command) ? nil : from.command,
-                    moreWords: "Show the full command", copiedWords: "Copied. Paste it into a terminal.")
+                    moreWords: "Show the full command")
             }
         }
         .padding(.horizontal, 16)

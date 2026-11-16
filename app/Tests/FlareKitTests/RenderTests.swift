@@ -944,6 +944,30 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
     expectPopoverSized(image, minHeight: 400)
 }
 
+// The row of a thing is one line of 32 points whose reason word and effort
+// sit in two columns: rows of different words and a very long name must
+// leave both columns where they are, and the name must give way.
+@MainActor
+@Test func theRowLinesUpItsReasonAndEffort() throws {
+    let rows = [
+        ("exploited", "Used in real attacks", "one_command", "Run one command", "Example App"),
+        ("critical_dev", "Critical flaw in dev dependencies", "code_change", "Change the code", "A Repository With A Very Long Name That Cannot Fit In One Line Of The Popover"),
+        ("out_of_support", "Out of support", "update", "Update", "Example Runtime"),
+    ]
+    let output = try mainOutput(rows.enumerated().map { i, row in
+        MainThing(
+            id: "app|\(i)", name: row.4, reason: (row.0, row.1), notSure: false, effort: (row.2, row.3), title: "Update")
+    })
+    let image = try render(
+        VStack(spacing: 0) {
+            ForEach(output.things, id: \.id) { ThingRowView(thing: $0, group: nil, select: {}) }
+        }
+        .frame(width: 360)
+        .background(Theme.surface),
+        name: "row-columns")
+    expectPopoverSized(image, minHeight: 3 * 32)
+}
+
 // One "Then" row for each sign of spec 5.2, with its words and short effort,
 // and the not sure sign in place of the reason sign.
 @MainActor
@@ -1030,7 +1054,7 @@ private func differentPixels(_ a: CGImage, _ b: CGImage) throws -> Int {
             presenter: presenter, router: PopoverRouter(stack: [.list(.urgent)]), now: now, scanNow: {},
             ignore: ignore),
         name: "list-urgent")
-    expectPopoverSized(image, minHeight: 500)
+    expectPopoverSized(image, minHeight: 440)
 }
 
 // A long tab is drawn and stops at the cap of the scroll area, as the lists

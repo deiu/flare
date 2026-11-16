@@ -20,54 +20,6 @@ struct CheckAgainLook: Equatable {
     }
 }
 
-/// CardIconButton is a quiet icon button with the size and the soft fill that
-/// the "Ignore" button of the card had when it was a word (builder). Its
-/// tooltip is also its VoiceOver label, because an icon has no words.
-struct CardIconButton: View {
-    let symbol: String
-    let help: String
-    var spinning = false
-    var enabled = true
-    let action: () -> Void
-
-    /// The turn of the glyph while `spinning`. It is state of the view and
-    /// not of the check, so a check that ends stops it at once.
-    @State private var angle = 0.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion) }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .rotationEffect(.degrees(angle))
-                if let words = look.words {
-                    Text(words).font(Theme.text(.smallMedium))
-                }
-            }
-                .foregroundStyle(Theme.soft)
-                .padding(.horizontal, look.words == nil ? 0 : 10)
-                .frame(minWidth: 32, minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .help(help)
-        .accessibilityLabel(help)
-        .onChange(of: look.turns, initial: true) { _, on in
-            if on {
-                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
-            } else {
-                // A new animation of the same value ends the endless one.
-                withAnimation(.linear(duration: 0)) { angle = 0 }
-            }
-        }
-    }
-}
-
 /// CheckAgainButton is the "Check again" icon: it turns and takes no press
 /// while its check runs (spec 4, result 1).
 struct CheckAgainButton: View {
@@ -75,7 +27,7 @@ struct CheckAgainButton: View {
     let action: () -> Void
 
     var body: some View {
-        CardIconButton(symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, action: action)
+        IconButton(symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, action: action)
     }
 }
 
@@ -91,26 +43,18 @@ struct CheckingLine: View {
     }
 }
 
-/// NextThingButton is the soft button under a result that ends the card's
-/// work: it takes the person to the next card.
+/// NextThingButton is the main button under a result that ends the card's
+/// work: it takes the person to the next card (R691).
 struct NextThingButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(CheckWords.nextThing)
-                .font(Theme.text(.smallMedium))
-                .foregroundStyle(Theme.soft)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        Button(CheckWords.next, action: action)
+            .buttonStyle(FlareButtonStyle(.main))
     }
 }
 
-/// FixedLine is the green line of a fixed thing, with "Next thing" when the
+/// FixedLine is the green line of a fixed thing, with "Next" when the
 /// card can go on, and under it the count of Docker entries that still need
 /// action (spec 4, the group card).
 struct FixedLine: View {
@@ -205,7 +149,7 @@ struct StillThereBox: View {
 }
 
 /// CheckNoteLine is a grey line: the check could not run, or the thing is no
-/// longer on the list. A thing that left the list can go on with "Next thing".
+/// longer on the list. A thing that left the list can go on with "Next".
 struct CheckNoteLine: View {
     let words: String
     var imagesLeft: Int?
@@ -296,7 +240,7 @@ extension CheckState {
 
 /// shownCheck gives the result that a card shows: the state of the card that
 /// is held, or of a check that runs. A finished result of a card that is not
-/// held shows nothing, so after "Next thing" the entry that the group card
+/// held shows nothing, so after "Next" the entry that the group card
 /// shows next never wears the result of the entry that was checked (R674).
 func shownCheck(_ state: CheckState?, held: Bool) -> CheckState? {
     guard let state else { return nil }

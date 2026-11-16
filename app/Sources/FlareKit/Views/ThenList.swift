@@ -1,9 +1,8 @@
 import SwiftUI
 
 // "Then" under the card (popover redesign, spec 3.5; rulings R543 and R545):
-// the 3 things after the card in the tab, each with its icon, its name, the
-// short words of its reason and its short effort, and the link to the whole
-// list.
+// the 3 things after the card in the tab, each a ThingRowView, and the link
+// to the whole list.
 
 extension ReasonSign {
     /// The color of the sign (rulings R545 and R690): the color of the reason
@@ -53,7 +52,7 @@ struct ThenList: View {
                     .padding(.top, 8)
                     .padding(.bottom, 2)
                 ForEach(things, id: \.id) { thing in
-                    ThenRow(thing: thing, group: groups[thing.id]) { select(thing.id) }
+                    ThingRowView(thing: thing, group: groups[thing.id]) { select(thing.id) }
                 }
             }
             Button(action: openList) {
@@ -67,48 +66,5 @@ struct ThenList: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 4)
         }
-    }
-}
-
-/// ThenRow is one thing under "Then": a click moves the card to it, and
-/// never acts on the Mac. It has no reason label and no severity square
-/// (spec 3.5); the sign says why, and the tab says how bad.
-struct ThenRow: View {
-    let thing: Thing
-    /// The shown Docker group when `thing` is the group.
-    var group: ShownDockerGroup?
-    let select: () -> Void
-
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: select) {
-            HStack(spacing: 10) {
-                ThingIcon(thing: thing, size: 22)
-                // A repo or an app always has a name; a thing with none
-                // shows its action title, so the row never reads blank.
-                Text(thing.name.isEmpty ? rowTitle(thing).title : thing.name)
-                    .font(Theme.text(.body))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                let words = group?.main ?? thing
-                SignLabel(sign: ReasonSign.of(words))
-                Text(shortEffort(words.effort))
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.quiet)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 34)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .padding(.horizontal, 8)
-        .help("Show on the card")
     }
 }

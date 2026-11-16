@@ -39,16 +39,9 @@ struct IgnoreNoteView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let id = note.undo {
-                Button { undo(id) } label: {
-                    Text("Undo")
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
+                Button("Undo") { undo(id) }
+                    .buttonStyle(FlareButtonStyle(.neutral))
+                    .fixedSize()
             }
         }
         .padding(.horizontal, 16)

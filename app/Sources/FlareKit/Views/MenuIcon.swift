@@ -49,7 +49,7 @@ public enum MenuIcon {
         switch state {
         case .idle: "Flare"
         case .noResult: "Flare, no scan result yet"
-        case .attention(let count): count == 1 ? "Flare, 1 urgent thing" : "Flare, \(count) urgent things"
+        case .attention(let count): count == 1 ? "Flare, 1 urgent item" : "Flare, \(count) urgent items"
         }
     }
 

@@ -69,12 +69,12 @@ public struct SettingsView: View {
             .tag(SettingsTab.general)
             if let folders {
                 FoldersTab(model: folders)
-                    .tabItem { Label("Code folders", systemImage: "folder") }
+                    .tabItem { Label("Code Folders", systemImage: "folder") }
                     .tag(SettingsTab.folders)
             }
             if let agent {
                 AgentTab(model: agent)
-                    .tabItem { Label("Agent access", systemImage: "sparkles") }
+                    .tabItem { Label("Agent Access", systemImage: "sparkles") }
                     .tag(SettingsTab.agent)
             }
             if let presenter {

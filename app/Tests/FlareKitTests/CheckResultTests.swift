@@ -191,7 +191,7 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
             == "Flare could not check this: Docker is not running. Start Docker, then check again.")
     #expect(CheckWords.leftList("Arc") == "Arc is no longer on the list.")
     #expect(CheckWords.imagesLeft(4) == "4 images still need action.")
-    #expect(CheckWords.nextThing == "Next thing")
+    #expect(CheckWords.next == "Next")
 }
 
 @Test func checkWordsUseTheSingularWhereOneIsMeant() {

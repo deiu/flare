@@ -1,0 +1,145 @@
+import SwiftUI
+
+// The three button looks of the app (redesign proposal 4.3, R691): main (the
+// lavender fill, at most one in a view), neutral (a soft fill, for every
+// button that acts) and plain (words only). One style draws all three, so a
+// button never differs from another of its look by a stray padding or
+// radius. A button is 28 points high, and 24 inside a row or a command
+// block.
+
+struct FlareButtonStyle: ButtonStyle {
+    enum Look { case main, neutral, plain }
+
+    enum Size {
+        case regular, inRow
+
+        /// The height of the button, in points.
+        var height: CGFloat { self == .regular ? 28 : 24 }
+        var radius: CGFloat { self == .regular ? 7 : 6 }
+    }
+
+    let look: Look
+    let size: Size
+    /// The space at each side of the words. An icon button gives 0 and a
+    /// width of its own.
+    let padding: CGFloat
+
+    init(_ look: Look, size: Size = .regular, padding: CGFloat = 12) {
+        self.look = look
+        self.size = size
+        self.padding = padding
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledLabel(configuration: configuration, style: self)
+    }
+
+    /// A style cannot read the environment, so the view inside it does: a
+    /// disabled button is dimmed, and a pressed one a little less.
+    struct StyledLabel: View {
+        let configuration: Configuration
+        let style: FlareButtonStyle
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(Theme.text(.smallMedium))
+                .foregroundStyle(foreground)
+                .padding(.horizontal, style.padding)
+                .frame(minHeight: style.size.height)
+                .background(RoundedRectangle(cornerRadius: style.size.radius, style: .continuous).fill(fill))
+                .contentShape(Rectangle())
+                .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+        }
+
+        private var foreground: Color {
+            style.look == .main ? Theme.onAccent : Theme.soft
+        }
+
+        private var fill: Color {
+            switch style.look {
+            case .main: Theme.accent
+            case .neutral: Theme.softFill
+            case .plain: .clear
+            }
+        }
+    }
+}
+
+/// IconButton is a glyph button: 28 by 28 points, neutral, with a tooltip
+/// that is also its VoiceOver label, because an icon has no words. While
+/// `spinning` the glyph turns, and with Reduce motion on it stands still and
+/// the button says "Checking…" in words (R674); then the button is as wide
+/// as its words.
+struct IconButton: View {
+    let symbol: String
+    let help: String
+    var spinning = false
+    var enabled = true
+    let action: () -> Void
+
+    /// The turn of the glyph while `spinning`. It is state of the view and
+    /// not of the check, so a check that ends stops it at once.
+    @State private var angle = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .rotationEffect(.degrees(angle))
+                if let words = look.words {
+                    Text(words)
+                }
+            }
+            .frame(minWidth: 28)
+        }
+        .buttonStyle(FlareButtonStyle(.neutral, padding: look.words == nil ? 0 : 8))
+        .disabled(!enabled)
+        .help(help)
+        .accessibilityLabel(help)
+        .onChange(of: look.turns, initial: true) { _, on in
+            if on {
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
+            } else {
+                // A new animation of the same value ends the endless one.
+                withAnimation(.linear(duration: 0)) { angle = 0 }
+            }
+        }
+    }
+}
+
+/// CopyLabel is the words of a copy button. After a click they become
+/// "Copied" for the time of the flag, in the same place, so the view never
+/// grows by a line (R691). Both words are laid out and one shows, so the
+/// button keeps the width of the wider one and does not jump.
+struct CopyLabel: View {
+    let words: String
+    var symbol: String?
+    let isOn: Bool
+
+    /// The words of a copy button that shows its result.
+    static let copied = "Copied"
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                }
+                Text(words)
+            }
+            .opacity(isOn ? 0 : 1)
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                Text(Self.copied)
+            }
+            .opacity(isOn ? 1 : 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isOn ? Self.copied : words)
+    }
+}

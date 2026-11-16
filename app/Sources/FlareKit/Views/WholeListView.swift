@@ -25,7 +25,7 @@ struct WholeListView: View {
                 WholeListGroupTitle(group: group)
                 ForEach(group.ids, id: \.self) { id in
                     if let thing = things.first(where: { $0.id == id }) {
-                        WholeListRow(thing: thing, isCard: id == cardID, group: docker[id]) { select(id) }
+                        ThingRowView(thing: thing, group: docker[id], isCard: id == cardID) { select(id) }
                     }
                 }
             }
@@ -61,64 +61,6 @@ struct WholeListGroupTitle: View {
         .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// WholeListRow is one thing: the icon, the name, the action title, the
-/// short effort and a chevron. The thing on the card has a thin accent bar
-/// at its leading edge (R552).
-struct WholeListRow: View {
-    let thing: Thing
-    let isCard: Bool
-    /// The shown Docker group when `thing` is the group: the row says its
-    /// summary line under its name and takes the effort of its main entry.
-    var group: ShownDockerGroup?
-    let select: () -> Void
-
-    @State private var hovering = false
-
-    var body: some View {
-        let words = group?.main ?? thing
-        Button(action: select) {
-            HStack(spacing: 10) {
-                ThingIcon(thing: thing, size: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(thing.name.isEmpty ? rowTitle(thing).title : thing.name)
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    // The count of the group may take two lines, so it
-                    // shows whole; every other title is one line.
-                    Text(group.map(dockerRowLine) ?? thing.action.title)
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.quiet)
-                        .lineLimit(group == nil ? 1 : 2)
-                        .truncationMode(.tail)
-                }
-                Spacer(minLength: 8)
-                Text(shortEffort(words.effort))
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.quiet)
-                    .lineLimit(1)
-                    .fixedSize()
-                Chevron()
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Theme.hover : .clear))
-            .overlay(alignment: .leading) {
-                if isCard {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3).padding(.vertical, 6)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .padding(.horizontal, 8)
-        .help("Show on the card")
-        .accessibilityValue(isCard ? "On the card" : "")
     }
 }
 
@@ -168,16 +110,9 @@ struct IgnoredRowView: View {
             }
             Spacer(minLength: 8)
             if let showAgain {
-                Button { showAgain(row) } label: {
-                    Text("Show again")
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
+                Button("Show again") { showAgain(row) }
+                    .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                    .fixedSize()
                 .accessibilityLabel("Show \(row.name) again")
             }
         }

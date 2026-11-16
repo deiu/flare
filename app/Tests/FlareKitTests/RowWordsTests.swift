@@ -95,3 +95,27 @@ func eachKindHasItsIconTarget(kind: String, location: String, exists: Bool, want
     #expect(colors.label != Theme.notSure)
     #expect(colors.label == ReasonColor.of("may_be_behind"))
 }
+
+// The two trailing columns of a row have a fixed width, so every row lines
+// up (R691). A word wider than its column would push the next column out of
+// line, so each column must hold the widest word that a row can show.
+@MainActor
+@Test func theRowColumnsHoldTheWidestWordsOfARow() throws {
+    let reasons = [
+        "Exploited", "Malicious", "Internet", "Critical", "Critical (deps)", "No support", "Fix", "Unused",
+        "Build only", "Not sure",
+    ]
+    for words in reasons {
+        let width = ThingRowView.measure(words, size: 11, weight: .semibold)
+        #expect(width <= ThingRowView.reasonColumn, "\(words) is wider than the reason column")
+    }
+    let efforts = [
+        "relaunch", "update", "restart", "one_command", "code_change", "rebuild", "no_fix", "app_store", "download",
+        "check_update", "check_advisory", "pull", "remove",
+    ]
+    for code in efforts {
+        let label = try JSONDecoder().decode(CodedLabel.self, from: Data(#"{"code":"\#(code)","label":"x"}"#.utf8))
+        let width = ThingRowView.measure(shortEffort(label), size: 11, weight: .regular)
+        #expect(width <= ThingRowView.effortColumn, "\(code) is wider than the effort column")
+    }
+}

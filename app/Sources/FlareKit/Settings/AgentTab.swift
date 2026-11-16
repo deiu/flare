@@ -15,7 +15,7 @@ struct AgentTab: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Agent access")
+                    Text("Agent Access")
                         .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text(stateWords)
@@ -111,8 +111,7 @@ private struct AgentProblemLine: View {
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
-                    text: command, copyText: command, moreWords: "Show the whole command",
-                    copiedWords: "Copied. Paste it in a terminal.")
+                    text: command, copyText: command, moreWords: "Show the whole command")
             }
         }
         .padding(.horizontal, 16)
@@ -223,7 +222,7 @@ private struct SetupBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
-                CopyButton {
+                CopyButton(isOn: copied.isOn) {
                     // The copy runs nothing; the person pastes the part for
                     // their agent.
                     Opener.copy(lines)
@@ -235,9 +234,6 @@ private struct SetupBlock: View {
             .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
-            if copied.isOn {
-                CopiedLine(words: "Copied. Paste the part for your agent.")
-            }
         }
     }
 }

@@ -112,13 +112,13 @@ struct NextUpCard: View {
 }
 
 /// CardButtons is the row of buttons of the card. "Details" is the main
-/// button, in the accent color, with the tooltip "View finding"; the soft
-/// icons "Ignore" and "Check again" follow it (owner, 2026-11-16). Each is as
-/// wide as its content, because a full-width button was louder than the
-/// card's title (owner, 2026-11-06). "Copy prompt" sits at the right edge
-/// (owner, 2026-11-12), apart from the buttons that act on the list. The
-/// Docker group has no Ignore (R571). The row is its own view, so the copied
-/// flag is its own state.
+/// button, with the tooltip "View finding"; the neutral icons "Ignore" and
+/// "Check again" follow it (owner, 2026-11-16). Each is as wide as its
+/// content, because a full-width button was louder than the card's title
+/// (owner, 2026-11-06). "Copy prompt" sits at the right edge (owner,
+/// 2026-11-12), apart from the buttons that act on the list, and its words
+/// become "Copied" after a press (R691). The Docker group has no Ignore
+/// (R571). The row is its own view, so the copied flag is its own state.
 struct CardButtons: View {
     let thing: Thing
     let open: () -> Void
@@ -128,9 +128,7 @@ struct CardButtons: View {
     /// True while the check runs: the icon turns and takes no press.
     let checking: Bool
 
-    /// The copied line shows for 4 seconds, as under the fix of the detail
-    /// view.
-    private var copied = CopiedFlag(for: .seconds(4))
+    private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         thing: Thing, open: @escaping () -> Void, ignore: (() -> Void)?, checkAgain: (() -> Void)? = nil,
@@ -144,53 +142,30 @@ struct CardButtons: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            HStack(spacing: 8) {
-                Button(action: open) {
-                    Text("Details")
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.onAccent)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        HStack(spacing: 8) {
+            Button("Details", action: open)
+                .buttonStyle(FlareButtonStyle(.main, padding: 14))
                 .help("View finding")
-                if let ignore, showsIgnore(thing) {
-                    CardIconButton(symbol: "eye.slash", help: "Ignore", action: ignore)
-                }
-                if let checkAgain {
-                    CheckAgainButton(checking: checking, action: checkAgain)
-                }
-                Spacer(minLength: 0)
-                if cardCopiesPrompt(thing) {
-                    // The prompt is made only on a press, because a repo plan
-                    // can hold hundreds of packages and the card draws often.
-                    Button {
-                        if let text = cardPrompt(for: thing) {
-                            Opener.copy(text)
-                            copied.show()
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text("Copy prompt")
-                                .font(Theme.text(.smallMedium))
-                        }
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Copy a prompt for your agent")
-                }
+            if let ignore, showsIgnore(thing) {
+                IconButton(symbol: "eye.slash", help: "Ignore", action: ignore)
             }
-            if copied.isOn {
-                CopiedLine(words: "Copied. Paste it into your agent.")
+            if let checkAgain {
+                CheckAgainButton(checking: checking, action: checkAgain)
+            }
+            Spacer(minLength: 0)
+            if cardCopiesPrompt(thing) {
+                // The prompt is made only on a press, because a repo plan
+                // can hold hundreds of packages and the card draws often.
+                Button {
+                    if let text = cardPrompt(for: thing) {
+                        Opener.copy(text)
+                        copied.show()
+                    }
+                } label: {
+                    CopyLabel(words: "Copy prompt", symbol: "sparkles", isOn: copied.isOn)
+                }
+                .buttonStyle(FlareButtonStyle(.neutral))
+                .help("Copy a prompt for your agent")
             }
         }
     }
@@ -236,7 +211,7 @@ struct CardStepLines: View {
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 case .command(let text, let copy):
-                    CodeBlock(text: text, copyText: copy, copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
+                    CodeBlock(text: text, copyText: copy, oneLine: true)
                 case .summary(let text):
                     Text(text)
                         .font(Theme.text(.smallMedium))

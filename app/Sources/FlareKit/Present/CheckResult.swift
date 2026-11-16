@@ -87,7 +87,7 @@ public func checkOutcome(
 /// them all (spec 4). The words of the spec are exact; the others are the
 /// builder words of R674.
 public enum CheckWords {
-    public static let nextThing = "Next thing"
+    public static let next = "Next"
 
     public static func checking(_ name: String) -> String {
         "Checking \(name)…"
