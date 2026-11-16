@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -490,6 +491,27 @@ type FileUse struct {
 	// refs keep an image from being proven unused, but they are no FROM line
 	// of the image and never name an image that is not pulled.
 	Worktree bool `json:"worktree,omitempty"`
+	// Extended is set on a Compose file that is, or may be, a base file of
+	// extends (ruling R707). It is a field of the file and not of its refs,
+	// because the engine merges the stored refs of a folder that is not read
+	// in full into the new ones (R573), and a folder with extends never is:
+	// a ref of an older build, with no mark, must still give no command.
+	Extended *ExtendedFile `json:"extended,omitempty"`
+}
+
+// ExtendedFile says how other Compose files extend a base file (ruling
+// R707). By names every Compose file that extends a service of it, sorted.
+// Users gives, for each service of the base file, the project services that
+// extend it: one for each project file, the first of that file in file
+// order, sorted by file. A project service that extends a service of
+// another base file stands for the project services that extend it in
+// turn. Unsure says that Flare could not read an extends: of the same repo
+// that may reach this file: By then names the files with that extends, and
+// Users is empty.
+type ExtendedFile struct {
+	By     []string                           `json:"by,omitempty"`
+	Users  map[string][]inventory.ComposeUser `json:"users,omitempty"`
+	Unsure bool                               `json:"unsure,omitempty"`
 }
 
 // The Kind of a FileUse and the Role of a RefUse.
@@ -576,20 +598,27 @@ func readCompose(paths []string, scanned map[string]bool, repoOf func(string) st
 		return paths[i] < paths[j]
 	})
 	ci := composeInfo{targets: map[string][]string{}, bad: map[string]error{}}
-	parsed := map[string]bool{}
-	merged := map[composeKey]*composeMerge{}
-	var order []composeKey
+	parsed := map[string]parsedCompose{}
 	for _, p := range paths {
-		svcs, include, err := readComposeFile(p)
+		pc, err := readComposeFile(p)
 		if err != nil {
 			ci.bad[p] = err
 			continue
 		}
-		parsed[p] = true
-		if include {
+		parsed[p] = pc
+	}
+	extended := extendedFiles(paths, parsed, repoOf)
+	merged := map[composeKey]*composeMerge{}
+	var order []composeKey
+	for _, p := range paths {
+		pc, ok := parsed[p]
+		if !ok {
+			continue
+		}
+		if pc.include {
 			ci.unproven = append(ci.unproven, p)
 		}
-		for _, s := range svcs {
+		for _, s := range pc.services {
 			if s.Extends || strings.Contains(s.Image, "$") {
 				ci.unproven = append(ci.unproven, p)
 			}
@@ -630,8 +659,8 @@ func readCompose(paths []string, scanned map[string]bool, repoOf func(string) st
 	}
 	fileUse := map[string]*FileUse{}
 	for _, p := range paths {
-		if parsed[p] {
-			fileUse[p] = &FileUse{Path: p, Kind: KindFileCompose, Repo: repoOf(p), Refs: []RefUse{}}
+		if _, ok := parsed[p]; ok {
+			fileUse[p] = &FileUse{Path: p, Kind: KindFileCompose, Repo: repoOf(p), Refs: []RefUse{}, Extended: extended[p]}
 		}
 	}
 	for _, k := range order {
@@ -678,13 +707,154 @@ func readCompose(paths []string, scanned map[string]bool, repoOf func(string) st
 
 // readComposeFile reads one Compose file, with the size check before the
 // read.
-func readComposeFile(path string) ([]ComposeService, bool, error) {
+func readComposeFile(path string) (parsedCompose, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, false, err
+		return parsedCompose{}, err
 	}
 	defer f.Close()
 	return parseCompose(f)
+}
+
+// extendEdge is one service of a project file that extends a service of
+// another Compose file of the walk.
+type extendEdge struct {
+	file, service         string
+	order                 int
+	baseFile, baseService string
+}
+
+// extendedFiles finds the base files of extends among the Compose files that
+// parsed (ruling R707). Docker loads a base file only through the file that
+// extends it: alone it may lack a volume or network that only the project
+// file declares, so a command must never load it. A base file is a file
+// that an extends: file: of another file names, resolved from the folder of
+// that file as Compose does. An extends: file: that Flare cannot read (a
+// variable, a remote path, a shape it does not know) may name any file of
+// its repo, so each other file of that repo may be a base file (Unsure):
+// doubt gives no command (docs/conventions/doubt-means-not-sure.md).
+func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(string) string) map[string]*ExtendedFile {
+	var edges []extendEdge
+	var unread []string
+	for _, p := range paths {
+		pc, ok := parsed[p]
+		if !ok {
+			continue
+		}
+		for _, s := range pc.services {
+			switch {
+			case s.ExtendsUnread || unresolvable(s.ExtendsFile):
+				if !slices.Contains(unread, p) {
+					unread = append(unread, p)
+				}
+				continue
+			case s.ExtendsFile == "":
+				// A service of the same file: no other file is a base.
+				continue
+			}
+			b := s.ExtendsFile
+			if !filepath.IsAbs(b) {
+				b = filepath.Join(filepath.Dir(p), b)
+			}
+			b = filepath.Clean(b)
+			if _, ok := parsed[b]; !ok || b == p {
+				continue
+			}
+			edges = append(edges, extendEdge{file: p, service: s.Name, order: pc.order[s.Name], baseFile: b, baseService: s.ExtendsService})
+		}
+	}
+	out := map[string]*ExtendedFile{}
+	for _, e := range edges {
+		x := out[e.baseFile]
+		if x == nil {
+			x = &ExtendedFile{}
+			out[e.baseFile] = x
+		}
+		if !slices.Contains(x.By, e.file) {
+			x.By = append(x.By, e.file)
+		}
+	}
+	for b, x := range out {
+		slices.Sort(x.By)
+		for _, e := range edges {
+			if e.baseFile != b {
+				continue
+			}
+			if _, done := x.Users[e.baseService]; done {
+				continue
+			}
+			if users := extendUsers(edges, out, b, e.baseService, map[string]bool{}); len(users) > 0 {
+				if x.Users == nil {
+					x.Users = map[string][]inventory.ComposeUser{}
+				}
+				x.Users[e.baseService] = users
+			}
+		}
+	}
+	for _, p := range unread {
+		for _, q := range paths {
+			if _, ok := parsed[q]; !ok || q == p || repoOf(q) != repoOf(p) {
+				continue
+			}
+			x := out[q]
+			if x == nil {
+				x = &ExtendedFile{Unsure: true}
+				out[q] = x
+			}
+			// A file that is a base file for sure keeps its users: an
+			// unread extends can only add a project that uses it.
+			if x.Unsure && !slices.Contains(x.By, p) {
+				x.By = append(x.By, p)
+				slices.Sort(x.By)
+			}
+		}
+	}
+	return out
+}
+
+// extendUsers returns the project services that extend one service of a
+// base file: the first service of each project file in file order, sorted
+// by file. A service whose own file is a base file is no project either, so
+// it stands for the services that extend it in turn; seen stops a loop of
+// files that extend each other. A service name that Flare cannot read (none,
+// or a variable) gives no user.
+func extendUsers(edges []extendEdge, bases map[string]*ExtendedFile, file, service string, seen map[string]bool) []inventory.ComposeUser {
+	// One service is enough for each project file: every service that
+	// extends the base service builds the same Dockerfile, so one build
+	// --pull refreshes the image (owner, 2026-11-16).
+	first := map[string]extendEdge{}
+	for _, e := range projectEdges(edges, bases, file, service, seen) {
+		if old, ok := first[e.file]; !ok || e.order < old.order {
+			first[e.file] = e
+		}
+	}
+	out := make([]inventory.ComposeUser, 0, len(first))
+	for _, f := range slices.Sorted(maps.Keys(first)) {
+		out = append(out, inventory.ComposeUser{File: f, Service: first[f].service})
+	}
+	return out
+}
+
+// projectEdges returns every service of a project file that extends one
+// service of a base file, directly or through other base files.
+func projectEdges(edges []extendEdge, bases map[string]*ExtendedFile, file, service string, seen map[string]bool) []extendEdge {
+	key := file + "\x00" + service
+	if service == "" || strings.Contains(service, "$") || seen[key] {
+		return nil
+	}
+	seen[key] = true
+	var out []extendEdge
+	for _, e := range edges {
+		if e.baseFile != file || e.baseService != service {
+			continue
+		}
+		if bases[e.file] != nil {
+			out = append(out, projectEdges(edges, bases, e.file, e.service, seen)...)
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // lostTargetName is a target that names no stage: with it every stage of a

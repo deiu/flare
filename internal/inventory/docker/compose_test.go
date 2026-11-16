@@ -3,11 +3,136 @@ package docker
 import (
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/deiu/flare/internal/inventory"
 )
+
+// TestParseComposeReadsExtends checks the forms of extends (ruling R707):
+// only a map with a file names another file, and a shape that Flare does
+// not read is kept as unread and is no error, so the file keeps its other
+// uses.
+func TestParseComposeReadsExtends(t *testing.T) {
+	tests := []struct {
+		name    string
+		extends string
+		want    ComposeService
+	}{
+		{"a service of the same file", "app", ComposeService{Name: "w", Extends: true, ExtendsService: "app"}},
+		{"a map with a file", "{file: docker/compose.app-base.yml, service: app}",
+			ComposeService{Name: "w", Extends: true, ExtendsFile: "docker/compose.app-base.yml", ExtendsService: "app"}},
+		{"a map with no file", "{service: app}", ComposeService{Name: "w", Extends: true, ExtendsService: "app"}},
+		{"a list", "[app]", ComposeService{Name: "w", Extends: true, ExtendsUnread: true}},
+		{"a file of another shape", "{file: [a], service: app}", ComposeService{Name: "w", Extends: true, ExtendsUnread: true}},
+		{"null", "null", ComposeService{Name: "w"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseCompose(strings.NewReader("services:\n  w:\n    extends: " + tt.extends + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || !reflect.DeepEqual(got[0], tt.want) {
+				t.Errorf("ParseCompose = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestABaseFileOfExtendsGivesTheBuildToItsProjectServices is the defect of
+// 2026-11-16 (ruling R707): a Compose file that another Compose file reaches
+// through extends: file: is a base file, which Docker can refuse as a
+// project of its own. The build of its service carries the project services
+// that extend it, one for each project file, the first in file order.
+func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
+	const (
+		base       = "services:\n  app:\n    build:\n      context: .\n    volumes:\n      - node_modules:/app/node_modules\n  other:\n    image: other:1\n"
+		extendsApp = "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
+	)
+	tests := []struct {
+		name  string
+		files map[string]string
+		// want holds the base fields of the build, with paths relative to
+		// the root.
+		want inventory.ComposeRef
+	}{
+		{"two project files, the first service of each in file order",
+			map[string]string{
+				"compose.yml":       "services:\n  deps:\n" + extendsApp + "  api:\n" + extendsApp,
+				"compose.extra.yml": "services:\n  worker:\n" + extendsApp,
+			},
+			inventory.ComposeRef{
+				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.extra.yml", "compose.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.extra.yml", Service: "worker"}, {File: "compose.yml", Service: "deps"}},
+			}},
+		{"a project file that extends only another service of the base file",
+			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: docker/compose.app-base.yml\n      service: other\n"},
+			inventory.ComposeRef{Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"}}},
+		{"a project file that reaches the base through another base file",
+			map[string]string{
+				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n",
+				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.app-base.yml\n      service: app\n",
+			},
+			inventory.ComposeRef{
+				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps"}},
+			}},
+		{"an extends: file: that Flare cannot read makes the base file unsure",
+			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: ${BASE}\n      service: app\n"},
+			inventory.ComposeRef{Base: "docker/compose.app-base.yml", BaseUnsure: true, ExtendedBy: []string{"compose.yml"}}},
+		{"an extends of the same file makes no base file",
+			map[string]string{"compose.yml": "services:\n  deps:\n    image: deps:1\n  web:\n    extends: deps\n"},
+			inventory.ComposeRef{}},
+	}
+	img := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{"docker/compose.app-base.yml": base, "docker/Dockerfile": "FROM node:22\n"}
+			for p, body := range tt.files {
+				files[p] = body
+			}
+			writeTree(t, root, files)
+			res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			uses, _ := UseOf(UseInput{Images: []Image{img}, Files: res.Files})
+			froms := uses[img.ID].Froms
+			if len(froms) != 1 || froms[0].Build == nil {
+				t.Fatalf("froms = %+v, want one with a build", froms)
+			}
+			b := froms[0].Build
+			rel := func(p string) string {
+				r, err := filepath.Rel(root, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			got := inventory.ComposeRef{BaseUnsure: b.BaseUnsure}
+			if b.Base != "" {
+				got.Base = rel(b.Base)
+			}
+			for _, f := range b.ExtendedBy {
+				got.ExtendedBy = append(got.ExtendedBy, rel(f))
+			}
+			for _, u := range b.Users {
+				got.Users = append(got.Users, inventory.ComposeUser{File: rel(u.File), Service: u.Service})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("base of the build = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestParseComposeReadsImageAndBuild(t *testing.T) {
 	tests := []struct {

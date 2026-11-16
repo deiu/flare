@@ -355,18 +355,41 @@ type FromRef struct {
 
 // ComposeRef is one service of a Compose file: every Compose file of its
 // folder that gives a field of the service, in merge order (the first is the
-// base file), the service, the image: value as written and, when the
+// main file), the service, the image: value as written and, when the
 // service has a build:, its context, Dockerfile and target (absolute paths,
 // as written when they hold a variable). A Compose command must name each
 // file with -f, in that order: with -f, Compose reads no override file by
 // itself, and the override can hold the build or its target.
+//
+// Base names the first file of Files that is a base file of extends:
+// another Compose file reaches it through extends: file:, so it may not be
+// a complete project (a volume or network that only the project file
+// declares), and Docker can refuse it. No command loads such a file (ruling
+// R707): Users are the project services that extend the service, one for
+// each project file, and each gets the command in place of the service.
+// ExtendedBy names every Compose file that extends a service of the base
+// file, for the words of a step. BaseUnsure says that Flare could not read
+// an extends: file: of the same repo, which could reach the file, so it may
+// be a base file and gets no command; ExtendedBy then names the files with
+// that extends.
 type ComposeRef struct {
-	Files      []string `json:"files"`
-	Service    string   `json:"service"`
-	Image      string   `json:"image,omitempty"`
-	Context    string   `json:"context,omitempty"`
-	Dockerfile string   `json:"dockerfile,omitempty"`
-	Target     string   `json:"target,omitempty"`
+	Files      []string      `json:"files"`
+	Service    string        `json:"service"`
+	Image      string        `json:"image,omitempty"`
+	Context    string        `json:"context,omitempty"`
+	Dockerfile string        `json:"dockerfile,omitempty"`
+	Target     string        `json:"target,omitempty"`
+	Base       string        `json:"base,omitempty"`
+	BaseUnsure bool          `json:"base_unsure,omitempty"`
+	ExtendedBy []string      `json:"extended_by,omitempty"`
+	Users      []ComposeUser `json:"users,omitempty"`
+}
+
+// ComposeUser is a service of a project file that extends a service of a
+// base file (ruling R707): File is the absolute path of the project file.
+type ComposeUser struct {
+	File    string `json:"file"`
+	Service string `json:"service"`
 }
 
 // Exposure says whether a component is reachable from outside, and why.

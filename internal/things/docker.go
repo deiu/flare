@@ -503,9 +503,12 @@ func pullAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (finding
 		}, EffortRebuild
 	}
 	a := finding.Action{Type: finding.ActionRebuildImage, Title: "Pull " + e.ref + " again and rebuild", Steps: []string{}}
-	if cmd, ok := composeBuild(e.from.Build); ok {
-		entry.Commands = append(entry.Commands, cmd)
-	} else {
+	switch cmds, step := composeBuild(e.from.Build); {
+	case len(cmds) > 0:
+		entry.Commands = append(entry.Commands, cmds...)
+	case step != "":
+		a.Steps = append(a.Steps, step)
+	default:
 		a.Steps = append(a.Steps, "Rebuild the image of "+e.dockerfile+" with docker build --pull, in the folder that you build it from.")
 	}
 	return a, EffortPull
@@ -575,8 +578,14 @@ func composeAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (find
 		return a, effort
 	}
 	for _, c := range d.Compose {
-		if cmd, ok := composeService(c, "up -d"); ok && !slices.Contains(entry.Commands, cmd) {
-			entry.Commands = append(entry.Commands, cmd)
+		cmds, step := composeCommands(c, "up -d")
+		for _, cmd := range cmds {
+			if !slices.Contains(entry.Commands, cmd) {
+				entry.Commands = append(entry.Commands, cmd)
+			}
+		}
+		if step != "" && !slices.Contains(a.Steps, step) {
+			a.Steps = append(a.Steps, step)
 		}
 	}
 	return a, effort
@@ -597,19 +606,75 @@ func pull(d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
 // (DockerUse.Build, ruling R561), or the step that names docker build --pull
 // with no folder.
 func rebuild(ref string, d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
-	if cmd, ok := composeBuild(d.Build); ok {
-		entry.Commands = append(entry.Commands, cmd)
+	switch cmds, step := composeBuild(d.Build); {
+	case len(cmds) > 0:
+		entry.Commands = append(entry.Commands, cmds...)
 		return steps
+	case step != "":
+		return append(steps, step)
 	}
 	return append(steps, "Rebuild "+ref+" with docker build --pull in the folder that builds it.")
 }
 
-// composeBuild is docker compose build --pull of one service.
-func composeBuild(b *inventory.ComposeRef) (DockerCommand, bool) {
+// composeBuild is docker compose build --pull of one service, as
+// composeCommands gives it.
+func composeBuild(b *inventory.ComposeRef) ([]DockerCommand, string) {
 	if b == nil {
-		return DockerCommand{}, false
+		return nil, ""
 	}
-	return composeService(*b, "build --pull")
+	return composeCommands(*b, "build --pull")
+}
+
+// composeCommands gives the docker compose commands of one service. A
+// service of a base file of extends gets no command of its own, because
+// Docker loads a base file only through the project file that extends it
+// and can refuse it alone (ruling R707): it gets one command for each
+// project file that extends the service, with that file's own service, in
+// the folder of that file. When a project file or service fails a check,
+// when no project file extends the service, or when Flare is not sure that
+// the file is a base file, the service gets the step of baseStep and no
+// command: a command for some of the projects would leave the others on the
+// old image. step is empty when the service is no base service; then no
+// command means that a value failed a check of R562.
+func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand, step string) {
+	if c.Base == "" {
+		if cmd, ok := composeService(c, verb); ok {
+			return []DockerCommand{cmd}, ""
+		}
+		return nil, ""
+	}
+	if !c.BaseUnsure && len(c.Users) > 0 {
+		for _, u := range c.Users {
+			cmd, ok := composeService(inventory.ComposeRef{Files: []string{u.File}, Service: u.Service}, verb)
+			if !ok {
+				return nil, baseStep(c)
+			}
+			cmds = append(cmds, cmd)
+		}
+		return cmds, ""
+	}
+	return nil, baseStep(c)
+}
+
+// baseStep is the step of a service of a base file of extends that gets no
+// command (ruling R707). It names the base file and the files that extend
+// it, or that may extend it when Flare is not sure.
+func baseStep(c inventory.ComposeRef) string {
+	by := strings.Join(c.ExtendedBy, ", ")
+	if c.BaseUnsure {
+		return "Flare gives no command for " + c.Base + ": it may be a base file that another Compose file extends, because Flare cannot read the extends: line of " +
+			by + ". Run the command from the Compose project that uses it."
+	}
+	verb := "extends"
+	if len(c.ExtendedBy) > 1 {
+		verb = "extend"
+	}
+	if len(c.Users) == 0 {
+		return "Flare gives no command for " + c.Base + ": it is a base file that " + by + " " + verb +
+			", not a Compose project of its own, and Flare found no service that extends " + c.Service + ". Run the command from the Compose project that uses " + c.Service + "."
+	}
+	return "Flare gives no command for " + c.Base + ": it is a base file that " + by + " " + verb +
+		", not a Compose project of its own. Run the command from each of those files, with the service that extends " + c.Service + "."
 }
 
 // composeService is one docker compose command of one service, run in the

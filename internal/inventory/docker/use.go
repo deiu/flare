@@ -136,7 +136,8 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 			real.Files = append(real.Files, f)
 		}
 	}
-	builds := buildsByDockerfile(real.Files)
+	ext := extendedOf(real.Files)
+	builds := buildsByDockerfile(real.Files, ext)
 	// Every file counts here: the guess only leans to used.
 	buildOnly := buildOnlyServices(in.Files)
 	pages := map[string]string{}
@@ -164,7 +165,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 					stages[fromKey{f.Path, r.Ref}] = append(stages[fromKey{f.Path, r.Ref}], r.Stages...)
 					shipped = shipped || r.Role == RoleShipped
 				case RoleComposeImage:
-					u.Compose = append(u.Compose, composeRef(f, r))
+					u.Compose = append(u.Compose, composeRef(f, r, ext))
 				}
 			}
 		}
@@ -189,7 +190,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		}
 		u.Use = raisedByWorktree(u.Use, img, worktree)
 		if u.Built {
-			u.Repo, u.Build = linkBuilt(img, real, pages)
+			u.Repo, u.Build = linkBuilt(img, real, pages, ext)
 		} else {
 			// A built image came from no registry, so it has nothing to
 			// pull: docker pull of its tag could fetch an unrelated image
@@ -363,16 +364,56 @@ func buildOf(builds []inventory.ComposeRef, stages []string) *inventory.ComposeR
 
 // composeRef is one service of a Compose file as the use holds it. The scan
 // puts the record of a service on the first of its files and lists them all
-// in ComposeFiles; a record with no list names its own file.
-func composeRef(f FileUse, r RefUse) inventory.ComposeRef {
+// in ComposeFiles; a record with no list names its own file. A service with
+// a base file of extends among its files gets the mark and the project
+// services of ruling R707, looked up by path in ext, so that a ref that an
+// older build stored is marked too.
+func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.ComposeRef {
 	files := slices.Clone(r.ComposeFiles)
 	if len(files) == 0 {
 		files = []string{f.Path}
 	}
-	return inventory.ComposeRef{
+	c := inventory.ComposeRef{
 		Files: files, Service: r.Service, Image: r.Ref,
 		Context: r.Context, Dockerfile: r.Dockerfile, Target: r.Target,
 	}
+	for _, p := range files {
+		x := ext[p]
+		if x == nil {
+			continue
+		}
+		if c.Base == "" {
+			c.Base = p
+		}
+		c.BaseUnsure = c.BaseUnsure || x.Unsure
+		for _, b := range x.By {
+			if !slices.Contains(c.ExtendedBy, b) {
+				c.ExtendedBy = append(c.ExtendedBy, b)
+			}
+		}
+		for _, u := range x.Users[r.Service] {
+			if !slices.Contains(c.Users, u) {
+				c.Users = append(c.Users, u)
+			}
+		}
+	}
+	slices.Sort(c.ExtendedBy)
+	slices.SortFunc(c.Users, func(a, b inventory.ComposeUser) int {
+		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Service, b.Service))
+	})
+	return c
+}
+
+// extendedOf maps each Compose file that is, or may be, a base file of
+// extends to what the scan found about it (FileUse.Extended).
+func extendedOf(files []FileUse) map[string]*ExtendedFile {
+	out := map[string]*ExtendedFile{}
+	for _, f := range files {
+		if f.Kind == KindFileCompose && f.Extended != nil {
+			out[f.Path] = f.Extended
+		}
+	}
+	return out
 }
 
 func compareCompose(a, b inventory.ComposeRef) int {
@@ -397,7 +438,7 @@ func stageIndex(s string) bool {
 // image: line has a compose_build record with no reference, and it still
 // builds the file. The services are sorted by file and service, so that
 // buildOf does not depend on the order of the files.
-func buildsByDockerfile(files []FileUse) map[string][]inventory.ComposeRef {
+func buildsByDockerfile(files []FileUse, ext map[string]*ExtendedFile) map[string][]inventory.ComposeRef {
 	out := map[string][]inventory.ComposeRef{}
 	for _, f := range files {
 		if f.Kind != KindFileCompose {
@@ -407,7 +448,7 @@ func buildsByDockerfile(files []FileUse) map[string][]inventory.ComposeRef {
 			if (r.Role != RoleComposeImage && r.Role != RoleComposeBuild) || !hasBuild(r) || r.Dockerfile == "" {
 				continue
 			}
-			out[r.Dockerfile] = append(out[r.Dockerfile], composeRef(f, r))
+			out[r.Dockerfile] = append(out[r.Dockerfile], composeRef(f, r, ext))
 		}
 	}
 	for _, list := range out {
@@ -426,7 +467,7 @@ func buildsByDockerfile(files []FileUse) map[string][]inventory.ComposeRef {
 // those of the files whose GitHub page equals it. The label is only
 // compared: its text never goes into the use, so it can never reach a
 // command, the output or a log.
-func linkBuilt(img Image, in UseInput, pages map[string]string) (string, *inventory.ComposeRef) {
+func linkBuilt(img Image, in UseInput, pages map[string]string, ext map[string]*ExtendedFile) (string, *inventory.ComposeRef) {
 	var found []inventory.ComposeRef
 	var builds []composeBuildKey
 	for _, f := range in.Files {
@@ -435,7 +476,7 @@ func linkBuilt(img Image, in UseInput, pages map[string]string) (string, *invent
 		}
 		for _, r := range f.Refs {
 			if r.Role == RoleComposeImage && hasBuild(r) && refMatches(r.Ref, img) {
-				found = append(found, composeRef(f, r))
+				found = append(found, composeRef(f, r, ext))
 				k := composeBuildKey{repo: f.Repo, dir: filepath.Dir(f.Path), context: r.Context, dockerfile: r.Dockerfile, target: r.Target}
 				if !slices.Contains(builds, k) {
 					builds = append(builds, k)

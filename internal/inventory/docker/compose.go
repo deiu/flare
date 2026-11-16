@@ -23,6 +23,13 @@ type ComposeService struct {
 	// Extends says that the service takes fields from another service or
 	// file, so its image and build may not be the ones written here.
 	Extends bool
+	// ExtendsFile and ExtendsService are the file and the service that
+	// extends names, as written; ExtendsFile is empty for a service of the
+	// same file. ExtendsUnread says that extends has a shape that Flare does
+	// not read, so it may name any file (ruling R707).
+	ExtendsFile    string
+	ExtendsService string
+	ExtendsUnread  bool
 }
 
 // ComposeBuild is the build of a service. ParseCompose gives the values as
@@ -36,10 +43,52 @@ type ComposeBuild struct {
 type composeFile struct {
 	Include  any `yaml:"include"`
 	Services map[string]struct {
-		Image   string       `yaml:"image"`
-		Build   *composeSpec `yaml:"build"`
-		Extends any          `yaml:"extends"`
+		Image   string          `yaml:"image"`
+		Build   *composeSpec    `yaml:"build"`
+		Extends *composeExtends `yaml:"extends"`
 	} `yaml:"services"`
+}
+
+// composeOrder reads the names of the services in file order, which the map
+// of composeFile loses: the first service of a project file that extends a
+// base service is the one whose command the card gives (ruling R707).
+type composeOrder struct {
+	Services yaml.Node `yaml:"services"`
+}
+
+// composeExtends reads the two forms of extends: a service of the same file
+// as a string, or a map with the service and an optional file. Any other
+// shape is kept as unread and is no error, because the file is still a
+// valid Compose file for every other use; an unread extends only takes
+// commands away (ruling R707).
+type composeExtends struct {
+	File, Service string
+	Unread        bool
+}
+
+func (e *composeExtends) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if n.Decode(&e.Service) != nil {
+			e.Unread = true
+		}
+	case yaml.MappingNode:
+		var m struct {
+			File    string `yaml:"file"`
+			Service string `yaml:"service"`
+		}
+		if n.Decode(&m) != nil {
+			e.Unread = true
+			return nil
+		}
+		e.File, e.Service = m.File, m.Service
+	default:
+		e.Unread = true
+	}
+	return nil
 }
 
 // composeSpec reads the two forms of "build": a context string, or a map.
@@ -62,34 +111,54 @@ func (b *composeSpec) UnmarshalYAML(n *yaml.Node) error {
 // and for one that is not valid YAML or whose services do not have the shape
 // that Compose requires: the caller never reads such a file as "no use".
 func ParseCompose(r io.Reader) ([]ComposeService, error) {
-	svcs, _, err := parseCompose(r)
-	return svcs, err
+	p, err := parseCompose(r)
+	return p.services, err
 }
 
-// parseCompose is ParseCompose that also says whether the file has a
-// top-level "include", which adds services from other files.
-func parseCompose(r io.Reader) (svcs []ComposeService, include bool, err error) {
+// parsedCompose is what parseCompose reads from one file: the services
+// sorted by name, the place of each service in the file, and whether the
+// file has a top-level "include", which adds services from other files.
+type parsedCompose struct {
+	services []ComposeService
+	order    map[string]int
+	include  bool
+}
+
+// parseCompose is ParseCompose with the order of the services and the
+// include of the file.
+func parseCompose(r io.Reader) (parsedCompose, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxDockerfileSize+1))
 	if err != nil {
-		return nil, false, err
+		return parsedCompose{}, err
 	}
 	if len(data) > maxDockerfileSize {
-		return nil, false, fmt.Errorf("compose file is over the size limit of %d bytes", maxDockerfileSize)
+		return parsedCompose{}, fmt.Errorf("compose file is over the size limit of %d bytes", maxDockerfileSize)
 	}
 	var f composeFile
 	if err := yaml.Unmarshal(data, &f); err != nil {
-		return nil, false, fmt.Errorf("compose file: %w", err)
+		return parsedCompose{}, fmt.Errorf("compose file: %w", err)
 	}
-	var out []ComposeService
+	// The same data parsed again cannot fail where the first parse did not.
+	var o composeOrder
+	_ = yaml.Unmarshal(data, &o)
+	p := parsedCompose{order: map[string]int{}, include: f.Include != nil}
+	if o.Services.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(o.Services.Content); i += 2 {
+			p.order[o.Services.Content[i].Value] = i / 2
+		}
+	}
 	for name, s := range f.Services {
 		svc := ComposeService{Name: name, Image: s.Image, Extends: s.Extends != nil}
+		if s.Extends != nil {
+			svc.ExtendsFile, svc.ExtendsService, svc.ExtendsUnread = s.Extends.File, s.Extends.Service, s.Extends.Unread
+		}
 		if s.Build != nil {
 			svc.Build = &ComposeBuild{Context: s.Build.Context, Dockerfile: s.Build.Dockerfile, Target: s.Build.Target}
 		}
-		out = append(out, svc)
+		p.services = append(p.services, svc)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, f.Include != nil, nil
+	sort.Slice(p.services, func(i, j int) bool { return p.services[i].Name < p.services[j].Name })
+	return p, nil
 }
 
 var composeOverride = regexp.MustCompile(`^(docker-)?compose\..+\.ya?ml$`)

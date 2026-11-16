@@ -360,6 +360,112 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 	}
 }
 
+// TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles is the defect of
+// 2026-11-16 (ruling R707): no command loads a Compose base file of extends,
+// because Docker can refuse it alone. Each project file that extends the
+// service gets one command with its own service, in its own folder. With no
+// such project, a project that fails a check, or doubt, the entry gets no
+// command and a step that names the base file and the files that extend it.
+func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
+	const (
+		df    = "/code/app/docker/Dockerfile"
+		base  = "/code/app/docker/compose.app-base.yml"
+		main  = "/code/app/compose.yml"
+		extra = "/code/app/compose.extra.yml"
+	)
+	users := []inventory.ComposeUser{{File: extra, Service: "worker"}, {File: main, Service: "deps"}}
+	baseRef := func(image string, change func(*inventory.ComposeRef)) *inventory.ComposeRef {
+		c := &inventory.ComposeRef{
+			Files: []string{base}, Service: "app", Image: image, Context: "/code/app/docker", Dockerfile: df,
+			Base: base, ExtendedBy: []string{extra, main}, Users: users,
+		}
+		if change != nil {
+			change(c)
+		}
+		return c
+	}
+	pullLine := func(b *inventory.ComposeRef) inventory.DockerUse {
+		f := fromLine(df, "node:22", true)
+		f.Build = b
+		return inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Froms: []inventory.FromRef{f}}
+	}
+	builds := []DockerCommand{
+		{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
+		{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+	}
+	tests := []struct {
+		name  string
+		ref   string
+		use   inventory.DockerUse
+		entry string
+		want  []DockerCommand
+		// named holds the paths that one step must name; nil wants no step
+		// about the base file.
+		named []string
+	}{
+		{"a FROM line builds through each project file", "node:22", pullLine(baseRef("", nil)), EntryFromPull, builds, nil},
+		{"a built image builds through each project file", "app:dev",
+			inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: baseRef("app:dev", nil)}, EntryBuilt, builds, nil},
+		{"a Compose image line starts each project", "redis:7",
+			inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{*baseRef("redis:7", nil)}}, EntryCompose,
+			[]DockerCommand{
+				{Command: "docker pull 'redis:7'"},
+				{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' up -d 'worker'"},
+				{Folder: "/code/app", Command: "docker compose -f 'compose.yml' up -d 'deps'"},
+			}, nil},
+		{"a base service that no project service extends", "node:22",
+			pullLine(baseRef("", func(c *inventory.ComposeRef) { c.Users = nil })), EntryFromPull, nil, []string{base, extra, main}},
+		{"a file that may be a base file", "node:22",
+			pullLine(baseRef("", func(c *inventory.ComposeRef) { c.BaseUnsure, c.ExtendedBy = true, []string{main} })), EntryFromPull, nil, []string{base, main}},
+		// A command for one project only would leave the other on the old
+		// image.
+		{"a project service that fails the check", "node:22",
+			pullLine(baseRef("", func(c *inventory.ComposeRef) {
+				c.Users = []inventory.ComposeUser{{File: extra, Service: "-x"}, {File: main, Service: "deps"}}
+			})), EntryFromPull, nil, []string{base, extra, main}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{fnd(used(tt.ref, "openssl", tt.use), "CVE-1", feed.SeverityHigh, fix("3.0.13"))})
+			if len(got) != 1 || got[0].Entry == nil {
+				t.Fatalf("things = %q, want one entry", ids(got))
+			}
+			th := got[0]
+			if th.Entry.Entry != tt.entry {
+				t.Errorf("entry = %q, want %q", th.Entry.Entry, tt.entry)
+			}
+			want := tt.want
+			if want == nil {
+				want = []DockerCommand{}
+			}
+			if !reflect.DeepEqual(th.Entry.Commands, want) {
+				t.Errorf("commands =\n%+v\nwant\n%+v", th.Entry.Commands, want)
+			}
+			for _, c := range th.Entry.Commands {
+				if strings.Contains(c.Command, filepath.Base(base)) || strings.Contains(c.Folder, "docker") {
+					t.Errorf("command %q in %q loads the base file", c.Command, c.Folder)
+				}
+			}
+			named := slices.ContainsFunc(th.Action.Steps, func(s string) bool {
+				return strings.Contains(s, base)
+			})
+			if named != (tt.named != nil) {
+				t.Errorf("steps = %q, want a step about the base file: %v", th.Action.Steps, tt.named != nil)
+			}
+			for _, s := range th.Action.Steps {
+				if !strings.Contains(s, base) {
+					continue
+				}
+				for _, p := range tt.named {
+					if !strings.Contains(s, p) {
+						t.Errorf("step %q does not name %s", s, p)
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestNoCommandHoldsAnUnsafeValue checks that text from Docker or a Compose
 // file goes into a command only when it has the form of its kind of value:
 // a quote, a line end or a leading "-" could end the quoted text, run a line

@@ -1193,3 +1193,76 @@ func TestTomorrowOnTheTodayEntriesMovesTheGroupOffToday(t *testing.T) {
 		t.Errorf("group action %q is the action of no entry of its time word that is not put aside", group.Action.Title)
 	}
 }
+
+// TestACommandNeverRunsAComposeBaseFileAsAProject is the defect of
+// 2026-11-16 (ruling R707): a Compose file that other Compose files reach
+// through extends: file: is a base file, and Docker refuses it as a project
+// of its own (a volume that only the project files declare). The rebuild of
+// its FROM line goes through each project file that extends it, with the
+// first of its services that extends the base service. A row of the base
+// file that an older build stored must not bring the old command back: a
+// folder with extends is never read in full (R573), so its stored refs are
+// merged into the new ones.
+func TestACommandNeverRunsAComposeBaseFileAsAProject(t *testing.T) {
+	for _, stored := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stored row of an older build %v", stored), func(t *testing.T) {
+			root := resolved(t, t.TempDir())
+			repo := filepath.Join(root, "app")
+			if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			base := filepath.Join(repo, "docker", "compose.app-base.yml")
+			writeFile(t, base, "services:\n  app:\n    build:\n      context: .\n      dockerfile: Dockerfile\n    volumes:\n      - node_modules:/app/node_modules\n")
+			writeFile(t, filepath.Join(repo, "docker", "Dockerfile"), "FROM worker:1\n")
+			extend := "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
+			// deps comes before api in the file, so deps is the service of
+			// this file, although api sorts first.
+			writeFile(t, filepath.Join(repo, "compose.yml"), "services:\n  deps:\n"+extend+"  api:\n"+extend+"volumes:\n  node_modules:\n")
+			writeFile(t, filepath.Join(repo, "compose.extra.yml"), "services:\n  worker:\n"+extend+"volumes:\n  node_modules:\n")
+			d := &fakeDocker{fs: map[string]string{}}
+			img, dir := dockerImage("worker:1", filepath.Join(root, "images", "worker"))
+			writeAlpineImage(t, dir)
+			d.images, d.fs[img.ID] = []docker.Image{img}, dir
+			o := tomorrowOptions(t, repo)
+			o.Docker = d.connect
+			if stored {
+				// The stored ref differs from the one that this scan
+				// reads (no compose_files, which names its own file), so
+				// the merge keeps both, and the old one must be marked by
+				// the path of its file.
+				old := docker.FileUse{Path: base, Kind: docker.KindFileCompose, Repo: repo, Refs: []docker.RefUse{{
+					Role: docker.RoleComposeBuild, Service: "app", Context: filepath.Join(repo, "docker"),
+					Dockerfile: filepath.Join(repo, "docker", "Dockerfile"),
+				}}}
+				body, err := json.Marshal(old)
+				if err != nil {
+					t.Fatal(err)
+				}
+				row := edb.DockerFileRow{Path: base, Kind: docker.KindFileCompose, JSON: body, ReadAt: testNow}
+				if err := withDB(o, func(db *edb.DB) error {
+					return db.SaveDockerFiles([]edb.DockerFileRow{row}, func(string) bool { return false }, []string{repo})
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list, _, _ := outThings(t, scanAt(t, o, 1, false))
+			var got []things.DockerCommand
+			found := false
+			for _, th := range list {
+				if th.Entry != nil && th.Entry.Entry == things.EntryFromPull {
+					got, found = th.Entry.Commands, true
+				}
+			}
+			if !found {
+				t.Fatalf("things = %v, want the pull entry of the FROM line", thingIDs(list))
+			}
+			want := []things.DockerCommand{
+				{Folder: repo, Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
+				{Folder: repo, Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("commands = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
