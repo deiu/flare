@@ -206,6 +206,21 @@ func areaOf(k inventory.Kind) string {
 	return areaMac
 }
 
+// KindArea returns the scan area that checks a thing of a kind. A thing read
+// back from JSON has no Paths, so the merge of a check into the saved output
+// (R671) and the app decide its area by its kind. It must give the area that
+// areaOf gives the components of such a thing; a kind that a later build adds
+// is a Mac thing, as ID gives it.
+func KindArea(kind string) string {
+	switch kind {
+	case KindRepo:
+		return areaCode
+	case KindImage, KindDockerEntry, KindDocker:
+		return areaDocker
+	}
+	return areaMac
+}
+
 // IDOf returns the thing ID, place and kind of a finding. Every caller that
 // has a finding uses it, not ID of its component, because the entry of a
 // Docker finding depends on the finding too: a flaw with no fix goes to the

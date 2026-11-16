@@ -1,7 +1,14 @@
 package things
 
 import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -815,6 +822,104 @@ func TestTheActionsOfAThingAreTheGroupsOfItsFindings(t *testing.T) {
 		}
 		if extra > 1 {
 			t.Errorf("%s: %d actions are no group of its findings, want at most the combined one", th.ID, extra)
+		}
+	}
+}
+
+// TestKindAreaAgreesWithThePathsThatBuildGives checks that the area that
+// KindArea gives a thing kind is the area of the paths that Build stores for
+// the thing, so that a thing read back from JSON, which has no Paths, is
+// merged by the same area that the scan checked it in (R671).
+func TestKindAreaAgreesWithThePathsThatBuildGives(t *testing.T) {
+	inUse := inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "web-1", State: "running"}}, Pull: "web:1"}
+	tests := []struct {
+		name string
+		c    inventory.Component
+	}{
+		{"an app", app("/Applications/Zed.app", "1")},
+		{"macOS", osComp("macOS")},
+		{"Safari", osComp("Safari")},
+		{"a formula", brew(inventory.KindFormula, "jq")},
+		{"a runtime", runtime("nvm", "node", "20.1.0")},
+		{"an extension", extension("/Users/me/.vscode/extensions", "ms.python", "1.0")},
+		{"a lock file package", pkg("/r/app", "lodash")},
+		{"an image package with a Docker use", used("web:1", "openssl", inUse)},
+		{"an image package with no Docker use", imagePkg("legacy:1", "openssl")},
+		{"a Dockerfile base image", baseImage("/r/app", "/r/app/Dockerfile")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{fnd(tt.c, "CVE-1", feed.SeverityHigh, fix("9.9.9"))})
+			if len(got) != 1 {
+				t.Fatalf("things = %q, want one", ids(got))
+			}
+			th := got[0]
+			if len(th.Paths) != 1 {
+				t.Fatalf("paths = %v, want one area", th.Paths)
+			}
+			area := KindArea(th.Kind)
+			if _, ok := th.Paths[area]; !ok {
+				t.Errorf("KindArea(%q) = %q, but Build stored the paths in %v", th.Kind, area, th.Paths)
+			}
+		})
+	}
+}
+
+// TestTheAppAreaFixtureHoldsTheRuleOfThisEngine checks the fixture that the
+// app reads (Task 4 of the Check again plan) against KindArea, and that it
+// names every thing kind that this package declares, so that a kind added
+// later cannot be missing from the app's copy of the rule.
+func TestTheAppAreaFixtureHoldsTheRuleOfThisEngine(t *testing.T) {
+	body, err := os.ReadFile("../../app/Tests/FlareKitTests/Fixtures/thing-areas.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture map[string]string
+	if err := json.Unmarshal(body, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for kind, area := range fixture {
+		if got := KindArea(kind); got != area {
+			t.Errorf("KindArea(%q) = %q, the fixture says %q", kind, got, area)
+		}
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			for i, id := range spec.Names {
+				if i >= len(spec.Values) {
+					continue
+				}
+				lit, isLit := spec.Values[i].(*ast.BasicLit)
+				if isLit && lit.Kind == token.STRING && len(id.Name) > 4 && strings.HasPrefix(id.Name, "Kind") {
+					v, _ := strconv.Unquote(lit.Value)
+					declared = append(declared, v)
+				}
+			}
+			return true
+		})
+	}
+	if len(declared) == 0 {
+		t.Fatal("found no Kind constant in the package")
+	}
+	for _, kind := range declared {
+		if _, ok := fixture[kind]; !ok {
+			t.Errorf("the thing kind %q is not in the fixture", kind)
 		}
 	}
 }

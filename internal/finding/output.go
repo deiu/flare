@@ -68,6 +68,28 @@ type Output struct {
 	// Texts gives the plain sentence of each reason code in this output
 	// (things design, section 3.4), so the app shows no code to the person.
 	Texts map[string]string `json:"texts"`
+	// AreaScans gives, for each scan area, when its part of this output was
+	// scanned. A check of one area merges into the saved output (R671), so
+	// Generated stays the time of the last full scan and only this map
+	// says that one part is newer. An output with no map has each area at
+	// Generated. Both fields are optional, so the schema stays 4.
+	AreaScans map[string]time.Time `json:"area_scans,omitempty"`
+	// Check is set only on the output of a check (R672), for the app that
+	// started it; the saved copy has none.
+	Check *CheckInfo `json:"check,omitempty"`
+}
+
+// CheckInfo says what a check of one area did (R672). Generated, Errors and
+// FeedSeq are the check's own, because the merged output keeps those of the
+// last full scan. NotChecked maps the ID of each thing of the area that the
+// check could not check to its reason, so the app can say "could not check"
+// and not "fixed".
+type CheckInfo struct {
+	Area       string            `json:"area"`
+	Generated  time.Time         `json:"generated"`
+	Errors     []string          `json:"errors"`
+	NotChecked map[string]string `json:"not_checked"`
+	FeedSeq    int64             `json:"feed_seq"`
 }
 
 // Storage is the size of the engine's data folder after the scan, and the

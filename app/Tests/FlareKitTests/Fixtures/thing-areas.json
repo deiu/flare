@@ -1,0 +1,13 @@
+{
+  "app": "mac",
+  "macos": "mac",
+  "safari": "mac",
+  "homebrew": "mac",
+  "runtime": "mac",
+  "extension": "mac",
+  "repo": "code",
+  "image": "docker",
+  "docker_entry": "docker",
+  "docker": "docker",
+  "a_later_kind": "mac"
+}

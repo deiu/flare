@@ -1,0 +1,372 @@
+package engine
+
+import (
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/deiu/flare/internal/finding"
+	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/things"
+)
+
+var (
+	savedAt = time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+	checkAt = time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
+)
+
+// usedImage is an image package of ref that a running container uses, so its
+// findings make an entry of the Docker group.
+func usedImage(ref string) inventory.Component {
+	c := imagePkg(ref)
+	c.Docker = &inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: ref + "-1", State: "running"}}}
+	return c
+}
+
+// found is a finding of vuln on c at tier, as Run gives it.
+func found(c inventory.Component, vuln, tier string) finding.Finding {
+	return finding.Finding{
+		Key: finding.Key(c, finding.KindVuln, vuln), Component: c, Kind: finding.KindVuln, VulnID: vuln, Tier: tier,
+		Action: finding.Action{Type: finding.ActionUpdateApp, Title: "Update " + c.Name, Steps: []string{}},
+	}
+}
+
+// markedBy gives a finding the mark of an ignore, as applyMarks does.
+func markedBy(f finding.Finding) finding.Finding {
+	f.Mark = &finding.Mark{Who: "owner", Verdict: "ignore", Date: savedAt}
+	return f
+}
+
+// scanOf is what a scan saw: the output that it gives is made with the
+// functions of Run.
+type scanOf struct {
+	at             time.Time
+	active, marked []finding.Finding
+	// kept are things with no active finding, as thingStep keeps a stored
+	// thing whose place the scan could not check; notChecked gives a thing ID
+	// its not checked reason.
+	kept       []finding.Finding
+	notChecked map[string]string
+	nc         []inventory.NotChecked
+	done       []things.Done
+}
+
+// output makes the output of the scan as Run makes it, and reads it back
+// from JSON, because mergeArea gets the saved output from the store.
+func (s scanOf) output(t *testing.T) finding.Output {
+	t.Helper()
+	out := finding.NewOutput()
+	out.Generated = s.at
+	list := things.Merge(things.Build(s.active), things.Build(s.kept))
+	shown := map[string]bool{}
+	for i := range list {
+		list[i].NotChecked = s.notChecked[list[i].ID]
+		shown[list[i].ID] = true
+	}
+	nc := append([]inventory.NotChecked{}, s.nc...)
+	if err := fillThings(&out, list, append([]things.Done{}, s.done...), things.IgnoredThings(s.marked, shown), nc); err != nil {
+		t.Fatal(err)
+	}
+	out.Texts = things.Texts(reasonCodes(s.active, s.marked, list, nc))
+	out.Findings = append([]finding.Finding{}, s.active...)
+	out.Marked = append([]finding.Finding{}, s.marked...)
+	out.NotChecked = nc
+	out.Actions = actionGroups(list, s.active)
+	return roundTrip(t, out)
+}
+
+func roundTrip(t *testing.T, out finding.Output) finding.Output {
+	t.Helper()
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back finding.Output
+	if err := json.Unmarshal(body, &back); err != nil {
+		t.Fatal(err)
+	}
+	return back
+}
+
+// merged runs mergeArea and reads its result back from JSON, as the app and
+// the store get it.
+func merged(t *testing.T, saved, check finding.Output, area string) finding.Output {
+	t.Helper()
+	out, err := mergeArea(saved, check, area)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return roundTrip(t, out)
+}
+
+// flatThings gives the things of an output with the Docker group replaced by
+// its entries.
+func flatThings(t *testing.T, out finding.Output) []things.Thing {
+	t.Helper()
+	var list []things.Thing
+	if err := json.Unmarshal(out.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	return things.Flatten(list)
+}
+
+func thingByID(list []things.Thing, id string) (things.Thing, bool) {
+	i := slices.IndexFunc(list, func(th things.Thing) bool { return th.ID == id })
+	if i < 0 {
+		return things.Thing{}, false
+	}
+	return list[i], true
+}
+
+func actionKeys(out finding.Output) []string {
+	var keys []string
+	for _, g := range out.Actions {
+		keys = append(keys, g.FindingKeys...)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func idOf(f finding.Finding) string {
+	id, _, _ := things.IDOf(f)
+	return id
+}
+
+// TestMergeTakesTheCheckedAreaFromTheCheck checks the merge of a check of one
+// area into the saved output (R671): the checked area comes from the check,
+// the other areas and the scan state from the saved output, and the parts
+// made from the things are made again.
+func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
+	zed := found(appComp("/Applications/Zed.app"), "CVE-1", finding.Notify)
+	arc := markedBy(found(appComp("/Applications/Arc.app"), "CVE-2", finding.Top))
+	lock := found(lockPkg("/code/app/package-lock.json"), "CVE-3", finding.Top)
+	lockMarked := markedBy(found(lockPkg("/code/app/package-lock.json"), "CVE-4", finding.Top))
+	web := found(usedImage("web:1"), "CVE-5", finding.Notify)
+	web2 := found(usedImage("web:1"), "CVE-6", finding.Top)
+	api := found(usedImage("api:1"), "CVE-7", finding.Top)
+	webMarked := markedBy(found(usedImage("web:1"), "CVE-8", finding.Top))
+	// dbMarked is the only finding of its entry, so the entry is ignored.
+	dbMarked := markedBy(found(usedImage("db:1"), "CVE-10", finding.Top))
+	zedOnly := map[string]string{idOf(zed): things.NotCheckedScanIncomplete}
+
+	t.Run("the things of the other areas come from the saved scan", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web}}.output(t)
+		check := scanOf{at: checkAt, active: []finding.Finding{web}, kept: []finding.Finding{zed}, notChecked: zedOnly}.output(t)
+		got, ok := thingByID(flatThings(t, merged(t, saved, check, AreaDocker)), idOf(zed))
+		if !ok || got.NotChecked != "" {
+			t.Errorf("Zed = %+v (found %v), want the saved thing with no not_checked", got, ok)
+		}
+	})
+
+	t.Run("a thing of the checked area that the check lacks leaves", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web, api}}.output(t)
+		done := []things.Done{{ID: idOf(api), Name: "api:1", Place: things.PlaceMac, Kind: things.KindDockerEntry, When: things.ThisWeek, DoneAt: checkAt}}
+		check := scanOf{at: checkAt, active: []finding.Finding{web}, kept: []finding.Finding{zed}, notChecked: zedOnly, done: done}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		if _, ok := thingByID(flatThings(t, out), idOf(api)); ok {
+			t.Errorf("the api entry is still a thing")
+		}
+		if slices.ContainsFunc(out.Findings, func(f finding.Finding) bool { return f.Key == api.Key }) {
+			t.Errorf("the finding of the api entry is still there")
+		}
+		var gotDone []things.Done
+		if err := json.Unmarshal(out.Done, &gotDone); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(gotDone, done) {
+			t.Errorf("done = %+v, want the check's %+v", gotDone, done)
+		}
+	})
+
+	t.Run("a thing of the checked area that the check could not check stays as saved", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web}}.output(t)
+		dockerOff := []inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}
+		check := scanOf{at: checkAt, kept: []finding.Finding{zed, web}, notChecked: map[string]string{
+			idOf(zed): things.NotCheckedScanIncomplete, idOf(web): inventory.ReasonDockerNotRunning,
+		}, nc: dockerOff}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		want, _ := thingByID(flatThings(t, saved), idOf(web))
+		got, ok := thingByID(flatThings(t, out), idOf(web))
+		if !ok || got.NotChecked != "" || !reflect.DeepEqual(got.Action, want.Action) {
+			t.Errorf("web entry = %+v (found %v), want the saved entry %+v with no not_checked", got, ok, want)
+		}
+		if !slices.ContainsFunc(out.Findings, func(f finding.Finding) bool { return f.Key == web.Key }) {
+			t.Errorf("the saved finding of the web entry is gone")
+		}
+		if !slices.Contains(actionKeys(out), web.Key) {
+			t.Errorf("no action holds the finding of the web entry")
+		}
+		if out.Check == nil || !maps.Equal(out.Check.NotChecked, map[string]string{idOf(web): inventory.ReasonDockerNotRunning}) {
+			t.Errorf("check = %+v, want the web entry as not checked with docker_not_running", out.Check)
+		}
+	})
+
+	t.Run("a not checked thing that the saved scan lacks comes from the check", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
+		check := scanOf{at: checkAt, kept: []finding.Finding{zed, api}, notChecked: map[string]string{
+			idOf(zed): things.NotCheckedScanIncomplete, idOf(api): inventory.ReasonDockerNotRunning,
+		}}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		got, ok := thingByID(flatThings(t, out), idOf(api))
+		if !ok || got.NotChecked != inventory.ReasonDockerNotRunning {
+			t.Errorf("api entry = %+v (found %v), want it with docker_not_running", got, ok)
+		}
+		if out.Check == nil || out.Check.NotChecked[idOf(api)] != inventory.ReasonDockerNotRunning {
+			t.Errorf("check = %+v, want the api entry as not checked", out.Check)
+		}
+	})
+
+	t.Run("findings, marked findings and not checked entries split by area", func(t *testing.T) {
+		worktree := inventory.NotChecked{Kind: inventory.KindPackage, Name: "x", Location: "/code/app/.wt/x", Reason: inventory.ReasonLinkedWorktree}
+		savedApp := inventory.NotChecked{Kind: inventory.KindApp, Name: "Foo", Location: "/Applications/Foo.app", Reason: inventory.ReasonNotInMapping}
+		savedImage := inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "old", Location: "old:1", Reason: inventory.ReasonDistroNotInFeed}
+		checkApp := inventory.NotChecked{Kind: inventory.KindApp, Name: "Bar", Location: "/Applications/Bar.app", Reason: inventory.ReasonNotInMapping}
+		checkImage := inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "new", Location: "new:1", Reason: inventory.ReasonDistroNotInFeed}
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, lock, web}, marked: []finding.Finding{arc, lockMarked},
+			nc: []inventory.NotChecked{savedApp, worktree, savedImage}}.output(t)
+		zedNew := found(appComp("/Applications/Zed.app"), "CVE-9", finding.Top)
+		check := scanOf{at: checkAt, active: []finding.Finding{zedNew, web2}, marked: []finding.Finding{webMarked},
+			nc: []inventory.NotChecked{worktree, checkImage, checkApp}}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		if got, want := keysOf(out.Findings), sortedKeys(zed, lock, web2); !slices.Equal(got, want) {
+			t.Errorf("findings = %q, want %q", got, want)
+		}
+		if got, want := keysOf(out.Marked), sortedKeys(arc, lockMarked, webMarked); !slices.Equal(got, want) {
+			t.Errorf("marked = %q, want %q", got, want)
+		}
+		want := []inventory.NotChecked{savedApp, worktree, checkImage}
+		if len(out.NotChecked) != len(want) || slices.ContainsFunc(want, func(e inventory.NotChecked) bool { return !slices.Contains(out.NotChecked, e) }) {
+			t.Errorf("not checked = %+v, want the set %+v", out.NotChecked, want)
+		}
+	})
+
+	t.Run("progress, actions, ignored and texts come from the merged parts", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}, marked: []finding.Finding{arc},
+			nc: []inventory.NotChecked{{Kind: inventory.KindApp, Name: "Foo", Reason: inventory.ReasonNotInMapping}}}.output(t)
+		check := scanOf{at: checkAt, active: []finding.Finding{web}, marked: []finding.Finding{dbMarked},
+			nc: []inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "new", Reason: inventory.ReasonDistroNotInFeed}}}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		var progress things.Progress
+		if err := json.Unmarshal(out.Progress, &progress); err != nil {
+			t.Fatal(err)
+		}
+		left := 0
+		for _, p := range progress {
+			left += p.Left
+		}
+		if left != 2 {
+			t.Errorf("progress = %+v, want 2 Today things left", progress)
+		}
+		if got := actionKeys(out); !slices.Contains(got, zed.Key) || !slices.Contains(got, web.Key) {
+			t.Errorf("action keys = %q, want %s and %s", got, zed.Key, web.Key)
+		}
+		var ignored []things.Ignored
+		if err := json.Unmarshal(out.Ignored, &ignored); err != nil {
+			t.Fatal(err)
+		}
+		var ignoredIDs []string
+		for _, ig := range ignored {
+			ignoredIDs = append(ignoredIDs, ig.ID)
+		}
+		if !slices.Contains(ignoredIDs, idOf(arc)) || !slices.Contains(ignoredIDs, idOf(dbMarked)) {
+			t.Errorf("ignored = %q, want %s and %s", ignoredIDs, idOf(arc), idOf(dbMarked))
+		}
+		for _, code := range []string{inventory.ReasonNotInMapping, inventory.ReasonDistroNotInFeed} {
+			if _, ok := out.Texts[code]; !ok {
+				t.Errorf("texts lack %s", code)
+			}
+		}
+	})
+
+	t.Run("the scan state comes from the saved scan", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
+		saved.FeedSeq = 10
+		saved.Errors = []string{"a lock file could not be read"}
+		saved.FailedAreas = []string{AreaCode}
+		saved.Stale = map[string]string{"npm": "old"}
+		saved.Storage = finding.Storage{DataBytes: 5, LimitBytes: 9}
+		check := scanOf{at: checkAt, active: []finding.Finding{web}}.output(t)
+		check.FeedSeq = 11
+		check.Errors = []string{"an image could not be read"}
+		check.Notifications = []finding.Notification{{VulnID: web.VulnID, Title: "Update openssl", FindingKeys: []string{web.Key}, Key: web.Key}}
+		check.Banner = finding.BannerFor(check.Notifications)
+		out := merged(t, saved, check, AreaDocker)
+		if !out.Generated.Equal(savedAt) || out.FeedSeq != 10 || !slices.Equal(out.Errors, saved.Errors) ||
+			!slices.Equal(out.FailedAreas, saved.FailedAreas) || !maps.Equal(out.Stale, saved.Stale) || out.Storage != saved.Storage {
+			t.Errorf("scan state = %v %d %q %q %v %+v, want the saved one", out.Generated, out.FeedSeq, out.Errors, out.FailedAreas, out.Stale, out.Storage)
+		}
+		if !reflect.DeepEqual(out.Notifications, check.Notifications) || !reflect.DeepEqual(out.Banner, check.Banner) {
+			t.Errorf("notifications %+v and banner %+v, want the check's", out.Notifications, out.Banner)
+		}
+		if c := out.Check; c == nil || c.Area != AreaDocker || !c.Generated.Equal(checkAt) || c.FeedSeq != 11 || !slices.Equal(c.Errors, check.Errors) {
+			t.Errorf("check = %+v, want area docker, the time, the seq and the errors of the check", c)
+		}
+	})
+
+	t.Run("the check block of a check with no error has empty lists", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
+		check := scanOf{at: checkAt, active: []finding.Finding{web}}.output(t)
+		check.Errors = nil
+		out, err := mergeArea(saved, check, AreaDocker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Check == nil || out.Check.Errors == nil || out.Check.NotChecked == nil {
+			t.Errorf("check = %+v, want errors and not_checked that are empty and not null", out.Check)
+		}
+	})
+
+	t.Run("area_scans", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
+		check := scanOf{at: checkAt, active: []finding.Finding{web}}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		want := map[string]time.Time{AreaMac: savedAt, AreaCode: savedAt, AreaDocker: checkAt}
+		if !maps.EqualFunc(out.AreaScans, want, time.Time.Equal) {
+			t.Errorf("area_scans with none saved = %v, want %v", out.AreaScans, want)
+		}
+		// An earlier check of the Docker area made its part newer.
+		dockerCheck := savedAt.Add(30 * time.Minute)
+		saved.AreaScans = map[string]time.Time{AreaMac: savedAt, AreaCode: savedAt, AreaDocker: dockerCheck}
+		out = merged(t, saved, check, AreaCode)
+		want = map[string]time.Time{AreaMac: savedAt, AreaCode: checkAt, AreaDocker: dockerCheck}
+		if !maps.EqualFunc(out.AreaScans, want, time.Time.Equal) {
+			t.Errorf("area_scans with some saved = %v, want %v", out.AreaScans, want)
+		}
+		if !saved.AreaScans[AreaCode].Equal(savedAt) {
+			t.Errorf("the merge changed the area_scans of the saved output")
+		}
+	})
+
+	t.Run("the Docker group is made again", func(t *testing.T) {
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web, api}}.output(t)
+		for _, tt := range []struct {
+			name   string
+			active []finding.Finding
+			want   []string
+		}{
+			{"a check that holds one entry", []finding.Finding{web}, []string{idOf(web)}},
+			{"a check that holds none", nil, nil},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				check := scanOf{at: checkAt, active: tt.active}.output(t)
+				out := merged(t, saved, check, AreaDocker)
+				_, group := outGroup(t, out)
+				switch {
+				case tt.want == nil && group != nil:
+					t.Errorf("group = %+v, want no group thing", group)
+				case tt.want != nil && group == nil:
+					t.Errorf("no group thing, want one with %q", tt.want)
+				case tt.want != nil && !slices.Equal(thingIDs(things.Flatten([]things.Thing{*group})), tt.want):
+					t.Errorf("group entries = %q, want %q", thingIDs(things.Flatten([]things.Thing{*group})), tt.want)
+				}
+			})
+		}
+	})
+}
+
+func sortedKeys(fs ...finding.Finding) []string {
+	return slices.Sorted(slices.Values(keysOf(fs)))
+}
