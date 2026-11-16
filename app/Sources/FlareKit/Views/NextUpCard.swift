@@ -10,7 +10,8 @@ import SwiftUI
 
 struct NextUpCard: View {
     let thing: Thing
-    /// "Do this first" or the tab's name (cardLabel).
+    /// "Do this first", the tab's name, or for the Docker group "Docker
+    /// images" (cardLabel).
     let label: String
     /// Nil when the card has one thing only: no step buttons then.
     var stepper: NextUpStepper?
@@ -22,8 +23,9 @@ struct NextUpCard: View {
     /// never has the button (showsIgnore).
     var ignore: (() -> Void)?
     /// The Docker group as it shows, when `thing` is the group: the card
-    /// takes the words of its main entry and the summary of its entries
-    /// (ruling R571). The icon and the open button stay those of the group.
+    /// takes the words of its main entry and its first command (rulings R571
+    /// and R697; the counts of the entries are in the group view). The icon
+    /// and the open button stay those of the group.
     var group: ShownDockerGroup?
     /// What the check of this card says, or nil before any press.
     var check: CheckState?
@@ -47,9 +49,7 @@ struct NextUpCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     // No capitals and no letter spacing: the label is plain
                     // words in the section style (R690).
-                    Text(label)
-                        .font(Theme.text(.captionSemibold))
-                        .foregroundStyle(Theme.accent)
+                    CardLabelText(label: label)
                     RowTitleText(thing: words, style: .title, lighter: .title)
                         .foregroundStyle(Theme.text)
                         // Three lines hold the longest titles of the owner's
@@ -190,9 +190,30 @@ extension NextUpCard {
     }
 }
 
+/// CardLabelText is the small label over the title of the card. Its first
+/// part is the accent label; a part after " · " (the "Docker images" of
+/// "Do this first · Docker images", R697) is quiet words, as mockup 5.2 sets
+/// them, so the line keeps one accent word.
+struct CardLabelText: View {
+    let label: String
+
+    var body: some View {
+        if let dot = label.range(of: " · ") {
+            Text(
+                "\(Text(label[..<dot.lowerBound]).font(Theme.text(.captionSemibold)).foregroundStyle(Theme.accent))\(Text(label[dot.lowerBound...]).font(Theme.text(.caption)).foregroundStyle(Theme.muted))"
+            )
+        } else {
+            Text(label)
+                .font(Theme.text(.captionSemibold))
+                .foregroundStyle(Theme.accent)
+        }
+    }
+}
+
 /// CardStepLines is the quiet block of fix steps on the card (ruling R544):
-/// the numbered steps, each command in a one-line code block with Copy, and
-/// "…" when the detail view has more.
+/// the numbered steps, each command in a one-line code block with Copy, "…"
+/// when the detail view has more, and for the Docker group the line that
+/// counts what Details holds (R697).
 struct CardStepLines: View {
     let lines: [CardLine]
     /// The copy signal of the first command, which ⌘C copies.
@@ -211,17 +232,17 @@ struct CardStepLines: View {
                 case .command(let text, let copy):
                     CodeBlock(
                         text: text, copyText: copy, oneLine: true, copySignal: index == copyLine ? copySignal : nil)
-                case .summary(let text):
-                    Text(text)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
                 case .folder(let folder):
                     Text("In \(folder)")
                         .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(2)
                         .truncationMode(.middle)
+                case .moreInDetails(let commands, let steps):
+                    Text(cardMoreWords(commands: commands, steps: steps))
+                        .font(Theme.text(.caption))
+                        .foregroundStyle(Theme.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .more:
                     Text("…")
                         .font(Theme.text(.body))

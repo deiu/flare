@@ -47,13 +47,17 @@ struct CheckAgainWordsLook: Equatable {
 struct CheckAgainButton: View {
     var words = false
     let checking: Bool
+    /// The size of the icon form; `.inRow` inside a row of the Docker group.
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     var body: some View {
         if words {
             CheckAgainWordsButton(checking: checking, action: action)
         } else {
-            IconButton(symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, action: action)
+            IconButton(
+                symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, size: size,
+                action: action)
         }
     }
 }

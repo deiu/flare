@@ -221,7 +221,8 @@ public struct PopoverView: View {
                     DetailView(
                         thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
                         showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser,
-                        checkAgain: checkAgain(thing), check: checks?.state(for: thing.id))
+                        checkAgain: checkAgain(thing), check: checks?.state(for: thing.id),
+                        ignore: entryIgnore(thing))
                 } else {
                     gone(id)
                 }
@@ -354,6 +355,18 @@ public struct PopoverView: View {
         }
     }
 
+    /// entryIgnore gives the "Ignore" of the detail view of a Docker entry
+    /// (R697), or nil for any other thing or with no controller: the other
+    /// things are ignored from their card. After the press the view goes
+    /// back to the group, because the entry it shows is hidden at once.
+    private func entryIgnore(_ thing: Thing) -> (() -> Void)? {
+        guard thing.kind == "docker_entry", let ignore else { return nil }
+        return {
+            if !router.stack.isEmpty { router.stack.removeLast() }
+            Task { await ignore.ignore(thing) }
+        }
+    }
+
     // MARK: Main view
 
     @ViewBuilder private var main: some View {
@@ -436,7 +449,8 @@ public struct PopoverView: View {
         // The steps move the card of the shown tab only; they make no
         // tab choice, because the person did not choose one.
         NextUpCard(
-            thing: thing, label: cardLabel(tab: tab, index: labelIndex), stepper: stepper,
+            thing: thing, label: cardLabel(tab: tab, index: labelIndex, isGroup: isDockerCard(thing)),
+            stepper: stepper,
             step: { direction in
                 // The card of a result that keeps its thing in the list
                 // is the stepper's card, so the step moves on from it. A
@@ -523,9 +537,13 @@ public struct PopoverView: View {
             Rule()
             CappedScroll(maxHeight: Self.maxScrollHeight) {
                 DockerGroupView(
-                    group: group, ignored: ignoredEntries, open: { router.stack.append(.detail($0)) },
+                    group: group, ignored: ignoredEntries, openDetail: { router.stack.append(.detail($0)) },
                     ignore: ignore.map { controller in { entry in Task { await controller.ignore(entry) } } },
-                    showAgain: showAgainAction)
+                    showAgain: showAgainAction,
+                    // The check of an entry runs as in its detail view: no
+                    // card holds it, so no tab and no group.
+                    checkAgain: checks == nil ? nil : { entry in checkAgain(entry)?() },
+                    check: { checks?.state(for: $0) })
             }
         }
     }

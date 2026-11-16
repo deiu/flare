@@ -41,6 +41,10 @@ public struct DetailView: View {
     let checkAgain: (() -> Void)?
     /// What the check of this thing says; nil before a press.
     let check: CheckState?
+    /// Ignores the thing; nil hides the icon. Only a Docker entry gets it
+    /// (R697): its group card has no Ignore, and every other thing has one
+    /// on its card.
+    let ignore: (() -> Void)?
 
     /// Which folder of the plan is open. The detail view keeps it, and not
     /// the plan section, because the editor button opens that folder.
@@ -56,15 +60,16 @@ public struct DetailView: View {
     /// its flaws; `chooser` makes the editor list of a repo, and with none a
     /// repo has no editor button. `checkAgain` starts a check of the thing and
     /// `check` is what that check says (check again design, section 4).
+    /// `ignore` ignores the thing, for a Docker entry (R697).
     public init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil,
-        checkAgain: (() -> Void)? = nil, check: CheckState? = nil
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil
     ) {
         self.init(
             thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
             exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser,
-            checkAgain: checkAgain, check: check)
+            checkAgain: checkAgain, check: check, ignore: ignore)
     }
 
     // The render tests give the file check, because the apps of their
@@ -74,11 +79,12 @@ public struct DetailView: View {
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
         chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight,
-        checkAgain: (() -> Void)? = nil, check: CheckState? = nil
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil
     ) {
         self.heightCap = heightCap
         self.checkAgain = checkAgain
         self.check = check
+        self.ignore = ignore
         self.thing = thing
         self.sentence = sentence
         self.back = back
@@ -158,7 +164,7 @@ public struct DetailView: View {
             // the header line already says why and how long, so the person
             // still acts after reading two lines.
             let target = openTarget(for: thing, exists: exists)
-            if target != nil || checkAgain != nil {
+            if target != nil || checkAgain != nil || ignore != nil {
                 HStack(spacing: 8) {
                     if let target {
                         OpenButton(target: target)
@@ -169,6 +175,11 @@ public struct DetailView: View {
                         CheckAgainButton(words: true, checking: check?.isChecking == true, action: checkAgain)
                             .fixedSize()
                             .layoutPriority(1)
+                    }
+                    // A Docker entry has no open button, so no button here
+                    // is lavender: its main action is Copy (mockup 5.2).
+                    if let ignore {
+                        IconButton(symbol: "eye.slash", help: "Ignore", action: ignore)
                     }
                     Spacer(minLength: 0)
                 }

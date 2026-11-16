@@ -79,7 +79,8 @@ struct FlareButtonStyle: ButtonStyle {
     }
 }
 
-/// IconButton is a glyph button: 28 by 28 points, neutral, with a tooltip
+/// IconButton is a glyph button: 28 by 28 points (24 by 24 inside a row),
+/// neutral, with a tooltip
 /// that is also its VoiceOver label, because an icon has no words. While
 /// `spinning` the glyph turns, and with Reduce motion on it stands still and
 /// the button says "Checking…" in words (R674); then the button is as wide
@@ -89,6 +90,8 @@ struct IconButton: View {
     let help: String
     var spinning = false
     var enabled = true
+    /// `.inRow` makes it 24 by 24 points, inside a row (proposal 4.3).
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     /// The turn of the glyph while `spinning`. It is state of the view and
@@ -108,9 +111,9 @@ struct IconButton: View {
                     Text(words)
                 }
             }
-            .frame(minWidth: 28)
+            .frame(minWidth: size.height)
         }
-        .buttonStyle(FlareButtonStyle(.neutral, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
+        .buttonStyle(FlareButtonStyle(.neutral, size: size, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

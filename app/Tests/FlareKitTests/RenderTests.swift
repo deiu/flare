@@ -1258,10 +1258,11 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     return (presenter, now)
 }
 
-// The group view, layout A: the Dockerfiles of each repo by FROM line, then
-// the containers, the packages with no fix, the unused images and the lines
-// that Flare cannot check, each entry with its commands and Copy, and
-// "Ignore". A command with a folder shows "In <folder>" above it.
+// The group view (R697): the counts of the group, the Dockerfiles of each
+// repo, the containers, the packages with no fix and the unused images, one
+// row each, with the first entry open (its steps and its buttons), then the
+// one folded row of the images that Flare cannot check, and the ignored
+// entries.
 @MainActor
 @Test func theDockerGroupRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput(ignored: true))
@@ -1275,28 +1276,206 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
         name: "docker-group")
     expectPopoverSized(image, minHeight: 500)
     // The whole body with no cap, so the picture also shows the sections
-    // under the fold: the unused images, the lines that Flare cannot check
-    // and the ignored entries.
+    // under the fold: the unused images, the row of the images that Flare
+    // cannot check and the ignored entries.
     let shown = try #require(presenter.dockerGroup("docker"))
     let rows = ignoredRows(output: presenter.screen.ignored, pending: [], tab: nil)
-    let whole = try await renderInWindow(
-        DockerGroupView(group: shown, ignored: rows, open: { _ in }, ignore: { _ in }, showAgain: { _ in })
+    for scheme in [ColorScheme.dark, .light] {
+        let whole = try await renderInWindow(
+            DockerGroupView(
+                group: shown, ignored: rows, openDetail: { _ in }, ignore: { _ in }, showAgain: { _ in },
+                checkAgain: { _ in }
+            )
             .background(Theme.surface),
-        name: "docker-group-whole")
-    expectPopoverSized(whole, minHeight: 700)
+            name: scheme == .dark ? "docker-group-whole" : "docker-group-whole-light", scheme: scheme)
+        expectPopoverSized(whole, minHeight: 400)
+    }
 }
 
-// An entry on its own: its commands each in a block with Copy, and "In
-// <folder>" above the one that has a folder, in place of the single command.
+// The third entry open after a click (mockup 5.1): its commands with Copy,
+// the folder line, its step and its buttons, and the result of a check of
+// it under them; the other rows closed, and "1 image that Flare cannot
+// check" folded. Then the same row open, which lists the FROM line with
+// its pull command.
+@MainActor
+@Test func theDockerGroupDrawsAnOpenEntry() async throws {
+    let (presenter, _) = dockerPresenter(try dockerOutput())
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let third = shown.entries[2]
+    let notFixed = CheckState.done(.notFixed(count: 1), name: third.name, imagesLeft: nil)
+    for scheme in [ColorScheme.dark, .light] {
+        let image = try await renderInWindow(
+            DockerGroupView(
+                group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+                checkAgain: { _ in }, check: { $0 == third.id ? notFixed : nil }, opening: third.id
+            )
+            .background(Theme.surface),
+            name: scheme == .dark ? "docker-group-open" : "docker-group-open-light", scheme: scheme)
+        expectPopoverSized(image, minHeight: 400)
+    }
+    let notChecked = try await renderInWindow(
+        DockerGroupView(
+            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil, opening: third.id,
+            notCheckedOpen: true
+        )
+        .background(Theme.surface),
+        name: "docker-group-not-checked-open")
+    expectPopoverSized(notChecked, minHeight: 400)
+    // A check from the view that fixed its entry: the row is gone, and the
+    // result shows at the top.
+    let gone = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [
+          {"id": "docker|containers|gone:1", "place": "mac", "kind": "docker_entry", "name": "gone:1",
+           "location": "", "when": "today", "reason": {"code": "critical", "label": "Critical flaw"},
+           "not_sure": false, "effort": {"code": "pull", "label": "Pull a new copy"},
+           "action": {"type": "rebuild_image", "title": "Pull gone:1"}, "flaws": 1, "critical": 1}]}
+        """.utf8)).things[0]
+    let fixed = CheckState.done(.fixed, name: gone.name, imagesLeft: nil)
+    let top = try await renderInWindow(
+        DockerGroupView(
+            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil, checkAgain: { _ in },
+            check: { $0 == gone.id ? fixed : nil }, checked: gone
+        )
+        .background(Theme.surface),
+        name: "docker-group-fixed-at-top")
+    expectPopoverSized(top, minHeight: 400)
+}
+
+/// dockerAdviceOutput is the Docker fixture with the entries of the Docker
+/// pull advice (R689: a tag to move and a copy to wait for, with no
+/// command) and of a Compose base file (R707: one command for each project
+/// file, and no command with a step in words). The tag to move is the main
+/// entry, so the card shows a step in place of a command. The names are
+/// generic, because the PNG files go into Git.
+private func dockerAdviceOutput() throws -> ScanOutput {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    func entry(
+        _ id: String, kind: String, title: String, effort: (String, String), steps: [String],
+        commands: [(String, String)] = [], containers: [[String: Any]] = []
+    ) -> [String: Any] {
+        [
+            "id": id, "place": "mac", "kind": "docker_entry", "name": id.split(separator: "|").last.map(String.init) ?? id,
+            "location": "", "when": "today", "reason": ["code": "exploited", "label": "Used in real attacks"],
+            "not_sure": false,
+            "effort": ["code": effort.0, "label": effort.1],
+            "action": ["type": "rebuild_image", "title": title, "steps": steps, "command": commands.first?.1 ?? ""],
+            "flaws": 1, "critical": 0, "finding_keys": ["k|\(id)"],
+            "docker_entry": [
+                "entry": kind, "containers": containers,
+                "commands": commands.map { ["folder": $0.0, "command": $0.1] },
+            ],
+        ]
+    }
+    let move = entry(
+        "docker|containers|node:16", kind: "containers", title: "Move node:16 to node:22",
+        effort: ("move_tag", "Move to a supported tag"),
+        steps: [
+            "The release of node:16 is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws.",
+            "Start web again from node:22 in place of node:16.",
+        ],
+        containers: [["name": "web", "state": "running"]])
+    let wait = entry(
+        "docker|compose|cache:2", kind: "compose", title: "Wait for a new copy of cache:2",
+        effort: ("wait_rebuild", "Wait for a new copy"),
+        steps: [
+            "You pulled cache:2 on 2 November 2026. The flaws are still in that copy, so a new pull helps only after the image is rebuilt."
+        ])
+    let twoFiles = entry(
+        "docker|compose|base:3", kind: "compose", title: "Pull base:3 and rebuild web",
+        effort: ("pull", "Pull a new copy"), steps: [],
+        commands: [
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.yml' build --pull 'web'"),
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.dev.yml' build --pull 'web-dev'"),
+        ])
+    let baseFile = entry(
+        "docker|compose|base:4", kind: "compose", title: "Pull base:4 and rebuild api",
+        effort: ("pull", "Pull a new copy"),
+        steps: [
+            "compose.base.yml is a base file: compose.yml and compose.dev.yml extend its service api, and Flare cannot tell which one you run. Run docker compose build --pull for the file that you use."
+        ])
+    // Long words: a long registry ref in the title, an effort label of a code
+    // that this app does not know, and many containers. Nothing may overlap
+    // and no line may end cut.
+    let long = entry(
+        "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821",
+        kind: "containers",
+        title: "Pull registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821 and start its containers again",
+        effort: ("rebuild_from_upstream_mirror", "Rebuild from the upstream mirror first"), steps: [],
+        commands: [("", "docker pull 'registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821'")],
+        containers: (1...7).map { ["name": "service-worker-\($0)", "state": $0 % 2 == 0 ? "exited" : "running"] })
+    var containers = try #require(docker["containers"] as? [[String: Any]])
+    containers.insert(move, at: 0)
+    docker["containers"] = containers + [wait, twoFiles, baseFile, long]
+    var order = try #require(docker["order"] as? [String])
+    order.insert("docker|containers|node:16", at: 0)
+    docker["order"] =
+        order + ["docker|compose|cache:2", "docker|compose|base:3", "docker|compose|base:4", long["id"] as! String]
+    things[0]["docker"] = docker
+    json["things"] = things
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+// The entries of the pull advice and of a Compose base file in the group
+// view and on the card: a tag to move open with its steps and no command,
+// an entry with one command for each project file open with both, and the
+// card of a group whose main entry has no command, which shows its first
+// step and counts the rest. Each in both appearances.
+@MainActor
+@Test func theDockerGroupDrawsTheEntriesOfThePullAdvice() async throws {
+    let (presenter, _) = dockerPresenter(try dockerAdviceOutput())
+    let shown = try #require(presenter.dockerGroup("docker"))
+    #expect(shown.main.id == "docker|containers|node:16")
+    for scheme in [ColorScheme.dark, .light] {
+        let suffix = scheme == .dark ? "" : "-light"
+        let longID =
+            "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821"
+        for (id, name) in [
+            ("docker|containers|node:16", "docker-advice-move"), ("docker|compose|base:3", "docker-advice-files"),
+            (longID, "docker-advice-long"),
+        ] {
+            let image = try await renderInWindow(
+                DockerGroupView(
+                    group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+                    checkAgain: { _ in }, opening: id
+                )
+                .background(Theme.surface),
+                name: name + suffix, scheme: scheme)
+            expectPopoverSized(image, minHeight: 400)
+        }
+        let card = NextUpCard(
+            thing: try #require(presenter.thing("docker")), label: "Do this first · Docker images", open: {},
+            ignore: {}, group: shown, checkAgain: {})
+        expectPopoverSized(
+            try render(card.background(Theme.surface), name: "card-docker-advice" + suffix, scheme: scheme),
+            minHeight: 140)
+    }
+}
+
+// An entry on its own: "Check again" in words and the "Ignore" icon, with no
+// open button and so no lavender button (mockup 5.2), then its commands
+// each in a block with Copy, and "In <folder>" above the one that has a
+// folder, in place of the single command.
 @MainActor
 @Test func aDockerEntryDetailRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput())
-    let image = try await renderInWindow(
-        PopoverView(
-            presenter: presenter, router: PopoverRouter(stack: [.detail("docker"), .detail("docker|containers|web:1")]),
-            now: now, scanNow: {}),
-        name: "docker-entry")
-    expectPopoverSized(image, minHeight: 400)
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { _ in }, scanNow: {})
+    let checks = CheckController(checker: ResultChecker(.output(try dockerOutput())))
+    for scheme in [ColorScheme.dark, .light] {
+        let image = try await renderInWindow(
+            PopoverView(
+                presenter: presenter,
+                router: PopoverRouter(stack: [.detail("docker"), .detail("docker|containers|web:1")]),
+                now: now, scanNow: {}, ignore: ignore, checks: checks),
+            name: scheme == .dark ? "docker-entry" : "docker-entry-light", scheme: scheme)
+        expectPopoverSized(image, minHeight: 400)
+    }
 }
 
 // With Docker off the group says so in place of the FROM lines that Flare
@@ -1310,14 +1489,15 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     expectPopoverSized(image, minHeight: 400)
     let shown = try #require(presenter.dockerGroup("docker"))
     let whole = try await renderInWindow(
-        DockerGroupView(group: shown, ignored: [], open: { _ in }, ignore: { _ in }, showAgain: nil)
+        DockerGroupView(group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil)
             .background(Theme.surface),
         name: "docker-off-whole")
-    expectPopoverSized(whole, minHeight: 600)
+    expectPopoverSized(whole, minHeight: 400)
 }
 
-// The Urgent tab with the group row: the card has the summary line and the
-// steps of the main entry, with no Ignore, and "Then" has no other thing.
+// The Urgent tab with the group row: the card has the label "Docker
+// images", the first command of the main entry and the line that counts the
+// rest, with no Ignore, and "Then" has no other thing.
 @MainActor
 @Test func theUrgentTabWithTheDockerRowRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput())
@@ -1383,9 +1563,12 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
     let (presenter, _) = dockerPresenter(docker)
     let group = try #require(presenter.dockerGroup("docker"))
     let groupCard = NextUpCard(
-        thing: try #require(presenter.thing("docker")), label: "Do this first", open: {}, ignore: {},
+        thing: try #require(presenter.thing("docker")), label: "Do this first · Docker images", open: {}, ignore: {},
         group: group, checkAgain: {})
-    expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 140)
+    expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 120)
+    expectPopoverSized(
+        try render(groupCard.background(Theme.surface), name: "card-buttons-docker-light", scheme: .light),
+        minHeight: 120)
 }
 
 // The name wins its room over a long label that the app does not know: the
