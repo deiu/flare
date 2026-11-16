@@ -46,6 +46,9 @@ const maxListBytes = 32 << 20
 type Client struct {
 	socket string
 	http   *http.Client
+	// inspectTimeout bounds all the image inspects of one Images call
+	// together; zero is listTimeout. A test sets it short.
+	inspectTimeout time.Duration
 }
 
 // Image is one local image. Digest is the registry digest of the image
@@ -218,6 +221,12 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	if err := c.getJSON(ctx, "/images/json", &raw); err != nil {
 		return nil, fmt.Errorf("docker: list images: %w", err)
 	}
+	// One deadline bounds every inspect of the list together: a daemon that
+	// stalls costs the scan one wait under the engine lock, not one for each
+	// image. An inspect after the deadline gives the zero time, which only
+	// keeps the rules of R688 from applying.
+	ictx, cancel := context.WithTimeout(ctx, c.inspectBound())
+	defer cancel()
 	out := make([]Image, 0, len(raw))
 	for _, r := range raw {
 		img := Image{ID: r.ID, Size: r.Size, Source: r.Labels["org.opencontainers.image.source"]}
@@ -243,11 +252,19 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 			}
 		}
 		if len(img.Tags) > 0 {
-			img.LastTagTime = c.lastTagTime(ctx, img.ID)
+			img.LastTagTime = c.lastTagTime(ictx, img.ID)
 		}
 		out = append(out, img)
 	}
 	return out, nil
+}
+
+// inspectBound is the one deadline of the inspects of an Images call.
+func (c *Client) inspectBound() time.Duration {
+	if c.inspectTimeout > 0 {
+		return c.inspectTimeout
+	}
+	return listTimeout
 }
 
 // lastTagTime reads Metadata.LastTagTime of one image (GET /images/{id}/json).

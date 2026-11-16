@@ -1158,6 +1158,57 @@ func TestImagesReadTheTimeEachTagWasSet(t *testing.T) {
 	}
 }
 
+func TestADaemonThatStallsOnInspectCostsOneDeadlineForAllImages(t *testing.T) {
+	var inspects atomic.Int32
+	release := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/_ping":
+			io.WriteString(w, "OK")
+		case r.URL.Path == "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"Id": "sha256:a", "RepoTags": []string{"app:1"}},
+				{"Id": "sha256:b", "RepoTags": []string{"app:2"}},
+				{"Id": "sha256:c", "RepoTags": []string{"app:3"}},
+			})
+		case strings.HasPrefix(r.URL.Path, "/images/"):
+			// The daemon never answers an inspect.
+			inspects.Add(1)
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The cleanup runs before the server closes, so no handler is left
+	// waiting.
+	t.Cleanup(func() { close(release) })
+	c.inspectTimeout = 20 * time.Millisecond
+	got, err := c.Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d images, want 3", len(got))
+	}
+	for _, img := range got {
+		if !img.LastTagTime.IsZero() {
+			t.Errorf("%s: LastTagTime = %v, want the zero time", img.ID, img.LastTagTime)
+		}
+	}
+	// The count is the rule: once the one deadline has passed, no other
+	// inspect may wait on the daemon again.
+	if n := inspects.Load(); n != 1 {
+		t.Errorf("inspects that reached the daemon = %d, want 1", n)
+	}
+}
+
 func TestAStoppedContainerExposesNothing(t *testing.T) {
 	ports := []Port{{IP: "0.0.0.0", PublicPort: 8080}}
 	tests := []struct {
