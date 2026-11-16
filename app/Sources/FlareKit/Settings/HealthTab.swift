@@ -17,6 +17,8 @@ struct HealthTab: View {
     let now: () -> Date
     /// Where the reasons of the last scan are kept (R592); nil shows none.
     var store: (any ChoiceStore)?
+    /// The window's navigation, which holds the part to scroll to (R676).
+    @ObservedObject var navigation = SettingsNavigation()
 
     var body: some View {
         // The ages are words such as "2 min ago", so the tab draws them
@@ -35,10 +37,10 @@ struct HealthTab: View {
         // footer error. The scroll then takes the height of the window and
         // scrolls, so no line is cut or drawn over (R380). On macOS 15 the
         // window follows the tab's minimum height instead, so it opens at
-        // the tab's height and grows with it up to the cap (R676). One scroll for
-        // the whole tab, not one for the parts below the last scan: a clear
-        // page has no parts, and a growth taller than the parts would still
-        // run past the bottom.
+        // the tab's height and grows with it up to the cap (R676). One
+        // scroll for the whole tab, not one for the parts below the last
+        // scan: a clear page has no parts, and a growth taller than the
+        // parts would still run past the bottom.
         // The cap is the height of the Last scan section, plus the padding,
         // plus the most that the parts add. The section is given as the base
         // of the cap, so the cap is right on the first layout pass (R662).
@@ -47,22 +49,49 @@ struct HealthTab: View {
         CappedScroll(maxHeight: 16 + Self.maxPartsHeight, shrinks: true) {
             lastScan(page: page, now: now, scanning: false)
         } content: {
-            VStack(alignment: .leading, spacing: 0) {
-                lastScan(page: page, now: now)
-                if page.lastScan != nil {
-                    if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
-                        HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
-                    }
-                    if !page.isClear {
-                        parts(page)
+            // The reader sits inside the scroll, so the scroll stays the
+            // first subview that CappedHeight measures.
+            ScrollViewReader { proxy in
+                VStack(alignment: .leading, spacing: 0) {
+                    lastScan(page: page, now: now)
+                    if page.lastScan != nil {
+                        if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
+                            HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
+                        }
+                        if !page.isClear {
+                            parts(page)
+                        }
                     }
                 }
+                .padding(.vertical, 8)
+                // The top is the whole page with its padding, so a scroll to
+                // it shows the page as it opens with no scroll.
+                .id(HealthPart.top)
+                // The link of the popover footer sets the part before the
+                // window opens, so the tab scrolls when it shows; a link
+                // while the tab shows already changes the part (R676).
+                .onAppear { scroll(proxy, page: page) }
+                .onChange(of: navigation.healthPart) { scroll(proxy, page: page) }
             }
-            .padding(.vertical, 8)
         }
         .frame(width: settingsWidth, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
+    }
+
+    /// scroll moves the tab to the part that the navigation asks for, and
+    /// clears it, so the part is used once and a later visit keeps the
+    /// person's own place (R676). A part that the page does not show, such
+    /// as a group that a new scan removed, gives the top.
+    private func scroll(_ proxy: ScrollViewProxy, page: HealthPage) {
+        guard let asked = navigation.healthPart else { return }
+        navigation.healthPart = nil
+        let part = shownPart(asked, on: page)
+        // The rows are laid out only after this turn when the tab has just
+        // appeared, and a scroll before that has no place to go.
+        Task { @MainActor in
+            proxy.scrollTo(part, anchor: .top)
+        }
     }
 
     private func lastScan(page: HealthPage, now: Date, scanning: Bool? = nil) -> some View {
@@ -84,6 +113,7 @@ struct HealthTab: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .id(HealthPart.failedAreas)
             }
             if !page.stale.isEmpty {
                 HealthSection(title: "Data not updated") {
@@ -103,6 +133,7 @@ struct HealthTab: View {
                 HealthSection(title: "Not checked") {
                     ForEach(page.notChecked, id: \.reason) { group in
                         NotCheckedGroup(group: group)
+                            .id(HealthPart.notChecked(reason: group.reason))
                     }
                 }
             }

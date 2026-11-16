@@ -412,6 +412,14 @@ public struct PopoverView: View {
     /// `.accessory` again when the Settings window closes; a Window scene in
     /// place of the Settings scene does not change the activation.
     private func showSettings() {
+        presentSettings(at: .top)
+    }
+
+    /// presentSettings opens the Settings window with its Health tab set to
+    /// scroll to `part` (R676). The gear opens at the top, so a Health tab
+    /// never opens where an earlier link left it.
+    private func presentSettings(at part: HealthPart) {
+        settings?.healthPart = part
         NSApp.activate()
         openSettings()
     }
@@ -422,7 +430,7 @@ public struct PopoverView: View {
     /// the window opens as from the gear.
     private func showHealth() {
         settings?.tab = .health
-        showSettings()
+        presentSettings(at: footerPart(presenter.screen))
     }
 
     /// quit ends the app and acts on nothing on the Mac. An engine scan

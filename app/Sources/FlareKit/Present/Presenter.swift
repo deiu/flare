@@ -28,6 +28,9 @@ public struct Screen: Sendable, Equatable {
     public var ignored: [IgnoredThing]
     public var lastScan: Date?
     public var footerWarning: String?
+    /// The part of the Health tab that `footerWarning` is about, which the
+    /// footer link opens at (R676); nil with no warning.
+    public var footerWarningPart: HealthPart?
     public var footerError: String?
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
@@ -47,8 +50,8 @@ public struct Screen: Sendable, Equatable {
 
     static let initial = Screen(
         state: .firstScan, tabs: emptyTabs, ignored: [],
-        lastScan: nil, footerWarning: nil, footerError: nil, icon: .noResult, scanning: false, noSavedScan: false,
-        laterScanGaveNoOutput: false)
+        lastScan: nil, footerWarning: nil, footerWarningPart: nil, footerError: nil, icon: .noResult,
+        scanning: false, noSavedScan: false, laterScanGaveNoOutput: false)
 
     // Every tab has a key, so a view and the tab rule read an empty tab as
     // an empty list and never as a missing one.
@@ -433,7 +436,9 @@ public enum IconState: Sendable, Equatable {
         screen.tabs = tabs
         screen.ignored = output.ignored.filter { !askedBack.contains($0.id) }
         screen.lastScan = output.generated
-        screen.footerWarning = warning(for: output, now: now)
+        let warning = warning(for: output, now: now)
+        screen.footerWarning = warning?.words
+        screen.footerWarningPart = warning?.part
         let urgent = tabs[.urgent]?.count ?? 0
         screen.icon = urgent == 0 ? .idle : .attention(count: urgent)
         return screen
@@ -441,10 +446,13 @@ public enum IconState: Sendable, Equatable {
 
     // Only the first warning shows, in the order of what the person can fix
     // fastest. Error lines alone give no warning: the engine reports errors
-    // on every normal scan of the owner's Mac (R73, Review Focus 1).
-    private static func warning(for output: ScanOutput, now: Date) -> String? {
-        if output.notChecked.contains(where: { $0.reason == "docker_not_running" }) {
-            return "Docker was not running: images not checked"
+    // on every normal scan of the owner's Mac (R73, Review Focus 1). Each
+    // warning names the part of the Health tab that says more, so the
+    // footer link opens there (R676); the words and the part come from one
+    // decision, so they cannot disagree.
+    private static func warning(for output: ScanOutput, now: Date) -> (words: String, part: HealthPart)? {
+        if output.notChecked.contains(where: { $0.reason == dockerNotRunning }) {
+            return ("Docker was not running: images not checked", .notChecked(reason: dockerNotRunning))
         }
         // Old data is the rule of the Health tab (dataIsOld): older than 3
         // days, or past the signed end of the feed (R318), so the footer and
@@ -456,11 +464,16 @@ public enum IconState: Sendable, Equatable {
             dataIsOld(feedGenerated: feed, feedExpires: output.feedExpires, now: now)
         {
             let words = dataAgeWords(feedGenerated: feed, feedExpires: output.feedExpires, now: now)
-            return words.hasSuffix(".") ? String(words.dropLast()) : words
+            // The Last scan section has the age line and the causes.
+            return (words.hasSuffix(".") ? String(words.dropLast()) : words, .top)
         }
         if !output.failedAreas.isEmpty {
-            return "Part of the scan failed"
+            return ("Part of the scan failed", .failedAreas)
         }
         return nil
     }
+
+    /// The reason code of the inputs that Flare did not check because Docker
+    /// did not run.
+    private static let dockerNotRunning = "docker_not_running"
 }

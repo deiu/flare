@@ -155,6 +155,45 @@ public func healthPage(_ output: ScanOutput?) -> HealthPage {
         stale: stale, errors: output.errors, notChecked: groups)
 }
 
+/// HealthPart is a part of the Health tab that the Settings window can
+/// open at (R676): the top, which holds the Last scan section with its age
+/// line, its causes and the footer error, the parts that failed, or the
+/// group of one reason of the inputs that Flare did not check.
+public enum HealthPart: Hashable, Sendable {
+    case top
+    case failedAreas
+    case notChecked(reason: String)
+}
+
+/// footerPart is the part of the Health tab that the footer line of the
+/// popover is about, where its "Learn more" link opens the tab (R676). A
+/// footer error shows first in the footer, and the tab shows it in the
+/// Last scan section, so it opens at the top; else the warning names its
+/// part. With neither, the tab opens at the top.
+func footerPart(_ screen: Screen) -> HealthPart {
+    if screen.footerError != nil {
+        return .top
+    }
+    return screen.footerWarningPart ?? .top
+}
+
+/// shownPart is `part` when the Health tab shows it on `page`, else the
+/// top (R676): a scan after the footer line can remove the part, and the
+/// tab then opens at its top, not where the scroll happened to be. The
+/// parts below the Last scan section show only after a scan, on a page
+/// that is not clear.
+func shownPart(_ part: HealthPart, on page: HealthPage) -> HealthPart {
+    let partsShow = page.lastScan != nil && !page.isClear
+    switch part {
+    case .top:
+        return .top
+    case .failedAreas:
+        return partsShow && !page.failedAreas.isEmpty ? part : .top
+    case .notChecked(let reason):
+        return partsShow && page.notChecked.contains { $0.reason == reason } ? part : .top
+    }
+}
+
 /// showsClearLine tells whether the Health tab may say "Flare checked
 /// everything that it can check." It needs a clean page, and also no news
 /// that the page does not know: a later scan that failed, or a notification

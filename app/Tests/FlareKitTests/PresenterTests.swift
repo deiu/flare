@@ -349,6 +349,45 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
     #expect(presenter.screen.footerWarning == "Part of the scan failed")
 }
 
+// The footer link opens the Health tab at the part that the footer line is
+// about (R676), in the order of the warnings: the owner saw "Docker was not
+// running" and landed in another group of the not checked list.
+@MainActor
+@Test(arguments: [
+    ("Docker off comes first", 10.0, ["mac"], ["linked_worktree", "docker_not_running"], false,
+     HealthPart.notChecked(reason: "docker_not_running")),
+    ("old data opens the Last scan section", 5.0, ["mac"], ["linked_worktree"], false, .top),
+    ("a failed area opens the parts that failed", 1.0, ["mac"], ["linked_worktree"], false, .failedAreas),
+    ("no warning opens the top", 1.0, [], ["linked_worktree"], false, .top),
+    ("a footer error opens the Last scan section, where it shows", 1.0, [], ["docker_not_running"], true, .top),
+] as [(String, Double, [String], [String], Bool, HealthPart)])
+func theFooterLinkOpensThePartThatTheFooterNames(
+    name: String, feedDays: Double, failed: [String], notChecked: [String], scanFailed: Bool, want: HealthPart
+) throws {
+    let presenter = shown(
+        try output(feedGenerated: now - feedDays * day, failedAreas: failed, notChecked: notChecked))
+    if scanFailed {
+        presenter.apply(.failed("The engine stopped with exit code 1."), now: now)
+    }
+    #expect(footerPart(presenter.screen) == want, "\(name)")
+}
+
+// A part that the page no longer shows gives the top, so the tab never
+// opens where an earlier visit left the scroll (R676).
+@Test(arguments: [
+    ("a group on the page", HealthPart.notChecked(reason: "docker_not_running"), ["docker_not_running"], [String](),
+     HealthPart.notChecked(reason: "docker_not_running")),
+    ("a group that a new scan removed", .notChecked(reason: "docker_not_running"), ["linked_worktree"], [], .top),
+    ("the parts that failed on the page", .failedAreas, [], ["mac"], .failedAreas),
+    ("parts that no longer failed", .failedAreas, ["linked_worktree"], [], .top),
+] as [(String, HealthPart, [String], [String], HealthPart)])
+func aPartThatThePageDoesNotShowGivesTheTop(
+    name: String, part: HealthPart, notChecked: [String], failed: [String], want: HealthPart
+) throws {
+    let page = healthPage(try output(failedAreas: failed, notChecked: notChecked))
+    #expect(shownPart(part, on: page) == want, "\(name)")
+}
+
 @MainActor
 @Test func errorLinesAloneDoNotWarn() throws {
     let presenter = shown(try output(errors: ["one source was slow"]))

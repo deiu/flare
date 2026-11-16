@@ -636,6 +636,55 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     return view.subviews.lazy.compactMap { firstScroll(in: $0) }.first
 }
 
+// The Health tab scrolls to the part that the navigation names when it
+// shows, and to its top for the gear (R676). The owner clicked the link next
+// to "Docker was not running" and landed in another group of the not checked
+// list. The Docker group is last, under the error lines and a long group,
+// so it is out of view at the top of a window of 300 points; the tab must scroll to it once it
+// appears, and back to the top when the navigation asks again while it shows.
+@MainActor
+@Test func theHealthTabScrollsToThePartThatTheNavigationNames() async throws {
+    var notChecked: [[String: String]] = (0..<30).map {
+        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+    }
+    notChecked.append(["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    let json: [String: Any] = [
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
+        "not_checked": notChecked,
+        "errors": (0..<30).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
+        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+    ]
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(5 * 60)
+    presenter.apply(.output(output), now: now)
+    let navigation = SettingsNavigation(tab: .health)
+    navigation.healthPart = footerPart(presenter.screen)
+    let window = NSHostingView(
+        rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
+            .environment(\.colorScheme, .dark))
+    window.sizingOptions = []
+    // A scroll view scrolls only in a window; the window is never shown.
+    let host = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    host.contentView = window
+    func offset() async throws -> CGFloat {
+        for _ in 0..<50 {
+            window.layoutSubtreeIfNeeded()
+            await Task.yield()
+        }
+        return try #require(firstScroll(in: window)).contentView.bounds.origin.y
+    }
+    let atDocker = try await offset()
+    #expect(atDocker > 250, "the tab did not scroll to the Docker group: \(atDocker)")
+    #expect(navigation.healthPart == nil, "the part was not used up")
+    navigation.healthPart = .top
+    let atTop = try await offset()
+    #expect(abs(atTop) < 1, "the tab did not scroll to its top: \(atTop)")
+}
+
 // The Health tab names why the last scan ran, under "Checked" (R592). The
 // record has the time of the scan shown, so the line shows.
 @MainActor

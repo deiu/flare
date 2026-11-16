@@ -74,7 +74,7 @@ public struct SettingsView: View {
                     .tag(SettingsTab.agent)
             }
             if let presenter {
-                HealthTab(presenter: presenter, now: now, store: store)
+                HealthTab(presenter: presenter, now: now, store: store, navigation: navigation)
                     .tabItem { Label("Health", systemImage: "stethoscope") }
                     .tag(SettingsTab.health)
             }

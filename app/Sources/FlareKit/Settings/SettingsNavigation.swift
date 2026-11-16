@@ -17,6 +17,10 @@ public enum SettingsTab: Hashable, Sendable {
 public final class SettingsNavigation: ObservableObject {
     /// The tab that shows; General until the person picks another.
     @Published public var tab: SettingsTab
+    /// The part that the Health tab scrolls to when it shows next, or at
+    /// once when it shows already (R676). The tab clears it once it has
+    /// scrolled, so a later visit keeps the person's own place.
+    @Published public var healthPart: HealthPart?
 
     /// Makes a navigation that starts on `tab`.
     public init(tab: SettingsTab = .general) {
