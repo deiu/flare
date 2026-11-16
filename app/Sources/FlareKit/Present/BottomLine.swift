@@ -16,7 +16,7 @@ public enum BottomMessage: Equatable, Sendable {
     /// A warning that changes the results: old or outdated data, or a part
     /// of the scan that failed.
     case data(words: String, part: HealthPart)
-    /// A ready update of Flare (release Task 2 wires it; nil until then).
+    /// A ready update of Flare (`UpdateModel.ready`).
     case update(version: String)
     /// Flare may not show its notifications, with the button that changes it
     /// (R198, R669).
@@ -84,10 +84,8 @@ func bottomMessage(
     return screen.dockerOff ? .dockerOff : nil
 }
 
-/// BottomLineWords holds the words of the update message until release Task
-/// 2 gives `UpdateWords`, which then replaces them (builder words).
+/// BottomLineWords holds the words of the Docker message; the update words
+/// are `UpdateWords`.
 enum BottomLineWords {
-    static func updateReady(_ version: String) -> String { "Flare \(version) is ready to install." }
-    static let update = "Update"
     static let dockerOff = "Docker was not running: images not checked"
 }

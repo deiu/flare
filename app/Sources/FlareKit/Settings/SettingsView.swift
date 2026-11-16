@@ -22,6 +22,9 @@ public struct SettingsView: View {
     let timeChanged: () -> Void
     let scanOnChange: (Bool) -> Void
     let appearanceChanged: (AppearanceChoice) -> Void
+    /// The update model, or nil; the About tab shows its group only when the
+    /// build has update keys (R677).
+    let update: UpdateModel?
 
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
@@ -43,8 +46,10 @@ public struct SettingsView: View {
         notificationsButton: @escaping (NotificationsOff) -> Void,
         timeChanged: @escaping () -> Void,
         scanOnChange: @escaping (Bool) -> Void = { _ in },
-        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in }
+        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in },
+        update: UpdateModel? = nil
     ) {
+        self.update = update
         self.navigation = navigation
         self.store = store
         self.teller = teller
@@ -86,7 +91,7 @@ public struct SettingsView: View {
             // sources and their licenses are part of the app, R420 and
             // R702), so it shows in every build, also one without the
             // engine.
-            AboutTab()
+            AboutTab(update: update)
                 .tabItem { Label("About", systemImage: "info.circle") }
                 .tag(SettingsTab.about)
         }

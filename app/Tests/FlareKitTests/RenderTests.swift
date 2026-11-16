@@ -127,6 +127,23 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
+// A ready update takes the bottom line of the main view with its button
+// "Update…" (R693, release Task 2), and the gear menu offers the same.
+@MainActor
+@Test func thePopoverDrawsTheUpdateLine() throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    func popover() -> some View {
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: "0.3.0")
+    }
+    let image = try render(popover(), name: "update-line")
+    _ = try render(popover(), name: "update-line-light", scheme: .light)
+    expectPopoverSized(image, minHeight: 120)
+}
+
 // While a scan runs, "Scan now" shows a spinner and "Scanning…". The
 // spinner is an AppKit view, which ImageRenderer draws as a placeholder, so
 // this picture goes through a window.

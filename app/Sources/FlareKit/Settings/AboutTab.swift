@@ -40,12 +40,37 @@ enum AboutSources {
     static func secondLine(_ source: DataSource) -> String { source.credit }
 }
 
+/// UpdatesGroup is the group "Updates" of the About form: the button that
+/// checks now and the switch for the scheduled check. It observes the model,
+/// so the button follows `canCheck` and the switch its state.
+struct UpdatesGroup: View {
+    @ObservedObject var model: UpdateModel
+
+    var body: some View {
+        Section {
+            HStack {
+                Button(UpdateWords.checkNow) { model.checkNow() }
+                    .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                    .disabled(!model.canCheck)
+                    .fixedSize()
+                Spacer(minLength: 0)
+            }
+            Toggle(UpdateWords.automatic, isOn: $model.automaticallyChecks)
+        } header: {
+            FormHeader("Updates")
+        }
+    }
+}
+
 /// AboutTab is the last tab of the Settings window.
 struct AboutTab: View {
     /// The icon of the app, or nil to show none.
     let icon: NSImage?
     /// The version line under the name, from `versionLine`.
     let version: String
+    /// The update model, or nil. The group "Updates" shows only when its
+    /// build has the update keys (`isOn`); a local build shows none (R677).
+    let update: UpdateModel?
     /// Whether the folded sources show.
     @State private var showAll: Bool
     /// The names of the sources that show open.
@@ -60,10 +85,11 @@ struct AboutTab: View {
     /// and every source closed.
     init(
         icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary),
-        showAll: Bool = false, open: Set<String>? = nil
+        update: UpdateModel? = nil, showAll: Bool = false, open: Set<String>? = nil
     ) {
         self.icon = icon
         self.version = version
+        self.update = update
         _showAll = State(initialValue: showAll)
         _open = State(
             initialValue: open ?? [])
@@ -112,9 +138,10 @@ struct AboutTab: View {
                     .fixedSize()
                 }
             }
-            // The group "Updates" of the release plan goes here, under the
-            // version and above the data sources, and shows only while the
-            // update setting is on.
+            // Under the version and above the data sources (R702).
+            if let update, update.isOn {
+                UpdatesGroup(model: update)
+            }
             Section {
                 ForEach(AboutSources.shown, id: \.name) { sourceRow($0) }
                 // The row says how many sources it holds, so a person sees

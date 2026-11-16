@@ -590,6 +590,37 @@ func theAboutTabRenders(name: String, showAll: Bool, open: [String]?) throws {
     #expect(size.height > 300)
 }
 
+// With the update keys (a release build) the About tab has the group
+// "Updates" under the version; the existing render above has no model and
+// no group (a local build, R677).
+@MainActor
+@Test(arguments: [true, false])
+func theAboutTabDrawsTheUpdateControls(canCheck: Bool) throws {
+    final class Driver: UpdateDriving {
+        var automaticallyChecks = true
+        var canCheck = true
+        func checkForUpdates() {}
+    }
+    let driver = Driver()
+    driver.canCheck = canCheck
+    let name = canCheck ? "settings-about-updates" : "settings-about-updates-busy"
+    func tab() -> some View {
+        AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", update: UpdateModel(driver: driver))
+            .tint(Theme.accent)
+    }
+    let size = try renderSettings(tab(), name: name)
+    _ = try renderSettings(tab(), name: "\(name)-light", scheme: .light)
+    let plain = try renderSettings(
+        AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", update: UpdateModel(driver: nil)),
+        name: "\(name)-none")
+    // The pane is at its cap, so its height cannot show the group; the
+    // pictures differ when it shows.
+    #expect(size.width == settingsWidth && plain.width == settingsWidth)
+    let shown = try Data(contentsOf: settingsRenders.appending(path: "\(name).png"))
+    let none = try Data(contentsOf: settingsRenders.appending(path: "\(name)-none.png"))
+    #expect(shown != none)
+}
+
 /// renderMeasured draws `view` as renderSettings does, after the view had
 /// turns to measure itself: the Health tab sets the cap of its scroll from
 /// the measured height of its last scan section in a second pass, so one

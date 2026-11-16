@@ -60,7 +60,7 @@ struct BottomLineView: View {
         switch message {
         case .ignored(let note): note.text
         case .error(let words, _), .data(let words, _): words
-        case .update(let version): BottomLineWords.updateReady(version)
+        case .update(let version): UpdateWords.ready(version)
         case .notificationsOff: NotificationsOff.sentence
         case .dockerOff: BottomLineWords.dockerOff
         }
@@ -93,7 +93,7 @@ struct BottomLineView: View {
                 LearnMoreLink { learnMore(part) }
             }
         case .update:
-            lineButton(BottomLineWords.update) { action(message) }
+            lineButton(UpdateWords.update) { action(message) }
         case .notificationsOff(let off):
             lineButton(off.button) { action(message) }
         }

@@ -21,15 +21,18 @@ struct FlareApp: App {
             // safety scan was missed; the timeline redraws it each minute
             // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                PopoverView(
-                    presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
-                    notice: model.notice, chooser: model.chooser, teller: model.teller,
-                    notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore,
-                    checks: model.check, starts: model.starts,
-                    panelOpen: { AppDelegate.notifier?.panelOpen = $0 })
-                    // The icons of the rows come from this Mac only
-                    // (NSWorkspace); the render tests give a fixed source.
-                    .environment(\.iconSource, WorkspaceIcons())
+                UpdateObserver(model: model.update) { ready in
+                    PopoverView(
+                        presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
+                        notice: model.notice, chooser: model.chooser, teller: model.teller,
+                        notificationsButton: model.notificationsButton, settings: model.settings,
+                        ignore: model.ignore, checks: model.check, starts: model.starts, update: ready,
+                        installUpdate: model.update.update,
+                        panelOpen: { AppDelegate.notifier?.panelOpen = $0 })
+                }
+                // The icons of the rows come from this Mac only
+                // (NSWorkspace); the render tests give a fixed source.
+                .environment(\.iconSource, WorkspaceIcons())
             }
             // The panel can keep its old height when the content gets
             // shorter, with the content in its middle (R663, R665). The fit
@@ -54,7 +57,8 @@ struct FlareApp: App {
                 timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged,
                 // A new choice of "Appearance" changes every window of the
                 // app at once (R706).
-                appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) }
+                appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) },
+                update: model.update
             )
             // The Health tab's "Scan now" goes through the same scheduler
             // as the popover's, so one scan runs at a time.
@@ -154,6 +158,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// UpdateObserver draws its content again when the ready update changes. The
+/// model is a separate object from AppModel, so a view must observe it.
+struct UpdateObserver<Content: View>: View {
+    @ObservedObject var model: UpdateModel
+    @ViewBuilder let content: (String?) -> Content
+
+    var body: some View { content(model.ready) }
+}
+
 /// AppModel owns the presenter and the scheduler for the life of the app.
 @MainActor
 final class AppModel: ObservableObject {
@@ -196,6 +209,9 @@ final class AppModel: ObservableObject {
     /// long as the app, so a card still offers "Check again" in words after
     /// the person closed the popover to run its command.
     let starts = FixStarts()
+    /// The update state (R678). Task 3 gives it Sparkle's driver; with none,
+    /// as in a local build, it shows nothing.
+    let update = UpdateModel(driver: nil)
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
     /// that ask the scheduler for scans; nil when the engine is missing.
