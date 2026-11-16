@@ -331,12 +331,12 @@ public enum IconState: Sendable, Equatable {
     /// record and gave nothing that the app can read (rulings R209 and
     /// R213). The engine usually recorded nothing then, so the words say
     /// "may".
-    public static let mayHaveMissedLine = "Flare may have missed a notification."
+    public nonisolated static let mayHaveMissedLine = "Flare may have missed a notification."
 
     /// notShownLine is the footer after the engine recorded a notification
     /// that macOS did not show (ruling R187): the post failed, or the person
     /// turned notifications off while the run went on (ruling R212).
-    public static let notShownLine = "Flare could not show a notification. Open Flare to see what is new."
+    public nonisolated static let notShownLine = "Flare could not show a notification. Open Flare to see what is new."
 
     /// notificationFailed says in the footer that the person may have missed
     /// a notification that the engine recorded as sent (rulings R187 and

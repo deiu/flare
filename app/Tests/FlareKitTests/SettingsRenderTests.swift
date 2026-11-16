@@ -989,23 +989,28 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
 }
 
 // The Health tab scrolls to the part that the navigation names when it
-// shows, and to its top for the gear (R676). The owner clicked the link next
-// to "Docker was not running" and landed in another group of the not checked
-// list. The Docker row is last, under the error row and 12 rows of other
-// reasons, so it is out of view at the top of a window of 300 points; the
-// tab must scroll to it once it appears, and back to the top when the
-// navigation asks again while it shows.
+// shows, opens that row, and scrolls to its top for the gear (R676). The
+// owner clicked the link next to "Docker was not running" and landed in
+// another group of the not checked list. The Docker row is last, under the
+// error row and 12 rows of other reasons, so it is out of view at the top of
+// a window of 300 points. "Part of the scan failed" names the failed part,
+// whose row is under the verdict and its facts, also below the top of the
+// window. The tab must scroll to the row once it appears and open it, and go
+// back to the top when the navigation asks again while it shows.
 @MainActor
-@Test func theHealthTabScrollsToThePartThatTheNavigationNames() async throws {
+@Test(arguments: ["docker", "failed area"])
+func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async throws {
     var notChecked: [[String: String]] = (0..<12).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
          "location": "/Applications/Tool \($0).app", "reason": "reason_\($0)"]
     }
-    notChecked.append(
-        ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    if part == "docker" {
+        notChecked.append(
+            ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    }
     let json: [String: Any] = [
         "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
-        "not_checked": notChecked,
+        "not_checked": notChecked, "failed_areas": part == "docker" ? [] : ["code"],
         "errors": (0..<30).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
         "texts": Dictionary(uniqueKeysWithValues: (0..<12).map { ("reason_\($0)", "Flare could not check this, case \($0).") }),
     ]
@@ -1013,30 +1018,48 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(5 * 60)
     presenter.apply(.output(output), now: now)
-    let navigation = SettingsNavigation(tab: .health)
-    navigation.healthPart = footerPart(presenter.screen)
-    let host = NSHostingView(
-        rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
-            .environment(\.colorScheme, .dark))
-    host.sizingOptions = []
-    // A scroll view scrolls only in a window; the window is never shown.
-    let window = NSWindow(
-        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
-        backing: .buffered, defer: false)
-    window.contentView = host
-    func offset() async throws -> CGFloat {
+    let want: HealthPart = part == "docker" ? .notChecked(reason: "docker_not_running") : .failedAreas
+    #expect(footerPart(presenter.screen) == want)
+    // Each window is kept until the end of the test: a host keeps no
+    // reference to its window, and a scroll view scrolls only in a window.
+    var windows: [NSWindow] = []
+    func shown(_ navigation: SettingsNavigation) -> NSHostingView<some View> {
+        let host = NSHostingView(
+            rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
+                .environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        // The window is never shown.
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        windows.append(window)
+        return host
+    }
+    func scroll(in host: NSView) async throws -> NSScrollView {
         for _ in 0..<50 {
             host.layoutSubtreeIfNeeded()
             await Task.yield()
         }
-        return try #require(firstScroll(in: host)).contentView.bounds.origin.y
+        return try #require(firstScroll(in: host))
     }
-    let atDocker = try await offset()
-    #expect(atDocker > 250, "the tab did not scroll to the Docker group: \(atDocker)")
+    // The same tab opened from the gear, with every row closed.
+    let closed = try await scroll(in: shown(SettingsNavigation(tab: .health)))
+    let navigation = SettingsNavigation(tab: .health)
+    navigation.healthPart = footerPart(presenter.screen)
+    let host = shown(navigation)
+    let atPart = try await scroll(in: host)
+    let floor: CGFloat = part == "docker" ? 250 : 150
+    #expect(atPart.contentView.bounds.origin.y > floor, "\(part): \(atPart.contentView.bounds.origin.y)")
     #expect(navigation.healthPart == nil, "the part was not used up")
+    // The row of the part is open: the page is taller by its lines.
+    let openHeight = try #require(atPart.documentView).frame.height
+    let closedHeight = try #require(closed.documentView).frame.height
+    #expect(openHeight > closedHeight + 10, "\(part): \(closedHeight) then \(openHeight)")
     navigation.healthPart = .top
-    let atTop = try await offset()
-    #expect(abs(atTop) < 1, "the tab did not scroll to its top: \(atTop)")
+    let atTop = try await scroll(in: host)
+    #expect(abs(atTop.contentView.bounds.origin.y) < 1, "the tab did not scroll to its top")
 }
 
 // The Health tab names why the last scan ran, under "Checked" (R592). The

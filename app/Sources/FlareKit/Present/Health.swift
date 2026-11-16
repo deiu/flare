@@ -465,40 +465,48 @@ func freshness(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> Fres
 struct HealthVerdict: Equatable {
     /// The light of R309, or nil when Flare cannot back a color.
     let light: Freshness?
-    /// "Flare is working" or "Flare needs attention", or, before an output
-    /// with no problem, `noResult`.
+    /// "Flare is working" or "Flare needs attention".
     let words: String
-    /// "<N> problems. Flare can miss a recent flaw.", or nil with no problem.
+    /// The count of the problem rows: "<N> problems. Flare can miss a
+    /// recent flaw." under "Flare needs attention", "<N> notes below." under
+    /// "Flare is working", or nil with no row.
     let line: String?
 
     static let working = "Flare is working"
     static let attention = "Flare needs attention"
-    /// The verdict before an output (builder words). Flare has checked
-    /// nothing then, so it never says that it works, and the tab says under
-    /// it why there is no result (noOutputWords); a problem, such as a first
-    /// scan that failed, still gives `attention`.
-    static let noResult = "No scan result to show"
 }
 
-/// healthVerdict gives the verdict of the tab (R701). It keeps the three
-/// lights of R309, as the proposal's author decided its open question 2,
-/// and the sentence follows the light: red needs attention, as does any
-/// problem row; green and yellow with no problem are working. A yellow
-/// light is data that starts to age, which no problem row explains, so it
-/// can read "Flare is working" (the cost that R701 names).
+/// healthVerdict gives the verdict of the tab (R701, with the controller's
+/// ruling of the Task 9 review). It keeps the three lights of R309, as the
+/// proposal's author decided its open question 2. "Flare needs attention"
+/// when the light is red, when an area failed (a part of the Mac was not
+/// checked), or when no output exists; else "Flare is working", also with
+/// error lines, because the owner's Mac has an error line on every scan
+/// (R73), and with a yellow light, which is data that starts to age.
+///
+/// Under "Flare is working" the rows are notes, so the count line never
+/// says that Flare can miss a flaw. Under "Flare needs attention" it does,
+/// except when every row is about a notification that Flare could not show,
+/// which says nothing about a flaw.
 func healthVerdict(
     page: HealthPage, problems: [HealthProblem], laterScanGaveNoOutput: Bool, now: Date
 ) -> HealthVerdict {
     let light = freshness(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
+    let failedArea = problems.contains {
+        if case .partFailed = $0.kind { true } else { false }
+    }
+    let attention = light == .stale || failedArea || page.lastScan == nil
     let count = problems.count
-    let line = count == 0 ? nil : "\(count) \(count == 1 ? "problem" : "problems"). Flare can miss a recent flaw."
-    if light == .stale || !problems.isEmpty {
-        return HealthVerdict(light: light, words: HealthVerdict.attention, line: line)
+    guard count > 0 else {
+        return HealthVerdict(light: light, words: attention ? HealthVerdict.attention : HealthVerdict.working, line: nil)
     }
-    if page.lastScan == nil {
-        return HealthVerdict(light: light, words: HealthVerdict.noResult, line: line)
+    guard attention else {
+        return HealthVerdict(
+            light: light, words: HealthVerdict.working, line: "\(count) \(count == 1 ? "note" : "notes") below.")
     }
-    return HealthVerdict(light: light, words: HealthVerdict.working, line: line)
+    let counted = "\(count) \(count == 1 ? "problem" : "problems")."
+    let line = problems.allSatisfy(isNotificationOnly) ? counted : counted + " Flare can miss a recent flaw."
+    return HealthVerdict(light: light, words: HealthVerdict.attention, line: line)
 }
 
 /// HealthProblemKind is the kind of one row of the group "Problems" (R701).
@@ -609,6 +617,48 @@ func problemNote(_ kind: HealthProblemKind) -> String? {
 /// no sentence, from a newer engine (builder words, R701), so no reason
 /// code shows as text.
 let otherReasonsWords = "Other reasons"
+
+/// otherReasonsNote gives the second line of an "Other reasons" row: its
+/// count and its code, so two reasons with no sentence can be told apart
+/// (controller ruling of the Task 9 review, which narrows "no code shows as
+/// text" of R701 for these rows). A row with a sentence gets nil.
+func otherReasonsNote(_ row: (reason: String, words: String, count: Int)) -> String? {
+    guard row.words == otherReasonsWords else { return nil }
+    return "\(row.count) \(row.count == 1 ? "input" : "inputs"), code \(row.reason)"
+}
+
+/// offersScanNow tells whether the verdict shows "Scan Now": only when a
+/// scan can help (R297, kept by the controller's ruling of the Task 9
+/// review). A scan can help with no output, a last scan past the scan
+/// interval, an area that failed, a later scan that failed or met the lock,
+/// and old or not updated data whose cause is a scan (notScannedSince,
+/// feedNotRead, partsNotUpdated). It cannot help a feed that only its
+/// publisher can make newer, error lines alone, or a notification that
+/// Flare could not show, and a clean page needs no scan.
+func offersScanNow(page: HealthPage, problems: [HealthProblem], now: Date) -> Bool {
+    guard let lastScan = page.lastScan else {
+        return true
+    }
+    if now.timeIntervalSince(lastScan) > Screen.overdueAfter {
+        return true
+    }
+    return problems.contains { problem in
+        switch problem.kind {
+        case .data(.notScannedSince), .data(.feedNotRead), .data(.partsNotUpdated), .partFailed: true
+        case .lastScanFailed: !isNotificationOnly(problem)
+        case .data(.feedNotPublished), .data(.feedExpired), .errors: false
+        }
+    }
+}
+
+/// isNotificationOnly tells whether a problem row is only about a
+/// notification that Flare could not show: the footer error of a run that
+/// recorded a notification macOS did not show, with no scan error in front
+/// of it. A scan cannot help it, and it says nothing about a missed flaw.
+func isNotificationOnly(_ problem: HealthProblem) -> Bool {
+    problem.kind == .lastScanFailed
+        && [Presenter.notShownLine, Presenter.mayHaveMissedLine].contains(problem.words)
+}
 
 extension HealthPage {
     /// sentence gives the engine's sentence of `reason`, or nil when the

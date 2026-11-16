@@ -520,45 +520,93 @@ private func verdictCase(
     return (output, now)
 }
 
-// The verdict (R701) keeps the three lights of R309, and its sentence
-// follows the light and the problems: red, or any problem, needs attention;
-// green or yellow with no problem is working. A yellow light alone is data
-// that starts to age, which is no problem yet (the proposal's open question
-// 2). Before an output there is no light, and Flare never says that it
-// works when it has no result to show.
+// The verdict (R701, with the controller's ruling of the Task 9 review)
+// keeps the three lights of R309. "Flare needs attention" when the light is
+// red, when an area failed (a part of the Mac was not checked), or when no
+// output exists; else "Flare is working", also with error lines, because the
+// owner's Mac has an error line on every scan (R73). Under "Flare is
+// working" the count line says "N notes below." and never that Flare can
+// miss a flaw; under "Flare needs attention" it says so, except when every
+// row is about a notification that Flare could not show.
 @Test(arguments: [
-    ("green and no problem", 0.5, [String](), [String](), Freshness?.some(.fresh), "Flare is working", 0),
-    ("yellow and no problem", 2.0, [], [], .aging, "Flare is working", 0),
-    ("red: old data is a problem", 6.0, [], [], .stale, "Flare needs attention", 1),
-    ("green with a failed part", 0.5, ["docker"], [], .fresh, "Flare needs attention", 1),
-    ("green with a failed part and errors", 0.5, ["docker"], ["code: x: bad"], .fresh, "Flare needs attention", 2),
-    ("no output", nil, [], [], nil, "", 0),
-] as [(String, Double?, [String], [String], Freshness?, String, Int)])
+    ("green and no problem", 0.5, [String](), [String](), false, String?.none, Freshness?.some(.fresh),
+     "Flare is working", String?.none),
+    ("yellow and no problem", 2.0, [], [], false, nil, .aging, "Flare is working", nil),
+    ("green with error lines only", 0.5, [], ["code: x: bad"], false, nil, .fresh, "Flare is working",
+     "1 note below."),
+    ("yellow with a stale shard and error lines", 0.5, [], ["code: x: bad"], true, nil, .aging,
+     "Flare is working", "2 notes below."),
+    ("red: old data", 6.0, [], [], false, nil, .stale, "Flare needs attention",
+     "1 problem. Flare can miss a recent flaw."),
+    ("green with a failed area", 0.5, ["docker"], [], false, nil, .fresh, "Flare needs attention",
+     "1 problem. Flare can miss a recent flaw."),
+    ("green with a failed area and errors", 0.5, ["docker"], ["code: x: bad"], false, nil, .fresh,
+     "Flare needs attention", "2 problems. Flare can miss a recent flaw."),
+    ("no output", nil, [], [], false, nil, nil, "Flare needs attention", nil),
+    ("no output and a notification not shown", nil, [], [], false, Presenter.notShownLine, nil,
+     "Flare needs attention", "1 problem."),
+    ("no output and a failed scan", nil, [], [], false, Presenter.scanFailedLine, nil, "Flare needs attention",
+     "1 problem. Flare can miss a recent flaw."),
+] as [(String, Double?, [String], [String], Bool, String?, Freshness?, String, String?)])
 func theVerdictFollowsTheLightAndTheProblems(
-    name: String, feedDays: Double?, failedAreas: [String], errors: [String], light: Freshness?, words: String,
-    count: Int
+    name: String, feedDays: Double?, failedAreas: [String], errors: [String], stale: Bool, footer: String?,
+    light: Freshness?, words: String, line: String?
 ) throws {
     var page = healthPage(nil)
     var now = Date(timeIntervalSince1970: 1_793_000_000)
     if let feedDays {
-        let made = try verdictCase(feedDays: feedDays, failedAreas: failedAreas, errors: errors)
+        let made = try verdictCase(
+            feedDays: feedDays, failedAreas: failedAreas, errors: errors, stale: stale ? ["npm": "x"] : [:])
         page = healthPage(made.output)
         now = made.now
     }
-    let problems = healthProblems(page: page, screen: Screen.initial, now: now)
-    #expect(problems.count == count, "\(name)")
+    var screen = Screen.initial
+    screen.footerError = footer
+    let problems = healthProblems(page: page, screen: screen, now: now)
     let verdict = healthVerdict(page: page, problems: problems, laterScanGaveNoOutput: false, now: now)
     #expect(verdict.light == light, "\(name)")
-    if words.isEmpty {
-        #expect(verdict.words != "Flare is working", "\(name)")
-    } else {
-        #expect(verdict.words == words, "\(name)")
+    #expect(verdict.words == words, "\(name)")
+    #expect(verdict.line == line, "\(name)")
+}
+
+// "Scan Now" shows only when a scan can help (R297, kept by the controller's
+// ruling of the Task 9 review): a failed area, a failed or missing scan, no
+// recent scan, or old data whose cause a scan can fix. Never on a clean
+// page, never when only the feed's publisher can help, and not for error
+// lines alone or a notification that Flare could not show.
+@Test(arguments: [
+    ("a clean page", 0.5, 2.0, [String](), [String](), false, String?.none, false),
+    ("error lines alone", 0.5, 2.0, [], ["code: x: bad"], false, nil, false),
+    ("old data that only the publisher can fix", 6.0, 2.0, [], [], false, nil, false),
+    ("old data and error lines", 6.0, 2.0, [], ["code: x: bad"], false, nil, false),
+    ("a notification not shown", 0.5, 2.0, [], [], false, Presenter.notShownLine, false),
+    ("a failed area", 0.5, 2.0, ["docker"], [], false, nil, true),
+    ("a stale shard", 0.5, 2.0, [], [], true, nil, true),
+    ("old data and a stale shard", 6.0, 2.0, [], [], true, nil, true),
+    ("a later scan that failed", 0.5, 2.0, [], [], false, Presenter.scanFailedLine, true),
+    ("no recent scan", 0.5, 30.0, [], [], false, nil, true),
+    ("old data and no recent scan", 6.0, 30.0, [], [], false, nil, true),
+    ("no output", nil, 2.0, [], [], false, nil, true),
+] as [(String, Double?, Double, [String], [String], Bool, String?, Bool)])
+func scanNowShowsOnlyWhenAScanCanHelp(
+    name: String, feedDays: Double?, scanHours: Double, failedAreas: [String], errors: [String], stale: Bool,
+    footer: String?, shows: Bool
+) throws {
+    var page = healthPage(nil)
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    if let feedDays {
+        let generated = try healthOutput().generated
+        now = generated.addingTimeInterval(scanHours * 3_600)
+        let feed = ISO8601DateFormatter().string(from: now.addingTimeInterval(-feedDays * Presenter.secondsPerDay))
+        page = healthPage(
+            try healthOutput(
+                failedAreas: failedAreas, errors: errors, feedGenerated: feed, stale: stale ? ["npm": "x"] : [:]))
     }
-    switch count {
-    case 0: #expect(verdict.line == nil, "\(name)")
-    case 1: #expect(verdict.line == "1 problem. Flare can miss a recent flaw.", "\(name)")
-    default: #expect(verdict.line == "\(count) problems. Flare can miss a recent flaw.", "\(name)")
-    }
+    var screen = Screen.initial
+    screen.footerError = footer
+    screen.laterScanGaveNoOutput = footer == Presenter.scanFailedLine
+    let problems = healthProblems(page: page, screen: screen, now: now)
+    #expect(offersScanNow(page: page, problems: problems, now: now) == shows, "\(name)")
 }
 
 /// ProblemTag is the kind of a problem row without its values, so a row of
@@ -657,12 +705,19 @@ func eachProblemKindIsOneRow(name: String) throws {
     for row in rows {
         #expect(!row.words.contains(row.reason))
     }
+    // Two reasons with no sentence are two "Other reasons" rows, so the
+    // second line of such a row gives its count and its code, and the rows
+    // can be told apart; a row with a sentence needs no second line.
+    #expect(otherReasonsNote(rows[0]) == nil)
+    let note = try #require(otherReasonsNote(rows[1]))
+    #expect(note.contains("folder_not_found_v2") && note.contains("1"))
 }
 
 // "Copy the technical details" gives one text for a report with every raw
-// line of the tab: the error lines, the stale shards with their reasons, the
-// failed areas, the raw text of a failed scan, the feed source and times,
-// and each input that Flare did not check with its place and reason code.
+// line of the output and the screen, as they came: the error lines, the
+// stale shards with their reasons, the raw text of a failed scan, the feed
+// source and times, and each input that Flare did not check with its place
+// and reason code.
 @MainActor
 @Test func theTechnicalDetailsHoldEveryRawLine() throws {
     let errors = ["code: /Users/me/dev/my app/package-lock.json: unexpected end of JSON input"]
@@ -678,8 +733,7 @@ func eachProblemKindIsOneRow(name: String) throws {
     presenter.apply(.failed("feedsync: read manifest: offline"), now: now)
     let text = technicalDetails(page: healthPage(output), screen: presenter.screen, now: now)
     for line in errors + [
-        "npm: download failed: connection reset", "The Docker scan did not finish.", "feedsync: read manifest: offline",
-        "com.example.tool",
+        "npm: download failed: connection reset", "feedsync: read manifest: offline", "com.example.tool",
         "/Applications/Tool.app", "not_in_mapping", "feed.example.org", "2026-10-29T06:00:00Z", "2026-11-04T12:00:00Z",
     ] {
         #expect(text.contains(line), "missing: \(line)")

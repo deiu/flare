@@ -69,8 +69,9 @@ struct HealthTab: View {
         // scrolls, so no line is cut (R380).
         return SettingsForm(scrolls: { scroll($0, page: page) }, scrollAsk: navigation.healthPart) {
             Section {
-                VerdictRow(verdict: verdict, lines: verdictLines(verdict, page: page, screen: screen, now: now),
-                           scanning: screen.scanning)
+                VerdictRow(
+                    verdict: verdict, lines: verdictLines(verdict, page: page, screen: screen, now: now),
+                    offersScan: offersScanNow(page: page, problems: problems, now: now), scanning: screen.scanning)
                 if let lastScan = page.lastScan {
                     facts(page: page, lastScan: lastScan, now: now)
                 }
@@ -91,19 +92,19 @@ struct HealthTab: View {
                         ) {
                             RawLines(lines: problem.detail)
                         }
+                        // The footer warning of a failed part names this row
+                        // (footerPart); the case keeps its first name.
+                        .id(problem.kind.rowKey == partFailedKey ? AnyHashable(HealthPart.failedAreas) : problem.kind.rowKey)
                     }
                 } header: {
                     FormHeader("Problems")
                 }
-                // The footer warning of a failed part names this group
-                // (footerPart); the case keeps its first name.
-                .id(HealthPart.failedAreas)
             }
             if !rows.isEmpty {
                 Section {
                     ForEach(rows, id: \.reason) { row in
                         HealthFoldRow(
-                            words: row.words, note: nil, count: row.count, hasDetail: true,
+                            words: row.words, note: otherReasonsNote(row), count: row.count, hasDetail: true,
                             isOpen: binding(.notChecked(row.reason))
                         ) {
                             NotCheckedItems(items: page.notChecked.first { $0.reason == row.reason }?.items ?? [])
@@ -164,12 +165,7 @@ struct HealthTab: View {
     private func verdictLines(_ verdict: HealthVerdict, page: HealthPage, screen: Screen, now: Date) -> [String] {
         var lines = verdict.line.map { [$0] } ?? []
         if page.lastScan == nil {
-            // "Flare has no scan result to show yet." would repeat the
-            // verdict; the other words say why there is no result.
-            let words = noOutputWords(screen)
-            if words != HealthPage.noResultWords {
-                lines.append(words)
-            }
+            lines.append(noOutputWords(screen))
         } else if showsClearLine(page: page, footerError: screen.footerError, now: now) {
             lines.append(HealthPage.clearWords)
         }
@@ -191,15 +187,17 @@ struct HealthTab: View {
     /// scroll moves the tab to the part that the navigation asks for, and
     /// clears it, so the part is used once and a later visit keeps the
     /// person's own place (R676). A part that the page does not show, such
-    /// as a group that a new scan removed, gives the top. The row of a not
-    /// checked reason opens, so the person lands on its inputs and not only
-    /// on its sentence (builder).
+    /// as a group that a new scan removed, gives the top. The row of the
+    /// part opens, so the person lands on its lines and not only on its
+    /// words (builder).
     private func scroll(_ proxy: ScrollViewProxy, page: HealthPage) {
         guard let asked = navigation.healthPart else { return }
         navigation.healthPart = nil
         let part = shownPart(asked, on: page)
-        if case .notChecked(let reason) = part {
-            open.insert(.notChecked(reason))
+        switch part {
+        case .notChecked(let reason): open.insert(.notChecked(reason))
+        case .failedAreas: open.insert(.problem(partFailedKey))
+        case .top: break
         }
         // The rows are laid out only after this turn when the tab has just
         // appeared, and a scroll before that has no place to go. The form
@@ -231,14 +229,20 @@ extension HealthProblemKind {
     }
 }
 
+/// partFailedKey is the row key of the failed parts, the row that the
+/// footer warning "Part of the scan failed" opens at.
+private let partFailedKey = HealthProblemKind.partFailed(area: "").rowKey
+
 /// VerdictRow is the first row of the tab (R701): the light of R309, the
-/// verdict and its small lines, and "Scan Now" at the right, a neutral
-/// button of the row size as the mockup draws it. A neutral button has its
+/// verdict and its small lines, and "Scan Now" at the right when a scan can
+/// help (R297), a neutral button of the row size as the mockup draws it. A neutral button has its
 /// fill, so its padding is inside the button and not an indent, as the plain
 /// "Scan now" of the old tab had (Task 3 review).
 private struct VerdictRow: View {
     let verdict: HealthVerdict
     let lines: [String]
+    /// True when a scan can help (offersScanNow).
+    let offersScan: Bool
     /// True while a scan runs, so "Scan Now" shows "Scanning…" as in the
     /// popover header.
     let scanning: Bool
@@ -269,11 +273,12 @@ private struct VerdictRow: View {
             .accessibilityLabel(([verdict.words] + (verdict.light.map { [$0.label] } ?? []) + lines).joined(separator: ". "))
             .accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The verdict always offers a scan (proposal 5.8): a scan can
-            // help most problems, and the popover offers it in every state
-            // too. A feed that only its publisher can make newer says so in
-            // its own row ("A scan cannot fix this.").
-            if let scanNow {
+            // The button shows only when a scan can help (R297, kept by the
+            // controller's ruling of the Task 9 review): never on a clean
+            // page, and never when only the feed's publisher can make the
+            // data newer, whose row says "A scan cannot fix this.". While a
+            // scan runs it stays, to show "Scanning…" until the scan ends.
+            if let scanNow, offersScan || scanning {
                 ScanNowButton(scanning: scanning, words: "Scan Now", look: .neutral, size: .inRow) { scanNow() }
                     .fixedSize()
             }
