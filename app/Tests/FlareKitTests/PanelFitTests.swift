@@ -139,7 +139,13 @@ private struct OwnHeight: Layout {
     await fits(hosting, height: 20 * 24)
     await turns(hosting)
     rows.count = 4
-    // One layout pass, and no turn for a task of the fitter.
+    // One layout pass, and no turn for a task of the fitter. On macOS 15
+    // SwiftUI marks the hosting view for layout only in a later turn of the
+    // run loop, after a change of an observed object; on macOS 26 and later
+    // it marks it at once. That later turn would also run the fitter's
+    // task, so the test marks the view as SwiftUI does, and the pass that
+    // follows is the one that brings the change (R676).
+    hosting.needsLayout = true
     hosting.layoutSubtreeIfNeeded()
     #expect(panel.frame.height == CGFloat(4 * 24))
     #expect(panel.frame.maxY == top)
@@ -226,3 +232,4 @@ private final class ContentFrame {
     await turns(hosting)
     #expect(window.frame.height == 900)
 }
+
