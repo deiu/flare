@@ -25,7 +25,11 @@ public enum UpdateKeys {
     }
 }
 
-/// UpdateDriving is what the model needs from the updater.
+/// UpdateDriving is what the model needs from the updater. The model cannot
+/// observe the driver, so the driver must call `UpdateModel.found(version:)`
+/// when a scheduled check finds a version, `sessionEnded()` when the update
+/// window closes, and `canCheckChanged()` whenever `canCheck` changes;
+/// without the last one the About button keeps a stale enabled state.
 @MainActor
 public protocol UpdateDriving: AnyObject {
     /// Whether a scheduled check runs by itself.
@@ -79,10 +83,15 @@ public final class UpdateModel: ObservableObject {
     /// update opens the updater's window for the ready version.
     public func update() { driver?.checkForUpdates() }
 
-    /// checkNow is the About button.
+    /// canCheckChanged is called by the driver when `canCheck` changes, so
+    /// the About button follows it.
+    public func canCheckChanged() { objectWillChange.send() }
+
+    /// checkNow is the About button. The notice goes before the call, as an
+    /// ObservableObject expects.
     public func checkNow() {
-        driver?.checkForUpdates()
         objectWillChange.send()
+        driver?.checkForUpdates()
     }
 
     /// The switch "Check for updates automatically".

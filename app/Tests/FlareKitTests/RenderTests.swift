@@ -142,6 +142,12 @@ private func detailOutput() throws -> ScanOutput {
     let image = try render(popover(), name: "update-line")
     _ = try render(popover(), name: "update-line-light", scheme: .light)
     expectPopoverSized(image, minHeight: 120)
+    // The line takes its own 40 points, so the popover with no update is
+    // shorter.
+    let none = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: nil),
+        name: "update-line-none")
+    #expect(image.height > none.height)
 }
 
 // While a scan runs, "Scan now" shows a spinner and "Scanning…". The

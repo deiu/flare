@@ -1,3 +1,4 @@
+import Combine
 import Testing
 
 @testable import FlareKit
@@ -41,6 +42,21 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     #expect(model.ready == nil)
     model.checkNow()
     #expect(driver.checks == 2)
+    model.automaticallyChecks = false
+    #expect(!driver.automaticallyChecks)
+}
+
+@MainActor
+@Test func theModelSaysWhenTheDriverCanNoLongerCheck() {
+    let driver = FakeDriver()
+    let model = UpdateModel(driver: driver)
+    var published = 0
+    let watch = model.objectWillChange.sink { published += 1 }
+    driver.canCheck = false
+    model.canCheckChanged()
+    #expect(!model.canCheck)
+    #expect(published == 1)
+    watch.cancel()
 }
 
 @MainActor
@@ -50,14 +66,6 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     model.found(version: "0.3.0")
     #expect(model.ready == nil)
     #expect(!model.automaticallyChecks)
-}
-
-@MainActor
-@Test func theAutomaticSwitchReachesTheDriver() {
-    let driver = FakeDriver()
-    let model = UpdateModel(driver: driver)
-    model.automaticallyChecks = false
-    #expect(!driver.automaticallyChecks)
 }
 
 @Test func theReadyLineSaysTheVersion() {

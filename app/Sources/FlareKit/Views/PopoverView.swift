@@ -912,6 +912,9 @@ struct GearMenu: View {
         .fixedSize()
         .help("Settings, Scan Now and Quit")
         .accessibilityLabel("Settings, Scan Now and Quit")
+        // The label keeps the words of R692; a ready update, which the menu
+        // lists first, is named in the hint so VoiceOver announces it.
+        .accessibilityHint(update.map { UpdateWords.ready($0) } ?? "")
     }
 
     /// An item of the menu with the key of its command, which the menu shows

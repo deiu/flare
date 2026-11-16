@@ -619,6 +619,12 @@ func theAboutTabDrawsTheUpdateControls(canCheck: Bool) throws {
     let shown = try Data(contentsOf: settingsRenders.appending(path: "\(name).png"))
     let none = try Data(contentsOf: settingsRenders.appending(path: "\(name)-none.png"))
     #expect(shown != none)
+    // A button that cannot check is dimmed, so its picture differs from the
+    // normal one.
+    if !canCheck {
+        let normal = try Data(contentsOf: settingsRenders.appending(path: "settings-about-updates.png"))
+        #expect(shown != normal)
+    }
 }
 
 /// renderMeasured draws `view` as renderSettings does, after the view had
