@@ -61,7 +61,7 @@ var statusFields = fields{
 	"last_scan": nullable("string"), "feed_seq": "integer", "stale_shards": "object", "missing_shards": "array",
 	"errors": "array", "complete": "boolean", "agent_access": "boolean", "agent_access_since": "string",
 	"findings": "integer", "marked": "integer", "not_checked": "integer", "not_checked_unmapped_apps": "integer", "actions": "integer",
-	"feed_generated": "string", "feed_age_hours": "integer", "message": "string",
+	"feed_generated": "string", "feed_age_hours": "integer", "message": "string", "area_scans": "object",
 }
 
 // toolTitles are the names that a client shows for the tools. Without a title
@@ -362,6 +362,9 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		"not_checked_unmapped_apps": unmappedApps(out.NotChecked),
 		"actions":                   len(out.Actions),
 	}
+	if len(out.AreaScans) > 0 {
+		data["area_scans"] = out.AreaScans
+	}
 	if hasGenerated {
 		data["feed_generated"] = generated
 		data["feed_age_hours"] = int(s.now().Sub(generated).Hours())
@@ -430,7 +433,7 @@ func (s *server) actions(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	p, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
 	}
@@ -607,7 +610,7 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	p, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
 	}
@@ -745,7 +748,7 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
 	}
@@ -988,7 +991,7 @@ const notPulledLimit = 20
 // asks flare_update with the entry ID. Commands are the ones that the engine
 // built from checked values (R562); the agent only reads them.
 func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.RawMessage) (map[string]any, error) {
-	p, err := pageSized(a, scanStamp(out.Generated), entryLimit, entryMaxLimit)
+	p, err := pageSized(a, scanStamp(out), entryLimit, entryMaxLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1102,7 +1105,7 @@ func (s *server) repoPlan(_ context.Context, a toolArgs) (map[string]any, error)
 		return nil, err
 	}
 	a.Detail = detail
-	p, err := pageSized(a, scanStamp(out.Generated), planLimit, planMaxLimit)
+	p, err := pageSized(a, scanStamp(out), planLimit, planMaxLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1201,7 +1204,7 @@ func (s *server) marked(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
 	}
@@ -1257,7 +1260,7 @@ func (s *server) notChecked(_ context.Context, a toolArgs) (map[string]any, erro
 		}
 		return nil, fail(codeBadRequest, "%q is not a reason that Flare knows; %s", a.Reason, list)
 	}
-	p, err := pageOf(a, scanStamp(out.Generated))
+	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
 	}

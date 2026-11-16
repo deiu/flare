@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/deiu/flare/internal/finding"
 )
 
 // TestPagesWalkTheWholeListAndGoStaleAfterAScan checks the cursor: the pages
@@ -75,7 +77,7 @@ func TestPagesWalkTheWholeListAndGoStaleAfterAScan(t *testing.T) {
 // TestPageOfReadsTheLimitAndTheCursor checks each branch of the page size
 // and the cursor (rulings R444 and R467).
 func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
-	stamp := scanStamp(testNow)
+	stamp := scanStamp(finding.Output{Generated: testNow})
 	const tool = "flare_actions"
 	// cur is the cursor that a page of tool with the filters gave.
 	cur := func(tool string, filters toolArgs, stamp string, offset int) string {
@@ -95,7 +97,7 @@ func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
 		{"a negative limit is refused", toolArgs{Limit: -1}, 0, 0, codeBadRequest},
 		{"a cursor of this list gives its offset", toolArgs{Tier: "list", Cursor: cur(tool, list, stamp, 50)}, 50, defaultLimit, ""},
 		{"a cursor with another limit gives its offset", toolArgs{Tier: "list", Limit: 7, Cursor: cur(tool, list, stamp, 50)}, 50, 7, ""},
-		{"a cursor of another scan is stale", toolArgs{Tier: "list", Cursor: cur(tool, list, scanStamp(testNow.Add(-time.Hour)), 50)}, 0, 0, codeStaleCursor},
+		{"a cursor of another scan is stale", toolArgs{Tier: "list", Cursor: cur(tool, list, scanStamp(finding.Output{Generated: testNow.Add(-time.Hour)}), 50)}, 0, 0, codeStaleCursor},
 		{"a cursor of other filters is refused", toolArgs{Tier: "top", Cursor: cur(tool, list, stamp, 50)}, 0, 0, codeBadRequest},
 		{"a cursor of another tool is refused", toolArgs{Tier: "list", Cursor: cur("flare_marked", list, stamp, 50)}, 0, 0, codeBadRequest},
 		{"a cursor that is not one is refused", toolArgs{Cursor: "page-2"}, 0, 0, codeBadRequest},
@@ -117,5 +119,24 @@ func TestPageOfReadsTheLimitAndTheCursor(t *testing.T) {
 				t.Errorf("pageOf = %d, %d, code %q; want %d, %d, code %q", p.offset, p.limit, code, tt.wantOffset, tt.wantLimit, tt.wantCode)
 			}
 		})
+	}
+}
+
+// TestACursorOfTheSavedScanIsStaleAfterACheck checks that a check, which
+// changes the saved output by one area and keeps `generated`, still turns an
+// open cursor stale: its offset counts the entries of the older list.
+func TestACursorOfTheSavedScanIsStaleAfterACheck(t *testing.T) {
+	o, out := savedScan(t, twoRepos())
+	c := startServer(t, o)
+	r := c.tool("flare_updates", map[string]any{"limit": 1})
+	var next *string
+	decode(t, r, "next_cursor", &next)
+	if next == nil {
+		t.Fatal("the first page has no next cursor")
+	}
+	out.AreaScans = map[string]time.Time{"docker": testNow.Add(time.Minute)}
+	saveOutput(t, o, out)
+	if r := c.tool("flare_updates", map[string]any{"limit": 1, "cursor": *next}); !r.isError || r.code() != codeStaleCursor {
+		t.Errorf("a cursor from before the check: error %v, code %q, want %q", r.isError, r.code(), codeStaleCursor)
 	}
 }

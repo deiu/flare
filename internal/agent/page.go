@@ -11,7 +11,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
+
+	"github.com/deiu/flare/internal/finding"
 )
 
 // defaultLimit is the page size when the agent gives none, and maxLimit the
@@ -71,10 +75,23 @@ type cursor struct {
 	Offset int    `json:"offset"`
 }
 
-// scanStamp is the stamp of a list that comes from the saved scan of time
-// scan: the list changes only when a new scan saves its output.
-func scanStamp(scan time.Time) string {
-	return scan.UTC().Format(time.RFC3339Nano)
+// scanStamp is the stamp of a list that comes from the saved scan out: the
+// list changes when a new scan saves its output, and also when a check
+// merges one area into it, which keeps `generated` and moves one time of
+// `area_scans` (rulings R466 and R675). The stamp is `generated` and then
+// each area in sorted order as |<area>=<time>.
+func scanStamp(out finding.Output) string {
+	var b strings.Builder
+	b.WriteString(out.Generated.UTC().Format(time.RFC3339Nano))
+	areas := make([]string, 0, len(out.AreaScans))
+	for area := range out.AreaScans {
+		areas = append(areas, area)
+	}
+	sort.Strings(areas)
+	for _, area := range areas {
+		b.WriteString("|" + area + "=" + out.AreaScans[area].UTC().Format(time.RFC3339Nano))
+	}
+	return b.String()
 }
 
 // argsStamp is the hash of the arguments that choose the entries of a list:

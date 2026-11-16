@@ -1121,3 +1121,41 @@ func TestTheMCPAnswersLeaveOutTheRunThisInStepOfTheActionFolder(t *testing.T) {
 		t.Errorf("the saved scan has steps %q; the app needs the Run this in step", got)
 	}
 }
+
+// TestStatusGivesTheTimeOfEachAreaOfAMergedScan checks that flare_status
+// tells the agent when each area was scanned, and gives no such key for an
+// output that no check merged into.
+func TestStatusGivesTheTimeOfEachAreaOfAMergedScan(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		scans map[string]time.Time
+	}{
+		{"area_scans of a merged scan", map[string]time.Time{"mac": testNow, "docker": testNow.Add(time.Minute)}},
+		{"no area_scans", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := testOptions(t)
+			enable(t, o)
+			out := outputOf(t, twoRepos(), testNow)
+			out.AreaScans = tt.scans
+			saveOutput(t, o, out)
+			r := startServer(t, o).tool("flare_status", nil)
+			raw, has := r.body["area_scans"]
+			if tt.scans == nil {
+				if has {
+					t.Errorf("area_scans = %s, want no key", raw)
+				}
+				return
+			}
+			var got map[string]time.Time
+			if err := json.Unmarshal(raw, &got); err != nil || len(got) != len(tt.scans) {
+				t.Fatalf("area_scans = %s (%v), want %d areas", raw, err, len(tt.scans))
+			}
+			for area, at := range tt.scans {
+				if !got[area].Equal(at) {
+					t.Errorf("area_scans[%s] = %v, want %v", area, got[area], at)
+				}
+			}
+		})
+	}
+}
