@@ -917,6 +917,20 @@ On 2026-11-16 the owner saw the Settings window open on the Health tab at about 
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ag. Docker pull advice, please verify
+
+On 2026-11-16 the owner ran `docker pull 'golang:1.25'`, pressed "Check again", and the card still said "Pull a new copy of golang:1.25" with the same command. Go 1.25 is out of support, so a pull cannot fix it. An agent built two rules (rulings R686 to R689, spec `docs/superpowers/specs/2026-11-16-docker-pull-advice-design.md`): a tag of a release out of support gets "Move to a supported tag", and a tag that was pulled after Flare showed its flaws gets a step with no command and goes to the Low tab. The build used test feeds, a fake Docker and test data folders. No test read your Docker or your engine database, and no request went to a registry. On 2026-11-16 the agent read, on your Mac, that the containerd store fills the tag time (`golang:1.25` has the time of your pull), so that part is checked.
+
+1. **Your case, rule 1.** Scan with `golang:1.25` on the Mac. Its card says "Move golang:1.25 to golang:<newest supported>" (`golang:1.26` or the newest supported line). It names the release as out of support, has no `docker pull` command, and its row says "Move tag". Tell the agent if the named tag is not the newest supported line.
+2. **Does a pull move the tag time?** For a supported tag that has flaws, run `docker image inspect --format '{{.Metadata.LastTagTime}}' <tag>` before and after `docker pull <tag>`. Do it again when the pull says "Image is up to date". Tell the agent whether the time moved in each case (R688 depends on it). Also tell it if `docker tag <image> <other tag>` moves the time of the first tag.
+3. **Rule 2 after a pull.** After a pull of a supported tag, press "Check again" or "Scan now". The card says "You pulled <tag> on <date>. The flaws are still in that copy, so a new pull helps only after the image is rebuilt.", gives no command, and the image is in the Low tab. Its row says "Wait".
+4. **A restart.** Quit and start Flare. The image stays so.
+5. **A running container under attack.** An image that a running container uses, with a flaw that attackers use, keeps its tab after a pull. Only its step changes.
+6. **The reason sign.** An image that waits in the Low tab keeps the reason sign of its flaws (R687). Tell the agent if the sign reads wrong there.
+7. **A new flaw in the pulled copy.** If a pull brings a flaw that Flare did not show before, the image keeps its tab and "Pull".
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
