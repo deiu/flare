@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Flare</title>
+    <link>https://flarescan.dev/</link>
+    <item>
+      <title>Flare 0.2.0</title>
+      <pubDate>Mon, 16 Nov 2026 09:00:00 +0000</pubDate>
+      <sparkle:version>20</sparkle:version>
+      <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<ul><li>First note</li><li>Second note</li></ul>]]></description>
+      <enclosure url="https://downloads.example/Flare-0.2.0.dmg" length="5678" type="application/octet-stream" sparkle:edSignature="sig-0.2.0"/>
+    </item>
+    <item>
+      <title>Flare 0.1.0</title>
+      <pubDate>Mon, 16 Nov 2026 09:00:00 +0000</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<ul><li>a note</li></ul>]]></description>
+      <enclosure url="https://downloads.example/Flare-0.1.0.dmg" length="1234" type="application/octet-stream" sparkle:edSignature="sig-0.1.0"/>
+    </item>
+  </channel>
+</rss>
