@@ -23,6 +23,8 @@ const (
 	exitNotConfirmed = 5
 	// exitNoScan: `last` found no finished scan to print. It is not a
 	// failure: the app then knows that its first scan is really the first.
+	// `scan --merge` gives it too when there is no saved scan to merge
+	// into, and then scanned and wrote nothing (R672).
 	exitNoScan = 6
 	// exitThingChanged: `mark --thing` refused an ignore, because the thing
 	// in the last saved scan holds a flaw that the person did not see

@@ -992,3 +992,36 @@ func TestShowAgainOfATagEntryRemovesTheRowsThatADryScanFollowed(t *testing.T) {
 	flat, _, _ := outThings(t, out)
 	entryWithID(t, flat, id)
 }
+
+// TestIgnoreAfterACheckComparesTheKeysOfTheCheck checks why a check merges
+// into the saved scan (spec 6): Ignore compares the keys that the person saw
+// with the saved scan (R538), and after a check the person saw the thing as
+// the check found it.
+func TestIgnoreAfterACheckComparesTheKeysOfTheCheck(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeRequirements(t, repo, "pillow==9.5.0\n")
+	o := tomorrowOptions(t, repo)
+	whole := repoThing(t, scanAt(t, o, 1, false), repo)
+	writeRequirements(t, repo, "pillow==9.5.0\nrequests==2.31.0\n")
+	checked := repoThing(t, checkArea(t, o, 2, AreaCode), repo)
+	if len(checked.FindingKeys) != len(whole.FindingKeys)+1 {
+		t.Fatalf("finding keys after the check = %v, want the one of the whole scan %v and one more", checked.FindingKeys, whole.FindingKeys)
+	}
+
+	if err := IgnoreThing(at(o, 3), whole.ID, ignoreReason, whole.FindingKeys, true); !errors.Is(err, ErrThingChanged) {
+		t.Fatalf("IgnoreThing with the keys of the whole scan = %v, want ErrThingChanged", err)
+	}
+	if rows := thingMarks(t, o); len(rows) != 0 {
+		t.Fatalf("a refused ignore wrote the rows %+v", rows)
+	}
+	if err := IgnoreThing(at(o, 3), checked.ID, ignoreReason, checked.FindingKeys, true); err != nil {
+		t.Fatalf("IgnoreThing with the keys of the check = %v, want no error", err)
+	}
+	var hid []string
+	for _, r := range thingMarks(t, o) {
+		hid = append(hid, r.Keys...)
+	}
+	if !slices.Equal(sorted(hid), sorted(checked.FindingKeys)) {
+		t.Errorf("rows hide %v, want the keys of the check %v", hid, checked.FindingKeys)
+	}
+}

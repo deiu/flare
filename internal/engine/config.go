@@ -62,6 +62,15 @@ type Options struct {
 	// come at the first recording scan after they are on again. It needs
 	// NoNotifyState, because a scan that tells must also save.
 	KeepState bool
+	// Merge makes a scan of one area a check: it merges that area into the
+	// saved output and saves the merged output, which it also returns with
+	// the check block (R671). It needs exactly one area, no Folders, and a
+	// scan that keeps its state (a recording scan or KeepState), else Run
+	// refuses it with ErrBadOptions; with no saved output to merge into,
+	// Run returns ErrNoScan before it scans anything (R672). The app sets
+	// it for "Check again", so only a check that it started changes the
+	// saved output by one area.
+	Merge bool
 	// NoSync scans with the feed data already in the database. The app sets
 	// it on a network that it must not use (main design 11.1).
 	NoSync bool

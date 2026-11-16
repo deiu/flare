@@ -309,6 +309,15 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		return finding.Output{}, Stats{}, err
 	}
 	defer db.Close()
+	// A check reads the output that it merges into before anything else
+	// reads or writes, so a check with nothing to merge into scans nothing,
+	// records nothing and leaves the saved output as it was (R672).
+	var saved finding.Output
+	if o.Merge {
+		if saved, err = savedForMerge(db); err != nil {
+			return finding.Output{}, Stats{}, err
+		}
+	}
 	if err := db.UseCacheVersion(cacheVersion); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -765,7 +774,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// a long time with notifications off gives no false alert later, but it
 	// never records the alert as sent (R670).
 	if saves {
-		if n, err := checkBlind(db, !areaFailed && len(out.Stale) == 0, out.Generated, tells); err != nil {
+		// A check of one area never counts as complete, because the
+		// saved output that it leaves holds the other areas of an older
+		// scan (R672). Other one-area scans keep the rule of R73.
+		if n, err := checkBlind(db, !o.Merge && !areaFailed && len(out.Stale) == 0, out.Generated, tells); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the state of the blind alert was not stored: %v", err))
 		} else if n != nil {
 			out.Notifications = append(out.Notifications, *n)
@@ -775,16 +787,45 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// the reminders and the blind alert are in it. A dry scan shows its
 	// banner as it shows its notifications.
 	out.Banner = finding.BannerFor(out.Notifications)
-	// The MCP server answers the agent from the last output (engine design
-	// 12.4), so only a scan of the whole Mac replaces it: every area, and the
-	// folders the owner stored. A partial run (one area, other folders, a
-	// harness run) would hide the rest of the Mac from the agent. Ruling
-	// R42: a whole scan in which an area failed is saved too, with its error
-	// lines, so the agent reads it as incomplete; keeping an older output
-	// instead would freeze the agent's data while one bad input fails every
-	// scan. The notifications are recorded already, so a failure to save is
-	// an error line and not a failed run: a lost output would lose them.
-	if wholeMac {
+	// The MCP server, `last`, `mark --thing` and the app read the saved
+	// output (engine design 12.4), so only two kinds of scan write it
+	// (R671). A scan of the whole Mac (every area, and the folders the owner
+	// stored) replaces it, and says that each area is of its time. A check
+	// (Merge) replaces only the part of its one area, so Ignore compares the
+	// keys that the person saw after the check (R538) and a restart keeps a
+	// fixed thing fixed; the time, the feed fields and the errors of the
+	// saved output stay those of the last full scan. Any other scan (one
+	// area with no merge, other folders, a harness run) would hide the rest
+	// of the Mac from the agent, so it writes nothing. Ruling R42: a whole
+	// scan in which an area failed is saved too, with its error lines, so
+	// the agent reads it as incomplete; keeping an older output instead
+	// would freeze the agent's data while one bad input fails every scan.
+	// The notifications are recorded already, so a failure to save is an
+	// error line and not a failed run: a lost output would lose them.
+	//
+	// A merged output keeps the time of the last full scan, and the steps
+	// below need the time of this scan.
+	scanTime := out.Generated
+	switch {
+	case o.Merge:
+		merged, err := mergeArea(saved, out, areas[0])
+		if err != nil {
+			// Both outputs were read before the scan and made by Run, so
+			// this means a bug; the check fails as a whole, and the saved
+			// output stays as it was.
+			return finding.Output{}, Stats{}, err
+		}
+		keep := merged
+		keep.Check = nil
+		if err := saveOutput(db, keep, !tells); err != nil {
+			merged.Check.Errors = append(merged.Check.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
+		}
+		out = merged
+	case wholeMac:
+		out.AreaScans = make(map[string]time.Time, len(allAreas))
+		for _, a := range allAreas {
+			out.AreaScans[a] = out.Generated
+		}
 		if err := saveOutput(db, out, !tells); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the output for the agent was not saved: %v", err))
 		}
@@ -799,11 +840,43 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// scan is then a first scan again and stays quiet, which is the smaller
 	// error than a failed scan.
 	if tells {
-		if err := recordFirstScan(db, out.Generated); err != nil {
-			out.Errors = append(out.Errors, fmt.Sprintf("the end of the first scan was not stored: %v", err))
+		if err := recordFirstScan(db, scanTime); err != nil {
+			// The errors of a merged output are those of the last full
+			// scan; the line of this check goes to its own block (R672).
+			line := fmt.Sprintf("the end of the first scan was not stored: %v", err)
+			if out.Check != nil {
+				out.Check.Errors = append(out.Check.Errors, line)
+			} else {
+				out.Errors = append(out.Errors, line)
+			}
 		}
 	}
 	return out, stats, nil
+}
+
+// savedForMerge reads the saved output that a check merges into (R672). No
+// saved output, one that does not parse, one whose things do not parse or
+// one of another schema is ErrNoScan: the check has nothing it could merge
+// into and must not write a part of one area as the whole Mac.
+func savedForMerge(db *edb.DB) (finding.Output, error) {
+	var saved finding.Output
+	body, ok, err := db.LastOutput()
+	if err != nil {
+		return saved, err
+	}
+	if !ok {
+		return saved, ErrNoScan
+	}
+	if err := json.Unmarshal(body, &saved); err != nil {
+		return saved, fmt.Errorf("%w: the saved scan cannot be read: %w", ErrNoScan, err)
+	}
+	if saved.Schema != finding.SchemaVersion {
+		return saved, fmt.Errorf("%w: the saved scan has schema %d, not %d", ErrNoScan, saved.Schema, finding.SchemaVersion)
+	}
+	if _, err := flatThingsOf(saved); err != nil {
+		return saved, fmt.Errorf("%w: the things of the saved scan cannot be read: %w", ErrNoScan, err)
+	}
+	return saved, nil
 }
 
 // coversAllAreas reports whether the selected areas are every scan area.
@@ -1024,6 +1097,19 @@ func checkOptions(o Options) ([]string, error) {
 	for _, a := range areas {
 		if !slices.Contains(allAreas, a) {
 			return nil, fmt.Errorf("%w: unknown area %q", ErrBadOptions, a)
+		}
+	}
+	// A check merges one area into the saved output (R672). Other folders
+	// would put a part of another scan into it, and a dry scan must never
+	// write it, so only the check that the app runs may merge.
+	if o.Merge {
+		switch {
+		case len(o.Areas) != 1:
+			return nil, fmt.Errorf("%w: a check merges exactly one area", ErrBadOptions)
+		case len(o.Folders) > 0:
+			return nil, fmt.Errorf("%w: a check scans the stored folders and takes no others", ErrBadOptions)
+		case o.NoNotifyState && !o.KeepState:
+			return nil, fmt.Errorf("%w: a check must keep its state, so a dry scan cannot merge", ErrBadOptions)
 		}
 	}
 	return areas, nil

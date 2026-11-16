@@ -45,6 +45,10 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	// the things, the done things and the progress, and record and show no
 	// notification, so the due alerts come when notifications are on again.
 	keepState := set.Bool("keep-state", false, "save the things, the done things and the progress, but record no notification as sent and show none (the app passes it while notifications are off; not with --notify)")
+	// Rulings R671 and R672: "Check again" in the app scans one area and
+	// merges it into the saved scan, so Ignore and a restart see the thing
+	// as the check found it.
+	merge := set.Bool("merge", false, "merge this one area into the saved scan; needs one area and --notify or --keep-state (the app's Check again)")
 	home := set.String("home", def.Home, "home folder to scan")
 	root := set.String("root", def.Root, "filesystem root to scan")
 	feedURL := set.String("feed", "", "feed folder, file:// URL or http(s):// base URL; empty means the address that a signed move stored, else the address of this build")
@@ -76,6 +80,7 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 	// --notify with --keep-state is a usage error: the engine refuses
 	// KeepState without NoNotifyState (ErrBadOptions, exit 64).
 	o.NoNotifyState, o.KeepState = !*notify, *keepState
+	o.Merge = *merge
 	o.Home, o.Root = *home, *root
 	o.FeedURL, o.PubKeyPath, o.DataDir = *feedURL, *pubKey, *dataDir
 	o.BuildKeys = buildKeys
@@ -93,6 +98,10 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		case errors.Is(err, lock.ErrLocked):
 			return exitLocked
+		case errors.Is(err, engine.ErrNoScan):
+			// Only a check reads the saved scan before it scans: with none,
+			// nothing was scanned or written (R672).
+			return exitNoScan
 		case errors.Is(err, engine.ErrFeedRefused):
 			if errors.Is(err, feedsync.ErrSeqBackward) {
 				fmt.Fprintln(stderr, "Run sync with --reset to start again from this feed.")
@@ -112,7 +121,14 @@ func scanCmd(args []string, stdout, stderr io.Writer) int {
 			return exitFatal
 		}
 	}
-	if len(out.Errors) > 0 {
+	// The errors of a merged output are those of the last full scan; the
+	// check's own lines are in its block, and only they say how it ended
+	// (R672).
+	errs := out.Errors
+	if o.Merge && out.Check != nil {
+		errs = out.Check.Errors
+	}
+	if len(errs) > 0 {
 		return exitAreaFailed
 	}
 	return exitOK
