@@ -543,3 +543,22 @@ func aRetriedWriteThatMeetsTheLockAgainWaits(end: RetryEnd) async throws {
     // A new flaw of the entry drops the waiting write, as for any thing.
     #expect(reconcile([waiting], with: try result(keys: [pressKey, "new"]), scanStartedAt: start + 60) == [])
 }
+
+// A check applied no thing marks in the other areas, so an entry of another
+// area has no proof from it and stays hidden until the next full scan (R675).
+@Test func aCheckSettlesOnlyTheIgnoresOfItsArea() throws {
+    let entryID = "docker|containers|web:1"
+    let app = entry(.written(at: start))
+    let image = PendingIgnore(
+        thingID: entryID, name: "web:1", when: "today", kind: "docker_entry", location: "",
+        pressedAt: start, findingKeys: [pressKey], state: .written(at: start))
+    let imageThing = thingJSON(entryID, name: "web:1").replacingOccurrences(
+        of: #""kind": "app""#, with: #""kind": "docker_entry""#)
+    let result = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-10T12:00:00Z",
+         "things": [\(thingJSON(exampleID, name: "Example")), \(imageThing)],
+         "check": {"area": "docker", "not_checked": {}, "feed_seq": 1}}
+        """.utf8))
+    #expect(reconcile([app, image], with: result, scanStartedAt: start + 60) == [app])
+}

@@ -133,6 +133,11 @@ struct PendingIgnoreStore {
 /// - `toRemove` stays: its remove waits, and the controller runs it after
 ///   the reconcile (R547).
 ///
+/// - A check (`output.check`) settles only the entries whose kind is of the
+///   checked area (R675). It applied no thing marks in the other areas, so
+///   an entry there has no proof from it and stays as it was. A check of an
+///   area that this app does not know settles nothing.
+///
 /// "After" is strictly after, as R547 says it; a scan that started at the
 /// same instant proves nothing.
 func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedAt: Date) -> [PendingIgnore] {
@@ -143,6 +148,7 @@ func reconcile(_ entries: [PendingIgnore], with output: ScanOutput, scanStartedA
     let active = Set(keys.keys)
     let ignored = Set(output.ignored.map(\.id))
     return entries.filter { entry in
+        if let check = output.check, ScanArea.of(kind: entry.kind) != check.area { return true }
         let settled = !active.contains(entry.thingID) || ignored.contains(entry.thingID)
         switch entry.state {
         case .toWrite:

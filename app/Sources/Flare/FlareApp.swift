@@ -180,6 +180,9 @@ final class AppModel: ObservableObject {
     /// The sentence that the popover shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
+    /// The check of one thing, on the scheduler (check again design, section
+    /// 5); nil when the engine is missing. PopoverView takes it in Task 7.
+    let check: CheckController?
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
     /// that ask the scheduler for scans; nil when the engine is missing.
@@ -224,6 +227,7 @@ final class AppModel: ObservableObject {
             agent = nil
             ignore = nil
             scheduler = nil
+            check = nil
             eventWatch = nil
             summaries = nil
             return
@@ -259,44 +263,64 @@ final class AppModel: ObservableObject {
         self.ignore = ignore
         // Only a scan that started after a mark was written applies it, so
         // the controller keeps the start of each scan of the scheduler.
-        scheduler.onScanStart = { [presenter, ignore] _ in
-            presenter.scanStarted()
+        // A check starts no "Scanning…" in the header: its card says
+        // "Checking…", and a failed check could not clear the header (R673).
+        // The ignore controller needs the start of every scan (R547).
+        scheduler.onScanStart = { [presenter, ignore] reasons in
             ignore.scanStarted()
+            if ResultSteps.showsScanning(reasons) {
+                presenter.scanStarted()
+            }
         }
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [presenter, teller, blind, eventWatch] result, recorded, reasons in
+        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch] result, recorded, reasons in
+            // A check does only the steps of R673: it never saves the reason
+            // record, never reaches the blind or the event watch, and a
+            // failed or locked one shows only on its card.
+            let steps = ResultSteps.of(result, reasons: reasons)
             // The reasons are saved with the scan's time before the screen
             // changes, so the Health tab never shows the new scan with the
             // reasons of the old one (R592).
-            if case .output(let output) = result {
+            if steps.saveReasons, case .output(let output) = result {
                 ScanReasonRecord(
                     generated: output.generated, reasons: ScanReason.allCases.filter { reasons.contains($0) }
                 ).save(to: DefaultsChoiceStore())
             }
-            presenter.apply(result, now: Date())
-            Task {
-                if !(await teller.scanFinished(result, recorded: recorded)) {
-                    presenter.notificationFailed()
+            // The sync of a check stored a newer feed seq that the feed check
+            // of R595 would no longer see, so a full scan follows (R673).
+            if steps.askFeedScan {
+                scheduler?.request(.feed)
+            }
+            if steps.present {
+                presenter.apply(result, now: Date())
+                Task {
+                    if !(await teller.scanFinished(result, recorded: recorded)) {
+                        presenter.notificationFailed()
+                    }
                 }
             }
-            // Any output counts as a good scan for the watch; the engine
-            // judges the rest with its own blind alert (ruling R73). A scan
-            // that needs an app update ran to its end in the engine, so it
-            // is neither.
-            switch result {
-            case .output(let output):
-                blind.sawOutput(generated: output.generated)
-            case .failed, .locked:
-                Task { await blind.scanFailed(at: Date()) }
-            case .needsUpdate:
-                break
+            if steps.tellBlind {
+                // Any output counts as a good scan for the watch; the engine
+                // judges the rest with its own blind alert (ruling R73). A scan
+                // that needs an app update ran to its end in the engine, so it
+                // is neither.
+                switch result {
+                case .output(let output):
+                    blind.sawOutput(generated: output.generated)
+                case .failed, .locked:
+                    Task { await blind.scanFailed(at: Date()) }
+                case .needsUpdate:
+                    break
+                }
             }
             // Read the watch list again after each scan (R597). This is
             // the watch's own step and has no order with the ignore writes
             // of afterResult.
-            eventWatch.scanEnded()
+            if steps.reloadWatch {
+                eventWatch.scanEnded()
+            }
         }
         // The controller settles its entries against this result after
         // the presenter shows it, and runs the writes that waited for the
@@ -306,6 +330,7 @@ final class AppModel: ObservableObject {
         // says nothing about when the marks were written.
         scheduler.afterResult = { [ignore] result in await ignore.scanEnded(result) }
         self.scheduler = scheduler
+        check = CheckController(checker: scheduler)
         // A change of the folders, or of the switch "Scan Git worktrees"
         // (R660), asks the scheduler for a scan, so it never runs next to
         // the app's own scan (ruling R195), and one made while a scan runs

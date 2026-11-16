@@ -1,0 +1,115 @@
+import Foundation
+
+// The controller of "Check again" (check again design, sections 4 and 5;
+// ruling R674). It runs the check through the scheduler, keeps what the card
+// says while the check runs and after it, and holds the card that stays in
+// the main view when the thing leaves the list. It decides nothing about
+// "fixed": that is `checkOutcome`, from a done row of the check.
+
+/// CheckState is what the card of one thing says about its check.
+public enum CheckState: Equatable {
+    case checking(name: String)
+    /// `imagesLeft` is the count of Docker entries that still need action,
+    /// for a check from the group card; nil for any other.
+    case done(CheckOutcome, name: String, imagesLeft: Int?)
+}
+
+/// HeldCard is the card that a check keeps in the main view, whatever tab,
+/// all clear view or step the new output gives, until the person presses
+/// "Next thing", steps, changes the tab or closes the popover (R674).
+public struct HeldCard {
+    /// The thing's ID after the check when it is still listed, else the ID
+    /// at the press.
+    public let id: Thing.ID
+    /// The thing as the person saw it at the press.
+    public let snapshot: Thing
+    public let outcome: CheckOutcome
+
+    public init(id: Thing.ID, snapshot: Thing, outcome: CheckOutcome) {
+        self.id = id
+        self.snapshot = snapshot
+        self.outcome = outcome
+    }
+}
+
+/// mainCard gives the card that the main view shows now and its check result:
+/// the held card first, else the stepper's thing with no result (R674).
+/// A fixed thing and one that left the list show as they were at the press,
+/// because the new output no longer has them; any other result shows the
+/// thing as the output after the check has it.
+public func mainCard(
+    held: HeldCard?, stepperCurrent: Thing.ID?, thing: (Thing.ID) -> Thing?
+) -> (thing: Thing, outcome: CheckOutcome?)? {
+    if let held {
+        switch held.outcome {
+        case .fixed, .leftList:
+            return (held.snapshot, held.outcome)
+        case .partly, .notFixed, .couldNotCheck:
+            return (thing(held.id) ?? held.snapshot, held.outcome)
+        }
+    }
+    if let id = stepperCurrent, let current = thing(id) {
+        return (current, nil)
+    }
+    return nil
+}
+
+@MainActor
+public final class CheckController: ObservableObject {
+    /// The card that the check keeps; nil when none.
+    @Published public private(set) var held: HeldCard?
+    @Published private var states: [Thing.ID: CheckState] = [:]
+
+    private let checker: any CheckRequesting
+    private let now: () -> Date
+
+    public init(checker: any CheckRequesting, now: @escaping () -> Date = Date.init) {
+        self.checker = checker
+        self.now = now
+    }
+
+    /// state gives the state of the check of the thing with this ID; for the
+    /// Docker group the ID is the group's (`docker`).
+    public func state(for id: Thing.ID) -> CheckState? {
+        states[id]
+    }
+
+    /// check runs one check and keeps its result. `shownAt` is the time of the
+    /// part of the output that showed the thing. With a `tab` the check comes
+    /// from a card, so its result is held. With a `group` it follows
+    /// `group.main` and its state is keyed by the group; `after` gives the
+    /// group as it shows once the result is applied.
+    public func check(
+        _ thing: Thing, shownAt: Date, tab: UrgencyTab?, group: ShownDockerGroup?,
+        after: @escaping () -> ShownDockerGroup?
+    ) async {
+        let target = group?.main ?? thing
+        let key = group == nil ? thing.id : dockerGroupKind
+        // The scheduler would queue a second run for a second press, so the
+        // controller refuses it, whatever the button does.
+        if case .checking = states[key] { return }
+        states[key] = .checking(name: target.name)
+        let result = await checker.check(ScanArea.of(kind: target.kind))
+        let (outcome, shownID) = checkOutcome(before: target, shownAt: shownAt, result: result)
+        let left = after()
+        states[key] = .done(outcome, name: target.name, imagesLeft: group == nil ? nil : (left?.entries.count ?? 0))
+        // A group check holds the card only when the group is gone: while it
+        // is there, its card shows the next entry (spec 4).
+        if tab != nil, group == nil || left == nil {
+            held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome)
+        }
+    }
+
+    /// dismissHeld lets the main view show the stepper's card again ("Next
+    /// thing", a step, a tab change).
+    public func dismissHeld() {
+        held = nil
+    }
+
+    /// clear forgets every finished result and the held card, when the
+    /// popover closes. A check that still runs keeps its state.
+    public func clear() {
+        held = nil
+        states = states.filter { if case .checking = $0.value { true } else { false } }
+    }
+}
