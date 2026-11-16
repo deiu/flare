@@ -27,13 +27,33 @@ public struct HeldCard {
     /// What the check said, which the card shows and which decides whether
     /// `mainCard` gives the snapshot or the thing after the check.
     public let outcome: CheckOutcome
+    /// The tab of the press. The result can move the shown tab or empty the
+    /// list, and the held card keeps the label and the progress line of the
+    /// tab where the person pressed (R674).
+    public let tab: UrgencyTab
 
     /// Makes the held card of one check result.
-    public init(id: Thing.ID, snapshot: Thing, outcome: CheckOutcome) {
+    public init(id: Thing.ID, snapshot: Thing, outcome: CheckOutcome, tab: UrgencyTab) {
         self.id = id
         self.snapshot = snapshot
         self.outcome = outcome
+        self.tab = tab
     }
+}
+
+/// cardTab gives the tab whose name the tab bar, the card label and the
+/// progress line of the main view use: the tab of the press while a check
+/// holds a card, else the tab that the presenter shows (R674).
+func cardTab(held: HeldCard?, shown: UrgencyTab) -> UrgencyTab {
+    held?.tab ?? shown
+}
+
+/// drawsHeldCard says whether the main view in `state` draws the card that a
+/// check holds. A fix can empty the whole list, and the card must still say
+/// "Fixed" with "Next thing" above the all clear view (R674).
+func drawsHeldCard(state: Screen.State, held: HeldCard?) -> Bool {
+    guard held != nil else { return false }
+    return state == .things || state == .allClear
 }
 
 /// mainCard gives the card that the main view shows now and its check result:
@@ -73,6 +93,12 @@ public final class CheckController: ObservableObject {
     /// a close and ends after it must not hold a card: the person left the
     /// popover, and the held card would show on their next open.
     private var closes = 0
+    /// Counts the changes of `held`: each release (`dismissHeld`) and each
+    /// hold. A check holds its card only when no change came while it ran:
+    /// the person stepped, changed the tab or ignored a card, or another
+    /// check took the card, and the result must not pull the card back.
+    /// Its state is still recorded for the detail view.
+    private var heldChanges = 0
 
     public init(checker: any CheckRequesting) {
         self.checker = checker
@@ -102,6 +128,7 @@ public final class CheckController: ObservableObject {
         if case .checking = states[key] { return }
         states[key] = .checking(name: target.name)
         let closesAtPress = closes
+        let heldChangesAtPress = heldChanges
         let result = await checker.check(ScanArea.of(kind: target.kind))
         let (outcome, shownID) = checkOutcome(before: target, shownAt: shownAt, result: result)
         let left = after()
@@ -109,8 +136,9 @@ public final class CheckController: ObservableObject {
         // A group check is held like any card check: the card keeps the
         // entry that was checked, and "Next thing" shows the group's next
         // entry with no result (spec 4, R674).
-        if tab != nil, closes == closesAtPress {
-            held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome)
+        if let tab, closes == closesAtPress, heldChanges == heldChangesAtPress {
+            held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome, tab: tab)
+            heldChanges += 1
         }
     }
 
@@ -118,6 +146,7 @@ public final class CheckController: ObservableObject {
     /// thing", a step, a tab change).
     public func dismissHeld() {
         held = nil
+        heldChanges += 1
     }
 
     /// clear forgets every finished result and the held card, when the

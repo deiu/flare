@@ -1280,3 +1280,46 @@ private final class ResultChecker: CheckRequesting, Sendable {
         name: "docker-check-released")
     expectPopoverSized(released, minHeight: 200)
 }
+
+// A fix that empties the Urgent tab moves the shown tab to High, and a fix
+// that empties the list makes the view all clear. The held card stays with
+// "Fixed", "Next thing" and "1 of 1 fixed" under the Urgent tab, and above
+// the all clear view (R674).
+@MainActor
+@Test func theHeldCardStaysWhenTheFixEmptiesItsTabOrTheList() async throws {
+    let output = try checkOutput()
+    let thing = output.things[0]
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: output.generated)
+    let later = """
+        {"id": "app|/Applications/Example Mail.app", "place": "mac", "kind": "app", "name": "Example Mail",
+         "location": "/Applications/Example Mail.app", "when": "this_week",
+         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "update", "label": "Update, a few min"},
+         "action": {"type": "update_app", "title": "Update Example Mail", "steps": []}, "flaws": 1, "critical": 1}
+        """
+    func after(_ things: [String]) throws -> ScanOutput {
+        try decodeScanOutput(Data(
+            """
+            {"schema": 4, "generated": "2026-11-16T09:10:00Z", "things": [\(things.joined(separator: ","))],
+             "progress": {"mac": {"done": 1, "left": 0}},
+             "done": [{"id": "\(thing.id)", "name": "Example Notes", "place": "mac", "kind": "app", "when": "today",
+                       "done_at": "2026-11-16T09:09:00Z"}]}
+            """.utf8))
+    }
+    let now = output.generated.addingTimeInterval(600)
+    for (name, result) in [("check-held-tab-emptied", try after([later])), ("check-held-all-clear", try after([]))] {
+        let checks = CheckController(checker: ResultChecker(.output(result)))
+        await checks.check(thing, shownAt: output.generated, tab: .urgent, group: nil, after: { nil })
+        presenter.apply(.output(result), now: now)
+        let held = try await renderInWindow(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
+            name: name)
+        checks.dismissHeld()
+        let released = try await renderInWindow(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
+            name: name + "-released")
+        // The held card is drawn on top of what the released view shows.
+        #expect(held.height > released.height, "\(name)")
+    }
+}

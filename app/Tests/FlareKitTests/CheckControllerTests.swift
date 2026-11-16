@@ -10,11 +10,12 @@ import Testing
 // that Flare did not check, so each state is a test.
 
 private func thingJSON(
-    _ id: String, name: String = "Arc", kind: String = "app", flaws: [String] = ["CVE-1", "CVE-2"]
+    _ id: String, name: String = "Arc", kind: String = "app", flaws: [String] = ["CVE-1", "CVE-2"],
+    when: String = "today"
 ) -> String {
     let list = flaws.map { "{\"id\": \"\($0)\", \"title\": \"t\"}" }.joined(separator: ", ")
     return """
-        {"id": "\(id)", "place": "mac", "kind": "\(kind)", "name": "\(name)", "location": "", "when": "today",
+        {"id": "\(id)", "place": "mac", "kind": "\(kind)", "name": "\(name)", "location": "", "when": "\(when)",
          "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
          "effort": {"code": "update", "label": "Update"},
          "action": {"type": "update_app", "title": "Update \(name)", "command": "", "steps": null},
@@ -23,11 +24,11 @@ private func thingJSON(
         """
 }
 
-private func output(things: [String] = [], done: [String] = []) throws -> ScanOutput {
+private func output(things: [String] = [], done: [String] = [], progress: String = "{}") throws -> ScanOutput {
     try decodeScanOutput(Data(
         """
         {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [\(things.joined(separator: ", "))],
-         "done": [\(done.joined(separator: ", "))]}
+         "done": [\(done.joined(separator: ", "))], "progress": \(progress)}
         """.utf8))
 }
 
@@ -267,7 +268,7 @@ private func mainCardKeepsTheCheckedCard(row: CardRow) throws {
     let after = try thing(name: "Arc after")
     let other = try thing("app|Other", name: "Other")
     let held = row.held.map { kind in
-        HeldCard(id: snapshot.id, snapshot: snapshot, outcome: kind == "fixed" ? .fixed : .partly(fixed: 1, of: 2, still: ["CVE-2"]))
+        HeldCard(id: snapshot.id, snapshot: snapshot, outcome: kind == "fixed" ? .fixed : .partly(fixed: 1, of: 2, still: ["CVE-2"]), tab: .urgent)
     }
     let card = mainCard(held: held, stepperCurrent: row.stepper, thing: { id in
         id == snapshot.id ? after : (id == other.id ? other : nil)
@@ -278,6 +279,80 @@ private func mainCardKeepsTheCheckedCard(row: CardRow) throws {
 
 @Test func mainCardKeepsTheSnapshotOfAThingThatLeftTheList() throws {
     let snapshot = try thing()
-    let held = HeldCard(id: snapshot.id, snapshot: snapshot, outcome: .leftList)
+    let held = HeldCard(id: snapshot.id, snapshot: snapshot, outcome: .leftList, tab: .urgent)
     #expect(mainCard(held: held, stepperCurrent: nil, thing: { _ in try? thing(name: "Newer") })?.thing.name == "Arc")
+}
+
+// The fix of the last Urgent thing moves the shown tab to High (R542), and
+// the fix of the last thing makes the view all clear. The held card must
+// still show with the label and the progress line of the tab where the
+// person pressed, and above the all clear view (R674).
+@MainActor
+@Test func aHeldCardKeepsTheTabOfThePressWhenTheFixEmptiesIt() async throws {
+    let arc = try thing()
+    let later = thingJSON("app|Zed", name: "Zed", when: "this_week")
+    let before = try output(things: [thingJSON(arc.id), later], progress: #"{"mac": {"done": 0, "left": 1}}"#)
+    let after = try output(things: [later], done: [done(arc.id)], progress: #"{"mac": {"done": 1, "left": 0}}"#)
+    let presenter = Presenter()
+    presenter.apply(.output(before), now: shownAt)
+    #expect(presenter.shownTab == .urgent)
+    let controller = CheckController(checker: FakeChecker([.output(after)]))
+    await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil })
+    presenter.apply(.output(after), now: shownAt.addingTimeInterval(60))
+    #expect(presenter.shownTab == .high)
+    #expect(cardTab(held: controller.held, shown: presenter.shownTab) == .urgent)
+    #expect(presenter.progress != nil)
+    controller.dismissHeld()
+    #expect(cardTab(held: controller.held, shown: presenter.shownTab) == .high)
+}
+
+@MainActor
+@Test func aHeldCardShowsAboveTheAllClearView() async throws {
+    let arc = try thing()
+    let after = try output(done: [done(arc.id)], progress: #"{"mac": {"done": 1, "left": 0}}"#)
+    let presenter = Presenter()
+    presenter.apply(.output(try output(things: [thingJSON(arc.id)])), now: shownAt)
+    let controller = CheckController(checker: FakeChecker([.output(after)]))
+    await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil })
+    presenter.apply(.output(after), now: shownAt.addingTimeInterval(60))
+    #expect(presenter.screen.state == .allClear)
+    #expect(drawsHeldCard(state: presenter.screen.state, held: controller.held))
+    controller.dismissHeld()
+    #expect(!drawsHeldCard(state: presenter.screen.state, held: controller.held))
+}
+
+// The person went on while the check ran: a step, a tab change or an Ignore
+// let go of the card. The result must not pull the card back, but the state
+// is still recorded for the detail view.
+@MainActor
+@Test func aResultThatArrivesAfterTheCardWasLetGoHoldsNoCard() async throws {
+    let gate = Gate()
+    let arc = try thing()
+    let controller = CheckController(checker: FakeChecker([.output(try output(done: [done(arc.id)]))], gate: gate))
+    let run = Task { await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil }) }
+    await untilChecking(controller, arc.id)
+    controller.dismissHeld()
+    gate.open()
+    await run.value
+    #expect(controller.state(for: arc.id) == .done(.fixed, name: "Arc", imagesLeft: nil))
+    #expect(controller.held == nil)
+}
+
+// Two card checks run at once: the one that ends last must not take the card
+// from the one that the card holds.
+@MainActor
+@Test func aCheckThatEndsAfterAnotherHeldACardDoesNotTakeIt() async throws {
+    let gate = Gate()
+    let arc = try thing()
+    let zed = try thing("app|Zed", name: "Zed")
+    let controller = CheckController(checker: FakeChecker(
+        [.output(try output(done: [done(zed.id)])), .output(try output(done: [done(arc.id)]))], gate: gate))
+    let first = Task { await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil }) }
+    await untilChecking(controller, arc.id)
+    await controller.check(zed, shownAt: shownAt, tab: .high, group: nil, after: { nil })
+    #expect(controller.held?.snapshot.id == zed.id)
+    gate.open()
+    await first.value
+    #expect(controller.held?.snapshot.id == zed.id)
+    #expect(controller.state(for: arc.id) == .done(.fixed, name: "Arc", imagesLeft: nil))
 }

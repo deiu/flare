@@ -29,7 +29,7 @@ private func ignoredJSON(_ id: String, when: String = "today", at: Date = now) -
 private func output(
     things: [String] = [], feedGenerated: Date? = nil, failedAreas: [String] = [],
     notChecked: [String] = [], errors: [String] = [], generated: String = "2026-11-04T12:00:00Z",
-    feedExpires: Date? = nil, ignored: [String] = [], progress: String = "{}"
+    feedExpires: Date? = nil, ignored: [String] = [], progress: String = "{}", check: String? = nil
 ) throws -> ScanOutput {
     let feed = (feedGenerated.map { #", "feed_generated": "\#($0.formatted(.iso8601))""# } ?? "")
         + (feedExpires.map { #", "feed_expires": "\#($0.formatted(.iso8601))""# } ?? "")
@@ -42,7 +42,7 @@ private func output(
         {"schema": 4, "generated": "\(generated)", "things": [\(things.joined(separator: ","))],
          "texts": {"may_be_behind": "It may be behind."}, "failed_areas": [\(areas)],
          "not_checked": [\(checked)], "errors": [\(errs)], "ignored": [\(ignored.joined(separator: ","))],
-         "progress": \(progress)\(feed)}
+         "progress": \(progress)\(feed)\(check.map { #", "check": \#($0)"# } ?? "")}
         """
     return try decodeScanOutput(Data(json.utf8))
 }
@@ -403,6 +403,20 @@ func aPartThatThePageDoesNotShowGivesTheTop(
     #expect(presenter.output != nil)
     presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
     #expect(presenter.screen.footerError == nil)
+}
+
+// A check is not the retry of a failed or locked full scan: that retry still
+// waits, so the footer keeps its error until a full scan gives an output.
+@MainActor
+@Test func aCheckKeepsTheFooterErrorOfTheLastFullScan() throws {
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.apply(.failed("boom"), now: now)
+    presenter.apply(.output(try output(things: [thingJSON("a")], check: #"{"area": "mac"}"#)), now: now)
+    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.laterScanGaveNoOutput)
+    presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
+    #expect(presenter.screen.footerError == nil)
+    #expect(!presenter.screen.laterScanGaveNoOutput)
 }
 
 @MainActor

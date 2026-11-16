@@ -225,14 +225,33 @@ struct CheckResultView: View {
             case .couldNotCheck(let why):
                 CheckNoteLine(words: CheckWords.couldNotCheck(why), imagesLeft: imagesLeft)
             case .partly(let fixed, let of, let still):
-                let byID = Dictionary(thing.flawList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let left = flawsStillThere(outcome, thing: thing)
                 StillThereBox(
                     headline: CheckWords.partly(fixed: fixed, of: of, still: still.count),
-                    flaws: still.compactMap { byID[$0] }, remaining: still.count)
+                    flaws: left.flaws, remaining: left.remaining)
             case .notFixed(let count):
-                StillThereBox(headline: CheckWords.notFixed(count: count), flaws: [], remaining: 0)
+                let left = flawsStillThere(outcome, thing: thing)
+                StillThereBox(headline: CheckWords.notFixed(count: count), flaws: left.flaws, remaining: left.remaining)
             }
         }
+    }
+}
+
+/// flawsStillThere gives the flaws that the red box of a result lists, in
+/// the order of the thing's flaw list, and how many remain in all. `thing` is
+/// the thing as the output after the check has it, so a new flaw that the
+/// check found is in its list (R674).
+func flawsStillThere(_ outcome: CheckOutcome, thing: Thing) -> (flaws: [Flaw], remaining: Int) {
+    switch outcome {
+    case .partly(_, _, let still):
+        let byID = Dictionary(thing.flawList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (still.compactMap { byID[$0] }, still.count)
+    case .notFixed(let count):
+        // With no flaw list the count comes from `flaws`, and the box shows
+        // its headline only.
+        return (thing.flawList, count)
+    default:
+        return ([], 0)
     }
 }
 

@@ -251,7 +251,15 @@ public enum IconState: Sendable, Equatable {
         case .output(let new):
             output = new
             resultTime = now
-            showResult(Self.screen(for: new, pending: pending, now: now))
+            var next = Self.screen(for: new, pending: pending, now: now)
+            // A check is not the retry of a failed or locked full scan, and
+            // that retry still waits, so the footer keeps its error until a
+            // full scan gives an output.
+            if new.check != nil {
+                next.footerError = screen.footerError
+                next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
+            }
+            showResult(next)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.laterScanGaveNoOutput = true

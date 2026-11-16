@@ -229,6 +229,15 @@ public struct PopoverView: View {
                     symbol: "arrow.down.circle", title: "Flare needs an update",
                     line: "This app cannot read the results of its engine.")
             case .allClear:
+                // A fix can empty the whole list while the check holds its
+                // card: the card stays above the all clear view until the
+                // person goes on (R674).
+                if let held = checks?.held, drawsHeldCard(state: .allClear, held: held) {
+                    progressLine(held.tab)
+                    if let card = mainCard(held: held, stepperCurrent: nil, thing: presenter.thing) {
+                        mainCardView(card, tab: held.tab)
+                    }
+                }
                 AllClearView(ignoredCount: presenter.ignoredCount, openIgnored: openIgnored)
             case .things:
                 things
@@ -244,61 +253,17 @@ public struct PopoverView: View {
     }
 
     @ViewBuilder private var things: some View {
-        let tab = presenter.shownTab
+        // A held card keeps the tab of the press, which the result may have
+        // emptied, so the shown tab moved (R674).
+        let tab = cardTab(held: checks?.held, shown: presenter.shownTab)
         let tabs = presenter.screen.tabs
         TabBar(tabs: tabs, shown: tab, choose: { checks?.dismissHeld(); presenter.chooseTab($0) })
-        // The engine counts progress only for its Today things, so the
-        // line shows on the Urgent tab alone (spec 3.3, ruling R548).
-        if tab == .urgent, let progress = presenter.progress {
-            UrgentProgressLine(progress: progress)
-        }
-        let stepper = presenter.stepper(for: tab)
+        progressLine(tab)
+        let stepper = presenter.stepper(for: presenter.shownTab)
         // The card that a check holds stays whatever tab or step the new
         // output gives, until the person goes on (R674).
         if let card = mainCard(held: checks?.held, stepperCurrent: stepper.current, thing: presenter.thing) {
-            let thing = card.thing
-            let group = presenter.dockerGroup(thing.id)
-            // The state of a held card is keyed by the thing that was
-            // checked; a group card that runs a check is keyed by its main
-            // entry, as the controller keys it.
-            let held = checks?.held != nil
-            let stateID = checks?.held?.snapshot.id ?? group?.main.id ?? thing.id
-            // The steps move the card of the shown tab only; they make no
-            // tab choice, because the person did not choose one.
-            NextUpCard(
-                thing: thing, label: cardLabel(tab: tab, index: stepper.index), stepper: stepper,
-                step: { direction in
-                    // The card of a result that keeps its thing in the list
-                    // is the stepper's card, so the step moves on from it. A
-                    // fixed card and one that left the list are not: the
-                    // stepper already shows the next thing, so the step only
-                    // lets go. The code tells them by the held ID, which is
-                    // the stepper's card only for the first kind.
-                    let heldCard = checks?.held
-                    checks?.dismissHeld()
-                    if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
-                },
-                open: { router.stack.append(.detail(thing.id)) },
-                ignore: ignore.map { controller in
-                    {
-                        // An Ignore moves the card on (R547), so a held card
-                        // lets go.
-                        checks?.dismissHeld()
-                        Task { await controller.ignore(thing) }
-                    }
-                },
-                group: group, check: shownCheck(checks?.state(for: stateID), held: held),
-                checkAgain: checks.map { checks in
-                    {
-                        let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
-                        Task {
-                            await checks.check(
-                                thing, shownAt: shownAt, tab: tab, group: group,
-                                after: { presenter.dockerGroup(thing.id) })
-                        }
-                    }
-                },
-                nextThing: checks.map { checks in { checks.dismissHeld() } })
+            mainCardView(card, tab: tab)
             let window = presenter.cardWindow
             let then = window.then.compactMap(presenter.thing)
             ThenList(
@@ -312,6 +277,67 @@ public struct PopoverView: View {
                 tab: tab, link: link.map { ($0, tabs[$0]?.count ?? 0) }, ignoredCount: presenter.ignoredCount,
                 choose: { checks?.dismissHeld(); presenter.chooseTab($0) }, openIgnored: openIgnored)
         }
+    }
+
+    /// progressLine shows "N of M fixed" on the Urgent tab. The engine
+    /// counts progress only for its Today things, so the line shows on the
+    /// Urgent tab alone (spec 3.3, ruling R548).
+    @ViewBuilder private func progressLine(_ tab: UrgencyTab) -> some View {
+        if tab == .urgent, let progress = presenter.progress {
+            UrgentProgressLine(progress: progress)
+        }
+    }
+
+    /// mainCardView draws the card of the main view: the held card or the
+    /// stepper's card. `tab` names its label: the tab of the press for a held
+    /// card, else the shown tab.
+    @ViewBuilder private func mainCardView(_ card: (thing: Thing, outcome: CheckOutcome?), tab: UrgencyTab) -> some View {
+        // The label counts in the tab that it names.
+        let stepper = presenter.stepper(for: presenter.shownTab)
+        let labelIndex = presenter.stepper(for: tab).index
+        let thing = card.thing
+        let group = presenter.dockerGroup(thing.id)
+        // The state of a held card is keyed by the thing that was
+        // checked; a group card that runs a check is keyed by its main
+        // entry, as the controller keys it.
+        let held = checks?.held != nil
+        let stateID = checks?.held?.snapshot.id ?? group?.main.id ?? thing.id
+        // The steps move the card of the shown tab only; they make no
+        // tab choice, because the person did not choose one.
+        NextUpCard(
+            thing: thing, label: cardLabel(tab: tab, index: labelIndex), stepper: stepper,
+            step: { direction in
+                // The card of a result that keeps its thing in the list
+                // is the stepper's card, so the step moves on from it. A
+                // fixed card and one that left the list are not: the
+                // stepper already shows the next thing, so the step only
+                // lets go. The code tells them by the held ID, which is
+                // the stepper's card only for the first kind.
+                let heldCard = checks?.held
+                checks?.dismissHeld()
+                if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
+            },
+            open: { router.stack.append(.detail(thing.id)) },
+            ignore: ignore.map { controller in
+                {
+                    // An Ignore moves the card on (R547), so a held card
+                    // lets go.
+                    checks?.dismissHeld()
+                    Task { await controller.ignore(thing) }
+                }
+            },
+            group: group, check: shownCheck(checks?.state(for: stateID), held: held),
+            checkAgain: checks.map { checks in
+                {
+                    let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
+                    Task {
+                        await checks.check(
+                            thing, shownAt: shownAt, tab: tab, group: group,
+                            after: { presenter.dockerGroup(thing.id) })
+                    }
+                }
+            },
+            nextThing: checks.map { checks in { checks.dismissHeld() } })
     }
 
     /// openIgnored opens the list of the ignored things of every tab (ruling

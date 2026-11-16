@@ -216,3 +216,16 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
         CheckWords.couldNotCheck(.other)
             == "Flare could not check this: the check did not finish. Check again later.")
 }
+
+// The red box of a result that is not fixed lists the flaws that are still
+// there, as the box of a partly fixed result does, so a new flaw that the
+// check found shows (owner decision of 2026-11-16, R674).
+@Test func theBoxOfANotFixedResultListsTheFlawsStillThere() throws {
+    let found = try output(things: [thingJSON("app|Arc", flaws: ["CVE-1", "CVE-2", "CVE-9"])]).things[0]
+    let left = flawsStillThere(.notFixed(count: 3), thing: found)
+    #expect(left.flaws.map(\.id) == ["CVE-1", "CVE-2", "CVE-9"])
+    #expect(left.remaining == 3)
+    let partly = flawsStillThere(.partly(fixed: 1, of: 3, still: ["CVE-2", "CVE-9"]), thing: found)
+    #expect(partly.flaws.map(\.id) == ["CVE-2", "CVE-9"])
+    #expect(partly.remaining == 2)
+}
