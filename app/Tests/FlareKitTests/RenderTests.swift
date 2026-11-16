@@ -1308,18 +1308,29 @@ private final class ResultChecker: CheckRequesting, Sendable {
             """.utf8))
     }
     let now = output.generated.addingTimeInterval(600)
-    for (name, result) in [("check-held-tab-emptied", try after([later])), ("check-held-all-clear", try after([]))] {
+    /// heldView renders the popover after a check pressed in `tab` whose
+    /// result is `result`.
+    func heldView(_ result: ScanOutput, tab: UrgencyTab, name: String) async throws -> (CGImage, CheckController) {
         let checks = CheckController(checker: ResultChecker(.output(result)))
-        await checks.check(thing, shownAt: output.generated, tab: .urgent, group: nil, after: { nil })
+        await checks.check(thing, shownAt: output.generated, tab: tab, group: nil, after: { nil })
         presenter.apply(.output(result), now: now)
-        let held = try await renderInWindow(
+        let image = try await renderInWindow(
             PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
             name: name)
-        checks.dismissHeld()
-        let released = try await renderInWindow(
-            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
-            name: name + "-released")
-        // The held card is drawn on top of what the released view shows.
-        #expect(held.height > released.height, "\(name)")
+        return (image, checks)
     }
+    // The tab of the press names the card and shows the progress line,
+    // which only the Urgent tab has, though the result moved the shown tab
+    // to High; the same held card pressed in High has no progress line.
+    let emptied = try after([later])
+    let (urgent, _) = try await heldView(emptied, tab: .urgent, name: "check-held-tab-emptied")
+    let (high, _) = try await heldView(emptied, tab: .high, name: "check-held-tab-emptied-high")
+    #expect(urgent.height > high.height)
+    // The held card is drawn on top of the all clear view.
+    let (allClear, checks) = try await heldView(try after([]), tab: .urgent, name: "check-held-all-clear")
+    checks.dismissHeld()
+    let released = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
+        name: "check-held-all-clear-released")
+    #expect(allClear.height > released.height)
 }

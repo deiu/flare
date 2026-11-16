@@ -320,8 +320,9 @@ public enum IconState: Sendable, Equatable {
     /// notificationFailed says in the footer that the person may have missed
     /// a notification that the engine recorded as sent (rulings R187 and
     /// R209). The engine's record cannot be taken back, so the footer is the
-    /// only word the person gets. It stays until the next result: an output
-    /// builds a new screen, and a failure or a lock writes its own error
+    /// only word the person gets. It stays until the next result: the output
+    /// of a full scan builds a new screen (the output of a check keeps the
+    /// footer), and a failure or a lock writes its own error
     /// over it, because the footer shows one piece of news (R113). The
     /// caller calls it after `apply` of the same result, so a footer error is
     /// the cause of that scan.
