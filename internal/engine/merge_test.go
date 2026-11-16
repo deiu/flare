@@ -78,6 +78,7 @@ func (s scanOf) output(t *testing.T) finding.Output {
 	return roundTrip(t, out)
 }
 
+// roundTrip gives the output as a reader of its JSON gets it.
 func roundTrip(t *testing.T, out finding.Output) finding.Output {
 	t.Helper()
 	body, err := json.Marshal(out)
@@ -113,6 +114,7 @@ func flatThings(t *testing.T, out finding.Output) []things.Thing {
 	return things.Flatten(list)
 }
 
+// thingByID finds a thing of the list by its ID.
 func thingByID(list []things.Thing, id string) (things.Thing, bool) {
 	i := slices.IndexFunc(list, func(th things.Thing) bool { return th.ID == id })
 	if i < 0 {
@@ -121,6 +123,7 @@ func thingByID(list []things.Thing, id string) (things.Thing, bool) {
 	return list[i], true
 }
 
+// actionKeys gives the finding keys of every action of the output, sorted.
 func actionKeys(out finding.Output) []string {
 	var keys []string
 	for _, g := range out.Actions {
@@ -130,6 +133,7 @@ func actionKeys(out finding.Output) []string {
 	return keys
 }
 
+// idOf gives the thing ID of a finding.
 func idOf(f finding.Finding) string {
 	id, _, _ := things.IDOf(f)
 	return id
@@ -340,6 +344,31 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("a check that changes nothing leaves the things as saved", func(t *testing.T) {
+		// Two entries that the full scan kept with Docker off: no finding
+		// ranks them, so their order is the one that thingStep gave, by ID,
+		// and the group view gives them in another order.
+		from := usedImage("node:16")
+		from.Docker.Containers = nil
+		from.Docker.Froms = []inventory.FromRef{{Dockerfile: "/code/app/Dockerfile", Repo: "/code/app", Ref: "node:16", Shipped: true, Stage: "0"}}
+		pulled := found(from, "CVE-11", finding.Top)
+		kept := []finding.Finding{found(usedImage("web:1"), "CVE-12", finding.Top), pulled}
+		off := map[string]string{idOf(kept[0]): inventory.ReasonDockerNotRunning, idOf(pulled): inventory.ReasonDockerNotRunning}
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed}, kept: kept, notChecked: off}.output(t)
+		incomplete := map[string]string{idOf(kept[0]): things.NotCheckedScanIncomplete, idOf(pulled): things.NotCheckedScanIncomplete}
+		check := scanOf{at: checkAt, active: []finding.Finding{zed}, kept: kept, notChecked: incomplete}.output(t)
+		var want, got []things.Thing
+		if err := json.Unmarshal(saved.Things, &want); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(merged(t, saved, check, AreaMac).Things, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("things = %+v, want the saved %+v", got, want)
+		}
+	})
+
 	t.Run("the Docker group is made again", func(t *testing.T) {
 		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web, api}}.output(t)
 		for _, tt := range []struct {
@@ -367,6 +396,7 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 	})
 }
 
+// sortedKeys gives the keys of the findings, sorted, as Run sorts them.
 func sortedKeys(fs ...finding.Finding) []string {
 	return slices.Sorted(slices.Values(keysOf(fs)))
 }

@@ -84,9 +84,7 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 		fromCheck[t.ID] = t
 		checkOrder = append(checkOrder, t.ID)
 	}
-	// The saved list is walked in its own order, so the things that no
-	// finding ranks keep their saved order among themselves in Order. A
-	// saved thing of the area that the check does not have left the area.
+	// A saved thing of the area that the check does not have left the area.
 	list := make([]things.Thing, 0, len(savedList)+len(checkOrder))
 	carried := map[string]bool{}
 	for _, t := range savedList {
@@ -120,6 +118,12 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	// The code area and the Docker area both list a skipped worktree, as in
 	// Run (ruling R659).
 	nc = dedupeWorktrees(nc)
+	// Order keeps the things that no finding ranks in their given order.
+	// Run gives them by ID, because thingStep reads the stored things
+	// sorted, but Flatten gives the Docker entries in the order of the
+	// group view; without this sort a check that changed nothing could
+	// change the main entry of the group, and so its words and action.
+	slices.SortFunc(list, func(a, b things.Thing) int { return strings.Compare(a.ID, b.ID) })
 	list = things.Order(list, active)
 
 	out := saved
