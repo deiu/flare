@@ -641,19 +641,64 @@ func TestThePullStepFollowsTheRulesInOrder(t *testing.T) {
 			t.Errorf("things = %+v, want the pull with its command", got)
 		}
 	})
-	t.Run("an unused image keeps its docker rmi", func(t *testing.T) {
-		u := inventory.DockerUse{Use: inventory.UseUnused, Pull: "node:16", Tags: []string{"node:16"}}
-		got := Build([]finding.Finding{fnd(used("node:16", "openssl", u), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move("node:22"))})
-		if len(got) != 1 || got[0].Entry.Entry != EntryUnused || got[0].Effort.Code != EffortRemove {
-			t.Errorf("things = %+v, want the unused entry with effort remove", got)
-		}
-	})
-	t.Run("a flaw with no fix stays in no_fix", func(t *testing.T) {
-		got := Build([]finding.Finding{fnd(used("node:16", "glibc", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, noFixYet, move("node:22"))})
-		if len(got) != 1 || got[0].Entry.Entry != EntryNoFix || got[0].Effort.Code != EffortNoFix {
-			t.Errorf("things = %+v, want the no_fix entry", got)
-		}
-	})
+	// The unused and no_fix entries span several images, so the move is a
+	// step for each image out of support, and the old step stays only for
+	// the images that a pull or a fix can still help.
+	unused := func(tag string) inventory.DockerUse {
+		return inventory.DockerUse{Use: inventory.UseUnused, Pull: tag, Tags: []string{tag}}
+	}
+	const pullStep = "If you still need one, pull a new copy: docker pull <ref>"
+	const waitFix = "Wait for a fix, or move these images to another base image."
+	const keepNode16 = "If you still need node:16, use node:22 in its place."
+	const useNode22 = "Use node:22 in place of node:16."
+	sideTests := []struct {
+		name   string
+		fs     []finding.Finding
+		entry  string
+		effort string
+		steps  []string
+	}{
+		{"an unused image out of support names the move and keeps its docker rmi",
+			[]finding.Finding{fnd(used("node:16", "openssl", unused("node:16")), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move("node:22"))},
+			EntryUnused, EffortRemove, []string{firstStep, keepNode16}},
+		{"an unused image out of support with no tag named",
+			[]finding.Finding{fnd(used("node:16", "openssl", unused("node:16")), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move(""))},
+			EntryUnused, EffortRemove, []string{firstStep, "If you still need node:16, use a tag of a supported release in its place."}},
+		{"unused images of which one is out of support keep the pull for the other",
+			[]finding.Finding{
+				fnd(used("node:16", "openssl", unused("node:16")), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move("node:22")),
+				fnd(used("redis:7", "openssl", unused("redis:7")), "CVE-2", feed.SeverityHigh, fix("3.0.13")),
+			},
+			EntryUnused, EffortRemove, []string{firstStep, keepNode16, pullStep}},
+		{"a flaw with no fix in an image out of support names the move",
+			[]finding.Finding{fnd(used("node:16", "glibc", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, noFixYet, move("node:22"))},
+			EntryNoFix, EffortNoFix, []string{"In node:16.", firstStep, useNode22}},
+		{"no fix across images of which one is out of support keeps the wait for the other",
+			[]finding.Finding{
+				fnd(used("node:16", "glibc", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, noFixYet, move("node:22")),
+				fnd(used("debian:12", "glibc", uses[EntryContainers]("debian:12")), "CVE-1", feed.SeverityHigh, noFixYet),
+			},
+			EntryNoFix, EffortNoFix, []string{"In debian:12, node:16.", firstStep, useNode22, waitFix}},
+	}
+	for _, tt := range sideTests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build(tt.fs)
+			if len(got) != 1 || got[0].Entry == nil || got[0].Entry.Entry != tt.entry || got[0].Effort.Code != tt.effort {
+				t.Fatalf("things = %+v, want one %s entry with effort %s", got, tt.entry, tt.effort)
+			}
+			if !slices.Equal(got[0].Action.Steps, tt.steps) {
+				t.Errorf("steps = %q, want %q", got[0].Action.Steps, tt.steps)
+			}
+			for _, c := range got[0].Entry.Commands {
+				if strings.Contains(c.Command, "docker pull") {
+					t.Errorf("command %q pulls a tag", c.Command)
+				}
+			}
+			if tt.entry == EntryUnused && len(got[0].Entry.Commands) == 0 {
+				t.Error("the unused entry lost its docker rmi")
+			}
+		})
+	}
 	t.Run("rule 1 wins over unknown fixes", func(t *testing.T) {
 		got := Build([]finding.Finding{fnd(used("node:16", "openssl", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, unknownFix, move("node:22"))})
 		if len(got) != 1 || got[0].Effort.Code != EffortMoveTag {

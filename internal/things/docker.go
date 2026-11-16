@@ -7,6 +7,7 @@ package things
 // "Tomorrow" marks work per entry; the output puts them into one group.
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -342,15 +343,27 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 		a.Steps = append(a.Steps, "Flare cannot tell what uses this image.")
 		effort = EffortPull
 	case EntryNoFix:
-		a = finding.Action{
-			Type: finding.ActionRemoveOrMitigate, Title: "No fix yet for " + e.pkg,
-			Steps: []string{"In " + strings.Join(entry.Images, ", ") + ".", "Wait for a fix, or move these images to another base image."},
+		// A fix of the maker never comes to a tag out of support, so its
+		// images get the move of rule 1 in place of the wait (R686).
+		a = finding.Action{Type: finding.ActionRemoveOrMitigate, Title: "No fix yet for " + e.pkg, Steps: []string{"In " + strings.Join(entry.Images, ", ") + "."}}
+		moves, all := movesOf(fs)
+		for _, p := range moves {
+			a.Steps = append(a.Steps, outOfSupportStep(p.Tag), "Use "+moveName(p)+" in place of "+p.Tag+".")
+		}
+		if !all {
+			a.Steps = append(a.Steps, "Wait for a fix, or move these images to another base image.")
 		}
 		effort = EffortNoFix
 	case EntryUnused:
-		a = finding.Action{
-			Type: finding.ActionRemovePackage, Title: "Remove the images that nothing uses",
-			Steps: []string{"If you still need one, pull a new copy: docker pull <ref>"},
+		// A new pull of a tag out of support brings back the same flaws, so
+		// its images name the move, and the pull stays for the others (R686).
+		a = finding.Action{Type: finding.ActionRemovePackage, Title: "Remove the images that nothing uses", Steps: []string{}}
+		moves, all := movesOf(fs)
+		for _, p := range moves {
+			a.Steps = append(a.Steps, outOfSupportStep(p.Tag), "If you still need "+p.Tag+", use "+moveName(p)+" in its place.")
+		}
+		if !all {
+			a.Steps = append(a.Steps, "If you still need one, pull a new copy: docker pull <ref>")
 		}
 		if refs := unusedRefs(fs); len(refs) > 0 {
 			entry.Commands = append(entry.Commands, DockerCommand{Command: "docker rmi " + strings.Join(quoteAll(refs), " ")})
@@ -404,14 +417,13 @@ func pullAdviceAction(e entryKey, top finding.Finding, fs []finding.Finding, ent
 	}
 	a := finding.Action{Type: finding.ActionRebuildImage, Steps: []string{}}
 	if p := top.Pull; p != nil && p.Rule == finding.PullOutOfSupport {
-		to, name := p.MoveTo, p.MoveTo
-		if to == "" {
-			name = "a tag of a supported release"
+		name := moveName(*p)
+		if p.MoveTo == "" {
 			a.Title = "Move " + p.Tag + " to a supported tag"
 		} else {
-			a.Title = "Move " + p.Tag + " to " + to
+			a.Title = "Move " + p.Tag + " to " + p.MoveTo
 		}
-		a.Steps = append(a.Steps, "The release of "+p.Tag+" is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws.")
+		a.Steps = append(a.Steps, outOfSupportStep(p.Tag))
 		switch e.entry {
 		case EntryImage:
 			a.Steps = append(a.Steps, "Use "+name+" in place of "+p.Tag+", then remove "+p.Tag+" with docker rmi.")
@@ -437,6 +449,41 @@ func pullAdviceAction(e entryKey, top finding.Finding, fs []finding.Finding, ent
 	a.Title = "Wait for a new copy of " + p.Tag
 	a.Steps = append(a.Steps, "You pulled "+p.Tag+" on "+p.PulledOn+". The flaws are still in that copy, so a new pull helps only after the image is rebuilt.")
 	return a, EffortWaitRebuild, true
+}
+
+// outOfSupportStep is the first step of rule 1 (R689), which every entry of
+// an image out of support gives in the same words.
+func outOfSupportStep(tag string) string {
+	return "The release of " + tag + " is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws."
+}
+
+// moveName names the tag to move to in a step: the tag of rule 1, else the
+// words for any supported one.
+func moveName(p finding.PullAdvice) string {
+	if p.MoveTo == "" {
+		return "a tag of a supported release"
+	}
+	return p.MoveTo
+}
+
+// movesOf returns the rule 1 advice of the findings of an entry that spans
+// several images, one for each tag and sorted by tag, and whether every
+// finding has it. Rule 1 follows the tag, so the findings of one image agree.
+func movesOf(fs []finding.Finding) ([]finding.PullAdvice, bool) {
+	byTag := map[string]finding.PullAdvice{}
+	all := true
+	for _, f := range fs {
+		if p := f.Pull; p != nil && p.Rule == finding.PullOutOfSupport {
+			byTag[p.Tag] = *p
+		} else {
+			all = false
+		}
+	}
+	moves := make([]finding.PullAdvice, 0, len(byTag))
+	for _, tag := range slices.Sorted(maps.Keys(byTag)) {
+		moves = append(moves, byTag[tag])
+	}
+	return moves, all
 }
 
 // pullAction is the action of a FROM line whose local image has findings:
