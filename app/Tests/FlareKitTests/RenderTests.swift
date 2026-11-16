@@ -1334,3 +1334,82 @@ private final class ResultChecker: CheckRequesting, Sendable {
         name: "check-held-all-clear-released")
     #expect(allClear.height > released.height)
 }
+
+// The pictures of the homepage (feed-less site design, spec 4). They are
+// drawn with the test data of this file, never with the owner's scan, and
+// written to site/images/ of the repo, which `make site-images` commits to
+// the working tree. The test is off in a normal run, so `swift test` never
+// writes into the repo.
+private let siteImagesEnabled = ProcessInfo.processInfo.environment["FLARE_WRITE_SITE_IMAGES"] == "1"
+
+/// writeSiteImage writes a picture as PNG to site/images/<name>.png of the
+/// repo that holds this file.
+private func writeSiteImage(_ image: CGImage, name: String, filePath: String = #filePath) throws {
+    var root = URL(filePath: filePath)
+    for _ in 0..<4 { root.deleteLastPathComponent() }
+    let folder = root.appending(path: "site/images", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let rep = NSBitmapImageRep(cgImage: image)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    try png.write(to: folder.appending(path: "\(name).png"))
+    print("site image: \(name).png \(image.width)x\(image.height)")
+}
+
+@MainActor
+@Test(.enabled(if: siteImagesEnabled))
+func writeTheSiteImages() async throws {
+    // The popover on its first card, and stepped to the second one.
+    let output = try mainOutput(nineUrgentThings(), progress: #"{"mac": {"done": 3, "left": 9}}"#)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let popover = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
+        name: "site-popover")
+    try writeSiteImage(popover, name: "popover")
+    presenter.stepCard(.next)
+    let urgent = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
+        name: "site-urgent")
+    try writeSiteImage(urgent, name: "urgent")
+
+    // The fix plan of a repo.
+    let plan = try planOutput(folders: 2)
+    let planImage = try await renderInWindow(
+        DetailView(
+            thing: plan.things[0], sentence: { plan.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            overridesOpen: true, heightCap: uncapped),
+        name: "site-plan")
+    // The plan of a big repo is tall; the page shows its first two steps.
+    let planTop = try #require(
+        planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1620))))
+    try writeSiteImage(planTop, name: "plan")
+
+    // The result of "Check again" after a fix.
+    let checkThings = try checkOutput(flaws: 7)
+    let card = NextUpCard(
+        thing: checkThings.things[0], label: "Do this first", open: {}, ignore: {},
+        check: .done(.fixed, name: "Example Notes", imagesLeft: nil), checkAgain: {}, nextThing: {})
+    let check = try render(card.background(Theme.surface), name: "site-check")
+    try writeSiteImage(check, name: "check")
+
+    // The Agent tab with access on.
+    let runner = FakeSettingsRunner(stored: [])
+    runner.access = true
+    runner.accessSince = fakeEnableTime
+    runner.setup = .success(setupText)
+    let model = AgentModel(
+        runner: runner, confirmer: FakeConfirmer(true),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
+        claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
+    await model.load()
+    let hosting = NSHostingView(rootView: AgentTab(model: model).environment(\.colorScheme, .dark))
+    hosting.frame.size = hosting.fittingSize
+    hosting.layoutSubtreeIfNeeded()
+    let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    let agent = try #require(rep.cgImage)
+    // The setup text is long; the page shows the access row and the first two setups.
+    let agentTop = try #require(agent.cropping(to: CGRect(x: 0, y: 0, width: agent.width, height: min(agent.height, 880))))
+    try writeSiteImage(agentTop, name: "agent")
+}

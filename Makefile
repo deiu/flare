@@ -9,7 +9,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
-	harness dry-run app mcpb notarize install test-go test-swift docs test check fixture live clean
+	harness dry-run app mcpb site-images notarize install test-go test-swift docs test check fixture live clean
 
 help:
 	@echo "make engine          build bin/flare-engine"
@@ -23,6 +23,7 @@ help:
 	@echo "make dry-run         one dry run of an agent on copies, self-test first (ARGS=--no-self-test skips it); starts a real agent, only the owner"
 	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc) and build/Flare.mcpb"
 	@echo "make mcpb            build only build/Flare.mcpb, the Claude Desktop Extension (installs nothing)"
+	@echo "make site-images     draw the pictures of the homepage into site/images/ (test data only)"
 	@echo "make notarize        build, notarize and staple build/Flare.app (uploads it to Apple)"
 	@echo "make install         quit Flare, replace /Applications/Flare.app with build/Flare.app and open it (does not build)"
 	@echo "make test-go         go vet and go test -race"
@@ -162,6 +163,11 @@ test-go:
 
 test-swift:
 	cd app && swift test
+
+# The pictures of the homepage, drawn by the render tests with test data into
+# site/images/. It writes files in the repo and nothing else.
+site-images:
+	cd app && FLARE_WRITE_SITE_IMAGES=1 swift test --filter writeTheSiteImages
 
 # The empty NODE_OPTIONS is on purpose: a stale value exported by the harness
 # breaks node (see .claude/CLAUDE.md).

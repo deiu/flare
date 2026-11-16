@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+  DRAFT FOR THE OWNER. Every word of this page is a draft by the agent except
+  the exact words that the spec fixes: "Download for macOS"; the version line
+  "Version <x> · macOS 15 or later · Signed and notarized by Apple · Free";
+  the blocks "Your Mac", "Your code", "Your Docker images"; the feature titles
+  "See what is urgent first", "A fix plan for each repo", "Check again after a
+  fix", "Your AI agent can help"; and the footer links "Data sources and
+  licenses", "Release notes", "Contact". The headline, the sub line, the
+  one-line texts, the privacy section and the FAQ answers are for the owner to
+  change. The two data-release marks are set by the release tool.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flare · Know which security flaws affect your Mac</title>
+<meta name="description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="motion.js" defer></script>
+</head>
+<body>
+<header class="bar">
+<div class="bar-in">
+<a class="brand" href="index.html"><img src="images/icon.png" alt="" width="28" height="28">Flare</a>
+<nav>
+<a href="index.html#features">Features</a>
+<a href="index.html#faq">FAQ</a>
+<a class="button small" href="index.html#download">Download</a>
+</nav>
+</div>
+</header>
+
+<main>
+<section class="hero">
+<div class="wrap narrow">
+<img class="hero-icon reveal" src="images/icon.png" alt="The Flare icon" width="96" height="96">
+<h1 class="reveal">Know which security flaws affect your Mac.</h1>
+<p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do.</p>
+<p class="reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
+<p class="fine reveal">Version <span data-release="version">not released yet</span> · macOS 15 or later · Signed and notarized by Apple · Free</p>
+</div>
+<div class="wrap">
+<div class="stage reveal">
+<img src="images/popover.png" alt="The Flare popover with the card of the most urgent update and the list of the next ones" width="360" height="482">
+</div>
+</div>
+</section>
+
+<section class="blocks">
+<div class="wrap">
+<div class="grid3">
+<div class="panel reveal">
+<h2>Your Mac</h2>
+<p>Apps, Homebrew packages, Node, Python and Go, browser and editor extensions, macOS and Safari.</p>
+</div>
+<div class="panel reveal">
+<h2>Your code</h2>
+<p>The packages in the lock files of the folders that you choose, with the fix for each repo.</p>
+</div>
+<div class="panel reveal">
+<h2>Your Docker images</h2>
+<p>The packages inside your images, and which images you still use.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section id="features" class="features">
+<div class="wrap">
+<div class="feature reveal">
+<div class="words">
+<h2>See what is urgent first</h2>
+<p>One card shows the update to do now, with its steps. The tabs Urgent, High and Low sort the rest.</p>
+</div>
+<div class="stage"><img src="images/urgent.png" alt="The Flare popover on its second card, with the steps of the update and the next things in the list" width="360" height="552"></div>
+</div>
+
+<div class="feature reveal">
+<div class="words">
+<h2>A fix plan for each repo</h2>
+<p>For each lock file, Flare gives the steps in order, with the command to copy. Flare never runs a command for you.</p>
+</div>
+<div class="stage"><img src="images/plan.png" alt="The fix plan of a repo with numbered steps and commands to copy" width="360" height="810"></div>
+</div>
+
+<div class="feature reveal">
+<div class="words">
+<h2>Check again after a fix</h2>
+<p>After you fix something, press the check button. Flare looks at that one thing again and tells you if it is fixed.</p>
+</div>
+<div class="stage"><img src="images/check.png" alt="A card that says the update is fixed and the app has no known flaws now" width="360" height="192"></div>
+</div>
+
+<div class="feature reveal">
+<div class="words">
+<h2>Your AI agent can help</h2>
+<p>If you turn on agent access, Claude, Cursor or Codex can read your results and help with the plan. It gets nothing until you turn it on.</p>
+</div>
+<div class="stage"><img src="images/agent.png" alt="The Agent tab of the Flare settings with agent access turned on" width="480" height="440"></div>
+</div>
+</div>
+</section>
+
+<section class="privacy">
+<div class="wrap narrow">
+<h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
+<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. The page that you read now has no analytics and loads nothing from another site.</p>
+</div>
+</section>
+
+<section id="faq" class="faq">
+<div class="wrap narrow">
+<h2 class="reveal">Questions</h2>
+<div class="reveal">
+<details>
+<summary>Is Flare free?</summary>
+<p>Yes. Flare is free to download and to use.</p>
+</details>
+<details>
+<summary>What does Flare send off my Mac?</summary>
+<p>Nothing about your apps, your code or your images. Flare downloads the public list of flaws from feed.flarescan.dev, and that request holds nothing about your Mac. The check for a new version of Flare sends only the Flare version.</p>
+</details>
+<details>
+<summary>Where does the vulnerability data come from?</summary>
+<p>From public sources such as OSV.dev, the GitHub Advisory Database, the CISA catalog of exploited flaws, EPSS, the NVD and SOFA. Flare joins them into one signed list. <a href="sources.html">Data sources and licenses</a> names each source.</p>
+</details>
+<details>
+<summary>Which Macs does Flare run on?</summary>
+<p>Flare runs on macOS 15 or later.</p>
+</details>
+<details>
+<summary>Does Flare change anything on my Mac by itself?</summary>
+<p>No. Flare reads your Mac and shows what to do. It runs no fix. You do each step yourself, and Flare checks again when you ask.</p>
+</details>
+<details>
+<summary>How do updates work?</summary>
+<p>Flare checks once a day for a new version of itself. When one is ready, the popover shows a line. Flare installs it only after you press "Install Update".</p>
+</details>
+<details>
+<summary>Can my AI agent use Flare?</summary>
+<p>Yes, after you turn on agent access in the Flare settings. Then your agent can read the results of the last scan. Until then it gets nothing.</p>
+</details>
+<details>
+<summary>How do I remove Flare?</summary>
+<p>Quit Flare and move it to the Trash. To remove its data too, delete the folder ~/Library/Application Support/Flare.</p>
+</details>
+</div>
+</div>
+</section>
+
+<section id="download" class="get">
+<div class="wrap narrow">
+<img class="hero-icon reveal" src="images/icon.png" alt="" width="72" height="72">
+<h2 class="reveal">Get Flare for your Mac.</h2>
+<p class="reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
+<p class="fine reveal">macOS 15 or later · Signed and notarized by Apple · Free</p>
+</div>
+</section>
+</main>
+
+<footer class="foot">
+<div class="foot-in">
+<a href="sources.html">Data sources and licenses</a>
+<a href="#download" data-release="notes">Release notes</a>
+<a href="mailto:andrei.sambra@gmail.com">Contact</a>
+</div>
+</footer>
+</body>
+</html>

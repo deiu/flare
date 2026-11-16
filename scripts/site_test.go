@@ -1,0 +1,407 @@
+package scripts
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/deiu/flare/internal/release"
+)
+
+// The homepage may load a resource only from its own folder, the homepage
+// host or the downloads host (R681). These tests read the committed files of
+// site/, so a later edit that adds a font, a script or an image of another
+// host fails here before it reaches a browser.
+
+const siteDir = "../site"
+
+var allowedHosts = []string{"https://flarescan.dev/", "https://downloads.flarescan.dev/"}
+
+var (
+	tagRe       = regexp.MustCompile(`(?is)<([a-z][a-z0-9]*)\b([^>]*)>`)
+	loadAttrRe  = regexp.MustCompile(`(?is)\b(src|srcset|poster|data|action|formaction|href)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	cssURLRe    = regexp.MustCompile(`(?is)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)`)
+	cssImportRe = regexp.MustCompile(`(?is)@import\s+(?:url\(\s*)?["']?([^"');\s]*)`)
+)
+
+// loadProblems lists what a file of the site loads from a place that it may
+// not. root is the folder of the site, for the check that a relative target
+// exists.
+func loadProblems(name string, content []byte, root string) []string {
+	var problems []string
+	text := string(content)
+	if strings.Contains(text, "http://") {
+		problems = append(problems, name+": holds http://")
+	}
+	check := func(what, value string, link bool) {
+		value = strings.TrimSpace(value)
+		switch {
+		case value == "", strings.HasPrefix(value, "#"):
+			return
+		case strings.HasPrefix(value, "//"):
+			problems = append(problems, fmt.Sprintf("%s: %s %q names another host", name, what, value))
+		case link && (strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "mailto:")):
+			return
+		case isAllowedHost(value):
+			return
+		case strings.Contains(value, ":"):
+			problems = append(problems, fmt.Sprintf("%s: %s %q is not relative and not of an allowed host", name, what, value))
+		default:
+			target := strings.TrimLeft(value, "/")
+			if i := strings.IndexAny(target, "?#"); i >= 0 {
+				target = target[:i]
+			}
+			if target == "" {
+				target = "index.html"
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(target))); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: %s %q does not exist in site/", name, what, value))
+			}
+		}
+	}
+	if strings.HasSuffix(name, ".css") {
+		for _, m := range cssURLRe.FindAllStringSubmatch(text, -1) {
+			check("url()", m[1]+m[2]+m[3], false)
+		}
+		for _, m := range cssImportRe.FindAllStringSubmatch(text, -1) {
+			check("@import", m[1], false)
+		}
+		return problems
+	}
+	for _, tag := range tagRe.FindAllStringSubmatch(text, -1) {
+		el := strings.ToLower(tag[1])
+		for _, a := range loadAttrRe.FindAllStringSubmatch(tag[2], -1) {
+			attr := strings.ToLower(a[1])
+			value := a[2] + a[3]
+			switch {
+			case attr == "href" && el == "a":
+				check("a href", value, true)
+			case attr == "srcset":
+				for _, part := range strings.Split(value, ",") {
+					if f := strings.Fields(part); len(f) > 0 {
+						check("srcset", f[0], false)
+					}
+				}
+			default:
+				check(el+" "+attr, value, false)
+			}
+		}
+	}
+	return problems
+}
+
+func isAllowedHost(v string) bool {
+	for _, h := range allowedHosts {
+		if strings.HasPrefix(v, h) {
+			return true
+		}
+	}
+	return false
+}
+
+func siteFiles(t *testing.T, ext string) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{}
+	entries, err := os.ReadDir(siteDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ext {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(siteDir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[e.Name()] = b
+	}
+	return out
+}
+
+func TestTheSiteLoadsNothingFromAnotherHost(t *testing.T) {
+	bad := map[string]string{
+		"a font from Google":  `<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter">`,
+		"a script by //host":  `<script src="//cdn.example/x.js"></script>`,
+		"a plain http image":  `<img src="http://flarescan.dev/a.png">`,
+		"a missing image":     `<img src="images/missing.png">`,
+		"a srcset of a host":  `<img srcset="https://example.com/a.png 2x">`,
+		"a form to a host":    `<form action="https://example.com/post"></form>`,
+		"a css url of a host": `@font-face { src: url(https://example.com/a.png); }`,
+		"a css import":        `@import "https://example.com/a.css";`,
+	}
+	for name, content := range bad {
+		file := "bad.html"
+		if strings.HasPrefix(content, "@") || strings.Contains(content, "url(") {
+			file = "bad.css"
+		}
+		if len(loadProblems(file, []byte(content), siteDir)) == 0 {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+	good := `<a href="https://osv.dev/">OSV</a> <a href="mailto:a@b.c">m</a>
+<link rel="stylesheet" href="style.css"><script src="motion.js"></script>
+<a href="https://downloads.flarescan.dev/Flare.dmg">d</a>`
+	if p := loadProblems("good.html", []byte(good), siteDir); len(p) != 0 {
+		t.Errorf("good input refused: %v", p)
+	}
+	if p := loadProblems("good.html", []byte(`<link href="https://osv.dev/">`), siteDir); len(p) == 0 {
+		t.Error("a link element to another host was accepted")
+	}
+
+	for _, ext := range []string{".html", ".css"} {
+		files := siteFiles(t, ext)
+		if len(files) == 0 {
+			t.Fatalf("site/ has no %s file", ext)
+		}
+		for name, b := range files {
+			for _, p := range loadProblems(name, b, siteDir) {
+				t.Error(p)
+			}
+		}
+	}
+}
+
+var (
+	scriptRe  = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script>`)
+	onAttrRe  = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	jsBannedS = []string{"fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "import("}
+)
+
+func TestTheSiteRunsOnlyItsOwnScript(t *testing.T) {
+	pages := siteFiles(t, ".html")
+	if _, ok := pages["index.html"]; !ok {
+		t.Fatal("site/index.html is missing")
+	}
+	for name, b := range pages {
+		text := string(b)
+		if n := strings.Count(strings.ToLower(text), "<script"); n != len(scriptRe.FindAllString(text, -1)) {
+			t.Errorf("%s: a script tag is not closed", name)
+		}
+		for _, m := range scriptRe.FindAllStringSubmatch(text, -1) {
+			if !regexp.MustCompile(`\bsrc="motion\.js"`).MatchString(m[1]) || strings.TrimSpace(m[2]) != "" {
+				t.Errorf("%s: a script that is not src=motion.js with no inline code", name)
+			}
+		}
+		if onAttrRe.MatchString(text) {
+			t.Errorf("%s: an on... attribute", name)
+		}
+	}
+	if len(scriptRe.FindAllString(string(pages["index.html"]), -1)) != 1 {
+		t.Error("index.html must have exactly one script")
+	}
+	js, err := os.ReadFile(filepath.Join(siteDir, "motion.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, banned := range jsBannedS {
+		if strings.Contains(string(js), banned) {
+			t.Errorf("motion.js holds %q", banned)
+		}
+	}
+}
+
+// revealProblems lists each rule that moves or hides a `.reveal` part
+// outside the allowed form: a selector that starts with `.js`, inside the
+// media query for people who accept motion.
+func revealProblems(css string) []string {
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	var problems []string
+	var stack []string
+	start := 0
+	for i := 0; i < len(css); i++ {
+		switch css[i] {
+		case '{':
+			prelude := strings.TrimSpace(css[start:i])
+			if strings.HasPrefix(prelude, "@") {
+				stack = append(stack, strings.Join(strings.Fields(prelude), " "))
+				start = i + 1
+				continue
+			}
+			end := strings.IndexByte(css[i:], '}')
+			if end < 0 {
+				return append(problems, "unclosed block")
+			}
+			body := css[i+1 : i+end]
+			i += end
+			start = i + 1
+			moves := regexp.MustCompile(`(?i)(^|;)\s*(opacity\s*:\s*0\s*(;|$)|transform\s*:)`).MatchString(body)
+			if !moves {
+				continue
+			}
+			inMedia := false
+			for _, s := range stack {
+				if s == "@media (prefers-reduced-motion: no-preference)" {
+					inMedia = true
+				}
+			}
+			for _, sel := range strings.Split(prelude, ",") {
+				sel = strings.TrimSpace(sel)
+				if !strings.Contains(sel, ".reveal") {
+					continue
+				}
+				if !strings.HasPrefix(sel, ".js ") || !inMedia {
+					problems = append(problems, sel)
+				}
+			}
+		case '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			start = i + 1
+		case ';':
+			start = i + 1
+		}
+	}
+	return problems
+}
+
+func TestTheSiteMovesOnlyWithScriptAndWithoutReducedMotion(t *testing.T) {
+	const good = `@media (prefers-reduced-motion: no-preference) {
+  .js .reveal { opacity: 0; transform: translateY(40px); }
+  .js .reveal.shown { opacity: 1; transform: none; }
+}`
+	for name, css := range map[string]string{
+		"a part hidden for everyone":      `.reveal { opacity: 0; }`,
+		"a move for everyone":             `.js .reveal { transform: translateY(40px); }`,
+		"a hidden part outside the media": `.js .reveal { opacity: 0; }`,
+		"a hidden part without script":    "@media (prefers-reduced-motion: no-preference) {\n .reveal { opacity: 0; }\n}",
+		"a media query for reduce":        "@media (prefers-reduced-motion: reduce) {\n .js .reveal { opacity: 0; }\n}",
+	} {
+		if len(revealProblems(css)) == 0 {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+	if p := revealProblems(good); len(p) != 0 {
+		t.Errorf("the good form was refused: %v", p)
+	}
+	b, err := os.ReadFile(filepath.Join(siteDir, "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), ".reveal") {
+		t.Fatal("style.css has no .reveal rule")
+	}
+	for _, p := range revealProblems(string(b)) {
+		t.Errorf("style.css: %q moves or hides a part outside the allowed form", p)
+	}
+}
+
+func TestTheSiteHeadersForbidOtherHosts(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(siteDir, "_headers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	if strings.TrimSpace(lines[0]) != "/*" {
+		t.Fatalf("the first line is %q, want /*", lines[0])
+	}
+	got := map[string]string{}
+	for _, l := range lines[1:] {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), ":"); ok && strings.HasPrefix(l, " ") {
+			got[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	want := map[string]string{
+		"Content-Security-Policy": "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+		"Referrer-Policy":         "no-referrer",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+// pageMatchesRecord is the rule that the page names the newest release of the
+// record, or the placeholder while the record is empty. A page with a version
+// always has its file, because only the release tool writes a version.
+func pageMatchesRecord(page, record []byte) error {
+	var entries []struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(record, &entries); err != nil {
+		return err
+	}
+	got, err := release.SiteRelease(page)
+	if err != nil {
+		return err
+	}
+	want := "not released yet"
+	if len(entries) > 0 {
+		want = entries[len(entries)-1].Version
+	}
+	if got != want {
+		return fmt.Errorf("the page names %q, the record names %q", got, want)
+	}
+	return nil
+}
+
+func TestTheSiteNamesTheNewestRelease(t *testing.T) {
+	page := func(v string) []byte {
+		return []byte(`<span data-release="version">` + v + `</span><a href="#download" data-release="notes">n</a>`)
+	}
+	for _, tc := range []struct {
+		name   string
+		page   []byte
+		record string
+		fails  bool
+	}{
+		{"no release yet", page("not released yet"), `[]`, false},
+		{"a release", page("0.2.0"), `[{"version":"0.1.0"},{"version":"0.2.0"}]`, false},
+		{"a page behind its record", page("0.1.0"), `[{"version":"0.1.0"},{"version":"0.2.0"}]`, true},
+		{"a page ahead of an empty record", page("0.1.0"), `[]`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := pageMatchesRecord(tc.page, []byte(tc.record))
+			if (err != nil) != tc.fails {
+				t.Fatalf("error = %v, want failure %v", err, tc.fails)
+			}
+		})
+	}
+	index, err := os.ReadFile(filepath.Join(siteDir, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile("../release/releases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pageMatchesRecord(index, record); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The two pages show one top bar, so a page of the site never lacks a way
+// to the other.
+func TestTheSitePagesShareOneTopBar(t *testing.T) {
+	for name, b := range siteFiles(t, ".html") {
+		if !strings.Contains(string(b), release.SiteTopBar) {
+			t.Errorf("%s does not hold release.SiteTopBar", name)
+		}
+	}
+}
+
+func TestTheSiteHasNoFileThatPagesShouldNotServe(t *testing.T) {
+	allowed := map[string]bool{".html": true, ".css": true, ".js": true, ".png": true, ".svg": true, ".ico": true}
+	err := filepath.WalkDir(siteDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(siteDir, p)
+		if rel == "_headers" || allowed[path.Ext(rel)] {
+			return nil
+		}
+		return errors.New("site/" + rel + " would be published")
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}

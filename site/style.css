@@ -1,0 +1,151 @@
+/* The style sheet of the homepage and the sources page. System fonts only,
+   and no url() to another host (R681). */
+:root {
+  --bg: #14161c;
+  --surface: #1c1f27;
+  --raised: #232733;
+  --line: #2c3140;
+  --text: #eceef4;
+  --soft: #9aa1b3;
+  --accent: #c9b6ff;
+  --accent-ink: #1a1230;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+img { max-width: 100%; height: auto; display: block; }
+h1, h2 { line-height: 1.15; letter-spacing: -0.02em; margin: 0; }
+h1 { font-size: clamp(2.4rem, 6vw, 4rem); }
+h2 { font-size: clamp(1.7rem, 3.6vw, 2.4rem); }
+p { margin: 0; }
+
+.wrap { max-width: 1130px; margin: 0 auto; padding: 0 24px; }
+.wrap.narrow { max-width: 760px; }
+.fine { color: var(--soft); font-size: 0.9rem; }
+.lead { color: var(--soft); font-size: 1.25rem; }
+
+/* The top bar */
+.bar {
+  position: sticky; top: 0; z-index: 5;
+  background: rgba(20, 22, 28, 0.85);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.bar-in {
+  max-width: 1130px; margin: 0 auto; padding: 0 24px; height: 60px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 650; }
+.brand:hover { text-decoration: none; }
+.brand img { border-radius: 7px; }
+.bar nav { display: flex; align-items: center; gap: 28px; }
+.bar nav a { color: var(--soft); font-size: 0.95rem; }
+.bar nav a:hover { color: var(--text); text-decoration: none; }
+.bar nav a.button { color: var(--accent-ink); }
+
+/* Buttons */
+.button {
+  display: inline-block; padding: 14px 28px; border-radius: 12px;
+  background: var(--accent); color: var(--accent-ink);
+  font-weight: 650; font-size: 1.05rem;
+  transition: background-color 0.2s ease;
+}
+.button:hover { background: #ddd0ff; text-decoration: none; }
+.button.small { padding: 7px 16px; font-size: 0.9rem; border-radius: 9px; }
+
+/* The parts, with a lot of room between them */
+section { padding: 72px 0; }
+.hero { padding-top: 120px; text-align: center; }
+.hero .wrap.narrow > * + * { margin-top: 28px; }
+.hero-icon { margin: 0 auto; border-radius: 22%; }
+.hero .stage { margin-top: 96px; }
+.blocks { padding-top: 96px; }
+.features .feature { padding: 96px 0; }
+.privacy, .faq, .get { padding: 120px 0; }
+.privacy .wrap > * + *, .faq h2 { margin-top: 28px; }
+.privacy p { color: var(--soft); font-size: 1.15rem; }
+.get { text-align: center; }
+.get .wrap > * + * { margin-top: 28px; }
+
+.stage {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 28px;
+  padding: 40px; display: flex; justify-content: center;
+}
+.stage img { border-radius: 14px; border: 1px solid var(--line); }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
+  padding: 36px 32px; transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.panel:hover { border-color: var(--accent); background: var(--raised); }
+.panel h2 { font-size: 1.4rem; margin-bottom: 14px; }
+.panel p { color: var(--soft); }
+
+.feature { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+.feature:nth-child(even) .words { order: 2; }
+.feature .words > * + * { margin-top: 18px; }
+.feature .words p { color: var(--soft); font-size: 1.15rem; max-width: 420px; }
+
+/* The questions */
+.faq details { border-bottom: 1px solid var(--line); padding: 22px 0; }
+.faq summary {
+  cursor: pointer; list-style: none; font-weight: 600; font-size: 1.1rem;
+  display: flex; justify-content: space-between; gap: 24px;
+  transition: color 0.2s ease;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; color: var(--accent); font-size: 1.4rem; line-height: 1; }
+.faq details[open] summary::after { content: "\2212"; }
+.faq summary:hover { color: var(--accent); }
+.faq details p { color: var(--soft); margin-top: 14px; }
+
+/* The footer */
+.foot { border-top: 1px solid var(--line); padding: 40px 0 56px; }
+.foot-in {
+  max-width: 1130px; margin: 0 auto; padding: 0 24px;
+  display: flex; flex-wrap: wrap; gap: 12px 36px; justify-content: center;
+}
+.foot a { color: var(--soft); font-size: 0.95rem; }
+.foot a:hover { color: var(--text); }
+
+/* The sources page: a text column and its parts */
+.doc { max-width: 760px; margin: 0 auto; padding: 96px 24px 120px; }
+.doc h1 { font-size: 2.4rem; margin-bottom: 40px; }
+.doc h2 { font-size: 1.7rem; margin: 80px 0 24px; }
+.doc h3 { font-size: 1.25rem; margin: 56px 0 14px; letter-spacing: -0.01em; }
+.doc p, .doc li { color: #c4c9d6; overflow-wrap: anywhere; }
+.doc p + p { margin-top: 18px; }
+.doc ul { padding-left: 22px; }
+.doc li + li { margin-top: 10px; }
+.doc li p { margin-top: 10px; }
+.doc code { background: var(--surface); border-radius: 5px; padding: 1px 6px; font-size: 0.9em; }
+
+/* Moving parts: only with the script, and only when the person has not asked
+   for less motion. With either missing, every part shows. */
+@media (prefers-reduced-motion: no-preference) {
+  .js .reveal { opacity: 0; transform: translateY(40px); transition: opacity 0.7s ease, transform 0.7s ease; }
+  .js .reveal.shown { opacity: 1; transform: none; }
+}
+
+@media (max-width: 860px) {
+  .grid3, .feature { grid-template-columns: 1fr; }
+  .feature { gap: 32px; }
+  .feature:nth-child(even) .words { order: 0; }
+  .stage { padding: 20px; border-radius: 20px; }
+  .hero { padding-top: 72px; }
+  .bar nav { gap: 16px; }
+}

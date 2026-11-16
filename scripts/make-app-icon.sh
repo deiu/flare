@@ -33,6 +33,10 @@ done
 iconutil -c icns -o app/Resources/AppIcon.icns "$iconset"
 cp "$master" docs/design/ui/renders/app-icon.png
 
+# The homepage shows the icon at most 256 pixels wide.
+mkdir -p site/images
+sips -Z 256 "$master" --out site/images/icon.png >/dev/null
+
 # The MCP server announces the icon to its clients as a data URI, so it
 # embeds two small copies (internal/agent/mcp.go). They are made here so that
 # a new master keeps them in step.

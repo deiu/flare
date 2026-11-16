@@ -198,7 +198,7 @@ func theAgentTabRenders(on: Bool, refused: Bool, name: String) async throws {
 
 /// setupText is what `flare-engine agent setup` prints for the engine of an
 /// app in /Applications (internal/agent/setup.go), without its last line end.
-private let setupText = """
+let setupText = """
     Connect your agent to Flare with one of these. Flare does not edit these files.
 
     Claude Code (run in a terminal):

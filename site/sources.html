@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data sources and licenses · Flare</title>
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+<div class="bar-in">
+<a class="brand" href="index.html"><img src="images/icon.png" alt="" width="28" height="28">Flare</a>
+<nav>
+<a href="index.html#features">Features</a>
+<a href="index.html#faq">FAQ</a>
+<a class="button small" href="index.html#download">Download</a>
+</nav>
+</div>
+</header>
+<main class="doc">
+<h1>Flare feed: data sources and licenses</h1>
+<p>The Flare pipeline makes this feed from the sources below. Flare converts and changes the data of each source: it reads the records, keeps only the fields that Flare needs, changes their format, joins records of more than one source and computes its own severity levels. The data in this feed is therefore not the original data of a source, except a value that the entry of its source below says is kept as published.</p>
+<p>No source endorses Flare, and no source checked this feed. Flare uses no logo of any source.</p>
+<h2>The license of each shard</h2>
+<p>A shard holds the data of the sources named here, under their licenses. A shard name that ends in <code>-*</code> is a family: one shard for each release, for example <code>ubuntu-24.04-lts</code>, <code>ubuntu-pro-18.04-lts</code> or <code>alpine-v3.20</code>.</p>
+<ul>
+<li><code>ubuntu-*</code>: Ubuntu Security Notices. The converted data of these shards is offered under CC BY-SA 4.0 (<a href="https://creativecommons.org/licenses/by-sa/4.0/">https://creativecommons.org/licenses/by-sa/4.0/</a>).</li>
+<li><code>alpine-*</code>: Alpine Security Database. The converted data of these shards is offered under CC BY-SA 4.0 (<a href="https://creativecommons.org/licenses/by-sa/4.0/">https://creativecommons.org/licenses/by-sa/4.0/</a>).</li>
+<li><code>debian-*</code>: Debian Security Tracker.</li>
+<li><code>npm</code>, <code>pypi</code>, <code>go</code>, <code>crates.io</code>, <code>maven</code>, <code>rubygems</code>, <code>packagist*</code>, <code>vscode</code>: records that OSV.dev collects. Each record keeps the license of the database that it comes from, and the prefix of its ID names that database: <code>GHSA-</code> GitHub Advisory Database, <code>PYSEC-</code> PyPA Advisory Database, <code>GO-</code> Go Vulnerability Database, <code>OSV-</code> OSS-Fuzz, <code>RUSTSEC-</code> RustSec Advisory Database, <code>MAL-</code> OpenSSF Malicious Packages, <code>DRUPAL-</code> Drupal Advisory Database. The <code>packagist*</code> family also holds the shard <code>packagist-https---packages.drupal.org-8</code>, whose records are the <code>DRUPAL-</code> records of the Drupal Advisory Database (MIT).</li>
+<li><code>homebrew</code>: Homebrew Advisory Database.</li>
+<li><code>flare-runtime</code>: Node.js Security Working Group, Node.js Release Index and CVE List.</li>
+<li><code>flare-macapp</code> and <code>flare-browser-extension</code>: CVE List.</li>
+<li><code>flare-apple-os</code>: SOFA.</li>
+<li><code>kev</code>: CISA KEV Catalog, SOFA (the notes that attackers use a flaw in Apple software) and Chrome Releases blog.</li>
+<li><code>epss</code> and <code>epss-debian</code>, <code>epss-alpine</code>: EPSS.</li>
+<li><code>severity</code> and <code>severity-debian</code>, <code>severity-alpine</code>: CVE List and NVD (the CVSS vectors as published, with Flare&#39;s own severity level computed from them). The <code>-debian</code> and <code>-alpine</code> shards hold the data of the CVEs that only Debian or only Alpine records name.</li>
+<li><code>signals</code>: the data of <code>kev</code>, <code>epss</code> and <code>severity</code> together, for apps of an older build.</li>
+<li><code>eol</code>: endoflife.date.</li>
+<li><code>mapping</code>: Flare&#39;s own product mapping. It holds no data of a source.</li>
+<li><code>apps</code>: Flare&#39;s own app guidance (<code>mapping/apps.yaml</code>). It holds no data of a source.</li>
+</ul>
+<h2>Data that the feed leaves out</h2>
+<p>The feed does not carry every entry of its sources. The pipeline leaves out an entry only when a fact of the source record shows that the entry cannot apply to a container or to the programs of a Mac. It never guesses.</p>
+<ul>
+<li>Debian and Alpine entries for the Linux kernel and its tools (the sources <code>linux</code>, <code>linux-&lt;version&gt;</code>, <code>linux-lts</code>, <code>linux-virt</code>, <code>linux-edge</code> and <code>linux-grsec</code>). A container uses the kernel of its host.</li>
+<li>Debian entries for firmware, boot loaders and kernel modules that a container does not run (<code>intel-microcode</code>, <code>amd64-microcode</code>, <code>firmware-nonfree</code>, <code>shim</code>, <code>zfs-linux</code> and <code>nvidia-open-gpu-kernel-modules</code>).</li>
+<li>Debian entries that the Debian Security Tracker rates <code>unimportant</code>.</li>
+<li>Alpine entries whose only fix is the version <code>0-r0</code>: the Alpine Security Database says that no version of that release was ever affected.</li>
+</ul>
+<p>Flare also stores some entries in a shorter form, with the same meaning: a listed version that a range of the same entry already covers is not repeated, and a malicious package record leaves out the values that Flare can derive from the record (its link from the ID, its summary from the package name). A CVE that no record in the feed names has no EPSS or severity row.</p>
+<h2>Sources</h2>
+<h3>OSV.dev</h3>
+<ul>
+<li>Flare takes: the advisory records of the ecosystems npm, PyPI, Go, crates.io, Maven, RubyGems, Packagist, VSCode, Debian, Ubuntu and Alpine. OSV.dev collects many of the databases below in one format.</li>
+<li>License: each record has the license of the database that it comes from.</li>
+<li>Credit: OSV.dev, <a href="https://osv.dev/">https://osv.dev/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://osv.dev/">https://osv.dev/</a></li>
+</ul>
+<h3>GitHub Advisory Database</h3>
+<ul>
+<li>Flare takes: the reviewed advisories (<code>GHSA-</code> IDs), through OSV.dev.</li>
+<li>License: CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: GitHub Advisory Database, <a href="https://github.com/advisories">https://github.com/advisories</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/github/advisory-database">https://github.com/github/advisory-database</a></li>
+</ul>
+<h3>PyPA Advisory Database</h3>
+<ul>
+<li>Flare takes: the advisories of Python packages (<code>PYSEC-</code> IDs), through OSV.dev.</li>
+<li>License: CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: Python Packaging Authority (PyPA) Advisory Database, <a href="https://github.com/pypa/advisory-database">https://github.com/pypa/advisory-database</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/pypa/advisory-database">https://github.com/pypa/advisory-database</a></li>
+</ul>
+<h3>Go Vulnerability Database</h3>
+<ul>
+<li>Flare takes: the reports of Go modules and the Go standard library (<code>GO-</code> IDs), with the vulnerable functions, through OSV.dev.</li>
+<li>License: CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: Go Vulnerability Database, <a href="https://vuln.go.dev/">https://vuln.go.dev/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://vuln.go.dev/">https://vuln.go.dev/</a></li>
+</ul>
+<h3>OSS-Fuzz</h3>
+<ul>
+<li>Flare takes: the reports of open source packages that OSS-Fuzz found (<code>OSV-</code> IDs), through OSV.dev.</li>
+<li>License: CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: OSS-Fuzz, <a href="https://github.com/google/oss-fuzz-vulns">https://github.com/google/oss-fuzz-vulns</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/google/oss-fuzz-vulns">https://github.com/google/oss-fuzz-vulns</a></li>
+</ul>
+<h3>RustSec Advisory Database</h3>
+<ul>
+<li>Flare takes: the advisories of Rust crates (<code>RUSTSEC-</code> IDs), through OSV.dev.</li>
+<li>License: CC0 1.0, <a href="https://creativecommons.org/publicdomain/zero/1.0/">https://creativecommons.org/publicdomain/zero/1.0/</a>; the records that the database marks CC BY 4.0 are under CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: RustSec Advisory Database, <a href="https://github.com/rustsec/advisory-db">https://github.com/rustsec/advisory-db</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/rustsec/advisory-db">https://github.com/rustsec/advisory-db</a></li>
+</ul>
+<h3>OpenSSF Malicious Packages</h3>
+<ul>
+<li>Flare takes: the reports of malicious packages (<code>MAL-</code> IDs), through OSV.dev.</li>
+<li>License: Apache License 2.0, <a href="https://www.apache.org/licenses/LICENSE-2.0">https://www.apache.org/licenses/LICENSE-2.0</a></li>
+<li>Credit: OpenSSF Malicious Packages, <a href="https://github.com/ossf/malicious-packages">https://github.com/ossf/malicious-packages</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/ossf/malicious-packages">https://github.com/ossf/malicious-packages</a></li>
+</ul>
+<h3>Drupal Advisory Database</h3>
+<ul>
+<li>Flare takes: the advisories of Drupal core and Drupal modules (<code>DRUPAL-</code> IDs), through OSV.dev.</li>
+<li>License: MIT (the permission notice is at the end of this file)</li>
+<li>Copyright: Copyright (c) 2025 Ackama</li>
+<li>Credit: Drupal Advisory Database, <a href="https://github.com/DrupalSecurityTeam/drupal-advisory-database">https://github.com/DrupalSecurityTeam/drupal-advisory-database</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/DrupalSecurityTeam/drupal-advisory-database">https://github.com/DrupalSecurityTeam/drupal-advisory-database</a></li>
+</ul>
+<h3>Ubuntu Security Notices</h3>
+<ul>
+<li>Flare takes: the Ubuntu security notices and CVE records of Canonical, through OSV.dev.</li>
+<li>License: CC BY-SA 4.0, <a href="https://creativecommons.org/licenses/by-sa/4.0/">https://creativecommons.org/licenses/by-sa/4.0/</a>; the converted data of the <code>ubuntu-*</code> shards is offered under the same license.</li>
+<li>Credit: Ubuntu Security Notices, Canonical Ltd., <a href="https://github.com/canonical/ubuntu-security-notices">https://github.com/canonical/ubuntu-security-notices</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/canonical/ubuntu-security-notices">https://github.com/canonical/ubuntu-security-notices</a></li>
+</ul>
+<h3>Alpine Security Database</h3>
+<ul>
+<li>Flare takes: the fixed versions of Alpine packages (secdb), through OSV.dev.</li>
+<li>License: CC BY-SA 4.0, <a href="https://creativecommons.org/licenses/by-sa/4.0/">https://creativecommons.org/licenses/by-sa/4.0/</a>; the converted data of the <code>alpine-*</code> shards is offered under the same license.</li>
+<li>Credit: Alpine Linux Security Database, <a href="https://secdb.alpinelinux.org/">https://secdb.alpinelinux.org/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://secdb.alpinelinux.org/">https://secdb.alpinelinux.org/</a></li>
+</ul>
+<h3>Debian Security Tracker</h3>
+<ul>
+<li>Flare takes: the Debian advisories and fixed versions (<code>DSA-</code>, <code>DLA-</code>, <code>DTSA-</code> and <code>DEBIAN-CVE-</code> IDs), through OSV.dev.</li>
+<li>Credit: Debian Security Tracker, <a href="https://security-tracker.debian.org/">https://security-tracker.debian.org/</a></li>
+</ul>
+<h3>Homebrew Advisory Database</h3>
+<ul>
+<li>Flare takes: the advisories of Homebrew formulae and casks.</li>
+<li>License: CC0 1.0, <a href="https://creativecommons.org/publicdomain/zero/1.0/">https://creativecommons.org/publicdomain/zero/1.0/</a></li>
+<li>Credit: Homebrew Advisory Database, <a href="https://github.com/Homebrew/advisory-database">https://github.com/Homebrew/advisory-database</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/Homebrew/advisory-database">https://github.com/Homebrew/advisory-database</a></li>
+</ul>
+<h3>Node.js Security Working Group</h3>
+<ul>
+<li>Flare takes: the vulnerabilities of the Node.js runtime (the <code>vuln/core</code> folder).</li>
+<li>License: MIT (the permission notice is at the end of this file)</li>
+<li>Copyright: Copyright (c) Node.js Foundation</li>
+<li>Credit: Node.js Security Working Group, <a href="https://github.com/nodejs/security-wg">https://github.com/nodejs/security-wg</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/nodejs/security-wg">https://github.com/nodejs/security-wg</a></li>
+</ul>
+<h3>Node.js Release Index</h3>
+<ul>
+<li>Flare takes: the list of released Node.js versions.</li>
+<li>License: CC BY 4.0, <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+<li>Credit: Node.js release index, OpenJS Foundation, <a href="https://nodejs.org/dist/index.json">https://nodejs.org/dist/index.json</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://nodejs.org/dist/index.json">https://nodejs.org/dist/index.json</a></li>
+</ul>
+<h3>CVE List</h3>
+<ul>
+<li>Flare takes: the CVE records of Mac apps, runtimes and browser extensions that the Flare mapping names, with the CVSS scores of the CNA.</li>
+<li>License: CVE Program Terms of Use, <a href="https://www.cve.org/Legal/TermsOfUse">https://www.cve.org/Legal/TermsOfUse</a></li>
+<li>Copyright: Copyright © 1999-2026, The MITRE Corporation</li>
+<li><p>The license text of the CVE Program Terms of Use:</p><p>CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Common Vulnerabilities and Exposures (CVE®). Any copy you make for such purposes is authorized provided that you reproduce MITRE&#39;s copyright designation and this license in any such copy.</p><p>DISCLAIMERS: ALL DOCUMENTS AND THE INFORMATION CONTAINED THEREIN PROVIDED BY MITRE ARE PROVIDED ON AN &#34;AS IS&#34; BASIS AND THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE MITRE CORPORATION, ITS BOARD OF TRUSTEES, OFFICERS, AGENTS, AND EMPLOYEES, DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION THEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p></li>
+<li>Credit: CVE List of the CVE Program, <a href="https://github.com/CVEProject/cvelistV5">https://github.com/CVEProject/cvelistV5</a></li>
+<li>CVE is a trademark of The MITRE Corporation.</li>
+<li>Flare converts and changes this data; the original is at <a href="https://github.com/CVEProject/cvelistV5">https://github.com/CVEProject/cvelistV5</a></li>
+</ul>
+<h3>NVD</h3>
+<ul>
+<li>Flare takes: the CVSS vector of the NVD, for CVEs whose CNA gave no score. The feed keeps the vector as the NVD published it and marks its source as <code>nvd</code>. The severity level next to it is Flare&#39;s own, computed from the vector; it is not an NVD value.</li>
+<li>Notice: This product uses the NVD API but is not endorsed or certified by the NVD.</li>
+<li>Credit: National Vulnerability Database (NVD), <a href="https://nvd.nist.gov/">https://nvd.nist.gov/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://nvd.nist.gov/">https://nvd.nist.gov/</a></li>
+</ul>
+<h3>CISA KEV Catalog</h3>
+<ul>
+<li>Flare takes: the CVEs that attackers use, with the date added and the ransomware note.</li>
+<li>License: CC0 1.0, <a href="https://creativecommons.org/publicdomain/zero/1.0/">https://creativecommons.org/publicdomain/zero/1.0/</a></li>
+<li>Credit: Known Exploited Vulnerabilities Catalog of CISA, <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">https://www.cisa.gov/known-exploited-vulnerabilities-catalog</a></li>
+<li>Use of the information does not mean that CISA or DHS endorses Flare.</li>
+<li>Flare converts and changes this data; the original is at <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">https://www.cisa.gov/known-exploited-vulnerabilities-catalog</a></li>
+</ul>
+<h3>EPSS</h3>
+<ul>
+<li>Flare takes: the EPSS score and percentile of each CVE.</li>
+<li>Credit: EPSS scores from FIRST, <a href="https://www.first.org/epss">https://www.first.org/epss</a></li>
+</ul>
+<h3>Chrome Releases blog</h3>
+<ul>
+<li>Flare takes: only facts: the CVE IDs of Chrome security fixes and whether Google says that attackers use a flaw.</li>
+<li>Credit: Chrome Releases blog, <a href="https://chromereleases.googleblog.com/">https://chromereleases.googleblog.com/</a></li>
+</ul>
+<h3>SOFA</h3>
+<ul>
+<li>Flare takes: the macOS and Safari security releases, the CVEs that each one fixes and the notes that attackers use a flaw.</li>
+<li>License: Apache License 2.0, <a href="https://www.apache.org/licenses/LICENSE-2.0">https://www.apache.org/licenses/LICENSE-2.0</a></li>
+<li>Copyright: Copyright © 2026 by Mac Admins Open Source</li>
+<li>Credit: SOFA (Simple Organized Feed for Apple Software Updates), <a href="https://sofa.macadmins.io/">https://sofa.macadmins.io/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://sofa.macadmins.io/">https://sofa.macadmins.io/</a></li>
+</ul>
+<h3>endoflife.date</h3>
+<ul>
+<li>Flare takes: the release cycles and end-of-life dates of Node.js, Python, Go, Debian, Ubuntu and Alpine.</li>
+<li>License: MIT (the permission notice is at the end of this file)</li>
+<li>Copyright: Copyright 2020 endoflife.date contributors</li>
+<li>Credit: endoflife.date, <a href="https://endoflife.date/">https://endoflife.date/</a></li>
+<li>Flare converts and changes this data; the original is at <a href="https://endoflife.date/">https://endoflife.date/</a></li>
+</ul>
+<h2>The MIT permission notice</h2>
+<p>This notice applies to the data of the sources above that are under the MIT license, each with its copyright line.</p>
+<p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &#34;Software&#34;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p>
+<p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+<p>THE SOFTWARE IS PROVIDED &#34;AS IS&#34;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+</main>
+<footer class="foot"><div class="foot-in"><a href="index.html">Back to the homepage</a></div></footer>
+</body>
+</html>
