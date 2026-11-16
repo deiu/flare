@@ -32,7 +32,7 @@ struct SourcesTab: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             // The list is taller than a 13 inch screen, and the Settings
-            // window takes the height of a tab when the tab shows (R296), so
+            // window takes the height of a tab when the tab shows (R296, R676), so
             // the tab has one fixed height and the list scrolls.
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

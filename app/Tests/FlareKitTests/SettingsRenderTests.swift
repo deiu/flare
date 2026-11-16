@@ -367,7 +367,8 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
 ])
 func theHealthTabRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter(output)
-    let tab = HealthTab(presenter: presenter, now: { now }).environment(\.scanNow, ScanNowAction {})
+    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+        .environment(\.scanNow, ScanNowAction {})
     let size = try await renderMeasured(tab, name: name)
     #expect(size.width == settingsWidth)
     // The last scan part; and the clear line or at least one more part,
@@ -554,7 +555,7 @@ func theHealthTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(change: String, name
     let now = saved.generated.addingTimeInterval(change == "failed scan" ? 120 * 3_600 : 5 * 60)
     presenter.apply(.output(saved), now: now)
     func tab() -> some View {
-        HealthTab(presenter: presenter, now: { now })
+        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
             .environment(\.scanNow, ScanNowAction {})
             .environment(\.colorScheme, .dark)
     }
@@ -640,15 +641,17 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
 // shows, and to its top for the gear (R676). The owner clicked the link next
 // to "Docker was not running" and landed in another group of the not checked
 // list. The Docker group is last, under the error lines and a long group,
-// so it is out of view at the top of a window of 300 points; the tab must scroll to it once it
-// appears, and back to the top when the navigation asks again while it shows.
+// so it is out of view at the top of a window of 300 points; the tab must
+// scroll to it once it appears, and back to the top when the navigation
+// asks again while it shows.
 @MainActor
 @Test func theHealthTabScrollsToThePartThatTheNavigationNames() async throws {
     var notChecked: [[String: String]] = (0..<30).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
          "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
     }
-    notChecked.append(["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    notChecked.append(
+        ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
     let json: [String: Any] = [
         "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
         "not_checked": notChecked,
@@ -661,21 +664,21 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     presenter.apply(.output(output), now: now)
     let navigation = SettingsNavigation(tab: .health)
     navigation.healthPart = footerPart(presenter.screen)
-    let window = NSHostingView(
+    let host = NSHostingView(
         rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
             .environment(\.colorScheme, .dark))
-    window.sizingOptions = []
+    host.sizingOptions = []
     // A scroll view scrolls only in a window; the window is never shown.
-    let host = NSWindow(
+    let window = NSWindow(
         contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
         backing: .buffered, defer: false)
-    host.contentView = window
+    window.contentView = host
     func offset() async throws -> CGFloat {
         for _ in 0..<50 {
-            window.layoutSubtreeIfNeeded()
+            host.layoutSubtreeIfNeeded()
             await Task.yield()
         }
-        return try #require(firstScroll(in: window)).contentView.bounds.origin.y
+        return try #require(firstScroll(in: host)).contentView.bounds.origin.y
     }
     let atDocker = try await offset()
     #expect(atDocker > 250, "the tab did not scroll to the Docker group: \(atDocker)")
@@ -694,10 +697,12 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     let store = DictStore()
     ScanReasonRecord(generated: scan, reasons: [.feed, .code]).save(to: store)
     let with = try await renderMeasured(
-        HealthTab(presenter: presenter, now: { now }, store: store).environment(\.scanNow, ScanNowAction {}),
+        HealthTab(presenter: presenter, now: { now }, store: store, navigation: SettingsNavigation())
+            .environment(\.scanNow, ScanNowAction {}),
         name: "settings-health-reason")
     let without = try await renderMeasured(
-        HealthTab(presenter: presenter, now: { now }).environment(\.scanNow, ScanNowAction {}),
+        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+            .environment(\.scanNow, ScanNowAction {}),
         name: "settings-health-clear-no-reason")
     #expect(with.width == settingsWidth)
     // The reason line adds one line of 12 point text.

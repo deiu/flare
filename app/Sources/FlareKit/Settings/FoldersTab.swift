@@ -32,7 +32,8 @@ struct FoldersTab: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             // The Settings window takes the height of a tab when the tab
-            // shows, and does not grow when the tab grows later. The folders
+            // shows, and R296 saw it not grow when the tab grows later (on
+            // macOS 15 it follows the tab, R676). The folders
             // come from the engine after the tab shows, and an add or a
             // problem line comes after an action, so the tab has one fixed
             // height, and the list scrolls when it is taller than the rest
@@ -79,7 +80,7 @@ struct FoldersTab: View {
 
     /// The height of the tab in points: the add row, three folders and a
     /// refused change with its command show whole, or seven folders with no
-    /// problem (ruling R296), and the worktree switch under them (R660). A
+    /// problem (rulings R296 and R676), and the worktree switch under them (R660). A
     /// problem of the switch shows under the switch, and the list above
     /// it scrolls.
     static let height: CGFloat = 470

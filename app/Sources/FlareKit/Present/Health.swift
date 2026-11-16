@@ -179,18 +179,15 @@ func footerPart(_ screen: Screen) -> HealthPart {
 
 /// shownPart is `part` when the Health tab shows it on `page`, else the
 /// top (R676): a scan after the footer line can remove the part, and the
-/// tab then opens at its top, not where the scroll happened to be. The
-/// parts below the Last scan section show only after a scan, on a page
-/// that is not clear.
+/// tab then opens at its top, not where the scroll happened to be.
 func shownPart(_ part: HealthPart, on page: HealthPage) -> HealthPart {
-    let partsShow = page.lastScan != nil && !page.isClear
     switch part {
     case .top:
         return .top
     case .failedAreas:
-        return partsShow && !page.failedAreas.isEmpty ? part : .top
+        return page.failedAreas.isEmpty ? .top : part
     case .notChecked(let reason):
-        return partsShow && page.notChecked.contains { $0.reason == reason } ? part : .top
+        return page.notChecked.contains { $0.reason == reason } ? part : .top
     }
 }
 

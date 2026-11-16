@@ -33,7 +33,8 @@ struct AgentTab: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             // The Settings window takes the height of a tab when the tab
-            // shows, and does not grow when the tab grows later. The setup
+            // shows, and R296 saw it not grow when the tab grows later (on
+            // macOS 15 it follows the tab, R676). The setup
             // lines come from the engine after the tab shows, and a problem
             // line with its command comes after an action, so the tab has
             // one fixed height, and the part below the switch scrolls when
@@ -58,7 +59,7 @@ struct AgentTab: View {
 
     /// The height of the tab in points: the switch row and the setup lines
     /// of an engine in /Applications show whole with a little room left,
-    /// and the window stays on a 13 inch screen (ruling R296).
+    /// and the window stays on a 13 inch screen (rulings R296 and R676).
     static let height: CGFloat = 580
 
     /// stateWords says whether access is on, and since when. The date and

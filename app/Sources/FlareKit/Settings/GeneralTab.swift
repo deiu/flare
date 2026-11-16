@@ -184,8 +184,9 @@ struct FollowingSummaryRow: View {
 /// the button of the popover line (R198). It replaces the separate state
 /// row of R239, which would say the same thing twice.
 ///
-/// The Settings window takes the height of a tab when the tab shows and
-/// does not grow later (R296). The macOS line comes and goes with the switch
+/// The Settings window takes the height of a tab when the tab shows, and
+/// R296 saw it not grow later (on macOS 15 it follows the tab, R676). The
+/// macOS line comes and goes with the switch
 /// and the permission, so the row holds hidden copies of its tallest states
 /// and keeps one height in every state; nothing is cut when the person
 /// turns the switch on with the window open. The spare height is under the

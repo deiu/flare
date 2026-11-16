@@ -18,7 +18,7 @@ struct HealthTab: View {
     /// Where the reasons of the last scan are kept (R592); nil shows none.
     var store: (any ChoiceStore)?
     /// The window's navigation, which holds the part to scroll to (R676).
-    @ObservedObject var navigation = SettingsNavigation()
+    @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
         // The ages are words such as "2 min ago", so the tab draws them

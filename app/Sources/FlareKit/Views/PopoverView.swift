@@ -403,14 +403,8 @@ public struct PopoverView: View {
         .frame(minHeight: 48)
     }
 
-    /// showSettings brings Flare to the front and then opens the Settings
-    /// window (ruling R193), because an app with no Dock icon (LSUIElement)
-    /// does not come to the front by itself, and the window would open
-    /// behind the window that the person used last. If the owner's check
-    /// shows the window behind other windows, the fallback is
-    /// `NSApp.setActivationPolicy(.regular)` before the activation, and
-    /// `.accessory` again when the Settings window closes; a Window scene in
-    /// place of the Settings scene does not change the activation.
+    /// showSettings opens the Settings window from the gear, with the Health
+    /// tab at its top (R676).
     private func showSettings() {
         presentSettings(at: .top)
     }
@@ -418,6 +412,15 @@ public struct PopoverView: View {
     /// presentSettings opens the Settings window with its Health tab set to
     /// scroll to `part` (R676). The gear opens at the top, so a Health tab
     /// never opens where an earlier link left it.
+    ///
+    /// It brings Flare to the front before it opens the window (ruling
+    /// R193), because an app with no Dock icon (LSUIElement) does not come
+    /// to the front by itself, and the window would open behind the window
+    /// that the person used last. If the owner's check shows the window
+    /// behind other windows, the fallback is
+    /// `NSApp.setActivationPolicy(.regular)` before the activation, and
+    /// `.accessory` again when the Settings window closes; a Window scene in
+    /// place of the Settings scene does not change the activation.
     private func presentSettings(at part: HealthPart) {
         settings?.healthPart = part
         NSApp.activate()
