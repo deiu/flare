@@ -208,6 +208,60 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("a thing that the check could not check keeps its hidden and marked findings", func(t *testing.T) {
+		webHidden := found(usedImage("web:1"), "CVE-13", finding.Hidden)
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web, webHidden}, marked: []finding.Finding{webMarked}}.output(t)
+		dockerOff := []inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}
+		check := scanOf{at: checkAt, kept: []finding.Finding{zed, web}, notChecked: map[string]string{
+			idOf(zed): things.NotCheckedScanIncomplete, idOf(web): inventory.ReasonDockerNotRunning,
+		}, nc: dockerOff}.output(t)
+		out := merged(t, saved, check, AreaDocker)
+		if !slices.Contains(keysOf(out.Findings), webHidden.Key) {
+			t.Errorf("findings = %q, want the hidden finding of the web entry kept", keysOf(out.Findings))
+		}
+		if !slices.Contains(keysOf(out.Marked), webMarked.Key) {
+			t.Errorf("marked = %q, want the marked finding of the web entry kept", keysOf(out.Marked))
+		}
+	})
+
+	t.Run("a thing ignored whole stays ignored only where the check could not read", func(t *testing.T) {
+		lockOnly := markedBy(found(lockPkg("/code/lib/package-lock.json"), "CVE-14", finding.Top))
+		for _, tt := range []struct {
+			name   string
+			area   string
+			marked finding.Finding
+			nc     []inventory.NotChecked
+			failed []string
+			kept   bool
+		}{
+			{"a Docker entry while Docker is off", AreaDocker, dbMarked,
+				[]inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}, nil, true},
+			{"a Docker entry that a check with Docker on no longer finds", AreaDocker, dbMarked, nil, nil, false},
+			{"a repo whose chosen folder is gone", AreaCode, lockOnly,
+				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "code", Location: "/code", Reason: inventory.ReasonFolderNotFound}}, nil, true},
+			{"a repo outside the folder that is gone", AreaCode, lockOnly,
+				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "other", Location: "/other", Reason: inventory.ReasonFolderNotFound}}, nil, false},
+			{"a repo while the code area failed", AreaCode, lockOnly, nil, []string{AreaCode}, true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				saved := scanOf{at: savedAt, active: []finding.Finding{zed}, marked: []finding.Finding{tt.marked}}.output(t)
+				check := scanOf{at: checkAt, kept: []finding.Finding{zed}, notChecked: zedOnly, nc: tt.nc}.output(t)
+				check.FailedAreas = tt.failed
+				out := merged(t, saved, check, tt.area)
+				if got := slices.Contains(keysOf(out.Marked), tt.marked.Key); got != tt.kept {
+					t.Errorf("marked holds the ignored finding: %v, want %v", got, tt.kept)
+				}
+				var ignored []things.Ignored
+				if err := json.Unmarshal(out.Ignored, &ignored); err != nil {
+					t.Fatal(err)
+				}
+				if got := slices.ContainsFunc(ignored, func(ig things.Ignored) bool { return ig.ID == idOf(tt.marked) }); got != tt.kept {
+					t.Errorf("ignored holds the thing: %v, want %v", got, tt.kept)
+				}
+			})
+		}
+	})
+
 	t.Run("a not checked thing that the saved scan lacks comes from the check", func(t *testing.T) {
 		saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
 		check := scanOf{at: checkAt, kept: []finding.Finding{zed, api}, notChecked: map[string]string{

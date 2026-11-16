@@ -102,8 +102,28 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 		list = append(list, fromCheck[id])
 	}
 
-	active := mergeFindings(saved.Findings, check.Findings, area, carried)
-	marked := mergeFindings(saved.Marked, check.Marked, area, carried)
+	// A saved thing that the check could not check keeps every finding and
+	// every marked finding that builds it, of any tier, matched by the
+	// thing that each finding builds and not only by its finding_keys,
+	// which hold no hidden or marked key. A thing that the person ignored
+	// whole has no thing in either list, so its marked findings stay when
+	// the check holds nothing of it and could not read its place. Both
+	// follow the anti-goal that a check never shows less than the saved
+	// output (spec 2) and hide-only-on-evidence: a place that was not read
+	// is no evidence (controller ruling on the Task 1 review).
+	inCheck := map[string]bool{}
+	for _, t := range checkList {
+		inCheck[t.ID] = true
+	}
+	for _, f := range slices.Concat(check.Findings, check.Marked) {
+		inCheck[thingIDOf(f)] = true
+	}
+	carry := func(f finding.Finding) bool { return carried[f.Key] || keepSaved[thingIDOf(f)] }
+	carryMarked := func(f finding.Finding) bool {
+		return carry(f) || (!inCheck[thingIDOf(f)] && placeUnread(check, area, f))
+	}
+	active := mergeFindings(saved.Findings, check.Findings, area, carry)
+	marked := mergeFindings(saved.Marked, check.Marked, area, carryMarked)
 	nc := []inventory.NotChecked{}
 	for _, e := range saved.NotChecked {
 		if areaOf(e.Kind) != area {
@@ -172,11 +192,42 @@ func flatThingsOf(out finding.Output) ([]things.Thing, error) {
 	return things.Flatten(list), nil
 }
 
+// thingIDOf gives the ID of the thing that a finding builds.
+func thingIDOf(f finding.Finding) string {
+	id, _, _ := things.IDOf(f)
+	return id
+}
+
+// placeUnread says whether the check could not read the place of a saved
+// finding of the area: the area failed as a whole, Docker did not run (for
+// an image; a Dockerfile is read without Docker), or a chosen folder that
+// holds its path is gone, cannot be read or is a cloud folder that the walk
+// does not enter. These are the reasons that checkedPlace gives a thing
+// whose place the scan did not read (rulings R290 and R293).
+func placeUnread(check finding.Output, area string, f finding.Finding) bool {
+	if slices.Contains(check.FailedAreas, area) {
+		return true
+	}
+	for _, e := range check.NotChecked {
+		switch e.Reason {
+		case inventory.ReasonDockerNotRunning:
+			if f.Component.Kind == inventory.KindImagePackage {
+				return true
+			}
+		case inventory.ReasonFolderNotFound, inventory.ReasonFolderNotReadable, inventory.ReasonCloudFolderNotWalked:
+			if overlaps(e.Location, f.Component.Location.Path) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // mergeFindings gives the findings of the area from the check, and from the
-// saved output those of the other areas and those whose key is in carried,
-// the keys of the saved things that the check could not check. A key is
-// there once, and the list is sorted by key, as Run sorts it.
-func mergeFindings(saved, check []finding.Finding, area string, carried map[string]bool) []finding.Finding {
+// saved output those of the other areas and those of the area that carry
+// keeps. A key is there once, and the list is sorted by key, as Run sorts
+// it.
+func mergeFindings(saved, check []finding.Finding, area string, carry func(finding.Finding) bool) []finding.Finding {
 	out := []finding.Finding{}
 	have := map[string]bool{}
 	for _, f := range check {
@@ -186,7 +237,7 @@ func mergeFindings(saved, check []finding.Finding, area string, carried map[stri
 		}
 	}
 	for _, f := range saved {
-		if (areaOf(f.Component.Kind) != area || carried[f.Key]) && !have[f.Key] {
+		if (areaOf(f.Component.Kind) != area || carry(f)) && !have[f.Key] {
 			out = append(out, f)
 			have[f.Key] = true
 		}
