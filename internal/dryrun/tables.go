@@ -57,6 +57,9 @@ var TableClasses = map[string]TableClass{
 	"things_done":     ClassScan,
 	"docker_files":    ClassScan,
 	"things_tomorrow": ClassScan, // keyed by thing ID, which holds the repo path
+	// The first sight of each image flaw: the copy has no stored finding,
+	// so the baseline scan of the run starts the clock again (R688).
+	"image_flaws_shown": ClassScan,
 
 	// Owner choices: marks (the key scope holds a finding key with the repo
 	// path) and the ignores of a whole thing (thing ID, place and keys hold

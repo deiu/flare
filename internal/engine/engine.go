@@ -623,11 +623,34 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		pythonCycles = nil
 	}
 	finding.ApplyCommandLineToolsPython(fs, comps, pythonCycles)
+	// A pull that cannot fix an image flaw gets another step, and rule 2
+	// lowers its tier (R686, R687). The pass runs before storeFindings,
+	// because the stored JSON of a finding, and the facts that FactsOf gives
+	// a mark and a sent row from it, must see the rule as the list does. The
+	// clock of rule 2 is the first sight of each flaw on each tag (R688),
+	// which a scan that saves writes below. A sight that cannot be read
+	// leaves rule 2 out, the side of doubt, and rule 1 still applies.
+	firstShown := map[finding.ImageFlaw]time.Time{}
+	if rows, err := db.ImageFlawsShown(); err != nil {
+		firstShown = nil
+		out.Errors = append(out.Errors, fmt.Sprintf("the first sight of the image flaws could not be read, so no pull waits for a new copy: %v", err))
+	} else {
+		for _, r := range rows {
+			firstShown[finding.ImageFlaw{Ref: r.Ref, Flaw: r.Flaw}] = r.FirstShown
+		}
+	}
+	if err := finding.ApplyPullAdvice(fs, db.EOL, firstShown, time.Local); err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the end-of-life data of image tags could not be read, so their pull steps stay: %v", err))
+	}
 
 	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	// storeFindings has set FirstSeen from the stored findings, so the first
+	// sight of each image flaw is taken here and written once the scan knows
+	// that it saves its state.
+	imageSights := imageFlawsShown(fs)
 	// The use of files is a cache of facts, as the inputs are, so every scan
 	// stores it. A scan of other folders stores no row (R574), and only drops
 	// the rows under no folder of the owner.
@@ -676,6 +699,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if saves && (len(marksState.carry) > 0 || len(marksState.keys) > 0) {
 		if err := db.UpdateThingMarks(marksState.carry, marksState.keys); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the thing marks were not updated: %v", err))
+		}
+	}
+	// Only a scan that saves writes the first sight of each image flaw: a
+	// dry scan showed nothing that the person keeps (R688). Only a scan that
+	// covered the images drops the sights that it did not show, so Docker
+	// off and a check of another area keep the clock. A failed write keeps
+	// the rows of the last scan that wrote them, so it is an error line.
+	if saves {
+		if err := db.SaveImageFlawsShown(imageSights, dockerCov.images); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("the first sight of the image flaws was not saved: %v", err))
 		}
 	}
 	// The code area and the docker area both list a skipped worktree, so

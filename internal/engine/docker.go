@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
+	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
 	"github.com/deiu/flare/internal/things"
@@ -171,6 +172,36 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 		}
 	}
 	return out, nc, rows, nil
+}
+
+// imageFlawsShown gives the first sight of each flaw on each image tag that
+// fs shows: for each image package finding with a tier other than hidden,
+// the earliest FirstSeen of its tag and flaw (R688). A hidden finding makes
+// no thing (things.Build), so the person never saw it and a pull after it
+// says nothing about it: the sights are the findings of the Docker entries
+// (R687).
+func imageFlawsShown(fs []finding.Finding) []edb.ImageFlawRow {
+	first := map[finding.ImageFlaw]time.Time{}
+	for _, f := range fs {
+		if f.Component.Kind != inventory.KindImagePackage || f.Tier == finding.Hidden {
+			continue
+		}
+		k := finding.ImageFlaw{Ref: f.Component.Location.ImageRef, Flaw: f.VulnID}
+		if t, ok := first[k]; !ok || f.FirstSeen.Before(t) {
+			first[k] = f.FirstSeen
+		}
+	}
+	rows := make([]edb.ImageFlawRow, 0, len(first))
+	for k, t := range first {
+		rows = append(rows, edb.ImageFlawRow{Ref: k.Ref, Flaw: k.Flaw, FirstShown: t})
+	}
+	slices.SortFunc(rows, func(a, b edb.ImageFlawRow) int {
+		if c := strings.Compare(a.Ref, b.Ref); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Flaw, b.Flaw)
+	})
+	return rows
 }
 
 // mergeRefs returns refs with each ref of old that it lacks added.
