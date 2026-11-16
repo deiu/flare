@@ -296,7 +296,7 @@ public struct PopoverView: View {
         case .quit: quit()
         case .openCard:
             switch keyCard?.main {
-            case .details?: if let card = keyCard { router.stack.append(.detail(card.thing.id)) }
+            case .details?: if let card = keyCard { openCardDetails(card.thing.id) }
             case .next?: checks?.dismissHeld()
             case nil: break
             }
@@ -353,6 +353,16 @@ public struct PopoverView: View {
             let shownAt = presenter.output?.partTime(of: thing.kind) ?? .distantPast
             Task { await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil }) }
         }
+    }
+
+    /// openCardDetails opens the view of "Details" on the card. The Docker
+    /// group view starts again with the entry of the card open and no result
+    /// (controller ruling on Task 5); Back from an entry keeps its state.
+    private func openCardDetails(_ id: Thing.ID) {
+        if presenter.thing(id)?.kind == dockerGroupKind {
+            router.docker = DockerViewState()
+        }
+        router.stack.append(.detail(id))
     }
 
     /// entryIgnore gives the "Ignore" of the detail view of a Docker entry
@@ -462,7 +472,7 @@ public struct PopoverView: View {
                 checks?.dismissHeld()
                 if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
             },
-            open: { router.stack.append(.detail(thing.id)) },
+            open: { openCardDetails(thing.id) },
             ignore: ignore.map { controller in
                 {
                     // An Ignore moves the card on (R547), so a held card
@@ -535,7 +545,12 @@ public struct PopoverView: View {
         return VStack(alignment: .leading, spacing: 0) {
             header(back: true, title: "Docker images", count: group.entries.count)
             Rule()
-            CappedScroll(maxHeight: Self.maxScrollHeight) {
+            // The open entry comes into view when the view shows, so the entry
+            // of the card is in sight also when it is far down the order of
+            // R569 (controller ruling on Task 5).
+            CappedScroll(
+                maxHeight: Self.maxScrollHeight, scrollTo: DockerGroupView.shownOpen(router.docker.open, in: group)
+            ) {
                 DockerGroupView(
                     group: group, ignored: ignoredEntries, openDetail: { router.stack.append(.detail($0)) },
                     ignore: ignore.map { controller in { entry in Task { await controller.ignore(entry) } } },
@@ -543,7 +558,7 @@ public struct PopoverView: View {
                     // The check of an entry runs as in its detail view: no
                     // card holds it, so no tab and no group.
                     checkAgain: checks == nil ? nil : { entry in checkAgain(entry)?() },
-                    check: { checks?.state(for: $0) })
+                    check: { checks?.state(for: $0) }, state: $router.docker)
             }
         }
     }
@@ -889,13 +904,24 @@ struct GearMenu: View {
 struct CappedScroll<Content: View, CapBase: View>: View {
     let maxHeight: CGFloat
     var shrinks = false
+    /// The ID of a view of the content that the scroll brings into view when
+    /// it shows (the open entry of the Docker group view), or nil.
+    var scrollTo: AnyHashable?
     @ViewBuilder let capBase: () -> CapBase
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         CappedHeight(maxHeight: maxHeight, shrinks: shrinks) {
-            ScrollView {
-                content()
+            // The reader adds no layout of its own, so the scroll keeps its
+            // ideal height (R662). With no anchor the scroll moves only as
+            // far as it must, so a view already in sight stays put.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content()
+                }
+                .onAppear {
+                    if let scrollTo { proxy.scrollTo(scrollTo) }
+                }
             }
             // The base is laid out only to be measured: it is never drawn,
             // never hit and never read by VoiceOver. It is placed with no room;
@@ -909,8 +935,11 @@ struct CappedScroll<Content: View, CapBase: View>: View {
 
 extension CappedScroll where CapBase == EmptyView {
     /// Makes a scroll whose cap is `maxHeight` alone.
-    init(maxHeight: CGFloat, shrinks: Bool = false, @ViewBuilder content: @escaping () -> Content) {
-        self.init(maxHeight: maxHeight, shrinks: shrinks, capBase: { EmptyView() }, content: content)
+    init(
+        maxHeight: CGFloat, shrinks: Bool = false, scrollTo: AnyHashable? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(maxHeight: maxHeight, shrinks: shrinks, scrollTo: scrollTo, capBase: { EmptyView() }, content: content)
     }
 }
 

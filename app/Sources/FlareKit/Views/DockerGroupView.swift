@@ -8,8 +8,9 @@ import SwiftUI
 // FROM lines that Flare cannot check. A row gives the entry's title, its
 // reason and where it is, and its effort; a click opens it in place, with
 // its commands, its folder lines, its steps, "Details", "Check again" and
-// "Ignore", and closes the entry that was open. No button runs a command: a
-// command only copies, with the folder to run it in.
+// "Ignore", and closes the entry that was open. The view opens with the
+// entry of the group card open (controller ruling on Task 5). No button runs
+// a command: a command only copies, with the folder to run it in.
 
 /// DockerGroupView is the body of the group view. The popover gives it the
 /// header and the scroll area, as for the list of flaws.
@@ -29,26 +30,19 @@ struct DockerGroupView: View {
     let checkAgain: ((Thing) -> Void)?
     /// What the check of an entry says, by the entry's ID.
     let check: (Thing.ID) -> CheckState?
+    /// The open entry, the last check and the row of the images that Flare
+    /// cannot check. The popover keeps it in its router, so the view keeps
+    /// it across Back (controller ruling on Task 5); a render test gives a
+    /// constant.
+    @Binding var state: DockerViewState
 
-    /// The entry that the person opened, or nil when they closed it. It
-    /// starts on the first entry (firstOpen); shownOpen gives the entry
-    /// that shows open.
-    @State private var open: Thing.ID?
-    /// True while the row of the images that Flare cannot check is open.
-    @State private var notCheckedOpen: Bool
-    /// The entry of the last press of "Check again" in this view, kept so
-    /// that its result still shows when its row leaves (lostResult).
-    @State private var checked: Thing?
-
-    /// Makes the view. `opening` is the entry that starts open, for a render
-    /// test; nil opens the first entry. `notCheckedOpen` starts the row of
-    /// the images that Flare cannot check open. `checked` is the entry of a
-    /// press of "Check again" before the view was drawn, for a render test.
+    /// Makes the view. With no `state` the view starts with the main entry
+    /// open and keeps nothing, for a render test.
     init(
         group: ShownDockerGroup, ignored: [IgnoredRow], openDetail: @escaping (Thing.ID) -> Void,
         ignore: ((Thing) -> Void)?, showAgain: ((IgnoredRow) -> Void)?, checkAgain: ((Thing) -> Void)? = nil,
-        check: @escaping (Thing.ID) -> CheckState? = { _ in nil }, opening: Thing.ID? = nil,
-        notCheckedOpen: Bool = false, checked: Thing? = nil
+        check: @escaping (Thing.ID) -> CheckState? = { _ in nil },
+        state: Binding<DockerViewState> = .constant(DockerViewState())
     ) {
         self.group = group
         self.ignored = ignored
@@ -57,26 +51,22 @@ struct DockerGroupView: View {
         self.showAgain = showAgain
         self.checkAgain = checkAgain
         self.check = check
-        _open = State(initialValue: opening ?? Self.firstOpen(group))
-        _notCheckedOpen = State(initialValue: notCheckedOpen)
-        _checked = State(initialValue: checked)
+        _state = state
     }
 
-    /// firstOpen gives the entry that the view opens with: the first entry of
-    /// the first section, in the order of R569 (R697), so the first command
-    /// is in view with no click. The entries that a pending ignore hides are
-    /// not in the group, so the next one opens then.
-    static func firstOpen(_ group: ShownDockerGroup) -> Thing.ID? {
-        group.entries.first?.id
-    }
-
-    /// shownOpen gives the entry that shows open: none when the person closed
-    /// it, else the opened entry while it is in the group, and the first
-    /// entry when it left (an ignore, a fix), so the view does not fall back
-    /// to all rows closed by itself.
-    static func shownOpen(_ open: Thing.ID?, in group: ShownDockerGroup) -> Thing.ID? {
-        guard let open else { return nil }
-        return group.entries.contains { $0.id == open } ? open : firstOpen(group)
+    /// shownOpen gives the entry that shows open: the group's main entry at
+    /// the start, which is the entry of the card that opened the view
+    /// (controller ruling on Task 5, which changes R697's first entry of the
+    /// first section), so "in Details" on the card points at an open entry;
+    /// an entry that the person opened while it is in the group; the main
+    /// entry again when the opened one left (an ignore, a fix); and none
+    /// when the person closed it.
+    static func shownOpen(_ open: DockerViewState.Open, in group: ShownDockerGroup) -> Thing.ID? {
+        switch open {
+        case .main: group.main.id
+        case .entry(let id): group.entries.contains { $0.id == id } ? id : group.main.id
+        case .none: nil
+        }
     }
 
     /// lostResult gives the result of a check from this view whose entry
@@ -93,21 +83,23 @@ struct DockerGroupView: View {
 
     var body: some View {
         let sections = group.sections
-        let shown = Self.shownOpen(open, in: group)
+        let shown = Self.shownOpen(state.open, in: group)
         VStack(alignment: .leading, spacing: 0) {
-            // The counts of the group, which the card and the row of the
-            // whole list no longer show (R697). With every count at 0 there
-            // is no line: the rows say the rest.
+            // The counts of the group, which the card no longer shows (R697);
+            // the row of the whole list keeps them too. With every count at 0
+            // there is no line: the rows say the rest.
             let summary = dockerSummaryLine(sections.summary, dockerOff: sections.dockerOff)
             if !summary.isEmpty {
                 Text(summary)
-                    .font(Theme.text(.smallMedium))
+                    .font(Theme.text(.small))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
             }
-            if let checked, let lost = Self.lostResult(checked: checked, in: group, state: check(checked.id)) {
+            if let checked = state.checked,
+                let lost = Self.lostResult(checked: checked, in: group, state: check(checked.id))
+            {
                 CheckResultView(state: lost, thing: checked)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
@@ -124,7 +116,7 @@ struct DockerGroupView: View {
                 case .other: entries(section.title, sections.other, shown: shown)
                 case .unused: entries(section.title, sections.unused, shown: shown)
                 case .notChecked:
-                    NotCheckedRow(lines: sections.notChecked, isOpen: $notCheckedOpen)
+                    NotCheckedRow(lines: sections.notChecked, isOpen: $state.notCheckedOpen)
                 case .dockerOff:
                     DockerOffLine()
                 }
@@ -167,19 +159,24 @@ struct DockerGroupView: View {
             toggle: {
                 // One entry is open at a time: a click opens the row and
                 // closes the open one, and a click on the open row closes it.
-                open = Self.shownOpen(open, in: group) == entry.id ? nil : entry.id
+                state.open = Self.shownOpen(state.open, in: group) == entry.id ? .none : .entry(entry.id)
             },
             openDetail: { openDetail(entry.id) },
             ignore: ignore.map { ignore in { ignore(entry) } },
             checkAgain: checkAgain.map { checkAgain in
                 {
-                    checked = entry
+                    state.checked = entry
                     checkAgain(entry)
                 }
             },
-            check: check(entry.id))
+            check: check(entry.id)
+        )
+        // The scroll of the popover brings the open entry into view by this
+        // ID when the view shows.
+        .id(entry.id)
     }
 }
+
 
 /// DockerTitle is the small title of a section.
 private struct DockerTitle: View {
@@ -236,7 +233,7 @@ struct DockerEntryRow: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.action.title)
                     .font(Theme.text(.bodyMedium))
@@ -249,9 +246,9 @@ struct DockerEntryRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
-            // The effort keeps a column of its own, as in the rows of the
-            // whole list; a long word of an unknown code wraps in it whole
-            // and never reaches the title.
+            // The effort keeps a place of its own at the right; a long word
+            // of an unknown code wraps in it whole and never reaches the
+            // title.
             let effort = shortEffort(entry.effort)
             Text(effort)
                 .font(Theme.text(.caption))
@@ -283,12 +280,13 @@ struct DockerEntryRow: View {
         )
     }
 
-    /// effortWidth is the width of the effort column: at least the column of
-    /// the whole list, and at most its widest, where a longer label wraps.
+    /// effortWidth is the width of the effort: its words, and at most the
+    /// widest column of the whole list, where a longer label wraps. It has no
+    /// least width, unlike the one-line rows of the whole list: the title
+    /// wraps here, and it keeps the room that a short effort leaves
+    /// (controller ruling on Task 5: a name keeps its room).
     static func effortWidth(_ words: String) -> CGFloat {
-        max(
-            ThingRowView.effortMinWidth,
-            min(ThingRowView.measure(words, size: 11, weight: .regular), ThingRowView.effortMaxWidth))
+        min(ThingRowView.measure(words, size: 11, weight: .regular), ThingRowView.effortMaxWidth)
     }
 
     /// The open part: the commands first and the steps after them (R562),
@@ -299,7 +297,9 @@ struct DockerEntryRow: View {
             ForEach(Array(dockerCommands(of: entry).enumerated()), id: \.offset) { _, line in
                 DockerCommandBlock(line: line)
             }
-            let steps = visibleSteps(entry)
+            // The steps that the card counts too, with the plain step of an
+            // advisory to read (dockerEntrySteps).
+            let steps = dockerEntrySteps(entry)
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in

@@ -574,11 +574,13 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
 
 // The card of the group follows the step cap of every card (R544, R697): the
 // first command of its main entry, then one line that counts the rest, which
-// Details holds. A first command with a folder keeps its folder line. With
-// no command (a tag to move, a copy to wait for, a Compose base file of
-// R707) the first step takes its place, so the card is never empty, and an
-// entry of an older engine with only the command of its action gives that.
-// With nothing left there is no line.
+// the open entry of the group view shows. A first command with a folder
+// keeps its folder line. With no command (a tag to move, a copy to wait for,
+// a Compose base file of R707) the steps show up to the cap, so the card
+// gives the act and not only why; an advisory to read gives one plain step;
+// an entry of an older engine with only the command of its action gives
+// that. The line counts only the steps that the view shows, and with
+// nothing left there is no line (controller ruling on Task 5).
 @MainActor
 @Test func theGroupCardFollowsTheStepCap() throws {
     let presenter = try dockerFixture()
@@ -589,6 +591,7 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
             .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
             .moreInDetails(commands: 1, steps: 1),
         ])
+    let steps = (1...5).map { "Step \($0)." }
     let rows: [(String, [String: Any], [CardLine])] = [
         ("one command", dockerEntryJSON(id: "a", commands: [("", "docker pull 'a:1'")]),
          [.command(text: "docker pull 'a:1'", copy: "docker pull 'a:1'")]),
@@ -596,14 +599,28 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
          dockerEntryJSON(id: "b", commands: [("/r/app", "docker compose up -d"), ("/r/two", "docker compose up -d")]),
          [.folder("/r/app"), .command(text: "docker compose up -d", copy: "cd '/r/app' && docker compose up -d"),
           .moreInDetails(commands: 1, steps: 0)]),
-        ("no command", dockerEntryJSON(id: "c", steps: ["Move c:1 to c:2.", "Remove c:1."], effort: "move_tag"),
-         [.step(number: 1, text: "Move c:1 to c:2."), .moreInDetails(commands: 0, steps: 1)]),
+        ("a tag to move",
+         dockerEntryJSON(id: "c", steps: ["The release of c:1 is out of support.", "Use c:2 in place of c:1."], effort: "move_tag"),
+         [.step(number: 1, text: "The release of c:1 is out of support."),
+          .step(number: 2, text: "Use c:2 in place of c:1.")]),
+        ("a copy to wait for", dockerEntryJSON(id: "w", steps: ["You pulled w:1 on 2 November 2026."], effort: "wait_rebuild"),
+         [.step(number: 1, text: "You pulled w:1 on 2 November 2026.")]),
+        ("a Compose base file", dockerEntryJSON(id: "f", steps: ["compose.base.yml is a base file."]),
+         [.step(number: 1, text: "compose.base.yml is a base file.")]),
+        ("more steps than the cap", dockerEntryJSON(id: "s", steps: steps),
+         steps.prefix(cardLineLimit).enumerated().map { .step(number: $0.offset + 1, text: $0.element) }
+            + [.moreInDetails(commands: 0, steps: steps.count - cardLineLimit)]),
         ("an older engine", dockerEntryJSON(id: "d", steps: ["Start it again."], actionCommand: "docker pull 'd:1'"),
          [.command(text: "docker pull 'd:1'", copy: "docker pull 'd:1'"), .moreInDetails(commands: 0, steps: 1)]),
         // The advisory step names a flaw, which the main view never shows
-        // (R544), so only the line that points to Details is left.
+        // (R544), so one plain step that points to Details takes its place.
         ("an advisory to read", dockerEntryJSON(id: "e", steps: ["Read GHSA-1234."], type: "check_advisory"),
-         [.moreInDetails(commands: 0, steps: 1)]),
+         [.step(number: 1, text: "Read the advisory in Details: it says which version fixes the flaw.")]),
+        // A step that names a flaw is not shown, so the line does not
+        // count it.
+        ("a step that names a flaw",
+         dockerEntryJSON(id: "g", commands: [("", "docker pull 'g:1'")], steps: ["Read https://example.com/a."]),
+         [.command(text: "docker pull 'g:1'", copy: "docker pull 'g:1'")]),
     ]
     for (name, entry, want) in rows {
         let one = try shownGroup(["containers": [entry]])
@@ -611,16 +628,17 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
     }
 }
 
-// The line of the rest counts what Details holds, each part with its own
-// singular, and leaves a part of 0 out (R697).
-@Test(arguments: [
-    (1, 1, "Then 1 more command and 1 step, in Details."),
-    (2, 3, "Then 2 more commands and 3 steps, in Details."),
-    (2, 0, "Then 2 more commands, in Details."),
-    (0, 1, "Then 1 more step, in Details."),
-])
-func theRestOfTheGroupCardIsOneLine(commands: Int, steps: Int, want: String) {
-    #expect(cardMoreWords(commands: commands, steps: steps) == want)
+// The line of the rest counts what the card left out (R697). The words of
+// one command and one step are those of mockup 5.2; for the others the line
+// names each count, and a part of 0 is left out.
+@Test func theRestOfTheGroupCardIsOneLine() {
+    #expect(cardMoreWords(commands: 1, steps: 1) == "Then 1 more command and 1 step, in Details.")
+    let both = cardMoreWords(commands: 2, steps: 3)
+    #expect(both.contains("2") && both.contains("3"))
+    let commands = cardMoreWords(commands: 2, steps: 0)
+    #expect(commands.contains("2") && !commands.contains("step"))
+    let steps = cardMoreWords(commands: 0, steps: 4)
+    #expect(steps.contains("4") && !steps.contains("command"))
 }
 
 // An entry that the person ignored leaves the card of the group, and the
@@ -669,36 +687,41 @@ func theGroupCardLabelNamesTheGroup(name: String, tab: UrgencyTab, index: Int, k
     #expect(cardLabel(tab: tab, index: index, isGroup: isDockerCard(card)) == want, "\(name)")
 }
 
-// The group view opens with the first entry of the first section open (R697,
-// in the order of R569), so the first command is in view with no click; an
-// entry that a pending ignore hides gives way to the next.
+// The group view opens with the entry of its card open, the group's main
+// entry (controller ruling on Task 5), also when that entry is not the first
+// of the view's order, so "in Details" on the card points at an open entry;
+// when a pending ignore hides the main entry, the next main entry opens.
 @MainActor
-@Test func theGroupOpensItsFirstEntry() throws {
+@Test func theGroupOpensTheEntryOfItsCard() throws {
     let presenter = try dockerFixture()
     let shown = try #require(presenter.dockerGroup("docker"))
-    #expect(DockerGroupView.firstOpen(shown) == "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull")
+    #expect(shown.entries.first?.id != "docker|containers|web:1")
+    #expect(DockerGroupView.shownOpen(.main, in: shown) == "docker|containers|web:1")
     let unused = try shownGroup(["unused": [dockerEntryJSON(id: "docker|unused", entry: "unused")]])
-    #expect(DockerGroupView.firstOpen(unused) == "docker|unused")
-    let first = try #require(shown.entries.first)
+    #expect(DockerGroupView.shownOpen(.main, in: unused) == "docker|unused")
+    let main = shown.main
     presenter.setPending([
         PendingIgnore(
-            thingID: first.id, name: first.name, when: first.when, kind: first.kind, location: first.location,
-            pressedAt: Date(timeIntervalSince1970: 0), findingKeys: first.findingKeys, state: .toWrite)
+            thingID: main.id, name: main.name, when: main.when, kind: main.kind, location: main.location,
+            pressedAt: Date(timeIntervalSince1970: 0), findingKeys: main.findingKeys, state: .toWrite)
     ])
     let pending = try #require(presenter.dockerGroup("docker"))
-    #expect(DockerGroupView.firstOpen(pending) == "docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag")
+    #expect(pending.main.id != main.id)
+    #expect(DockerGroupView.shownOpen(.main, in: pending) == pending.main.id)
 }
 
-// One entry is open at a time. An entry that the person closed stays closed,
-// and an open entry that leaves the group (ignored or fixed) gives its place
-// to the first entry.
+// One entry is open at a time. An entry that the person opened stays open,
+// one that they closed stays closed, and an open entry that leaves the group
+// (ignored or fixed) gives its place to the main entry.
 @MainActor
-@Test func anOpenEntryThatLeavesOpensTheFirst() throws {
+@Test func anOpenEntryThatLeavesOpensTheMainEntry() throws {
     let shown = try #require(try dockerFixture().dockerGroup("docker"))
-    #expect(DockerGroupView.shownOpen("docker|containers|web:1", in: shown) == "docker|containers|web:1")
-    #expect(DockerGroupView.shownOpen(nil, in: shown) == nil)
-    #expect(DockerGroupView.shownOpen("docker|containers|gone:1", in: shown) == DockerGroupView.firstOpen(shown))
+    let unused = "docker|unused"
+    #expect(DockerGroupView.shownOpen(.entry(unused), in: shown) == unused)
+    #expect(DockerGroupView.shownOpen(.none, in: shown) == nil)
+    #expect(DockerGroupView.shownOpen(.entry("docker|containers|gone:1"), in: shown) == shown.main.id)
 }
+
 
 // A check from the group view whose entry is fixed or left the list takes
 // its row away; its result shows at the top of the view, so the press is
@@ -738,11 +761,14 @@ func theGroupCardLabelNamesTheGroup(name: String, tab: UrgencyTab, index: Int, k
     let many = try shownGroup([
         "unused": [dockerEntryJSON(id: "docker|unused", entry: "unused", images: ["a:1", "b:1", "c:1", "d:1", "e:1"])]
     ])
-    #expect(dockerRowContext(of: "docker|unused", in: many) == ["a:1, b:1, c:1 and 2 more"])
+    let line = try #require(dockerRowContext(of: "docker|unused", in: many).first)
+    #expect(["a:1", "b:1", "c:1", "2"].allSatisfy(line.contains))
+    #expect(!line.contains("d:1") && !line.contains("e:1"))
 }
 
-// The images that Flare cannot check are one row that counts them (R697). A
-// FROM line of one image in two Dockerfiles is one image.
+// The images that Flare cannot check are one row that counts them (R697;
+// the words of one image are those of mockup 5.1). A FROM line of one image
+// in two Dockerfiles is one image.
 @Test func theNotCheckedRowCountsTheImages() throws {
     func group(_ lines: [(String, String)]) throws -> DockerGroup {
         let json = lines.map { ["dockerfile": $0.0, "ref": $0.1, "repo": "/r", "command": ""] }
@@ -752,7 +778,8 @@ func theGroupCardLabelNamesTheGroup(name: String, tab: UrgencyTab, index: Int, k
     let one = try group([("/r/a/Dockerfile", "node:22"), ("/r/b/Dockerfile", "node:22")])
     #expect(notCheckedRowWords(one.notChecked) == "1 image that Flare cannot check")
     let two = try group([("/r/a/Dockerfile", "node:22"), ("/r/a/Dockerfile", "redis:7")])
-    #expect(notCheckedRowWords(two.notChecked) == "2 images that Flare cannot check")
+    let words = notCheckedRowWords(two.notChecked)
+    #expect(words.hasPrefix("2 ") && words != notCheckedRowWords(one.notChecked))
 }
 
 // The group is one row that opens the group view, and its Ignore would

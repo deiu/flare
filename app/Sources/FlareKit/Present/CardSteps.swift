@@ -20,7 +20,9 @@ enum CardLine: Equatable {
     /// block keeps the command whole.
     case folder(String)
     /// The one line of the Docker group card that counts the commands and
-    /// the steps that only Details shows (R697; words: cardMoreWords).
+    /// the steps that the card left out (R697; words: cardMoreWords). It
+    /// counts what the open entry of the group view shows, so never a step
+    /// that the main view leaves out (R544).
     case moreInDetails(commands: Int, steps: Int)
 }
 
@@ -45,7 +47,8 @@ let cardLineLimit = 4
 /// advisory step names the advisory by its ID or its link
 /// (`advisoryStep` in internal/finding/actions.go). So a `check_advisory`
 /// action shows no step at all, and any other step that names a flaw of the
-/// thing or holds a link is left out (R544, which the build narrows so).
+/// thing or holds a link is left out (R544, which the build narrows so); a
+/// Docker entry gives one plain step in its place (dockerAdvisoryStep).
 /// "Details" (tooltip "View finding") opens the detail view, which keeps
 /// those steps. A command is never left out: it is what the person copies,
 /// and the engine gives no command that names a flaw.
@@ -86,47 +89,56 @@ func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
 }
 
 /// dockerCardLines gives the lines of the Docker group card for its main
-/// entry (R697, which follows the step cap of R544): the first command, with
-/// its folder line before it when it has a folder (R562), then one line that
-/// counts the commands and the steps that Details holds. The group view and
-/// the detail view give the commands first and the steps after them (R562),
-/// so the first command comes first here too. An entry with no command (a
-/// tag to move, a copy to wait for (R689), a Compose base file (R707)) shows
-/// its first step in its place, so the card never shows no fix; an entry of
-/// an engine older than the commands of an entry shows the command of its
-/// action. The line counts every step of the action, also those that the
-/// card may not show (a step that names a flaw), because Details shows
-/// them all.
+/// entry (R697, which follows the step cap of R544). With a command: the
+/// first command, with its folder line before it when it has a folder
+/// (R562), because the group view and the detail view give the commands
+/// first; an entry of an engine older than the commands of an entry shows
+/// the command of its action. With no command (a tag to move or a copy to
+/// wait for (R689), a Compose base file (R707), an advisory to read): its
+/// steps up to the line cap of every card, so the card shows the act and
+/// not only why. Then one line that counts the commands and the steps that
+/// the card left out, which the open entry of the group view shows; with
+/// nothing left there is no line (controller ruling on Task 5).
 private func dockerCardLines(_ entry: Thing) -> [CardLine] {
     let commands = dockerCommands(of: entry)
-    let steps = entry.action.steps
-    var lines: [CardLine] = []
-    var commandsShown = 0
-    var stepsShown = 0
+    let steps = dockerEntrySteps(entry)
     if let first = commands.first {
-        if !first.folder.isEmpty {
-            lines.append(.folder(first.folder))
-        }
-        lines.append(.command(text: first.command, copy: first.copy))
-        commandsShown = 1
-    } else if !entry.action.command.isEmpty {
-        lines.append(.command(text: entry.action.command, copy: ActionBlock.copyText(entry.action)))
-        commandsShown = 1
-    } else if let step = visibleSteps(entry).first {
-        lines.append(.step(number: 1, text: step))
-        stepsShown = 1
+        let folder: [CardLine] = first.folder.isEmpty ? [] : [.folder(first.folder)]
+        return folder + [.command(text: first.command, copy: first.copy)]
+            + moreLine(commands: commands.count - 1, steps: steps.count)
     }
-    let moreCommands = max(commands.count - commandsShown, 0)
-    let moreSteps = steps.count - stepsShown
-    if moreCommands > 0 || moreSteps > 0 {
-        lines.append(.moreInDetails(commands: moreCommands, steps: moreSteps))
+    if !entry.action.command.isEmpty {
+        return [.command(text: entry.action.command, copy: ActionBlock.copyText(entry.action))]
+            + moreLine(commands: 0, steps: steps.count)
     }
-    return lines
+    let shown = steps.prefix(cardLineLimit)
+    return shown.enumerated().map { .step(number: $0.offset + 1, text: $0.element) }
+        + moreLine(commands: 0, steps: steps.count - shown.count)
 }
 
-/// cardMoreWords gives the words of `.moreInDetails` (R697; the singulars
-/// are a builder choice): "Then 1 more command and 2 steps, in Details.", with
-/// a part of 0 left out.
+/// moreLine gives the line of what the card left out, or none when it left
+/// out nothing.
+private func moreLine(commands: Int, steps: Int) -> [CardLine] {
+    commands > 0 || steps > 0 ? [.moreInDetails(commands: commands, steps: steps)] : []
+}
+
+/// The one step of a Docker entry whose fix is to read the advisory
+/// (`check_advisory`, R464 and R562), in place of the engine's step, which
+/// names the advisory by its ID or its link, which the main view never
+/// shows (R544). Controller ruling on Task 5: a card that says nothing but
+/// "Then 1 more step" tells the person nothing to do.
+let dockerAdvisoryStep = "Read the advisory in Details: it says which version fixes the flaw."
+
+/// dockerEntrySteps gives the steps of a Docker entry that the card and the
+/// open entry of the group view show: the visible steps (R544), and for an
+/// advisory to read the one plain step dockerAdvisoryStep.
+func dockerEntrySteps(_ entry: Thing) -> [String] {
+    entry.action.type == "check_advisory" ? [dockerAdvisoryStep] : visibleSteps(entry)
+}
+
+/// cardMoreWords gives the words of `.moreInDetails` (R697, mockup 5.2:
+/// "Then 1 more command and 1 step, in Details."; the plurals are a builder
+/// choice), with a part of 0 left out.
 func cardMoreWords(commands: Int, steps: Int) -> String {
     var parts: [String] = []
     if commands > 0 {

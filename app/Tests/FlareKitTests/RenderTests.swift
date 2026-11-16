@@ -1307,7 +1307,7 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
         let image = try await renderInWindow(
             DockerGroupView(
                 group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
-                checkAgain: { _ in }, check: { $0 == third.id ? notFixed : nil }, opening: third.id
+                checkAgain: { _ in }, check: { $0 == third.id ? notFixed : nil }, state: .constant(DockerViewState(open: .entry(third.id)))
             )
             .background(Theme.surface),
             name: scheme == .dark ? "docker-group-open" : "docker-group-open-light", scheme: scheme)
@@ -1315,8 +1315,8 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     }
     let notChecked = try await renderInWindow(
         DockerGroupView(
-            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil, opening: third.id,
-            notCheckedOpen: true
+            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+            state: .constant(DockerViewState(open: .entry(third.id), notCheckedOpen: true))
         )
         .background(Theme.surface),
         name: "docker-group-not-checked-open")
@@ -1335,7 +1335,7 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     let top = try await renderInWindow(
         DockerGroupView(
             group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil, checkAgain: { _ in },
-            check: { $0 == gone.id ? fixed : nil }, checked: gone
+            check: { $0 == gone.id ? fixed : nil }, state: .constant(DockerViewState(checked: gone))
         )
         .background(Theme.surface),
         name: "docker-group-fixed-at-top")
@@ -1346,9 +1346,10 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
 /// pull advice (R689: a tag to move and a copy to wait for, with no
 /// command) and of a Compose base file (R707: one command for each project
 /// file, and no command with a step in words). The tag to move is the main
-/// entry, so the card shows a step in place of a command. The names are
+/// entry, so the card shows a step in place of a command, unless `main`
+/// names another entry to put first in the engine's order. The names are
 /// generic, because the PNG files go into Git.
-private func dockerAdviceOutput() throws -> ScanOutput {
+private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
     let url = try #require(
         Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -1413,8 +1414,11 @@ private func dockerAdviceOutput() throws -> ScanOutput {
     docker["containers"] = containers + [wait, twoFiles, baseFile, long]
     var order = try #require(docker["order"] as? [String])
     order.insert("docker|containers|node:16", at: 0)
-    docker["order"] =
-        order + ["docker|compose|cache:2", "docker|compose|base:3", "docker|compose|base:4", long["id"] as! String]
+    order += ["docker|compose|cache:2", "docker|compose|base:3", "docker|compose|base:4", long["id"] as! String]
+    if let main {
+        order = [main] + order.filter { $0 != main }
+    }
+    docker["order"] = order
     things[0]["docker"] = docker
     json["things"] = things
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
@@ -1436,12 +1440,13 @@ private func dockerAdviceOutput() throws -> ScanOutput {
             "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821"
         for (id, name) in [
             ("docker|containers|node:16", "docker-advice-move"), ("docker|compose|base:3", "docker-advice-files"),
+            ("docker|compose|cache:2", "docker-advice-wait"), ("docker|compose|base:4", "docker-advice-base-file"),
             (longID, "docker-advice-long"),
         ] {
             let image = try await renderInWindow(
                 DockerGroupView(
                     group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
-                    checkAgain: { _ in }, opening: id
+                    checkAgain: { _ in }, state: .constant(DockerViewState(open: .entry(id)))
                 )
                 .background(Theme.surface),
                 name: name + suffix, scheme: scheme)
@@ -1454,6 +1459,19 @@ private func dockerAdviceOutput() throws -> ScanOutput {
             try render(card.background(Theme.surface), name: "card-docker-advice" + suffix, scheme: scheme),
             minHeight: 140)
     }
+}
+
+// The group view opens with the entry of its card open and scrolls it into
+// sight, also when that entry is far down the order of the view: here the
+// unused images are the main entry, under every other section.
+@MainActor
+@Test func theGroupViewOpensOnTheEntryOfItsCard() async throws {
+    let (presenter, now) = dockerPresenter(try dockerAdviceOutput(main: "docker|unused"))
+    #expect(presenter.dockerGroup("docker")?.main.id == "docker|unused")
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail("docker")]), now: now, scanNow: {}),
+        name: "docker-group-main-far-down")
+    expectPopoverSized(image, minHeight: 400)
 }
 
 // An entry on its own: "Check again" in words and the "Ignore" icon, with no
