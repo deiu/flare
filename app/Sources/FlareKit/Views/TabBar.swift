@@ -54,7 +54,8 @@ struct TabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(tab.title), \(count == 1 ? "1 thing" : "\(count) things")")
+        // The word "thing" never reaches the person (proposal 4.6).
+        .accessibilityLabel("\(tab.title), \(count == 1 ? "1 item" : "\(count) items")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

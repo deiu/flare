@@ -73,8 +73,8 @@ func theMainViewSaysWhenNotificationsAreOff(permission: NotifyPermission, name: 
         #expect(off.width == allowed.width)
         if suffix.isEmpty {
             #expect(presenter.screen.footerWarning == nil)
-            // The line is at least 36 points high.
-            #expect(off.height >= allowed.height + 2 * 36)
+            // The line is at least 40 points high.
+            #expect(off.height >= allowed.height + 2 * Int(BottomLineView.minHeight))
         } else {
             #expect(presenter.screen.footerWarning != nil)
             #expect(off.height == allowed.height)

@@ -27,9 +27,9 @@ public enum BottomMessage: Equatable, Sendable {
 /// nothing to say, in the order of R693: the Ignore note, an error, old data,
 /// a ready update, then "Notifications are off". A message that can last
 /// for months (an update, notifications off) comes last, so it never takes
-/// the line from a scan error or old data. Those two come only in the main
-/// view (`mainView`), because a list or a detail view is about one part of
-/// the results. The update comes before notifications off, because the line
+/// the line from a scan error or old data. The update and "Notifications are
+/// off" come only in the main view (`mainView`), because a list or a detail
+/// view is about one part of the results. The update comes before notifications off, because the line
 /// is the only sign of an update that waits, and macOS can deny
 /// notifications for months (builder).
 ///

@@ -850,3 +850,12 @@ func theProgressLineShowsOnlyWithNews(row: String, fixed: Int, ignored: Int, wan
     let progress = UrgentProgress(fixed: fixed, total: 2 + fixed, ignoredToday: ignored)
     #expect(showsProgress(progress) == want, "\(row)")
 }
+
+// The command block of the card is one line whose text cannot be selected:
+// Copy, ⌘C and Details give the text, and a selection there would take ⌘C
+// from the card. A block of a view opened on top keeps its selection.
+@MainActor
+@Test func theCardsCommandBlockCannotBeSelected() {
+    #expect(!CodeBlock(text: "brew upgrade", copyText: "brew upgrade", oneLine: true).selectsText)
+    #expect(CodeBlock(text: "brew upgrade", copyText: "brew upgrade").selectsText)
+}

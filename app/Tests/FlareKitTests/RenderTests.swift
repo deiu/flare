@@ -905,13 +905,14 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
     expectPopoverSized(image, minHeight: 210)
 }
 
-// The header of the main view has one icon, the gear, which opens the menu
-// with Settings, Scan Now and Quit (mockup 1.6), next to the time and a
-// plain "Scan now" with no glyph. A list has no "Scan now" in its header.
-// The gear is drawn by SwiftUI, so ImageRenderer draws it; a menu drawn by
-// AppKit would be a placeholder.
+// The gear of the main header, which opens the menu with Settings, Scan Now
+// and Quit (mockup 1.6), is drawn by SwiftUI in both appearances and with a
+// notice. A menu drawn by AppKit would be a yellow placeholder in every
+// picture of the popover; the pixel check of that yellow is an accepted
+// exception to the size-only rule of these tests (ruling of the Task 3
+// review).
 @MainActor
-@Test func theHeaderHasOneGear() throws {
+@Test func theHeaderGearIsDrawnAndNotAPlaceholder() throws {
     let output = try smallOutput()
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)

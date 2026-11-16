@@ -33,6 +33,9 @@ struct NextUpCard: View {
     /// Goes on to the next card after a result that ends this one; nil for a
     /// card with nothing to go on to.
     var nextThing: (() -> Void)?
+    /// Raised by the popover when ⌘C copies the card's first command, so its
+    /// block shows "Copied" (CodeBlock).
+    var copySignal: Int?
 
     /// The thing whose words the card says.
     private var words: Thing { group?.main ?? thing }
@@ -62,7 +65,7 @@ struct NextUpCard: View {
             // A fixed thing or one that left the list has no fix to show.
             let lines = check?.endsTheCard == true ? [] : cardLines(thing, group: group)
             if !lines.isEmpty {
-                CardStepLines(lines: lines)
+                CardStepLines(lines: lines, copySignal: copySignal)
             }
             // The id gives each thing its own copied flag, so a step to the
             // next card never shows the copied line of the card before it.
@@ -204,10 +207,13 @@ extension NextUpCard {
 /// "…" when the detail view has more.
 struct CardStepLines: View {
     let lines: [CardLine]
+    /// The copy signal of the first command, which ⌘C copies.
+    var copySignal: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            let copyLine = cardCopyLine(lines)
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                 switch line {
                 case .step(let number, let text):
                     Text("\(number). \(text)")
@@ -215,7 +221,8 @@ struct CardStepLines: View {
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 case .command(let text, let copy):
-                    CodeBlock(text: text, copyText: copy, oneLine: true)
+                    CodeBlock(
+                        text: text, copyText: copy, oneLine: true, copySignal: index == copyLine ? copySignal : nil)
                 case .summary(let text):
                     Text(text)
                         .font(Theme.text(.smallMedium))

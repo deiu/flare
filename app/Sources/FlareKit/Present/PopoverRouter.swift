@@ -12,7 +12,13 @@ import Foundation
 @MainActor public final class PopoverRouter: ObservableObject {
     /// The views opened on top of the main view; the last one shows. Back
     /// removes the last one, and an empty stack shows the main view.
-    @Published public var stack: [Route]
+    @Published public var stack: [Route] {
+        didSet { lastChangeOpened = stack.count > oldValue.count }
+    }
+    /// True when the last change of the stack opened a view, false when it
+    /// went back. A view that opens slides in and a view that shows again
+    /// fades (proposal 4.5).
+    public private(set) var lastChangeOpened = true
 
     /// Makes a router. The app starts with the main view; a render test
     /// opens a view on top, because a click cannot reach the popover in

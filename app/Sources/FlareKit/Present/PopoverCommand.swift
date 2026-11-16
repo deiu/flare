@@ -53,7 +53,8 @@ public enum PopoverCommand: CaseIterable, Sendable {
 public struct PopoverKeyState {
     /// The view opened on top of the main view, or nil for the main view.
     public var route: Route?
-    /// True when the main view shows a card with its "Details" button.
+    /// True when the main view shows a card (with "Details", or "Next" after
+    /// a check ended it).
     public var hasCard: Bool
     /// What ⌘C copies: the copy text of the card's first command, or nil.
     public var cardCopy: String?
@@ -73,15 +74,30 @@ public struct PopoverKeyState {
     }
 }
 
+/// CardMainButton is the main button of the card, which Return presses:
+/// "Details", or "Next" on a card that a check ended (fixed, or no longer on
+/// the list), which shows only that button (ruling of the Task 3 review).
+enum CardMainButton: Equatable {
+    case details, next
+
+    static func of(_ check: CheckState?) -> CardMainButton {
+        check?.endsTheCard == true ? .next : .details
+    }
+}
+
 /// cardCopyText gives what the Copy button of the first command of `lines`
 /// copies, or nil when the lines have no command or it is not safe to paste
 /// (R291). ⌘C copies what the first Copy button on the card copies, and
 /// nothing that the card does not show.
 func cardCopyText(_ lines: [CardLine]) -> String? {
-    for line in lines {
-        if case .command(_, let copy) = line { return copy }
-    }
-    return nil
+    guard let index = cardCopyLine(lines), case .command(_, let copy) = lines[index] else { return nil }
+    return copy
+}
+
+/// cardCopyLine gives the place in `lines` of the command that ⌘C copies,
+/// the first one, so the card shows "Copied" in that block's button.
+func cardCopyLine(_ lines: [CardLine]) -> Int? {
+    lines.firstIndex { if case .command = $0 { true } else { false } }
 }
 
 /// cardCopy gives what ⌘C copies on the card of `thing`: nil when a check

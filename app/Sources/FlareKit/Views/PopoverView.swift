@@ -76,6 +76,9 @@ public struct PopoverView: View {
     /// With Reduce motion on, a view that opens fades and does not slide
     /// (proposal 4.5).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Raised each time ⌘C copies the card's command, so the card's Copy
+    /// button shows "Copied" as after a click.
+    @State private var copySignal = 0
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -172,10 +175,12 @@ public struct PopoverView: View {
 
     /// The transition of a view that opens over the main view: it slides in
     /// from the trailing edge, or fades with Reduce motion on (proposal
-    /// 4.5), and fades when it leaves. The main view fades in and out.
+    /// 4.5), and fades when it leaves. A view that shows again after Back
+    /// fades, so Back never looks like a new view that opens (ruling of the
+    /// Task 3 review). The main view fades in and out.
     private var routeTransition: AnyTransition {
         guard !router.stack.isEmpty else { return .opacity }
-        switch RouteMotion.of(reduceMotion: reduceMotion) {
+        switch RouteMotion.of(reduceMotion: reduceMotion, opened: router.lastChangeOpened) {
         case .slide: return .asymmetric(insertion: .move(edge: .trailing), removal: .opacity)
         case .fade: return .opacity
         }
@@ -263,10 +268,11 @@ public struct PopoverView: View {
     }
 
     /// keyCard is the card that Return and ⌘C act on: the card that the main
-    /// view draws (mainCard, the held card first), with what its Copy gives.
-    /// A card that a check ended shows only "Next" and no "Details", so it
-    /// is no card for the keys (builder).
-    private var keyCard: (thing: Thing, copy: String?)? {
+    /// view draws (mainCard, the held card first), with what its Copy gives
+    /// and its main button, which Return presses: "Details", or "Next" on a
+    /// card that a check ended (ruling of the Task 3 review). Such a card
+    /// shows no fix, so ⌘C copies nothing there.
+    private var keyCard: (thing: Thing, copy: String?, main: CardMainButton)? {
         guard notice == nil else { return nil }
         let state = presenter.screen.state
         let held = checks?.held
@@ -278,8 +284,7 @@ public struct PopoverView: View {
         }
         guard let card = mainCard(held: held, stepperCurrent: current, thing: presenter.thing) else { return nil }
         let context = cardContext(card.thing)
-        guard offersCardActions(context.check) else { return nil }
-        return (card.thing, cardCopy(card.thing, group: context.group, check: context.check))
+        return (card.thing, cardCopy(card.thing, group: context.group, check: context.check), .of(context.check))
     }
 
     /// perform runs the command of a key.
@@ -289,7 +294,11 @@ public struct PopoverView: View {
         case .settings: showSettings()
         case .quit: quit()
         case .openCard:
-            if let card = keyCard { router.stack.append(.detail(card.thing.id)) }
+            switch keyCard?.main {
+            case .details?: if let card = keyCard { router.stack.append(.detail(card.thing.id)) }
+            case .next?: checks?.dismissHeld()
+            case nil: break
+            }
         case .copyCommand:
             // A hidden ⌘C button can take the key before the selected text
             // does, so a selection made after the last drawing gets its own
@@ -298,6 +307,7 @@ public struct PopoverView: View {
                 NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
             } else if let copy = keyCard?.copy {
                 Opener.copy(copy)
+                copySignal += 1
             }
         case .back:
             if !router.stack.isEmpty { router.stack.removeLast() }
@@ -458,7 +468,7 @@ public struct PopoverView: View {
                     }
                 }
             },
-            nextThing: checks.map { checks in { checks.dismissHeld() } })
+            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal)
     }
 
     /// openIgnored opens the list of the ignored things of every tab (ruling
@@ -690,7 +700,14 @@ enum RouteMotion: Equatable {
     case slide, fade
 
     static func of(reduceMotion: Bool) -> RouteMotion {
-        reduceMotion ? .fade : .slide
+        of(reduceMotion: reduceMotion, opened: true)
+    }
+
+    /// of gives the motion of the view that shows after a change of the
+    /// route stack: only a view that `opened` slides; a view that shows again
+    /// after Back fades.
+    static func of(reduceMotion: Bool, opened: Bool) -> RouteMotion {
+        reduceMotion || !opened ? .fade : .slide
     }
 }
 
@@ -698,9 +715,10 @@ enum RouteMotion: Equatable {
 /// window: its first responder is a text view with a selection, as the
 /// field editor of a text field is (builder). No test has shown that a
 /// selection of a SwiftUI text reaches it this way. What keeps ⌘C off
-/// selected text today is the route rule: the popover's selectable texts
-/// (the flaw list and the plan) are in views opened on top, where ⌘C does
-/// not work.
+/// selected text is the route rule: the main view has no selectable text
+/// (the card's one-line command block cannot be selected, CodeBlock), and
+/// the selectable texts (code blocks, the flaw list, the plan) are in views
+/// opened on top, where ⌘C does not work.
 @MainActor
 func textIsSelected() -> Bool {
     guard let textView = NSApp?.keyWindow?.firstResponder as? NSTextView else { return false }
@@ -715,7 +733,7 @@ extension PopoverCommand {
         case .scanNow: "Scan Now"
         case .settings: "Settings"
         case .quit: "Quit Flare"
-        case .openCard: "Details"
+        case .openCard: "Details or Next"
         case .copyCommand: "Copy"
         case .back: "Back"
         }
@@ -812,8 +830,8 @@ struct GearMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Settings and Quit")
-        .accessibilityLabel("Settings and Quit")
+        .help("Settings, Scan Now and Quit")
+        .accessibilityLabel("Settings, Scan Now and Quit")
     }
 
     /// An item of the menu with the key of its command, which the menu shows
