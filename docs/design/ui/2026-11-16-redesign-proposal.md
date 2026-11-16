@@ -173,7 +173,7 @@ Mockup: `1-popover.html`, sections 1.2 to 1.6.
 
 - Stays: the five results, their words, and the list of the flaws that remain **(owner)**.
 - Gets shorter: the card lists the 3 most urgent flaws and counts the rest ("and 4 more, in Details"). Today it lists 5. The detail view lists them all. Polish **(builder: the cap)**.
-- "Fixed" leaves one button, "Next", as the main button.
+- "Fixed" leaves one button, "Next" (today "Next thing"), as the main button. This touches the approved mockup of the results (section 6, point 10).
 
 **"Then".**
 
@@ -329,6 +329,7 @@ Smaller points that touch something approved:
 7. "Notifications are off" shows in the popover only when nothing more serious does (section 5.2).
 8. "Dependabot" moves into the menu of the editor button (section 5.6).
 9. The words of four notifications (section 5.9). This also closes item 19 of `docs/DECISIONS.md`, section 4, for the banner.
+10. The button "Next thing" of the "Fixed" result becomes "Next" and is the main button of that card (sections 4.6 and 5.2). The owner approved the mockup of the results on 2026-11-16 with the words "Next thing".
 
 Everything else is polish or a structural change in a part that the popover redesign left open (the detail view, the flaw list, the repo plan, Settings and the notifications were non-goals of that work).
 
@@ -369,6 +370,6 @@ Nothing else needs the engine. The plan data, the Docker entries, the reasons an
 
 ## 9. Open questions
 
-1. Points 1 to 9 of section 6.
+1. Points 1 to 10 of section 6.
 2. Health: is "Flare needs attention" the right verdict for data that is only a few days old, or should that be "Flare is working" with a yellow light, as the freshness light of today (R309)? **(my call: keep the three lights of today; the sentence follows the light.)**
 3. The plan in a window (section 5.6): wanted, or is the folded plan enough?
