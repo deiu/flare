@@ -1113,6 +1113,51 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 	}
 }
 
+func TestImagesReadTheTimeEachTagWasSet(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"Id": "sha256:a", "RepoTags": []string{"app:1"}},
+				{"Id": "sha256:b", "RepoTags": []string{"app:2"}},
+				{"Id": "sha256:c", "RepoTags": []string{"app:3"}},
+				{"Id": "sha256:d"},
+			})
+		case "/images/sha256:a/json":
+			io.WriteString(w, `{"Metadata":{"LastTagTime":"2026-11-16T09:30:00.5Z"}}`)
+		case "/images/sha256:b/json":
+			io.WriteString(w, `{"Metadata":{"LastTagTime":"0001-01-01T00:00:00Z"}}`)
+		case "/images/sha256:c/json":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("got %d images, want 4", len(got))
+	}
+	want := time.Date(2026, 11, 16, 9, 30, 0, 500_000_000, time.UTC)
+	if !got[0].LastTagTime.Equal(want) {
+		t.Errorf("a: LastTagTime = %v, want %v", got[0].LastTagTime, want)
+	}
+	for _, i := range []int{1, 2, 3} {
+		if !got[i].LastTagTime.IsZero() {
+			t.Errorf("%s: LastTagTime = %v, want the zero time", got[i].ID, got[i].LastTagTime)
+		}
+	}
+}
+
 func TestAStoppedContainerExposesNothing(t *testing.T) {
 	ports := []Port{{IP: "0.0.0.0", PublicPort: 8080}}
 	tests := []struct {

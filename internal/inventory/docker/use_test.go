@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/inventory"
 )
@@ -518,6 +519,43 @@ func TestThePullRefIsOneThatAContainerOrARegistryNames(t *testing.T) {
 			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, Containers: tt.containers, FilesComplete: true})
 			if got := uses[tt.image.ID].Pull; got != tt.want {
 				t.Errorf("pull = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUseOfGivesThePullTagItsReleaseAndTagTime(t *testing.T) {
+	at := time.Date(2026, 11, 16, 9, 30, 0, 0, time.UTC)
+	pullable := func(tag, digestName string) Image {
+		return Image{ID: "sha256:img", Tags: []string{tag}, Digests: []string{digestName + "@sha256:aaa"}, Digest: "sha256:aaa", LastTagTime: at}
+	}
+	tests := []struct {
+		name        string
+		image       Image
+		wantRelease *inventory.BaseImageInfo
+		wantTagged  bool
+	}{
+		{"an official tag of a cycle", pullable("golang:1.25", "golang"),
+			&inventory.BaseImageInfo{Product: "go", Cycle: "1.25", Ref: "golang:1.25"}, true},
+		{"a flavour is kept", pullable("node:16-alpine", "node"),
+			&inventory.BaseImageInfo{Product: "nodejs", Cycle: "16", Variant: "-alpine", Ref: "node:16-alpine"}, true},
+		{"a full Docker Hub name", pullable("docker.io/library/node:16", "docker.io/library/node"),
+			&inventory.BaseImageInfo{Product: "nodejs", Cycle: "16", Ref: "docker.io/library/node:16"}, true},
+		{"a release name at the end of a tag", pullable("postgres:16-bookworm", "postgres"),
+			&inventory.BaseImageInfo{Product: "debian", Cycle: "12", CycleIn: inventory.CycleInCodename, Ref: "postgres:16-bookworm"}, true},
+		{"a tag of no release keeps its time", pullable("worker:1", "worker"), nil, true},
+		{"a built image has neither", Image{ID: "sha256:img", Tags: []string{"golang:1.25"}, LastTagTime: at}, nil, false},
+		{"a local alias that is not pullable has neither", Image{ID: "sha256:img", Tags: []string{"me/web:1"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa", LastTagTime: at}, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, FilesComplete: true})
+			u := uses[tt.image.ID]
+			if !reflect.DeepEqual(u.Release, tt.wantRelease) {
+				t.Errorf("release = %+v, want %+v", u.Release, tt.wantRelease)
+			}
+			if tt.wantTagged != u.TaggedAt.Equal(at) || (!tt.wantTagged && !u.TaggedAt.IsZero()) {
+				t.Errorf("tagged_at = %v, want set = %v", u.TaggedAt, tt.wantTagged)
 			}
 		})
 	}

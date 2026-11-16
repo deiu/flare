@@ -69,6 +69,10 @@ type Image struct {
 	// group design, R561). Only the fact is kept, never the text of the
 	// label.
 	ComposeLabels bool
+	// LastTagTime is when Docker last set a tag on the image, the zero time
+	// when unknown (no tag, a failed inspect, or Docker's own zero time;
+	// R688).
+	LastTagTime time.Time
 }
 
 // Container is one container in any state and the ports it maps. State is as
@@ -238,9 +242,27 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 				img.Digests = append(img.Digests, d)
 			}
 		}
+		if len(img.Tags) > 0 {
+			img.LastTagTime = c.lastTagTime(ctx, img.ID)
+		}
 		out = append(out, img)
 	}
 	return out, nil
+}
+
+// lastTagTime reads Metadata.LastTagTime of one image (GET /images/{id}/json).
+// It never fails the list: any error, or Docker's zero time, gives the zero
+// time, and the rules that use it then do not apply (R688).
+func (c *Client) lastTagTime(ctx context.Context, id string) time.Time {
+	var info struct {
+		Metadata struct {
+			LastTagTime time.Time
+		}
+	}
+	if err := c.getJSON(ctx, "/images/"+url.PathEscape(id)+"/json", &info); err != nil {
+		return time.Time{}
+	}
+	return info.Metadata.LastTagTime
 }
 
 // Containers lists the containers in every state (GET /containers/json?all=1),

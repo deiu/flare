@@ -3,6 +3,8 @@
 // never leaves the Mac (docs/conventions/inventory-stays-on-the-mac.md).
 package inventory
 
+import "time"
+
 // Kind says where a component came from. The finding class (tool, code or
 // image) and the fix action depend on it.
 type Kind string
@@ -302,6 +304,11 @@ type DockerUse struct {
 	Repo       string         `json:"repo,omitempty"`
 	Build      *ComposeRef    `json:"build,omitempty"`
 	Pull       string         `json:"pull,omitempty"`
+	// TaggedAt and Release are of Pull only: when Docker last set that tag,
+	// and the release that the tag names. Both are empty for a built image
+	// and for an image with no pull tag. No field holds label text.
+	TaggedAt time.Time      `json:"tagged_at,omitzero"`
+	Release  *BaseImageInfo `json:"release,omitempty"`
 }
 
 // The values of DockerUse.Use.

@@ -195,6 +195,10 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 			// pull: docker pull of its tag could fetch an unrelated image
 			// of the same name (spec 6, point 8).
 			u.Pull = pullRef(img, u.Tags, containers)
+			if u.Pull != "" {
+				u.TaggedAt = img.LastTagTime
+				u.Release = releaseOf(u.Pull)
+			}
 		}
 		uses[img.ID] = u
 	}
@@ -527,6 +531,17 @@ func pullRef(img Image, tags []string, containers []Container) string {
 		return pullable[0]
 	}
 	return ""
+}
+
+// releaseOf maps the pull tag to its release with the rule of the FROM line
+// scan (R437), nil when the tag names none. Ref is the tag as written, so
+// that a later rule names the tag that a pull would fetch.
+func releaseOf(pull string) *inventory.BaseImageInfo {
+	b, reason := ParseBaseImage(splitRef(pull))
+	if reason != "" {
+		return nil
+	}
+	return &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant, CycleIn: b.CycleIn, Ref: pull}
 }
 
 // notPulled lists each FROM reference of each Dockerfile that names no local
