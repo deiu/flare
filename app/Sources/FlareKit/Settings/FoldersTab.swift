@@ -27,10 +27,7 @@ struct FoldersTab: View {
         // below the edge of the window (R660).
         SettingsForm(scrollTo: problemShown) {
             Section {
-                // The empty view shows only after a read found no folder,
-                // so it never shows with its "Add Folder…" for the moment
-                // before the first read ends.
-                if model.hasRead && model.folders.isEmpty {
+                if Self.content(of: model) == .empty {
                     emptyView
                 } else {
                     ForEach(model.folders, id: \.self) { folder in
@@ -111,6 +108,22 @@ struct FoldersTab: View {
         }
     }
 
+    /// Content is what the group of the folders shows.
+    enum Content: Equatable {
+        /// The rows of the folders, with the plus and the minus under them.
+        case list
+        /// The standard empty view with "Add Folder…".
+        case empty
+    }
+
+    /// content gives what the group of the folders shows for `model`: the
+    /// empty view only after a read found no folder, so it never shows with
+    /// its main button before the first read ends or after a read failed,
+    /// when an empty list says nothing.
+    static func content(of model: FoldersModel) -> Content {
+        model.hasRead && model.folders.isEmpty ? .empty : .list
+    }
+
     /// problemShown is the ID of the problem row that shows, which the form
     /// scrolls to, or nil.
     private var problemShown: String? {
@@ -156,29 +169,34 @@ private struct WorktreesRow: View {
     }
 }
 
-/// FolderRow is one code folder of the list. A click selects it for the
-/// minus under the list.
-private struct FolderRow: View {
+/// FolderRow is one code folder of the list. A press selects it for the
+/// minus under the list. It is a button and not a tap gesture, so the
+/// keyboard (with keyboard navigation on) and VoiceOver reach it and a folder
+/// can be removed with no mouse, as the remove button of each row allowed
+/// before the form.
+struct FolderRow: View {
     let folder: String
     let selected: Bool
     let select: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "folder")
-                .foregroundStyle(Theme.quiet)
-            // The home folder shows as ~, as in Finder's path bar, so a long
-            // path keeps the part that tells the folders apart. The full
-            // path is the help text.
-            Text((folder as NSString).abbreviatingWithTildeInPath)
-                .foregroundStyle(Theme.soft)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(folder)
-            Spacer(minLength: 0)
+        Button(action: select) {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "folder")
+                    .foregroundStyle(Theme.quiet)
+                // The home folder shows as ~, as in Finder's path bar, so a
+                // long path keeps the part that tells the folders apart. The
+                // full path is the help text and what VoiceOver says.
+                Text((folder as NSString).abbreviatingWithTildeInPath)
+                    .foregroundStyle(Theme.soft)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        .onTapGesture(perform: select)
+        .buttonStyle(.plain)
+        .help(folder)
         // A grouped form on macOS draws no row background of its own, so the
         // selection is a rounded fill of the accent, a little wider than the
         // row's words, as System Settings draws a selected row.
@@ -190,9 +208,8 @@ private struct FolderRow: View {
                     .padding(.vertical, -4)
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(.default, select)
+        .accessibilityValue(folder)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

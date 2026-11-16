@@ -80,3 +80,23 @@ func anUnreadableStoredTimeIsNine(name: String, hour: String?, minute: String?) 
     store.set(minute, forKey: "summaryMinute")
     #expect(SummaryTime.load(from: store) == .standard, "\(name)")
 }
+
+// The time of the daily summary can change only while Flare can show the
+// summary: the switch "Send notifications" is on and macOS shows Flare's
+// notifications as banners or alerts. When macOS has not asked yet the time
+// stays enabled, because the macOS row asks with one click. A build with no
+// notifier (no teller) keeps the time enabled.
+@Test(arguments: [
+    ("switch on, macOS allows", true, NotifyPermission?.some(.allowed), true),
+    ("switch on, macOS not asked", true, .some(.notAsked), true),
+    ("switch on, macOS says no or no banner style", true, .some(.denied), false),
+    ("switch off, macOS allows", false, .some(.allowed), false),
+    ("switch off, macOS not asked", false, .some(.notAsked), false),
+    ("switch off, macOS says no", false, .some(.denied), false),
+    ("no notifier", true, nil, true),
+] as [(String, Bool, NotifyPermission?, Bool)])
+func theSummaryTimeIsEnabledOnlyWhileFlareCanShowTheSummary(
+    row: String, switchOn: Bool, permission: NotifyPermission?, enabled: Bool
+) {
+    #expect(summaryTimeEnabled(switchOn: switchOn, permission: permission) == enabled, "\(row)")
+}

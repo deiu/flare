@@ -226,6 +226,9 @@ public final class FoldersModel: ObservableObject {
         case .success(let settings):
             folders = settings.folders
             scanWorktrees = settings.scanWorktrees
+            // Only a read that works says that the list is empty. After a
+            // failed read the list is unknown, so the tab must not offer
+            // "Add Folder…" as if the person had no folder.
             hasRead = true
             return settings.folders
         case .failure(.locked):

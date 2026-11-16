@@ -148,28 +148,48 @@ func theGeneralTabIsAGroupedForm(scheme: ColorScheme) async throws {
 }
 
 // Code Folders with no folder shows the standard empty view with "Add
-// Folder…" (R699), and the pane takes the height of its content: seven
-// folders make it taller than two, and two make it differ from none. Before
-// its first read ends the pane does not show the empty view: an empty list
-// says nothing yet, and the main button would offer to add folders that the
-// person may have already.
+// Folder…" (R699), and a list with a folder shows the rows and the plus and
+// minus. Before its first read ends the pane does not show the empty view:
+// an empty list says nothing yet, and the main button would offer to add
+// folders that the person may have already; a read that failed says nothing
+// either. The pane takes the height of its content: seven folders make it
+// taller than two.
 @MainActor
 @Test func theFoldersTabShowsTheEmptyView() async throws {
-    let unread = FoldersModel(
-        runner: FakeSettingsRunner(stored: []), picker: FakeFolderPicker([]),
-        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    func model(_ stored: [String], read: Bool, fails: Bool = false) async -> FoldersModel {
+        let runner = FakeSettingsRunner(stored: stored)
+        if fails { runner.readError = .locked }
+        let model = FoldersModel(
+            runner: runner, picker: FakeFolderPicker([]),
+            engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+        if read { await model.load() }
+        return model
+    }
+    #expect(FoldersTab.content(of: await model([], read: true)) == .empty)
+    #expect(FoldersTab.content(of: await model(["/Users/me/dev"], read: true)) == .list)
+    #expect(FoldersTab.content(of: await model([], read: false)) == .list)
+    #expect(FoldersTab.content(of: await model([], read: true, fails: true)) == .list)
     // One layout pass: the tab's own read has not ended.
-    let before = try renderSettings(FoldersTab(model: unread).tint(Theme.accent), name: "settings-folders-unread")
+    _ = try renderSettings(
+        FoldersTab(model: await model([], read: false)).tint(Theme.accent), name: "settings-folders-unread")
     let none = try await renderFoldersTab(stored: [], name: "settings-folders-empty")
-    #expect(before.height < none.height - 50, "unread \(before.height), empty \(none.height)")
     let two = try await renderFoldersTab(
         stored: ["/Users/me/dev", "/Users/me/Documents/Projects"], name: "settings-folders-two")
     let seven = try await renderFoldersTab(
         stored: (1...7).map { "/Users/me/dev/project-\($0)" }, name: "settings-folders-seven")
     #expect(none.width == settingsWidth)
-    #expect(none.height > 100)
-    #expect(abs(two.height - none.height) >= 1)
     #expect(seven.height > two.height + 100)
+}
+
+// A folder row is a button, so the keyboard (with keyboard navigation on)
+// and VoiceOver can select it and the minus can remove it with no mouse
+// (R699); a tap gesture alone cannot be reached without a pointer. SwiftUI
+// gives a test process no accessibility tree to press, so the test reads
+// the kind of view that the row is.
+@MainActor
+@Test func aFolderRowIsAButtonThatTheKeyboardCanReach() {
+    let row = FolderRow(folder: "/Users/me/dev", selected: false, select: {})
+    #expect(String(describing: type(of: row.body)).contains("Button<"), "\(type(of: row.body))")
 }
 
 // A problem of the worktree switch shows under the switch, in sight (R660).
@@ -395,6 +415,9 @@ private struct PaneHeights {
     var zero: CGFloat = 0
     /// The height of the window's content.
     var window: CGFloat = 0
+    /// How much of the first scroll in the window is out of sight: the
+    /// height of its document less its visible height, 0 with no scroll.
+    var hidden: CGFloat = 0
 }
 
 /// measured lays `view` out in a host of its own and in a settingsWindow
@@ -416,7 +439,10 @@ private func measured(_ view: some View, act: () async -> Void = {}) async -> (b
         return PaneHeights(
             ideal: hosting.fittingSize.height,
             zero: controller.sizeThatFits(in: CGSize(width: settingsWidth, height: 0)).height,
-            window: window.contentLayoutRect.height)
+            window: window.contentLayoutRect.height,
+            hidden: window.contentView.flatMap(firstScroll).map {
+                ($0.documentView?.frame.height ?? 0) - $0.contentView.bounds.height
+            } ?? 0)
     }
     let before = await heights()
     await act()
@@ -493,6 +519,11 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     }
     #expect(abs(shown.zero - shown.ideal) < 1, "\(name): \(shown.zero) for an offer of 0, \(shown.ideal) ideal")
     #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
+    // A form under its cap shows whole in the window: nothing scrolls out of
+    // sight.
+    if (name.hasPrefix("general") || name.hasPrefix("folders")) && name != "folders-many" {
+        #expect(shown.hidden <= 1, "\(name): \(shown.hidden) points of the form are out of sight")
+    }
 }
 
 // On macOS 15 the Settings window follows its content's minimum and maximum

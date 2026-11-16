@@ -59,7 +59,7 @@ struct GeneralTab: View {
                 if let teller {
                     NotificationsRows(teller: teller, time: pickerTime, action: notificationsButton)
                 } else {
-                    SummaryRow(time: pickerTime, switchOn: true)
+                    SummaryRow(time: pickerTime, enabled: summaryTimeEnabled(switchOn: true, permission: nil))
                 }
             } header: {
                 FormHeader("Notifications")
@@ -133,14 +133,24 @@ extension SummaryTime {
     }
 }
 
-/// SummaryRow is the time of the daily summary. While Flare's switch
-/// "Notifications" is off, no summary shows (R669), so the picker is
-/// disabled; the stored time stays for when the person turns the switch on
-/// again. With macOS saying no the picker works, as R669 decided, and the
-/// macOS row above it says what to do.
+/// summaryTimeEnabled says whether the person can change the time of the
+/// daily summary: only while Flare can show the summary. With the switch
+/// "Send notifications" off (R669), or with macOS saying no or allowing no
+/// banner style (R180), no summary shows, so the time is disabled (Task 7
+/// review ruling, which changes R669's working picker with macOS saying no);
+/// the stored time stays for when the person turns them on again. When
+/// macOS has not asked yet, the macOS row above asks with one click, so the
+/// time stays enabled. With no notifier (`permission` nil) the time works.
+func summaryTimeEnabled(switchOn: Bool, permission: NotifyPermission?) -> Bool {
+    switchOn && permission != .denied
+}
+
+/// SummaryRow is the time of the daily summary, enabled as
+/// summaryTimeEnabled says; the macOS row above it says what to do when it
+/// is not.
 struct SummaryRow: View {
     let time: Binding<Date>
-    let switchOn: Bool
+    let enabled: Bool
 
     var body: some View {
         // The native picker follows the Mac's choice of a 12 or 24 hour
@@ -153,7 +163,7 @@ struct SummaryRow: View {
             .datePickerStyle(.stepperField)
             .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
             .environment(\.calendar, SummaryTime.pickerCalendar)
-            .disabled(!switchOn)
+            .disabled(!enabled)
     }
 }
 
@@ -180,7 +190,7 @@ struct NotificationsRows: View {
         if case .needed(let off) = MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission) {
             ProblemRow(words: Self.words(off), button: Self.button(off)) { action(off) }
         }
-        SummaryRow(time: time, switchOn: teller.switchOn)
+        SummaryRow(time: time, enabled: summaryTimeEnabled(switchOn: teller.switchOn, permission: teller.permission))
     }
 
     /// words is the row of a macOS state with a problem. The words of a
