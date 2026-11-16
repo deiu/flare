@@ -679,9 +679,10 @@ func thePlanDrawsAnOpenThirdStep(step: Int, scheme: ColorScheme) async throws {
 }
 
 // A monorepo with 24 lock folders: only the first folder is open, with its
-// first step open, and the other 23 fold under one line, so the picture
-// stays about as tall as one folder (review focus 1). With every folder
-// open it would be more than 3,000 points tall.
+// first step open, and each of the other 23 is one folded row with its
+// count of steps (mockup 4.1, controller ruling on Task 6), so the picture
+// is about 1,330 points tall (review focus 1). With every folder open it
+// would be more than 3,000 points tall.
 @MainActor
 @Test(arguments: [ColorScheme.dark, .light])
 func theDetailOfAMonorepoFoldsItsFolders(scheme: ColorScheme) async throws {
@@ -692,7 +693,7 @@ func theDetailOfAMonorepoFoldsItsFolders(scheme: ColorScheme) async throws {
             heightCap: uncapped),
         name: scheme == .light ? "repo-plan-folded-light" : "repo-plan-folded", scheme: scheme)
     expectPopoverSized(image, minHeight: 400)
-    #expect(image.height <= 800 * 2)
+    #expect(image.height <= 1_450 * 2)
 }
 
 /// longStepOutput has one repo whose plan has one refresh step of 85
@@ -724,7 +725,7 @@ private func longStepOutput() throws -> ScanOutput {
 
 // A refresh of 85 packages, the first and only step, so it is open: the
 // command and the open override show four lines each with a button, the
-// step shows five packages one line each, and its note folds under one row,
+// step shows four packages one line each, and its note folds under one row,
 // here opened. Without the caps it is more than 2,500 points.
 @MainActor
 @Test(arguments: [ColorScheme.dark, .light])

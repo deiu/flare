@@ -43,6 +43,7 @@ private func openSteps(_ folds: PlanStepFolds, _ folders: [PlanFolder]) -> [[Int
     "one folder of four steps", "24 folders", "opening step 3 closes step 1", "a second click closes the open step",
     "a folder with no steps", "an index past the end", "a remove step keeps its notes open",
     "a refresh step keeps the rotate note open and folds the others", "a step with no command keeps its notes open",
+    "a step with two commands keeps its notes open",
 ])
 func thePlanOpensItsFirstStepAndAMaliciousNoteStaysOpen(name: String) throws {
     let four = try folder([stepJSON("remove"), stepJSON("update"), stepJSON("refresh"), stepJSON("major")])
@@ -81,6 +82,14 @@ func thePlanOpensItsFirstStepAndAMaliciousNoteStaysOpen(name: String) throws {
         let split = planNoteSplit(try step("refresh", notes: notes, commands: ["npm update 'ws'"]))
         #expect(split.open == [rotate])
         #expect(split.folded == [notes[0], notes[2]])
+    case "a step with two commands keeps its notes open":
+        // The notes say how the commands go together (the tier split of a
+        // pnpm major step), so a fold could leave the person running only
+        // the first command.
+        let notes = ["Run the first command first: it moves the packages with the most urgent flaws.", rotate]
+        let split = planNoteSplit(try step("major", notes: notes, commands: ["pnpm update 'a@2'", "pnpm update 'b@3'"]))
+        #expect(split.open == notes)
+        #expect(split.folded.isEmpty)
     default:
         // The fix of a pip step is the pin change in its notes (R176), so a
         // fold there would leave the step with nothing to do in view.

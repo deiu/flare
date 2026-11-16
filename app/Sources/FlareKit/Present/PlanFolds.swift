@@ -44,11 +44,17 @@ struct PlanStepFolds: Equatable {
 /// open, because they matter before anything else. The notes of a step with
 /// no command stay open too, because its fix is in its notes (a pip step
 /// changes its pins, R176), and a fold would leave the step with nothing to
-/// do in view (builder, an addition to R698). Every other note says what to
-/// do when a fix did not work, so it folds. No note is lost: each is in one
-/// part, once, and each part keeps the engine's order.
+/// do in view (builder, an addition to R698). The notes of a step with two
+/// or more commands stay open, because they say how the commands go
+/// together (the tier split, the pnpm split, the pnpm ranges), so the
+/// person does not run only the first (controller ruling on Task 6). The
+/// notes of a step with one command fold: they add to that command (a
+/// package the manifest may list, a lock file that keeps an old version, the
+/// release notes to read first), and the command alone is the fix. No note
+/// is lost: each is in one part, once, and each part keeps the engine's
+/// order.
 func planNoteSplit(_ step: PlanStep) -> (open: [String], folded: [String]) {
-    if step.kind == "remove" || step.commands.isEmpty {
+    if step.kind == "remove" || step.commands.count != 1 {
         return (step.notes, [])
     }
     var open: [String] = []

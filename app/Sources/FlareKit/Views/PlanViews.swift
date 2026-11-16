@@ -18,40 +18,32 @@ import SwiftUI
 // not lazy ones, because the popover measures the detail view to size its
 // scroll view, and a lazy stack that never measured its rows draws nothing.
 
-/// PlanFolding is which folders of a plan show and which one is open. Only
-/// one folder is open at a time: the most urgent at first, then the one the
-/// person clicks, so the plan of a monorepo with 24 lock folders never fills
-/// the popover (design section 3, review focus 1).
+/// PlanFolding is which folder of a plan is open. Only one folder is open at
+/// a time: the most urgent at first, then the one the person clicks. The
+/// open folder heads the plan, and every other folder is one folded row with
+/// its count of steps (mockup 4.1, controller ruling on Task 6), so the plan
+/// of a monorepo with 24 lock folders shows one folder of steps (design
+/// section 3, review focus 1).
 struct PlanFolding: Equatable {
-    /// The index of the folder whose steps show.
+    /// The index of the folder whose steps show, as the person chose it; a
+    /// new scan can make the plan shorter (openIndex).
     private(set) var open = 0
-    /// True once the person pressed "N more folders".
-    private(set) var showsAll = false
 
-    /// shown gives the folders whose header shows, in plan order: the first
-    /// alone, or all once the person asked for them.
-    func shown(count: Int) -> Range<Int> {
-        showsAll ? 0..<count : 0..<min(count, 1)
+    /// openIndex gives the folder that is open in a plan of `count` folders.
+    /// An index past the end, after a new scan, gives the first folder, as
+    /// the editor button does (openPlanFolder).
+    func openIndex(count: Int) -> Int {
+        open < count ? open : 0
     }
 
-    /// moreWords gives the words of the button that shows the folded
-    /// folders, or nil when no folder is folded.
-    func moreWords(count: Int) -> String? {
-        let folded = shown(count: count).count < count ? count - 1 : 0
-        switch folded {
-        case 0: return nil
-        case 1: return "1 more folder"
-        default: return "\(folded) more folders"
-        }
-    }
-
-    mutating func showAll() {
-        showsAll = true
+    /// folded gives the folders that show as folded rows, in plan order:
+    /// every folder but the open one.
+    func folded(count: Int) -> [Int] {
+        let shown = openIndex(count: count)
+        return (0..<count).filter { $0 != shown }
     }
 
     /// select opens the folder at `index` and closes the one that was open.
-    /// A folder after the first can be clicked only once all show, and they
-    /// stay shown, so the open folder never hides.
     mutating func select(_ index: Int) {
         open = index
     }
@@ -97,32 +89,19 @@ struct PlanSection: View {
 
     var body: some View {
         let plan = thing.plan
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Fix plan")
-                .font(Theme.text(.captionSemibold))
-                .foregroundStyle(Theme.quiet)
-            ForEach(Array(folding.shown(count: plan.count)), id: \.self) { index in
+        let open = folding.openIndex(count: plan.count)
+        VStack(alignment: .leading, spacing: 0) {
+            if plan.indices.contains(open) {
                 PlanFolderView(
-                    folder: plan[index], repoName: thing.name, isOpen: folding.open == index,
-                    foldable: plan.count > 1, editor: editor, foldsOpen: foldsOpen,
-                    isStepOpen: { steps.isOpen(folder: index, step: $0) },
-                    stepID: { Self.stepID(folder: index, step: $0) },
-                    toggleStep: { toggle(folder: index, step: $0) },
-                    open: { folding.select(index) })
+                    folder: plan[open], repoName: thing.name, foldable: plan.count > 1, editor: editor,
+                    foldsOpen: foldsOpen,
+                    isStepOpen: { steps.isOpen(folder: open, step: $0) },
+                    stepID: { Self.stepID(folder: open, step: $0) },
+                    toggleStep: { toggle(folder: open, step: $0) })
             }
-            if let words = folding.moreWords(count: plan.count) {
-                Button { folding.showAll() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(words)
-                            .font(Theme.text(.bodyMedium))
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            ForEach(folding.folded(count: plan.count), id: \.self) { index in
+                Rule()
+                PlanFolderRow(folder: plan[index], repoName: thing.name) { folding.select(index) }
             }
         }
         .padding(.horizontal, 16)
@@ -146,105 +125,140 @@ struct PlanSection: View {
     }
 }
 
-/// PlanFolderView is one folder of a plan: its header with its count of
-/// steps, and when it is open, its step rows and its closing line.
+/// PlanFolderView is the open folder of a plan: the heading of the plan,
+/// which names the folder and its tool and counts its steps on one line
+/// (mockup 4.1), then its step rows and its closing line.
 struct PlanFolderView: View {
     let folder: PlanFolder
     let repoName: String
-    let isOpen: Bool
-    /// False when the plan has one folder: its header then needs no chevron.
+    /// True when the plan has other folders, which show as folded rows; the
+    /// heading then tells VoiceOver that this folder is the open one.
     let foldable: Bool
     let editor: EditorApp?
     let foldsOpen: Bool
     let isStepOpen: (Int) -> Bool
     let stepID: (Int) -> String
     let toggleStep: (Int) -> Void
-    let open: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            header
-            if isOpen {
-                if !folder.sameIn.isEmpty {
-                    // The worktrees that the engine folded into this folder.
-                    Text("Same steps in \(folder.sameIn.joined(separator: ", "))")
+            heading
+            if !folder.sameIn.isEmpty {
+                // The worktrees that the engine folded into this folder.
+                Text("Same steps in \(folder.sameIn.joined(separator: ", "))")
+                    .font(Theme.text(.small))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !folder.worktreeNote.isEmpty {
+                // A folder of a linked Git worktree that did not fold.
+                Text(folder.worktreeNote)
+                    .font(Theme.text(.small))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let lines = planCopyLines(folder)
+            let checkLines = planCopyLines(folder, of: \.checks)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
+                    Rule()
+                    PlanStepView(
+                        number: index + 1, step: step, tool: folder.tool, isOpen: isStepOpen(index),
+                        copyLines: lines[index], checkLines: checkLines[index], editor: editor,
+                        foldsOpen: foldsOpen, rowID: stepID(index), toggle: { toggleStep(index) })
+                }
+                if !folder.closing.isEmpty {
+                    Rule()
+                    Text(planClosingWords(folder.closing))
                         .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if !folder.worktreeNote.isEmpty {
-                    // A folder of a linked Git worktree that did not fold.
-                    Text(folder.worktreeNote)
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                let lines = planCopyLines(folder)
-                let checkLines = planCopyLines(folder, of: \.checks)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
-                        Rule()
-                        PlanStepView(
-                            number: index + 1, step: step, tool: folder.tool, isOpen: isStepOpen(index),
-                            copyLines: lines[index], checkLines: checkLines[index], editor: editor,
-                            foldsOpen: foldsOpen, rowID: stepID(index), toggle: { toggleStep(index) })
-                    }
-                    if !folder.closing.isEmpty {
-                        Rule()
-                        Text(planClosingWords(folder.closing))
-                            .font(Theme.text(.small))
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, 8)
-                    }
+                        .padding(.vertical, 8)
                 }
             }
         }
     }
 
-    /// The header names the folder relative to the repo, or the repo at its
-    /// root, and the tool, so the person knows where the commands go, and
-    /// counts the steps, so a folded folder says how much it holds (mockup
-    /// 4.1).
-    private var header: some View {
-        // An open header does nothing on a click, but it is not disabled,
-        // because a disabled button dims the name of the open folder.
-        Button { if !isOpen { open() } } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if foldable {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.quiet)
-                        .frame(width: 12)
-                }
+    /// The heading names the folder relative to the repo, or the repo at its
+    /// root, and the tool, so the person knows where the commands go; it
+    /// wraps rather than cut a long folder name.
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(planHeadingWords(folder, repoName: repoName))
+                .font(Theme.text(.captionSemibold))
+                .foregroundStyle(Theme.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(planFolderCountWords(folder))
+                .font(Theme.text(.caption))
+                .foregroundStyle(Theme.quiet)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(foldable ? "expanded" : "")
+    }
+}
+
+/// PlanFolderRow is a folder of the plan that is not open: one row with the
+/// folder, its tool and its count of steps (mockup 4.1). A click opens it
+/// and folds the folder that was open.
+struct PlanFolderRow: View {
+    let folder: PlanFolder
+    let repoName: String
+    let open: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "folder")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                Text(folder.relative.isEmpty ? repoName : folder.relative)
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(isOpen ? Theme.text : Theme.soft)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if !folder.tool.isEmpty {
-                    Text("· \(folder.tool)")
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.quiet)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                Spacer(minLength: 8)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.soft)
+                    .frame(width: 22, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                Text(planFolderWords(folder, repoName: repoName))
+                    .font(Theme.text(.body))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text(planFolderCountWords(folder))
                     .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(hovering ? Theme.muted : Theme.quiet)
+                    .frame(width: 12)
             }
-            .frame(minHeight: 28)
+            .padding(.vertical, 7)
+            .frame(minHeight: 36)
             .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityValue("collapsed")
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Show the steps of this folder")
     }
+}
+
+/// planFolderWords names a folder of the plan: the folder relative to the
+/// repo, or the repo at its root, and its tool ("packages/api · npm").
+func planFolderWords(_ folder: PlanFolder, repoName: String) -> String {
+    let name = folder.relative.isEmpty ? repoName : folder.relative
+    return folder.tool.isEmpty ? name : "\(name) · \(folder.tool)"
+}
+
+/// planHeadingWords is the heading of the open folder: "Fix plan · web ·
+/// npm" (mockup 4.1).
+func planHeadingWords(_ folder: PlanFolder, repoName: String) -> String {
+    "Fix plan · \(planFolderWords(folder, repoName: repoName))"
 }
 
 /// PlanStepView is one step (R698). Closed, it is one row: its number, the
@@ -291,10 +305,11 @@ struct PlanStepView: View {
         _showsFoldedNotes = State(initialValue: foldsOpen)
     }
 
-    /// How many packages an open step shows before its "Show all" button:
-    /// enough for a usual step. With the four line cap of a long command
-    /// (CodeBlock), a step with 85 packages stays short.
-    static let packagesShown = 5
+    /// How many packages an open step shows before its "Show all" button,
+    /// as mockup 4.1 shows them (controller ruling on Task 6). With the four
+    /// line cap of a long command (CodeBlock), a step with 85 packages stays
+    /// short.
+    static let packagesShown = 4
 
     /// The indent of the content of an open step: the number's width and
     /// its space, so the content lines up with the title (mockup 4.1).

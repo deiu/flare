@@ -123,26 +123,24 @@ func theFirstScanMessageSaysOnlyWhatFlareKnows(last: String, error: String?, tit
     #expect(message.line == line, "\(last)")
 }
 
-// A monorepo with 24 lock folders opens only its most urgent folder; the
-// others fold under "N more folders", and a folded folder opens on click
-// (repo fix plan design, section 3; review focus 1). Only one folder is open
-// at a time, so the plan of a big monorepo never fills the popover.
+// A monorepo with 24 lock folders opens only its most urgent folder, which
+// heads the plan; every other folder is one folded row with its count of
+// steps, in plan order, and a folded folder opens on click (repo fix plan
+// design, section 3; mockup 4.1, controller ruling on Task 6). Only one
+// folder is open at a time, so the plan of a big monorepo never shows two
+// folders of steps.
 @Test(arguments: [
-    ("one folder", 1, false, nil, [0], 0, nil),
-    ("two folders", 2, false, nil, [0], 0, "1 more folder"),
-    ("24 folders", 24, false, nil, [0], 0, "23 more folders"),
-    ("24 folders after N more folders", 24, true, nil, Array(0..<24), 0, nil),
-    ("a folded folder opens on click", 24, true, 5, Array(0..<24), 5, nil),
-] as [(String, Int, Bool, Int?, [Int], Int, String?)])
-func aRepoWithManyFoldersOpensOnlyTheFirst(
-    name: String, count: Int, pressMore: Bool, click: Int?, shown: [Int], open: Int, more: String?
-) {
+    ("one folder", 1, nil, 0, []),
+    ("two folders", 2, nil, 0, [1]),
+    ("24 folders", 24, nil, 0, Array(1..<24)),
+    ("a folded folder opens on click", 24, 5, 5, [0, 1, 2, 3, 4] + Array(6..<24)),
+    ("an open folder that a new scan removed", 3, 7, 0, [1, 2]),
+] as [(String, Int, Int?, Int, [Int])])
+func aRepoWithManyFoldersOpensOnlyTheFirst(name: String, count: Int, click: Int?, open: Int, rows: [Int]) {
     var folding = PlanFolding()
-    if pressMore { folding.showAll() }
     if let click { folding.select(click) }
-    #expect(Array(folding.shown(count: count)) == shown, "\(name)")
-    #expect(folding.open == open, "\(name)")
-    #expect(folding.moreWords(count: count) == more, "\(name)")
+    #expect(folding.openIndex(count: count) == open, "\(name)")
+    #expect(folding.folded(count: count) == rows, "\(name)")
 }
 
 // Only a repo with a plan shows the plan in place of its action block; a repo
