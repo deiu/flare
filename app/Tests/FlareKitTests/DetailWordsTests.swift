@@ -100,34 +100,34 @@ private func flaw(fixed: String, fixedIn: String = "", malicious: Bool = false) 
     return try JSONDecoder().decode(Flaw.self, from: Data(json.utf8))
 }
 
-// A flaw names its fixed version only when the version differs from the one
-// that the title of the thing names (R696); the version must be a whole word
-// of the title, so "2.0" is not the version of "to 2.0.1" or "to 12.0". The
-// fix of an engine flaw of a host browser is a version of the upstream
-// browser, so it names the browser and is never the title's version. A flaw
-// with no fix still says so, because the title promises a fix for the
-// others, and a malicious package says to remove it, as its action does.
-private let fixedRows: [(String, String, String, String, Bool, String?)] = [
-    ("the version of the title", "Update Example Editor to 3.0.0", "3.0.0", "", false, nil),
-    ("an older fix", "Update Example Editor to 3.0.0", "2.9.4", "", false, "fixed in 2.9.4"),
-    ("the start of a longer version", "Update Example Notes to 2.0.1", "2.0", "", false, "fixed in 2.0"),
-    ("the end of a longer version", "Update Example Notes to 12.0", "2.0", "", false, "fixed in 2.0"),
-    ("a version with a v", "Update node to v20.11.1", "20.11.1", "", false, nil),
-    ("a Chromium engine flaw", "Check Example Browser for an update", "157.0.8103.38", "Chrome", false,
+// A flaw row names its fixed version only when the version differs from the
+// one that the title of the thing names (R696); the version must be a whole
+// word of the title, so "2.0" is not the version of "to 2.0.1" or "to
+// 12.0". An engine flaw of a host browser names no fix in its row, because
+// the note above the rows names the browser's version and the same long
+// version on every row was noise. A flaw with no fix still says so, because
+// the title promises a fix for the others, and a malicious package says to
+// remove it, as its action does. The tooltip keeps the fix of every flaw.
+private let fixedRows: [(String, String, String, String, Bool, String?, String)] = [
+    ("the version of the title", "Update Example Editor to 3.0.0", "3.0.0", "", false, nil, "fixed in 3.0.0"),
+    ("an older fix", "Update Example Editor to 3.0.0", "2.9.4", "", false, "fixed in 2.9.4", "fixed in 2.9.4"),
+    ("the start of a longer version", "Update Example Notes to 2.0.1", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
+    ("the end of a longer version", "Update Example Notes to 12.0", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
+    ("a version with a v", "Update node to v20.11.1", "20.11.1", "", false, nil, "fixed in 20.11.1"),
+    ("a Chromium engine flaw", "Check Example Browser for an update", "157.0.8103.38", "Chrome", false, nil,
      "fixed in Chrome 157.0.8103.38"),
-    ("an engine fix with the number of the title", "Update Example Browser to 140.0", "140.0", "Firefox", false,
-     "fixed in Firefox 140.0"),
-    ("no fix", "Update Example Editor to 3.0.0", "", "", false, "no fix yet"),
-    ("an engine flaw with no fix", "Check Example Browser for an update", "", "Chrome", false, "no fix yet"),
-    ("a malicious package", "Remove evil-pkg", "", "", true, "remove this package"),
+    ("an engine flaw with no fix", "Check Example Browser for an update", "", "Chrome", false, nil, "no fix yet"),
+    ("no fix", "Update Example Editor to 3.0.0", "", "", false, "no fix yet", "no fix yet"),
+    ("a malicious package", "Remove evil-pkg", "", "", true, "remove this package", "remove this package"),
 ]
 
 @Test(arguments: fixedRows)
 func aFlawShowsItsFixedVersionOnlyWhenItDiffers(
-    name: String, title: String, fixed: String, fixedIn: String, malicious: Bool, want: String?
+    name: String, title: String, fixed: String, fixedIn: String, malicious: Bool, row: String?, tooltip: String
 ) throws {
-    let t = try thing(title: title)
-    #expect(flawFixedWords(try flaw(fixed: fixed, fixedIn: fixedIn, malicious: malicious), thing: t) == want, "\(name)")
+    let f = try flaw(fixed: fixed, fixedIn: fixedIn, malicious: malicious)
+    #expect(flawFixedWords(f, thing: try thing(title: title)) == row, "\(name)")
+    #expect(flawFixWords(f) == tooltip, "\(name)")
 }
 
 // The path of a thing shows under its title only where it tells copies

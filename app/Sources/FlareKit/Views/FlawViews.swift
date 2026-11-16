@@ -167,10 +167,9 @@ struct ChipFlow: Layout {
 /// FlawRow is one flaw in two lines (R696): its level square, its title cut
 /// to one line (the full title is in the tooltip), then its level, the words
 /// of an attack or a malicious package, its ID, and the fixed version when it
-/// is not the version of the title (flawFixedWords). The whole row opens the
-/// advisory; a row with an attack report has it in its context menu. The ID
-/// keeps its room on the second line and the fixed words are cut first, so
-/// a long line never pushes the ID out.
+/// says something new and fits whole (flawFixedWords). The whole row opens
+/// the advisory; a row with an attack report has it in its context menu. The
+/// ID keeps its room on the second line, so a long line never pushes it out.
 struct FlawRow: View {
     let flaw: Flaw
     /// The thing of the flaw, whose title names the version of the fix.
@@ -197,11 +196,12 @@ struct FlawRow: View {
         }
     }
 
-    /// The tooltip has what the row may cut, the full title and the fixed
-    /// words, and the address, so the person sees where the row goes.
+    /// The tooltip has what the row may cut or leave out, the full title and
+    /// the fix of the flaw in words (flawFixWords), and the address, so the
+    /// person sees where the row goes.
     private func tooltip(_ link: URL?) -> String {
         var lines = [flaw.title]
-        if let fixed = flawFixedWords(flaw, thing: thing) { lines.append(fixed) }
+        lines.append(flawFixWords(flaw))
         if let link { lines.append(link.absoluteString) }
         return lines.joined(separator: "\n")
     }
@@ -231,8 +231,22 @@ struct FlawRow: View {
     }
 
     /// The second line: the level and the tags, then the ID, then the fixed
-    /// words. Each part is cut in its own place, the fixed words first.
+    /// words. The fixed words show whole or not at all, so no row ends in a
+    /// cut stub such as "· f…" (controller ruling on R696); the tooltip keeps
+    /// them. Without them, the ID keeps its room and the level words are cut
+    /// first.
     private var secondLine: some View {
+        ViewThatFits(in: .horizontal) {
+            if let fixed = flawFixedWords(flaw, thing: thing) {
+                secondLineParts(fixed: fixed)
+            }
+            secondLineParts(fixed: nil)
+        }
+        .font(Theme.text(.caption))
+        .foregroundStyle(Theme.quiet)
+    }
+
+    private func secondLineParts(fixed: String?) -> some View {
         HStack(spacing: 0) {
             leadWords
                 .lineLimit(1)
@@ -242,14 +256,11 @@ struct FlawRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(3)
-            if let fixed = flawFixedWords(flaw, thing: thing) {
+            if let fixed {
                 Text(" · \(fixed)")
                     .lineLimit(1)
-                    .truncationMode(.tail)
             }
         }
-        .font(Theme.text(.caption))
-        .foregroundStyle(Theme.quiet)
     }
 
     /// The level, then "Malicious" or "Exploited" in warm red (R690) and

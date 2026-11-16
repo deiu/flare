@@ -132,16 +132,31 @@ func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
 }
 
 /// flawFixedWords gives the last words of the second line of a flaw row
-/// (R696), or nil when the flaw is fixed in the version that the title of
-/// the thing names, which the header already says. The version must be a
-/// whole word of the title, so "2.0" is not the version of "to 2.0.1".
-/// The version of an engine flaw of a host browser is a Chrome or Firefox
-/// version, which the person never sees on the app, so the engine's
-/// `fixed_in` names the browser, and it is never the title's version. A
-/// flaw with no fix says so, because the title names a fix of the other
-/// flaws. A malicious package has no fixed version and the fix is to remove
-/// it, so "no fix yet" would contradict the action of the thing.
+/// (R696), or nil when they would say nothing new. A flaw fixed in the
+/// version that the title of the thing names gives nil, because the header
+/// already says it; the version must be a whole word of the title, so "2.0"
+/// is not the version of "to 2.0.1". An engine flaw of a host browser gives
+/// nil too: its fix is a Chrome or Firefox version, which the person never
+/// sees on the app, the note above the rows names the newest one, and the
+/// same long version on every row was noise (controller ruling on R696).
+/// The tooltip of the row keeps it (flawFixWords). A flaw with no fix says so,
+/// because the title names a fix of the other flaws.
 func flawFixedWords(_ flaw: Flaw, thing: Thing) -> String? {
+    if !flaw.fixedIn.isEmpty && !flaw.malicious {
+        return nil
+    }
+    if !flaw.malicious, !flaw.fixed.isEmpty, titleVersions(thing.action.title).contains(flaw.fixed) {
+        return nil
+    }
+    return flawFixWords(flaw)
+}
+
+/// flawFixWords gives the fix of a flaw in words, whatever the title says:
+/// the tooltip of a row has them whole, also where the row leaves them out.
+/// A malicious package has no fixed version and the fix is to remove it, so
+/// "no fix yet" would contradict the action of the thing. An engine flaw of
+/// a host browser names the browser whose version it is.
+func flawFixWords(_ flaw: Flaw) -> String {
     if flaw.malicious {
         return "remove this package"
     }
@@ -151,7 +166,7 @@ func flawFixedWords(_ flaw: Flaw, thing: Thing) -> String? {
     if !flaw.fixedIn.isEmpty {
         return "fixed in \(flaw.fixedIn) \(flaw.fixed)"
     }
-    return titleVersions(thing.action.title).contains(flaw.fixed) ? nil : "fixed in \(flaw.fixed)"
+    return "fixed in \(flaw.fixed)"
 }
 
 /// titleVersions gives the words of a title that can be a version, with

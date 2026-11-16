@@ -314,43 +314,56 @@ public struct DetailView: View {
     /// words and the effort are in the header line, so they have no row.
     /// Every statement of evidence and of doubt keeps its row (proposal 5.4,
     /// "Stays in full"); no row has a line limit.
-    private var why: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            reasonRow
-            if let detail = thing.detail, !detail.isEmpty {
-                // The evidence of the reason (why a reachable thing is
-                // reachable) right under the reason it proves (builder).
-                IconLine(symbol: "info.circle", color: Theme.soft) {
-                    Text(Self.sentenceWords(detail))
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+    /// With no statement the column is left out, so it adds no empty space.
+    @ViewBuilder private var why: some View {
+        let evidence = thing.detail.flatMap { $0.isEmpty ? nil : $0 }
+        if hasReasonRow || evidence != nil || thing.notChecked != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if hasReasonRow {
+                    reasonRow
+                }
+                if let evidence {
+                    // The evidence of the reason (why a reachable thing is
+                    // reachable) right under the reason it proves (builder).
+                    IconLine(symbol: "info.circle", color: Theme.soft) {
+                        Text(Self.sentenceWords(evidence))
+                            .font(Theme.text(.small))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let code = thing.notChecked {
+                    notCheckedLine(code)
                 }
             }
-            if let code = thing.notChecked {
-                notCheckedLine(code)
-            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+    }
+
+    /// The reason row has something to say: the sentence of the reason, or
+    /// the release notes link, or both.
+    private var hasReasonRow: Bool {
+        sentence(thing.reason.code) != nil || releaseNotesLink(for: thing) != nil
     }
 
     /// The reason row: the glyph and the plain sentence of the reason code,
     /// with "Release notes" at its end as a link, so the link stays in the
     /// part that does not scroll. A reason with no sentence still shows the
-    /// link; with neither the row has nothing to say and does not show.
-    @ViewBuilder private var reasonRow: some View {
-        let text = sentence(thing.reason.code)
+    /// link. The row's tooltip names the address of the link, when it has one.
+    private var reasonRow: some View {
         let notes = releaseNotesLink(for: thing)
-        if text != nil || notes != nil {
-            let colors = Self.reasonColors(thing)
-            IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: colors.glyph) {
-                Text(Self.reasonWords(text, notes: notes))
-                    .font(Theme.text(.small))
-                    .foregroundStyle(Theme.muted)
-                    .tint(Theme.accent)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(notes?.absoluteString ?? "")
+        let colors = Self.reasonColors(thing)
+        return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: colors.glyph) {
+            let words = Text(Self.reasonWords(sentence(thing.reason.code), notes: notes))
+                .font(Theme.text(.small))
+                .foregroundStyle(Theme.muted)
+                .tint(Theme.accent)
+                .fixedSize(horizontal: false, vertical: true)
+            if let notes {
+                words.help(notes.absoluteString)
+            } else {
+                words
             }
         }
     }

@@ -3,9 +3,8 @@ import SwiftUI
 // The views of "Check again" (check again design, sections 3 and 4; rulings
 // R674, R666 and R695): the "Check again" button (an icon on the card, words
 // in the detail view), and the result lines that sit on the card and in the
-// detail view. The words are `CheckWords`, so
-// one test can name them. No view here runs anything: a press only asks the
-// controller for a check.
+// detail view. The words are `CheckWords`, so one test can name them. No
+// view here runs anything: a press only asks the controller for a check.
 
 /// CheckAgainLook is how the "Check again" arrow shows while a check runs.
 /// Nothing turns with Reduce motion on, so then the arrow stands still and

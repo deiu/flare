@@ -367,6 +367,38 @@ func flawsOutput() throws -> ScanOutput {
     }
 }
 
+// The fixed words of a flaw row show whole or not at all (controller ruling
+// on R696): a row whose second line has no room for them draws exactly as
+// the same row with no fixed words, and a short row draws them. A malicious
+// flaw says "Malicious" in warm red, in both appearances.
+@MainActor
+@Test func aFlawRowShowsItsFixedWordsWholeOrNotAtAll() throws {
+    let thing = try checkOutput().things[0]
+    func flaw(_ id: String, level: String, likely: Bool = false, fixed: String, malicious: Bool = false) throws -> Flaw {
+        try JSONDecoder().decode(Flaw.self, from: Data("""
+            {"id": "\(id)", "title": "Example flaw", "level": "\(level)", "likely": \(likely),
+             "fixed": "\(fixed)", "malicious": \(malicious)}
+            """.utf8))
+    }
+    func row(_ flaw: Flaw, _ name: String, scheme: ColorScheme = .dark) throws -> CGImage {
+        try render(FlawRow(flaw: flaw, thing: thing).padding(.horizontal, 16).background(Theme.surface), name: name, scheme: scheme)
+    }
+    // "2.0" is the version of the title, so the second row has no fixed words.
+    let long = "GHSA-x2m4-9fq7-w3hv-long-id"
+    let dropped = try row(try flaw(long, level: "critical", likely: true, fixed: "1.9.4"), "flaw-row-no-room")
+    let none = try row(try flaw(long, level: "critical", likely: true, fixed: "2.0"), "flaw-row-no-fix-words")
+    #expect(try differentPixels(dropped, none) == 0)
+    let short = try row(try flaw("CVE-1", level: "high", fixed: "1.9.4"), "flaw-row-room")
+    let shortNone = try row(try flaw("CVE-1", level: "high", fixed: "2.0"), "flaw-row-room-no-fix-words")
+    #expect(try differentPixels(short, shortNone) > 0)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let malicious = try row(
+            try flaw("MAL-2026-1", level: "critical", fixed: "", malicious: true), "flaw-row-malicious\(suffix)",
+            scheme: scheme)
+        expectPopoverSized(malicious, minHeight: 30)
+    }
+}
+
 // A thing with 60 flaws and a long note: the content is longer than the
 // popover, so the view is as tall as the popover cap and no taller. Then a
 // cap far below the height of the top: the top is outside the scroll, so it
@@ -1462,8 +1494,8 @@ private func lavenderPixels(_ image: CGImage) -> Int {
         name: "detail-check-partly")
     expectPopoverSized(image, minHeight: 300)
     // While the check runs, the button says "Checking…" in place and no
-    // line shows under it (R695). A box of 60 flaws lists 5 and links the rest to the flaw page, in both
-    // appearances.
+    // line shows under it (R695). A box of 60 flaws lists 5 and links the
+    // rest to the flaw page, in both appearances.
     let checking = try await renderInWindow(
         DetailView(
             thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
