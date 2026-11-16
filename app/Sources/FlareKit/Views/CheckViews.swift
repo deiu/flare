@@ -44,7 +44,7 @@ struct CardIconButton: View {
                     .font(.system(size: 12, weight: .medium))
                     .rotationEffect(.degrees(angle))
                 if let words = look.words {
-                    Text(words).font(Theme.font(12, .medium))
+                    Text(words).font(Theme.text(.smallMedium))
                 }
             }
                 .foregroundStyle(Theme.soft)
@@ -85,7 +85,7 @@ struct CheckingLine: View {
 
     var body: some View {
         Text(CheckWords.checking(name))
-            .font(Theme.font(12, .medium))
+            .font(Theme.text(.smallMedium))
             .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -99,7 +99,7 @@ struct NextThingButton: View {
     var body: some View {
         Button(action: action) {
             Text(CheckWords.nextThing)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.soft)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 28)
@@ -126,7 +126,7 @@ struct FixedLine: View {
                     .foregroundStyle(Theme.fresh)
                     .accessibilityHidden(true)
                 Text(CheckWords.fixed(name))
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.fresh)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -147,7 +147,7 @@ struct ImagesLeftLine: View {
     var body: some View {
         if let count, let words = CheckWords.imagesLeft(count) {
             Text(words)
-                .font(Theme.font(12))
+                .font(Theme.text(.small))
                 .foregroundStyle(Theme.muted)
         }
     }
@@ -170,30 +170,30 @@ struct StillThereBox: View {
         let listed = Array(flaws.prefix(Self.shown))
         VStack(alignment: .leading, spacing: 8) {
             Text(headline)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.urgent)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(listed) { flaw in
                 HStack(spacing: 5) {
                     LevelSquare(level: flaw.level)
                     Text(flaw.id)
-                        .font(Theme.mono(10.5))
+                        .font(Theme.text(.code))
                         .foregroundStyle(Theme.soft)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(LevelSquare.word(flaw.level))
-                        .font(Theme.font(11, .medium))
+                        .font(Theme.text(.captionSemibold))
                         .foregroundStyle(LevelSquare.textColor(flaw.level))
                     if flaw.exploited {
                         Text("Exploited")
-                            .font(Theme.font(11, .medium))
+                            .font(Theme.text(.captionSemibold))
                             .foregroundStyle(Theme.urgent)
                     }
                 }
             }
             if remaining > listed.count, !listed.isEmpty {
                 Text(CheckWords.more(remaining - listed.count))
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.muted)
             }
         }
@@ -214,7 +214,7 @@ struct CheckNoteLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(words)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let nextThing {

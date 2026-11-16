@@ -15,10 +15,10 @@ struct FoldersTab: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Code folders")
-                        .font(Theme.font(13, .medium))
+                        .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text("Flare reads the lock files in these folders to check your dependencies.")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -42,7 +42,7 @@ struct FoldersTab: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if model.folders.isEmpty {
                         Text(FoldersModel.noFolders)
-                            .font(Theme.font(12))
+                            .font(Theme.text(.body))
                             .foregroundStyle(Theme.soft)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
@@ -96,14 +96,14 @@ private struct WorktreesRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Scan Git worktrees")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 Text(
                     model.scanWorktrees
                         ? "Flare also scans each linked worktree of a repo."
                         : "Flare scans the main checkout of each repo, and lists its linked worktrees as not checked."
                 )
-                .font(Theme.font(12))
+                .font(Theme.text(.caption))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -147,7 +147,7 @@ private struct FolderRow: View {
             // path keeps the part that tells the folders apart. The full
             // path is the help text.
             Text((folder as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(Theme.soft)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -186,14 +186,14 @@ private struct ProblemLine: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.apricot)
                 Text(problem.sentence)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To make this change, run this in a terminal and type yes:")
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
@@ -217,7 +217,7 @@ private struct SettingsButton: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.soft)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)

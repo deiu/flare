@@ -42,15 +42,12 @@ struct NextUpCard: View {
             HStack(alignment: .top, spacing: 12) {
                 ThingIcon(thing: thing, size: 40)
                 VStack(alignment: .leading, spacing: 4) {
-                    // The label is written in plain case and drawn in
-                    // capitals, as board D draws its card label, so VoiceOver
-                    // reads words and not letters.
+                    // No capitals and no letter spacing: the label is plain
+                    // words in the section style (R690).
                     Text(label)
-                        .textCase(.uppercase)
-                        .font(Theme.font(11, .medium))
-                        .kerning(0.66)
+                        .font(Theme.text(.captionSemibold))
                         .foregroundStyle(Theme.accent)
-                    RowTitleText(thing: words, size: 17, weight: .semibold, lighter: .medium)
+                    RowTitleText(thing: words, style: .title, lighter: .title)
                         .foregroundStyle(Theme.text)
                         // Three lines hold the longest titles of the owner's
                         // Mac; the full title is in the detail view.
@@ -81,7 +78,8 @@ struct NextUpCard: View {
                     }
                     Spacer(minLength: 0)
                     Text(stepper.position)
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
+                        .monospacedDigit()
                         .foregroundStyle(Theme.muted)
                     Spacer(minLength: 0)
                     stepButton("Next", symbol: "chevron.right", enabled: stepper.canGoNext, key: .rightArrow) {
@@ -107,7 +105,7 @@ struct NextUpCard: View {
     private var reasonLine: some View {
         let sign = ReasonSign.of(words)
         return Text("\(words.reason.label)\(Text(" · \(words.effort.label)").foregroundStyle(Theme.muted))")
-            .font(Theme.font(12))
+            .font(Theme.text(.small))
             .foregroundStyle(sign.color)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -150,7 +148,7 @@ struct CardButtons: View {
             HStack(spacing: 8) {
                 Button(action: open) {
                     Text("Details")
-                        .font(Theme.font(12, .semibold))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.ground)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 28)
@@ -179,7 +177,7 @@ struct CardButtons: View {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 10, weight: .semibold))
                             Text("Copy prompt")
-                                .font(Theme.font(12, .medium))
+                                .font(Theme.text(.smallMedium))
                         }
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 10)
@@ -209,7 +207,7 @@ extension NextUpCard {
         Button(action: action) {
             HStack(spacing: 3) {
                 if key == .leftArrow { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
-                Text(word).font(Theme.font(11, .medium))
+                Text(word).font(Theme.text(.captionSemibold))
                 if key == .rightArrow { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
             }
             .foregroundStyle(enabled ? Theme.accent : Theme.muted.opacity(0.5))
@@ -234,25 +232,25 @@ struct CardStepLines: View {
                 switch line {
                 case .step(let number, let text):
                     Text("\(number). \(text)")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 case .command(let text, let copy):
                     CodeBlock(text: text, copyText: copy, copiedWords: "Copied. Paste it into a terminal.", oneLine: true)
                 case .summary(let text):
                     Text(text)
-                        .font(Theme.font(12, .medium))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 case .folder(let folder):
                     Text("In \(folder)")
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(2)
                         .truncationMode(.middle)
                 case .more:
                     Text("…")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.quiet)
                         .accessibilityLabel("More steps in the finding")
                 }

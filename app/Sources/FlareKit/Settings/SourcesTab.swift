@@ -12,20 +12,20 @@ struct SourcesTab: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Data sources")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 Text(DataSources.changed)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.small))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 // The NVD asks for this notice word for word, so it stands
                 // on its own line at the top, not inside the list.
                 Text(DataSources.nvdNotice)
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(DataSources.fullNotice)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.small))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -62,7 +62,7 @@ private struct SourceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(source.name)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.bodyMedium))
                 .foregroundStyle(Theme.text)
             line(source.takes, color: Theme.soft)
             if let license = source.license {
@@ -78,7 +78,7 @@ private struct SourceRow: View {
 
     private func line(_ words: String, color: Color) -> some View {
         Text(words)
-            .font(Theme.font(11))
+            .font(Theme.text(.caption))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
     }

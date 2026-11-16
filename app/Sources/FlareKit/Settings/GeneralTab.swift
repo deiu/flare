@@ -130,10 +130,10 @@ struct SummaryRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Daily summary at")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(switchOn ? Theme.text : Theme.muted)
                 Text(line)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 0)
@@ -228,14 +228,14 @@ struct NotificationsRow: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Notifications")
-                        .font(Theme.font(13, .medium))
+                        .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text(
                         on
                             ? "Flare tells you about urgent flaws, sends the daily summary and tells you when scans stop."
                             : "Flare sends no notifications. The menu bar icon and the list still show every flaw."
                     )
-                    .font(Theme.font(12))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -257,14 +257,14 @@ struct NotificationsRow: View {
                 .font(.system(size: 11))
                 .foregroundStyle(color)
             Text(line.sentence)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if case .needed(let off) = line {
                 Button { action(off) } label: {
                     Text(off.button)
-                        .font(Theme.font(12, .medium))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.soft)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 28)
@@ -309,16 +309,16 @@ struct LoginRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Start at login")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 Text(sentence)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(login.message == nil && login.state != .needsApproval ? Theme.muted : Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 if login.state == .needsApproval {
                     Button { login.openSystemSettings() } label: {
                         Text("Open Login Items")
-                            .font(Theme.font(12, .medium))
+                            .font(Theme.text(.smallMedium))
                             .foregroundStyle(Theme.soft)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 28)
@@ -382,14 +382,14 @@ struct ScanOnChangeRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Scan when something changes")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 Text(
                     on
                         ? "Flare scans when the feed has new data, or when an app, a repo or Docker changes."
                         : "Flare scans once a day and when you press Scan now."
                 )
-                .font(Theme.font(12))
+                .font(Theme.text(.caption))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             }

@@ -34,10 +34,10 @@ struct AboutTab: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Flare")
-                        .font(Theme.font(13, .medium))
+                        .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text(version)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
@@ -46,13 +46,13 @@ struct AboutTab: View {
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Made by Andrei Sambra")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 // A mailto link opens the person's mail app; the app itself
                 // sends nothing. The help shows the address before the click.
                 Link(destination: Self.contact) {
                     Text(Self.address)
-                        .font(Theme.font(12, .medium))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.accent)
                 }
                 .buttonStyle(.plain)

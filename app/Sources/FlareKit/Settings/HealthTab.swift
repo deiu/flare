@@ -108,7 +108,7 @@ struct HealthTab: View {
                 HealthSection(title: "Parts that failed") {
                     ForEach(Array(page.failedAreas.enumerated()), id: \.offset) { _, name in
                         Text("The \(name) scan did not finish.")
-                            .font(Theme.font(12))
+                            .font(Theme.text(.body))
                             .foregroundStyle(Theme.soft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -118,7 +118,7 @@ struct HealthTab: View {
             if !page.stale.isEmpty {
                 HealthSection(title: "Data not updated") {
                     Text("Flare could not update this vulnerability data, so it may miss a recent flaw.")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                     ErrorBlock(lines: page.stale.map { "\($0.name): \($0.reason)" })
@@ -180,7 +180,7 @@ private struct LastScanSection: View {
                         .help(light.label)
                 }
                 Text("Last scan")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
             }
             // VoiceOver reads the title and the level as one heading, so
@@ -190,11 +190,11 @@ private struct LastScanSection: View {
             .accessibilityAddTraits(.isHeader)
             if let lastScan = page.lastScan {
                 Text("Checked \(checkedAgo(lastScan, now: now))")
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                 if let reason {
                     Text(reason)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -202,7 +202,7 @@ private struct LastScanSection: View {
                 // expired feed before 3 days, so it agrees with the light
                 // and the causes (R318).
                 Text(dataAgeWords(page, now: now))
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(dataIsOld(page, now: now) ? Theme.apricot : Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 // Where the data comes from, a host or a folder on this
@@ -210,7 +210,7 @@ private struct LastScanSection: View {
                 // does not show.
                 if let feed = feedLine(page) {
                     Text(feed)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -220,7 +220,7 @@ private struct LastScanSection: View {
                 let causes = dataCauses(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
                 ForEach(Array(causes.enumerated()), id: \.offset) { _, cause in
                     Text(dataCauseWords(cause, now: now))
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -231,7 +231,7 @@ private struct LastScanSection: View {
                 }
             } else {
                 Text(noOutput)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
             }
             if let footerError {
@@ -240,7 +240,7 @@ private struct LastScanSection: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.urgent)
                     Text(footerError)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -298,7 +298,7 @@ private struct HealthLine: View {
                 .font(.system(size: 11))
                 .foregroundStyle(color)
             Text(words)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(Theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -317,7 +317,7 @@ private struct HealthSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(Theme.font(13, .medium))
+                .font(Theme.text(.bodyMedium))
                 .foregroundStyle(Theme.text)
             content()
         }
@@ -342,7 +342,7 @@ private struct ErrorBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             let shown = open ? lines : Array(lines.prefix(Self.foldAfter))
             Text(shown.joined(separator: "\n"))
-                .font(Theme.mono(11))
+                .font(Theme.text(.code))
                 .foregroundStyle(Theme.soft)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -366,7 +366,7 @@ private struct MoreButton: View {
     var body: some View {
         Button(action: action) {
             Text("\(count) more")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
                 .contentShape(Rectangle())
         }
@@ -387,12 +387,12 @@ private struct NotCheckedGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(group.sentence)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
             if !group.known {
                 Text(group.reason)
-                    .font(Theme.mono(10))
+                    .font(Theme.text(.code))
                     .foregroundStyle(Theme.quiet)
                     .textSelection(.enabled)
             }
@@ -417,14 +417,14 @@ private struct NotCheckedItem: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(item.name)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
             if !item.location.isEmpty, item.location != item.name {
                 Text((item.location as NSString).abbreviatingWithTildeInPath)
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)

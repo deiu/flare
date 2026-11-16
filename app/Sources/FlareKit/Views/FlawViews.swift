@@ -19,14 +19,14 @@ struct FlawsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What this fixes")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             CountsText(thing: thing)
             if let note = thing.note {
                 // The counts above keep their numbers; this line is the one
                 // hedge of a host browser (doubt-means-not-sure).
                 Text(note)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -41,7 +41,7 @@ struct FlawsSection: View {
             if thing.flawList.count > Self.shown {
                 Button(action: showAll) {
                     Text("Show all \(thing.flawList.count) flaws")
-                        .font(Theme.font(13, .medium))
+                        .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.accent)
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
@@ -68,7 +68,7 @@ struct FlawListView: View {
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                RowTitleText(thing: thing, size: 13, weight: .medium, lighter: .regular)
+                RowTitleText(thing: thing, style: .bodyMedium, lighter: .body)
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 CountsText(thing: thing)
@@ -90,14 +90,14 @@ struct CountsText: View {
 
     var body: some View {
         let line = countsLine(thing)
-        var text = Text(line.total).font(Theme.font(13, .semibold)).foregroundStyle(Theme.text)
+        var text = Text(line.total).font(Theme.text(.bodyMedium)).foregroundStyle(Theme.text)
         for (index, part) in line.parts.enumerated() {
             let separator = Text(index == 0 ? ": " : ", ").foregroundStyle(Theme.soft)
             let words = Text(part.words).foregroundStyle(part.urgent ? Theme.urgent : Theme.soft)
             text = Text("\(text)\(separator)\(words)")
         }
         return text
-            .font(Theme.font(13))
+            .font(Theme.text(.body))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -116,18 +116,18 @@ struct FlawRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             VStack(alignment: .leading, spacing: 4) {
                 Text(flaw.title)
-                    .font(Theme.font(13))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.text)
                     .lineLimit(titleLines)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 5) {
                     Text(LevelSquare.word(flaw.level))
-                        .font(Theme.font(11, .medium))
+                        .font(Theme.text(.captionSemibold))
                         .foregroundStyle(LevelSquare.textColor(flaw.level))
-                    Text("·").font(Theme.font(11)).foregroundStyle(Theme.faint)
+                    Text("·").font(Theme.text(.caption)).foregroundStyle(Theme.faint)
                     Text(flaw.id)
-                        .font(Theme.mono(10.5))
+                        .font(Theme.text(.code))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -150,7 +150,7 @@ struct FlawRow: View {
                 }
                 HStack(spacing: 10) {
                     Text(fixedWords(flaw.fixed, fixedIn: flaw.fixedIn, malicious: flaw.malicious))
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -213,7 +213,7 @@ struct TagPill: View {
 
     var body: some View {
         Text(words)
-            .font(Theme.font(10.5, .medium))
+            .font(Theme.text(.captionSemibold))
             .foregroundStyle(color)
             .lineLimit(1)
             .padding(.horizontal, 6)
@@ -232,7 +232,7 @@ struct WebLinkLabel: View {
     var body: some View {
         Link(destination: url) {
             Text("\(words) ↗")
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.accent)
                 .lineLimit(1)
         }

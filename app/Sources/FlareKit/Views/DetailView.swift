@@ -214,7 +214,7 @@ public struct DetailView: View {
             // The line closes the fix, right under every command that it is
             // about (board D puts it under the command block).
             Text("Flare never runs a command.")
-                .font(Theme.font(11))
+                .font(Theme.text(.caption))
                 .foregroundStyle(Theme.quiet)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
@@ -259,12 +259,12 @@ public struct DetailView: View {
             ThingTile(thing: thing, size: 36)
                 .padding(.trailing, 6)
             VStack(alignment: .leading, spacing: 2) {
-                RowTitleText(thing: thing, size: 15, weight: .semibold, lighter: .medium)
+                RowTitleText(thing: thing, style: .title, lighter: .title)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let about = thing.about {
                     Text(about)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.soft)
                         // Two lines: the top stays in place, so a long
                         // description would take the room of the scroll.
@@ -273,7 +273,7 @@ public struct DetailView: View {
                 }
                 if let subtitle = detailSubtitle(thing) {
                     Text(subtitle)
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -298,7 +298,7 @@ public struct DetailView: View {
             }
             IconLine(symbol: "clock", color: Theme.quiet) {
                 Text(thing.effort.label)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.small))
                     .foregroundStyle(Theme.muted)
             }
         }
@@ -314,16 +314,16 @@ public struct DetailView: View {
         return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: color) {
             VStack(alignment: .leading, spacing: 3) {
                 if let detail = thing.detail, !detail.isEmpty {
-                    Text("\(Text("\(thing.reason.label):").font(Theme.font(12, .medium)).foregroundStyle(color)) \(Text(detail).foregroundStyle(Theme.soft))")
-                        .font(Theme.font(12))
+                    Text("\(Text("\(thing.reason.label):").font(Theme.text(.smallMedium)).foregroundStyle(color)) \(Text(detail).foregroundStyle(Theme.soft))")
+                        .font(Theme.text(.small))
                 } else {
                     Text(thing.reason.label)
-                        .font(Theme.font(12, .medium))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(color)
                 }
                 if let text = sentence(thing.reason.code) {
                     Text(text)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                 }
             }
@@ -337,11 +337,11 @@ public struct DetailView: View {
         IconLine(symbol: "eye.slash", color: Theme.notSure) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Not checked in the last scan")
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.notSure)
                 if let text = sentence(code) {
                     Text(text)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                 }
             }
@@ -352,7 +352,7 @@ public struct DetailView: View {
     private var howToFix: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How to fix")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             ActionBlock(action: thing.action, commands: dockerCommands(of: thing))
         }
@@ -367,7 +367,7 @@ public struct DetailView: View {
     private var otherFixes: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Other fixes")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             ForEach(Array(otherActions.enumerated()), id: \.offset) { _, action in
                 ActionBlock(action: action)
@@ -431,7 +431,7 @@ struct ActionBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(action.title)
-                .font(Theme.font(13, .medium))
+                .font(Theme.text(.bodyMedium))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             // A Docker entry gives its commands first and its steps after
@@ -456,13 +456,13 @@ struct ActionBlock: View {
         ForEach(Array(action.steps.enumerated()), id: \.offset) { index, step in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(index + 1)")
-                    .font(Theme.font(11, .medium))
+                    .font(Theme.text(.captionSemibold))
                     .foregroundStyle(Theme.soft)
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(Theme.softFill))
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 Text(step)
-                    .font(Theme.font(13))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -512,7 +512,7 @@ struct OpenButton: View {
                 Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
                     .font(.system(size: 13, weight: .semibold))
                 Text(target.label)
-                    .font(Theme.font(13, .semibold))
+                    .font(Theme.text(.bodyMedium))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

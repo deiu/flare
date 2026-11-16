@@ -94,5 +94,8 @@ public struct SettingsView: View {
         // Board D is dark, and the popover is dark on a light Mac too
         // (Theme), so the window and its native controls are dark as well.
         .preferredColorScheme(.dark)
+        // The native controls (switches, the picker) take the one accent
+        // of the app and not the system blue (R690).
+        .tint(Theme.accent)
     }
 }

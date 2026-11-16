@@ -35,10 +35,11 @@ struct TabBar: View {
                     Circle().fill(Theme.urgent).frame(width: 6, height: 6)
                 }
                 Text(tab.title)
-                    .font(Theme.font(12, selected ? .semibold : .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(selected ? Theme.text : Theme.muted)
                 Text("\(count)")
-                    .font(Theme.font(12))
+                    .font(Theme.text(.small))
+                    .monospacedDigit()
                     .foregroundStyle(selected ? Theme.soft : Theme.quiet)
             }
             .lineLimit(1)
@@ -66,7 +67,8 @@ struct UrgentProgressLine: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(words)
-                .font(Theme.font(11))
+                .font(Theme.text(.caption))
+                .monospacedDigit()
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
                 .fixedSize()

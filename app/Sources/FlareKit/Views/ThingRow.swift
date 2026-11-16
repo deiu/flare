@@ -45,16 +45,16 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
 /// is one step lighter, as the rows of board D.
 struct RowTitleText: View {
     let thing: Thing
-    let size: CGFloat
-    let weight: Font.Weight
-    let lighter: Font.Weight
+    /// The style of the name that leads, and of the action after it.
+    let style: TextStyle
+    let lighter: TextStyle
 
     var body: some View {
         let parts = rowTitle(thing)
         if let lead = parts.lead {
-            Text("\(Text(lead).font(Theme.font(size, weight)))\(Text(" · ").foregroundStyle(Theme.quiet))\(Text(parts.title).font(Theme.font(size, lighter)))")
+            Text("\(Text(lead).font(Theme.text(style)))\(Text(" · ").foregroundStyle(Theme.quiet))\(Text(parts.title).font(Theme.text(lighter)))")
         } else {
-            Text(parts.title).font(Theme.font(size, weight))
+            Text(parts.title).font(Theme.text(style))
         }
     }
 }
@@ -77,10 +77,10 @@ struct SectionLabel: View {
 
     var body: some View {
         HStack {
-            Text(title).font(Theme.font(12, .medium))
+            Text(title).font(Theme.text(.captionSemibold))
             Spacer()
             if let trailing {
-                Text(trailing).font(Theme.font(12))
+                Text(trailing).font(Theme.text(.caption))
             }
         }
         .foregroundStyle(Theme.quiet)

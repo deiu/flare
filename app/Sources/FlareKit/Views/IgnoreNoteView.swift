@@ -34,14 +34,14 @@ struct IgnoreNoteView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(note.undo == nil ? Theme.urgent : Theme.quiet)
             Text(note.text)
-                .font(Theme.font(12))
+                .font(Theme.text(.small))
                 .foregroundStyle(Theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let id = note.undo {
                 Button { undo(id) } label: {
                     Text("Undo")
-                        .font(Theme.font(12, .semibold))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 6)
                         .frame(minHeight: 28)

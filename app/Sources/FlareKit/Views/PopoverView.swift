@@ -466,9 +466,9 @@ public struct PopoverView: View {
             // own two gaps would cost the header room that it needs for the
             // time words, "Scan now", the gear and the power button.
             HStack(spacing: 8) {
-                Text(title).font(Theme.font(15, .semibold))
+                Text(title).font(Theme.text(.title))
                 if let count {
-                    Text("· \(count)").font(Theme.font(15)).foregroundStyle(Theme.quiet)
+                    Text("· \(count)").font(Theme.text(.title)).foregroundStyle(Theme.quiet)
                 }
             }
             .fixedSize()
@@ -488,7 +488,7 @@ public struct PopoverView: View {
                         Text("Checked \(ago)")
                         Text(ago)
                     }
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
                         .lineLimit(1)
                 }
@@ -572,7 +572,7 @@ public struct PopoverView: View {
                     LearnMoreLink(action: showHealth)
                 }
             }
-            .font(Theme.font(12))
+            .font(Theme.text(.small))
             .foregroundStyle(Theme.quiet)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             .padding(.horizontal, 16)
@@ -629,7 +629,7 @@ struct ScanNowButton: View {
                 }
                 .opacity(scanning ? 1 : 0)
             }
-            .font(Theme.font(12, .medium))
+            .font(Theme.text(.smallMedium))
             .foregroundStyle(Theme.soft)
             .padding(.horizontal, 8)
             .frame(minHeight: 28)
@@ -671,13 +671,13 @@ struct NotificationsOffLine: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.quiet)
             Text(NotificationsOff.sentence)
-                .font(Theme.font(12))
+                .font(Theme.text(.small))
                 .foregroundStyle(Theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button { action(line) } label: {
                 Text(line.button)
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.soft)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 28)
@@ -726,7 +726,7 @@ struct LearnMoreLink: View {
     var body: some View {
         Button(action: action) {
             Text("Learn more")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
                 .fixedSize()
                 .contentShape(Rectangle())

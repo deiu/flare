@@ -75,3 +75,13 @@ func eachReasonHasItsSign(code: String, notSure: Bool, words: String, signCode: 
 func eachKindHasItsIconTarget(kind: String, location: String, exists: Bool, want: IconTarget?) throws {
     #expect(iconTarget(for: try thing(kind: kind, location: location), exists: { _ in exists }) == want)
 }
+
+@MainActor
+@Test func onlyAnAttackIsRedAndOnlyCriticalIsApricot() {
+    for code in ["exploited", "malicious"] { #expect(ReasonColor.of(code) == Theme.urgent) }
+    for code in ["critical", "critical_dev"] { #expect(ReasonColor.of(code) == Theme.apricot) }
+    for code in ["reachable", "out_of_support", "security_fix", "may_be_behind", "not_sure", "unused",
+                 "build_only", "a_later_code"] {
+        #expect(ReasonColor.of(code) == Theme.soft, "\(code)")
+    }
+}

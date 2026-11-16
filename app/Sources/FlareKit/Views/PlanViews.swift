@@ -72,7 +72,7 @@ struct PlanSection: View {
         let plan = thing.plan
         VStack(alignment: .leading, spacing: 10) {
             Text("Fix plan")
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             ForEach(Array(folding.shown(count: plan.count)), id: \.self) { index in
                 PlanFolderView(
@@ -86,7 +86,7 @@ struct PlanSection: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
                         Text(words)
-                            .font(Theme.font(13, .medium))
+                            .font(Theme.text(.bodyMedium))
                     }
                     .foregroundStyle(Theme.accent)
                     .frame(minHeight: 32)
@@ -120,14 +120,14 @@ struct PlanFolderView: View {
                 if !folder.sameIn.isEmpty {
                     // The worktrees that the engine folded into this folder.
                     Text("Same steps in \(folder.sameIn.joined(separator: ", "))")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !folder.worktreeNote.isEmpty {
                     // A folder of a linked Git worktree that did not fold.
                     Text(folder.worktreeNote)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -140,7 +140,7 @@ struct PlanFolderView: View {
                 }
                 if !folder.closing.isEmpty {
                     Text(folder.closing)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -165,13 +165,13 @@ struct PlanFolderView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                 Text(folder.relative.isEmpty ? repoName : folder.relative)
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(isOpen ? Theme.text : Theme.soft)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if !folder.tool.isEmpty {
                     Text("· \(folder.tool)")
-                        .font(Theme.font(12))
+                        .font(Theme.text(.small))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                 }
@@ -222,14 +222,14 @@ struct PlanStepView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(number)")
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.soft)
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(Theme.softFill))
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             VStack(alignment: .leading, spacing: 8) {
                 Text(step.title)
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(zip(step.commands, copyLines).enumerated()), id: \.offset) { _, pair in
@@ -254,7 +254,7 @@ struct PlanStepView: View {
         let shown = showsAllNotes ? step.notes : Array(step.notes.prefix(Self.notesShown))
         ForEach(Array(shown.enumerated()), id: \.offset) { _, note in
             Text(note)
-                .font(Theme.font(12))
+                .font(Theme.text(.body))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -269,7 +269,7 @@ struct PlanStepView: View {
     private var checks: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Optional check")
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             ForEach(Array(zip(step.checks, checkLines).enumerated()), id: \.offset) { _, pair in
                 CodeBlock(
@@ -306,7 +306,7 @@ struct PlanStepView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .frame(width: 12)
                     Text("Override")
-                        .font(Theme.font(12, .medium))
+                        .font(Theme.text(.smallMedium))
                 }
                 .foregroundStyle(Theme.soft)
                 .frame(minHeight: 28)
@@ -337,7 +337,7 @@ struct PlanPackageRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 let versions = planVersionWords(from: package.from, to: package.to, malicious: package.malicious)
-                Text("\(Text(package.name).font(Theme.mono(12)).foregroundStyle(Theme.text))  \(Text(versions).font(Theme.font(12)).foregroundStyle(Theme.muted))")
+                Text("\(Text(package.name).font(Theme.text(.code)).foregroundStyle(Theme.text))  \(Text(versions).font(Theme.text(.small)).foregroundStyle(Theme.muted))")
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if showsRelease, let url = webLink(package.releaseURL) {
@@ -346,7 +346,7 @@ struct PlanPackageRow: View {
             }
             if !package.via.isEmpty {
                 Text("comes in through \(package.via)")
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -375,7 +375,7 @@ struct PlanPackageRow: View {
     private func manifestLine(_ words: String) -> some View {
         HStack(spacing: 8) {
             Text(words)
-                .font(Theme.font(11))
+                .font(Theme.text(.caption))
                 .foregroundStyle(Theme.quiet)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -383,7 +383,7 @@ struct PlanPackageRow: View {
             if let editor {
                 Button { _ = Opener.open(package.manifest, with: editor) } label: {
                     Text("Open the manifest")
-                        .font(Theme.font(11, .medium))
+                        .font(Theme.text(.captionSemibold))
                         .foregroundStyle(Theme.accent)
                         .frame(minHeight: 28)
                         .contentShape(Rectangle())
@@ -447,7 +447,7 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
-                    .font(Theme.mono(12))
+                    .font(Theme.text(.code))
                     .foregroundStyle(Theme.text)
                     .lineLimit(oneLine ? 1 : capped ? Self.lines : nil)
                     .truncationMode(.tail)
@@ -491,7 +491,7 @@ struct CopyButton: View {
     var body: some View {
         Button(action: action) {
             Text("Copy")
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 8)
                 .frame(minWidth: 56, minHeight: 28)
@@ -510,7 +510,7 @@ struct ShowMoreButton: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())

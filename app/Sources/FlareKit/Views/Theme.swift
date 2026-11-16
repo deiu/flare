@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The colors, fonts and sizes of board D (docs/design/ui/README.md and
+// The colors and text styles of board D (docs/design/ui/README.md and
 // boards/OptionD.dc.html). Every view takes its colors from here and never
 // from the system palette, so the popover looks the same in light and dark
 // mode, and a render test gives the same picture on every Mac.
@@ -39,25 +39,28 @@ enum Theme {
     static let cardFill = surface.mix(with: accent, by: 0.05)
     static let cardBorder = border.mix(with: accent, by: 0.16)
 
-    /// font gives Inter when the Mac has it, else the system font: board D
-    /// names Inter, and macOS does not ship it.
-    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        if hasInter {
-            return .custom("Inter", size: size).weight(weight)
+    /// text gives the font of one of the four text styles of the redesign
+    /// (R690). Every text takes a style, so that no view picks its own size
+    /// and the type stays in four steps. A glyph keeps its own size.
+    static func text(_ style: TextStyle) -> Font {
+        switch style {
+        case .title: .system(size: 15, weight: .semibold)
+        case .body: .system(size: 13)
+        case .bodyMedium: .system(size: 13, weight: .medium)
+        case .small: .system(size: 12)
+        case .smallMedium: .system(size: 12, weight: .medium)
+        case .code: .system(size: 12, design: .monospaced)
+        case .caption: .system(size: 11)
+        case .captionSemibold: .system(size: 11, weight: .semibold)
         }
-        return .system(size: size, weight: weight)
     }
+}
 
-    /// mono gives JetBrains Mono when the Mac has it, else the system mono
-    /// font, for the command block (board D).
-    static func mono(_ size: CGFloat) -> Font {
-        if NSFont(name: "JetBrains Mono", size: size) != nil {
-            return .custom("JetBrains Mono", size: size)
-        }
-        return .system(size: size, design: .monospaced)
-    }
-
-    private static let hasInter = NSFont(name: "Inter", size: 13) != nil
+/// TextStyle is the four sizes of text and their weights (R690): Title,
+/// Body (medium for the name of a row), Small (medium in a button, monospaced
+/// for a command) and Caption (semibold for the name of a section).
+enum TextStyle {
+    case title, body, bodyMedium, small, smallMedium, code, caption, captionSemibold
 }
 
 extension Color {

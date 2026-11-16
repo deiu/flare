@@ -46,11 +46,12 @@ struct WholeListGroupTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(group.title)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(group.sign.color)
                 .lineLimit(1)
             Text("· \(group.ids.count)")
-                .font(Theme.font(12))
+                .font(Theme.text(.caption))
+                .monospacedDigit()
                 .foregroundStyle(Theme.quiet)
                 .fixedSize()
             Spacer(minLength: 0)
@@ -83,21 +84,21 @@ struct WholeListRow: View {
                 ThingIcon(thing: thing, size: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(thing.name.isEmpty ? rowTitle(thing).title : thing.name)
-                        .font(Theme.font(13))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     // The count of the group may take two lines, so it
                     // shows whole; every other title is one line.
                     Text(group.map(dockerRowLine) ?? thing.action.title)
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(group == nil ? 1 : 2)
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
                 Text(shortEffort(words.effort))
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)
                     .fixedSize()
@@ -154,13 +155,13 @@ struct IgnoredRowView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name)
-                    .font(Theme.font(13))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let note {
                     Text(note)
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                 }
@@ -169,7 +170,7 @@ struct IgnoredRowView: View {
             if let showAgain {
                 Button { showAgain(row) } label: {
                     Text("Show again")
-                        .font(Theme.font(12, .semibold))
+                        .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 6)
                         .frame(minHeight: 28)

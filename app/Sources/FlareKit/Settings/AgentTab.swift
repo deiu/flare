@@ -16,10 +16,10 @@ struct AgentTab: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Agent access")
-                        .font(Theme.font(13, .medium))
+                        .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.text)
                     Text(stateWords)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(model.on ? Theme.soft : Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -100,14 +100,14 @@ private struct AgentProblemLine: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.apricot)
                 Text(problem.sentence)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To turn access on, run this in a terminal and type yes:")
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
@@ -143,10 +143,10 @@ private struct SetupSection: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Set up your agent")
-                    .font(Theme.font(13, .medium))
+                    .font(Theme.text(.bodyMedium))
                     .foregroundStyle(Theme.text)
                 Text(agentStateLine(isOn: model.on, since: model.since))
-                    .font(Theme.font(12))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -155,7 +155,7 @@ private struct SetupSection: View {
                 SetupBlock(lines: lines)
                 if let words = model.chatGPTWords {
                     Text(words)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -180,7 +180,7 @@ private struct ClaudeDesktopRow: View {
                 model.connectClaudeDesktop()
             } label: {
                 Text("Connect to Claude Desktop")
-                    .font(Theme.font(11, .medium))
+                    .font(Theme.text(.captionSemibold))
                     .foregroundStyle(enabled ? Theme.accent : Theme.muted)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 28)
@@ -191,7 +191,7 @@ private struct ClaudeDesktopRow: View {
             .disabled(!enabled)
             if case .unavailable(let reason) = model.desktop {
                 Text(reason)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -217,7 +217,7 @@ private struct SetupBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(lines)
-                    .font(Theme.mono(11))
+                    .font(Theme.text(.code))
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

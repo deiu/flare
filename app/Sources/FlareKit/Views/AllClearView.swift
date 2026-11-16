@@ -24,12 +24,12 @@ struct MessageBlock: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(Theme.font(15, .medium))
+                    .font(Theme.text(.title))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let line {
                     Text(line)
-                        .font(Theme.font(12))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -118,7 +118,7 @@ struct QuietLink: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(color)
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(Rectangle())

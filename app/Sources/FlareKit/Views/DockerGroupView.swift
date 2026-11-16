@@ -64,7 +64,7 @@ struct DockerGroupView: View {
     private func repoBlock(_ repo: DockerRepo) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(repo.name.isEmpty ? repo.location : repo.name)
-                .font(Theme.font(13, .medium))
+                .font(Theme.text(.bodyMedium))
                 .foregroundStyle(Theme.soft)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -73,12 +73,12 @@ struct DockerGroupView: View {
             ForEach(Array(repo.lines.enumerated()), id: \.offset) { _, line in
                 HStack(spacing: 6) {
                     Text("FROM \(line.ref)")
-                        .font(Theme.mono(11))
+                        .font(Theme.text(.code))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(relativeToFolder(line.dockerfile, folder: repo.location))
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -90,7 +90,7 @@ struct DockerGroupView: View {
             }
             if !repo.built.isEmpty {
                 Text("Built on this Mac")
-                    .font(Theme.font(11, .medium))
+                    .font(Theme.text(.captionSemibold))
                     .foregroundStyle(Theme.quiet)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
@@ -113,7 +113,7 @@ private struct DockerTitle: View {
 
     var body: some View {
         Text(section.title)
-            .font(Theme.font(12, .medium))
+            .font(Theme.text(.captionSemibold))
             .foregroundStyle(Theme.quiet)
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -155,7 +155,7 @@ struct DockerEntryRow: View {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(notes, id: \.self) { note in
                                 Text(note)
-                                    .font(Theme.font(11))
+                                    .font(Theme.text(.caption))
                                     .foregroundStyle(Theme.quiet)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -173,7 +173,7 @@ struct DockerEntryRow: View {
             // before the step that starts the container again.
             ForEach(Array(visibleSteps(entry).enumerated()), id: \.offset) { _, step in
                 Text(step)
-                    .font(Theme.font(12))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,7 +190,7 @@ struct DockerEntryRow: View {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 8) {
                     Text(entry.action.title)
-                        .font(Theme.font(13))
+                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.text)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -198,7 +198,7 @@ struct DockerEntryRow: View {
                     Spacer(minLength: 8)
                     SignLabel(sign: ReasonSign.of(entry))
                     Text(shortEffort(entry.effort))
-                        .font(Theme.font(11))
+                        .font(Theme.text(.caption))
                         .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                         .fixedSize()
@@ -217,7 +217,7 @@ struct DockerEntryRow: View {
     private func ignoreButton(_ ignore: @escaping () -> Void) -> some View {
         Button(action: ignore) {
             Text("Ignore")
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.soft)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 24)
@@ -241,7 +241,7 @@ struct DockerCommandBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             if !line.folder.isEmpty {
                 Text("In \(line.folder)")
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -262,12 +262,12 @@ private struct NotCheckedLine: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text("FROM \(from.ref)")
-                    .font(Theme.mono(11))
+                    .font(Theme.text(.code))
                     .foregroundStyle(Theme.soft)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(relativeToFolder(from.dockerfile, folder: from.repo))
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -293,7 +293,7 @@ private struct DockerOffLine: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.notSure)
             Text(DockerSection.dockerOff.title)
-                .font(Theme.font(12, .medium))
+                .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.notSure)
             Spacer(minLength: 0)
         }

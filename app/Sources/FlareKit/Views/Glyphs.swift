@@ -120,18 +120,16 @@ struct SeverityMarker: View {
     }
 }
 
-/// ReasonColor gives the color of a reason code. Warm red is only for what is
-/// urgent: attacks and malicious software (README, "The urgent color"). A
-/// code that this app does not know gets the neutral color, so its words
-/// still show (Review Focus 5).
+/// ReasonColor gives the color of a reason code. Warm red is only for an
+/// attack (exploited or malicious), apricot only for a critical flaw, and
+/// every other reason, a doubt too, is plain, so that a color always means
+/// one thing (R690). A code that this app does not know gets the plain color,
+/// so its words still show.
 enum ReasonColor {
     static func of(_ code: String) -> Color {
         switch code {
         case "exploited", "malicious": Theme.urgent
-        case "reachable": Color(hex: 0xA9C8F0)
         case "critical", "critical_dev": Theme.apricot
-        case "may_be_behind": Theme.notSure
-        case "out_of_support": Color(hex: 0xE6B4C9)
         default: Theme.soft
         }
     }

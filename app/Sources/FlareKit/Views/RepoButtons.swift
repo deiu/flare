@@ -165,7 +165,7 @@ struct EditorButton: View {
                     Image(systemName: "arrow.up.forward.app")
                         .font(.system(size: 13, weight: .semibold))
                     Text("Open in \(editor.name)")
-                        .font(Theme.font(13, .semibold))
+                        .font(Theme.text(.bodyMedium))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -213,7 +213,7 @@ struct SoftButton: View {
                 Image(systemName: symbol)
                     .font(.system(size: 11, weight: .semibold))
                 Text(words)
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
             }
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 10)
@@ -266,7 +266,7 @@ struct CopiedLine: View {
             Image(systemName: "checkmark")
                 .font(.system(size: 9, weight: .bold))
             Text(words)
-                .font(Theme.font(11, .medium))
+                .font(Theme.text(.captionSemibold))
         }
         .foregroundStyle(Theme.accent)
         .fixedSize(horizontal: false, vertical: true)

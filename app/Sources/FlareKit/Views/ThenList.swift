@@ -6,13 +6,9 @@ import SwiftUI
 // list.
 
 extension ReasonSign {
-    /// The color of the sign (ruling R545): the color of the reason label,
-    /// and the not sure color for a thing in doubt, whose code is
-    /// `not_sure` and has no reason color of its own. It is on the main
-    /// actor, as the label color that it reads.
-    @MainActor var color: Color {
-        code == "not_sure" ? Theme.notSure : ReasonColor.of(code)
-    }
+    /// The color of the sign (rulings R545 and R690): the color of the reason
+    /// code, which is plain for a doubt (`not_sure`) too.
+    var color: Color { ReasonColor.of(code) }
 }
 
 /// SignLabel is the sign of a row: its words in the reason color, with no
@@ -23,7 +19,7 @@ struct SignLabel: View {
 
     var body: some View {
         Text(sign.words)
-            .font(Theme.font(11, .medium))
+            .font(Theme.text(.captionSemibold))
             .foregroundStyle(sign.color)
             .lineLimit(1)
             .fixedSize()
@@ -51,7 +47,7 @@ struct ThenList: View {
         VStack(alignment: .leading, spacing: 0) {
             if !things.isEmpty {
                 Text("Then")
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.captionSemibold))
                     .foregroundStyle(Theme.quiet)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -62,7 +58,7 @@ struct ThenList: View {
             }
             Button(action: openList) {
                 Text(linkWords)
-                    .font(Theme.font(12, .medium))
+                    .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.accent)
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .contentShape(Rectangle())
@@ -92,7 +88,7 @@ struct ThenRow: View {
                 // A repo or an app always has a name; a thing with none
                 // shows its action title, so the row never reads blank.
                 Text(thing.name.isEmpty ? rowTitle(thing).title : thing.name)
-                    .font(Theme.font(13))
+                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -100,7 +96,7 @@ struct ThenRow: View {
                 let words = group?.main ?? thing
                 SignLabel(sign: ReasonSign.of(words))
                 Text(shortEffort(words.effort))
-                    .font(Theme.font(11))
+                    .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)
                     .fixedSize()
