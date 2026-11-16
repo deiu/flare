@@ -385,13 +385,26 @@ type ComposeRef struct {
 	BaseUnsure bool          `json:"base_unsure,omitempty"`
 	ExtendedBy []string      `json:"extended_by,omitempty"`
 	Users      []ComposeUser `json:"users,omitempty"`
+	// Undeclared names the named volumes and networks that a service of
+	// Files uses and that no file of Files declares at its top level, as
+	// "volume:<name>" or "network:<name>", and "unread" for an entry that
+	// Flare cannot read. Docker refuses such files as a project ("refers to
+	// undefined volume"), so no command loads them (controller ruling on
+	// R707).
+	Undeclared []string `json:"undeclared,omitempty"`
 }
 
+// ComposeUndeclaredUnread is the entry of ComposeRef.Undeclared for a
+// volumes: or networks: entry that Flare cannot read.
+const ComposeUndeclaredUnread = "unread"
+
 // ComposeUser is a service of a project file that extends a service of a
-// base file (ruling R707): File is the absolute path of the project file.
+// base file (ruling R707): File is the absolute path of the project file,
+// and Undeclared is as in ComposeRef, for that file alone.
 type ComposeUser struct {
-	File    string `json:"file"`
-	Service string `json:"service"`
+	File       string   `json:"file"`
+	Service    string   `json:"service"`
+	Undeclared []string `json:"undeclared,omitempty"`
 }
 
 // Exposure says whether a component is reachable from outside, and why.

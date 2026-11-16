@@ -497,6 +497,22 @@ type FileUse struct {
 	// in full into the new ones (R573), and a folder with extends never is:
 	// a ref of an older build, with no mark, must still give no command.
 	Extended *ExtendedFile `json:"extended,omitempty"`
+	// Project holds the named volumes and networks of a Compose file, for
+	// the check that a command loads a complete project (controller ruling
+	// on R707). Like Extended, it is a field of the file.
+	Project *ComposeProject `json:"project,omitempty"`
+}
+
+// ComposeProject is what a Compose file says about its named volumes and
+// networks: Uses names those that its services use, Declares those that
+// its top-level volumes: and networks: declare (an external: true entry is
+// declared), both as "volume:<name>" or "network:<name>", sorted. Unread
+// says that a volumes: or networks: entry has a shape that Flare does not
+// read, so the file may use a name that it does not declare.
+type ComposeProject struct {
+	Uses     []string `json:"uses,omitempty"`
+	Declares []string `json:"declares,omitempty"`
+	Unread   bool     `json:"unread,omitempty"`
 }
 
 // ExtendedFile says how other Compose files extend a base file (ruling
@@ -680,6 +696,9 @@ func readCompose(paths []string, scanned map[string]bool, repoOf func(string) st
 	for _, p := range paths {
 		if _, ok := parsed[p]; ok {
 			fileUse[p] = &FileUse{Path: p, Kind: KindFileCompose, Repo: repoOf(p), Refs: []RefUse{}, Extended: extended[p]}
+			if pr := parsed[p].project; len(pr.Uses)+len(pr.Declares) > 0 || pr.Unread {
+				fileUse[p].Project = &pr
+			}
 		}
 	}
 	for _, k := range order {

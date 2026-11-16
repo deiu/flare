@@ -243,3 +243,61 @@ func TestTheWatchNamesMatchEveryNameTheScanReads(t *testing.T) {
 		})
 	}
 }
+
+// TestAComposeFileThatUsesAnUndeclaredVolumeIsNoProject checks the
+// controller ruling on R707: Docker refuses a Compose file whose services
+// use a named volume or network that the files of the command do not
+// declare ("refers to undefined volume"), so the build of such a file names
+// what is missing, for every service of the file. A declared, external or
+// default name, a bind mount and an anonymous volume are no such use.
+func TestAComposeFileThatUsesAnUndeclaredVolumeIsNoProject(t *testing.T) {
+	const web = "services:\n  web:\n    build: .\n"
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"an undeclared volume", map[string]string{"compose.yml": web + "    volumes:\n      - node_modules:/app/node_modules\n"},
+			[]string{"volume:node_modules"}},
+		{"a declared volume", map[string]string{"compose.yml": web + "    volumes:\n      - node_modules:/app/node_modules\nvolumes:\n  node_modules:\n"}, nil},
+		{"an external volume", map[string]string{"compose.yml": web + "    volumes:\n      - node_modules:/app/node_modules\nvolumes:\n  node_modules:\n    external: true\n"}, nil},
+		{"bind mounts and an anonymous volume", map[string]string{"compose.yml": web + "    volumes:\n      - ./src:/app/src\n      - /data:/data:ro\n      - ~/cache:/cache\n      - /app/tmp\n"}, nil},
+		{"the long form of an undeclared volume", map[string]string{"compose.yml": web + "    volumes:\n      - type: volume\n        source: data\n        target: /data\n      - type: bind\n        source: ./x\n        target: /x\n"},
+			[]string{"volume:data"}},
+		{"an undeclared network", map[string]string{"compose.yml": web + "    networks:\n      - backend\n      - default\n"}, []string{"network:backend"}},
+		{"a declared network in the map form", map[string]string{"compose.yml": web + "    networks:\n      backend:\n        aliases: [api]\nnetworks:\n  backend:\n"}, nil},
+		{"another service of the file uses it", map[string]string{"compose.yml": web + "  db:\n    image: db:1\n    volumes:\n      - pgdata:/var/lib/postgresql\n"},
+			[]string{"volume:pgdata"}},
+		{"an override file declares it", map[string]string{
+			"compose.yml":          web + "    volumes:\n      - node_modules:/app/node_modules\n",
+			"compose.override.yml": "services:\n  web:\n    build:\n      context: .\nvolumes:\n  node_modules:\n",
+		}, nil},
+		{"a volumes entry that Flare cannot read", map[string]string{"compose.yml": web + "    volumes: 3\n"}, []string{inventory.ComposeUndeclaredUnread}},
+	}
+	img := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{"Dockerfile": "FROM node:22\n"}
+			for p, body := range tt.files {
+				files[p] = body
+			}
+			writeTree(t, root, files)
+			res, err := ScanDockerfiles(inventory.ResolveFolders([]string{root}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			uses, _ := UseOf(UseInput{Images: []Image{img}, Files: res.Files})
+			froms := uses[img.ID].Froms
+			if len(froms) != 1 || froms[0].Build == nil {
+				t.Fatalf("froms = %+v, want one with a build", froms)
+			}
+			if got := froms[0].Build.Undeclared; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("undeclared = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

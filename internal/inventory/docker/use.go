@@ -136,7 +136,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 			real.Files = append(real.Files, f)
 		}
 	}
-	ext := extendedOf(real.Files)
+	ext := factsOf(real.Files)
 	builds := buildsByDockerfile(real.Files, ext)
 	// Every file counts here: the guess only leans to used.
 	buildOnly := buildOnlyServices(in.Files)
@@ -368,7 +368,7 @@ func buildOf(builds []inventory.ComposeRef, stages []string) *inventory.ComposeR
 // a base file of extends among its files gets the mark and the project
 // services of ruling R707, looked up by path in ext, so that a ref that an
 // older build stored is marked too.
-func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.ComposeRef {
+func composeRef(f FileUse, r RefUse, ext fileFacts) inventory.ComposeRef {
 	files := slices.Clone(r.ComposeFiles)
 	if len(files) == 0 {
 		files = []string{f.Path}
@@ -378,7 +378,7 @@ func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.Com
 		Context: r.Context, Dockerfile: r.Dockerfile, Target: r.Target,
 	}
 	for _, p := range files {
-		x := ext[p]
+		x := ext.ext[p]
 		var by []string
 		switch {
 		case x.extended(r.Service):
@@ -402,7 +402,8 @@ func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.Com
 			}
 		}
 		for _, u := range x.Users[r.Service] {
-			if !slices.Contains(c.Users, u) {
+			if !slices.ContainsFunc(c.Users, func(o inventory.ComposeUser) bool { return o.File == u.File && o.Service == u.Service }) {
+				u.Undeclared = undeclared([]string{u.File}, ext.proj)
 				c.Users = append(c.Users, u)
 			}
 		}
@@ -411,17 +412,61 @@ func composeRef(f FileUse, r RefUse, ext map[string]*ExtendedFile) inventory.Com
 	slices.SortFunc(c.Users, func(a, b inventory.ComposeUser) int {
 		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Service, b.Service))
 	})
+	c.Undeclared = undeclared(files, ext.proj)
 	return c
 }
 
-// extendedOf maps each Compose file that is, or may be, a base file of
-// extends to what the scan found about it (FileUse.Extended).
-func extendedOf(files []FileUse) map[string]*ExtendedFile {
-	out := map[string]*ExtendedFile{}
+// fileFacts holds, by path, what this scan read about each Compose file as
+// a whole: its mark as a base file of extends (FileUse.Extended) and its
+// named volumes and networks (FileUse.Project). Both are looked up by path,
+// so that a ref that an older build stored gets them too (R573 merges the
+// stored refs of a folder that is not read in full).
+type fileFacts struct {
+	ext  map[string]*ExtendedFile
+	proj map[string]*ComposeProject
+}
+
+// factsOf builds the fileFacts of the Compose files of the use.
+func factsOf(files []FileUse) fileFacts {
+	out := fileFacts{ext: map[string]*ExtendedFile{}, proj: map[string]*ComposeProject{}}
 	for _, f := range files {
-		if f.Kind == KindFileCompose && f.Extended != nil {
-			out[f.Path] = f.Extended
+		if f.Kind != KindFileCompose {
+			continue
 		}
+		if f.Extended != nil {
+			out.ext[f.Path] = f.Extended
+		}
+		if f.Project != nil {
+			out.proj[f.Path] = f.Project
+		}
+	}
+	return out
+}
+
+// undeclared returns the named volumes and networks that the services of
+// the files use and that none of the files declares, sorted, with
+// "unread" when a file has an entry that Flare cannot read: a command that
+// loads the files with -f is refused by Docker then (controller ruling on
+// R707). A file that this scan did not read adds nothing.
+func undeclared(files []string, proj map[string]*ComposeProject) []string {
+	var uses, declares []string
+	unread := false
+	for _, p := range files {
+		if x := proj[p]; x != nil {
+			uses = append(uses, x.Uses...)
+			declares = append(declares, x.Declares...)
+			unread = unread || x.Unread
+		}
+	}
+	var out []string
+	for _, u := range uses {
+		if !slices.Contains(declares, u) && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	slices.Sort(out)
+	if unread {
+		out = append(out, inventory.ComposeUndeclaredUnread)
 	}
 	return out
 }
@@ -448,7 +493,7 @@ func stageIndex(s string) bool {
 // image: line has a compose_build record with no reference, and it still
 // builds the file. The services are sorted by file and service, so that
 // buildOf does not depend on the order of the files.
-func buildsByDockerfile(files []FileUse, ext map[string]*ExtendedFile) map[string][]inventory.ComposeRef {
+func buildsByDockerfile(files []FileUse, ext fileFacts) map[string][]inventory.ComposeRef {
 	out := map[string][]inventory.ComposeRef{}
 	for _, f := range files {
 		if f.Kind != KindFileCompose {
@@ -477,7 +522,7 @@ func buildsByDockerfile(files []FileUse, ext map[string]*ExtendedFile) map[strin
 // those of the files whose GitHub page equals it. The label is only
 // compared: its text never goes into the use, so it can never reach a
 // command, the output or a log.
-func linkBuilt(img Image, in UseInput, pages map[string]string, ext map[string]*ExtendedFile) (string, *inventory.ComposeRef) {
+func linkBuilt(img Image, in UseInput, pages map[string]string, ext fileFacts) (string, *inventory.ComposeRef) {
 	var found []inventory.ComposeRef
 	var builds []composeBuildKey
 	for _, f := range in.Files {

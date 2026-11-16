@@ -638,6 +638,9 @@ func composeBuild(b *inventory.ComposeRef) ([]DockerCommand, string) {
 // command means that a value failed a check of R562.
 func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand, step string) {
 	if c.Base == "" {
+		if len(c.Undeclared) > 0 {
+			return nil, undeclaredStep(c.Files, c.Undeclared)
+		}
 		if cmd, ok := composeService(c, verb); ok {
 			return []DockerCommand{cmd}, ""
 		}
@@ -645,6 +648,9 @@ func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand,
 	}
 	if !c.BaseUnsure && len(c.Users) > 0 {
 		for _, u := range c.Users {
+			if len(u.Undeclared) > 0 {
+				return nil, undeclaredStep([]string{u.File}, u.Undeclared)
+			}
 			cmd, ok := composeService(inventory.ComposeRef{Files: []string{u.File}, Service: u.Service}, verb)
 			if !ok {
 				return nil, baseStep(c)
@@ -654,6 +660,24 @@ func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand,
 		return cmds, ""
 	}
 	return nil, baseStep(c)
+}
+
+// undeclaredStep is the step of a Compose file that uses a named volume or
+// network that the files of its command do not declare (controller ruling
+// on R707): Docker refuses such a file as a project ("refers to undefined
+// volume"), so it gets no command for any of its services.
+func undeclaredStep(files []string, names []string) string {
+	var words []string
+	for _, n := range names {
+		kind, name, _ := strings.Cut(n, ":")
+		if n == inventory.ComposeUndeclaredUnread {
+			words = append(words, "a volume or network that Flare cannot read")
+			continue
+		}
+		words = append(words, "the "+kind+" "+name)
+	}
+	return "Flare gives no command for " + strings.Join(files, ", ") + ": it uses " + strings.Join(words, ", ") +
+		" and does not declare it, so Docker does not load it alone. Run the command from the Compose project file that declares it."
 }
 
 // baseStep is the step of a service of a base file of extends that gets no

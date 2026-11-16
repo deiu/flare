@@ -834,3 +834,75 @@ func TestThePullStepFollowsTheRulesInOrder(t *testing.T) {
 		}
 	})
 }
+
+// TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand checks the controller
+// ruling on R707: Docker refuses a Compose file whose services use a named
+// volume or network that the files of the command do not declare, so such
+// a file gets no command for any of its services, and a step names the file
+// and what it does not declare. A project file of a base file gets the same
+// check, alone.
+func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
+	const (
+		df    = "/code/app/Dockerfile"
+		main  = "/code/app/compose.yml"
+		extra = "/code/app/compose.extra.yml"
+		base  = "/code/app/docker/compose.app-base.yml"
+	)
+	build := func(c inventory.ComposeRef) inventory.DockerUse {
+		f := fromLine(df, "node:22", true)
+		f.Build = &c
+		return inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:22", Froms: []inventory.FromRef{f}}
+	}
+	plain := inventory.ComposeRef{Files: []string{main}, Service: "web", Context: "/code/app", Dockerfile: df}
+	withBase := func(extraUndeclared []string) inventory.ComposeRef {
+		return inventory.ComposeRef{
+			Files: []string{base}, Service: "app", Context: "/code/app/docker", Dockerfile: df,
+			Base: base, ExtendedBy: []string{extra, main}, Undeclared: []string{"volume:node_modules"},
+			Users: []inventory.ComposeUser{{File: extra, Service: "worker", Undeclared: extraUndeclared}, {File: main, Service: "deps"}},
+		}
+	}
+	undeclared := plain
+	undeclared.Undeclared = []string{"volume:node_modules"}
+	tests := []struct {
+		name  string
+		use   inventory.DockerUse
+		want  []DockerCommand
+		named []string // what one step must name; nil wants no such step
+	}{
+		{"a file that declares what it uses", build(plain),
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'web'"}}, nil},
+		{"a file with an undeclared volume", build(undeclared), nil, []string{main, "node_modules"}},
+		{"a base file whose project files declare it", build(withBase(nil)), []DockerCommand{
+			{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
+			{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+		}, nil},
+		{"a project file that does not declare it", build(withBase([]string{"volume:node_modules"})), nil, []string{extra, "node_modules"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Build([]finding.Finding{fnd(used("node:22", "openssl", tt.use), "CVE-1", feed.SeverityHigh, fix("3.0.13"))})
+			if len(got) != 1 || got[0].Entry == nil {
+				t.Fatalf("things = %q, want one entry", ids(got))
+			}
+			th := got[0]
+			want := tt.want
+			if want == nil {
+				want = []DockerCommand{}
+			}
+			if !reflect.DeepEqual(th.Entry.Commands, want) {
+				t.Errorf("commands =\n%+v\nwant\n%+v", th.Entry.Commands, want)
+			}
+			found := tt.named == nil
+			for _, s := range th.Action.Steps {
+				all := len(tt.named) > 0
+				for _, n := range tt.named {
+					all = all && strings.Contains(s, n)
+				}
+				found = found || all
+			}
+			if !found {
+				t.Errorf("steps = %q, want one that names %q", th.Action.Steps, tt.named)
+			}
+		})
+	}
+}

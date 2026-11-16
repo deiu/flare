@@ -46,7 +46,13 @@ type composeFile struct {
 		Image   string          `yaml:"image"`
 		Build   *composeSpec    `yaml:"build"`
 		Extends *composeExtends `yaml:"extends"`
+		// Volumes and Networks are read as nodes, so that a shape that
+		// Flare does not know is no parse error of the file.
+		Volumes  yaml.Node `yaml:"volumes"`
+		Networks yaml.Node `yaml:"networks"`
 	} `yaml:"services"`
+	Volumes  yaml.Node `yaml:"volumes"`
+	Networks yaml.Node `yaml:"networks"`
 }
 
 // composeOrder reads the names of the services in file order, which the map
@@ -122,6 +128,7 @@ type parsedCompose struct {
 	services []ComposeService
 	order    map[string]int
 	include  bool
+	project  ComposeProject
 }
 
 // parseCompose is ParseCompose with the order of the services and the
@@ -156,9 +163,141 @@ func parseCompose(r io.Reader) (parsedCompose, error) {
 			svc.Build = &ComposeBuild{Context: s.Build.Context, Dockerfile: s.Build.Dockerfile, Target: s.Build.Target}
 		}
 		p.services = append(p.services, svc)
+		vols, ok := serviceVolumes(&s.Volumes)
+		p.project.Unread = p.project.Unread || !ok
+		nets, ok := serviceNetworks(&s.Networks)
+		p.project.Unread = p.project.Unread || !ok
+		p.project.Uses = append(p.project.Uses, vols...)
+		p.project.Uses = append(p.project.Uses, nets...)
 	}
 	sort.Slice(p.services, func(i, j int) bool { return p.services[i].Name < p.services[j].Name })
+	for _, top := range []struct {
+		n    *yaml.Node
+		kind string
+	}{{&f.Volumes, "volume:"}, {&f.Networks, "network:"}} {
+		names, ok := mapKeys(top.n)
+		p.project.Unread = p.project.Unread || !ok
+		for _, name := range names {
+			p.project.Declares = append(p.project.Declares, top.kind+name)
+		}
+	}
+	p.project.Uses = sortedUnique(p.project.Uses)
+	p.project.Declares = sortedUnique(p.project.Declares)
 	return p, nil
+}
+
+// volumeNameRe is the form of a named volume as Compose tells it from a
+// path in the short syntax: a source that does not start with ".", "/" or
+// "~" and holds no "/" is a volume name.
+var volumeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// serviceVolumes returns the named volumes that the volumes: of a service
+// uses, as "volume:<name>". A bind mount, an anonymous volume and a tmpfs
+// are no named volume. A source with a variable is left out: Compose
+// fills it in at run time, mostly with a path. ok is false for a shape
+// that Flare does not read.
+func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
+	n = deref(n)
+	switch n.Kind {
+	case 0:
+		return nil, true
+	case yaml.ScalarNode:
+		return nil, n.Tag == "!!null"
+	case yaml.SequenceNode:
+	default:
+		return nil, false
+	}
+	ok = true
+	for _, e := range n.Content {
+		e = deref(e)
+		switch e.Kind {
+		case yaml.ScalarNode:
+			src, _, found := strings.Cut(e.Value, ":")
+			if found && volumeNameRe.MatchString(src) {
+				out = append(out, "volume:"+src)
+			}
+		case yaml.MappingNode:
+			var m struct {
+				Type   string `yaml:"type"`
+				Source string `yaml:"source"`
+			}
+			if e.Decode(&m) != nil {
+				ok = false
+				continue
+			}
+			if m.Type == "volume" && volumeNameRe.MatchString(m.Source) {
+				out = append(out, "volume:"+m.Source)
+			}
+		default:
+			ok = false
+		}
+	}
+	return out, ok
+}
+
+// serviceNetworks returns the networks that the networks: of a service
+// names, as "network:<name>", in its list or map form. The default network
+// always exists, so it is left out. ok is false for a shape that Flare
+// does not read.
+func serviceNetworks(n *yaml.Node) (out []string, ok bool) {
+	n = deref(n)
+	var names []string
+	switch n.Kind {
+	case 0:
+		return nil, true
+	case yaml.ScalarNode:
+		return nil, n.Tag == "!!null"
+	case yaml.SequenceNode:
+		ok = true
+		for _, e := range n.Content {
+			if e = deref(e); e.Kind != yaml.ScalarNode {
+				ok = false
+				continue
+			}
+			names = append(names, e.Value)
+		}
+	default:
+		names, ok = mapKeys(n)
+	}
+	for _, name := range names {
+		if name != "default" {
+			out = append(out, "network:"+name)
+		}
+	}
+	return out, ok
+}
+
+// mapKeys returns the keys of a top-level volumes: or networks: map. Every
+// key declares its name, an external: true entry too. ok is false for a
+// shape that Flare does not read.
+func mapKeys(n *yaml.Node) (out []string, ok bool) {
+	n = deref(n)
+	switch n.Kind {
+	case 0:
+		return nil, true
+	case yaml.ScalarNode:
+		return nil, n.Tag == "!!null"
+	case yaml.MappingNode:
+	default:
+		return nil, false
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		out = append(out, n.Content[i].Value)
+	}
+	return out, true
+}
+
+// deref follows a YAML alias.
+func deref(n *yaml.Node) *yaml.Node {
+	for n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
+}
+
+func sortedUnique(ss []string) []string {
+	slices.Sort(ss)
+	return slices.Compact(ss)
 }
 
 var composeOverride = regexp.MustCompile(`^(docker-)?compose\..+\.ya?ml$`)
