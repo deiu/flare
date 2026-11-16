@@ -1,6 +1,6 @@
 # A calmer, more native Flare: redesign proposal
 
-Date: 2026-11-16. State: a proposal for the owner. Nothing in it is approved and nothing is built. The reasons are in `2026-11-16-ux-audit.md`. The mockups are in `mockups-2026-11-16/` (open `index.html`); each section below names its page.
+Date: 2026-11-16. State: approved by the owner on 2026-11-16 ("UI redesign approved"), with every owner decision that it changes (section 6). Nothing is built yet. The reasons are in `2026-11-16-ux-audit.md`. The mockups are in `mockups-2026-11-16/` (open `index.html`); each section below names its page.
 
 Each proposed decision has a mark: **(owner)** the owner decided it and the proposal keeps it, **(my call)** the author proposes it and the owner can change it, **(builder)** left to the builder. A line that says **changes an owner decision** asks the owner for a yes; section 6 lists all of them.
 
