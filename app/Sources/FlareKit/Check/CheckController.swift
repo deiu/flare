@@ -129,16 +129,19 @@ public final class CheckController: ObservableObject {
     /// from a card, so its result is held. With a `group` it follows
     /// `group.main`, and its state and held card are those of that entry;
     /// `after` gives the group as it shows once the result is applied, for
-    /// the count of entries left.
+    /// the count of entries left. It gives false for a press that it refused
+    /// because a check of the same thing still runs, so the caller does not
+    /// treat that press as a check that ended (FixStarts, R704).
+    @discardableResult
     public func check(
         _ thing: Thing, shownAt: Date, tab: UrgencyTab?, group: ShownDockerGroup?,
         after: @escaping () -> ShownDockerGroup?
-    ) async {
+    ) async -> Bool {
         let target = group?.main ?? thing
         let key = target.id
         // The scheduler would queue a second run for a second press, so the
         // controller refuses it, whatever the button does.
-        if case .checking = states[key] { return }
+        if case .checking = states[key] { return false }
         states[key] = .checking(name: target.name)
         let closesAtPress = closes
         let heldChangesAtPress = heldChanges
@@ -153,6 +156,7 @@ public final class CheckController: ObservableObject {
             held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome, tab: tab)
             heldChanges += 1
         }
+        return true
     }
 
     /// dismissHeld lets the main view show the stepper's card again ("Next

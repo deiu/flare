@@ -80,11 +80,10 @@ struct FlareButtonStyle: ButtonStyle {
 }
 
 /// IconButton is a glyph button: 28 by 28 points (24 by 24 inside a row),
-/// neutral, with a tooltip
-/// that is also its VoiceOver label, because an icon has no words. While
-/// `spinning` the glyph turns, and with Reduce motion on it stands still and
-/// the button says "Checking…" in words (R674); then the button is as wide
-/// as its words.
+/// neutral, with a tooltip that is also its VoiceOver label, because an
+/// icon has no words. While `spinning` the glyph turns, and with Reduce
+/// motion on it stands still; the button keeps its size either way, so the
+/// row around it does not move (CheckAgainLook, R674).
 struct IconButton: View {
     let symbol: String
     let help: String
@@ -98,43 +97,51 @@ struct IconButton: View {
     /// The key that presses the button with no modifier, as the arrow keys
     /// step the card (R674). A disabled button ignores its key.
     var key: KeyEquivalent?
+    /// The VoiceOver label when it differs from the tooltip, as "Copied"
+    /// after a copy (R691); nil uses `help`.
+    var spokenWords: String?
     let action: () -> Void
 
-    /// The turn of the glyph while `spinning`. It is state of the view and
-    /// not of the check, so a check that ends stops it at once.
-    @State private var angle = 0.0
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.forcedReduceMotion) private var forcedReduceMotion
 
-    private var spin: CheckAgainLook {
-        .of(checking: spinning, reduceMotion: forcedReduceMotion ?? systemReduceMotion)
-    }
-
     var body: some View {
+        let spin = CheckAgainLook.of(checking: spinning, reduceMotion: forcedReduceMotion ?? systemReduceMotion)
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .rotationEffect(.degrees(angle))
-                if let words = spin.words {
-                    Text(words)
-                }
-            }
-            .frame(minWidth: size.height)
+            TurningGlyph(symbol: symbol, size: 12, turns: spin.turns)
+                .frame(minWidth: size.height)
         }
-        .buttonStyle(FlareButtonStyle(look, size: size, iconOnly: spin.words == nil, dimsWhenDisabled: !spinning))
+        .buttonStyle(FlareButtonStyle(look, size: size, iconOnly: true, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
         .plainKey(key)
         .help(help)
-        .accessibilityLabel(help)
-        .onChange(of: spin.turns, initial: true) { _, on in
-            if on {
-                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
-            } else {
-                // A new animation of the same value ends the endless one.
-                withAnimation(.linear(duration: 0)) { angle = 0 }
+        .accessibilityLabel(spokenWords ?? help)
+    }
+}
+
+/// TurningGlyph is a glyph that turns while `turns` is true, as the arrow of
+/// "Check again" while its check runs (R674).
+struct TurningGlyph: View {
+    let symbol: String
+    let size: CGFloat
+    let turns: Bool
+
+    /// The turn of the glyph. It is state of the view and not of the check,
+    /// so a check that ends stops it at once.
+    @State private var angle = 0.0
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .medium))
+            .rotationEffect(.degrees(angle))
+            .onChange(of: turns, initial: true) { _, on in
+                if on {
+                    withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
+                } else {
+                    // A new animation of the same value ends the endless one.
+                    withAnimation(.linear(duration: 0)) { angle = 0 }
+                }
             }
-        }
     }
 }
 

@@ -254,34 +254,21 @@ func theCheckBoxCapsItsFlaws(
     #expect(got.more == more, "\(row)")
 }
 
-// Nothing turns with Reduce motion on (redesign global constraint): the
-// "Check again" arrow says "Checking…" in words in that case.
+// While a check runs, "Checking <name>…" shows once, in the result line, so
+// the button shows only its arrow: turning, or still with Reduce motion on
+// (nothing turns then, redesign global constraint). The button with words
+// hides its words and keeps their room, so no row jumps.
 @Suite struct CheckAgainLookTests {
     @Test(arguments: [
-        (true, false, true, nil as String?, "checking"),
-        (true, true, false, "Checking…", "checking with Reduce motion"),
-        (false, false, false, nil as String?, "idle"),
-        (false, true, false, nil as String?, "idle with Reduce motion"),
+        (true, false, true, false, "checking"),
+        (true, true, false, false, "checking with Reduce motion"),
+        (false, false, false, true, "idle"),
+        (false, true, false, true, "idle with Reduce motion"),
     ])
-    func checkAgainNeverTurnsWithReduceMotion(
-        checking: Bool, reduceMotion: Bool, turns: Bool, words: String?, row: String
+    func checkAgainShowsOnlyItsArrowWhileChecking(
+        checking: Bool, reduceMotion: Bool, turns: Bool, showsWords: Bool, row: String
     ) {
         let look = CheckAgainLook.of(checking: checking, reduceMotion: reduceMotion)
-        #expect(look == CheckAgainLook(turns: turns, words: words), Comment(rawValue: row))
-    }
-
-    // The button of the detail view has its words (R695): while its check
-    // runs it shows a spinner and "Checking…" in place, and with Reduce
-    // motion on only the words, because a spinner turns.
-    @Test(arguments: [
-        (false, false, CheckAgainWordsLook(mark: .arrow, words: "Check again"), "idle"),
-        (false, true, CheckAgainWordsLook(mark: .arrow, words: "Check again"), "idle with Reduce motion"),
-        (true, false, CheckAgainWordsLook(mark: .spinner, words: "Checking…"), "checking"),
-        (true, true, CheckAgainWordsLook(mark: .none, words: "Checking…"), "checking with Reduce motion"),
-    ])
-    func theCheckButtonWithWordsSaysCheckingInPlace(
-        checking: Bool, reduceMotion: Bool, want: CheckAgainWordsLook, row: String
-    ) {
-        #expect(CheckAgainWordsLook.of(checking: checking, reduceMotion: reduceMotion) == want, Comment(rawValue: row))
+        #expect(look == CheckAgainLook(turns: turns, showsWords: showsWords), Comment(rawValue: row))
     }
 }

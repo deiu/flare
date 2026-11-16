@@ -241,9 +241,11 @@ private func aSnapshotCardOffersNoIgnoreAndNoCheck(row: ActionsRow) {
     let controller = CheckController(checker: checker)
     let first = Task { await controller.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil }) }
     await untilChecking(controller, arc.id)
-    await controller.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil })
+    // The refused press says that it ran nothing, so its caller does not
+    // end the start of the fix while the first check still runs (R704).
+    #expect(await controller.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil }) == false)
     gate.open()
-    await first.value
+    #expect(await first.value == true)
     #expect(checker.areas.count == 1)
 }
 

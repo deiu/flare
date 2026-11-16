@@ -107,8 +107,8 @@ public struct PopoverView: View {
     /// button of a detail view, so the card offers "Check again" in words;
     /// with none, the popover gets a new one, for the tests that are not
     /// about it. `update` is the version of a ready update, which the bottom
-    /// line and the gear menu offer, and `installUpdate` installs it. `panelOpen` is told when the
-    /// popover opens and when it leaves.
+    /// line and the gear menu offer, and `installUpdate` installs it.
+    /// `panelOpen` is told when the popover opens and when it leaves.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
@@ -381,10 +381,12 @@ public struct PopoverView: View {
         return { [starts] in
             let shownAt = presenter.output?.partTime(of: thing.kind) ?? .distantPast
             Task {
-                await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil })
                 // The person did the step that the words asked for, so the
-                // card shows the owner's row again (R704).
-                starts.checkEnded(thing.id)
+                // card shows the owner's row again (R704). A press that the
+                // controller refused ended nothing.
+                if await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil }) {
+                    starts.checkEnded(thing.id)
+                }
             }
         }
     }
@@ -516,12 +518,13 @@ public struct PopoverView: View {
                 { [starts] in
                     let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
                     Task {
-                        await checks.check(
+                        // The card shows the result now, so its row is the
+                        // owner's row again (R704). A press that the
+                        // controller refused ended nothing.
+                        let ran = await checks.check(
                             thing, shownAt: shownAt, tab: tab, group: group,
                             after: { presenter.dockerGroup(thing.id) })
-                        // The card shows the result now, so its row is the
-                        // owner's row again (R704).
-                        starts.checkEnded(thing.id)
+                        if ran { starts.checkEnded(thing.id) }
                     }
                 }
             },

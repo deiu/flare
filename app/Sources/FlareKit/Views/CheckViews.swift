@@ -7,46 +7,27 @@ import SwiftUI
 // so one test can name them. No view here runs anything: a press only asks
 // the controller for a check.
 
-/// CheckAgainLook is how the "Check again" arrow shows while a check runs.
-/// Nothing turns with Reduce motion on, so then the arrow stands still and
-/// the button says "Checking…" in words (R674).
+/// CheckAgainLook is how the "Check again" button shows while a check runs
+/// (controller ruling on Task 12, R674): only its arrow, which turns, or
+/// stands still with Reduce motion on, because nothing turns then. The
+/// words "Checking <name>…" show once, in the result line (CheckingLine),
+/// so the button never says them too. A button with words hides them and
+/// keeps their room, so the row does not move.
 struct CheckAgainLook: Equatable {
     let turns: Bool
-    let words: String?
+    let showsWords: Bool
 
     static func of(checking: Bool, reduceMotion: Bool) -> CheckAgainLook {
-        guard checking else { return CheckAgainLook(turns: false, words: nil) }
-        return reduceMotion
-            ? CheckAgainLook(turns: false, words: "Checking…") : CheckAgainLook(turns: true, words: nil)
-    }
-}
-
-/// CheckAgainWordsLook is how the "Check again" button with words shows
-/// (R695): at rest the arrow and "Check again"; while a check runs a spinner
-/// and "Checking…" in the same place, so the result has one home, the box
-/// under the button. A spinner turns, so with Reduce motion on the button
-/// shows the words only.
-struct CheckAgainWordsLook: Equatable {
-    enum Mark { case arrow, spinner, none }
-
-    let mark: Mark
-    let words: String
-
-    static let idleWords = "Check again"
-    static let checkingWords = "Checking…"
-
-    static func of(checking: Bool, reduceMotion: Bool) -> CheckAgainWordsLook {
-        guard checking else { return CheckAgainWordsLook(mark: .arrow, words: idleWords) }
-        return CheckAgainWordsLook(mark: reduceMotion ? .none : .spinner, words: checkingWords)
+        guard checking else { return CheckAgainLook(turns: false, showsWords: true) }
+        return CheckAgainLook(turns: !reduceMotion, showsWords: false)
     }
 }
 
 /// CheckAgainButton is "Check again": it takes no press while its check runs
-/// (spec 4, result 1). The card has the icon at rest, and the words after a
-/// copy and while its check runs (CardRowLook, R704); the repo row and the
-/// Docker rows have the icon, which turns (R674); the detail view has room
-/// for the words (`words`, R695). With words the button says "Checking…"
-/// in place while the check runs.
+/// (spec 4, result 1). The card has the icon at rest and the words after a
+/// copy (CardRowLook, R704); the repo row and the Docker rows have the icon;
+/// the detail view has room for the words (`words`, R695). While the check
+/// runs each form shows only its arrow (CheckAgainLook), in its own room.
 struct CheckAgainButton: View {
     var words = false
     let checking: Bool
@@ -66,9 +47,9 @@ struct CheckAgainButton: View {
 }
 
 /// CheckAgainWordsButton is the neutral "Check again" of the detail view and
-/// of the card after a copy.
-/// Both labels are laid out and one shows, so the button keeps the width of
-/// the wider one and does not jump when a check starts or ends.
+/// of the card after a copy. While its check runs it shows only the arrow:
+/// the words stay laid out but hidden, so the button keeps their width and
+/// does not jump when a check starts or ends.
 private struct CheckAgainWordsButton: View {
     let checking: Bool
     let action: () -> Void
@@ -76,40 +57,28 @@ private struct CheckAgainWordsButton: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.forcedReduceMotion) private var forcedReduceMotion
 
-    private var reduceMotion: Bool { forcedReduceMotion ?? systemReduceMotion }
-
     var body: some View {
-        let look = CheckAgainWordsLook.of(checking: checking, reduceMotion: reduceMotion)
+        let look = CheckAgainLook.of(checking: checking, reduceMotion: forcedReduceMotion ?? systemReduceMotion)
         Button(action: action) {
             ZStack {
-                label(CheckAgainWordsLook.of(checking: false, reduceMotion: reduceMotion))
-                    .opacity(checking ? 0 : 1)
-                // The hidden form has no spinner, so nothing turns unseen;
-                // "Check again" with its arrow is the wider label anyway.
-                label(CheckAgainWordsLook.of(checking: true, reduceMotion: reduceMotion || !checking))
-                    .opacity(checking ? 1 : 0)
+                HStack(spacing: 6) {
+                    TurningGlyph(symbol: "arrow.clockwise", size: 11, turns: false)
+                    Text("Check again").lineLimit(1)
+                }
+                .opacity(look.showsWords ? 1 : 0)
+                if !look.showsWords {
+                    TurningGlyph(symbol: "arrow.clockwise", size: 11, turns: look.turns)
+                }
             }
+            // The result line says "Checking <name>…" on the screen; VoiceOver
+            // hears the state of the button itself.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(look.words)
+            .accessibilityLabel(look.showsWords ? "Check again" : "Checking")
         }
         // Disabled while it shows progress, but at full opacity, as "Scan
-        // now" is while it scans, so the progress stays readable.
+        // now" is while it scans, so the turning arrow stays readable.
         .buttonStyle(FlareButtonStyle(.neutral, dimsWhenDisabled: !checking))
         .disabled(checking)
-    }
-
-    private func label(_ look: CheckAgainWordsLook) -> some View {
-        HStack(spacing: 6) {
-            switch look.mark {
-            case .arrow:
-                Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium))
-            case .spinner:
-                ProgressView().controlSize(.mini)
-            case .none:
-                EmptyView()
-            }
-            Text(look.words).lineLimit(1)
-        }
     }
 }
 
@@ -306,9 +275,9 @@ struct CheckResultView: View {
     var body: some View {
         switch state {
         case .checking(let name):
-            if place == .card {
-                CheckingLine(name: name)
-            }
+            // The one place that says it, on the card and in the detail
+            // view; the button shows only its arrow (CheckAgainLook).
+            CheckingLine(name: name)
         case .done(let outcome, let name, let imagesLeft):
             switch outcome {
             case .fixed:

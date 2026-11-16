@@ -23,7 +23,7 @@ private struct StartRow: Sendable, CustomTestStringConvertible {
     StartRow(name: "a copy offers Check again in words", steps: [.start("app|a")], checking: false, words: true),
     StartRow(name: "the words stay while the check runs", steps: [.start("app|a")], checking: true, words: true),
     StartRow(
-        name: "a check that runs with no copy shows its words", steps: [], checking: true, words: true),
+        name: "a check that runs with no copy keeps the owner's row", steps: [], checking: true, words: false),
     StartRow(
         name: "the end of a check gives the owner's row back", steps: [.start("app|a"), .checkEnded("app|a")],
         checking: false, words: false),

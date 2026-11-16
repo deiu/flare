@@ -325,7 +325,10 @@ struct DockerEntryRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            if let check, !check.isChecking {
+            // While the check runs the line "Checking <name>…" is the one
+            // sign in words; the icon only turns, or stands still with
+            // Reduce motion on (CheckAgainLook).
+            if let check {
                 CheckResultView(state: check, thing: entry)
             }
         }

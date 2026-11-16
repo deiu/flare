@@ -47,19 +47,16 @@ public final class FixStarts: ObservableObject {
 
 /// CardRowLook is how the button row of the card shows (R704): at rest the
 /// owner's row ("Check again" as an icon, "Copy prompt" in words); after a
-/// start, and while a check runs, "Check again" in words and "Copy prompt"
-/// as its icon.
+/// start, "Check again" in words and "Copy prompt" as its icon.
 struct CardRowLook: Equatable {
     let checkAgainWords: Bool
     let promptAsIcon: Bool
 
-    /// of gives the look of the row. A check that runs shows its words too,
-    /// also after a press of the icon: the button then says "Checking…" in
-    /// the form that keeps its width (CheckAgainWordsButton), and "Copy
-    /// prompt" makes room for it, so the row never grows past the card, with
-    /// Reduce motion on too, where the icon would else grow to its words.
+    /// of gives the look of the row. Only a start changes it; a check that
+    /// runs does not, because the button then shows only its arrow in the
+    /// room it has (CheckAgainLook), so a press of the icon never reflows
+    /// the row, and the words of a started row stay until the check ends.
     static func of(started: Bool, checking: Bool) -> CardRowLook {
-        let words = started || checking
-        return CardRowLook(checkAgainWords: words, promptAsIcon: words)
+        CardRowLook(checkAgainWords: started, promptAsIcon: started)
     }
 }

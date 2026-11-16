@@ -1728,6 +1728,15 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
         #expect(copied.height == rest.height, "the copy look changes the height of the card")
         #expect(still.height == checking.height, "Reduce motion changes the height of the checking card")
         #expect(iconPress.height == checking.height, "a check with no copy draws another row")
+        // A press of the icon changes nothing in the row: the still arrow
+        // is the icon at rest, with no words and the same size, and "Copy
+        // prompt" keeps its words. The row is the bottom 44 points.
+        let row = { (image: CGImage) in
+            image.cropping(to: CGRect(x: 0, y: image.height - 88, width: image.width, height: 88))
+        }
+        #expect(
+            try differentPixels(try #require(row(iconPress)), try #require(row(rest))) == 0,
+            "the row changes while a check from the icon runs")
     }
 }
 
@@ -1838,17 +1847,18 @@ private func lavenderPixels(_ image: CGImage) -> Int {
             checkAgain: {}, check: .done(.partly(fixed: 1, of: 5, still: thing.flawList.map(\.id)), name: "Example Notes", imagesLeft: nil)),
         name: "detail-check-partly")
     expectPopoverSized(image, minHeight: 300)
-    // While the check runs, the button says "Checking…" in place and no
-    // line shows under it (R695). A box of 60 flaws lists 5 and links the
-    // rest to the flaw page, in both appearances.
-    let checking = try await renderInWindow(
-        DetailView(
-            thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            checkAgain: {}, check: .checking(name: "Example Notes")),
-        name: "detail-checking")
-    expectPopoverSized(checking, minHeight: 200)
+    // While the check runs, the button shows only its arrow, in the room of
+    // its words, and "Checking Example Notes…" shows once, under the
+    // buttons. A box of 60 flaws lists 5 and links the rest to the flaw
+    // page. Each in both appearances.
     let many = try checkOutput(flaws: 60)
     for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let checking = try await renderInWindow(
+            DetailView(
+                thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+                checkAgain: {}, check: .checking(name: "Example Notes")),
+            name: "detail-checking\(suffix)", scheme: scheme)
+        expectPopoverSized(checking, minHeight: 200)
         let box = try await renderInWindow(
             DetailView(
                 thing: many.things[0], sentence: { many.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },

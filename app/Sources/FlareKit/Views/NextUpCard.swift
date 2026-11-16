@@ -192,10 +192,10 @@ struct CardTopWords: View {
 /// content, because a full-width button was louder than the card's title
 /// (owner, 2026-11-06). "Copy prompt" sits at the right edge (owner,
 /// 2026-11-12), apart from the buttons that act on the list, and its words
-/// become "Copied" after a press (R691). After a copy, and while a check
-/// runs, "Check again" shows its words and "Copy prompt" folds to its icon
-/// (`look`, R704), so the row keeps about its width. The Docker group has no
-/// Ignore (R571). The row is its own view, so the copied flag is its own
+/// become "Copied" after a press (R691). After a copy "Check again" shows
+/// its words and "Copy prompt" folds to its icon (`look`, R704), so the row
+/// keeps about its width; a check that runs changes neither. The Docker
+/// group has no Ignore (R571). The row is its own view, so the copied flag is its own
 /// state.
 struct CardButtons: View {
     let thing: Thing
@@ -233,11 +233,13 @@ struct CardButtons: View {
             if let checkAgain {
                 if look.checkAgainWords {
                     // The thin accent ring of mockup 1.3 marks the next step
-                    // without a second lavender fill next to "Details".
+                    // without a second lavender fill next to "Details". A
+                    // button that takes no press while its check runs is no
+                    // step to take, so it loses the ring then.
                     CheckAgainButton(words: true, checking: checking, action: checkAgain)
                         .overlay(
                             RoundedRectangle(cornerRadius: FlareButtonStyle.Size.regular.radius, style: .continuous)
-                                .strokeBorder(Theme.accent.opacity(0.5))
+                                .strokeBorder(Theme.accent.opacity(checking ? 0 : 0.5))
                         )
                         .fixedSize()
                         .layoutPriority(1)
@@ -250,7 +252,10 @@ struct CardButtons: View {
                 if look.promptAsIcon {
                     // The icon shows the check mark for the time of the
                     // flag, as the words show "Copied".
-                    IconButton(symbol: copied.isOn ? "checkmark" : "sparkles", help: "Copy prompt") { copyPrompt() }
+                    IconButton(
+                        symbol: copied.isOn ? "checkmark" : "sparkles", help: "Copy prompt",
+                        spokenWords: copied.isOn ? CopyLabel.copied : nil
+                    ) { copyPrompt() }
                 } else {
                     Button {
                         copyPrompt()

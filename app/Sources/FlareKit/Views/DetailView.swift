@@ -213,31 +213,27 @@ public struct DetailView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, shownResult == nil ? 14 : 10)
+                .padding(.bottom, check == nil ? 14 : 10)
             }
             if let repo, repo.hasButtons || checkAgain != nil {
                 RepoButtons(
                     actions: repo, prompt: prompt, pick: pick, checkAgain: checkAgain,
                     checking: check?.isChecking == true, editorsLoaded: editorsLoaded, opened: opened)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, shownResult == nil ? 14 : 10)
+                    .padding(.bottom, check == nil ? 14 : 10)
             }
             // The result is under the row that holds "Check again", so it is
             // the first thing that the person reads after a press (builder).
-            // While the check runs the button says so, and nothing shows here.
-            if let shownResult {
-                CheckResultView(state: shownResult, thing: thing, place: .detail, showFlaws: showFlaws)
+            // While the check runs this is the one place that says
+            // "Checking <name>…"; the button shows only its arrow
+            // (CheckAgainLook).
+            if let check {
+                CheckResultView(state: check, thing: thing, place: .detail, showFlaws: showFlaws)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
             Rule()
         }
-    }
-
-    /// The result of a check that the view shows under its buttons: none
-    /// while the check runs, because the button says "Checking…" (R695).
-    private var shownResult: CheckState? {
-        check?.isChecking == true ? nil : check
     }
 
     /// The part that scrolls: the fix with its closing line, then what the
@@ -309,8 +305,10 @@ public struct DetailView: View {
             return
         }
         chooser?.remember(app, repo: thing.location)
-        _ = Opener.open(place.folder, with: app)
-        opened()
+        // Only an open that went out starts the fix (R704).
+        if Opener.open(place.folder, with: app) {
+            opened()
+        }
         loadEditors()
     }
 

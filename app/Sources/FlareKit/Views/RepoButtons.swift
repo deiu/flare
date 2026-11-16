@@ -154,8 +154,8 @@ struct RepoButtons: View {
                     // completion handler, but Flare passes none and does not
                     // wait, so no "Opened" shows.
                     open: {
-                        _ = Opener.open(actions.folder, with: editor)
-                        opened()
+                        // Only an open that went out starts the fix (R704).
+                        if Opener.open(actions.folder, with: editor) { opened() }
                     }, pick: pick)
             }
             if let checkAgain {
