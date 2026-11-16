@@ -15,10 +15,20 @@ enum AboutSources {
     static let shownCount = 3
 
     /// The sources that show with no click.
-    static var shown: [DataSource] { Array(DataSources.all.prefix(shownCount)) }
+    /// Every source whose license asks for credit shows, never behind the
+    /// fold; the first `shownCount` sources are the floor, so the group never
+    /// shows fewer. The order is that of `DataSources.all`.
+    static var shown: [DataSource] {
+        let floor = Set(DataSources.all.prefix(shownCount).map(\.name))
+        return DataSources.all.filter { $0.creditInView || floor.contains($0.name) }
+    }
 
-    /// The sources under the row "N more sources".
-    static var folded: [DataSource] { Array(DataSources.all.dropFirst(shownCount)) }
+    /// The sources under the row "N more sources": only those with no
+    /// credit need.
+    static var folded: [DataSource] {
+        let shownNames = Set(shown.map(\.name))
+        return DataSources.all.filter { !shownNames.contains($0.name) }
+    }
 
     /// The words of the row that shows the folded sources, with their count
     /// so that a fold never hides how much it holds.

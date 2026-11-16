@@ -464,7 +464,8 @@ private struct SettingsPane {
 // the short frame and open as a strip. A form pane stays on the 800 point
 // high screen of a 13 inch Mac with the window's toolbar, also with 30
 // folders, and so does the Health form (R699), whose problems pane is under
-// its cap and shows whole. The window may be one point taller than the
+// its cap and shows whole. The About pane has 17 credited sources open, so it
+// scrolls at its cap like many folders. The window may be one point taller than the
 // pane: the empty view measured 402 points in its own host and 403 in the
 // window.
 @MainActor
@@ -485,7 +486,7 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
     // A form under its cap shows whole in the window: nothing scrolls out of
     // sight.
-    if isForm && name != "folders-many" && name != "about-open" {
+    if isForm && name != "folders-many" && name != "about" && name != "about-open" {
         #expect(shown.hidden <= 1, "\(name): \(shown.hidden) points of the form are out of sight")
     }
 }

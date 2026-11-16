@@ -25,9 +25,17 @@ func theVersionLineFollowsTheBundleKeys(row: String, info: [String: String]?, wa
 @Test func theAboutPaneListsEverySourceOnce() {
     let shown = AboutSources.shown
     let folded = AboutSources.folded
-    #expect(shown.count == 3)
-    #expect((shown + folded).map(\.name) == DataSources.all.map(\.name))
+    #expect(shown.count >= 3)
+    #expect(Set((shown + folded).map(\.name)) == Set(DataSources.all.map(\.name)))
+    #expect((shown + folded).count == DataSources.all.count)
     #expect(AboutSources.moreWords == "\(folded.count) more sources")
+}
+
+@Test func noCreditedSourceIsBehindTheFold() {
+    #expect(!AboutSources.folded.isEmpty)
+    for source in AboutSources.folded {
+        #expect(!source.creditInView, "\(source.name): its credit is behind the fold")
+    }
 }
 
 @Test func aCreditThatMustShowIsOpen() {

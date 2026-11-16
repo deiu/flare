@@ -23,9 +23,12 @@ struct DataSource: Hashable, Sendable {
     /// True when the license or the notice of the source asks for the credit,
     /// a copyright line, the license text or a statement of no endorsement
     /// where the data is used (read from `internal/publish/NOTICE.md`), so
-    /// the About pane shows the source open and the credit needs no click
-    /// (R702). It is false for a source with no such ask (CC0, no license
-    /// named, only facts, or a license that each record carries).
+    /// the About pane shows the source outside the fold and open, so the
+    /// credit needs no click (R702). CISA KEV is CC0 but its notice needs the
+    /// no-endorsement sentence in view, and FIRST asks users to cite EPSS
+    /// though no license is named; Homebrew (CC0) has no such ask. It is
+    /// false for a source with no such ask (CC0 alone, only facts, or a
+    /// license that each record carries).
     var creditInView: Bool = false
 
     /// The name of the license, without its link or its copyright line: the
@@ -155,7 +158,8 @@ enum DataSources {
             name: "EPSS",
             takes: "The EPSS score and percentile of each CVE",
             license: nil,
-            credit: "EPSS scores from FIRST, https://www.first.org/epss"),
+            credit: "EPSS scores from FIRST, https://www.first.org/epss",
+            creditInView: true),
         DataSource(
             name: "Chrome Releases blog",
             takes: "Only facts: the CVE IDs of Chrome fixes and whether attackers use a flaw",
