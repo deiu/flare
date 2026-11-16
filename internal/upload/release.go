@@ -36,6 +36,16 @@ type ReleaseFile struct {
 type ReleaseStats struct {
 	Sent, Skipped int
 	Bytes         int64
+	// Files lists each file that was handled, in order, so that a caller can
+	// say what is in the bucket after a failure.
+	Files []ReleaseResult
+}
+
+// ReleaseResult says whether one file was sent or skipped (the bucket
+// already held the same bytes).
+type ReleaseResult struct {
+	Key     string
+	Skipped bool
 }
 
 // PutRelease sends the files of a release in the order given, which the
@@ -67,6 +77,7 @@ func PutRelease(ctx context.Context, c *Client, files []ReleaseFile) (ReleaseSta
 	for i, f := range files {
 		if skip[i] {
 			st.Skipped++
+			st.Files = append(st.Files, ReleaseResult{f.Key, true})
 			continue
 		}
 		hdr := http.Header{}
@@ -76,6 +87,7 @@ func PutRelease(ctx context.Context, c *Client, files []ReleaseFile) (ReleaseSta
 			return st, err
 		}
 		st.Sent++
+		st.Files = append(st.Files, ReleaseResult{f.Key, false})
 		st.Bytes += int64(len(f.Body))
 	}
 	return st, nil

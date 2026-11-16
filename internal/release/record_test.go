@@ -73,3 +73,24 @@ func TestARecordReadsBackAsItWasWritten(t *testing.T) {
 		t.Fatalf("got %+v", out)
 	}
 }
+
+func TestAddRefusesAnEntryWithAnEmptyGuardField(t *testing.T) {
+	last := rel("0.9.0", 100, "certA", "keyA")
+	rows := map[string]func(*Release){
+		"no certificate hash": func(r *Release) { r.CertSHA256 = "" },
+		"no public key":       func(r *Release) { r.EdPublicKey = "" },
+		"no file hash":        func(r *Release) { r.SHA256 = "" },
+		"no signature":        func(r *Release) { r.EdSignature = "" },
+	}
+	for name, clear := range rows {
+		for _, record := range [][]Release{{}, {last}} {
+			t.Run(name, func(t *testing.T) {
+				next := rel("0.10.0", 101, "certA", "keyA")
+				clear(&next)
+				if _, changed, err := Add(record, next, team); !errors.Is(err, ErrIncomplete) || changed {
+					t.Fatalf("err = %v, changed = %v", err, changed)
+				}
+			})
+		}
+	}
+}

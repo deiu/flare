@@ -179,3 +179,25 @@ func TestCheckPublicNeedsEachFileWithItsLength(t *testing.T) {
 		})
 	}
 }
+
+func TestPutReleaseNamesWhatItSentAndWhatItSkipped(t *testing.T) {
+	f := newFakeS3(t)
+	c := newTestClient(f)
+	files := releaseFiles()
+	if _, err := PutRelease(context.Background(), c, files[:1]); err != nil {
+		t.Fatal(err)
+	}
+	st, err := PutRelease(context.Background(), c, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ReleaseResult{{"Flare-0.2.0.dmg", true}, {"notes/0.2.0.html", false}, {"Flare.dmg", false}, {"appcast.xml", false}}
+	if len(st.Files) != len(want) {
+		t.Fatalf("files = %+v", st.Files)
+	}
+	for i, w := range want {
+		if st.Files[i] != w {
+			t.Errorf("file %d = %+v, want %+v", i, st.Files[i], w)
+		}
+	}
+}

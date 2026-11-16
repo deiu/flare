@@ -9,7 +9,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help engine pipeline feed docker-build docker-start docker-stop docker-rebuild \
-	harness dry-run app mcpb site-images notarize install test-go test-swift docs test check fixture live clean
+	harness dry-run release-tool app mcpb site-images notarize install test-go test-swift docs test check fixture live clean
 
 help:
 	@echo "make engine          build bin/flare-engine"
@@ -21,6 +21,7 @@ help:
 	@echo "make docker-rebuild  build again with new base images and restart; publishes the real feed"
 	@echo "make harness         build bin/flare-harness"
 	@echo "make dry-run         one dry run of an agent on copies, self-test first (ARGS=--no-self-test skips it); starts a real agent, only the owner"
+	@echo "make release-tool   build bin/flare-release (check, prepare, upload, site, sources; upload sends to the release bucket, only the owner's release runs it)"
 	@echo "make app             build build/Flare.app (Apple Development identity, else ad hoc) and build/Flare.mcpb"
 	@echo "make mcpb            build only build/Flare.mcpb, the Claude Desktop Extension (installs nothing)"
 	@echo "make site-images     draw the pictures of the homepage into site/images/ (test data only)"
@@ -109,6 +110,9 @@ dry-run:
 
 harness:
 	go build -o bin/flare-harness ./cmd/flare-harness
+
+release-tool:
+	go build -o bin/flare-release ./cmd/flare-release
 
 app:
 	scripts/build-app.sh

@@ -18,6 +18,10 @@ var (
 	ErrTeam          = errors.New("the release is signed by another team")
 	ErrBothChanged   = errors.New("the certificate and the EdDSA key both changed")
 	ErrVersionReused = errors.New("the version is already released with other bytes")
+	// ErrIncomplete is an entry that lacks a field that the rotation guard
+	// compares. An empty certificate or key would equal the empty field of
+	// another entry and turn the guard of ErrBothChanged off.
+	ErrIncomplete = errors.New("the release entry lacks its certificate, key, hash or signature")
 )
 
 // Release is one entry of release/releases.json.
@@ -85,6 +89,9 @@ func WriteRecord(path string, r []Release) error {
 // that changes the certificate or the EdDSA key but never both, so a release
 // that changes both would be refused by every installed app.
 func Add(record []Release, next Release, team string) ([]Release, bool, error) {
+	if next.CertSHA256 == "" || next.EdPublicKey == "" || next.SHA256 == "" || next.EdSignature == "" {
+		return nil, false, ErrIncomplete
+	}
 	if next.TeamID != team {
 		return nil, false, ErrTeam
 	}
