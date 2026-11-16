@@ -1,12 +1,14 @@
 import SwiftUI
 
-// The buttons under the title of a repo (repo fix plan design, section 4.0):
-// "Open in <Editor> ▾" opens a folder in an editor, "Copy prompt" puts one
-// prompt for any agent on the clipboard, and "Dependabot ↗" opens the
-// GitHub page in the browser. The app never runs a command and never starts
-// an agent (main design 6.1): it opens a place or copies text, and the person
-// presses Return. What each button acts on is decided by plain functions, so
-// a table test checks it without drawing anything.
+// The button row of a repo (repo fix plan design, section 4.0; mockup 4.1,
+// R698): "Open in <Editor> ▾" opens a folder in an editor, and its menu
+// lists the other editors and "Open Dependabot on GitHub", which opens the
+// GitHub page in the browser; the "Check again" icon checks the repo again;
+// "Copy prompt" puts one prompt for any agent on the clipboard. The app never
+// runs a command and never starts an agent (main design 6.1): it opens a
+// place or copies text, and the person presses Return. What each button acts
+// on is decided by plain functions, so a table test checks it without
+// drawing anything.
 
 /// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
@@ -92,9 +94,13 @@ func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> =
     }
 }
 
-/// RepoButtons is the row of buttons under the title of a repo: the editor
-/// button on its own line at the full width, as the open button of an app,
-/// then "Copy prompt" and "Dependabot ↗".
+/// RepoButtons is the button row of a repo, after the statements of its
+/// detail view (mockup 4.1): the editor button, the "Check again" icon, and
+/// "Copy prompt" at the right. The editor button is the main button of the
+/// view and is as wide as its words; Dependabot is in its menu (R698). When
+/// the row does not fit the popover, "Copy prompt" folds to its icon first,
+/// as the card does after a copy (R704), and only then does the name of the
+/// editor give way, so no other word is cut.
 struct RepoButtons: View {
     let actions: RepoActions
     /// Makes the text of "Copy prompt". It is called only on a press. It is
@@ -103,95 +109,166 @@ struct RepoButtons: View {
     let prompt: () -> String?
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
+    /// Starts a check of the repo; nil hides the icon.
+    let checkAgain: (() -> Void)?
+    /// True while the check runs, so the icon turns.
+    let checking: Bool
+    /// False until the detail view asked for the editor list; the row then
+    /// cannot yet tell a repo with no editor from one whose list is coming.
+    let editorsLoaded: Bool
 
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void) {
+    init(
+        actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void,
+        checkAgain: (() -> Void)? = nil, checking: Bool = false, editorsLoaded: Bool = true
+    ) {
         self.actions = actions
         self.prompt = prompt
         self.pick = pick
+        self.checkAgain = checkAgain
+        self.checking = checking
+        self.editorsLoaded = editorsLoaded
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ViewThatFits(in: .horizontal) {
+            row(promptWords: true, editorGivesWay: false)
+            row(promptWords: false, editorGivesWay: false)
+            row(promptWords: false, editorGivesWay: true)
+        }
+    }
+
+    private func row(promptWords: Bool, editorGivesWay: Bool) -> some View {
+        HStack(spacing: 8) {
             if let editor = actions.editor {
                 EditorButton(
-                    editor: editor, others: actions.otherEditors,
+                    editor: editor, items: editorMenuItems(actions), givesWay: editorGivesWay,
                     // NSWorkspace can report the result of the open in a
                     // completion handler, but Flare passes none and does not
                     // wait, so no "Opened" shows.
                     open: { _ = Opener.open(actions.folder, with: editor) }, pick: pick)
             }
-            if actions.copiesPrompt || actions.dependabot != nil {
-                HStack(spacing: 12) {
-                    if actions.copiesPrompt {
-                        SoftButton(symbol: "sparkles", words: "Copy prompt", isOn: copied.isOn) {
-                            if let text = prompt() {
-                                Opener.copy(text)
-                                copied.show()
-                            }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if let url = actions.dependabot {
-                        WebLinkLabel(words: "Dependabot", url: url)
-                            .frame(minHeight: 28)
-                    }
-                }
+            if let checkAgain {
+                CheckAgainButton(checking: checking, action: checkAgain)
+                    .fixedSize()
             }
+            // With no editor there is no menu, so the Dependabot page keeps a
+            // link of its own in the row (builder).
+            if actions.editor == nil, editorsLoaded, let url = actions.dependabot {
+                WebLinkLabel(words: "Dependabot", url: url)
+                    .frame(minHeight: 28)
+            }
+            Spacer(minLength: 0)
+            if actions.copiesPrompt {
+                copyPrompt(words: promptWords)
+                    .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func copyPrompt(words: Bool) -> some View {
+        let press = {
+            if let text = prompt() {
+                Opener.copy(text)
+                copied.show()
+            }
+        }
+        if words {
+            SoftButton(symbol: "sparkles", words: "Copy prompt", isOn: copied.isOn, action: press)
+        } else {
+            Button(action: press) {
+                Image(systemName: copied.isOn ? "checkmark" : "sparkles")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 28)
+            }
+            .buttonStyle(FlareButtonStyle(.neutral, iconOnly: true))
+            .help("Copy prompt")
+            .accessibilityLabel(copied.isOn ? CopyLabel.copied : "Copy prompt")
         }
     }
 }
 
-/// EditorButton is the split button "Open in <Editor> ▾": the main part
-/// opens the folder in the best editor, and the arrow lists the other
-/// editors. It has the accent fill of the open button of an app, because it
-/// is the main act of the view. With no other editor, it has no arrow.
+/// EditorButton is the split button "Open in <Editor> ▾", the main button of
+/// the detail view of a repo: the main part opens the folder in the best
+/// editor, and the arrow opens the menu of the other editors and the
+/// Dependabot page (R698). It is 28 points high and as wide as its words
+/// (redesign proposal 4.3). With an empty menu, it has no arrow.
 struct EditorButton: View {
     let editor: EditorApp
-    let others: [EditorApp]
+    let items: [EditorMenuItem]
+    /// True lets the name of the editor shorten in the middle, as the last
+    /// way to fit the row; else the button keeps all its words.
+    var givesWay = false
     let open: () -> Void
     let pick: (EditorApp) -> Void
+
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: open) {
-                HStack(spacing: 7) {
-                    Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Open in \(editor.name)")
-                        .font(Theme.text(.bodyMedium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(Rectangle())
+                Text("Open in \(editor.name)")
+                    .font(Theme.text(.smallMedium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: !givesWay, vertical: false)
+                    .padding(.leading, 12)
+                    .padding(.trailing, items.isEmpty ? 12 : 8)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !others.isEmpty {
+            if !items.isEmpty {
                 Rectangle()
                     .fill(Theme.onAccent.opacity(0.3))
-                    .frame(width: 1, height: 22)
+                    .frame(width: 1, height: 16)
                 Menu {
-                    ForEach(others) { app in
-                        Button(editorMenuName(app, among: [editor] + others)) { pick(app) }
-                    }
+                    menuContent
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .frame(width: 40, height: 40)
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 26, height: 28)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .accessibilityLabel("Other editors")
+                .help(menuWords)
+                .accessibilityLabel(menuWords)
             }
         }
         .foregroundStyle(Theme.onAccent)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.accent))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))
+    }
+
+    @ViewBuilder
+    private var menuContent: some View {
+        let editors = items.compactMap { if case .editor(let app) = $0 { app } else { nil } }
+        ForEach(editors) { app in
+            Button(editorMenuName(app, among: [editor] + editors)) { pick(app) }
+        }
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if case .dependabot(let url) = item {
+                if !editors.isEmpty { Divider() }
+                // The default browser opens the page; Flare sends nothing.
+                Button(EditorMenuItem.dependabotWords) { openURL(url) }
+            }
+        }
+    }
+
+    /// The words of the arrow, for the tooltip and VoiceOver: what its menu
+    /// holds, since an arrow has no words.
+    private var menuWords: String {
+        let hasEditors = items.contains { if case .editor = $0 { true } else { false } }
+        let hasDependabot = items.contains { if case .dependabot = $0 { true } else { false } }
+        switch (hasEditors, hasDependabot) {
+        case (true, true): return "Other editors and Dependabot"
+        case (false, true): return "Dependabot"
+        default: return "Other editors"
+        }
     }
 }
 

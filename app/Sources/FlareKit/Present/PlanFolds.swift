@@ -1,0 +1,143 @@
+import Foundation
+
+// The folds of the fix plan of a repo (redesign proposal 5.6, mockup 4.1,
+// R698). A real plan folder is 1,800 points high in a popover that shows
+// about 600, so a step is one row until it opens, a package is one line, and
+// the notes that the person needs only when a fix did not work fold under one
+// row. The content does not change: every command, note and package is one
+// click away, and "Copy prompt" copies the whole plan (owner). The rules are
+// plain functions, so a table test checks them without drawing anything.
+
+/// PlanStepFolds is which step of each plan folder is open. At most one step
+/// of a folder is open; at first it is the first step, which is the remove
+/// step when the folder has one (the engine orders the steps by kind,
+/// internal/things/plan.go, stepOrder), so a step that holds a malicious
+/// package is in view when the plan opens (review focus 2).
+struct PlanStepFolds: Equatable {
+    /// The open step of each folder, by folder index; a folder with no entry
+    /// has no step open.
+    private var openStep: [Int: Int] = [:]
+
+    init(folders: [PlanFolder]) {
+        for (index, folder) in folders.enumerated() where !folder.steps.isEmpty {
+            openStep[index] = 0
+        }
+    }
+
+    /// isOpen says whether the step shows its content. An index past the end
+    /// of the plan, after a new scan, is closed.
+    func isOpen(folder: Int, step: Int) -> Bool {
+        openStep[folder] == step
+    }
+
+    /// open opens the step and closes the other steps of its folder, as in
+    /// mockup 4.1. A click on the open step closes it, so the person can fold
+    /// a folder down to its step rows.
+    mutating func open(folder: Int, step: Int) {
+        openStep[folder] = openStep[folder] == step ? nil : step
+    }
+}
+
+/// planNoteSplit splits the notes of a step into the ones that stay open and
+/// the ones that fold under one row (R698). A note about a malicious package
+/// (every note of a remove step) and the note to rotate the secrets stay
+/// open, because they matter before anything else. The notes of a step with
+/// no command stay open too, because its fix is in its notes (a pip step
+/// changes its pins, R176), and a fold would leave the step with nothing to
+/// do in view (builder, an addition to R698). Every other note says what to
+/// do when a fix did not work, so it folds. No note is lost: each is in one
+/// part, once, and each part keeps the engine's order.
+func planNoteSplit(_ step: PlanStep) -> (open: [String], folded: [String]) {
+    if step.kind == "remove" || step.commands.isEmpty {
+        return (step.notes, [])
+    }
+    var open: [String] = []
+    var folded: [String] = []
+    for note in step.notes {
+        if note == rotateSecretsNote {
+            open.append(note)
+        } else {
+            folded.append(note)
+        }
+    }
+    return (open, folded)
+}
+
+/// rotateSecretsNote is the engine's note to rotate the secrets after a
+/// malicious package (finding.RotateNote in internal/finding/actions.go).
+/// The engine gives it word for word, so the app knows it by its words.
+let rotateSecretsNote = "Rotate the secrets on this Mac, because install scripts can already have run."
+
+/// planClosingWords gives the closing line of a plan folder with no "and
+/// press Scan now": the detail view has "Check again" in its top, so the line
+/// says only to test and commit (R698), as the MCP layer changes the same
+/// phrase for an agent (R657). Only the engine's form of the line changes
+/// (internal/things/plan.go, closing); any other text keeps its words,
+/// because a changed sentence of another form could lose its meaning.
+func planClosingWords(_ closing: String) -> String {
+    let start = "Then run your tests, commit "
+    let end = ", and press Scan now."
+    guard closing.hasPrefix(start), closing.hasSuffix(end), closing.count > start.count + end.count else {
+        return closing
+    }
+    let files = closing.dropFirst(start.count).dropLast(end.count)
+    return "Then run your tests and commit \(files)."
+}
+
+/// planPackageLine gives the words of the one line of a package (R698): its
+/// versions, and how it comes in, with "dev" in place of the pill "Only in
+/// development tools" and "via <parent>" in place of "comes in through
+/// <parent>". `via` is nil when the package is direct and not dev.
+func planPackageLine(_ p: PlanPackage) -> (versions: String, via: String?) {
+    var how: [String] = []
+    if p.dev { how.append("dev") }
+    if !p.via.isEmpty { how.append("via \(p.via)") }
+    return (planVersionWords(from: p.from, to: p.to, malicious: p.malicious), how.isEmpty ? nil : how.joined(separator: " · "))
+}
+
+/// planStepCountWords says how much a folded step holds, on its row, so a
+/// fold never hides how much is behind it (hide-only-on-evidence): its
+/// packages, else its commands, else its notes. The engine gives every step
+/// packages today; the other two are for a step of a later kind (builder).
+func planStepCountWords(_ step: PlanStep) -> String {
+    if !step.packages.isEmpty { return countWords(step.packages.count, "package") }
+    if !step.commands.isEmpty { return countWords(step.commands.count, "command") }
+    if !step.notes.isEmpty { return countWords(step.notes.count, "note") }
+    return ""
+}
+
+/// planFolderCountWords says how many steps a plan folder has, on its header
+/// row, as mockup 4.1 counts them ("2 steps").
+func planFolderCountWords(_ folder: PlanFolder) -> String {
+    folder.steps.isEmpty ? "" : countWords(folder.steps.count, "step")
+}
+
+/// planFoldedNotesWords names the row of the folded notes of a step and
+/// counts them (R698 gives "More notes"; the count is the builder's): "2 more
+/// notes" after notes that stay open, else "2 notes".
+func planFoldedNotesWords(folded: Int, open: Int) -> String {
+    open > 0 ? "\(folded) more \(folded == 1 ? "note" : "notes")" : countWords(folded, "note")
+}
+
+private func countWords(_ count: Int, _ noun: String) -> String {
+    "\(count) \(noun)\(count == 1 ? "" : "s")"
+}
+
+/// EditorMenuItem is one row of the menu of the editor button: another
+/// editor, or the Dependabot page of the repo, which moved into this menu
+/// from a button of its own (R698).
+enum EditorMenuItem: Equatable {
+    case editor(EditorApp)
+    case dependabot(URL)
+
+    /// The words of the Dependabot row (mockup 4.1).
+    static let dependabotWords = "Open Dependabot on GitHub"
+}
+
+/// editorMenuItems gives the rows of the menu of the editor button: the other
+/// editors, then the Dependabot page. An empty list means the button has no
+/// arrow; a repo with one editor and a Dependabot page keeps the arrow, so
+/// the page stays one click away.
+func editorMenuItems(_ actions: RepoActions) -> [EditorMenuItem] {
+    actions.otherEditors.map(EditorMenuItem.editor) + (actions.dependabot.map { [.dependabot($0)] } ?? [])
+}

@@ -636,32 +636,61 @@ private func planOutput(folders: Int) throws -> ScanOutput {
 /// the length of the content would then pass whatever the content is.
 private let uncapped: CGFloat = 100_000
 
-// A repo with a fix plan: the plan in place of the action block, the first
-// folder open with every step kind, the override snippet open, and the
-// second folder folded.
+// A repo with a fix plan: the plan in place of the action block, folded to
+// its steps (R698). The first folder shows its four step rows with the
+// first step open, which holds the malicious package and keeps its notes
+// open; the second folder is folded. With each step open the picture was
+// more than 1,100 points tall.
 @MainActor
-@Test func theDetailOfARepoWithAPlanRenders() async throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func theDetailOfARepoWithAPlanRenders(scheme: ColorScheme) async throws {
     let output = try planOutput(folders: 2)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
-        name: "repo-plan")
-    expectPopoverSized(image, minHeight: 900)
+            foldsOpen: true, heightCap: uncapped),
+        name: scheme == .light ? "repo-plan-light" : "repo-plan", scheme: scheme)
+    expectPopoverSized(image, minHeight: 450)
+    #expect(image.height <= 850 * 2)
 }
 
-// A monorepo with 24 lock folders: only the first folder is open, and the
-// other 23 fold under one line, so the picture stays about as tall as one
-// folder (review focus 1). With every folder open it would be more than
-// 3,000 points tall.
+// The third step of the plan open (R698): opening it closed the first, so
+// only the refresh step shows its command, its packages one line each with
+// "Show all 7 packages", and its folded notes and override snippet, here
+// opened, under one row each. Steps 2 and 4 draw the lines with "dev", a
+// manifest link and "Release notes", the longest package lines of the
+// fixture. An editor is given, so the manifest links are links.
 @MainActor
-@Test func theDetailOfAMonorepoFoldsItsFolders() async throws {
+@Test(arguments: [(2, ColorScheme.dark), (2, .light), (1, .dark), (3, .dark)] as [(Int, ColorScheme)])
+func thePlanDrawsAnOpenThirdStep(step: Int, scheme: ColorScheme) async throws {
+    let output = try planOutput(folders: 2)
+    var steps = PlanStepFolds(folders: output.things[0].plan)
+    steps.open(folder: 0, step: step)
+    #expect(steps.isOpen(folder: 0, step: step))
+    #expect(!steps.isOpen(folder: 0, step: 0))
+    let chooser = editorChooser([("/Applications/Cursor.app", "com.todesktop.cursor")])
+    let image = try await renderInWindow(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            foldsOpen: true, planSteps: steps, chooser: chooser, heightCap: uncapped),
+        name: "repo-plan-step\(step + 1)" + (scheme == .light ? "-light" : ""), scheme: scheme)
+    expectPopoverSized(image, minHeight: 450)
+    #expect(image.height <= 1_200 * 2)
+}
+
+// A monorepo with 24 lock folders: only the first folder is open, with its
+// first step open, and the other 23 fold under one line, so the picture
+// stays about as tall as one folder (review focus 1). With every folder
+// open it would be more than 3,000 points tall.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theDetailOfAMonorepoFoldsItsFolders(scheme: ColorScheme) async throws {
     let output = try planOutput(folders: 24)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             heightCap: uncapped),
-        name: "repo-plan-folded")
+        name: scheme == .light ? "repo-plan-folded-light" : "repo-plan-folded", scheme: scheme)
     expectPopoverSized(image, minHeight: 400)
     #expect(image.height <= 800 * 2)
 }
@@ -693,45 +722,72 @@ private func longStepOutput() throws -> ScanOutput {
     return try decodeScanOutput(Data(json.utf8))
 }
 
-// A refresh of 85 packages: the command and the open override show four
-// lines each with a button, and the step shows five packages, so the view
-// stays under 1,000 points. Without the caps it is more than 2,500 points.
+// A refresh of 85 packages, the first and only step, so it is open: the
+// command and the open override show four lines each with a button, the
+// step shows five packages one line each, and its note folds under one row,
+// here opened. Without the caps it is more than 2,500 points.
 @MainActor
-@Test func aStepOf85PackagesIsCapped() async throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func aStepOf85PackagesIsCapped(scheme: ColorScheme) async throws {
     let output = try longStepOutput()
     #expect(output.things[0].plan[0].steps[0].commands[0].count > 1_000)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
-        name: "repo-plan-long")
+            foldsOpen: true, heightCap: uncapped),
+        name: scheme == .light ? "repo-plan-long-light" : "repo-plan-long", scheme: scheme)
     expectPopoverSized(image, minHeight: 500)
-    #expect(image.height <= 1_200 * 2)
+    #expect(image.height <= 1_100 * 2)
 }
 
-// The buttons of a repo under its title: "Open in Cursor" with the menu of
-// the other editor, "Copy prompt" and "Dependabot ↗", and in the plan the
-// package rows with their manifest line and "Open the manifest". A fake Mac
-// lists Cursor and Zed for the folder and for text, with Cursor used last,
-// and a dictionary store keeps the choices, so the
-// render reads nothing of this Mac and writes nothing to it. The menu is an
-// AppKit control, so the picture is drawn in a window.
+/// editorChooser is a chooser on a fake Mac that lists the editors of
+/// `apps` for the folder and for text, with the first used last, and a
+/// dictionary store keeps the choices, so a render reads nothing of this Mac
+/// and writes nothing to it.
+private func editorChooser(_ apps: [(path: String, id: String)]) -> EditorChooser {
+    let urls = apps.map { URL(fileURLWithPath: $0.path) }
+    var mac = FakeMac(apps: urls, textApps: urls)
+    for app in apps { mac.ids[app.path] = app.id }
+    mac.used[apps[0].path] = Date(timeIntervalSince1970: 1_793_000_000)
+    return EditorChooser(environment: mac, store: DictStore())
+}
+
+// The button row of a repo (mockup 4.1): "Open in Cursor" as wide as its
+// words with the menu of the other editor and Dependabot, the "Check again"
+// icon next to it, and "Copy prompt" at the right; in the plan, the package
+// rows with their "line N" links. The menu is an AppKit control, so the
+// picture is drawn in a window.
 @MainActor
-@Test func theButtonsOfARepoRender() async throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func theButtonsOfARepoRender(scheme: ColorScheme) async throws {
     let output = try planOutput(folders: 2)
-    let editors = [URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Applications/Cursor.app")]
-    var mac = FakeMac(apps: editors, textApps: editors)
-    mac.ids["/Applications/Zed.app"] = "dev.zed.Zed"
-    mac.ids["/Applications/Cursor.app"] = "com.todesktop.cursor"
-    mac.used["/Applications/Cursor.app"] = Date(timeIntervalSince1970: 1_793_000_000)
-    let chooser = EditorChooser(environment: mac, store: DictStore())
+    let chooser = editorChooser([
+        ("/Applications/Cursor.app", "com.todesktop.cursor"), ("/Applications/Zed.app", "dev.zed.Zed"),
+    ])
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            chooser: chooser, heightCap: uncapped
+            chooser: chooser, heightCap: uncapped, checkAgain: {}
         ).frame(width: popoverWidth),
-        name: "repo-buttons")
-    expectPopoverSized(image, minHeight: 900)
+        name: scheme == .light ? "repo-buttons-light" : "repo-buttons", scheme: scheme)
+    expectPopoverSized(image, minHeight: 450)
+    #expect(image.height <= 850 * 2)
+}
+
+// A long editor name: "Copy prompt" folds to its icon so that "Open in
+// Visual Studio Code", the "Check again" icon and the prompt all fit the row
+// with no word cut; while a check runs, the icon turns in its place.
+@MainActor
+@Test func theButtonsOfARepoFitALongEditorName() async throws {
+    let output = try planOutput(folders: 1)
+    let chooser = editorChooser([("/Applications/Visual Studio Code.app", "com.microsoft.VSCode")])
+    let image = try await renderInWindow(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            chooser: chooser, heightCap: 600, checkAgain: {}, check: .checking(name: "web")
+        ).frame(width: popoverWidth),
+        name: "repo-buttons-long-editor")
+    expectPopoverSized(image, minHeight: 300)
 }
 
 // A pip folder (ruling R176): the step changes the pins and has no command,
@@ -1885,10 +1941,10 @@ func writeTheSiteImages() async throws {
     let planImage = try await renderInWindow(
         DetailView(
             thing: plan.things[0], sentence: { plan.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
+            heightCap: uncapped),
         name: "site-plan")
-    // The plan of a big repo is tall; the page shows its first two steps, and
-    // the crop sits in the gap between step 2 and step 3.
+    // The plan folds to its steps (R698), with the first step open; the crop
+    // keeps a page of the size it had before, should a plan be taller.
     let planTop = try #require(
         planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1590))))
     try writeSiteImage(planTop, name: "plan")

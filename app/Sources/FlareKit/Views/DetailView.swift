@@ -15,8 +15,9 @@ import SwiftUI
 // fix plan shows the plan in place of its actions. Vulnerability IDs show
 // only in the flaw rows. The open button of an app opens the app or System
 // Settings, which is not a fix command (owner, stage 1 polish, point 3). A
-// repo has its own buttons in that place: an editor, the agent prompt and
-// Dependabot (repo fix plan design, section 4.0). Every command has "Copy",
+// repo has its own button row in that place: the editor button with
+// Dependabot in its menu, the "Check again" icon and the agent prompt (repo
+// fix plan design, section 4.0; mockup 4.1, R698). Every command has "Copy",
 // the commands of an action and of a plan alike (owner decision,
 // 2026-11-10; before it only the commands of a plan had it). Every thing
 // with no plan, a repo from an older engine too, has "Copy prompt" under its
@@ -31,7 +32,12 @@ public struct DetailView: View {
     let back: () -> Void
     let showFlaws: () -> Void
     let exists: (String) -> Bool
-    let overridesOpen: Bool
+    /// Opens the folded notes and override snippets of the open plan steps
+    /// at first; only the render tests set it.
+    let foldsOpen: Bool
+    /// The open step of each plan folder at first, or nil for the first step
+    /// of each (R698); only the render tests set it.
+    let planSteps: PlanStepFolds?
     let chooser: EditorChooser?
     /// The height that the whole view may take before its lower part
     /// scrolls. The popover gives its own cap; a test that measures the
@@ -53,6 +59,10 @@ public struct DetailView: View {
     /// Launch Services lookup, so it is made when the view appears and when
     /// the place changes, never in `body`.
     @State private var editors: [EditorApp] = []
+    /// True once the editor list was asked for. Until then a repo has no
+    /// editor button for a moment, and its Dependabot page must not show as
+    /// a link of its own that then moves into the menu.
+    @State private var editorsLoaded = false
 
     /// Makes the detail view of `thing`. `sentence` gives the plain sentence
     /// of a reason or not checked code (the `texts` of the output); `back`
@@ -73,11 +83,12 @@ public struct DetailView: View {
     }
 
     // The render tests give the file check, because the apps of their
-    // outputs are not on the Mac that runs them, and can open the override
-    // snippets of a plan, so the picture shows them.
+    // outputs are not on the Mac that runs them, and can open the folds and
+    // the steps of a plan, so the picture shows them.
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
+        showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, foldsOpen: Bool = false,
+        planSteps: PlanStepFolds? = nil,
         chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight,
         checkAgain: (() -> Void)? = nil, check: CheckState? = nil, ignore: (() -> Void)? = nil
     ) {
@@ -90,7 +101,8 @@ public struct DetailView: View {
         self.back = back
         self.showFlaws = showFlaws
         self.exists = exists
-        self.overridesOpen = overridesOpen
+        self.foldsOpen = foldsOpen
+        self.planSteps = planSteps
         self.chooser = chooser
     }
 
@@ -102,8 +114,13 @@ public struct DetailView: View {
         // (ruling R532).
         PinnedTop(total: heightCap) {
             pinned
-            ScrollView {
-                scrolling
+            // The reader adds no layout of its own, so the scroll keeps its
+            // ideal height (R662), as in CappedScroll. With no anchor the
+            // scroll moves only as far as it must to show a step that opens.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    scrolling(reveal: { proxy.scrollTo($0) })
+                }
             }
         }
         .background(Theme.surface)
@@ -154,8 +171,8 @@ public struct DetailView: View {
     }
 
     /// The part that stays: the header, why the thing is on the list, the
-    /// open button with "Check again", the result of a check, the repo
-    /// buttons, and the rule that closes it.
+    /// open button with "Check again" or the button row of a repo, the
+    /// result of a check, and the rule that closes it.
     private var pinned: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -164,15 +181,19 @@ public struct DetailView: View {
             // the header line already says why and how long, so the person
             // still acts after reading two lines.
             let target = openTarget(for: thing, exists: exists)
-            if target != nil || checkAgain != nil || ignore != nil {
+            // A repo has "Check again" in its own button row, next to the
+            // editor button (mockup 4.1), so this row leaves it out.
+            let repo = repoActions(for: thing, editors: editors, open: folding.open)
+            let rowCheck = repo == nil ? checkAgain : nil
+            if target != nil || rowCheck != nil || ignore != nil {
                 HStack(spacing: 8) {
                     if let target {
                         OpenButton(target: target)
                     }
-                    if let checkAgain {
+                    if let rowCheck {
                         // The open button gives way first, so "Check again"
                         // never loses its words to a long app name.
-                        CheckAgainButton(words: true, checking: check?.isChecking == true, action: checkAgain)
+                        CheckAgainButton(words: true, checking: check?.isChecking == true, action: rowCheck)
                             .fixedSize()
                             .layoutPriority(1)
                     }
@@ -186,16 +207,18 @@ public struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, shownResult == nil ? 14 : 10)
             }
-            // The result is under the row and before the repo buttons, so it
-            // is the first thing that the person reads after a press (builder).
+            if let repo, repo.hasButtons || checkAgain != nil {
+                RepoButtons(
+                    actions: repo, prompt: prompt, pick: pick, checkAgain: checkAgain,
+                    checking: check?.isChecking == true, editorsLoaded: editorsLoaded)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, shownResult == nil ? 14 : 10)
+            }
+            // The result is under the row that holds "Check again", so it is
+            // the first thing that the person reads after a press (builder).
             // While the check runs the button says so, and nothing shows here.
             if let shownResult {
                 CheckResultView(state: shownResult, thing: thing, place: .detail, showFlaws: showFlaws)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
-            }
-            if let actions = repoActions(for: thing, editors: editors, open: folding.open), actions.hasButtons {
-                RepoButtons(actions: actions, prompt: prompt, pick: pick)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
@@ -212,14 +235,16 @@ public struct DetailView: View {
     /// The part that scrolls: the fix with its closing line, then what the
     /// update fixes. The fix comes first, because it is what the person
     /// opened the view to do (owner, 2026-11-12).
-    private var scrolling: some View {
+    private func scrolling(reveal: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if Self.showsPlan(thing) {
                 // A new scan can change the plan while the view is open; the
                 // id gives the section new state then, and the folding starts
-                // again (onChange above), so an open folder or override never
-                // points at another folder or step.
-                PlanSection(thing: thing, folding: $folding, editor: editors.first, overridesOpen: overridesOpen)
+                // again (onChange above), so an open folder, step or fold
+                // never points at another folder or step.
+                PlanSection(
+                    thing: thing, folding: $folding, editor: editors.first, foldsOpen: foldsOpen,
+                    steps: planSteps, reveal: reveal)
                     .id(thing.plan)
             } else {
                 howToFix
@@ -255,9 +280,11 @@ public struct DetailView: View {
     private func loadEditors() {
         guard let chooser, let place = repoPlace(for: thing, open: folding.open) else {
             editors = []
+            editorsLoaded = true
             return
         }
         editors = chooser.editors(folder: place.folder, repo: thing.location)
+        editorsLoaded = true
     }
 
     /// prompt makes the text of "Copy prompt" from the plan of the repo.
@@ -667,7 +694,7 @@ struct FixPromptButton: View {
 
 /// copiesFixPrompt says whether the detail view of `thing` shows the generic
 /// "Copy prompt" under its fix (ruling R666). A repo with a fix plan has its
-/// own prompt under the title, and the Docker group has its own view, so
+/// own prompt in its button row, and the Docker group has its own view, so
 /// neither gets it. A thing whose ID or name holds a control character gets
 /// none, because the prompt names both (ruling R291); fixPrompt is nil then
 /// too, so the button never copies nothing.

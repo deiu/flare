@@ -185,17 +185,19 @@ func onlyWebLinksOpen(name: String, text: String, opens: Bool) {
 // and a malicious package shows only its version: its tag says what to do.
 @Test(arguments: [
     ("a fix", "4.17.20", "4.17.21", false, "4.17.20 → 4.17.21"),
-    ("no fix", "2.3.0", "", false, "2.3.0, no fix yet"),
+    ("no fix", "2.3.0", "", false, "2.3.0 · no fix yet"),
     ("malicious", "1.0.1", "", true, "1.0.1"),
 ])
 func aPackageRowSaysWhereItsVersionGoes(name: String, from: String, to: String, malicious: Bool, want: String) {
     #expect(planVersionWords(from: from, to: to, malicious: malicious) == want, "\(name)")
 }
 
-// A direct package names its manifest, and the line only when the engine
-// found it: a line 0 would send the person to a line that is not there.
+// A direct package links its manifest with the short words "line N" (R698),
+// and with the file name when the engine found no line: a line 0 would send
+// the person to a line that is not there, and the file must stay one click
+// away.
 @Test(arguments: [
-    ("a line", "/r/web/package.json", 9, "package.json, line 9"),
+    ("a line", "/r/web/package.json", 9, "line 9"),
     ("no line found", "/r/web/package.json", 0, "package.json"),
     ("no manifest", "", 0, nil),
 ] as [(String, String, Int, String?)])

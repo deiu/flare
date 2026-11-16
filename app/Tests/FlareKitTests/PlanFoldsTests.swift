@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+// The fix plan of a repo folds to its steps (R698): a step is one row until
+// it opens, the first step of each folder is open, and opening a step closes
+// the other steps of its folder. A fold must never hide a threat (review
+// focus 2): the engine puts every malicious package in the remove step, which
+// is always the first step of its folder (internal/things/plan.go,
+// stepOrder), and the notes of that step and the note to rotate the secrets
+// stay open.
+
+private let rotate = "Rotate the secrets on this Mac, because install scripts can already have run."
+
+/// stepJSON is one plan step as the engine writes it.
+private func stepJSON(_ kind: String, notes: [String] = [], commands: [String] = []) -> String {
+    let notesJSON = try! String(decoding: JSONEncoder().encode(notes), as: UTF8.self)
+    let commandsJSON = try! String(decoding: JSONEncoder().encode(commands), as: UTF8.self)
+    return #"{"kind": "\#(kind)", "title": "A \#(kind) step", "commands": \#(commandsJSON), "notes": \#(notesJSON)}"#
+}
+
+/// folder decodes one plan folder with the given steps.
+private func folder(_ steps: [String], at path: String = "/r/web") throws -> PlanFolder {
+    let json = """
+        {"folder": "\(path)", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
+         "closing": "Then run your tests, commit package-lock.json, and press Scan now.",
+         "steps": [\(steps.joined(separator: ","))]}
+        """
+    return try JSONDecoder().decode(PlanFolder.self, from: Data(json.utf8))
+}
+
+private func step(_ kind: String, notes: [String] = [], commands: [String] = []) throws -> PlanStep {
+    try JSONDecoder().decode(PlanStep.self, from: Data(stepJSON(kind, notes: notes, commands: commands).utf8))
+}
+
+/// openSteps lists the open steps of every folder as (folder, step) pairs.
+private func openSteps(_ folds: PlanStepFolds, _ folders: [PlanFolder]) -> [[Int]] {
+    folders.indices.map { f in folders[f].steps.indices.filter { folds.isOpen(folder: f, step: $0) } }
+}
+
+@Test(arguments: [
+    "one folder of four steps", "24 folders", "opening step 3 closes step 1", "a second click closes the open step",
+    "a folder with no steps", "an index past the end", "a remove step keeps its notes open",
+    "a refresh step keeps the rotate note open and folds the others", "a step with no command keeps its notes open",
+])
+func thePlanOpensItsFirstStepAndAMaliciousNoteStaysOpen(name: String) throws {
+    let four = try folder([stepJSON("remove"), stepJSON("update"), stepJSON("refresh"), stepJSON("major")])
+    switch name {
+    case "one folder of four steps":
+        #expect(openSteps(PlanStepFolds(folders: [four]), [four]) == [[0]])
+    case "24 folders":
+        let folders = try (1...24).map { try folder([stepJSON("update"), stepJSON("refresh")], at: "/r/web/p\($0)") }
+        #expect(openSteps(PlanStepFolds(folders: folders), folders) == Array(repeating: [0], count: 24))
+    case "opening step 3 closes step 1":
+        var folds = PlanStepFolds(folders: [four, four])
+        folds.open(folder: 0, step: 2)
+        // The other folder keeps its own open step.
+        #expect(openSteps(folds, [four, four]) == [[2], [0]])
+    case "a second click closes the open step":
+        var folds = PlanStepFolds(folders: [four])
+        folds.open(folder: 0, step: 0)
+        #expect(openSteps(folds, [four]) == [[]])
+        folds.open(folder: 0, step: 1)
+        #expect(openSteps(folds, [four]) == [[1]])
+    case "a folder with no steps":
+        let empty = try folder([])
+        #expect(openSteps(PlanStepFolds(folders: [empty, four]), [empty, four]) == [[], [0]])
+    case "an index past the end":
+        // A new scan can give a shorter plan than the view had in mind.
+        let folds = PlanStepFolds(folders: [four])
+        #expect(!folds.isOpen(folder: 3, step: 0))
+        #expect(!folds.isOpen(folder: 0, step: 9))
+    case "a remove step keeps its notes open":
+        let notes = ["Remove the malicious packages from the project.", rotate, "For a package with no fix: remove it."]
+        let split = planNoteSplit(try step("remove", notes: notes))
+        #expect(split.open == notes)
+        #expect(split.folded.isEmpty)
+    case "a refresh step keeps the rotate note open and folds the others":
+        let notes = ["ws and braces: Flare cannot tell whether package.json lists <name>.", rotate, "If the lock file keeps an old version."]
+        let split = planNoteSplit(try step("refresh", notes: notes, commands: ["npm update 'ws'"]))
+        #expect(split.open == [rotate])
+        #expect(split.folded == [notes[0], notes[2]])
+    default:
+        // The fix of a pip step is the pin change in its notes (R176), so a
+        // fold there would leave the step with nothing to do in view.
+        let notes = ["jinja2: Change the pin of <name> in requirements.txt to <name>==<version>.", "Optional check, after the change."]
+        let split = planNoteSplit(try step("update", notes: notes))
+        #expect(split.open == notes)
+        #expect(split.folded.isEmpty)
+    }
+}
+
+// A fold hides a note behind a click and never drops it: every note is in one
+// part, once, and each part keeps the engine's order.
+@Test(arguments: [
+    ("refresh", ["a", rotate, "b", "c"], true),
+    ("remove", ["a", rotate], false),
+    ("major", ["a", "b"], true),
+    ("update", [rotate], true),
+    ("refresh", [], true),
+] as [(String, [String], Bool)])
+func noNoteIsLostByAFold(kind: String, notes: [String], hasCommand: Bool) throws {
+    let split = planNoteSplit(try step(kind, notes: notes, commands: hasCommand ? ["npm update 'x'"] : []))
+    #expect((split.open + split.folded).sorted() == notes.sorted(), "\(kind) \(notes)")
+    #expect(split.open == notes.filter { split.open.contains($0) }, "\(kind) \(notes)")
+    #expect(split.folded == notes.filter { split.folded.contains($0) }, "\(kind) \(notes)")
+}
+
+// "Check again" sits in the header of the detail view, so the closing line
+// of a folder leaves out "and press Scan now" (R698), as the MCP layer
+// replaces it (R657). A line of another form keeps its words.
+@Test(arguments: [
+    ("the engine's line", "Then run your tests, commit package.json and package-lock.json, and press Scan now.",
+     "Then run your tests and commit package.json and package-lock.json."),
+    ("a Go folder", "Then run your tests, commit go.mod and go.sum, and press Scan now.",
+     "Then run your tests and commit go.mod and go.sum."),
+    ("a line of another form", "Then rebuild and test the image, commit Dockerfile, and press Scan now.",
+     "Then rebuild and test the image, commit Dockerfile, and press Scan now."),
+    ("no line", "", ""),
+])
+func theClosingLineLeavesOutScanNow(name: String, closing: String, want: String) {
+    #expect(planClosingWords(closing) == want, "\(name)")
+}
+
+// "Dependabot" moves into the menu of the editor button (R698), after the
+// other editors. The menu shows when it holds anything, also with only the
+// Dependabot link, so a repo with one editor keeps the way to Dependabot.
+private let cursor = EditorApp(id: "com.todesktop.cursor", name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
+private let zed = EditorApp(id: "dev.zed.Zed", name: "Zed", url: URL(fileURLWithPath: "/Applications/Zed.app"))
+private let page = URL(string: "https://github.com/example/web/security/dependabot")!
+
+@Test(arguments: ["other editors and Dependabot", "only Dependabot", "only other editors", "neither"])
+func theEditorMenuHoldsDependabot(name: String) {
+    let others: [EditorApp]
+    let dependabot: URL?
+    let want: [EditorMenuItem]
+    switch name {
+    case "other editors and Dependabot":
+        (others, dependabot, want) = ([zed], page, [.editor(zed), .dependabot(page)])
+    case "only Dependabot":
+        (others, dependabot, want) = ([], page, [.dependabot(page)])
+    case "only other editors":
+        (others, dependabot, want) = ([zed], nil, [.editor(zed)])
+    default:
+        (others, dependabot, want) = ([], nil, [])
+    }
+    let actions = RepoActions(folder: "/r/web", editor: cursor, otherEditors: others, copiesPrompt: true, dependabot: dependabot)
+    #expect(editorMenuItems(actions) == want, "\(name)")
+}
+
+// A package is one line (R698): its versions, then how it comes in, with
+// "dev" in place of the pill "Only in development tools".
+@Test(arguments: [
+    ("a direct fix", #"{"name": "lodash", "from": "4.17.20", "to": "4.17.21"}"#, "4.17.20 → 4.17.21", nil),
+    ("an indirect dev package", #"{"name": "micromatch", "from": "4.0.5", "to": "4.0.8", "via": "socket.io", "dev": true}"#,
+     "4.0.5 → 4.0.8", "dev · via socket.io"),
+    ("a direct dev package", #"{"name": "eslint", "from": "8.0.0", "to": "8.57.1", "dev": true}"#, "8.0.0 → 8.57.1", "dev"),
+    ("no fix", #"{"name": "old-parser", "from": "2.3.0", "to": "", "via": "legacy-kit"}"#, "2.3.0 · no fix yet", "via legacy-kit"),
+] as [(String, String, String, String?)])
+func aPackageIsOneLine(name: String, json: String, versions: String, via: String?) throws {
+    let package = try JSONDecoder().decode(PlanPackage.self, from: Data(json.utf8))
+    let line = planPackageLine(package)
+    #expect(line.versions == versions, "\(name)")
+    #expect(line.via == via, "\(name)")
+}
+
+// A folded row says how much it holds (hide-only-on-evidence): a step counts
+// its packages, and a step with none counts its commands or its notes.
+@Test(arguments: [
+    ("packages", 2, 1, 1, "2 packages"),
+    ("one package", 1, 1, 0, "1 package"),
+    ("no package, a command", 0, 1, 2, "1 command"),
+    ("no package, no command", 0, 0, 3, "3 notes"),
+    ("nothing", 0, 0, 0, ""),
+] as [(String, Int, Int, Int, String)])
+func aFoldedStepSaysHowMuchItHolds(name: String, packages: Int, commands: Int, notes: Int, want: String) throws {
+    let pkgs = (0..<packages).map { #"{"name": "p\#($0)", "from": "1.0.0", "to": "1.0.1"}"# }
+    let json = """
+        {"kind": "update", "title": "Update", "commands": \(try String(decoding: JSONEncoder().encode((0..<commands).map { "c\($0)" }), as: UTF8.self)),
+         "notes": \(try String(decoding: JSONEncoder().encode((0..<notes).map { "n\($0)" }), as: UTF8.self)),
+         "packages": [\(pkgs.joined(separator: ","))]}
+        """
+    let step = try JSONDecoder().decode(PlanStep.self, from: Data(json.utf8))
+    #expect(planStepCountWords(step) == want, "\(name)")
+}

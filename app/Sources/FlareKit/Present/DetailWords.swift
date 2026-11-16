@@ -186,29 +186,31 @@ private func titleVersions(_ title: String) -> Set<String> {
 
 /// planVersionWords says where the version of a package of the fix plan
 /// goes: "4.17.20 → 4.17.21". A package with no fix gets no arrow, because an
-/// arrow to nothing reads as a broken row. A malicious package shows only its
-/// version, because its tag already says to remove it.
+/// arrow to nothing reads as a broken row, and says "no fix yet" after a dot
+/// as mockup 4.1 does. A malicious package shows only its version, because
+/// its tag already says to remove it.
 func planVersionWords(from: String, to: String, malicious: Bool) -> String {
     if malicious {
         return from
     }
     if to.isEmpty {
-        return "\(from), no fix yet"
+        return "\(from) · no fix yet"
     }
     return "\(from) \u{2192} \(to)"
 }
 
-/// manifestWords names the manifest of a direct package of the fix plan,
-/// with its line when the engine found it: "package.json, line 9". A line of
-/// 0 means that the engine did not find the package in the file, so no line
-/// shows (repo fix plan design, section 4.0). An indirect package has no
-/// manifest and gets nil.
+/// manifestWords gives the words of the small link to the manifest of a
+/// direct package of the fix plan (R698): "line 9" when the engine found the
+/// line, as the package line already names the package. A line of 0 means
+/// that the engine did not find the package in the file, so the link names
+/// the file instead, which keeps the file one click away (repo fix plan
+/// design, section 4.0). An indirect package has no manifest and gets nil.
 func manifestWords(_ manifest: String, line: Int) -> String? {
     guard !manifest.isEmpty else {
         return nil
     }
     let name = (manifest as NSString).lastPathComponent
-    return line > 0 ? "\(name), line \(line)" : name
+    return line > 0 ? "line \(line)" : name
 }
 
 /// webLink gives the URL of a link that the app may open, or nil. Only an

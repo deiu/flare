@@ -365,14 +365,22 @@ public enum Copied {
     /// pnpm-workspace.yaml when the snippet is YAML (a workspace) and
     /// package.json when it is the `"pnpm"` object of a project with no
     /// workspace file. Any other tool gives nil, and the prompt then names
-    /// no file.
-    private static func overrideFile(tool: String, snippet: String) -> String? {
+    /// no file. The plan view names the same file on the row of the snippet
+    /// (overrideRowWords), so the view and the prompt never disagree.
+    static func overrideFile(tool: String, snippet: String) -> String? {
         switch tool {
         case "npm", "yarn": "package.json"
         case "pnpm": snippet.hasPrefix("overrides:") ? "pnpm-workspace.yaml" : "package.json"
         case "uv": "pyproject.toml"
         default: nil
         }
+    }
+
+    /// overrideRowWords gives the words of the folded row of an override
+    /// snippet in the plan view: "Override, for package.json" as mockup 4.1
+    /// writes it, or "Override" when the tool names no file.
+    static func overrideRowWords(tool: String, snippet: String) -> String {
+        overrideFile(tool: tool, snippet: snippet).map { "Override, for \($0)" } ?? "Override"
     }
 }
 
