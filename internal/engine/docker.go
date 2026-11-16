@@ -174,26 +174,30 @@ func applyDockerUse(db *edb.DB, o Options, chosen inventory.Folders, raw dockerR
 	return out, nc, rows, nil
 }
 
-// imageFlawsShown gives the first sight of each flaw on each image tag that
-// fs shows: for each image package finding with a tier other than hidden,
-// the earliest FirstSeen of its tag and flaw (R688). A hidden finding makes
-// no thing (things.Build), so the person never saw it and a pull after it
-// says nothing about it: the sights are the findings of the Docker entries
-// (R687).
-func imageFlawsShown(fs []finding.Finding) []edb.ImageFlawRow {
-	first := map[finding.ImageFlaw]time.Time{}
+// imageFlawsShown gives the sights of this scan: one row for each flaw on
+// each image tag that an image package finding with a tier other than hidden
+// shows, at at, the time of the saving scan that writes it (R688). It is not
+// the finding's FirstSeen: storeFindings sets that from findings.first_seen,
+// which every scan writes, a dry scan too, also while the finding is hidden.
+// So it can be older than the first time that the person saw the flaw, and
+// rule 2 would then wait on a flaw that the person never saw. A
+// stored row keeps its earlier time (SaveImageFlawsShown). A hidden finding
+// makes no thing (things.Build), so the person never saw it and a pull after
+// it says nothing about it: the sights are the findings of the Docker
+// entries (R687).
+func imageFlawsShown(fs []finding.Finding, at time.Time) []edb.ImageFlawRow {
+	seen := map[finding.ImageFlaw]bool{}
+	var rows []edb.ImageFlawRow
 	for _, f := range fs {
 		if f.Component.Kind != inventory.KindImagePackage || f.Tier == finding.Hidden {
 			continue
 		}
 		k := finding.ImageFlaw{Ref: f.Component.Location.ImageRef, Flaw: f.VulnID}
-		if t, ok := first[k]; !ok || f.FirstSeen.Before(t) {
-			first[k] = f.FirstSeen
+		if seen[k] {
+			continue
 		}
-	}
-	rows := make([]edb.ImageFlawRow, 0, len(first))
-	for k, t := range first {
-		rows = append(rows, edb.ImageFlawRow{Ref: k.Ref, Flaw: k.Flaw, FirstShown: t})
+		seen[k] = true
+		rows = append(rows, edb.ImageFlawRow{Ref: k.Ref, Flaw: k.Flaw, FirstShown: at})
 	}
 	slices.SortFunc(rows, func(a, b edb.ImageFlawRow) int {
 		if c := strings.Compare(a.Ref, b.Ref); c != 0 {
@@ -202,6 +206,28 @@ func imageFlawsShown(fs []finding.Finding) []edb.ImageFlawRow {
 		return strings.Compare(a.Flaw, b.Flaw)
 	})
 	return rows
+}
+
+// imageFeedWhole says whether the feed data of this scan can give every
+// finding of the image packages in comps, by the rules that keep the stored
+// findings (coverage and findingCoverage: R36, R36b, R525). Only then may a
+// scan drop the sights that it did not show: a dropped sight comes back with
+// the time of a later saving scan, never an earlier one, so a flaw that a
+// stale or missing shard kept out of this scan would lose its clock. A gap of
+// a shard that no image reads, such as a code ecosystem that the feed does
+// not collect, does not stop the drop, so the rows of an image that left do
+// not stay for good on such a Mac.
+func imageFeedWhole(o Options, comps []inventory.Component, stale map[string]string, missing []string) bool {
+	cov := findingCoverage(coverage(o, inventory.Folders{}, nil, dockerCoverage{images: true}, stale, missing), stale, missing)
+	if cov == nil {
+		return false
+	}
+	for _, c := range comps {
+		if c.Kind == inventory.KindImagePackage && !cov(finding.Key(c, finding.KindVuln, ""), AreaDocker, "") {
+			return false
+		}
+	}
+	return true
 }
 
 // mergeRefs returns refs with each ref of old that it lacks added.

@@ -266,8 +266,10 @@ CREATE TABLE IF NOT EXISTS docker_files (
 -- clock of the pull advice (R687, R688): a tag set after it means that the
 -- pulled copy still holds the flaw. A finding key and a notified row hold
 -- the image digest, so a pull that brings a new copy starts them again,
--- while this row stays. Only a scan that covered the images drops the rows
--- of the flaws that it did not show. The table has no schema version of its
+-- while this row stays. A new row has the time of the saving scan that
+-- writes it. Only a scan that covered the images, with feed data that can
+-- give every finding of the images, drops the rows of the flaws that it did
+-- not show. The table has no schema version of its
 -- own, as app_guides (R509) and thing_marks (R534).
 CREATE TABLE IF NOT EXISTS image_flaws_shown (
     ref         TEXT NOT NULL,

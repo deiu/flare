@@ -177,8 +177,9 @@ func checkFileNotNewer(path string) error {
 // things (things, things_done, things_tomorrow). Version 6 drops the legacy
 // signals table: the engine reads the kev, epss and severity parts of
 // signal_parts (spec 5.7). The app_guides table of the apps shard, the
-// thing_marks table and the docker_files table of the stored use of files
-// (R557) came after version 6 without a new version (R509): CREATE TABLE IF
+// thing_marks table, the docker_files table of the stored use of files
+// (R557) and the image_flaws_shown table of the first sight of each image
+// flaw (R688) came after version 6 without a new version (R509): CREATE TABLE IF
 // NOT EXISTS makes them, and an older engine ignores them and keeps reading
 // the database, which a new version would stop with ErrNewerSchema.
 const schemaVersion = 6

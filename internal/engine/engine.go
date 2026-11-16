@@ -647,10 +647,6 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	// storeFindings has set FirstSeen from the stored findings, so the first
-	// sight of each image flaw is taken here and written once the scan knows
-	// that it saves its state.
-	imageSights := imageFlawsShown(fs)
 	// The use of files is a cache of facts, as the inputs are, so every scan
 	// stores it. A scan of other folders stores no row (R574), and only drops
 	// the rows under no folder of the owner.
@@ -701,13 +697,16 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("the thing marks were not updated: %v", err))
 		}
 	}
-	// Only a scan that saves writes the first sight of each image flaw: a
-	// dry scan showed nothing that the person keeps (R688). Only a scan that
-	// covered the images drops the sights that it did not show, so Docker
-	// off and a check of another area keep the clock. A failed write keeps
-	// the rows of the last scan that wrote them, so it is an error line.
+	// Only a scan that saves writes the first sight of each image flaw, at
+	// its own time: a dry scan showed nothing that the person keeps (R688).
+	// Only a scan that covered the images, with feed data that can give
+	// every finding of the images, drops the sights that it did not show, so
+	// Docker off, a check of another area and a stale shard keep the clock.
+	// A failed write keeps the rows of the last scan that wrote them, so it
+	// is an error line.
 	if saves {
-		if err := db.SaveImageFlawsShown(imageSights, dockerCov.images); err != nil {
+		drop := dockerCov.images && imageFeedWhole(o, comps, gaps, feedRes.missing)
+		if err := db.SaveImageFlawsShown(imageFlawsShown(fs, out.Generated), drop); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("the first sight of the image flaws was not saved: %v", err))
 		}
 	}
