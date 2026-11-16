@@ -26,7 +26,7 @@ let package = Package(
         // keeps only the SwiftUI entry point.
         .target(name: "FlareKit"),
         // Only the executable links Sparkle; FlareKit reaches it through
-        // UpdateDriving, so `swift test` never builds or links it (R678).
+        // UpdateDriving, so FlareKit and the test bundle never link it (R678).
         // scripts/build-app.sh puts Sparkle.framework in Contents/Frameworks,
         // and the rpath lets the binary find it there.
         .executableTarget(

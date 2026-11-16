@@ -29,13 +29,17 @@ final class SparkleUpdater: NSObject, UpdateDriving {
     init?(info: [String: Any]?) {
         guard UpdateKeys.enabled(info) else { return nil }
         super.init()
-        // The updater starts after the observation is in place, so the first
-        // change of `canCheckForUpdates` already reaches the model.
+        // The updater starts after the observation is in place, so no
+        // change of `canCheckForUpdates` is missed.
         let controller = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
         self.controller = controller
         // Sparkle sets the property on the main thread, but the KVO handler
-        // is not isolated, so the call goes through a main actor task.
+        // is not isolated, so the call goes through a main actor task. The
+        // hop must stay: `model` is still nil during this initializer, and
+        // the task runs only after FlareApp has set it, so the first change
+        // reaches the model. A direct call from the handler would lose that
+        // change with no error.
         canCheckObservation = controller.updater.observe(\.canCheckForUpdates, options: [.new]) {
             [weak self] _, _ in
             Task { @MainActor in self?.model?.canCheckChanged() }

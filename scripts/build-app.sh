@@ -178,7 +178,9 @@ echo "feed: $feed_line"
 # Every build signs with the hardened runtime, so no program can load its
 # own code into Flare or the engine with DYLD_INSERT_LIBRARIES. The engine
 # trusts its parent only by the parent's signature (ruling R236). Neither
-# program needs an entitlement: no JIT, no plug-ins, no Apple Events.
+# program needs an entitlement: no JIT, no plug-ins, no Apple Events. The one
+# exception is an ad hoc build, which gives the app one entitlement so that
+# it can load Sparkle (R708, at the signing below).
 codesign_flags=(--options runtime)
 if [ "$notarize" = 1 ]; then
 	# Match the team inside the name, so another team's identity is never used.
@@ -274,7 +276,7 @@ codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity
 # Sparkle signed ad hoc has no team, so an ad hoc app could not load it and
 # would not launch. Only an ad hoc build turns that check off, for the app
 # alone (R708); the engine and the Sparkle parts load no other code.
-app_flags=("${codesign_flags[@]}")
+app_flags=("${codesign_flags[@]+"${codesign_flags[@]}"}")
 validation_line=""
 if [ "$identity" = "-" ]; then
 	cat >"$entitlements" <<'PLIST'
@@ -290,16 +292,25 @@ PLIST
 	app_flags+=(--entitlements "$entitlements")
 	validation_line="library validation: off (ad hoc build, R708; it never ships)"
 fi
-codesign --force "${app_flags[@]}" --sign "$identity" "$app"
+codesign --force "${app_flags[@]+"${app_flags[@]}"}" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 # A check of the signed result, not only of the branch above: a build that
 # has an identity, and so may be notarized or given to someone, must never
 # carry the entitlement, whatever led to it.
 if [ "$identity" != "-" ] || [ "$notarize" = 1 ]; then
-	if codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "disable-library-validation"; then
+	# The entitlements go into a variable first, so that a codesign that
+	# cannot read them stops the build; in a pipe, its failure would only
+	# make the search miss, and the build would go on (fail closed).
+	ents="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)" || {
+		echo "error: cannot read the entitlements of the signed app" >&2
+		exit 1
+	}
+	case "$ents" in
+	*disable-library-validation*)
 		echo "error: a build signed with an identity carries com.apple.security.cs.disable-library-validation" >&2
 		exit 1
-	fi
+		;;
+	esac
 fi
 
 result="not notarized"
