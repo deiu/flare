@@ -7,6 +7,7 @@ import (
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/inventory/docker"
 )
 
 var (
@@ -52,6 +53,26 @@ func TestPullAdviceFollowsTheTagAndThePullTime(t *testing.T) {
 		return []feed.EOLCycle{{Product: "nodejs", Cycle: "16", EOL: true, Latest: "16.20.2"}}, nil
 	}
 	buster := &inventory.BaseImageInfo{Product: "debian", Cycle: "10", CycleIn: inventory.CycleInCodename}
+	// parsed builds the release as the Docker scan does, so that a row ties
+	// the codename guard to ParseBaseImage.
+	parsed := func(name, tag string) *inventory.BaseImageInfo {
+		b, reason := docker.ParseBaseImage(name, tag)
+		if reason != "" {
+			t.Fatalf("ParseBaseImage(%s, %s): %s", name, tag, reason)
+		}
+		return &inventory.BaseImageInfo{Product: b.Product, Cycle: b.Cycle, Variant: b.Variant, CycleIn: b.CycleIn, Ref: name + ":" + tag}
+	}
+	distro := func(product string) EOLLookup {
+		return func(p string) ([]feed.EOLCycle, error) {
+			if p != product {
+				return nil, errors.New("no data for " + p)
+			}
+			if product == "ubuntu" {
+				return []feed.EOLCycle{{Product: p, Cycle: "20.04", EOL: true}, {Product: p, Cycle: "24.04", Latest: "24.04.1"}}, nil
+			}
+			return []feed.EOLCycle{{Product: p, Cycle: "10", EOL: true}, {Product: p, Cycle: "12", Latest: "12.7"}}, nil
+		}
+	}
 	tests := []struct {
 		name   string
 		f      Finding
@@ -87,6 +108,10 @@ func TestPullAdviceFollowsTheTagAndThePullTime(t *testing.T) {
 			f.Component.Docker.Pull = ""
 			return f
 		}(), pullData, seen, nil},
+		{"a Debian tag named by its release name gets rule 1", pullFinding("debian:buster", parsed("debian", "buster"), time.Time{}), distro("debian"), seen,
+			&PullAdvice{Rule: PullOutOfSupport, Tag: "debian:buster", MoveTo: "debian:12"}},
+		{"an Ubuntu tag named by its release name gets rule 1", pullFinding("ubuntu:focal", parsed("ubuntu", "focal"), time.Time{}), distro("ubuntu"), seen,
+			&PullAdvice{Rule: PullOutOfSupport, Tag: "ubuntu:focal", MoveTo: "ubuntu:24.04"}},
 		{"a release taken from another image's release name gets no rule 1", pullFinding("myorg/app:1.0-buster", buster, time.Time{}), func(string) ([]feed.EOLCycle, error) {
 			return []feed.EOLCycle{{Product: "debian", Cycle: "10", EOL: true}}, nil
 		}, seen, nil},

@@ -288,12 +288,9 @@ func TestOnlyTheCommandLineToolsPythonIsCapped(t *testing.T) {
 
 // waitingImage is an image package finding of node:22 whose tag was pulled
 // after Flare showed the flaw, run through ApplyPullAdvice as a scan does.
-func waitingImage(t *testing.T, tag string, mod func(*Finding)) Finding {
+func waitingImage(t *testing.T, tag, cycle string, mod func(*Finding)) Finding {
 	t.Helper()
-	f := pullFinding(tag, nodeRelease("22", "", tag), pulledAt)
-	if tag == "node:16" {
-		f.Component.Docker.Release = nodeRelease("16", "", tag)
-	}
+	f := pullFinding(tag, nodeRelease(cycle, "", tag), pulledAt)
 	f.Severity = feed.Severity{Level: feed.SeverityCritical}
 	mod(&f)
 	f.Facts = FactsOf(f)
@@ -311,30 +308,30 @@ func TestAPulledImageWaitsInTheListUnlessARunningContainerMeetsAnAttack(t *testi
 	stopped := []inventory.ContainerRef{{Name: "web", State: "exited"}}
 	tests := []struct {
 		name       string
-		tag        string
+		tag, cycle string
 		mod        func(*Finding)
 		before     string
 		wantTier   string
 		wantAlerts bool
 	}{
-		{"a high flaw of a used image", "node:22", func(f *Finding) {}, Top, List, false},
-		{"a KEV flaw with a fix and a stopped container", "node:22", func(f *Finding) {
+		{"a high flaw of a used image", "node:22", "22", func(f *Finding) {}, Top, List, false},
+		{"a KEV flaw with a fix and a stopped container", "node:22", "22", func(f *Finding) {
 			f.KEV, f.Component.Docker.Containers = &feed.KEVInfo{}, stopped
 		}, Notify, List, false},
-		{"a KEV flaw with a fix and a running container", "node:22", func(f *Finding) {
+		{"a KEV flaw with a fix and a running container", "node:22", "22", func(f *Finding) {
 			f.KEV, f.Component.Docker.Containers = &feed.KEVInfo{}, running
 		}, Notify, Notify, true},
-		{"a malicious package and a running container", "node:22", func(f *Finding) {
+		{"a malicious package and a running container", "node:22", "22", func(f *Finding) {
 			f.Kind, f.Component.Docker.Containers = KindMalicious, running
 		}, Notify, Notify, true},
-		{"a low flaw stays hidden", "node:22", func(f *Finding) {
+		{"a low flaw stays hidden", "node:22", "22", func(f *Finding) {
 			f.Severity = feed.Severity{Level: feed.SeverityLow}
 		}, Hidden, Hidden, false},
-		{"rule 1 keeps the tier", "node:16", func(f *Finding) {}, Top, Top, false},
+		{"rule 1 keeps the tier", "node:16", "16", func(f *Finding) {}, Top, Top, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := waitingImage(t, tt.tag, tt.mod)
+			f := waitingImage(t, tt.tag, tt.cycle, tt.mod)
 			if f.Pull == nil {
 				t.Fatal("no pull advice was set")
 			}

@@ -59,6 +59,9 @@ func ApplyPullAdvice(fs []Finding, lookup EOLLookup, shown map[ImageFlaw]time.Ti
 		// product. A release taken only from a Debian or Ubuntu release name
 		// at the end of another image's tag (myorg/app:1.0-buster) says what
 		// that image is built on, not that its own tag is out of support.
+		// Only the branch of docker.ParseBaseImage for an image outside the
+		// base image table sets CycleInCodename, so debian:buster, which the
+		// table names, still gets rule 1.
 		if r := d.Release; r != nil && r.CycleIn != inventory.CycleInCodename {
 			c, ok := cache[r.Product]
 			if !ok {

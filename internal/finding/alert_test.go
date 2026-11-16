@@ -260,7 +260,7 @@ func TestAMaliciousImagePackageAlertsOnlyInAUsedImage(t *testing.T) {
 }
 
 func TestAPulledImageThatWaitsGetsNoReminder(t *testing.T) {
-	f := waitingImage(t, "node:22", func(f *Finding) { f.KEV = &feed.KEVInfo{} })
+	f := waitingImage(t, "node:22", "22", func(f *Finding) { f.KEV = &feed.KEVInfo{} })
 	f.Key = "k1"
 	if f.Facts.PullWaits != true {
 		t.Fatal("the finding does not wait")

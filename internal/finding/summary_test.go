@@ -397,7 +397,7 @@ func TestAPulledImageThatWaitsIsNotInTheSummary(t *testing.T) {
 		f.Severity, f.Exposed, f.Key = feed.Severity{Level: feed.SeverityCritical}, true, "k1"
 		f.Facts, f.Tier = FactsOf(f), Tier(FactsOf(f))
 		if rule2 {
-			f = waitingImage(t, "node:22", func(f *Finding) { f.Exposed, f.Key = true, "k1" })
+			f = waitingImage(t, "node:22", "22", func(f *Finding) { f.Exposed, f.Key = true, "k1" })
 		}
 		return f
 	}
