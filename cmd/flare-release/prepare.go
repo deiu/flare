@@ -34,10 +34,12 @@ type appInfo struct {
 }
 
 func runPrepare(c common, a prepareArgs, stdout, stderr io.Writer) int {
-	for name, v := range map[string]string{"--version": a.version, "--app": a.app, "--dmg": a.dmg,
-		"--signature": a.signature, "--cert": a.cert, "--notes": a.notes} {
-		if v == "" {
-			fmt.Fprintln(stderr, "flare-release prepare: need", name)
+	// A slice, so that the flag named in the message is always the first
+	// one that is missing, in the order of the usage.
+	for _, f := range []struct{ name, value string }{{"--version", a.version}, {"--app", a.app},
+		{"--dmg", a.dmg}, {"--signature", a.signature}, {"--cert", a.cert}, {"--notes", a.notes}} {
+		if f.value == "" {
+			fmt.Fprintln(stderr, "flare-release prepare: need", f.name)
 			return exitUsage
 		}
 	}
@@ -121,8 +123,10 @@ func prepare(c common, a prepareArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// On a rerun Add keeps the entry that is already there, with its date and
-	// notes, so the files below come out the same.
+	// Add keeps an entry that is already in the record it was given. This
+	// record is the committed one, which gets the entry only at step 10 of the
+	// release, so a rerun before step 10 adds the entry again with a new date;
+	// the bytes, the signature and the notes file are the same.
 	entry := updated[len(updated)-1]
 	appcast, err := release.Appcast(cfg, updated)
 	if err != nil {

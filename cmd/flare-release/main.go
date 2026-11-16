@@ -33,20 +33,28 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// common holds the flags that every command takes. endpoint and publicURL
-// are hidden: only the tests set them, to reach a local stand-in for the
-// bucket and for the downloads address.
+// endpointForTests and publicURLForTests let a test in this package point
+// upload at a local stand-in. They are variables and not flags on purpose:
+// a flag would let the shipped binary send the release files and signed
+// requests to any host, which the convention inventory-stays-on-the-mac
+// forbids (R683). Only _test.go files set them.
+var (
+	endpointForTests  string
+	publicURLForTests string
+)
+
+// common holds the flags that the commands share. upload reads the record
+// of build/release/<version>/, so it binds no --record.
 type common struct {
 	config, record, credentials string
-	endpoint, publicURL         string
 }
 
-func (c *common) bind(fs *flag.FlagSet) {
+func (c *common) bind(fs *flag.FlagSet, withRecord bool) {
 	fs.StringVar(&c.config, "config", "release/config.json", "the release config")
-	fs.StringVar(&c.record, "record", "release/releases.json", "the record of releases")
+	if withRecord {
+		fs.StringVar(&c.record, "record", "release/releases.json", "the record of releases")
+	}
 	fs.StringVar(&c.credentials, "credentials", defaultCredentials(), "the key file of the release bucket")
-	fs.StringVar(&c.endpoint, "endpoint", "", "")
-	fs.StringVar(&c.publicURL, "public-url", "", "")
 }
 
 func defaultCredentials() string {
@@ -68,10 +76,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var cmd func() int
 	switch args[0] {
 	case "check":
-		c.bind(fs)
+		c.bind(fs, true)
 		cmd = func() int { return runCheck(c, stdout, stderr) }
 	case "prepare":
-		c.bind(fs)
+		c.bind(fs, true)
 		var p prepareArgs
 		fs.StringVar(&p.version, "version", "", "the version, x.y.z")
 		fs.StringVar(&p.app, "app", "", "the built Flare.app")
@@ -81,7 +89,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&p.notes, "notes", "", "the notes file")
 		cmd = func() int { return runPrepare(c, p, stdout, stderr) }
 	case "upload":
-		c.bind(fs)
+		c.bind(fs, false)
 		var version string
 		fs.StringVar(&version, "version", "", "the version, x.y.z")
 		cmd = func() int { return runUpload(c, version, stdout, stderr) }
@@ -165,6 +173,10 @@ func writeFile(path string, b []byte) error {
 }
 
 func runSite(version string, stdout, stderr io.Writer) int {
+	if version == "" {
+		fmt.Fprintln(stderr, "flare-release site: need --version")
+		return exitUsage
+	}
 	const page = "site/index.html"
 	b, err := os.ReadFile(page)
 	if err != nil {

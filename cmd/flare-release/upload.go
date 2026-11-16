@@ -78,15 +78,7 @@ func doUpload(c common, version string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	endpoint := c.endpoint
-	if endpoint == "" {
-		endpoint = "https://" + cfg.AccountID + ".r2.cloudflarestorage.com"
-	}
-	base := c.publicURL
-	if base == "" {
-		base = cfg.PublicURL
-	}
-	base = strings.TrimRight(base, "/") + "/"
+	endpoint, base := endpointOf(cfg), publicBaseOf(cfg)
 	fc := fetch.New(fetch.Options{Concurrency: 2, Retries: 3, UserAgent: userAgent})
 	client := upload.NewClient(endpoint, cfg.Bucket, creds, fc, time.Now)
 	ctx := context.Background()
@@ -137,10 +129,29 @@ func doUpload(c common, version string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// reportPartial says what is published and what is not after a failed
-// upload. The files go up in order, so the first ones that were handled are
-// in the bucket and the rest are not; appcast.xml is last, so while it is
-// not there no app sees a release.
+// endpointOf is the S3 endpoint of the release account: the only host that
+// the files and the signed requests go to (R683).
+func endpointOf(cfg release.Config) string {
+	if endpointForTests != "" {
+		return endpointForTests
+	}
+	return "https://" + cfg.AccountID + ".r2.cloudflarestorage.com"
+}
+
+// publicBaseOf is the address that the HEAD checks go to, with a trailing
+// slash.
+func publicBaseOf(cfg release.Config) string {
+	base := cfg.PublicURL
+	if publicURLForTests != "" {
+		base = publicURLForTests
+	}
+	return strings.TrimRight(base, "/") + "/"
+}
+
+// reportPartial says what this run did after a failure. The files go up in
+// order, so the first ones were handled in this run and the rest were not
+// reached; a file that an earlier run sent is in the bucket either way.
+// appcast.xml is last, so while it is not there no app sees a release.
 func reportPartial(w io.Writer, files []upload.ReleaseFile, st upload.ReleaseStats) {
 	var in, out []string
 	for i, f := range files {
@@ -150,8 +161,8 @@ func reportPartial(w io.Writer, files []upload.ReleaseFile, st upload.ReleaseSta
 			out = append(out, f.Key)
 		}
 	}
-	fmt.Fprintf(w, "In the bucket: %s\n", listOrNone(in))
-	fmt.Fprintf(w, "Not in the bucket: %s\n", listOrNone(out))
+	fmt.Fprintf(w, "Handled in this run (sent or already there): %s\n", listOrNone(in))
+	fmt.Fprintf(w, "Not reached in this run: %s\n", listOrNone(out))
 	fmt.Fprintln(w, "Run the upload again: files with the same bytes are skipped.")
 }
 

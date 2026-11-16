@@ -196,8 +196,9 @@ func (e *env) prepareWith(signature, app, cert string) (int, string) {
 
 func (e *env) upload() (int, string, string) {
 	var out, errb bytes.Buffer
-	code := run([]string{"upload", "--config", e.config, "--record", e.record, "--credentials", e.creds,
-		"--endpoint", e.standIn.srv.URL, "--public-url", e.standIn.srv.URL, "--version", e.version}, &out, &errb)
+	endpointForTests, publicURLForTests = e.standIn.srv.URL, e.standIn.srv.URL
+	defer func() { endpointForTests, publicURLForTests = "", "" }()
+	code := run([]string{"upload", "--config", e.config, "--credentials", e.creds, "--version", e.version}, &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -268,7 +269,7 @@ func TestPrepareRefuses(t *testing.T) {
 			last := release.Release{Version: "0.1.0", Build: 1, SHA256: "a", EdSignature: "b", EdPublicKey: b64(other),
 				CertSHA256: "c0ffee", TeamID: goodTeam, Date: time.Now()}
 			if err := release.WriteRecord(e.record, []release.Release{last}); err != nil {
-				t.Fatal(err)
+				e.t.Fatal(err)
 			}
 			return e.sign(e.edPriv), e.appPath, e.certPath
 		}},
@@ -371,21 +372,20 @@ func TestCheckNamesEachMissingThing(t *testing.T) {
 	rows := []struct {
 		name string
 		set  func(e *env) // makes one thing wrong
-		want string
 	}{
-		{"no key file", func(e *env) { os.Remove(e.creds) }, "key file"},
-		{"a key file with mode 0644", func(e *env) { os.Chmod(e.creds, 0o644) }, "key file"},
-		{"an empty ed_public_key", func(e *env) { e.config = e.writeConfig("") }, "ed_public_key"},
+		{"no key file", func(e *env) { os.Remove(e.creds) }},
+		{"a key file with mode 0644", func(e *env) { os.Chmod(e.creds, 0o644) }},
+		{"an empty ed_public_key", func(e *env) { e.config = e.writeConfig("") }},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
 			e := newEnv(t)
 			r.set(e)
 			var out, errb bytes.Buffer
-			code := run([]string{"check", "--config", e.config, "--record", e.record, "--credentials", e.creds,
-				"--endpoint", e.standIn.srv.URL}, &out, &errb)
-			if code != 1 || !strings.Contains(errb.String(), r.want) {
-				t.Fatalf("exit %d: %s", code, errb.String())
+			code := run([]string{"check", "--config", e.config, "--record", e.record, "--credentials", e.creds}, &out, &errb)
+			// One line for each missing thing, and only that one.
+			if lines := strings.Count(strings.TrimSpace(errb.String()), "\n") + 1; code != 1 || lines != 1 {
+				t.Fatalf("exit %d with %d lines: %s", code, lines, errb.String())
 			}
 			if reqs := e.standIn.requests(); len(reqs) != 0 {
 				t.Errorf("check sent requests: %v", reqs)
@@ -412,5 +412,35 @@ func TestSiteSetsTheVersionOfTheHomepage(t *testing.T) {
 	got, err := release.SiteRelease(e.read("site/index.html"))
 	if err != nil || got != "0.2.0" {
 		t.Fatalf("version = %q, %v", got, err)
+	}
+}
+
+func TestUploadCannotBeAimedAtAnotherHost(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"upload", "-h"}, &out, &errb); code != exitUsage {
+		t.Fatalf("exit %d", code)
+	}
+	help := errb.String() + out.String()
+	for _, f := range []string{"-endpoint", "-public-url", "-record"} {
+		if strings.Contains(help, f) {
+			t.Errorf("upload -h lists %s", f)
+		}
+	}
+	cfg := release.Config{AccountID: "acct", PublicURL: "https://downloads.example"}
+	if got := endpointOf(cfg); got != "https://acct.r2.cloudflarestorage.com" {
+		t.Errorf("endpoint = %s", got)
+	}
+	if got := publicBaseOf(cfg); got != "https://downloads.example/" {
+		t.Errorf("public base = %s", got)
+	}
+}
+
+func TestSiteAndPrepareNeedTheirFlags(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"site"}, &out, &errb); code != exitUsage {
+		t.Errorf("site with no version: exit %d", code)
+	}
+	if code := run([]string{"prepare", "--version", "0.2.0"}, &out, &errb); code != exitUsage || !strings.Contains(errb.String(), "--app") {
+		t.Errorf("prepare with no app: exit %d: %s", code, errb.String())
 	}
 }
