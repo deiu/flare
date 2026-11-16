@@ -884,9 +884,10 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
 }
 
 // The Urgent tab chosen while only High and Low have things: the calm block,
-// the link to High and the ignored things.
+// then its two ways out as rows, "High" with its count and "Ignored" with
+// its count (mockup 2.2). The Urgent tab is dim, because it has no thing.
 @MainActor
-@Test func anEmptyUrgentTabWithHighThingsRenders() throws {
+@Test func anEmptyTabGivesTwoRows() throws {
     let output = try mainOutput(
         [MainThing(id: "app|a", when: "this_week", name: "Example Notes", title: "Update Example Notes to 2.0"),
          MainThing(id: "app|b", when: "this_week", name: "Example Mail", title: "Update Example Mail to 9.1"),
@@ -899,8 +900,95 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
     #expect(presenter.screen.tabs[.urgent]?.isEmpty == true)
     let image = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "tab-empty")
-    // About 208 points with both links; a block that lost one is about 180.
-    expectPopoverSized(image, minHeight: 195)
+    // About 216 points with both rows of 32 points; a block that lost one
+    // is about 184.
+    expectPopoverSized(image, minHeight: 210)
+}
+
+// The header of the main view has one icon, the gear, which opens the menu
+// with Settings, Scan Now and Quit (mockup 1.6), next to the time and a
+// plain "Scan now" with no glyph. A list has no "Scan now" in its header.
+// The gear is drawn by SwiftUI, so ImageRenderer draws it; a menu drawn by
+// AppKit would be a placeholder.
+@MainActor
+@Test func theHeaderHasOneGear() throws {
+    let output = try smallOutput()
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    for scheme in [ColorScheme.dark, .light] {
+        let suffix = scheme == .light ? "light" : "dark"
+        let image = try render(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}),
+            name: "header-gear-\(suffix)", scheme: scheme)
+        expectPopoverSized(image, minHeight: 100)
+        #expect(!hasPlaceholderYellow(image, rows: 44 * 2), "\(suffix): the gear is drawn as a placeholder")
+    }
+    let notice = try render(
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(), now: now, scanNow: {},
+            notice: "The engine is missing from the app bundle"),
+        name: "header-notice")
+    expectPopoverSized(notice, minHeight: 100)
+}
+
+/// hasPlaceholderYellow says whether the top `rows` pixel rows of a picture
+/// hold the strong yellow of the box that ImageRenderer draws in place of a
+/// control that AppKit draws. No color of the popover is that yellow: the
+/// warm colors of Theme have much more blue.
+private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
+    let rep = NSBitmapImageRep(cgImage: image)
+    for y in 0..<min(rows, rep.pixelsHigh) {
+        for x in 0..<rep.pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.redComponent > 0.85 && color.greenComponent > 0.65 && color.blueComponent < 0.3 {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// The one line at the bottom draws each of its five messages (R693). A
+// failed scan says "The last scan failed." whatever its raw text, so a long
+// raw text no longer makes the line taller: it is in the Health tab.
+@MainActor
+@Test func theBottomLineDrawsEachMessage() throws {
+    let note = IgnoreNote(text: "Example Browser ignored", undo: "app|/Applications/Example Browser.app")
+    let messages: [(String, BottomMessage)] = [
+        ("ignored", .ignored(note)),
+        ("error", .error(words: Presenter.scanFailedLine, part: .top)),
+        ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
+        ("update", .update(version: "1.4.0")),
+        ("notifications-off", .notificationsOff(.turnOn)),
+    ]
+    for scheme in [ColorScheme.dark, .light] {
+        let suffix = scheme == .light ? "light" : "dark"
+        for (name, message) in messages {
+            // The line's fill is a shade over the popover, so the picture
+            // puts the popover's surface under it.
+            let image = try render(
+                BottomLineView(message: message, undo: { _ in }, action: { _ in }, learnMore: { _ in })
+                    .background(Theme.surface),
+                name: "bottom-\(name)-\(suffix)", scheme: scheme)
+            #expect(image.width == Int(popoverWidth) * 2, "\(name)")
+            #expect(image.height >= Int(BottomLineView.minHeight) * 2, "\(name)")
+        }
+    }
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(120)
+    var heights: [Int] = []
+    for raw in ["boom", String(repeating: "feedsync: read manifest: open /Volumes/feed/manifest.json: no such file. ", count: 4)] {
+        let presenter = Presenter()
+        presenter.apply(.output(output), now: now)
+        presenter.apply(.failed(raw), now: now)
+        let image = try render(
+            PopoverView(
+                presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, settings: SettingsNavigation()),
+            name: "bottom-failed-\(raw.count)")
+        heights.append(image.height)
+    }
+    #expect(heights[0] == heights[1])
 }
 
 // No thing in any tab and two ignored things: "Nothing to fix" with no
@@ -922,7 +1010,7 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
 
 // The person pressed Ignore on the first thing: the card shows the next one
 // with its Ignore button, the progress line counts the ignore, and the note
-// "<name> ignored" with Undo shows above the footer. The fake engine writes
+// "<name> ignored" with Undo takes the bottom line. The fake engine writes
 // at once and the note's wait never ends, so the note stays for the picture.
 @MainActor
 @Test func theUndoNoteRenders() async throws {

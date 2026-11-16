@@ -72,11 +72,12 @@ struct AllClearView: View {
 
 /// EmptyTabBlock is the calm block of a tab with no thing while another tab
 /// has some (ruling R549): the title of the tab, "Fixed, or ignored by you.",
-/// a link to the tab that `emptyTabLink` names, and the ignored things when
-/// there are some.
+/// then its ways out as rows: the tab that `emptyTabLink` names, and the
+/// ignored things when there are some (mockup 2.2, R694). A row that spans
+/// the popover is an easier target than two short links.
 struct EmptyTabBlock: View {
     let tab: UrgencyTab
-    /// The tab to link to and its count; nil gives no link.
+    /// The tab to link to and its count; nil gives no row.
     let link: (tab: UrgencyTab, count: Int)?
     let ignoredCount: Int
     let choose: (UrgencyTab) -> Void
@@ -85,15 +86,52 @@ struct EmptyTabBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             MessageBlock(symbol: "checkmark", title: tab.emptyTitle, line: "Fixed, or ignored by you.")
-                .padding(.bottom, -12)
             if let link {
-                QuietLink(words: "\(link.tab.title) · \(link.count) ›", color: Theme.accent) { choose(link.tab) }
+                WayOutRow(title: link.tab.title, count: link.count, quiet: false) { choose(link.tab) }
             }
             if ignoredCount > 0 {
-                IgnoredLink(count: ignoredCount, open: openIgnored)
+                WayOutRow(title: "Ignored", count: ignoredCount, quiet: true, action: openIgnored)
             }
-            Spacer().frame(height: 8)
         }
+    }
+}
+
+/// WayOutRow is one way out of an empty tab: its title, its count and a
+/// chevron, on one row of 32 points with a line above it, as the rows of
+/// the lists (mockup 2.2). The ignored things have a quieter title, because
+/// they are not a list of things to fix.
+struct WayOutRow: View {
+    let title: String
+    let count: Int
+    let quiet: Bool
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(Theme.text(.body))
+                    .foregroundStyle(quiet ? Theme.muted : Theme.text)
+                Spacer(minLength: 0)
+                Text("\(count)")
+                    .font(Theme.text(.caption))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.quiet)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.quiet)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(hovering ? Theme.hover : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { Rule() }
+        .onHover { hovering = $0 }
+        .accessibilityLabel("\(title), \(count)")
     }
 }
 

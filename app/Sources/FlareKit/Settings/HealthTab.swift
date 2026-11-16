@@ -97,7 +97,8 @@ struct HealthTab: View {
     private func lastScan(page: HealthPage, now: Date, scanning: Bool? = nil) -> some View {
         LastScanSection(
             page: page, reason: reasonLine(store.flatMap(ScanReasonRecord.load(from:)), lastScan: page.lastScan),
-            footerError: presenter.screen.footerError, noOutput: noOutputWords(presenter.screen),
+            footerError: presenter.screen.footerError, footerErrorDetail: presenter.screen.footerErrorDetail,
+            noOutput: noOutputWords(presenter.screen),
             now: now, scanning: scanning ?? presenter.screen.scanning,
             laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
     }
@@ -158,6 +159,9 @@ private struct LastScanSection: View {
     /// The line "Reason: …" of the scan shown, or nil (R592).
     let reason: String?
     let footerError: String?
+    /// The raw text of a failed scan, which the popover's line leaves out
+    /// (R693); nil for every other footer error.
+    let footerErrorDetail: String?
     /// What the section says before the first output.
     let noOutput: String
     let now: Date
@@ -239,11 +243,24 @@ private struct LastScanSection: View {
                     Image(systemName: "exclamationmark.circle")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.urgent)
-                    Text(footerError)
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.soft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    // The words of the popover's line come first, so the
+                    // person finds what "Learn more" was about; the raw text
+                    // of a failed scan follows, because the line no longer
+                    // shows it (R693). A line with no raw text, such as a
+                    // locked scan or a missed notification, shows alone.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(footerError)
+                            .font(Theme.text(.body))
+                            .foregroundStyle(Theme.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let footerErrorDetail {
+                            Text(footerErrorDetail)
+                                .font(Theme.text(.small))
+                                .foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .textSelection(.enabled)
                 }
                 .padding(.top, 4)
             }

@@ -32,6 +32,13 @@ public struct Screen: Sendable, Equatable {
     /// footer link opens at (R676); nil with no warning.
     public var footerWarningPart: HealthPart?
     public var footerError: String?
+    /// The raw text of a failed scan, which the Health tab shows; nil for
+    /// every other footer error. The bottom line of the popover has room for
+    /// one short sentence, so a failed scan says only that it failed
+    /// (`Presenter.scanFailedLine`), and "Learn more" opens the Health tab,
+    /// which has this text (R693). It travels with `footerError`: each step
+    /// that keeps the error keeps it, and each that sets another clears it.
+    public var footerErrorDetail: String?
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
     /// header shows "Scanning…" in place of "Scan now". The icon does not
@@ -50,7 +57,8 @@ public struct Screen: Sendable, Equatable {
 
     static let initial = Screen(
         state: .firstScan, tabs: emptyTabs, ignored: [],
-        lastScan: nil, footerWarning: nil, footerWarningPart: nil, footerError: nil, icon: .noResult,
+        lastScan: nil, footerWarning: nil, footerWarningPart: nil, footerError: nil, footerErrorDetail: nil,
+        icon: .noResult,
         scanning: false, noSavedScan: false, laterScanGaveNoOutput: false)
 
     // Every tab has a key, so a view and the tab rule read an empty tab as
@@ -208,6 +216,7 @@ public enum IconState: Sendable, Equatable {
         var next = Self.screen(for: output, pending: entries, now: resultTime)
         next.scanning = screen.scanning
         next.footerError = screen.footerError
+        next.footerErrorDetail = screen.footerErrorDetail
         next.noSavedScan = screen.noSavedScan
         next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
         screen = next
@@ -257,14 +266,20 @@ public enum IconState: Sendable, Equatable {
             // full scan gives an output.
             if new.check != nil {
                 next.footerError = screen.footerError
+                next.footerErrorDetail = screen.footerErrorDetail
                 next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             }
             showResult(next)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
+            screen.footerErrorDetail = nil
             screen.laterScanGaveNoOutput = true
         case .failed(let message):
-            screen.footerError = message
+            // The line says only that the scan failed; the engine's words
+            // can be long and technical, and they go to the Health tab
+            // (R693).
+            screen.footerError = Self.scanFailedLine
+            screen.footerErrorDetail = message
             screen.laterScanGaveNoOutput = true
         case .needsUpdate:
             output = nil
@@ -295,6 +310,7 @@ public enum IconState: Sendable, Equatable {
             var next = Self.screen(for: saved, pending: pending, now: now)
             next.scanning = screen.scanning
             next.footerError = screen.footerError
+            next.footerErrorDetail = screen.footerErrorDetail
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             showResult(next)
         case .noSavedScan:
@@ -305,6 +321,11 @@ public enum IconState: Sendable, Equatable {
             break
         }
     }
+
+    /// scanFailedLine is the footer error of a failed scan (redesign
+    /// proposal 5.2, R693). The raw text of the failure is
+    /// `Screen.footerErrorDetail`.
+    public nonisolated static let scanFailedLine = "The last scan failed."
 
     /// mayHaveMissedLine ends the footer after a run that was asked to
     /// record and gave nothing that the app can read (rulings R209 and

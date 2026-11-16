@@ -32,8 +32,10 @@ import Foundation
     }
 }
 
-/// Route is one view opened on top of the main view.
-public enum Route: Equatable {
+/// Route is one view opened on top of the main view. It is Hashable, so the
+/// popover can give each view its own identity, and a view that opens gets
+/// its transition (proposal 4.5).
+public enum Route: Hashable {
     /// The whole list of one tab, from "N more after these ›" (R552).
     case list(UrgencyTab)
     case detail(Thing.ID)

@@ -257,7 +257,8 @@ func aPendingIgnoreLeavesTheTabsTheCountAndTheIcon(row: PendingRow) throws {
     #expect(presenter.screen.state == .things)
     #expect(presenter.screen.icon == .idle)
     #expect(presenter.screen.scanning)
-    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.footerError == Presenter.scanFailedLine)
+    #expect(presenter.screen.footerErrorDetail == "boom")
 }
 
 /// ProgressRow is one row of the progress line rule.
@@ -398,11 +399,37 @@ func aPartThatThePageDoesNotShowGivesTheTop(
 @Test func aFailureKeepsTheLastResult() throws {
     let presenter = shown(try output(things: [thingJSON("a")]))
     presenter.apply(.failed("boom"), now: now)
-    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.footerError == Presenter.scanFailedLine)
     #expect(presenter.screen.tabs[.urgent] == ["a"])
     #expect(presenter.output != nil)
     presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
     #expect(presenter.screen.footerError == nil)
+    #expect(presenter.screen.footerErrorDetail == nil)
+}
+
+// A failed scan says so in one short line, because the bottom line of the
+// popover has room for one, and its raw text goes to the Health tab, where
+// "Learn more" opens (R693). A locked scan says what happens in its own
+// words and has no raw text. The raw text stays with the line through every
+// later step that keeps the line: an Ignore, a check and a missed
+// notification.
+@MainActor
+@Test func aFailedScanSaysItInShortAndKeepsTheRawText() throws {
+    let message = "feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory"
+    let presenter = shown(try output(things: [thingJSON("a")]))
+    presenter.apply(.failed(message), now: now)
+    #expect(presenter.screen.footerError == Presenter.scanFailedLine)
+    #expect(presenter.screen.footerErrorDetail == message)
+    presenter.setPending([pendingEntry("a", .toWrite)])
+    #expect(presenter.screen.footerErrorDetail == message)
+    presenter.apply(.output(try output(things: [thingJSON("a")], check: #"{"area": "mac"}"#)), now: now)
+    #expect(presenter.screen.footerErrorDetail == message)
+    presenter.notificationFailed()
+    #expect(presenter.screen.footerError?.hasPrefix(String(Presenter.scanFailedLine.dropLast())) == true)
+    #expect(presenter.screen.footerErrorDetail == message)
+    presenter.apply(.locked, now: now)
+    #expect(presenter.screen.footerError != nil)
+    #expect(presenter.screen.footerErrorDetail == nil)
 }
 
 // A check is not the retry of a failed or locked full scan: that retry still
@@ -412,7 +439,7 @@ func aPartThatThePageDoesNotShowGivesTheTop(
     let presenter = shown(try output(things: [thingJSON("a")]))
     presenter.apply(.failed("boom"), now: now)
     presenter.apply(.output(try output(things: [thingJSON("a")], check: #"{"area": "mac"}"#)), now: now)
-    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.footerError == Presenter.scanFailedLine)
     #expect(presenter.screen.laterScanGaveNoOutput)
     presenter.apply(.output(try output(things: [thingJSON("a")])), now: now)
     #expect(presenter.screen.footerError == nil)
@@ -424,7 +451,7 @@ func aPartThatThePageDoesNotShowGivesTheTop(
     let presenter = Presenter()
     presenter.apply(.failed("boom"), now: now)
     #expect(presenter.screen.state == .firstScan)
-    #expect(presenter.screen.footerError == "boom")
+    #expect(presenter.screen.footerError == Presenter.scanFailedLine)
 }
 
 @MainActor
@@ -547,6 +574,7 @@ func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
     default:
         #expect(presenter.screen.tabs[.urgent] == ["old"], "\(kind)")
         #expect(presenter.screen.footerError == before.footerError, "\(kind)")
+        #expect(presenter.screen.footerErrorDetail == before.footerErrorDetail, "\(kind)")
     }
 }
 

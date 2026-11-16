@@ -49,19 +49,37 @@ private func renderPopover(
 
 // The line shows in the main view when the permission is not "allowed",
 // with "Turn on" when macOS has a "no" and with "Allow" when macOS has not
-// asked. The fixture has Today things, so the line sits under the strip.
+// asked. The fixture has Today things, so the line sits at the bottom. It
+// is the last of the messages of the one bottom line (R693): with old data,
+// the line says that instead, and the popover is as tall as with
+// notifications allowed.
 @MainActor
 @Test(arguments: [(NotifyPermission.denied, "notifications-off"), (.notAsked, "notifications-not-asked")])
 func theMainViewSaysWhenNotificationsAreOff(permission: NotifyPermission, name: String) async throws {
-    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    let allowed = try await renderPopover(presenter, permission: .allowed, now: now, name: "notifications-allowed")
-    let off = try await renderPopover(presenter, permission: permission, now: now, name: name)
-    #expect(off.width == allowed.width)
-    // The line is at least one line of 12 point text with its padding.
-    #expect(off.height >= allowed.height + 2 * 30)
+    let text = try String(contentsOf: engineOutputFixture(), encoding: .utf8)
+    let old = try decodeScanOutput(Data(text.utf8))
+    // The fixture's data is 11 days older than its scan; the fresh copy has
+    // data of the same day.
+    let fresh = try decodeScanOutput(Data(
+        text.replacingOccurrences(of: #""feed_generated": "2026-11-01T01:00:00Z""#,
+                                  with: #""feed_generated": "2026-11-12T08:00:00Z""#).utf8))
+    for (output, suffix) in [(fresh, ""), (old, "-old-data")] {
+        let presenter = Presenter()
+        let now = output.generated.addingTimeInterval(120)
+        presenter.apply(.output(output), now: now)
+        let allowed = try await renderPopover(
+            presenter, permission: .allowed, now: now, name: "notifications-allowed\(suffix)")
+        let off = try await renderPopover(presenter, permission: permission, now: now, name: "\(name)\(suffix)")
+        #expect(off.width == allowed.width)
+        if suffix.isEmpty {
+            #expect(presenter.screen.footerWarning == nil)
+            // The line is at least 36 points high.
+            #expect(off.height >= allowed.height + 2 * 36)
+        } else {
+            #expect(presenter.screen.footerWarning != nil)
+            #expect(off.height == allowed.height)
+        }
+    }
 }
 
 // The line belongs to the main view only (ruling R198): a view opened on top

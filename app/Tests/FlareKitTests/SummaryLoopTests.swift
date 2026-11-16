@@ -339,8 +339,11 @@ func anOverdueScanRunsBeforeTheSummary(
     let scanError = "Flare could not read the scan result"
     rig.presenter.apply(.failed(scanError), now: rig.now.date)
     await rig.loop.check()
+    // A failed scan says so in short, and its raw text stays for the Health
+    // tab (R693).
     let footer = try #require(rig.presenter.screen.footerError)
-    #expect(footer.hasPrefix(scanError))
+    #expect(footer.hasPrefix(String(Presenter.scanFailedLine.dropLast())))
+    #expect(rig.presenter.screen.footerErrorDetail == scanError)
     #expect(footer.hasSuffix(Presenter.mayHaveMissedLine))
     #expect(rig.notifier.posted.isEmpty)
     // A summary that fails again at the next check does not add the line

@@ -7,7 +7,8 @@ import SwiftUI
 /// TabBar shows the three tabs, each with its count. The Urgent tab has a
 /// small red dot when it has things, so an urgent thing shows also while the
 /// person looks at another tab (spec 3.2). A tab with no thing can still be
-/// chosen; it shows its calm block.
+/// chosen; it shows its calm block, and its title and count are quiet, so
+/// the tabs with things stand out (R694).
 struct TabBar: View {
     let tabs: [UrgencyTab: [Thing.ID]]
     let shown: UrgencyTab
@@ -29,6 +30,7 @@ struct TabBar: View {
     private func tabButton(_ tab: UrgencyTab) -> some View {
         let count = tabs[tab]?.count ?? 0
         let selected = tab == shown
+        let empty = count == 0
         return Button { choose(tab) } label: {
             HStack(spacing: 5) {
                 if tab == .urgent && count > 0 {
@@ -36,11 +38,11 @@ struct TabBar: View {
                 }
                 Text(tab.title)
                     .font(Theme.text(.smallMedium))
-                    .foregroundStyle(selected ? Theme.text : Theme.muted)
+                    .foregroundStyle(empty ? Theme.quiet : selected ? Theme.text : Theme.muted)
                 Text("\(count)")
                     .font(Theme.text(.small))
                     .monospacedDigit()
-                    .foregroundStyle(selected ? Theme.soft : Theme.quiet)
+                    .foregroundStyle(selected && !empty ? Theme.soft : Theme.quiet)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 28)

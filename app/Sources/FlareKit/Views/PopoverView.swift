@@ -2,14 +2,15 @@ import AppKit
 import SwiftUI
 
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
-// board D; popover redesign, spec 3). Top to bottom: the header with the
-// time of the last scan, "Scan now" and "Quit Flare", the tabs Urgent, High
-// and Low, the progress line of the Urgent tab, the card of the shown tab
-// (or its calm block), "Then" with the 3 things after the card, the line
-// that notifications are off, the note of an Ignore, and the footer, which
-// shows only an error or a warning. "Details" opens the detail of the
-// card's thing, and the link under "Then" opens the list of the tab, inside
-// the popover; a detail opens the list of all the flaws of its thing.
+// board D; popover redesign, spec 3; redesign proposal 5.2). Top to bottom:
+// the header with the time of the last scan, "Scan now" and the gear menu,
+// the tabs Urgent, High and Low, the progress line of the Urgent tab when
+// it has news, the card of the shown tab (or its calm block), "Then" with
+// the 3 things after the card, and one line at the bottom with the most
+// serious message (R693). "Details" opens the detail of the card's thing,
+// and the link under "Then" opens the list of the tab, inside the popover;
+// a detail opens the list of all the flaws of its thing. The keys of
+// proposal 4.4 are hidden buttons (PopoverCommand, R692).
 // Navigation is a plain stack of routes and not a NavigationStack, because
 // a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
 // NavigationStack blank in the render tests. The stack lives in a
@@ -42,7 +43,8 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 /// After a scan that failed or met the lock, "checking" is no longer true,
 /// so the text says that the scan could not finish (ruling R135). It names
 /// no retry time, because a failed scan and a locked scan retry at
-/// different times; the footer holds the error and the exact retry text.
+/// different times; the bottom line holds the error, and the Health tab its
+/// exact text.
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {
         let title = screen.noSavedScan ? "Flare could not finish its first scan." : "Flare could not finish its scan."
@@ -64,8 +66,16 @@ public struct PopoverView: View {
     let settings: SettingsNavigation?
     let ignore: IgnoreController?
     let checks: CheckController?
+    /// The version of a ready update of Flare, or nil. Release Task 2 wires
+    /// it; until then the app gives none.
+    let update: String?
+    /// Installs the ready update.
+    let installUpdate: () -> Void
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
+    /// With Reduce motion on, a view that opens fades and does not slide
+    /// (proposal 4.5).
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -78,17 +88,19 @@ public struct PopoverView: View {
     /// off, and its button calls `notificationsButton` with the line that
     /// the person saw. No teller shows no line, for the tests that are not
     /// about it. `settings` is the tab of the Settings window: with it, the
-    /// footer has a "Learn more" link that opens the Health tab (ruling R193);
-    /// with none, the footer has no link. `ignore` runs Ignore and Undo and
-    /// holds the note above the footer; with none, the card has no Ignore
+    /// bottom line has a "Learn more" link that opens the Health tab (ruling
+    /// R193); with none, it has no link. `ignore` runs Ignore and Undo and
+    /// gives the note of the bottom line; with none, the card has no Ignore
     /// button, for the tests that are not about it. `checks` runs "Check again"
-    /// and holds its results; with none, no view has the button.
+    /// and holds its results; with none, no view has the button. `update` is
+    /// the version of a ready update, which the bottom line and the gear menu
+    /// offer, and `installUpdate` installs it.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
         notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
-        checks: CheckController? = nil
+        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {}
     ) {
         self.presenter = presenter
         self.router = router
@@ -101,6 +113,8 @@ public struct PopoverView: View {
         self.settings = settings
         self.ignore = ignore
         self.checks = checks
+        self.update = update
+        self.installUpdate = installUpdate
     }
 
     public var body: some View {
@@ -120,6 +134,66 @@ public struct PopoverView: View {
     }
 
     private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The leaving view and the view that opens overlap at the top for
+            // the 150 ms of the change, so the popover is never as tall as
+            // both at once, and the panel that fits its content does not
+            // jump by a whole view (R663, R665). The animation follows the
+            // route only, so a new tab, a note or a scan state never slides.
+            ZStack(alignment: .top) {
+                route
+                    .id(router.stack.last)
+                    .transition(routeTransition)
+            }
+            .clipped()
+            .animation(.easeOut(duration: 0.15), value: router.stack)
+            // One line at the bottom, in every view, with the most serious
+            // message (R693). The note of an Ignore takes it in every view:
+            // an Undo is still in reach when the Ignore emptied the main view
+            // into the all-clear view, and a failed Show again of the ignored
+            // list says why where it was pressed (R550).
+            BottomLineSlot(
+                ignore: ignore, teller: teller,
+                inputs: BottomLineInputs(
+                    screen: presenter.screen, mainView: router.stack.isEmpty, update: update, notice: notice != nil),
+                undo: undo, action: bottomLineAction, learnMore: settings == nil ? nil : { showHealth(at: $0) })
+        }
+        // The keys of the popover (proposal 4.4, R692) are hidden buttons, as
+        // the ⌘Q button was: a shortcut of a hidden button works while the
+        // popover's window is key, and a disabled one leaves its key to the
+        // system, as before, so Esc on the main view does what it did. The
+        // visible buttons show only in some views, and a key works in every
+        // view where its command makes sense.
+        .background { keyButtons }
+        .frame(width: popoverWidth)
+        .background(Theme.surface)
+        .foregroundStyle(Theme.text)
+    }
+
+    /// The transition of a view that opens over the main view: it slides in
+    /// from the trailing edge, or fades with Reduce motion on (proposal
+    /// 4.5), and fades when it leaves. The main view fades in and out.
+    private var routeTransition: AnyTransition {
+        guard !router.stack.isEmpty else { return .opacity }
+        switch RouteMotion.of(reduceMotion: reduceMotion) {
+        case .slide: return .asymmetric(insertion: .move(edge: .trailing), removal: .opacity)
+        case .fade: return .opacity
+        }
+    }
+
+    /// bottomLineAction does what the button of the bottom line says: it
+    /// installs the update, or asks for notifications.
+    private func bottomLineAction(_ message: BottomMessage) {
+        switch message {
+        case .update: installUpdate()
+        case .notificationsOff(let line): notificationsButton(line)
+        case .ignored, .error, .data: break
+        }
+    }
+
+    /// The view that the route stack names: the main view, a list or a
+    /// detail.
+    @ViewBuilder private var route: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch router.stack.last {
             case nil:
@@ -159,29 +233,86 @@ public struct PopoverView: View {
             case .ignored:
                 ignoredView
             }
-            // The note shows above the footer in every view (ruling R550):
-            // an Undo is still in reach when the Ignore emptied the main
-            // view into the all-clear view, and a failed Show again of the
-            // ignored list says why where it was pressed.
-            if let ignore {
-                IgnoreNoteSlot(ignore: ignore, undo: undo)
-            }
-            footer
         }
-        // Command-Q quits from every view of the popover, also from a
-        // detail view, whose header has no quit button. The button that
-        // holds the shortcut is invisible, because the visible one shows
-        // only in the main header.
-        .background {
-            Button("Quit Flare", action: quit)
-                .keyboardShortcut("q", modifiers: .command)
+        .background(Theme.surface)
+    }
+
+    // MARK: Keys
+
+    /// The hidden buttons of the keys. Each is off where its command would
+    /// act on something that the person does not see (PopoverCommand).
+    @ViewBuilder private var keyButtons: some View {
+        let state = keyState
+        ForEach(PopoverCommand.allCases, id: \.self) { command in
+            Button(command.words) { perform(command) }
+                .keyboardShortcut(command.key, modifiers: command.modifiers)
+                .disabled(!command.isEnabled(state))
                 .opacity(0)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
-        .frame(width: popoverWidth)
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
+    }
+
+    /// keyState is what the keys depend on now. The selection is read
+    /// again when ⌘C is pressed, because selecting text redraws nothing.
+    private var keyState: PopoverKeyState {
+        let card = keyCard
+        return PopoverKeyState(
+            route: router.stack.last, hasCard: card != nil, cardCopy: card?.copy,
+            scanning: presenter.screen.scanning, notice: notice != nil, textSelected: textIsSelected())
+    }
+
+    /// keyCard is the card that Return and ⌘C act on: the card that the main
+    /// view draws (mainCard, the held card first), with what its Copy gives.
+    /// A card that a check ended shows only "Next" and no "Details", so it
+    /// is no card for the keys (builder).
+    private var keyCard: (thing: Thing, copy: String?)? {
+        guard notice == nil else { return nil }
+        let state = presenter.screen.state
+        let held = checks?.held
+        let current: Thing.ID?
+        switch state {
+        case .things: current = presenter.stepper(for: presenter.shownTab).current
+        case .allClear where drawsHeldCard(state: state, held: held): current = nil
+        default: return nil
+        }
+        guard let card = mainCard(held: held, stepperCurrent: current, thing: presenter.thing) else { return nil }
+        let context = cardContext(card.thing)
+        guard offersCardActions(context.check) else { return nil }
+        return (card.thing, cardCopy(card.thing, group: context.group, check: context.check))
+    }
+
+    /// perform runs the command of a key.
+    private func perform(_ command: PopoverCommand) {
+        switch command {
+        case .scanNow: scanNow()
+        case .settings: showSettings()
+        case .quit: quit()
+        case .openCard:
+            if let card = keyCard { router.stack.append(.detail(card.thing.id)) }
+        case .copyCommand:
+            // A hidden ⌘C button can take the key before the selected text
+            // does, so a selection made after the last drawing gets its own
+            // copy here.
+            if textIsSelected() {
+                NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            } else if let copy = keyCard?.copy {
+                Opener.copy(copy)
+            }
+        case .back:
+            if !router.stack.isEmpty { router.stack.removeLast() }
+        }
+    }
+
+    /// cardContext gives the Docker group of a card's thing and the check
+    /// result that the card shows. The state of a held card is keyed by the
+    /// thing that was checked; a group card that runs a check is keyed by
+    /// its main entry, as the controller keys it.
+    private func cardContext(_ thing: Thing) -> (group: ShownDockerGroup?, check: CheckState?) {
+        let group = presenter.dockerGroup(thing.id)
+        let held = checks?.held
+        let stateID = held?.snapshot.id ?? group?.main.id ?? thing.id
+        return (group, shownCheck(checks?.state(for: stateID), held: held != nil))
     }
 
     /// The view of a detail or a flaw list whose thing a new scan no longer
@@ -242,13 +373,6 @@ public struct PopoverView: View {
             case .things:
                 things
             }
-            // The line is in the main view only, under its content and above
-            // the footer (ruling R198): a list or a detail is about one part
-            // of the results. With a notice no scan can run, so no scan can
-            // record either, and the notice is the one thing to say.
-            if let teller {
-                NotificationsOffLine(teller: teller, action: notificationsButton)
-            }
         }
     }
 
@@ -281,9 +405,10 @@ public struct PopoverView: View {
 
     /// progressLine shows "N of M fixed" on the Urgent tab. The engine
     /// counts progress only for its Today things, so the line shows on the
-    /// Urgent tab alone (spec 3.3, ruling R548).
+    /// Urgent tab alone (spec 3.3, ruling R548), and only when it has news
+    /// (showsProgress, R694).
     @ViewBuilder private func progressLine(_ tab: UrgencyTab) -> some View {
-        if tab == .urgent, let progress = presenter.progress {
+        if tab == .urgent, let progress = presenter.progress, showsProgress(progress) {
             UrgentProgressLine(progress: progress)
         }
     }
@@ -296,12 +421,8 @@ public struct PopoverView: View {
         let stepper = presenter.stepper(for: presenter.shownTab)
         let labelIndex = presenter.stepper(for: tab).index
         let thing = card.thing
-        let group = presenter.dockerGroup(thing.id)
-        // The state of a held card is keyed by the thing that was
-        // checked; a group card that runs a check is keyed by its main
-        // entry, as the controller keys it.
-        let held = checks?.held != nil
-        let stateID = checks?.held?.snapshot.id ?? group?.main.id ?? thing.id
+        let context = cardContext(thing)
+        let group = context.group
         // The steps move the card of the shown tab only; they make no
         // tab choice, because the person did not choose one.
         NextUpCard(
@@ -326,7 +447,7 @@ public struct PopoverView: View {
                     Task { await controller.ignore(thing) }
                 }
             },
-            group: group, check: shownCheck(checks?.state(for: stateID), held: held),
+            group: group, check: context.check,
             checkAgain: checks.map { checks in
                 {
                     let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
@@ -439,22 +560,22 @@ public struct PopoverView: View {
         }
     }
 
-    // MARK: Header and footer
+    // MARK: Header
 
-    /// The header: the title, and "Scan now", the one button that acts on
-    /// the Mac (stage 1). A view opened on top has a back button in front.
-    /// The main header also has a quiet "Quit Flare" button, in every state,
-    /// also when no scan can run: a menu bar app has no Dock icon and no
-    /// menu, and each stage install must replace the running copy (ruling
-    /// R132).
+    /// The header: the title, and in the main view the time of the last
+    /// scan, "Scan now" and the gear. A view opened on top has a back button
+    /// in front and no "Scan now": it is about one part of the results, and
+    /// ⌘R and the gear menu of the main view still scan (R692).
     ///
-    /// The main header also has a gear that opens the Settings window
-    /// (Task 14), next to the power button and in every state, as that one.
+    /// The gear opens a menu with "Settings…", "Scan Now" and "Quit Flare",
+    /// in every state, also when no scan can run: a menu bar app has no Dock
+    /// icon and no menu, and each stage install must replace the running copy
+    /// (ruling R132, which R692 changes: Quit moves from its own button into
+    /// the menu).
     ///
     /// The main header says when the last scan ran, right before the button
     /// that starts the next one, so the person sees at a glance whether a
-    /// scan is due (owner, stage 1 polish). A list header has no room for it
-    /// next to its title and count, so it shows only the button.
+    /// scan is due (owner, stage 1 polish).
     private func header(back: Bool, title: String, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
             if back {
@@ -464,7 +585,7 @@ public struct PopoverView: View {
             }
             // The title takes the free width, in place of a Spacer, whose
             // own two gaps would cost the header room that it needs for the
-            // time words, "Scan now", the gear and the power button.
+            // time words, "Scan now" and the gear.
             HStack(spacing: 8) {
                 Text(title).font(Theme.text(.title))
                 if let count {
@@ -474,46 +595,42 @@ public struct PopoverView: View {
             .fixedSize()
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(-1)
-            if notice == nil {
-                if !back, let lastScan = presenter.screen.lastScan {
-                    // Warm, as a footer warning, when a scan was missed
-                    // (the safety scan is overdue, R594); else muted,
-                    // because a fresh time is no news.
-                    // With the system font, "Checked 23 hours ago" fits next
-                    // to "Scan now", the gear and the power button. A wider
-                    // font or larger text may not fit; the words then drop
-                    // "Checked" and never cut the age itself (ruling R238).
-                    let ago = checkedAgo(lastScan, now: now)
-                    ViewThatFits(in: .horizontal) {
-                        Text("Checked \(ago)")
-                        Text(ago)
-                    }
-                        .font(Theme.text(.small))
-                        .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
-                        .lineLimit(1)
-                }
-                ScanNowButton(scanning: presenter.screen.scanning, action: scanNow)
-            }
             if !back {
-                // The gear and the power button sit as one pair whose hit
-                // areas touch, so the header keeps room for the time words
-                // and "Scan now".
-                HStack(spacing: 0) {
-                    HeaderIconButton(symbol: "gearshape", help: "Settings", action: showSettings)
-                    HeaderIconButton(symbol: "power", help: "Quit Flare (⌘Q)", label: "Quit Flare", action: quit)
+                if notice == nil {
+                    if let lastScan = presenter.screen.lastScan {
+                        // Warm, as a warning of the bottom line, when a scan
+                        // was missed (the safety scan is overdue, R594); else
+                        // muted, because a fresh time is no news.
+                        // With the system font, "Checked 23 hours ago" fits
+                        // next to "Scan now" and the gear. A wider font or
+                        // larger text may not fit; the words then drop
+                        // "Checked" and never cut the age itself (ruling
+                        // R238).
+                        let ago = checkedAgo(lastScan, now: now)
+                        ViewThatFits(in: .horizontal) {
+                            Text("Checked \(ago)")
+                            Text(ago)
+                        }
+                            .font(Theme.text(.small))
+                            .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
+                            .lineLimit(1)
+                    }
+                    ScanNowButton(scanning: presenter.screen.scanning, action: scanNow)
                 }
+                GearMenu(
+                    scanNow: scanNow, settings: showSettings, quit: quit, update: update, notice: notice != nil,
+                    scanning: presenter.screen.scanning, installUpdate: installUpdate)
             }
         }
         .padding(.leading, 16)
-        // The glyph buttons of the main header have room around their
-        // glyphs, so the header ends closer to the edge there than after
-        // "Scan now" in a list or detail header.
-        .padding(.trailing, back ? 10 : 8)
-        .frame(minHeight: 48)
+        // The gear has room around its glyph, so the main header ends
+        // closer to the edge than a list or detail header.
+        .padding(.trailing, back ? 10 : 6)
+        .frame(minHeight: 44)
     }
 
-    /// showSettings opens the Settings window from the gear, with the Health
-    /// tab at its top (R676).
+    /// showSettings opens the Settings window from the gear menu or ⌘,, with
+    /// the Health tab at its top (R676).
     private func showSettings() {
         presentSettings(at: .top)
     }
@@ -536,13 +653,14 @@ public struct PopoverView: View {
         openSettings()
     }
 
-    /// showHealth opens the Settings window on the Health tab, for the
-    /// "Learn more" link of the footer (Task 18). The tab is set first, so the
+    /// showHealth opens the Settings window on the Health tab at `part`, for
+    /// the "Learn more" link of the bottom line (Task 18). The part comes
+    /// from the message that the person saw. The tab is set first, so the
     /// window opens on it and not on the tab that the person saw last; then
     /// the window opens as from the gear.
-    private func showHealth() {
+    private func showHealth(at part: HealthPart) {
         settings?.tab = .health
-        presentSettings(at: footerPart(presenter.screen))
+        presentSettings(at: part)
     }
 
     /// quit ends the app and acts on nothing on the Mac. An engine scan
@@ -550,36 +668,6 @@ public struct PopoverView: View {
     /// scan from the command line does.
     private func quit() {
         NSApplication.shared.terminate(nil)
-    }
-
-    /// The footer is one piece of news (ruling R113, as the stage 1 polish
-    /// plan changes it): an error of the last scan when there is one,
-    /// because it is the newest; else the one warning that changes the
-    /// results. With neither it is hidden: the time of the last scan is in
-    /// the header, next to "Scan now". Next to the line, "Learn more" opens the
-    /// Health tab, which has the whole story (ruling R193).
-    @ViewBuilder private var footer: some View {
-        let screen = presenter.screen
-        if notice == nil, screen.footerError != nil || screen.footerWarning != nil {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let error = screen.footerError {
-                    FooterNote(symbol: "exclamationmark.circle", color: Theme.urgent, text: error)
-                } else if let warning = screen.footerWarning {
-                    FooterNote(symbol: "exclamationmark.triangle", color: Theme.apricot, text: warning)
-                }
-                if settings != nil {
-                    Spacer(minLength: 0)
-                    LearnMoreLink(action: showHealth)
-                }
-            }
-            .font(Theme.text(.small))
-            .foregroundStyle(Theme.quiet)
-            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .background(Theme.footerFill)
-            .overlay(alignment: .top) { Rule(color: Theme.border) }
-        }
     }
 
     /// The most that a list or a detail view grows before it scrolls, so the
@@ -595,10 +683,50 @@ private struct CheckObserver<Content: View>: View {
     var body: some View { content() }
 }
 
+/// RouteMotion is how a view that opens over the main view comes in: it
+/// slides, or it fades when the person has turned Reduce motion on
+/// (proposal 4.5).
+enum RouteMotion: Equatable {
+    case slide, fade
+
+    static func of(reduceMotion: Bool) -> RouteMotion {
+        reduceMotion ? .fade : .slide
+    }
+}
+
+/// textIsSelected says whether the person has selected text in the key
+/// window: its first responder is a text view with a selection, as the
+/// field editor of a text field is (builder). No test has shown that a
+/// selection of a SwiftUI text reaches it this way. What keeps ⌘C off
+/// selected text today is the route rule: the popover's selectable texts
+/// (the flaw list and the plan) are in views opened on top, where ⌘C does
+/// not work.
+@MainActor
+func textIsSelected() -> Bool {
+    guard let textView = NSApp?.keyWindow?.firstResponder as? NSTextView else { return false }
+    return textView.selectedRanges.contains { $0.rangeValue.length > 0 }
+}
+
+extension PopoverCommand {
+    /// The title of the hidden button of the key. VoiceOver does not read
+    /// it: the visible buttons say the same.
+    fileprivate var words: String {
+        switch self {
+        case .scanNow: "Scan Now"
+        case .settings: "Settings"
+        case .quit: "Quit Flare"
+        case .openCard: "Details"
+        case .copyCommand: "Copy"
+        case .back: "Back"
+        }
+    }
+}
+
 /// ScanNowButton starts a scan, and while one runs it shows a spinner and
 /// "Scanning…" and takes no click. Both labels are laid out and only one
 /// shows, so the button keeps the width of the wider one and the header does
-/// not move when a scan starts or ends.
+/// not move when a scan starts or ends (R238). It has no glyph, so the
+/// arrow means only "Check again" (proposal 5.2).
 struct ScanNowButton: View {
     let scanning: Bool
     let action: () -> Void
@@ -606,11 +734,8 @@ struct ScanNowButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
-                    Text("Scan now")
-                }
-                .opacity(scanning ? 0 : 1)
+                Text("Scan now")
+                    .opacity(scanning ? 0 : 1)
                 HStack(spacing: 5) {
                     // The spinner exists only while a scan runs, so it never
                     // spins out of sight. The clear color keeps its place,
@@ -642,108 +767,60 @@ struct ScanNowButton: View {
     private static let spinnerSize: CGFloat = 16
 }
 
-/// NotificationsOffLine says that Flare cannot tell the person about urgent
-/// problems, with the button that can change it (ruling R198), and shows
-/// nothing while notifications are allowed. It observes the teller itself,
-/// as the popover observes the presenter, so it changes as soon as a read
-/// of the permission changes it. It is quiet, as the footer: Flare still
-/// shows everything in the popover, and the person may have said no on
-/// purpose. It shows nothing while Flare's own switch is off (R669): the
-/// person chose the quiet in Flare, and the line would nag.
-struct NotificationsOffLine: View {
-    @ObservedObject var teller: Teller
-    /// Called with the line that the person saw, so a permission that
-    /// changes between the drawing and the click cannot change the action.
-    let action: (NotificationsOff) -> Void
+/// GearMenu is the one icon of the main header (mockup 1.6, R692): a menu
+/// with "Settings…", "Scan Now" and "Quit Flare", each with its key shown,
+/// and "Update to Flare <version>…" first while an update is ready. With a
+/// `notice` no scan can run, so the menu has no "Scan Now"; while a scan
+/// runs, "Scan Now" is off, as ⌘R is.
+///
+/// The menu takes the button look of SwiftUI and not the pop-up button of
+/// AppKit: SwiftUI draws the gear, so the render tests draw it too, and the
+/// key of an item works only while the menu is open, so ⌘R never runs twice
+/// next to its hidden button (both seen in a test window on macOS 15 while
+/// this was built; the owner's check of the live popover is in QA).
+struct GearMenu: View {
+    let scanNow: () -> Void
+    let settings: () -> Void
+    let quit: () -> Void
+    /// The version of a ready update, or nil.
+    let update: String?
+    let notice: Bool
+    var scanning = false
+    var installUpdate: () -> Void = {}
 
     var body: some View {
-        if case .needed(let line)? = MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission) {
-            content(line)
-        }
-    }
-
-    private func content(_ line: NotificationsOff) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "bell.slash")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.quiet)
-            Text(NotificationsOff.sentence)
-                .font(Theme.text(.small))
-                .foregroundStyle(Theme.soft)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button { action(line) } label: {
-                Text(line.button)
-                    .font(Theme.text(.smallMedium))
-                    .foregroundStyle(Theme.soft)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 28)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                    .contentShape(Rectangle())
+        Menu {
+            if let update {
+                Button("Update to Flare \(update)…", action: installUpdate)
+                Divider()
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
-    }
-}
-
-/// HeaderIconButton is a quiet glyph button of the main header: the gear
-/// and the power button. Its hit area is 24 points wide, the glyph's width
-/// with room around it, because the header holds both next to the time
-/// words and "Scan now" on one line.
-struct HeaderIconButton: View {
-    let symbol: String
-    let help: String
-    var label: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.quiet)
-                .frame(width: 24, height: 28)
+            item("Settings…", .settings, action: settings)
+            if !notice {
+                item("Scan Now", .scanNow, action: scanNow)
+                    .disabled(scanning)
+            }
+            Divider()
+            item("Quit Flare", .quit, action: quit)
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
+        .menuStyle(.button)
         .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label ?? help)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Settings and Quit")
+        .accessibilityLabel("Settings and Quit")
     }
-}
 
-/// LearnMoreLink is the quiet link at the end of the footer line that opens
-/// the Health tab of the Settings window.
-struct LearnMoreLink: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text("Learn more")
-                .font(Theme.text(.smallMedium))
-                .foregroundStyle(Theme.accent)
-                .fixedSize()
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open the Health page in Settings")
-    }
-}
-
-/// FooterNote is a warning or an error in the footer, with its glyph.
-struct FooterNote: View {
-    let symbol: String
-    let color: Color
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(color)
-            Text(text).foregroundStyle(Theme.soft).lineLimit(2)
-        }
+    /// An item of the menu with the key of its command, which the menu shows
+    /// next to its words.
+    private func item(_ words: String, _ command: PopoverCommand, action: @escaping () -> Void) -> some View {
+        Button(words, action: action)
+            .keyboardShortcut(command.key, modifiers: command.modifiers)
     }
 }
 

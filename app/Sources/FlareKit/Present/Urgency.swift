@@ -110,6 +110,14 @@ func urgentProgress(
     return UrgentProgress(fixed: fixed, total: total, ignoredToday: ignored.count)
 }
 
+/// showsProgress says whether the progress line of the Urgent tab shows: only
+/// with news, a thing fixed or a thing ignored today (redesign proposal 5.2,
+/// R694). "0 of 2 fixed" with nothing ignored says nothing that the tab and
+/// its count do not say.
+func showsProgress(_ p: UrgentProgress) -> Bool {
+    p.fixed > 0 || p.ignoredToday > 0
+}
+
 extension PendingIgnore.State {
     /// hidesThing tells whether the entry hides its thing from the tabs, the
     /// count, the icon and M of the progress line: the person pressed Ignore

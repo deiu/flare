@@ -837,3 +837,16 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     #expect(progress == normal)
     #expect(pressed < normal)
 }
+
+// The progress line of the Urgent tab shows only with news: a thing fixed or
+// ignored today. "0 of 2 fixed" with nothing ignored says nothing new
+// (proposal 5.2).
+@Test(arguments: [
+    ("0 fixed and 0 ignored", 0, 0, false),
+    ("1 fixed", 1, 0, true),
+    ("1 ignored today", 0, 1, true),
+])
+func theProgressLineShowsOnlyWithNews(row: String, fixed: Int, ignored: Int, want: Bool) {
+    let progress = UrgentProgress(fixed: fixed, total: 2 + fixed, ignoredToday: ignored)
+    #expect(showsProgress(progress) == want, "\(row)")
+}

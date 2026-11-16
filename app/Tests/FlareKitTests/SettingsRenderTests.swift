@@ -485,8 +485,9 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     return (presenter, now)
 }
 
-// The popover footer has "Learn more" next to its line, also next to a long
-// error that takes two lines (Task 18; ruling R193).
+// The bottom line of the popover has "Learn more" next to its words (Task
+// 18; ruling R193). A failed scan with a long raw text says only "The last
+// scan failed.", and the raw text is in the Health tab (R693).
 @MainActor
 @Test func theFooterKeepsLearnMoreNextToALongError() throws {
     let presenter = Presenter()

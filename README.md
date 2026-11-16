@@ -146,7 +146,7 @@ make install
 
 This quits Flare (`killall Flare`) and waits about 5 seconds until it exits. Then it removes `/Applications/Flare.app`, copies `build/Flare.app` there with new files and opens it. It does not build: run `make app` (or `make notarize`) first. When `build/Flare.app` is missing or is not a valid signed build, it stops before it quits Flare or removes anything. When Flare does not quit, it stops and changes nothing.
 
-The same steps by hand: quit Flare (press the power button in the popover header, or run `killall Flare`), then run:
+The same steps by hand: quit Flare (choose "Quit Flare" in the gear menu of the popover, press ⌘Q while the popover is open, or run `killall Flare`), then run:
 
 ```sh
 rm -rf /Applications/Flare.app
