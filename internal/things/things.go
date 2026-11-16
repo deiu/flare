@@ -182,6 +182,9 @@ var effortLabels = map[string]string{
 	// Not board D words: the Docker group plan gives them (ruling R563).
 	EffortPull:   "Pull a new copy",
 	EffortRemove: "Remove the images",
+	// Not board D words: the Docker pull advice plan gives them (ruling R689).
+	EffortMoveTag:     "Move to a supported tag",
+	EffortWaitRebuild: "Wait for a new copy",
 }
 
 // Scan areas, as the engine names them (engine.AreaMac, AreaCode and

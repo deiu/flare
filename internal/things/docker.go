@@ -63,6 +63,10 @@ const (
 const (
 	EffortPull   = "pull"
 	EffortRemove = "remove"
+	// EffortMoveTag and EffortWaitRebuild are the efforts of an entry whose
+	// image a pull cannot fix (rules R686 and R687).
+	EffortMoveTag     = "move_tag"
+	EffortWaitRebuild = "wait_rebuild"
 )
 
 // DockerEntry is what an entry of the Docker group says on top of its
@@ -353,6 +357,10 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 		}
 		effort = EffortRemove
 	}
+	if pa, pe, ok := pullAdviceAction(e, top, fs, entry); ok {
+		a, effort = pa, pe
+		entry.Commands = []DockerCommand{}
+	}
 	// With only flaws whose fix the data cannot tell, a pull or a rebuild
 	// would promise a fix that Flare cannot name, so the entry asks the
 	// person to read the advisory, as a repo does (rulings R464 and R562).
@@ -372,6 +380,61 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 	t.Action = a
 	t.Actions = []finding.Action{a}
 	t.Effort = Label{Code: effort, Label: effortLabels[effort]}
+}
+
+// pullAdviceAction is the action of an entry whose image a pull cannot fix
+// (rules R686 and R687). Rule 1 comes first and needs only the most urgent
+// finding: its tag is the tag of the whole image. Rule 2 needs every finding
+// of the entry, because one flaw that is new in the pulled copy can still
+// be fixed by a pull. Neither gives a command: a command would have to hold
+// the tag that the feed's data named, and a pull is what does not help
+// (R562). A built image is rebuilt, never pulled, so it is left to its own
+// action.
+func pullAdviceAction(e entryKey, top finding.Finding, fs []finding.Finding, entry *DockerEntry) (finding.Action, string, bool) {
+	d := top.Component.Docker
+	switch e.entry {
+	case EntryImage, EntryContainers, EntryCompose, EntryFromPull:
+	default:
+		return finding.Action{}, "", false
+	}
+	if d == nil || d.Built {
+		return finding.Action{}, "", false
+	}
+	a := finding.Action{Type: finding.ActionRebuildImage, Steps: []string{}}
+	if p := top.Pull; p != nil && p.Rule == finding.PullOutOfSupport {
+		to, name := p.MoveTo, p.MoveTo
+		if to == "" {
+			name = "a tag of a supported release"
+			a.Title = "Move " + p.Tag + " to a supported tag"
+		} else {
+			a.Title = "Move " + p.Tag + " to " + to
+		}
+		a.Steps = append(a.Steps, "The release of "+p.Tag+" is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws.")
+		switch e.entry {
+		case EntryImage:
+			a.Steps = append(a.Steps, "Use "+name+" in place of "+p.Tag+", then remove "+p.Tag+" with docker rmi.")
+		case EntryContainers:
+			a.Steps = append(a.Steps, "Start "+strings.Join(containerNames(d.Containers), ", ")+" again from "+name+" in place of "+p.Tag+".")
+		case EntryCompose:
+			file := ""
+			if len(d.Compose) > 0 && len(d.Compose[0].Files) > 0 {
+				file = d.Compose[0].Files[0]
+			}
+			a.Steps = append(a.Steps, "Change image: "+p.Tag+" to "+name+" in "+file+", then run docker compose up -d in its folder.")
+		case EntryFromPull:
+			a.Steps = append(a.Steps, "Change FROM "+e.ref+" to FROM "+name+" in "+e.dockerfile+", then rebuild the image and test it.")
+		}
+		return a, EffortMoveTag, true
+	}
+	for _, f := range fs {
+		if f.Pull == nil || f.Pull.Rule != finding.PullRebuildPending {
+			return finding.Action{}, "", false
+		}
+	}
+	p := top.Pull
+	a.Title = "Wait for a new copy of " + p.Tag
+	a.Steps = append(a.Steps, "You pulled "+p.Tag+" on "+p.PulledOn+". The flaws are still in that copy, so a new pull helps only after the image is rebuilt.")
+	return a, EffortWaitRebuild, true
 }
 
 // pullAction is the action of a FROM line whose local image has findings:

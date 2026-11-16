@@ -534,3 +534,139 @@ func TestARepoKeepsOnlyItsCodePackages(t *testing.T) {
 		t.Errorf("tag paths = %v, want %v", tag.Paths, want)
 	}
 }
+
+// TestThePullStepFollowsTheRulesInOrder checks that an entry whose image a
+// pull cannot fix says so in its action, for each kind of entry that would
+// give a pull, and that the entries that a pull does not touch stay as they
+// were.
+func TestThePullStepFollowsTheRulesInOrder(t *testing.T) {
+	const df = "/r/Dockerfile"
+	const compose = "/r/compose.yaml"
+	const waitStep = "You pulled node:22 on 16 November 2026. The flaws are still in that copy, so a new pull helps only after the image is rebuilt."
+	move := func(to string) func(*finding.Finding) {
+		return func(f *finding.Finding) {
+			f.Pull = &finding.PullAdvice{Rule: finding.PullOutOfSupport, Tag: "node:16", MoveTo: to}
+		}
+	}
+	wait := func(f *finding.Finding) {
+		f.Pull = &finding.PullAdvice{Rule: finding.PullRebuildPending, Tag: "node:22", PulledOn: "16 November 2026"}
+	}
+	// One use for each kind of entry; the tag is the one that a pull fetches.
+	uses := map[string]func(tag string) inventory.DockerUse{
+		EntryImage: func(tag string) inventory.DockerUse {
+			return inventory.DockerUse{Use: inventory.UseUsed, Pull: tag}
+		},
+		EntryContainers: func(tag string) inventory.DockerUse {
+			return inventory.DockerUse{Use: inventory.UseUsed, Pull: tag, Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}}
+		},
+		EntryCompose: func(tag string) inventory.DockerUse {
+			return inventory.DockerUse{Use: inventory.UseUsed, Pull: tag, Compose: []inventory.ComposeRef{{Files: []string{compose}, Service: "cache", Image: tag}}}
+		},
+		EntryFromPull: func(tag string) inventory.DockerUse {
+			f := fromLine(df, "node:16", true)
+			f.Build = &inventory.ComposeRef{Files: []string{compose}, Service: "web", Context: "/r", Dockerfile: df}
+			return inventory.DockerUse{Use: inventory.UseUsed, Pull: tag, Froms: []inventory.FromRef{f}}
+		},
+	}
+	pullEffort := map[string]struct {
+		title   string
+		command string
+	}{
+		EntryImage:      {"Pull a new copy of node:16", "docker pull 'node:16'"},
+		EntryContainers: {"Pull node:16 and start web again", "docker pull 'node:16'"},
+		EntryCompose:    {"Pull node:16 for cache", "docker pull 'node:16'"},
+		EntryFromPull:   {"Pull node:16 again and rebuild", "docker compose -f 'compose.yaml' build --pull 'web'"},
+	}
+	moveStep := map[string]string{
+		EntryImage:      "Use node:22 in place of node:16, then remove node:16 with docker rmi.",
+		EntryContainers: "Start web again from node:22 in place of node:16.",
+		EntryCompose:    "Change image: node:16 to node:22 in " + compose + ", then run docker compose up -d in its folder.",
+		EntryFromPull:   "Change FROM node:16 to FROM node:22 in " + df + ", then rebuild the image and test it.",
+	}
+	const firstStep = "The release of node:16 is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws."
+	for _, kind := range []string{EntryImage, EntryContainers, EntryCompose, EntryFromPull} {
+		build := func(tag string, changes ...func(*finding.Finding)) []finding.Finding {
+			return []finding.Finding{fnd(used(tag, "openssl", uses[kind](tag)), "CVE-1", feed.SeverityHigh, append([]func(*finding.Finding){fix("3.0.13")}, changes...)...)}
+		}
+		tests := []struct {
+			name    string
+			fs      []finding.Finding
+			effort  string
+			title   string
+			steps   []string
+			command bool
+		}{
+			{"no rule keeps the pull", build("node:16"), EffortPull, pullEffort[kind].title, nil, true},
+			{"rule 1 moves the tag", build("node:16", move("node:22")), EffortMoveTag, "Move node:16 to node:22", []string{firstStep, moveStep[kind]}, false},
+			{"rule 1 with no tag named", build("node:16", move("")), EffortMoveTag, "Move node:16 to a supported tag",
+				[]string{firstStep, strings.ReplaceAll(moveStep[kind], "node:22", "a tag of a supported release")}, false},
+			{"rule 2 waits", build("node:22", wait), EffortWaitRebuild, "Wait for a new copy of node:22", []string{waitStep}, false},
+		}
+		for _, tt := range tests {
+			t.Run(kind+" "+tt.name, func(t *testing.T) {
+				got := Build(tt.fs)
+				if len(got) != 1 || got[0].Entry == nil || got[0].Entry.Entry != kind {
+					t.Fatalf("things = %q, want one %s entry", ids(got), kind)
+				}
+				th := got[0]
+				if th.Effort.Code != tt.effort || th.Action.Title != tt.title {
+					t.Errorf("effort %q, title %q; want %q, %q", th.Effort.Code, th.Action.Title, tt.effort, tt.title)
+				}
+				if th.Effort.Label == "" {
+					t.Errorf("effort %q has no label", th.Effort.Code)
+				}
+				if tt.steps != nil && !slices.Equal(th.Action.Steps, tt.steps) {
+					t.Errorf("steps = %q, want %q", th.Action.Steps, tt.steps)
+				}
+				if tt.command {
+					if len(th.Entry.Commands) == 0 || th.Entry.Commands[0].Command != pullEffort[kind].command {
+						t.Errorf("commands = %+v, want the pull %q first", th.Entry.Commands, pullEffort[kind].command)
+					}
+					return
+				}
+				if len(th.Entry.Commands) != 0 || th.Action.Command != "" {
+					t.Errorf("commands = %+v, action command %q; want none", th.Entry.Commands, th.Action.Command)
+				}
+			})
+		}
+	}
+
+	t.Run("rule 2 on some flaws only keeps the pull", func(t *testing.T) {
+		c := used("node:22", "openssl", uses[EntryContainers]("node:22"))
+		got := Build([]finding.Finding{
+			fnd(c, "CVE-1", feed.SeverityHigh, fix("3.0.13"), wait),
+			fnd(c, "CVE-2", feed.SeverityHigh, fix("3.0.13")),
+		})
+		if len(got) != 1 || got[0].Effort.Code != EffortPull || len(got[0].Entry.Commands) == 0 || got[0].Entry.Commands[0].Command != "docker pull 'node:22'" {
+			t.Errorf("things = %+v, want the pull with its command", got)
+		}
+	})
+	t.Run("an unused image keeps its docker rmi", func(t *testing.T) {
+		u := inventory.DockerUse{Use: inventory.UseUnused, Pull: "node:16", Tags: []string{"node:16"}}
+		got := Build([]finding.Finding{fnd(used("node:16", "openssl", u), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move("node:22"))})
+		if len(got) != 1 || got[0].Entry.Entry != EntryUnused || got[0].Effort.Code != EffortRemove {
+			t.Errorf("things = %+v, want the unused entry with effort remove", got)
+		}
+	})
+	t.Run("a flaw with no fix stays in no_fix", func(t *testing.T) {
+		got := Build([]finding.Finding{fnd(used("node:16", "glibc", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, noFixYet, move("node:22"))})
+		if len(got) != 1 || got[0].Entry.Entry != EntryNoFix || got[0].Effort.Code != EffortNoFix {
+			t.Errorf("things = %+v, want the no_fix entry", got)
+		}
+	})
+	t.Run("only unknown fixes check the advisory", func(t *testing.T) {
+		got := Build([]finding.Finding{fnd(used("node:22", "openssl", uses[EntryContainers]("node:22")), "CVE-1", feed.SeverityHigh, unknownFix, wait)})
+		if len(got) != 1 || got[0].Effort.Code != EffortCheckAdvisory || len(got[0].Entry.Commands) != 0 {
+			t.Errorf("things = %+v, want check_advisory", got)
+		}
+	})
+	t.Run("the from_tag entry of the line does not change", func(t *testing.T) {
+		rebuild := func(f *finding.Finding) {
+			f.Action = finding.Action{Type: finding.ActionRebuildImage, Title: "Rebuild on node:22", Steps: []string{"Change FROM node:16 to FROM node:22 in " + df + "."}}
+		}
+		got := Build([]finding.Finding{fnd(fromBase(df, "node:16", inventory.StageShipped), "eol:nodejs:16", feed.SeverityUnknown, eol, rebuild)})
+		if len(got) != 1 || got[0].Entry.Entry != EntryFromTag || got[0].Effort.Code != EffortCodeChange || got[0].Action.Title != "Rebuild on node:22" {
+			t.Errorf("things = %+v, want the from_tag entry as before", got)
+		}
+	})
+}
