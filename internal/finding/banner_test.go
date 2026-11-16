@@ -1,28 +1,6 @@
 package finding
 
-import (
-	"strconv"
-	"testing"
-)
-
-// The title of several alerts has no "Flare" (macOS prints the app name above
-// it), no period and no time word that reads like a tab: "now" (the owner's
-// words, ruling R703). The body names the top alert, as before.
-func TestBannerOfSeveralAlertsSaysNow(t *testing.T) {
-	a := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Malicious: true}
-	b := Notification{VulnID: "CVE-1", Title: "Attackers use a flaw in Foo.", Exploited: true}
-	for _, n := range []int{2, 12} {
-		in := []Notification{a, b}
-		for len(in) < n {
-			in = append(in, Notification{VulnID: "CVE-9", Title: "x", Exploited: true})
-		}
-		want := strconv.Itoa(n) + " problems need action now"
-		got := BannerFor(in)
-		if got == nil || got.Title != want || got.Count != n || got.Body != a.Title+", and "+strconv.Itoa(n-1)+" more." {
-			t.Errorf("%d alerts: banner = %+v, want title %q", n, got, want)
-		}
-	}
-}
+import "testing"
 
 func TestOneBannerPerScan(t *testing.T) {
 	malicious := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Action: "Remove it.", Malicious: true}
@@ -42,6 +20,16 @@ func TestOneBannerPerScan(t *testing.T) {
 		b := BannerFor([]Notification{kev})
 		if b == nil || b.Title != kev.Title || b.Body != kev.Action || b.Count != 1 {
 			t.Fatalf("banner = %+v", b)
+		}
+	})
+	// The title of several alerts has no "Flare" (macOS prints the app name
+	// above it), no period and no word that reads like a tab: "now" (the
+	// owner's words, ruling R703).
+	t.Run("two alerts say now in the title", func(t *testing.T) {
+		b := BannerFor([]Notification{kev, malicious})
+		want := Banner{Title: "2 problems need action now", Body: malicious.Title + ", and 1 more.", Count: 2}
+		if b == nil || *b != want {
+			t.Fatalf("banner = %+v, want %+v", b, want)
 		}
 	})
 	t.Run("three alerts group under the malicious one", func(t *testing.T) {

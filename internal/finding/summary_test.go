@@ -411,3 +411,34 @@ func TestAPulledImageThatWaitsIsNotInTheSummary(t *testing.T) {
 		t.Errorf("summary = %+v, recorded %v; want no item for a finding that waits", s, rec)
 	}
 }
+
+// TestTheSummaryNamesTheMostUrgentOpenItem checks Summary.Top, which the
+// weekly reminder shows (ruling R703): the action of the first open due item
+// in the order of a summary, told or not, so a weekly summary with nothing
+// new still has one. The exploited Safari item has the highest notify ID of
+// the three, so only the rank puts it first, and it alerts, so only the open
+// list holds it.
+func TestTheSummaryNamesTheMostUrgentOpenItem(t *testing.T) {
+	safari := appVuln("Safari", "CVE-2026-9000", "18.0", feed.SeverityCritical, true)
+	fs := append(summaryFindings(), safari)
+	told := rowsOf(fs, ChannelSummary, day0.Add(-30*24*time.Hour))
+	cases := []struct {
+		name string
+		fs   []Finding
+		sent map[string]Sent
+		last time.Time
+		want string
+	}{
+		{"the exploited item outranks the two critical ones", fs, nil, time.Time{}, "Update Safari to 18.0"},
+		{"a weekly summary with nothing new", fs, told, day0.Add(-8 * 24 * time.Hour), "Update Safari to 18.0"},
+		{"the critical items alone, first by notify ID", summaryFindings(), nil, time.Time{}, "Update lodash to 4.17.21"},
+		{"nothing open", nil, nil, time.Time{}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if s, _ := BuildSummary(c.fs, c.sent, c.last, day0); s.Top != c.want {
+				t.Errorf("Top = %q, want %q (summary %+v)", s.Top, c.want, s)
+			}
+		})
+	}
+}

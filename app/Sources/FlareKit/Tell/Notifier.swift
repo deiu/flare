@@ -85,7 +85,7 @@ public struct NotificationContent: Sendable, Equatable {
 
     /// init makes a notification from its parts.
     public init(
-        id: String, thread: String, title: String, body: String, thingID: Thing.ID?, kind: NotificationKind = .alert
+        id: String, thread: String, title: String, body: String, thingID: Thing.ID?, kind: NotificationKind
     ) {
         self.id = id
         self.thread = thread

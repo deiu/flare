@@ -98,8 +98,9 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 // SummaryRank (ties by notify ID), for the weekly reminder (ruling R703). It
 // builds the items of every open candidate, told or not, with the same code
 // as the new ones, so the name is the action that a notification would give.
-// A closing period goes, because the banner adds its own after the name. The
-// groups are copied, because buildNotifications sorts the slices it reads.
+// A closing period goes, because the banner adds its own after the name.
+// buildNotifications sorts the slices it reads, so the caller gives it groups
+// of their own, apart from the ones that BuildSummary builds the new items from.
 func topOpen(open map[string][]Finding, active []Finding, now time.Time) string {
 	if len(open) == 0 {
 		return ""

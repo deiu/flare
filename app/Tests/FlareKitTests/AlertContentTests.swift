@@ -113,18 +113,6 @@ private func decodedThings() throws -> [Thing] {
     #expect(many.id != first.id)
 }
 
-@Test func theEngineBlindAlertOpensTheMainView() throws {
-    // The engine's "Flare cannot see" alert has no finding keys, so it never
-    // meets a thing, although every thing has keys. It opens the Health page
-    // (the owner's click, ruling R703); `aBlindAlertOpensHealth` checks that.
-    let output = try scanOutput(
-        alerts: [alertJSON("flare:blind", keys: [])],
-        banner: #"{"title": "No scan has finished for 3 days", "body": "Flare can miss new problems. The Health page says why.", "count": 1}"#)
-    let content = try #require(scanNotification(output))
-    #expect(content.id == "alert.flare:blind")
-    #expect(content.thingID == nil)
-}
-
 @Test func aSummaryThatIsNotDueGivesNoNotification() throws {
     let summary = try decodeSummary(Data(#"{"due": false, "weekly": false, "new": null, "open": 2}"#.utf8))
     #expect(summaryNotification(summary, things: try decodedThings()) == nil)
@@ -253,6 +241,10 @@ func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, 
         alerts: [alertJSON("flare:blind", keys: [])],
         banner: #"{"title": "No new security data for 3 days", "body": "Flare can miss new problems. The Health page says why.", "count": 1}"#)
     let engine = try #require(scanNotification(output))
+    // It has no finding keys, so it never meets a thing, although every
+    // thing has keys; its ID is the alert's, as for any single alert.
+    #expect(engine.id == "alert.flare:blind")
+    #expect(engine.thingID == nil)
     #expect(engine.kind == .health)
     #expect(engine.target == .health)
 
