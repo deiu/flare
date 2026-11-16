@@ -323,6 +323,26 @@ func TestReleaseBuildStops(t *testing.T) {
 			check: logIsEmpty,
 		},
 		{
+			// The refusal comes before the notarization, which costs an upload
+			// to Apple; a number is no account either.
+			name: "a config with no ed_account", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_public_key": "PUBLICKEYBASE64="}`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "config without an account")
+			},
+			check: logIsEmpty,
+		},
+		{
+			name: "an ed_account that is a number", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": 7, "ed_public_key": "PUBLICKEYBASE64="}`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "config with a number as the account")
+			},
+			check: logIsEmpty,
+		},
+		{
 			name: "a version with two numbers", version: "1.2",
 			check: logIsEmpty,
 		},

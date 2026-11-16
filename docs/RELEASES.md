@@ -38,9 +38,10 @@ does them)**:
    step 6). Without it the zone's browser cache of 4 hours replaces the short
    times below.
 3. Make the Sparkle key with `generate_keys`, give the public key to the agent
-   for `release/config.json`, then export it once with `generate_keys -x`,
-   keep the file in the password manager, delete the file, and import it on the
-   backup Mac with `generate_keys -f`.
+   for `release/config.json`, then export it once with `generate_keys --account
+   <account> -x ~/Desktop/flare-sparkle-<account>.key` (never in the repo
+   folder), keep the file in the password manager, import it on the backup Mac
+   with `generate_keys --account <account> -f <file>`, and then delete the file.
 4. Check that "Developer ID Application" of team `9NH9RD9DM5` is in the
    keychain, and make the notary profile once: `xcrun notarytool
    store-credentials flare-notary`.
@@ -121,7 +122,8 @@ of the last release for up to 5 minutes. The requests carry the User-Agent
   (R679) **(my call)**.
 - Rotation: `/release rotate`. It makes a new key (`generate_keys --account
   flare-<n>`), puts the public key and account in `release/config.json`,
-  commits that as "Rotate the Sparkle key", and then makes a normal release
+  commits that as "Rotate the Sparkle key" (the first rotation uses the account
+  `flare-2`, the next `flare-3`), and then makes a normal release
   signed with the new key. `scripts/release-build.sh` passes the account of
   `release/config.json` to `sign_update`. Export the new key once and keep it
   (step 3 of section 2).
@@ -194,6 +196,15 @@ Source: the 2.6.4 headers and checkout (`Sparkle/SUUpdateValidator.m`,
   `com.apple.security.cs.disable-library-validation`, so that it can load
   Sparkle (R708). A build with an identity or `--notarize` (also `--release`)
   refuses that entitlement and checks the signed result.
+
+- The notary profile check of `/release` sends no request to Apple: `security
+  find-generic-password -s com.apple.gke.notary.tool -a
+  com.apple.gke.notary.tool.saved-creds.flare-notary`, with no `-g` and no `-w`,
+  so it prints attributes only. The item name comes from strings in the local
+  `notarytool` binary and is not in Apple's documentation, so it is inferred. A
+  non-zero exit means "not proven here", not "missing": a profile stored with
+  `--sync` or in another keychain file is not seen. The build checks the profile
+  at the notarization.
 
 ## 7. The release files in the repo
 

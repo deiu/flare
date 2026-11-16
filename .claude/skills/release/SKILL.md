@@ -9,7 +9,8 @@ disable-model-invocation: true
 Only the owner starts this skill. It is the one exception to the landmines
 "Notarizing uploads the app to Apple" and "Cloudflare is the owner's" of
 `AGENTS.md` (R683). Before the owner's "go" (step 4) it runs local checks
-only. After the "go" it may run `scripts/release-build.sh` (uploads to
+only: no request goes to Apple or to Cloudflare (the Swift build may download
+Sparkle from GitHub once). After the "go" it may run `scripts/release-build.sh` (uploads to
 Apple) and `bin/flare-release upload` (sends the release files to the bucket
 `flare-downloads` and HEAD requests to `downloads.flarescan.dev`). It never
 touches the feed bucket, the feed domain, Wrangler or the feed key. The
@@ -28,12 +29,21 @@ no em dashes. Tell the owner which step runs.
   in the bucket and which are not (the order is `Flare-<version>.dmg`,
   `notes/<version>.html`, `Flare.dmg`, `appcast.xml`). A release is live only
   when `appcast.xml` is in the bucket.
-- Then stop. Do not retry by yourself. Tell the owner to run `/release` again:
-  a rerun is safe (see "Rerun").
+- When the exit code of `upload` is 2, it refused (a versioned file in the
+  bucket has other bytes, or the bucket names a higher build). A rerun repeats
+  the refusal. Tell the owner so; the way out is a new version, or the owner's
+  own look at the bucket.
+- When only the public check fails (every file is in the bucket but an address
+  does not answer), the release is live. Tell the owner, and run step 10 after
+  the addresses answer.
+- Then stop. Do not retry by yourself. For a build failure or a network
+  failure, tell the owner to run `/release` again: a rerun is safe (see
+  "Rerun").
 
-## Step 1: check this Mac (no request is sent)
+## Step 1: check this Mac (no request to Apple or Cloudflare)
 
-Stop at the end of this step, with one line for each part that is missing.
+When a part is missing, stop at the end of this step, with one line for each
+missing part.
 
 - `git status --porcelain` prints nothing, and `git branch --show-current`
   is `main`.
@@ -42,11 +52,14 @@ Stop at the end of this step, with one line for each part that is missing.
   its mode, the record; it sends no request).
 - `security find-identity -v -p codesigning` lists a "Developer ID
   Application" identity of team `9NH9RD9DM5`.
-- The notary profile `flare-notary` is in the keychain. No local command is
-  confirmed for this; `xcrun notarytool history --keychain-profile
-  flare-notary` proves it but sends a request to Apple, so use it only when
-  the owner agrees. Else say that the profile is not checked here and that the
-  build checks it at the notarization.
+- The notary profile `flare-notary` is in the keychain: run `security
+  find-generic-password -s com.apple.gke.notary.tool -a
+  com.apple.gke.notary.tool.saved-creds.flare-notary >/dev/null 2>&1` (no
+  `-g` and no `-w`, so it never prints the secret). Exit 0 means present. Any
+  other exit is not a stop: say the one line "the notary profile flare-notary
+  is not proven here; the build checks it after go", and the owner decides
+  whether to go on. (A profile stored with `--sync` or in another keychain
+  file is not seen by this command.)
 - The Sparkle key: `app/.build/artifacts/sparkle/Sparkle/bin/generate_keys
   --account <ed_account> -p` prints the `ed_public_key` of
   `release/config.json` (read both from `release/config.json`). Run
@@ -55,7 +68,14 @@ Stop at the end of this step, with one line for each part that is missing.
 
 ## Step 2: the version
 
-Read the last tag: `git describe --tags --abbrev=0 --match
+First look for a prepared release: a folder `build/release/<v>/` that holds
+`appcast.xml`, with `<v>` higher than the last tag. When there is one, this is
+a rerun: take `<v>` as the version (the owner confirms it), skip step 3, never
+write `notes.txt`, and in step 4 show the notes of that `notes.txt` as they
+are, and say that they are published with this version and cannot change. Then
+go to step 8.
+
+Otherwise read the last tag: `git describe --tags --abbrev=0 --match
 'v[0-9]*.[0-9]*.[0-9]*'`. Propose the next version (a patch for fixes only,
 a minor for a new feature). The owner confirms the number. With no tag, the
 version is `0.1.0`, and its notes say what Flare does.
@@ -64,8 +84,8 @@ version is `0.1.0`, and its notes say what Flare does.
 
 Read `git log v<last>..HEAD`. Write one line for each feature or other
 important change, and all fixes in one line, "Bug fixes". Leave out commits
-that only touch tests, docs, `internal/source`, the pipeline, `deploy/` or
-`.github/`. Write for a person who uses Flare, in simplified technical
+that only touch tests, docs, `internal/source`, the pipeline, `deploy/`,
+`.github/`, `release/` or `site/`. Write for a person who uses Flare, in simplified technical
 English, one idea per line. For `0.1.0` write a short text that says what
 Flare does, not a list of commits. Write the notes to
 `build/release/<version>/notes.txt` (Git ignores `build/`, so the tree stays
@@ -100,8 +120,10 @@ output to the owner.
    site/index.html`, then commit with the message "Release Flare
    <version>". Add no co-author line.
 4. Tag the built commit, not this commit: take `commit` of the last entry of
-   `release/releases.json`, then `git tag -a v<version> <that commit> -m
-   "Flare <version>"`.
+   `release/releases.json` (a `git describe` name, such as `v0.1.0-3-g1a2b3c4`),
+   resolve it with `git rev-parse --verify "<commit>^{commit}"`, check that
+   `git merge-base --is-ancestor <hash> HEAD` succeeds, then `git tag -a
+   v<version> <full hash> -m "Flare <version>"`.
 5. Push the commit and the tag. When `git push` over SSH fails with
    "Permission denied (publickey)", use the HTTPS fallback of `AGENTS.md`:
    `git -c credential.helper= -c credential.helper='!gh auth git-credential'
@@ -114,7 +136,8 @@ output to the owner.
 ## Rerun
 
 When `build/release/<version>/appcast.xml` exists, the release is prepared:
-skip steps 5 to 7 and go to step 8. Never build a prepared version again
+skip steps 3 and 5 to 7 (the notes are published with this version; never
+write them again) and go to step 8. Never build a prepared version again
 (`scripts/release-build.sh` refuses it). A folder without `appcast.xml` is
 built again, and `notes.txt` stays. `bin/flare-release upload` skips a
 versioned file that has the same bytes in the bucket, and stops when the
@@ -128,18 +151,24 @@ change of the Developer ID certificate or of the EdDSA key in one update,
 never both (`docs/RELEASES.md`).
 
 1. Stop when the Developer ID certificate also changed since the last
-   release (compare the `certificate_sha256` of the last entry of
-   `release/releases.json` with the certificate of the identity). `prepare`
+   release: compare the `certificate_sha256` of the last entry of
+   `release/releases.json` with the SHA-256 hash that `security
+   find-certificate -a -c "Developer ID Application" -Z` prints for the
+   certificate of the identity that `security find-identity -v -p codesigning`
+   lists first for team `9NH9RD9DM5` (the one that the build picks). `prepare`
    refuses such a release anyway.
-2. Make the new key with `generate_keys --account flare-<n>`, where `<n>` is
-   the next number (the first key is the account `ed25519`). It prints the
-   public key.
+2. Make the new key with `generate_keys --account flare-<n>`. The first key
+   is the account `ed25519`; the first rotation uses `flare-2`, the next
+   `flare-3`, and so on (`<n>` is one more than the count of keys so far). It
+   prints the public key.
 3. Put the new public key and account in `release/config.json`
    (`ed_public_key`, `ed_account`) and commit it ("Rotate the Sparkle key")
    before step 5, because the build refuses a tree with changes.
 4. Remind the owner to export the new key once with `generate_keys --account
-   flare-<n> -x <file>`, keep the file in the password manager, delete the
-   file, and import it on the backup Mac with `generate_keys --account flare-<n> -f <file>`.
+   flare-<n> -x ~/Desktop/flare-sparkle-flare-<n>.key` (never in the repo
+   folder), keep the file in the password manager, import it on the backup Mac
+   with `generate_keys --account flare-<n> -f <file>`, and then delete the file.
+   An agent never runs `-x` or `-f`.
 5. Continue with the normal release. This release is built with the new key
    and signed with it.
 

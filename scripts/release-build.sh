@@ -83,7 +83,7 @@ fi
 
 # The account of the Sparkle key in the login keychain. After a key rotation
 # it is not Sparkle's default, so sign_update must be told which key to use.
-account="$(plutil -extract ed_account raw -o - release/config.json 2>/dev/null)" || account=""
+account="$(plutil -extract ed_account raw -expect string -o - release/config.json 2>/dev/null)" || account=""
 if [ -z "$account" ]; then
 	echo "error: release/config.json has no ed_account" >&2
 	exit 1
