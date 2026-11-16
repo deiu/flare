@@ -780,12 +780,19 @@ extension PopoverCommand {
 /// arrow means only "Check again" (proposal 5.2).
 struct ScanNowButton: View {
     let scanning: Bool
+    /// The words of the button: "Scan now" in the popover header, and
+    /// "Scan Now" in the Health tab, as the gear menu writes it (R692).
+    var words = "Scan now"
+    /// The look and size of the button: plain in the header, neutral in a
+    /// row of the Health tab, as mockup 6.4 draws it.
+    var look: FlareButtonStyle.Look = .plain
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Text("Scan now")
+                Text(words)
                     .opacity(scanning ? 0 : 1)
                 HStack(spacing: 5) {
                     // The spinner exists only while a scan runs, so it never
@@ -809,9 +816,9 @@ struct ScanNowButton: View {
         // The plain look: words only, because Scan now is the quiet act of
         // the header (R691). While a scan runs the button is disabled, and
         // keeps its full opacity so the spinner stays readable.
-        .buttonStyle(FlareButtonStyle(.plain, dimsWhenDisabled: false))
+        .buttonStyle(FlareButtonStyle(look, size: size, dimsWhenDisabled: false))
         .disabled(scanning)
-        .accessibilityLabel(scanning ? "Scanning" : "Scan now")
+        .accessibilityLabel(scanning ? "Scanning" : words)
     }
 
     /// The side of a small system spinner, in points.
@@ -878,8 +885,10 @@ struct GearMenu: View {
 /// CappedScroll is as tall as its content up to its cap, and scrolls
 /// beyond it. A plain ScrollView in a MenuBarExtra window does not size to
 /// its content, so the height is set here. The cap is `maxHeight`, plus the
-/// ideal height of `capBase` when one is given: the Health tab gives its
-/// Last scan section there, so its cap follows that section (R380).
+/// ideal height of `capBase` when one is given. The Health tab gave its
+/// Last scan section there (R380) until it became a form (SettingsForm,
+/// R701), and no view gives a base or `shrinks` now; their removal is a
+/// change of its own.
 ///
 /// The height and the cap come from ideal heights in the same layout pass
 /// (CappedHeight), not from a measure that a later pass stores. A stored
@@ -891,7 +900,7 @@ struct GearMenu: View {
 /// it has laid out its rows.
 ///
 /// With `shrinks`, it also takes less height when its container has less,
-/// and scrolls in that height. The Health tab needs this: R296 saw a
+/// and scrolls in that height. The Health tab needed this: R296 saw a
 /// Settings window that takes the height of a tab when the tab shows and
 /// does not grow later, so when the tab grows there, the tab must give up
 /// height, and only a scroll can do so without hiding words (R380). Its

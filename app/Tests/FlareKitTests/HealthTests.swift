@@ -208,8 +208,8 @@ func withNoOutputTheTabSaysWhatFlareKnows(name: String, state: Screen.State, noS
 // make it newer. A scan that is overdue, or a later scan that gave no output
 // (it failed, or met the lock), says nothing about the publisher: the sync
 // may be what failed. A stale shard means that the sync failed for part of
-// the data. In those cases "Scan now" can help. Fresh data needs no cause,
-// and a stale shard on fresh data has its own part ("Data not updated").
+// the data. In those cases a scan can help. Fresh data needs no cause, and
+// healthProblems gives a stale shard on fresh data its own row.
 @Test(arguments: [
     ("fresh data after a recent scan", 1.0, 2.0, false, false, "none"),
     ("a stale shard on fresh data", 1.0, 2.0, true, false, "none"),
@@ -259,9 +259,6 @@ func oldDataSaysWhyItIsOld(
     default:
         #expect(causes == [], "\(name)")
     }
-    // "Scan now" shows only when a scan can help: never for a feed that
-    // only its publisher can make newer.
-    #expect(offersScanNow(causes) == (expect == "no scan" || expect == "publisher and parts"), "\(name)")
 }
 
 // The presenter remembers that a scan after the shown output gave no
@@ -397,9 +394,6 @@ func theFeedTimesSayWhyTheDataIsOld(
     default:
         #expect(causes == [], "\(name)")
     }
-    // A scan finds the same expired feed, so "Scan now" shows only for a
-    // read that failed, a later scan with no output or a stale shard.
-    #expect(offersScanNow(causes) == ["not read", "no scan", "expired and parts"].contains(expect), "\(name)")
 }
 
 /// hoursAgo turns the hours of a row into seconds; -1 and 1 stand for one
@@ -480,11 +474,12 @@ func theFeedLineNamesTheHostOrAFolder(name: String, source: String?, line: Strin
     #expect(feedLine(page) == line, "\(name)")
 }
 
-// The Health tab names why the last scan ran, but only for the scan that the
+// The Health tab says why the last scan ran, but only for the scan that the
 // app saved the reasons with: a scan from a terminal or an agent has another
-// time and shows no reason.
+// time and shows no reason. The words are the value of a row, so the first
+// one starts with a capital.
 @Test(arguments: [
-    ("the same time gives the words in order", true, [ScanReason.code, .feed], "Reason: new feed data, a repo changed"),
+    ("the same time gives the words in order", true, [ScanReason.code, .feed], "New feed data, a repo changed"),
     ("another time gives none", false, [.feed], nil),
     ("no record gives none", true, nil, nil),
 ] as [(String, Bool, [ScanReason]?, String?)])
@@ -493,7 +488,7 @@ func theReasonLineShowsOnlyForTheScanItWasSavedWith(
 ) {
     let scan = Date(timeIntervalSince1970: 1_793_000_000)
     let record = reasons.map { ScanReasonRecord(generated: sameTime ? scan : scan.addingTimeInterval(60), reasons: $0) }
-    #expect(reasonLine(record, lastScan: scan) == line, "\(row)")
+    #expect(reasonWords(record, lastScan: scan) == line, "\(row)")
 }
 
 @Test func aRecordSavedAndLoadedWithAFractionOfASecondStillEqualsTheScanTime() {
@@ -501,7 +496,7 @@ func theReasonLineShowsOnlyForTheScanItWasSavedWith(
     let store = DictStore()
     ScanReasonRecord(generated: scan, reasons: [.docker]).save(to: store)
     let loaded = ScanReasonRecord.load(from: store)
-    #expect(reasonLine(loaded, lastScan: scan) == "Reason: Docker")
+    #expect(reasonWords(loaded, lastScan: scan) == "Docker")
 }
 
 @Test func theSwitchIsOnUntilThePersonTurnsItOff() {
@@ -511,4 +506,182 @@ func theReasonLineShowsOnlyForTheScanItWasSavedWith(
     #expect(!EventScanSetting.isOn(in: store))
     EventScanSetting.set(true, in: store)
     #expect(EventScanSetting.isOn(in: store))
+}
+
+/// verdictCase gives the page of one row of the verdict and problem tests,
+/// 2 hours after a scan on data `feedDays` old, and the time to read it at.
+private func verdictCase(
+    feedDays: Double, failedAreas: [String] = [], errors: [String] = [], stale: [String: String] = [:]
+) throws -> (output: ScanOutput, now: Date) {
+    let generated = try healthOutput().generated
+    let now = generated.addingTimeInterval(2 * 3_600)
+    let feed = ISO8601DateFormatter().string(from: now.addingTimeInterval(-feedDays * Presenter.secondsPerDay))
+    let output = try healthOutput(failedAreas: failedAreas, errors: errors, feedGenerated: feed, stale: stale)
+    return (output, now)
+}
+
+// The verdict (R701) keeps the three lights of R309, and its sentence
+// follows the light and the problems: red, or any problem, needs attention;
+// green or yellow with no problem is working. A yellow light alone is data
+// that starts to age, which is no problem yet (the proposal's open question
+// 2). Before an output there is no light, and Flare never says that it
+// works when it has no result to show.
+@Test(arguments: [
+    ("green and no problem", 0.5, [String](), [String](), Freshness?.some(.fresh), "Flare is working", 0),
+    ("yellow and no problem", 2.0, [], [], .aging, "Flare is working", 0),
+    ("red: old data is a problem", 6.0, [], [], .stale, "Flare needs attention", 1),
+    ("green with a failed part", 0.5, ["docker"], [], .fresh, "Flare needs attention", 1),
+    ("green with a failed part and errors", 0.5, ["docker"], ["code: x: bad"], .fresh, "Flare needs attention", 2),
+    ("no output", nil, [], [], nil, "", 0),
+] as [(String, Double?, [String], [String], Freshness?, String, Int)])
+func theVerdictFollowsTheLightAndTheProblems(
+    name: String, feedDays: Double?, failedAreas: [String], errors: [String], light: Freshness?, words: String,
+    count: Int
+) throws {
+    var page = healthPage(nil)
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    if let feedDays {
+        let made = try verdictCase(feedDays: feedDays, failedAreas: failedAreas, errors: errors)
+        page = healthPage(made.output)
+        now = made.now
+    }
+    let problems = healthProblems(page: page, screen: Screen.initial, now: now)
+    #expect(problems.count == count, "\(name)")
+    let verdict = healthVerdict(page: page, problems: problems, laterScanGaveNoOutput: false, now: now)
+    #expect(verdict.light == light, "\(name)")
+    if words.isEmpty {
+        #expect(verdict.words != "Flare is working", "\(name)")
+    } else {
+        #expect(verdict.words == words, "\(name)")
+    }
+    switch count {
+    case 0: #expect(verdict.line == nil, "\(name)")
+    case 1: #expect(verdict.line == "1 problem. Flare can miss a recent flaw.", "\(name)")
+    default: #expect(verdict.line == "\(count) problems. Flare can miss a recent flaw.", "\(name)")
+    }
+}
+
+/// ProblemTag is the kind of a problem row without its values, so a row of
+/// the table names the kinds in order.
+private enum ProblemTag: Equatable {
+    case data, partFailed, errors, lastScanFailed
+}
+
+private func tag(_ kind: HealthProblemKind) -> ProblemTag {
+    switch kind {
+    case .data: .data
+    case .partFailed: .partFailed
+    case .errors: .errors
+    case .lastScanFailed: .lastScanFailed
+    }
+}
+
+// Each kind of problem is one row, in the order data, part, errors, last
+// scan, and each row opens to the raw lines of today. Nothing that the tab
+// showed before goes away: a stale shard on data that is not old still has
+// its row (the old "Data not updated"), and a footer error with no raw text,
+// such as a locked scan, still shows its words.
+@MainActor
+@Test(arguments: [
+    "two failed areas", "errors and a failed scan", "a stale shard on fresh data", "every kind on old data",
+    "a locked scan",
+])
+func eachProblemKindIsOneRow(name: String) throws {
+    let errors = ["code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input", #"docker: image "web": bad"#]
+    var feedDays = 0.5
+    var failedAreas: [String] = []
+    var lines: [String] = []
+    var stale: [String: String] = [:]
+    switch name {
+    case "two failed areas": failedAreas = ["mac", "docker"]
+    case "errors and a failed scan": lines = errors
+    case "a stale shard on fresh data": stale = ["npm": "download failed: connection reset"]
+    case "every kind on old data":
+        feedDays = 6
+        failedAreas = ["docker"]
+        lines = errors
+    default: break
+    }
+    let (output, now) = try verdictCase(feedDays: feedDays, failedAreas: failedAreas, errors: lines, stale: stale)
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: now)
+    switch name {
+    case "errors and a failed scan", "every kind on old data":
+        presenter.apply(.failed("feedsync: read manifest: offline"), now: now)
+    case "a locked scan":
+        presenter.apply(.locked, now: now)
+    default: break
+    }
+    let page = healthPage(output)
+    let problems = healthProblems(page: page, screen: presenter.screen, now: now)
+    switch name {
+    case "two failed areas":
+        #expect(problems.map { tag($0.kind) } == [.partFailed])
+        #expect(problems.first?.detail.count == 2)
+    case "errors and a failed scan":
+        #expect(problems.map { tag($0.kind) } == [.errors, .lastScanFailed])
+        #expect(problems.first?.kind == .errors(count: 2))
+        #expect(problems.first?.detail == errors)
+        #expect(problems.last?.detail == ["feedsync: read manifest: offline"])
+    case "a stale shard on fresh data":
+        #expect(problems.map(\.kind) == [.data(.partsNotUpdated)])
+        #expect(problems.first?.detail == ["npm: download failed: connection reset"])
+    case "every kind on old data":
+        // The failed scan after the output means that Flare cannot blame
+        // the publisher (R297), so the data row is the scan that did not
+        // finish.
+        #expect(problems.map { tag($0.kind) } == [.data, .partFailed, .errors, .lastScanFailed])
+        #expect(problems.first?.kind == .data(.notScannedSince(try #require(page.lastScan))))
+    default:
+        #expect(problems.map { tag($0.kind) } == [.lastScanFailed])
+        #expect(problems.first?.words == presenter.screen.footerError)
+        #expect(problems.first?.detail == [])
+    }
+}
+
+// No reason code shows as text (R701): a reason with a sentence shows the
+// sentence, and one with none, from a newer engine, shows "Other reasons".
+// The count of each row is the count of its inputs.
+@Test func noReasonCodeShowsAsText() throws {
+    let page = healthPage(
+        try healthOutput(
+            notChecked: [
+                entry("com.example.one", "not_in_mapping"), entry("com.example.two", "not_in_mapping"),
+                entry("/Users/me/dev/old", "folder_not_found_v2"),
+            ],
+            texts: ["not_in_mapping": "Flare does not know which reports apply."]))
+    let rows = notCheckedRows(page: page, sentence: page.sentence(of:))
+    #expect(rows.map(\.reason) == ["not_in_mapping", "folder_not_found_v2"])
+    #expect(rows.map(\.words) == ["Flare does not know which reports apply.", "Other reasons"])
+    #expect(rows.map(\.count) == [2, 1])
+    for row in rows {
+        #expect(!row.words.contains(row.reason))
+    }
+}
+
+// "Copy the technical details" gives one text for a report with every raw
+// line of the tab: the error lines, the stale shards with their reasons, the
+// failed areas, the raw text of a failed scan, the feed source and times,
+// and each input that Flare did not check with its place and reason code.
+@MainActor
+@Test func theTechnicalDetailsHoldEveryRawLine() throws {
+    let errors = ["code: /Users/me/dev/my app/package-lock.json: unexpected end of JSON input"]
+    let output = try healthOutput(
+        failedAreas: ["docker"], errors: errors,
+        notChecked: [entry("com.example.tool", "not_in_mapping", location: "/Applications/Tool.app")],
+        texts: ["not_in_mapping": "Flare does not know which reports apply."],
+        feedGenerated: "2026-10-29T06:00:00Z", stale: ["npm": "download failed: connection reset"],
+        feedSource: "feed.example.org")
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(2 * 3_600)
+    presenter.apply(.output(output), now: now)
+    presenter.apply(.failed("feedsync: read manifest: offline"), now: now)
+    let text = technicalDetails(page: healthPage(output), screen: presenter.screen, now: now)
+    for line in errors + [
+        "npm: download failed: connection reset", "The Docker scan did not finish.", "feedsync: read manifest: offline",
+        "com.example.tool",
+        "/Applications/Tool.app", "not_in_mapping", "feed.example.org", "2026-10-29T06:00:00Z", "2026-11-04T12:00:00Z",
+    ] {
+        #expect(text.contains(line), "missing: \(line)")
+    }
 }

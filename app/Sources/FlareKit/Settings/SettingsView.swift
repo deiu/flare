@@ -123,7 +123,25 @@ struct SettingsForm<Content: View>: View {
     /// The ID of a row that the form brings into view when it shows and
     /// when the ID changes, or nil.
     var scrollTo: AnyHashable?
-    @ViewBuilder let content: () -> Content
+    /// A pane that scrolls on its own terms gets the form's scroll here when
+    /// the form shows and each time `scrollAsk` changes. The Health tab needs
+    /// it: it scrolls a part to the top of the window and then clears the
+    /// ask, so the same part can be asked again later (R676), which a plain
+    /// `scrollTo` would not see as a change.
+    var scrolls: ((ScrollViewProxy) -> Void)?
+    var scrollAsk: AnyHashable?
+    let content: () -> Content
+
+    init(
+        maxHeight: CGFloat = 600, scrollTo: AnyHashable? = nil, scrolls: ((ScrollViewProxy) -> Void)? = nil,
+        scrollAsk: AnyHashable? = nil, @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.maxHeight = maxHeight
+        self.scrollTo = scrollTo
+        self.scrolls = scrolls
+        self.scrollAsk = scrollAsk
+        self.content = content
+    }
 
     var body: some View {
         CappedHeight(maxHeight: maxHeight, shrinks: true) {
@@ -141,6 +159,9 @@ struct SettingsForm<Content: View>: View {
                 .scrollContentBackground(.hidden)
                 .onChange(of: scrollTo, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
+                }
+                .onChange(of: scrollAsk, initial: true) {
+                    scrolls?(proxy)
                 }
             }
         }

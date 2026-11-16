@@ -38,7 +38,7 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - Built, reviewed and pushed on 2026-11-11: Tasks 1 to 9 of `docs/superpowers/plans/2026-11-11-event-scans.md`, the final review and its one fix wave (`bb6c66f`, `bd1135b`, `4edca58`). Go, Swift (369 tests) and Docs pass.
 - The rulings are in `docs/superpowers/rulings.md` (R584 to R602, with the additions of the build); the approved rules that change and the owner's questions are in `docs/DECISIONS.md` section 4, item 21. Among them: the 4-hour timer is gone, so a change of macOS, Safari, a runtime, an extension or an open port can wait up to 24 hours; the header can say "Checked 20 hours ago" on a healthy Mac; while scans fail, a new feed waits for the owed retry (30 minutes), and up to 24 hours when that retry fails too.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4q (with 4o and 4p, the same build).
-- Left, small: the review minors not fixed (the wake order race, a cut Docker stream that gives one scan per feed tick, the exit codes 8 and 9 copied from Go with nothing tying them, `stop()` of the FSEvents source on the caller's thread, `reasonLine` in `Engine/`, a silent default in `SettingsView.init`).
+- Left, small: the review minors not fixed (the wake order race, a cut Docker stream that gives one scan per feed tick, the exit codes 8 and 9 copied from Go with nothing tying them, `stop()` of the FSEvents source on the caller's thread, `reasonWords` (was `reasonLine`) in `Engine/`, a silent default in `SettingsView.init`).
 
 ## 3a. Agent dry run 3 fixes: built, waiting for the owner's check
 

@@ -48,20 +48,18 @@ private func fixturePresenter() throws -> (Presenter, Date) {
     presenter(try decodeScanOutput(Data(contentsOf: engineOutputFixture())))
 }
 
-/// The Health pages of the test: the fixture, and a page long enough to
-/// reach the cap of its scroll, which follows the height of its Last scan
-/// section. General and Code Folders are forms with a capped height of
-/// their own (SettingsForm, R699), which SettingsRenderTests checks; About
-/// asks for the height of its content, and Agent access and Sources have a
-/// fixed height (R296, R420).
+/// The Health pages of the test: the fixture, and a page with its two rows
+/// open, long enough to reach the cap of its form (SettingsForm, R699).
+/// General and Code Folders are forms with a capped height of their own
+/// too, which SettingsRenderTests checks; About asks for the height of its
+/// content, and Agent access and Sources have a fixed height (R296, R420).
 private enum HealthCase: String, CaseIterable, Sendable {
     case fixture, long
 }
 
 // The Health tab asks for its settled height on the first layout pass, so
 // a window that takes its size then is never a strip with only the tab bar
-// (R662). The long page asks for its cap at once, and the cap counts the
-// Last scan section on that pass too.
+// (R662). The long page asks for the cap of its form at once.
 @MainActor
 @Test(arguments: HealthCase.allCases)
 private func theHealthTabAsksForItsSettledHeightOnTheFirstPass(page: HealthCase) async throws {
@@ -70,16 +68,17 @@ private func theHealthTabAsksForItsSettledHeightOnTheFirstPass(page: HealthCase)
         case .fixture: try fixturePresenter()
         case .long: presenter(try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40))
         }
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+    let open: Set<HealthRow> = page == .long ? [.problem("errors"), .notChecked("not_in_mapping")] : []
+    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
         .environment(\.scanNow, ScanNowAction {})
     let first = firstHeight(tab)
     let settled = await settledHeight(tab)
     #expect(first >= 100, "\(page.rawValue): \(first)")
     #expect(abs(first - settled) < 1, "\(page.rawValue): \(first) then \(settled)")
-    // The long page reaches its cap, so it is taller than the padding and
-    // the parts alone (16 + 500): the cap counts the Last scan section.
+    // The long page reaches the cap of its form, 600 points, which a form
+    // that had not measured its open rows would not reach.
     if page == .long {
-        #expect(first > 516, "long: \(first)")
+        #expect(first >= 599, "long: \(first)")
     }
 }
 

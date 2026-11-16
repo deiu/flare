@@ -462,9 +462,10 @@ private struct SettingsPane {
 // itself and on its own would answer 0, so on macOS 15 the window would keep
 // the short frame and open as a strip. A form pane stays on the 800 point
 // high screen of a 13 inch Mac with the window's toolbar, also with 30
-// folders; the Health tab has its own cap (R662). The window may be one
-// point taller than the pane: the empty view measured 402 points in its own
-// host and 403 in the window.
+// folders, and so does the Health form (R699), whose problems pane is under
+// its cap and shows whole. The window may be one point taller than the
+// pane: the empty view measured 402 points in its own host and 403 in the
+// window.
 @MainActor
 @Test(arguments: [
     "general", "general-denied", "folders", "folders-none", "folders-refused", "folders-many", "agent",
@@ -475,14 +476,15 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     let pane = try await SettingsPane(name)
     let shown = await measured(pane.view, act: pane.act).after
     #expect(shown.ideal > 100, "\(name): \(shown.ideal)")
-    if name.hasPrefix("general") || name.hasPrefix("folders") || name.hasPrefix("agent") {
+    let isForm = ["general", "folders", "agent", "health"].contains { name.hasPrefix($0) }
+    if isForm {
         #expect(shown.ideal <= 650, "\(name): \(shown.ideal)")
     }
     #expect(abs(shown.zero - shown.ideal) < 1, "\(name): \(shown.zero) for an offer of 0, \(shown.ideal) ideal")
     #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
     // A form under its cap shows whole in the window: nothing scrolls out of
     // sight.
-    if (name.hasPrefix("general") || name.hasPrefix("folders") || name.hasPrefix("agent")) && name != "folders-many" {
+    if isForm && name != "folders-many" {
         #expect(shown.hidden <= 1, "\(name): \(shown.hidden) points of the form are out of sight")
     }
 }
@@ -617,32 +619,35 @@ private func renderMeasuredImage(
     return (hosting.bounds.size, try #require(rep.cgImage))
 }
 
-// The Health tab (Task 18; ruling R196):
-// - a clean scan on fresh data, with the clear line;
+// The Health tab (Task 18; rulings R196 and R701), with the app's "Scan Now"
+// set:
+// - a clean scan on fresh data, with the clear line under the verdict;
 // - a clean scan on data 2 days old, with the yellow light (R309);
 // - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
-//   which says that the feed's publisher has made no newer feed (R297);
-// - the fixture after a scan that failed as a whole, whose footer error
-//   shows at the top, and which no longer blames the publisher (R297);
-// - a scan with a failed part, a stale shard, error lines, a group of more
-//   than 5 items that folds and a reason code with no sentence;
-// - a scan with 30 error lines and 40 items, which scrolls (R380);
+//   whose problem row says that the feed's publisher has made no newer feed
+//   (R297);
+// - the fixture after a scan that failed as a whole: its problem row, and a
+//   data row that no longer blames the publisher (R297);
+// - a scan with a failed part, a stale shard, error lines, 7 apps and a
+//   reason code with no sentence ("Other reasons");
+// - a scan with 30 error lines and 40 items, with both rows open, which
+//   scrolls at the cap of the pane (R380);
 // - the tab before the first output.
-// And the causes of old data (R297), with the app's "Scan now" set:
+// And the causes of old data (R297), each a problem row:
 // - a feed 6 days old after a scan 2 hours ago: the publisher;
-// - the same with a stale shard, which adds "Scan now";
+// - the same with a stale shard, which adds its row;
 // - a last scan 5 days ago, and a later scan that failed in the sync;
 // - the same while a scan runs.
 // And the feed times of a newer engine (R317, R318), with the feed line
-// under the age line:
+// under "Vulnerability data":
 // - a feed 2 days old from a host that expired 2 hours ago, read by a scan
-//   2 hours ago: red, a warm age line and no "Scan now";
+//   2 hours ago: red, a warm age and the publisher's row;
 // - a feed 6 days old that no sync has read for 5 days, in an output that a
-//   scan without a sync saved 2 hours ago, with "Scan now".
+//   scan without a sync saved 2 hours ago.
 // The fixture renders show "Feed: a folder on this Mac".
-// The freshness light next to "Last scan" (R309) is green in the clean and
-// long renders, yellow in a render on data 2 days old, and red in the other
-// renders with an output.
+// The light of the verdict (R309) is green in the clean and long renders,
+// yellow in a render on data 2 days old, and red in the other renders with
+// an output.
 // The paths are made up.
 @MainActor
 @Test(arguments: [
@@ -662,32 +667,32 @@ private func renderMeasuredImage(
 ])
 func theHealthTabRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter(output)
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+    let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
+    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
         .environment(\.scanNow, ScanNowAction {})
     let size = try await renderMeasured(tab, name: name)
     #expect(size.width == settingsWidth)
-    // The last scan part; and the clear line or at least one more part,
-    // except before an output and on old data with nothing else to say.
+    // The verdict and the facts; and at least one more row, except before
+    // an output.
     // CGFloat makes the sum a size: Swift 6.1 infers an Int for it and then
     // cannot compare it with a CGFloat.
-    #expect(size.height >= CGFloat(60 + (output == "none" || output == "fixture" ? 0 : 44)))
+    #expect(size.height >= CGFloat(60 + (output == "none" ? 0 : 44)))
     if output == "long" {
-        // The tab scrolls at its cap, where the parts below the last scan
-        // add 500 points (R380): more than 500, which a scroll that never
-        // measured its content would not reach, and much less than 30
-        // lines and 40 rows.
+        // The tab scrolls at the cap of the pane (R380, R699): more than
+        // 500, which a scroll that never measured its content would not
+        // reach, and much less than 30 open lines and 40 open rows.
         #expect(size.height >= 500)
-        #expect(size.height <= 700)
+        #expect(size.height <= 650)
     }
-    // Each cause of old data has its words, and "Scan now" its button. The
-    // floors sit between the tab with them and the same tab without them
-    // (90, 187 and 128 points), and above the tab with the words and no
-    // button. The two feed rows also have the feed line: their floors sit
-    // above the same tab without that line (139 and 145 points of 158 and
-    // 164).
+    // Each cause of old data is a row of "Problems". The floors sit above
+    // the clean tab (210 points) by the group of one row, which is about 90
+    // points, and a little under the tab drawn on 2026-11-16 (316 points for
+    // the publisher and the read, 332 with the expired feed's line and note,
+    // 337 for a later scan that failed, with its own row, and 353 with the
+    // stale shard's row as well), so a lost row fails.
     let floors: [String: CGFloat] = [
-        "publisher": 120, "publisher and parts": 280, "no scan": 180, "scanning": 180, "expired": 150,
-        "not read": 155,
+        "publisher": 290, "publisher and parts": 340, "no scan": 320, "scanning": 320, "expired": 310,
+        "not read": 290,
     ]
     if let floor = floors[output] {
         #expect(size.height >= floor, "\(name): \(size.height)")
@@ -719,6 +724,29 @@ func theGeneralAndHealthTabsFollowTheAppearance(scheme: ColorScheme) async throw
         name: "appearance-settings-health-\(suffix)", scheme: scheme)
     #expect(health.size.width == settingsWidth)
     #expect((meanLightness(health.image) > 0.5) == (scheme == .light))
+}
+
+// The rows of the Health tab open in place (R701): a problem row to its raw
+// lines in a mono block, and a not checked row to its inputs with their
+// places, drawn light and dark (R706). An open row adds its lines, so the
+// tab is taller than with every row closed, up to the cap of the pane
+// (600 points), where it scrolls.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theHealthTabOpensARowInPlace(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let (presenter, now) = try healthPresenter("problems")
+    func tab(_ open: Set<HealthRow>) -> some View {
+        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
+            .environment(\.scanNow, ScanNowAction {})
+    }
+    let closed = try await renderMeasuredImage(tab([]), name: "settings-health-closed-\(suffix)", scheme: scheme)
+    let open = try await renderMeasuredImage(
+        tab([.problem("errors"), .notChecked("folder_not_found")]), name: "settings-health-open-\(suffix)",
+        scheme: scheme)
+    #expect(open.size.width == settingsWidth)
+    #expect(open.size.height > closed.size.height, "\(closed.size.height) then \(open.size.height)")
+    #expect((meanLightness(open.image) > 0.5) == (scheme == .light))
 }
 
 /// healthPresenter gives a presenter that shows the case `output` of
@@ -963,15 +991,15 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
 // The Health tab scrolls to the part that the navigation names when it
 // shows, and to its top for the gear (R676). The owner clicked the link next
 // to "Docker was not running" and landed in another group of the not checked
-// list. The Docker group is last, under the error lines and a long group,
-// so it is out of view at the top of a window of 300 points; the tab must
-// scroll to it once it appears, and back to the top when the navigation
-// asks again while it shows.
+// list. The Docker row is last, under the error row and 12 rows of other
+// reasons, so it is out of view at the top of a window of 300 points; the
+// tab must scroll to it once it appears, and back to the top when the
+// navigation asks again while it shows.
 @MainActor
 @Test func theHealthTabScrollsToThePartThatTheNavigationNames() async throws {
-    var notChecked: [[String: String]] = (0..<30).map {
+    var notChecked: [[String: String]] = (0..<12).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
-         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+         "location": "/Applications/Tool \($0).app", "reason": "reason_\($0)"]
     }
     notChecked.append(
         ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
@@ -979,7 +1007,7 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
         "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
         "not_checked": notChecked,
         "errors": (0..<30).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
-        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+        "texts": Dictionary(uniqueKeysWithValues: (0..<12).map { ("reason_\($0)", "Flare could not check this, case \($0).") }),
     ]
     let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
     let presenter = Presenter()
