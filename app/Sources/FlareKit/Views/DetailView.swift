@@ -310,8 +310,9 @@ public struct DetailView: View {
     /// one (why a reachable thing is reachable), then the plain sentence of
     /// the reason code (plan task 6).
     private var reasonLine: some View {
-        let color = thing.notSure ? Theme.notSure : ReasonColor.of(thing.reason.code)
-        return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: color) {
+        let colors = Self.reasonColors(thing)
+        let color = colors.label
+        return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: colors.glyph) {
             VStack(alignment: .leading, spacing: 3) {
                 if let detail = thing.detail, !detail.isEmpty {
                     Text("\(Text("\(thing.reason.label):").font(Theme.text(.smallMedium)).foregroundStyle(color)) \(Text(detail).foregroundStyle(Theme.soft))")
@@ -331,6 +332,14 @@ public struct DetailView: View {
         }
     }
 
+    /// reasonColors gives the glyph and the words of the reason line. The
+    /// doubt color is only for the glyph of a doubt row; the words keep the
+    /// color of their code, because text uses only the text colors (R690).
+    static func reasonColors(_ thing: Thing) -> (glyph: Color, label: Color) {
+        let label = ReasonColor.of(thing.reason.code)
+        return (thing.notSure ? Theme.notSure : label, label)
+    }
+
     /// A thing whose place Flare did not check in this scan says so with the
     /// sentence of its code, because its list may be missing items.
     private func notCheckedLine(_ code: String) -> some View {
@@ -338,7 +347,7 @@ public struct DetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Not checked in the last scan")
                     .font(Theme.text(.smallMedium))
-                    .foregroundStyle(Theme.notSure)
+                    .foregroundStyle(Theme.soft)
                 if let text = sentence(code) {
                     Text(text)
                         .font(Theme.text(.small))

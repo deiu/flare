@@ -41,8 +41,8 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
 }
 
 /// RowTitleText is the title of a row, of the Next up card and of the detail
-/// view. When the name leads, it has the weight of the title and the action
-/// is one step lighter, as the rows of board D.
+/// view. When the name leads, the name and the action each take a text
+/// style (R690), so a row can give them the same style or two.
 struct RowTitleText: View {
     let thing: Thing
     /// The style of the name that leads, and of the action after it.

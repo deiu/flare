@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-// The colors and text styles of board D (docs/design/ui/README.md and
-// boards/OptionD.dc.html). Every view takes its colors from here and never
+// The colors of board D (docs/design/ui/README.md) and the four text styles
+// of the 2026-11-16 redesign (docs/design/ui/2026-11-16-redesign-proposal.md,
+// R690). Every view takes its colors from here and never
 // from the system palette, so the popover looks the same in light and dark
 // mode, and a render test gives the same picture on every Mac.
 

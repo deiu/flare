@@ -468,7 +468,7 @@ public struct PopoverView: View {
             HStack(spacing: 8) {
                 Text(title).font(Theme.text(.title))
                 if let count {
-                    Text("· \(count)").font(Theme.text(.title)).foregroundStyle(Theme.quiet)
+                    Text("· \(count)").font(Theme.text(.title)).fontWeight(.regular).monospacedDigit().foregroundStyle(Theme.quiet)
                 }
             }
             .fixedSize()

@@ -85,3 +85,12 @@ func eachKindHasItsIconTarget(kind: String, location: String, exists: Bool, want
         #expect(ReasonColor.of(code) == Theme.soft, "\(code)")
     }
 }
+
+@MainActor
+@Test func aDoubtColorsOnlyTheGlyphOfTheReasonLine() throws {
+    let doubt = try thing(reason: "may_be_behind", label: "May be behind", notSure: true)
+    let colors = DetailView.reasonColors(doubt)
+    #expect(colors.glyph == Theme.notSure)
+    #expect(colors.label != Theme.notSure)
+    #expect(colors.label == ReasonColor.of("may_be_behind"))
+}

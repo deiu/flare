@@ -257,7 +257,7 @@ struct NotificationsRow: View {
                 .font(.system(size: 11))
                 .foregroundStyle(color)
             Text(line.sentence)
-                .font(Theme.text(.body))
+                .font(Theme.text(.caption))
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

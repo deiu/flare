@@ -294,7 +294,7 @@ private struct DockerOffLine: View {
                 .foregroundStyle(Theme.notSure)
             Text(DockerSection.dockerOff.title)
                 .font(Theme.text(.smallMedium))
-                .foregroundStyle(Theme.notSure)
+                .foregroundStyle(Theme.soft)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
