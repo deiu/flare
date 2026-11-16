@@ -708,3 +708,43 @@ func TestSendCarriesTheUserAgentAndTheHeaders(t *testing.T) {
 		t.Fatalf("User-Agent %q, X-Test %q, method %q", ua, custom, method)
 	}
 }
+
+// agentsSeen runs Get and Send against a server and returns the User-Agent
+// of each request.
+func agentsSeen(t *testing.T, c *Client) (get, send string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			get = r.UserAgent()
+		} else {
+			send = r.UserAgent()
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	r, err := c.Get(context.Background(), srv.URL, Conditional{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Body.Close()
+	r, err = c.Send(context.Background(), http.MethodHead, srv.URL, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Body.Close()
+	return get, send
+}
+
+func TestAClientSendsItsOwnUserAgent(t *testing.T) {
+	get, send := agentsSeen(t, New(Options{UserAgent: "flare-release"}))
+	if get != "flare-release" || send != "flare-release" {
+		t.Errorf("Get sent %q and Send sent %q, want flare-release", get, send)
+	}
+}
+
+func TestTheDefaultUserAgentStaysFlarePipeline(t *testing.T) {
+	get, send := agentsSeen(t, New(Options{}))
+	if !strings.HasPrefix(get, "flare-pipeline") || !strings.HasPrefix(send, "flare-pipeline") {
+		t.Errorf("Get sent %q and Send sent %q, want flare-pipeline", get, send)
+	}
+}

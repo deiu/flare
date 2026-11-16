@@ -7,9 +7,28 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/fetch"
 )
+
+func TestReleaseRequestsCarryTheReleaseUserAgent(t *testing.T) {
+	f := newFakeS3(t)
+	c := NewClient(f.URL(), fakeBucket, Credentials{fakeAccessKeyID, fakeSecretAccessKey},
+		fetch.New(fetch.Options{Retries: -1, UserAgent: "flare-release"}), func() time.Time { return time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC) })
+	if _, err := PutRelease(context.Background(), c, releaseFiles()); err != nil {
+		t.Fatal(err)
+	}
+	reqs := f.Requests()
+	if len(reqs) == 0 {
+		t.Fatal("no request reached the bucket")
+	}
+	for _, r := range reqs {
+		if ua := r.Header.Get("User-Agent"); ua != "flare-release" {
+			t.Errorf("%s %s carried User-Agent %q", r.Method, r.Key, ua)
+		}
+	}
+}
 
 func releaseFiles() []ReleaseFile {
 	return []ReleaseFile{

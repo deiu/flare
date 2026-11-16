@@ -42,6 +42,10 @@ type Options struct {
 	RateLimits  map[string]Limit // keyed by URL host (host:port, or bare hostname)
 	Retries     int
 	Timeout     time.Duration
+	// UserAgent names the program in the User-Agent header. Empty means
+	// flare-pipeline, so the pipeline and every older caller are unchanged;
+	// flare-release sets its own name so that its requests are not mislabelled.
+	UserAgent string
 }
 
 // Conditional carries validators from an earlier response.
@@ -119,6 +123,7 @@ type Client struct {
 	limiters   map[string]*window
 	retries    int
 	baseDelay  time.Duration
+	userAgent  string
 
 	// now and sleep are the clock of the limiter, of the backoff and of the
 	// wait counts; tests replace them. sleep returns early with the error of
@@ -212,6 +217,10 @@ func New(o Options) *Client {
 	c.limiters = limiters
 	c.retries = retries
 	c.baseDelay = defaultBaseDelay
+	c.userAgent = userAgent
+	if o.UserAgent != "" {
+		c.userAgent = o.UserAgent
+	}
 	return c
 }
 
@@ -348,7 +357,7 @@ func (c *Client) Send(ctx context.Context, method, rawURL string, body []byte, h
 				req.Header.Add(k, v)
 			}
 		}
-		req.Header.Set("User-Agent", userAgent)
+		req.Header.Set("User-Agent", c.userAgent)
 		c.requests.Add(1)
 		return c.noRedirect.Do(req)
 	})
@@ -374,7 +383,7 @@ func (c *Client) do(ctx context.Context, u *url.URL, cond Conditional, hdr http.
 			req.Header.Add(k, v)
 		}
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", c.userAgent)
 	if cond.ETag != "" {
 		req.Header.Set("If-None-Match", cond.ETag)
 	}
