@@ -415,11 +415,16 @@ func theFixPromptKeepsTheOrderOfTheView(name: String, runsFirst: Bool, want: [St
 // The prompt names at most ten flaw IDs and counts the rest, so a thing with
 // hundreds of flaws gives a short prompt and the agent still learns that
 // there are more.
-@Test(arguments: [
-    (1, "It fixes: CVE-1" as String?),
+// The rows have an explicit type: inferred inside the @Test macro, they made
+// Swift 6.1.2 give up with "unable to type-check this expression in
+// reasonable time".
+private let tenFlawRows: [(Int, String?)] = [
+    (1, "It fixes: CVE-1"),
     (10, "It fixes: " + (1...10).map { "CVE-\($0)" }.joined(separator: ", ")),
     (12, "It fixes: " + (1...10).map { "CVE-\($0)" }.joined(separator: ", ") + ", and 2 more"),
-])
+]
+
+@Test(arguments: tenFlawRows)
 func theFixPromptNamesAtMostTenFlaws(count: Int, want: String?) throws {
     let ids = (1...count).map { "CVE-\($0)" }
     let prompt = try #require(Copied.fixPrompt(
