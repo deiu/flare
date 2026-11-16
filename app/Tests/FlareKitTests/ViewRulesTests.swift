@@ -64,17 +64,21 @@ func theRowNamesTheThingOnlyWhenTheTitleDoesNot(
     #expect(parts.title == wantTitle, "\(row)")
 }
 
-// The line under the title of the detail view never says the name twice: a
-// repo with its name as the title gives its path only (ruling R172), and
-// any other thing gives its name and its place.
+// The line under the title of the detail view is the path, and only where
+// it tells copies apart (R695). It never says the name, because the title
+// already holds it (rowTitle; ruling R172 for a repo), and a thing with no
+// path gives no line, because an empty line would only add height.
 @Test(arguments: [
     ("a repo", "repo", "flare", "/Users/me/dev/flare", "/Users/me/dev/flare" as String?),
     ("a repo with no path", "repo", "flare", "", nil),
     ("a repo with no name", "repo", "", "/Users/me/dev/flare", "/Users/me/dev/flare"),
-    ("an app", "app", "Zed", "/Applications/Zed.app", "Zed · /Applications/Zed.app"),
-    ("macOS", "macos", "macOS", "", "macOS"),
+    ("an app in /Applications", "app", "Zed", "/Applications/Zed.app", nil),
+    ("an app in another folder", "app", "Zed", "/Users/me/Applications/Zed.app", "/Users/me/Applications/Zed.app"),
+    ("a runtime", "runtime", "node", "/opt/homebrew/Cellar/node/20.1.0/bin/node",
+     "/opt/homebrew/Cellar/node/20.1.0/bin/node"),
+    ("macOS", "macos", "macOS", "", nil),
 ])
-func theDetailSubtitleSaysTheNameOnce(row: String, kind: String, name: String, location: String, want: String?) throws {
+func theDetailSubtitleIsThePathWhereItTellsCopiesApart(row: String, kind: String, name: String, location: String, want: String?) throws {
     let thing = try thing(kind: kind, name: name, title: "Update", location: location)
     #expect(detailSubtitle(thing) == want, "\(row)")
 }

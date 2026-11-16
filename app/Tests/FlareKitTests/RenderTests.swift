@@ -332,15 +332,20 @@ func flawsOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 300)
 }
 
-// A host browser like Arc: "Check for an update", the note under the counts,
-// the engine fixes named as Chrome versions and its own fix as its own.
+// A host browser like Arc: "Check for an update", the note under the chips,
+// the engine fixes named as Chrome versions and its own fix as its own. The
+// second flaw has the longest second line ("Likely to be used soon", an ID
+// and a Chrome version), so its fixed words are cut and its ID is whole,
+// in both appearances.
 @MainActor
 @Test func theDetailOfAHostBrowserRenders() async throws {
     let output = try flawsOutput()
-    let image = try await renderInWindow(
-        DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
-        name: "detail-browser")
-    expectPopoverSized(image, minHeight: 450)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let image = try await renderInWindow(
+            DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+            name: "detail-browser\(suffix)", scheme: scheme)
+        expectPopoverSized(image, minHeight: 400)
+    }
 }
 
 // The full list of a host browser's 60 flaws is drawn and stops at the cap,
@@ -353,11 +358,13 @@ func flawsOutput() throws -> ScanOutput {
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let id = output.things[1].id
-    let image = try await renderInWindow(
-        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id), .flaws(id)]), now: now, scanNow: {}),
-        name: "flaw-list")
-    #expect(image.height >= 560 * 2)
-    #expect(image.height <= 720 * 2)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let image = try await renderInWindow(
+            PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id), .flaws(id)]), now: now, scanNow: {}),
+            name: "flaw-list\(suffix)", scheme: scheme)
+        #expect(image.height >= 560 * 2)
+        #expect(image.height <= 720 * 2)
+    }
 }
 
 // A thing with 60 flaws and a long note: the content is longer than the
@@ -381,9 +388,10 @@ func flawsOutput() throws -> ScanOutput {
     let whole = try await renderInWindow(detail(cap: uncapped), name: "detail-many-flaws-whole")
     #expect(whole.height > capped.height)
     let tiny = try await renderInWindow(detail(cap: 100), name: "detail-many-flaws-tiny")
-    // The top here is about 260 points; the floor adds 120.
-    #expect(tiny.height > 340 * 2)
-    #expect(tiny.height < 460 * 2)
+    // The top here is about 190 points (R695 made it shorter); the floor
+    // adds 120.
+    #expect(tiny.height > 270 * 2)
+    #expect(tiny.height < 390 * 2)
 }
 
 // scrollCap gives the scroll area what the pinned top leaves of the popover
@@ -696,8 +704,8 @@ private func longStepOutput() throws -> ScanOutput {
 
 // A pip folder (ruling R176): the step changes the pins and has no command,
 // and its check shows after the notes under "Optional check", with a Copy
-// button as a command has. The picture, with no height cap, is about 680 points tall; without the
-// check block it is under 600.
+// button as a command has. The picture, with no height cap, is about 625
+// points tall; without the check block it is about 545.
 @MainActor
 @Test func theCheckOfAPipStepRenders() async throws {
     let json = """
@@ -725,7 +733,7 @@ private func longStepOutput() throws -> ScanOutput {
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             heightCap: uncapped),
         name: "repo-plan-pip")
-    expectPopoverSized(image, minHeight: 640)
+    expectPopoverSized(image, minHeight: 600)
 }
 
 // MARK: The main view of the popover redesign (spec 3)
@@ -1453,6 +1461,25 @@ private func lavenderPixels(_ image: CGImage) -> Int {
             checkAgain: {}, check: .done(.partly(fixed: 1, of: 5, still: thing.flawList.map(\.id)), name: "Example Notes", imagesLeft: nil)),
         name: "detail-check-partly")
     expectPopoverSized(image, minHeight: 300)
+    // While the check runs, the button says "Checking…" in place and no
+    // line shows under it (R695). A box of 60 flaws lists 5 and links the rest to the flaw page, in both
+    // appearances.
+    let checking = try await renderInWindow(
+        DetailView(
+            thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            checkAgain: {}, check: .checking(name: "Example Notes")),
+        name: "detail-checking")
+    expectPopoverSized(checking, minHeight: 200)
+    let many = try checkOutput(flaws: 60)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let box = try await renderInWindow(
+            DetailView(
+                thing: many.things[0], sentence: { many.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+                checkAgain: {},
+                check: .done(.notFixed(count: 60), name: "Example Notes", imagesLeft: nil)),
+            name: "detail-check-many\(suffix)", scheme: scheme)
+        expectPopoverSized(box, minHeight: 300)
+    }
     // The check made a done row, so the new output no longer lists the thing
     // and the gone view says "Fixed" for the state of its ID.
     let after = try decodeScanOutput(Data(

@@ -56,7 +56,7 @@ struct NextUpCard: View {
                         // Mac; the full title is in the detail view.
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                    reasonLine
+                    DetailReasonLine(thing: words)
                 }
             }
             if let check {
@@ -103,18 +103,6 @@ struct NextUpCard: View {
         .padding(.horizontal, 8)
         .padding(.top, 2)
         .padding(.bottom, 4)
-    }
-
-    /// The reason line (spec 3.4): the reason words in the reason color,
-    /// with no glyph in front (owner, 2026-11-12: "keep only the text"),
-    /// then "· " and the full effort words. It is one Text, so it wraps as
-    /// text and never cuts the effort.
-    private var reasonLine: some View {
-        let sign = ReasonSign.of(words)
-        return Text("\(words.reason.label)\(Text(" · \(words.effort.label)").foregroundStyle(Theme.muted))")
-            .font(Theme.text(.small))
-            .foregroundStyle(sign.color)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

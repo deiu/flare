@@ -230,6 +230,30 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
     #expect(partly.remaining == 2)
 }
 
+// The red box lists the most urgent flaws that remain and counts the rest
+// (R695): the card lists 3 and sends the rest to Details, and the detail
+// view lists 5, because its box sits in the pinned top, and its "and N
+// more" opens the flaw page with all of them. A box with no flaw list has
+// its headline only.
+private let boxRows: [(String, Int, Int, CheckPlace, Int, String?)] = [
+    ("the card with 7 still there", 7, 7, .card, 3, "and 4 more, in Details"),
+    ("the card with 3 still there", 3, 3, .card, 3, nil),
+    ("the detail view with 60 still there", 60, 60, .detail, 5, "and 55 more"),
+    ("the detail view with 5 still there", 5, 5, .detail, 5, nil),
+    ("a box with no flaw list", 0, 5, .card, 0, nil),
+]
+
+@Test(arguments: boxRows)
+func theCheckBoxCapsItsFlaws(
+    row: String, listed: Int, remaining: Int, place: CheckPlace, shown: Int, more: String?
+) throws {
+    let ids = (0..<listed).map { "CVE-\($0)" }
+    let flaws = try output(things: [thingJSON("app|Arc", flaws: ids)]).things[0].flawList
+    let got = StillThereBox.listing(flaws, remaining: remaining, place: place)
+    #expect(got.shown.map(\.id) == Array(ids.prefix(shown)), "\(row)")
+    #expect(got.more == more, "\(row)")
+}
+
 // Nothing turns with Reduce motion on (redesign global constraint): the
 // "Check again" arrow says "Checking…" in words in that case.
 @Suite struct CheckAgainLookTests {
@@ -244,5 +268,20 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
     ) {
         let look = CheckAgainLook.of(checking: checking, reduceMotion: reduceMotion)
         #expect(look == CheckAgainLook(turns: turns, words: words), Comment(rawValue: row))
+    }
+
+    // The button of the detail view has its words (R695): while its check
+    // runs it shows a spinner and "Checking…" in place, and with Reduce
+    // motion on only the words, because a spinner turns.
+    @Test(arguments: [
+        (false, false, CheckAgainWordsLook(mark: .arrow, words: "Check again"), "idle"),
+        (false, true, CheckAgainWordsLook(mark: .arrow, words: "Check again"), "idle with Reduce motion"),
+        (true, false, CheckAgainWordsLook(mark: .spinner, words: "Checking…"), "checking"),
+        (true, true, CheckAgainWordsLook(mark: .none, words: "Checking…"), "checking with Reduce motion"),
+    ])
+    func theCheckButtonWithWordsSaysCheckingInPlace(
+        checking: Bool, reduceMotion: Bool, want: CheckAgainWordsLook, row: String
+    ) {
+        #expect(CheckAgainWordsLook.of(checking: checking, reduceMotion: reduceMotion) == want, Comment(rawValue: row))
     }
 }

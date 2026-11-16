@@ -1,19 +1,27 @@
 import SwiftUI
 
 // The detail view of one thing (app stages design, section 4, stage 1; board
-// D, "Detail: Chrome"; stage 1 polish plan, Task 3). It shows only what the
-// engine gives: the reason with its plain sentence, the effort, the action
-// with its steps and command, for a repo the commands of its other actions,
-// and then what the update fixes, flaw by flaw; a repo with a fix plan shows the
-// plan in place of its actions. Vulnerability IDs show only in the flaw
-// rows. The open button of an app opens the app or System Settings, which is
-// not a fix command (owner, stage 1 polish, point 3). A repo has its own
-// buttons in that place: an editor, the agent prompt and Dependabot (repo
-// fix plan design, section 4.0). Every command has "Copy", the commands of an
-// action and of a plan alike (owner decision, 2026-11-10; before it only the
-// commands of a plan had it). Every thing with no plan, a repo from an older
-// engine too, has "Copy prompt" under its fix, with one generic prompt for
-// any agent (ruling R666). Stage 1 has no "Not relevant…" button.
+// D, "Detail: Chrome"; stage 1 polish plan, Task 3; redesign, R695). It shows
+// only what the engine gives. The top is the card's header: the title, the
+// line "reason · effort" of the card, the description of an app, and the
+// path only where it tells copies apart. Then the column of small glyphs,
+// one row for each statement: the plain sentence of the reason with "Release
+// notes" at its end, the evidence of the reason, and "Not checked in the
+// last scan" (owner, 2026-11-12, narrowed by R695: the effort row and the
+// reason words left it, because the header line has them). Then the open
+// button and "Check again" (mockups 3.1 and 3.2 put the statements first).
+// Then the action with its steps and command, for a repo the commands of
+// its other actions, and what the update fixes, flaw by flaw; a repo with a
+// fix plan shows the plan in place of its actions. Vulnerability IDs show
+// only in the flaw rows. The open button of an app opens the app or System
+// Settings, which is not a fix command (owner, stage 1 polish, point 3). A
+// repo has its own buttons in that place: an editor, the agent prompt and
+// Dependabot (repo fix plan design, section 4.0). Every command has "Copy",
+// the commands of an action and of a plan alike (owner decision,
+// 2026-11-10; before it only the commands of a plan had it). Every thing
+// with no plan, a repo from an older engine too, has "Copy prompt" under its
+// fix, with one generic prompt for any agent (ruling R666). Stage 1 has no
+// "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -139,39 +147,39 @@ public struct DetailView: View {
         max(total - pinned, minScrollHeight)
     }
 
-    /// The part that stays: the header, the open button and the link, the
-    /// repo buttons, and why the thing is on the list, with the rule that
-    /// closes it.
+    /// The part that stays: the header, why the thing is on the list, the
+    /// open button with "Check again", the result of a check, the repo
+    /// buttons, and the rule that closes it.
     private var pinned: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            // The open button sits right under the title, so the person can
-            // act at once (owner, stage 1 polish), before reading why.
+            why
+            // The buttons follow the statements, as in mockups 3.1 and 3.2:
+            // the header line already says why and how long, so the person
+            // still acts after reading two lines.
             let target = openTarget(for: thing, exists: exists)
-            let notes = releaseNotesLink(for: thing)
-            if target != nil || notes != nil || checkAgain != nil {
-                HStack(spacing: 12) {
+            if target != nil || checkAgain != nil {
+                HStack(spacing: 8) {
                     if let target {
                         OpenButton(target: target)
                     }
-                    Spacer(minLength: 0)
-                    if let notes {
-                        WebLinkLabel(words: "Release notes", url: notes)
-                            .frame(minHeight: 28)
-                    }
-                    // At the right end of the row, so it is in reach of the
-                    // fix that the person has just done (builder).
                     if let checkAgain {
-                        CheckAgainButton(checking: check?.isChecking == true, action: checkAgain)
+                        // The open button gives way first, so "Check again"
+                        // never loses its words to a long app name.
+                        CheckAgainButton(words: true, checking: check?.isChecking == true, action: checkAgain)
+                            .fixedSize()
+                            .layoutPriority(1)
                     }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, check == nil ? 14 : 10)
+                .padding(.bottom, shownResult == nil ? 14 : 10)
             }
             // The result is under the row and before the repo buttons, so it
             // is the first thing that the person reads after a press (builder).
-            if let check {
-                CheckResultView(state: check, thing: thing)
+            // While the check runs the button says so, and nothing shows here.
+            if let shownResult {
+                CheckResultView(state: shownResult, thing: thing, place: .detail, showFlaws: showFlaws)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
             }
@@ -181,9 +189,13 @@ public struct DetailView: View {
                     .padding(.bottom, 14)
             }
             Rule()
-            why
-            Rule()
         }
+    }
+
+    /// The result of a check that the view shows under its buttons: none
+    /// while the check runs, because the button says "Checking…" (R695).
+    private var shownResult: CheckState? {
+        check?.isChecking == true ? nil : check
     }
 
     /// The part that scrolls: the fix with its closing line, then what the
@@ -203,21 +215,23 @@ public struct DetailView: View {
                 if thing.kind == "repo", !otherActions.isEmpty {
                     otherFixes
                 }
-                // The button sits under the fix that it copies, and above the
-                // line that says Flare runs nothing (ruling R666).
-                if copiesFixPrompt(thing) {
-                    FixPromptButton { fixPrompt(for: thing) }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
-                }
             }
             // The line closes the fix, right under every command that it is
-            // about (board D puts it under the command block).
-            Text("Flare never runs a command.")
-                .font(Theme.text(.caption))
-                .foregroundStyle(Theme.quiet)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+            // about (board D puts it under the command block). The button
+            // sits under the fix that it copies (ruling R666), and the line
+            // shares its row (R695); with no button the line stands alone.
+            HStack(spacing: 10) {
+                if copiesFixPrompt(thing) {
+                    FixPromptButton { fixPrompt(for: thing) }
+                }
+                Text("Flare never runs a command.")
+                    .font(Theme.text(.caption))
+                    .foregroundStyle(Theme.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
             if thing.flaws > 0 {
                 Rule()
                 FlawsSection(thing: thing, showAll: showFlaws)
@@ -253,19 +267,26 @@ public struct DetailView: View {
         loadEditors()
     }
 
+    /// The header of the card (R695): the icon, whose tooltip has the path,
+    /// the title, the line "reason · effort", the description of an app and
+    /// the path where it tells copies apart. No severity square: the main
+    /// view lost it in the popover redesign, and the header line says why.
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .top, spacing: 4) {
             BackButton(action: back)
-            ThingTile(thing: thing, size: 36)
+            ThingIcon(thing: thing, size: 36)
+                .help(thing.location)
+                .padding(.top, 4)
                 .padding(.trailing, 6)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 RowTitleText(thing: thing, style: .title, lighter: .title)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
+                DetailReasonLine(thing: thing)
                 if let about = thing.about {
                     Text(about)
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.soft)
+                        .font(Theme.text(.caption))
+                        .foregroundStyle(Theme.quiet)
                         // Two lines: the top stays in place, so a long
                         // description would take the room of the scroll.
                         .lineLimit(2)
@@ -280,56 +301,82 @@ public struct DetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(.top, 8)
             Spacer(minLength: 0)
         }
         .padding(.leading, 4)
         .padding(.trailing, 12)
-        .padding(.top, 8)
         .padding(.bottom, 10)
     }
 
-    /// The reason and the effort: why this thing is on the list. The flaw
-    /// counts are in FlawsSection, and never in the main view (board D).
+    /// The column of small glyphs (owner, 2026-11-12; narrowed by R695): one
+    /// row for each statement, each with its whole sentence. The reason
+    /// words and the effort are in the header line, so they have no row.
+    /// Every statement of evidence and of doubt keeps its row (proposal 5.4,
+    /// "Stays in full"); no row has a line limit.
     private var why: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            reasonLine
+        VStack(alignment: .leading, spacing: 8) {
+            reasonRow
+            if let detail = thing.detail, !detail.isEmpty {
+                // The evidence of the reason (why a reachable thing is
+                // reachable) right under the reason it proves (builder).
+                IconLine(symbol: "info.circle", color: Theme.soft) {
+                    Text(Self.sentenceWords(detail))
+                        .font(Theme.text(.small))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let code = thing.notChecked {
                 notCheckedLine(code)
             }
-            IconLine(symbol: "clock", color: Theme.quiet) {
-                Text(thing.effort.label)
-                    .font(Theme.text(.small))
-                    .foregroundStyle(Theme.muted)
-            }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.bottom, 12)
     }
 
-    /// The reason line: the label, then the detail when the engine gives
-    /// one (why a reachable thing is reachable), then the plain sentence of
-    /// the reason code (plan task 6).
-    private var reasonLine: some View {
-        let colors = Self.reasonColors(thing)
-        let color = colors.label
-        return IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: colors.glyph) {
-            VStack(alignment: .leading, spacing: 3) {
-                if let detail = thing.detail, !detail.isEmpty {
-                    Text("\(Text("\(thing.reason.label):").font(Theme.text(.smallMedium)).foregroundStyle(color)) \(Text(detail).foregroundStyle(Theme.soft))")
-                        .font(Theme.text(.small))
-                } else {
-                    Text(thing.reason.label)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(color)
-                }
-                if let text = sentence(thing.reason.code) {
-                    Text(text)
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.muted)
-                }
+    /// The reason row: the glyph and the plain sentence of the reason code,
+    /// with "Release notes" at its end as a link, so the link stays in the
+    /// part that does not scroll. A reason with no sentence still shows the
+    /// link; with neither the row has nothing to say and does not show.
+    @ViewBuilder private var reasonRow: some View {
+        let text = sentence(thing.reason.code)
+        let notes = releaseNotesLink(for: thing)
+        if text != nil || notes != nil {
+            let colors = Self.reasonColors(thing)
+            IconLine(symbol: Self.reasonSymbol(thing.reason.code), color: colors.glyph) {
+                Text(Self.reasonWords(text, notes: notes))
+                    .font(Theme.text(.small))
+                    .foregroundStyle(Theme.muted)
+                    .tint(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(notes?.absoluteString ?? "")
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// reasonWords is the sentence of the reason with the link "Release
+    /// notes ↗" at its end. The link is a run of the same text, so it sits
+    /// right after the last word and wraps with it; its spaces do not break,
+    /// so the words of the link stay together. Only a web link gets here
+    /// (releaseNotesURL keeps no other), and macOS opens it in the browser.
+    static func reasonWords(_ text: String?, notes: URL?) -> AttributedString {
+        var words = AttributedString(text ?? "")
+        if let notes {
+            var link = AttributedString((text == nil ? "" : " ") + "Release\u{00A0}notes\u{00A0}↗")
+            link.link = notes
+            link.font = Theme.text(.smallMedium)
+            link.foregroundColor = Theme.accent
+            words += link
+        }
+        return words
+    }
+
+    /// sentenceWords ends the engine's evidence with a full stop when it has
+    /// none, so the row reads as the sentence that it is.
+    nonisolated static func sentenceWords(_ text: String) -> String {
+        guard let last = text.last, last.isLetter || last.isNumber else { return text }
+        return text + "."
     }
 
     /// reasonColors gives the glyph and the words of the reason line. The
@@ -341,19 +388,20 @@ public struct DetailView: View {
     }
 
     /// A thing whose place Flare did not check in this scan says so with the
-    /// sentence of its code, because its list may be missing items.
+    /// sentence of its code, because its list may be missing items. The row
+    /// says a second fact, so it keeps its own title in the sentence.
     private func notCheckedLine(_ code: String) -> some View {
         IconLine(symbol: "eye.slash", color: Theme.notSure) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Not checked in the last scan")
-                    .font(Theme.text(.smallMedium))
-                    .foregroundStyle(Theme.soft)
+            let title = Text("Not checked in the last scan.").font(Theme.text(.smallMedium)).foregroundStyle(Theme.soft)
+            Group {
                 if let text = sentence(code) {
-                    Text(text)
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.muted)
+                    Text("\(title) \(text)")
+                } else {
+                    title
                 }
             }
+            .font(Theme.text(.small))
+            .foregroundStyle(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -363,7 +411,9 @@ public struct DetailView: View {
             Text("How to fix")
                 .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
-            ActionBlock(action: thing.action, commands: dockerCommands(of: thing))
+            ActionBlock(
+                action: thing.action, title: howToFixTitle(thing.action, headerTitle: rowTitle(thing).title),
+                commands: dockerCommands(of: thing))
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -379,7 +429,7 @@ public struct DetailView: View {
                 .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.quiet)
             ForEach(Array(otherActions.enumerated()), id: \.offset) { _, action in
-                ActionBlock(action: action)
+                ActionBlock(action: action, title: action.title)
             }
         }
         .padding(.horizontal, 16)
@@ -432,6 +482,9 @@ public struct DetailView: View {
 /// in a code block with a Copy button (CodeBlock), when the engine gives them.
 struct ActionBlock: View {
     let action: Action
+    /// The title over the steps, or nil for none: the main action leaves out
+    /// a title that the header of the view already says (R695).
+    let title: String?
     /// The commands of a Docker entry, each with its folder. With them the
     /// block shows these in place of the single command of the action
     /// (ruling R562); every other action has none.
@@ -439,10 +492,12 @@ struct ActionBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(action.title)
-                .font(Theme.text(.bodyMedium))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
+            if let title {
+                Text(title)
+                    .font(Theme.text(.bodyMedium))
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // A Docker entry gives its commands first and its steps after
             // them (ruling R562); every other action keeps its order.
             if commands.isEmpty {
@@ -489,41 +544,57 @@ struct ActionBlock: View {
     }
 }
 
-/// IconLine is a line of the detail view with a small glyph in a 36 point
-/// column, so the text of every line starts at one edge (board D).
+/// IconLine is a statement row of the detail view: a small glyph in a
+/// narrow column at the edge of the text of the view, then the statement,
+/// so the text of every row starts at one edge (board D, mockup 3.1).
 struct IconLine<Content: View>: View {
     let symbol: String
     let color: Color
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 12))
                 .foregroundStyle(color)
-                .frame(width: 36)
+                .frame(width: 16)
+                .accessibilityHidden(true)
             content()
             Spacer(minLength: 0)
         }
     }
 }
 
-/// OpenButton is the main button under the title of the detail view: it
-/// opens the app, or System Settings at Software Update, so the person can
-/// act at once (owner, stage 1 polish). It is as wide as its words and 28
-/// points high (R691). It runs no command.
+/// DetailReasonLine is the line "reason · effort" under a title: the reason
+/// words in the reason color, with no glyph in front (owner, 2026-11-12:
+/// "keep only the text"), then "· " and the full effort words. The card and
+/// the header of the detail view both draw it, so the two never say it
+/// differently (R695). It is one Text, so it wraps as text and never cuts
+/// the effort.
+struct DetailReasonLine: View {
+    let thing: Thing
+
+    var body: some View {
+        let sign = ReasonSign.of(thing)
+        Text("\(thing.reason.label)\(Text(" · \(thing.effort.label)").foregroundStyle(Theme.muted))")
+            .font(Theme.text(.small))
+            .foregroundStyle(sign.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// OpenButton is the main button of the detail view: it opens the app, or
+/// System Settings at Software Update, so the person can act at once
+/// (owner, stage 1 polish). It is as wide as its words and 28 points high
+/// (R691, R695), with no glyph, as in mockup 3.1. It runs no command.
 struct OpenButton: View {
     let target: OpenTarget
 
     var body: some View {
         Button { target.open() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
-                    .font(.system(size: 11, weight: .semibold))
-                Text(target.label)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            Text(target.label)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
         .buttonStyle(FlareButtonStyle(.main))
     }
@@ -619,13 +690,10 @@ func fixPrompt(for thing: Thing) -> String? {
 }
 
 /// detailSubtitle gives the line under the title of the detail view, or nil
-/// for none: the name and the place of the thing. A repo gives its path
-/// only: its title is already its name (rowTitle), and the view must not say
-/// the name twice (ruling R172). A repo with no path gives nil, because an
-/// empty line would only add height.
+/// for none: the path of the thing, only where it tells copies apart
+/// (detailShowsPath, R695). It never says the name: the title already holds
+/// it (rowTitle; ruling R172 for a repo). A thing with no path gives nil,
+/// because an empty line would only add height.
 func detailSubtitle(_ thing: Thing) -> String? {
-    if thing.kind == "repo" {
-        return thing.location.isEmpty ? nil : thing.location
-    }
-    return thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)"
+    detailShowsPath(thing) && !thing.location.isEmpty ? thing.location : nil
 }

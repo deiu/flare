@@ -2,8 +2,9 @@ import AppKit
 import Foundation
 
 // The small decisions of the detail view and its flaw list (stage 1 polish
-// plan, Task 3): which open button a thing gets, the words of its counts
-// line, how a fixed version reads and which links may open. They are plain
+// plan, Task 3; redesign, R695 and R696): which open button a thing gets,
+// where its path shows, the title of "How to fix", the count chips, how a
+// fixed version reads and which links may open. They are plain
 // functions, so a table test checks each branch and the views only call
 // them. The engine has made every rule that decides urgency; these only
 // choose words and buttons.
@@ -69,55 +70,103 @@ func releaseNotesLink(for thing: Thing) -> URL? {
     thing.kind == "app" ? thing.releaseNotesURL : nil
 }
 
-/// CountsPart is one part of the counts line. Only the part of the flaws
-/// used in real attacks is urgent, and so warm red (README, "The urgent
-/// color").
-struct CountsPart: Equatable {
+/// detailShowsPath says whether the detail view shows the path of `thing`
+/// under its title (R695). An app in the Applications folder of the Mac, or
+/// of macOS itself, is the one copy that the person knows, so its path says
+/// nothing new. Every other place tells copies apart: an app in another
+/// folder, a runtime, a repo, an extension. The path is always in the
+/// tooltip of the icon, so nothing is lost.
+func detailShowsPath(_ thing: Thing) -> Bool {
+    guard thing.kind == "app" else { return true }
+    return !(thing.location.hasPrefix("/Applications/") || thing.location.hasPrefix("/System/Applications/"))
+}
+
+/// howToFixTitle gives the title that "How to fix" puts over the steps of
+/// `action`, or nil when the header of the view already says it (R695), so
+/// the view says each fact once. `headerTitle` is the title of the header
+/// as rowTitle gives it. An action with no title gets none.
+func howToFixTitle(_ action: Action, headerTitle: String) -> String? {
+    action.title.isEmpty || action.title == headerTitle ? nil : action.title
+}
+
+/// CountChip is one chip of the counts of "What this fixes" (R696). Only
+/// the chip of the flaws used in real attacks is urgent, and so warm red
+/// (R690).
+struct CountChip: Equatable {
     let words: String
     let urgent: Bool
 }
 
-/// countsLine gives the counts line of the detail view: the number of flaws,
-/// then each count that is not zero, the most urgent first. A thing from an
-/// older engine has no counts; it still has the number of critical flaws,
-/// so the line says that much and nothing it does not know. Flaws with no
-/// level are named too, so the parts of the levels add up to the total.
-func countsLine(_ thing: Thing) -> (total: String, parts: [CountsPart]) {
+/// countChips gives the chips of the counts: the number of flaws, then the
+/// flaws used in real attacks, likely to be used soon, critical and high,
+/// each only when it is above 0 (R696). The levels under high are not
+/// urgent, so the detail view leaves them to the flaw rows. The full flaw
+/// page asks for `lower`: its header already has the number of flaws, so
+/// its chips leave the total out and add one chip for the medium, low and
+/// not rated flaws, so its chips still account for every flaw (mockup 3.4).
+/// A thing from an older engine has no counts; it still has the number of
+/// critical flaws, so the chips say that much and nothing it does not know,
+/// and no "lower" chip.
+func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
     // A thing kept from before the counts existed decodes with every count
     // at zero (the engine writes the counts with no omitempty), so all-zero
     // counts on flaws that exist mean "no counts", not "no flaws".
-    let fallback = FlawCounts(critical: thing.critical)
-    let c = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 } ?? fallback
-    let total = thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws"
-    let parts: [(Int, String, Bool)] = [
+    let known = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 }
+    let c = known ?? FlawCounts(critical: thing.critical)
+    var chips: [CountChip] = []
+    if !lower {
+        chips.append(CountChip(words: thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws", urgent: false))
+    }
+    let urgent: [(Int, String, Bool)] = [
         (c.exploited, "used in real attacks", true),
-        (c.likely, "likely to be used soon", false),
+        (c.likely, "likely soon", false),
         (c.critical, "critical", false),
         (c.high, "high", false),
-        (c.medium, "medium", false),
-        (c.low, "low", false),
-        (c.unknown, "not rated", false),
     ]
-    return (total, parts.filter { $0.0 > 0 }.map { CountsPart(words: "\($0.0) \($0.1)", urgent: $0.2) })
+    chips += urgent.filter { $0.0 > 0 }.map { CountChip(words: "\($0.0) \($0.1)", urgent: $0.2) }
+    let rest = c.medium + c.low + c.unknown
+    if lower, known != nil, rest > 0 {
+        chips.append(CountChip(words: "\(rest) lower", urgent: false))
+    }
+    return chips
 }
 
-/// fixedWords gives the words of the fixed version of a flaw. The version
-/// of an engine flaw of a host browser is a Chrome or Firefox version, which
-/// the person never sees on the app, so the engine's `fixed_in` names the
-/// browser; any other version is the thing's own. A malicious package has
-/// no fixed version and the fix is to remove it, so "No fix yet" would
-/// contradict the action of the thing.
-func fixedWords(_ fixed: String, fixedIn: String, malicious: Bool = false) -> String {
-    if malicious {
-        return "Remove this package"
+/// flawFixedWords gives the last words of the second line of a flaw row
+/// (R696), or nil when the flaw is fixed in the version that the title of
+/// the thing names, which the header already says. The version must be a
+/// whole word of the title, so "2.0" is not the version of "to 2.0.1".
+/// The version of an engine flaw of a host browser is a Chrome or Firefox
+/// version, which the person never sees on the app, so the engine's
+/// `fixed_in` names the browser, and it is never the title's version. A
+/// flaw with no fix says so, because the title names a fix of the other
+/// flaws. A malicious package has no fixed version and the fix is to remove
+/// it, so "no fix yet" would contradict the action of the thing.
+func flawFixedWords(_ flaw: Flaw, thing: Thing) -> String? {
+    if flaw.malicious {
+        return "remove this package"
     }
-    if fixed.isEmpty {
-        return "No fix yet"
+    if flaw.fixed.isEmpty {
+        return "no fix yet"
     }
-    if !fixedIn.isEmpty {
-        return "Fixed in \(fixedIn) \(fixed)"
+    if !flaw.fixedIn.isEmpty {
+        return "fixed in \(flaw.fixedIn) \(flaw.fixed)"
     }
-    return "Fixed in \(fixed)"
+    return titleVersions(thing.action.title).contains(flaw.fixed) ? nil : "fixed in \(flaw.fixed)"
+}
+
+/// titleVersions gives the words of a title that can be a version, with
+/// the punctuation around them and a leading "v" taken off, so that "to
+/// v20.11.1." gives "20.11.1".
+private func titleVersions(_ title: String) -> Set<String> {
+    let edges = CharacterSet(charactersIn: ",;:()[]\"'").union(.whitespaces)
+    return Set(
+        title.split(whereSeparator: \.isWhitespace).map { word in
+            var token = word.trimmingCharacters(in: edges)
+            // A sentence can end on the version; a version never ends on a dot.
+            while token.hasSuffix(".") { token.removeLast() }
+            if token.hasPrefix("v"), token.dropFirst().first?.isNumber == true { token.removeFirst() }
+            return token
+        })
 }
 
 /// planVersionWords says where the version of a package of the fix plan

@@ -133,7 +133,15 @@ public enum CheckWords {
         }
     }
 
+    /// The rest of the red box of the detail view: a link to the flaw page,
+    /// which lists them all (R695).
     public static func more(_ count: Int) -> String {
         "and \(count) more"
+    }
+
+    /// The rest of the red box of the card, which the detail view lists
+    /// (R695).
+    public static func moreInDetails(_ count: Int) -> String {
+        "and \(count) more, in Details"
     }
 }
