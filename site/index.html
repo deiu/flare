@@ -18,7 +18,7 @@
 <meta name="description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
 <link rel="icon" href="images/icon.png">
 <link rel="stylesheet" href="style.css">
-<script src="motion.js" defer></script>
+<script src="motion.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -74,7 +74,7 @@
 <h2>See what is urgent first</h2>
 <p>One card shows the update to do now, with its steps. The tabs Urgent, High and Low sort the rest.</p>
 </div>
-<div class="stage"><img src="images/urgent.png" alt="The Flare popover on its second card, with the steps of the update and the next things in the list" width="360" height="552"></div>
+<div class="stage"><img src="images/urgent.png" alt="The Flare popover on its High tab, with the card of the first update and the next things in the list" width="360" height="416"></div>
 </div>
 
 <div class="feature reveal">
@@ -82,7 +82,7 @@
 <h2>A fix plan for each repo</h2>
 <p>For each lock file, Flare gives the steps in order, with the command to copy. Flare never runs a command for you.</p>
 </div>
-<div class="stage"><img src="images/plan.png" alt="The fix plan of a repo with numbered steps and commands to copy" width="360" height="810"></div>
+<div class="stage"><img src="images/plan.png" alt="The fix plan of a repo with numbered steps and commands to copy" width="360" height="795"></div>
 </div>
 
 <div class="feature reveal">
@@ -98,7 +98,7 @@
 <h2>Your AI agent can help</h2>
 <p>If you turn on agent access, Claude, Cursor or Codex can read your results and help with the plan. It gets nothing until you turn it on.</p>
 </div>
-<div class="stage"><img src="images/agent.png" alt="The Agent tab of the Flare settings with agent access turned on" width="480" height="440"></div>
+<div class="stage"><img src="images/agent.png" alt="The Agent tab of the Flare settings with agent access turned on" width="480" height="340"></div>
 </div>
 </div>
 </section>
@@ -106,7 +106,7 @@
 <section class="privacy">
 <div class="wrap narrow">
 <h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
-<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. The page that you read now has no analytics and loads nothing from another site.</p>
+<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them. The page that you read now has no analytics and loads nothing from another site.</p>
 </div>
 </section>
 
@@ -128,7 +128,7 @@
 </details>
 <details>
 <summary>Which Macs does Flare run on?</summary>
-<p>Flare runs on macOS 15 or later.</p>
+<p>Flare runs on macOS 15 or later. Older versions of macOS are not supported. To see your version, open the Apple menu and choose "About This Mac".</p>
 </details>
 <details>
 <summary>Does Flare change anything on my Mac by itself?</summary>
@@ -140,7 +140,7 @@
 </details>
 <details>
 <summary>Can my AI agent use Flare?</summary>
-<p>Yes, after you turn on agent access in the Flare settings. Then your agent can read the results of the last scan. Until then it gets nothing.</p>
+<p>Yes, after you turn on agent access in the Flare settings. Then your agent can read the results of the last scan. Until then it gets nothing. Once it has them, its own service may get them too, so turn it on only for an agent that you trust.</p>
 </details>
 <details>
 <summary>How do I remove Flare?</summary>

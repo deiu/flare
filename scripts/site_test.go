@@ -25,10 +25,12 @@ const siteDir = "../site"
 var allowedHosts = []string{"https://flarescan.dev/", "https://downloads.flarescan.dev/"}
 
 var (
-	tagRe       = regexp.MustCompile(`(?is)<([a-z][a-z0-9]*)\b([^>]*)>`)
-	loadAttrRe  = regexp.MustCompile(`(?is)\b(src|srcset|poster|data|action|formaction|href)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	cssURLRe    = regexp.MustCompile(`(?is)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)`)
-	cssImportRe = regexp.MustCompile(`(?is)@import\s+(?:url\(\s*)?["']?([^"');\s]*)`)
+	tagRe        = regexp.MustCompile(`(?is)<([a-z][a-z0-9]*)\b([^>]*)>`)
+	loadAttrRe   = regexp.MustCompile(`(?is)\b(src|srcset|poster|data|action|formaction|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	styleBlockRe = regexp.MustCompile(`(?is)<style\b[^>]*>(.*?)</style>`)
+	styleAttrRe  = regexp.MustCompile(`(?is)\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	cssURLRe     = regexp.MustCompile(`(?is)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)`)
+	cssImportRe  = regexp.MustCompile(`(?is)@import\s+(?:url\(\s*)?["']?([^"');\s]*)`)
 )
 
 // loadProblems lists what a file of the site loads from a place that it may
@@ -75,11 +77,17 @@ func loadProblems(name string, content []byte, root string) []string {
 		}
 		return problems
 	}
+	for _, m := range styleBlockRe.FindAllStringSubmatch(text, -1) {
+		problems = append(problems, loadProblems(name+"#style.css", []byte(m[1]), root)...)
+	}
+	for _, m := range styleAttrRe.FindAllStringSubmatch(text, -1) {
+		problems = append(problems, loadProblems(name+"#attr.css", []byte(m[1]+m[2]+m[3]), root)...)
+	}
 	for _, tag := range tagRe.FindAllStringSubmatch(text, -1) {
 		el := strings.ToLower(tag[1])
 		for _, a := range loadAttrRe.FindAllStringSubmatch(tag[2], -1) {
 			attr := strings.ToLower(a[1])
-			value := a[2] + a[3]
+			value := a[2] + a[3] + a[4]
 			switch {
 			case attr == "href" && el == "a":
 				check("a href", value, true)
@@ -136,6 +144,10 @@ func TestTheSiteLoadsNothingFromAnotherHost(t *testing.T) {
 		"a form to a host":    `<form action="https://example.com/post"></form>`,
 		"a css url of a host": `@font-face { src: url(https://example.com/a.png); }`,
 		"a css import":        `@import "https://example.com/a.css";`,
+		"an unquoted value":   `<img src=//cdn.example/a.png>`,
+		"an unquoted host":    `<script src=https://cdn.example/x.js></script>`,
+		"a style block":       `<style>body { background: url(https://example.com/a.png) }</style>`,
+		"a style attribute":   `<div style="background:url(https://example.com/a.png)"></div>`,
 	}
 	for name, content := range bad {
 		file := "bad.html"
@@ -334,7 +346,7 @@ func pageMatchesRecord(page, record []byte) error {
 	if err != nil {
 		return err
 	}
-	want := "not released yet"
+	want := release.SitePlaceholder
 	if len(entries) > 0 {
 		want = entries[len(entries)-1].Version
 	}
@@ -354,7 +366,7 @@ func TestTheSiteNamesTheNewestRelease(t *testing.T) {
 		record string
 		fails  bool
 	}{
-		{"no release yet", page("not released yet"), `[]`, false},
+		{"no release yet", page(release.SitePlaceholder), `[]`, false},
 		{"a release", page("0.2.0"), `[{"version":"0.1.0"},{"version":"0.2.0"}]`, false},
 		{"a page behind its record", page("0.1.0"), `[{"version":"0.1.0"},{"version":"0.2.0"}]`, true},
 		{"a page ahead of an empty record", page("0.1.0"), `[]`, true},

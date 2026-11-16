@@ -31,6 +31,7 @@ var (
 	headingRe  = regexp.MustCompile(`^(#{1,3}) (\S.*)$`)
 	ruleRe     = regexp.MustCompile(`^(-{3,}|\*{3,}|={3,}|_{3,})$`)
 	urlRe      = regexp.MustCompile(`https://[^\s<>]+`)
+	mdLinkRe   = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
 )
 
 type noticeItem struct {
@@ -203,6 +204,9 @@ func inline(s string) (string, error) {
 		if i%2 == 1 {
 			b.WriteString("<code>" + html.EscapeString(p) + "</code>")
 			continue
+		}
+		if mdLinkRe.MatchString(p) || strings.Contains(p, "**") {
+			return "", fmt.Errorf("%w: a Markdown link or bold text", ErrNoticeSyntax)
 		}
 		esc := html.EscapeString(p)
 		b.WriteString(urlRe.ReplaceAllStringFunc(esc, func(u string) string {

@@ -31,6 +31,8 @@ func TestNoticePageRefusesWhatItCannotShow(t *testing.T) {
 		"a table":         "# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
 		"a numbered list": "# T\n\n1. one\n2. two\n",
 		"a code fence":    "# T\n\n```\ncode\n```\n",
+		"a link":          "# T\n\nSee [the site](https://example.org/).\n",
+		"bold text":       "# T\n\nA **bold** word.\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NoticePage([]byte(md)); !errors.Is(err, ErrNoticeSyntax) {

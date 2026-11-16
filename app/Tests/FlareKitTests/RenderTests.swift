@@ -1367,9 +1367,25 @@ func writeTheSiteImages() async throws {
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
         name: "site-popover")
     try writeSiteImage(popover, name: "popover")
-    presenter.stepCard(.next)
+    // The High tab, with its own card and list.
+    let highThings = [
+        MainThing(id: "app|notes", when: "this_week", name: "Example Notes", title: "Update Example Notes to 2.0"),
+        MainThing(id: "app|mail", when: "this_week", name: "Example Mail", title: "Update Example Mail to 9.1"),
+        MainThing(
+            id: "runtime|python", when: "this_week", kind: "runtime", name: "python 3.9",
+            reason: ("out_of_support", "Out of support"), title: "Update python to 3.12.6 (a new major version)"),
+        MainThing(
+            id: "homebrew", when: "this_week", kind: "homebrew", name: "Homebrew",
+            reason: ("security_fix", "Security fix"), effort: ("one_command", "One command"),
+            title: "Upgrade Homebrew packages", command: "brew upgrade"),
+    ]
+    let highOutput = try mainOutput(Array(nineUrgentThings().prefix(2)) + highThings)
+    let highPresenter = Presenter()
+    highPresenter.apply(.output(highOutput), now: now)
+    highPresenter.chooseTab(.high)
+    #expect(highPresenter.shownTab == .high)
     let urgent = try render(
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
+        PopoverView(presenter: highPresenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
         name: "site-urgent")
     try writeSiteImage(urgent, name: "urgent")
 
@@ -1380,9 +1396,10 @@ func writeTheSiteImages() async throws {
             thing: plan.things[0], sentence: { plan.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             overridesOpen: true, heightCap: uncapped),
         name: "site-plan")
-    // The plan of a big repo is tall; the page shows its first two steps.
+    // The plan of a big repo is tall; the page shows its first two steps, and
+    // the crop sits in the gap between step 2 and step 3.
     let planTop = try #require(
-        planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1620))))
+        planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1590))))
     try writeSiteImage(planTop, name: "plan")
 
     // The result of "Check again" after a fix.
@@ -1397,7 +1414,11 @@ func writeTheSiteImages() async throws {
     let runner = FakeSettingsRunner(stored: [])
     runner.access = true
     runner.accessSince = fakeEnableTime
-    runner.setup = .success(setupText)
+    // One setup only, so that the picture holds whole elements and no cut text.
+    runner.setup = .success(
+        "Connect your agent to Flare with one of these. Flare does not edit these files.\n\n"
+            + "Claude Code (run in a terminal):\n\n"
+            + "claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
     let model = AgentModel(
         runner: runner, confirmer: FakeConfirmer(true),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
@@ -1409,7 +1430,7 @@ func writeTheSiteImages() async throws {
     let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
     hosting.cacheDisplay(in: hosting.bounds, to: rep)
     let agent = try #require(rep.cgImage)
-    // The setup text is long; the page shows the access row and the first two setups.
-    let agentTop = try #require(agent.cropping(to: CGRect(x: 0, y: 0, width: agent.width, height: min(agent.height, 880))))
+    // The window is taller than its content; the crop sits below the last line.
+    let agentTop = try #require(agent.cropping(to: CGRect(x: 0, y: 0, width: agent.width, height: min(agent.height, 680))))
     try writeSiteImage(agentTop, name: "agent")
 }

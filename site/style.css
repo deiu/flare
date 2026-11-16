@@ -75,7 +75,7 @@ section { padding: 72px 0; }
 .blocks { padding-top: 96px; }
 .features .feature { padding: 96px 0; }
 .privacy, .faq, .get { padding: 120px 0; }
-.privacy .wrap > * + *, .faq h2 { margin-top: 28px; }
+.privacy .wrap > * + *, .faq .wrap > * + * { margin-top: 36px; }
 .privacy p { color: var(--soft); font-size: 1.15rem; }
 .get { text-align: center; }
 .get .wrap > * + * { margin-top: 28px; }
@@ -148,4 +148,12 @@ section { padding: 72px 0; }
   .stage { padding: 20px; border-radius: 20px; }
   .hero { padding-top: 72px; }
   .bar nav { gap: 16px; }
+}
+
+@media (max-width: 480px) {
+  .bar-in, .wrap, .foot-in { padding-left: 16px; padding-right: 16px; }
+  .bar nav { gap: 12px; }
+  .bar nav a[href$="#features"] { display: none; }
+  .stage { padding: 12px; }
+  .doc { padding-left: 16px; padding-right: 16px; }
 }
