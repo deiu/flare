@@ -13,9 +13,6 @@ import Foundation
 /// No test may make one (see makeIfBundled); the tests use a fake.
 @MainActor
 public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenterDelegate {
-    /// The userInfo key of the thing ID of a notification.
-    private nonisolated static let thingKey = "thing"
-
     private let center: UNUserNotificationCenter
 
     /// A click that came before the app set onOpen. A click on a
@@ -25,17 +22,22 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
     private var hasHandler = false
 
     private struct Click {
-        let thingID: Thing.ID?
+        let target: NotificationTarget
     }
 
-    /// Called with the thing ID of a clicked notification; nil is the main
-    /// view. Setting it gives it a click that came before it.
-    public var onOpen: (Thing.ID?) -> Void = { _ in } {
+    /// True while the popover is open. The app sets it from the popover's
+    /// appear and leave, because a summary that comes while the person looks
+    /// at the popover shows there and needs no banner (ruling R703).
+    public var panelOpen = false
+
+    /// Called with the target of a clicked notification. Setting it gives it
+    /// a click that came before it.
+    public var onOpen: (NotificationTarget) -> Void = { _ in } {
         didSet {
             hasHandler = true
             if let click = pendingClick {
                 pendingClick = nil
-                onOpen(click.thingID)
+                onOpen(click.target)
             }
         }
     }
@@ -82,12 +84,11 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         body.title = content.title
         body.body = content.body
         body.threadIdentifier = content.thread
-        // The person allowed sound when they allowed Flare's notifications;
-        // an alert that needs action today should be heard.
-        body.sound = .default
-        if let thingID = content.thingID {
-            body.userInfo = [Self.thingKey: thingID]
-        }
+        // Only an alert has a sound (ruling R703). The level stays the
+        // default "active" for every kind: "passive" may show no banner, and
+        // the summary must stay in view.
+        body.sound = NotificationLook.of(content.kind, panelOpen: panelOpen).sound ? .default : nil
+        body.userInfo = content.userInfo
         try await center.add(UNNotificationRequest(identifier: content.id, content: body, trigger: nil))
     }
 
@@ -108,27 +109,32 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
     // nonisolated; Swift 6 strict checking fails the build otherwise.
 
     /// Flare is a menu bar app and is often the active app; without this,
-    /// macOS would hide its notifications then.
+    /// macOS would hide its notifications then. A summary that comes while
+    /// the popover is open goes to the list only (ruling R703).
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        let kind = (notification.request.content.userInfo[NotificationTarget.kindKey] as? String)
+            .flatMap(NotificationKind.init(rawValue:)) ?? .alert
+        let look = NotificationLook.of(kind, panelOpen: await panelOpen)
+        guard look.banner else { return [.list] }
+        return look.sound ? [.banner, .list, .sound] : [.banner, .list]
     }
 
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        // The ID is read here, because the response does not cross to the
-        // main actor.
-        let thingID = response.notification.request.content.userInfo[Self.thingKey] as? String
-        await open(thingID)
+        // The target is read here, because the response does not cross to
+        // the main actor.
+        let target = NotificationTarget(userInfo: response.notification.request.content.userInfo)
+        await open(target)
     }
 
-    private func open(_ thingID: Thing.ID?) {
+    private func open(_ target: NotificationTarget) {
         if hasHandler {
-            onOpen(thingID)
+            onOpen(target)
         } else {
-            pendingClick = Click(thingID: thingID)
+            pendingClick = Click(target: target)
         }
     }
 }

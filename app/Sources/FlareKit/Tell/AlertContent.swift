@@ -17,17 +17,23 @@ public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
     // Center. The count alone is not enough: without the alert itself
     // there is no VulnID to name and no keys to find a thing by.
     if banner.count == 1, output.notifications.count == 1, let alert = output.notifications.first {
+        // The engine's "Flare cannot see" alert is a health notice: no sound,
+        // and its click opens the Health page (ruling R703).
         return NotificationContent(
             id: "alert." + alert.vulnID, thread: "alerts",
             title: banner.title, body: banner.body,
-            thingID: thing(for: alert.findingKeys, key: alert.key, in: output.allThings))
+            thingID: thing(for: alert.findingKeys, key: alert.key, in: output.allThings),
+            kind: alert.vulnID == blindVulnID ? .health : .alert)
     }
     // A banner of several alerts is new news each time; the scan time keeps
     // it from replacing an earlier one that the person has not read.
     return NotificationContent(
         id: "alerts." + output.generated.ISO8601Format(), thread: "alerts",
-        title: banner.title, body: banner.body, thingID: nil)
+        title: banner.title, body: banner.body, thingID: nil, kind: .alert)
 }
+
+/// The VulnID of the engine's "Flare cannot see" alert (finding.BlindVulnID).
+private let blindVulnID = "flare:blind"
 
 /// summaryNotification is the notification of a daily summary, or nil when
 /// the summary is not due or has no banner. `things` are the things of the
@@ -44,7 +50,8 @@ public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> No
     }
     // One ID for every summary, so a new summary replaces the old one.
     return NotificationContent(
-        id: "summary", thread: "summary", title: banner.title, body: banner.body, thingID: thingID)
+        id: "summary", thread: "summary", title: banner.title, body: banner.body, thingID: thingID,
+        kind: .summary)
 }
 
 /// blindNotification is the app's own "Flare cannot see" alert (ruling
@@ -52,13 +59,14 @@ public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> No
 /// words are those of the engine's blind alert (internal/finding/blind.go),
 /// so the person reads one sentence for one problem. As in the engine's
 /// alert, the words give only the whole days since the last scan that
-/// finished, which the caller counts.
+/// finished, which the caller counts. It is a health notice, and its click
+/// opens the Health page (ruling R703).
 public func blindNotification(days: Int) -> NotificationContent {
     NotificationContent(
         id: "blind", thread: "health",
-        title: "Flare has not finished a scan for \(days) days.",
-        body: "Flare can miss new problems. Open Flare to see why.",
-        thingID: nil)
+        title: "No scan has finished for \(days) days",
+        body: "Flare can miss new problems. The Health page says why.",
+        thingID: nil, kind: .health)
 }
 
 /// thing gives the first thing, in engine order, that shares a finding key

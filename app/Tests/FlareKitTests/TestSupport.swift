@@ -303,7 +303,7 @@ final class FakeNotifier: Notifying {
     private(set) var posted: [NotificationContent] = []
     /// The number of times the app asked the person.
     private(set) var asked = 0
-    var onOpen: (Thing.ID?) -> Void = { _ in }
+    var onOpen: (NotificationTarget) -> Void = { _ in }
 
     struct PostFailed: Error {}
 

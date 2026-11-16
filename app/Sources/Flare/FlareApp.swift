@@ -25,7 +25,8 @@ struct FlareApp: App {
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
                     notice: model.notice, chooser: model.chooser, teller: model.teller,
                     notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore,
-                    checks: model.check)
+                    checks: model.check,
+                    panelOpen: { AppDelegate.notifier?.panelOpen = $0 })
                     // The icons of the rows come from this Mac only
                     // (NSWorkspace); the render tests give a fixed source.
                     .environment(\.iconSource, WorkspaceIcons())
@@ -219,8 +220,14 @@ final class AppModel: ObservableObject {
         // the icon shows the thing. This comes before the engine check, so a
         // click also opens a bundle without its engine, where the popover
         // says what is wrong.
-        AppDelegate.notifier?.onOpen = { [router] id in
-            router.show(thing: id)
+        AppDelegate.notifier?.onOpen = { [router] target in
+            // "Flare cannot see" opens the Health tab (ruling R703); the
+            // popover acts on the request.
+            switch target {
+            case .main: router.show(thing: nil)
+            case .thing(let id): router.show(thing: id)
+            case .health: router.openHealth()
+            }
             Task { @MainActor in
                 if !FlareApp.openPopover() {
                     AppDelegate.openAfterLaunch()

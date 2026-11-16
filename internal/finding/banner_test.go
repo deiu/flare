@@ -1,11 +1,33 @@
 package finding
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
+
+// The title of several alerts has no "Flare" (macOS prints the app name above
+// it), no period and no time word that reads like a tab: "now" (the owner's
+// words, ruling R703). The body names the top alert, as before.
+func TestBannerOfSeveralAlertsSaysNow(t *testing.T) {
+	a := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Malicious: true}
+	b := Notification{VulnID: "CVE-1", Title: "Attackers use a flaw in Foo.", Exploited: true}
+	for _, n := range []int{2, 12} {
+		in := []Notification{a, b}
+		for len(in) < n {
+			in = append(in, Notification{VulnID: "CVE-9", Title: "x", Exploited: true})
+		}
+		want := strconv.Itoa(n) + " problems need action now"
+		got := BannerFor(in)
+		if got == nil || got.Title != want || got.Count != n || got.Body != a.Title+", and "+strconv.Itoa(n-1)+" more." {
+			t.Errorf("%d alerts: banner = %+v, want title %q", n, got, want)
+		}
+	}
+}
 
 func TestOneBannerPerScan(t *testing.T) {
 	malicious := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Action: "Remove it.", Malicious: true}
 	kev := Notification{VulnID: "CVE-2026-1", Title: "Attackers use a flaw in Foo.", Action: "Update Foo.", KEV: true, Exploited: true}
-	blind := Notification{VulnID: BlindVulnID, Title: "Flare has not finished a scan for 4 days.", Action: "Open Flare."}
+	blind := Notification{VulnID: BlindVulnID, Title: "No scan has finished for 4 days", Action: "Open Flare."}
 	// A reminder repeats an alert, so it always has Exploited or Malicious
 	// set, as the alert had.
 	reminder := Notification{VulnID: "CVE-2026-0", Title: "Attackers still use a flaw in Bar.", Action: "Update.", Reminder: true, Exploited: true}
@@ -25,7 +47,7 @@ func TestOneBannerPerScan(t *testing.T) {
 	t.Run("three alerts group under the malicious one", func(t *testing.T) {
 		b := BannerFor([]Notification{blind, kev, malicious})
 		want := Banner{
-			Title: "Flare found 3 problems that need action today.",
+			Title: "3 problems need action now",
 			Body:  malicious.Title + ", and 2 more.",
 			Count: 3,
 		}

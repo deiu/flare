@@ -42,6 +42,25 @@ import Foundation
     public func show(thing id: Thing.ID?) {
         stack = id.map { [.detail($0)] } ?? []
     }
+
+    /// True from a click on "Flare cannot see" until the popover has opened
+    /// the Health tab for it. Only a view can open the Settings window (it
+    /// holds the `openSettings` action), so the router keeps the request for
+    /// the popover to act on, also when the click launched Flare before the
+    /// popover existed (ruling R703).
+    @Published public private(set) var healthRequested = false
+
+    /// Asks for the Health tab of the Settings window, and shows the main
+    /// view in the popover behind it.
+    public func openHealth() {
+        stack = []
+        healthRequested = true
+    }
+
+    /// The popover calls this once it has opened the Health tab.
+    public func healthShown() {
+        healthRequested = false
+    }
 }
 
 /// DockerViewState is the state of the Docker group view (R697) that lives

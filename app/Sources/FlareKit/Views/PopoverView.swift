@@ -71,6 +71,10 @@ public struct PopoverView: View {
     let update: String?
     /// Installs the ready update.
     let installUpdate: () -> Void
+    /// Called with true when the popover opens and false when it leaves, so
+    /// the notifier can leave out the banner of a summary while the popover
+    /// shows it (ruling R703).
+    let panelOpen: (Bool) -> Void
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
     /// With Reduce motion on, a view that opens fades and does not slide
@@ -97,13 +101,15 @@ public struct PopoverView: View {
     /// button, for the tests that are not about it. `checks` runs "Check again"
     /// and holds its results; with none, no view has the button. `update` is
     /// the version of a ready update, which the bottom line and the gear menu
-    /// offer, and `installUpdate` installs it.
+    /// offer, and `installUpdate` installs it. `panelOpen` is told when the
+    /// popover opens and when it leaves.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
         notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
-        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {}
+        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {},
+        panelOpen: @escaping (Bool) -> Void = { _ in }
     ) {
         self.presenter = presenter
         self.router = router
@@ -118,6 +124,7 @@ public struct PopoverView: View {
         self.checks = checks
         self.update = update
         self.installUpdate = installUpdate
+        self.panelOpen = panelOpen
     }
 
     public var body: some View {
@@ -133,7 +140,19 @@ public struct PopoverView: View {
                 content
             }
         }
-        .onPanelLeave { checks?.clear() }
+        .onPanelLeave({
+            checks?.clear()
+            panelOpen(false)
+        }, onEnter: { panelOpen(true) })
+        // A click on "Flare cannot see" asks the router for the Health tab,
+        // and only a view can open the Settings window. The popover that the
+        // click opens may be made after the request, so the first check
+        // reads it too (ruling R703).
+        .onChange(of: router.healthRequested, initial: true) { _, requested in
+            guard requested else { return }
+            router.healthShown()
+            showHealth(at: .top)
+        }
     }
 
     private var content: some View {

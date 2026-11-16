@@ -177,4 +177,8 @@ type Summary struct {
 	New []Notification `json:"new"`
 	// Open is the number of due items, told or not, that are still open.
 	Open int `json:"open"`
+	// Top is the action title of the most urgent open due item, told or not,
+	// in the order of SummaryRank. The weekly reminder shows it, because it
+	// has no new item to name (ruling R703). Left out when nothing is open.
+	Top string `json:"top,omitempty"`
 }

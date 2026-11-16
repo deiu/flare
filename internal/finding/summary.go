@@ -6,7 +6,10 @@ package finding
 
 import (
 	"maps"
+	"strings"
 	"time"
+
+	"github.com/deiu/flare/internal/feed"
 )
 
 // weeklySummaryAfter is how long the summary stays away while it has nothing
@@ -44,12 +47,14 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 	due, alerting := map[string][]Finding{}, map[string][]Finding{}
 	recorded := map[string]Sent{}
 	open := map[string]bool{}
+	openFindings := map[string][]Finding{}
 	for _, f := range active {
 		if f.Tier != Notify && !EngineDue(f) {
 			continue
 		}
 		id := NotifyID(f)
 		open[id] = true
+		openFindings[id] = append(openFindings[id], f)
 		// Ruling R75: a finding that the next recording scan alerts for is
 		// left to that alert. A summary row for it would read as told, so a
 		// dry scan and a recorded summary would turn a proven threat into a
@@ -82,9 +87,55 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 		}
 	}
 
-	s := Summary{New: buildNotifications(due, active, reminder, engineSince, now), Open: len(open)}
+	s := Summary{New: buildNotifications(due, active, reminder, engineSince, now), Open: len(open), Top: topOpen(openFindings, active, now)}
 	weekly := len(open) > 0 && (lastSummary.IsZero() || now.Sub(lastSummary) >= weeklySummaryAfter)
 	s.Due = len(s.New) > 0 || weekly
 	s.Weekly = s.Due && len(s.New) == 0
 	return s, recorded
+}
+
+// topOpen is the action title of the first open item in the order of
+// SummaryRank (ties by notify ID), for the weekly reminder (ruling R703). It
+// builds the items of every open candidate, told or not, with the same code
+// as the new ones, so the name is the action that a notification would give.
+// A closing period goes, because the banner adds its own after the name. The
+// groups are copied, because buildNotifications sorts the slices it reads.
+func topOpen(open map[string][]Finding, active []Finding, now time.Time) string {
+	if len(open) == 0 {
+		return ""
+	}
+	ns := buildNotifications(open, active, nil, nil, now)
+	top := ns[0]
+	for _, n := range ns[1:] {
+		if SummaryRank(n) < SummaryRank(top) {
+			top = n
+		}
+	}
+	return strings.TrimSuffix(top.Action, ".")
+}
+
+// SummaryRank orders the items of a summary by threat: a malicious package,
+// then a flaw that attackers use, then a critical flaw, then the rest. A
+// reminder comes after every other item, because news must come before what
+// the person was told already. It mirrors alertRank in banner.go, which
+// orders the alerts of a scan. The order is a copy and not a call, because
+// the two differ on purpose (ruling R185). It is exported because the banner
+// of the engine package and Summary.Top both order by it. A
+// summary has no "Flare cannot see" item, so it ranks a critical flaw in its
+// place. And a reminder is last here, while alertRank puts it before an alert
+// with no threat flag: the plain items of a summary are new critical flaws or
+// the engine group of a host browser, and a reminder only repeats what the
+// person was told. Any other change to one order must go to the other.
+func SummaryRank(n Notification) int {
+	switch {
+	case n.Reminder:
+		return 4
+	case n.Malicious:
+		return 0
+	case n.Exploited:
+		return 1
+	case n.Severity == feed.SeverityCritical:
+		return 2
+	}
+	return 3
 }
