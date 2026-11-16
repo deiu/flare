@@ -616,12 +616,12 @@ extension EngineRunner: MarkRunning {
         let end = await run(
             Self.ignoreArguments + [thing, "--reason", reason] + keys, timeout: Self.settingsTimeout, what: "change")
         if case .exited(Self.changedExitCode, _, _) = end { return .changed }
-        return commandResult(end, what: "the ignored things")
+        return commandResult(end, what: "the ignored items")
     }
 
     public func showAgain(thing: Thing.ID) async -> CommandResult {
         let end = await run(Self.ignoreArguments + [thing, "--remove"], timeout: Self.settingsTimeout, what: "change")
-        return commandResult(end, what: "the ignored things")
+        return commandResult(end, what: "the ignored items")
     }
 }
 

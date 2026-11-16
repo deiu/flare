@@ -647,6 +647,7 @@ private func renderMeasuredImage(
 //   2 hours ago: red, a warm age and the publisher's row;
 // - a feed 6 days old that no sync has read for 5 days, in an output that a
 //   scan without a sync saved 2 hours ago.
+// And a scan that failed after an output on fresh data, light and dark.
 // The fixture renders show "Feed: a folder on this Mac".
 // The light of the verdict (R309) is green in the clean and long renders,
 // yellow in a render on data 2 days old, and red in the other renders with
@@ -658,6 +659,7 @@ private func renderMeasuredImage(
     ("aging", "settings-health-aging"),
     ("fixture", "settings-health-old-data"),
     ("failed", "settings-health-scan-failed"),
+    ("failed fresh", "settings-health-scan-failed-fresh-data"),
     ("problems", "settings-health-problems"),
     ("long", "settings-health-long"),
     ("none", "settings-health-no-scan"),
@@ -675,6 +677,12 @@ func theHealthTabRenders(output: String, name: String) async throws {
         .environment(\.scanNow, ScanNowAction {})
     let size = try await renderMeasured(tab, name: name)
     #expect(size.width == settingsWidth)
+    if output == "failed fresh" {
+        // A failed scan on fresh data says "Flare needs attention" with
+        // "Problems" (controller ruling of 2026-11-16 on R701), drawn light
+        // too.
+        _ = try await renderMeasuredImage(tab, name: "\(name)-light", scheme: .light)
+    }
     // The verdict and the facts; and at least one more row, except before
     // an output.
     // CGFloat makes the sum a size: Swift 6.1 infers an Int for it and then
@@ -760,7 +768,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     var now = Date(timeIntervalSince1970: 1_793_000_000)
     var scan: ScanOutput?
     switch output {
-    case "clean":
+    case "clean", "failed fresh":
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
     case "aging":
         // Two days old at the time of the draw: not old by R263, so the
@@ -792,7 +800,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         now = scan.generated.addingTimeInterval(hours * 3_600)
         presenter.apply(.output(scan), now: now)
     }
-    if output == "failed" {
+    if output == "failed" || output == "failed fresh" {
         presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
     }
     if output == "no scan" || output == "scanning" {
@@ -1022,7 +1030,12 @@ func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async thro
     let now = output.generated.addingTimeInterval(5 * 60)
     presenter.apply(.output(output), now: now)
     let want: HealthPart = part == "docker" ? .notChecked(reason: "docker_not_running") : .failedAreas
-    #expect(footerPart(presenter.screen) == want)
+    // The link of the bottom line names the part; Docker off is its own
+    // message there (controller ruling of 2026-11-16 on R693).
+    let message = bottomMessage(
+        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
+    let linked = try #require(message?.learnMorePart)
+    #expect(linked == want)
     // Each window is kept until the end of the test: a host keeps no
     // reference to its window, and a scroll view scrolls only in a window.
     var windows: [NSWindow] = []
@@ -1050,7 +1063,7 @@ func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async thro
     // The same tab opened from the gear, with every row closed.
     let closed = try await scroll(in: shown(SettingsNavigation(tab: .health)))
     let navigation = SettingsNavigation(tab: .health)
-    navigation.healthPart = footerPart(presenter.screen)
+    navigation.healthPart = linked
     let host = shown(navigation)
     let atPart = try await scroll(in: host)
     let floor: CGFloat = part == "docker" ? 250 : 150

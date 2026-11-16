@@ -132,7 +132,7 @@ public struct DetailView: View {
             }
         }
         .background(Theme.surface)
-        .task(id: repoPlace(for: thing, open: folding.open)) { loadEditors() }
+        .task(id: repoPlace(for: thing, open: folding.openIndex(thing.plan))) { loadEditors() }
         // A new plan starts with its first folder open, as the plan section
         // starts again; an old index could name another folder.
         .onChange(of: thing.plan) { folding = PlanFolding() }
@@ -191,7 +191,7 @@ public struct DetailView: View {
             let target = openTarget(for: thing, exists: exists)
             // A repo has "Check again" in its own button row, next to the
             // editor button (mockup 4.1), so this row leaves it out.
-            let repo = repoActions(for: thing, editors: editors, open: folding.open)
+            let repo = repoActions(for: thing, editors: editors, open: folding.openIndex(thing.plan))
             let rowCheck = repo == nil ? checkAgain : nil
             if target != nil || rowCheck != nil || ignore != nil {
                 HStack(spacing: 8) {
@@ -282,7 +282,7 @@ public struct DetailView: View {
     /// loadEditors asks for the editor list of the place of a repo. Any other
     /// thing, or a view with no chooser, has none.
     private func loadEditors() {
-        guard let chooser, let place = repoPlace(for: thing, open: folding.open) else {
+        guard let chooser, let place = repoPlace(for: thing, open: folding.openIndex(thing.plan)) else {
             editors = []
             editorsLoaded = true
             return
@@ -301,7 +301,7 @@ public struct DetailView: View {
     /// makes the list again, so the chosen editor leads. The repo path is the
     /// key, because the thing ID of a repo holds the same path.
     private func pick(_ app: EditorApp) {
-        guard let place = repoPlace(for: thing, open: folding.open) else {
+        guard let place = repoPlace(for: thing, open: folding.openIndex(thing.plan)) else {
             return
         }
         chooser?.remember(app, repo: thing.location)

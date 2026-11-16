@@ -71,8 +71,9 @@ public func blindNotification(days: Int) -> NotificationContent {
 
 /// thing gives the first thing, in engine order, that shares a finding key
 /// with an alert (ruling R182). The engine output has no thing ID on a
-/// notification. An alert with no keys, such as the engine's blind alert,
-/// has no thing, and its click opens the main view.
+/// notification. An alert with no keys has no thing, and its click opens
+/// the main view; the engine's blind alert is a health notice, and its
+/// click opens the Health page (ruling R703).
 ///
 /// `things` is `allThings` of the output. The Docker group holds every key
 /// of its entries and sits before them, so it is skipped here, and a Docker

@@ -553,7 +553,8 @@ private func planPackageJSON(
 /// folder has a remove, an update, a refresh with an override and a parent,
 /// and a new major with its release link, and the second folder is a folder
 /// of Dockerfiles with an other step. With more folders, each folder has one
-/// small update step, as a monorepo with many lock files. The
+/// small update step, as a monorepo with many lock files, and folders 5 and
+/// 12 also a remove step. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
 private func planOutput(folders: Int) throws -> ScanOutput {
@@ -605,11 +606,21 @@ private func planOutput(folders: Int) throws -> ScanOutput {
                     "notes": ["Change the FROM line of Dockerfile to node:22."],
                     "packages": [\(planPackageJSON("node", "18", "22"))]}]}
         """
+    // Two members of a monorepo hold a malicious package, so the picture
+    // shows the plan open on the first of them and the folded row of the
+    // second with "remove" (controller ruling of 2026-11-16 on R698).
     func member(_ i: Int) -> String {
-        """
+        let remove = """
+            {"kind": "remove", "title": "Remove the malicious packages", "commands": [],
+             "notes": ["Remove the malicious packages from the project, and change to a safe version if one exists.",
+                       "Rotate the secrets on this Mac, because install scripts can already have run."],
+             "packages": [\(planPackageJSON("evil-pkg", "1.0.1", "", malicious: true, line: 6))]},
+            """
+        return """
         {"folder": "/Users/me/dev/web/packages/lib-\(i)", "relative": "packages/lib-\(i)", "tool": "npm",
          "lock_file": "package-lock.json", "closing": "Then run your tests, commit package.json and package-lock.json, and press Scan now.",
-         "steps": [{"kind": "update", "title": "Update the direct packages in their major version",
+         "steps": [\([5, 12].contains(i) ? remove : "")
+                   {"kind": "update", "title": "Update the direct packages in their major version",
                     "commands": ["npm install 'lodash@4.17.21'"], "notes": [],
                     "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 5))]}]}
         """
@@ -678,11 +689,12 @@ func thePlanDrawsAnOpenThirdStep(step: Int, scheme: ColorScheme) async throws {
     #expect(image.height <= 1_200 * 2)
 }
 
-// A monorepo with 24 lock folders: only the first folder is open, with its
-// first step open, and each of the other 23 is one folded row with its
-// count of steps (mockup 4.1, controller ruling on Task 6), so the picture
-// is about 1,330 points tall (review focus 1). With every folder open it
-// would be more than 3,000 points tall.
+// A monorepo with 24 lock folders: only one folder is open, the first with
+// a remove step (lib-5), with that step open, and each of the other 23 is
+// one folded row with its count of steps (mockup 4.1, controller ruling on
+// Task 6), and lib-12 adds "remove" (controller ruling of 2026-11-16 on
+// R698), so the picture is about 1,400 points tall (review focus 1). With
+// every folder open it would be more than 3,000 points tall.
 @MainActor
 @Test(arguments: [ColorScheme.dark, .light])
 func theDetailOfAMonorepoFoldsItsFolders(scheme: ColorScheme) async throws {
@@ -1047,7 +1059,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its five messages (R693). A
+// The one line at the bottom draws each of its six messages (R693). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
 // raw text no longer makes the line taller: it is in the Health tab.
 @MainActor
@@ -1059,6 +1071,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
         ("update", .update(version: "1.4.0")),
         ("notifications-off", .notificationsOff(.turnOn)),
+        ("docker-off", .dockerOff),
     ]
     for scheme in [ColorScheme.dark, .light] {
         let suffix = scheme == .light ? "light" : "dark"

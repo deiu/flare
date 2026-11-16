@@ -218,7 +218,7 @@ public struct PopoverView: View {
         switch message {
         case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
-        case .ignored, .error, .data: break
+        case .ignored, .error, .data, .dockerOff: break
         }
     }
 
@@ -272,13 +272,16 @@ public struct PopoverView: View {
     // MARK: Keys
 
     /// The hidden buttons of the keys. Each is off where its command would
-    /// act on something that the person does not see (PopoverCommand).
+    /// act on something that the person does not see (PopoverCommand). They
+    /// take no keyboard focus, so Tab never stops on a button that does not
+    /// show; their shortcuts still work.
     @ViewBuilder private var keyButtons: some View {
         let state = keyState
         ForEach(PopoverCommand.allCases, id: \.self) { command in
             Button(command.words) { perform(command) }
                 .keyboardShortcut(command.key, modifiers: command.modifiers)
                 .disabled(!command.isEnabled(state))
+                .focusable(false)
                 .opacity(0)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)

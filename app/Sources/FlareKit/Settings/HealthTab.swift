@@ -61,7 +61,8 @@ struct HealthTab: View {
         let screen = presenter.screen
         let problems = healthProblems(page: page, screen: screen, now: now)
         let verdict = healthVerdict(
-            page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput, now: now)
+            page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
+            scanFailed: screen.scanFailed, now: now)
         let rows = notCheckedRows(page: page, sentence: page.sentence(of:))
         // The form is the Settings pane of R699: on macOS 15 the window opens
         // at its height and follows it when a scan adds a row (R676), and in

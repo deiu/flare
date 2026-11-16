@@ -118,6 +118,24 @@ func planFolderCountWords(_ folder: PlanFolder) -> String {
     folder.steps.isEmpty ? "" : countWords(folder.steps.count, "step")
 }
 
+/// planFolderHasRemove says whether a folder of the plan has a remove step,
+/// the step of the malicious packages (`planNoteSplit` knows it by the same
+/// kind).
+func planFolderHasRemove(_ folder: PlanFolder) -> Bool {
+    folder.steps.contains { $0.kind == "remove" }
+}
+
+/// planFoldedFolderWords says what a folded folder row holds: its count of
+/// steps, and "remove" when it has a remove step ("2 steps · remove"), so a
+/// fold never hides a malicious package behind a quiet row
+/// (hide-only-on-evidence; controller ruling of 2026-11-16 on R698). The
+/// open folder's heading keeps "N steps" alone, because its remove step is
+/// open under it.
+func planFoldedFolderWords(_ folder: PlanFolder) -> String {
+    let count = planFolderCountWords(folder)
+    return planFolderHasRemove(folder) ? "\(count) · remove" : count
+}
+
 /// planFoldedNotesWords names the row of the folded notes of a step and
 /// counts them (R698 gives "More notes"; the count is the builder's): "2 more
 /// notes" after notes that stay open, else "2 notes".

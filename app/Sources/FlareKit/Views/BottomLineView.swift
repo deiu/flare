@@ -62,6 +62,7 @@ struct BottomLineView: View {
         case .error(let words, _), .data(let words, _): words
         case .update(let version): BottomLineWords.updateReady(version)
         case .notificationsOff: NotificationsOff.sentence
+        case .dockerOff: BottomLineWords.dockerOff
         }
     }
 
@@ -75,7 +76,7 @@ struct BottomLineView: View {
             // not read as a done ignore (R550).
             note.undo == nil ? ("exclamationmark.circle", Theme.urgent) : ("eye.slash", Theme.quiet)
         case .error: ("exclamationmark.circle", Theme.urgent)
-        case .data: ("exclamationmark.triangle", Theme.apricot)
+        case .data, .dockerOff: ("exclamationmark.triangle", Theme.apricot)
         case .update: ("arrow.down.circle", Theme.quiet)
         case .notificationsOff: ("bell.slash", Theme.quiet)
         }
@@ -87,8 +88,8 @@ struct BottomLineView: View {
             if let id = note.undo {
                 lineButton("Undo") { undo(id) }
             }
-        case .error(_, let part), .data(_, let part):
-            if let learnMore {
+        case .error, .data, .dockerOff:
+            if let learnMore, let part = message.learnMorePart {
                 LearnMoreLink { learnMore(part) }
             }
         case .update:

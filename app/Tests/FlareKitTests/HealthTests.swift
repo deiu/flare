@@ -527,7 +527,11 @@ private func verdictCase(
 // owner's Mac has an error line on every scan (R73). Under "Flare is
 // working" the count line says "N notes below." and never that Flare can
 // miss a flaw; under "Flare needs attention" it says so, except when every
-// row is about a notification that Flare could not show.
+// row is about a notification that Flare could not show. A real failed scan
+// (the raw text in `footerErrorDetail`) needs attention too, so Health
+// agrees with the bottom line's "The last scan failed."; a locked scan and a
+// notification that Flare could not show do not (controller ruling of
+// 2026-11-16 on R701).
 @Test(arguments: [
     ("green and no problem", 0.5, [String](), [String](), false, String?.none, Freshness?.some(.fresh),
      "Flare is working", String?.none),
@@ -547,6 +551,13 @@ private func verdictCase(
      "Flare needs attention", "1 problem."),
     ("no output and a failed scan", nil, [], [], false, Presenter.scanFailedLine, nil, "Flare needs attention",
      "1 problem. Flare can miss a recent flaw."),
+    ("green and a failed scan", 0.5, [], [], false, Presenter.scanFailedLine, .fresh, "Flare needs attention",
+     "1 problem. Flare can miss a recent flaw."),
+    ("green with error lines and a failed scan", 0.5, [], ["code: x: bad"], false, Presenter.scanFailedLine, .fresh,
+     "Flare needs attention", "2 problems. Flare can miss a recent flaw."),
+    ("green and a locked scan", 0.5, [], [], false, lockedLine, .fresh, "Flare is working", "1 note below."),
+    ("green and a notification not shown", 0.5, [], [], false, Presenter.notShownLine, .fresh, "Flare is working",
+     "1 note below."),
 ] as [(String, Double?, [String], [String], Bool, String?, Freshness?, String, String?)])
 func theVerdictFollowsTheLightAndTheProblems(
     name: String, feedDays: Double?, failedAreas: [String], errors: [String], stale: Bool, footer: String?,
@@ -562,14 +573,46 @@ func theVerdictFollowsTheLightAndTheProblems(
     }
     var screen = Screen.initial
     screen.footerError = footer
+    // Only a failed scan has a raw text (Presenter.apply(.failed)).
+    screen.footerErrorDetail = footer == Presenter.scanFailedLine ? "feedsync: read manifest: offline" : nil
     let problems = healthProblems(page: page, screen: screen, now: now)
-    let verdict = healthVerdict(page: page, problems: problems, laterScanGaveNoOutput: false, now: now)
+    let verdict = healthVerdict(
+        page: page, problems: problems, laterScanGaveNoOutput: false, scanFailed: screen.scanFailed, now: now)
     #expect(verdict.light == light, "\(name)")
     #expect(verdict.words == words, "\(name)")
     #expect(verdict.line == line, "\(name)")
     // The heading of the group of rows follows the verdict, so it agrees
     // with the count line: notes under "Flare is working".
     #expect(verdict.heading == (words == "Flare is working" ? "Notes" : "Problems"), "\(name)")
+}
+
+/// The footer error of a locked scan, as the presenter sets it.
+private let lockedLine = "A scan is running elsewhere. Flare tries again in 5 minutes."
+
+// The verdict reads the failed scan from the presenter's own screen: after
+// a scan that failed, Health says "Flare needs attention" while the bottom
+// line says "The last scan failed.", and a lock after it, which clears the
+// raw text, gives "Flare is working" again (controller ruling of 2026-11-16
+// on R701). The technical details say the same verdict as the tab.
+@MainActor
+@Test func aFailedScanNeedsAttentionAndALockDoesNot() throws {
+    let (output, now) = try verdictCase(feedDays: 0.5)
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: now)
+    let page = healthPage(output)
+    func verdict() -> HealthVerdict {
+        let screen = presenter.screen
+        return healthVerdict(
+            page: page, problems: healthProblems(page: page, screen: screen, now: now),
+            laterScanGaveNoOutput: screen.laterScanGaveNoOutput, scanFailed: screen.scanFailed, now: now)
+    }
+    #expect(verdict().words == HealthVerdict.working)
+    presenter.apply(.failed("feedsync: read manifest: offline"), now: now)
+    #expect(verdict().words == HealthVerdict.attention)
+    #expect(verdict().heading == "Problems")
+    #expect(technicalDetails(page: page, screen: presenter.screen, now: now).contains("Verdict: Flare needs attention"))
+    presenter.apply(.locked, now: now)
+    #expect(verdict().words == HealthVerdict.working)
 }
 
 // "Scan Now" shows only when a scan can help (R297, kept by the controller's

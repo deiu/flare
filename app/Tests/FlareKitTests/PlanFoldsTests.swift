@@ -43,7 +43,7 @@ private func openSteps(_ folds: PlanStepFolds, _ folders: [PlanFolder]) -> [[Int
     "one folder of four steps", "24 folders", "opening step 3 closes step 1", "a second click closes the open step",
     "a folder with no steps", "an index past the end", "a remove step keeps its notes open",
     "a refresh step keeps the rotate note open and folds the others", "a step with no command keeps its notes open",
-    "a step with two commands keeps its notes open",
+    "a step with two commands keeps its notes open", "a monorepo opens on its later folder with a remove step",
 ])
 func thePlanOpensItsFirstStepAndAMaliciousNoteStaysOpen(name: String) throws {
     let four = try folder([stepJSON("remove"), stepJSON("update"), stepJSON("refresh"), stepJSON("major")])
@@ -82,6 +82,29 @@ func thePlanOpensItsFirstStepAndAMaliciousNoteStaysOpen(name: String) throws {
         let split = planNoteSplit(try step("refresh", notes: notes, commands: ["npm update 'ws'"]))
         #expect(split.open == [rotate])
         #expect(split.folded == [notes[0], notes[2]])
+    case "a monorepo opens on its later folder with a remove step":
+        // The engine puts the main tree first, so a malicious package of a
+        // later folder would sit behind a folded row (controller ruling of
+        // 2026-11-16 on R698). The plan opens on the first folder with a
+        // remove step, its remove step is open, and the folded row of
+        // another folder with one says so.
+        let main = try folder([stepJSON("update"), stepJSON("refresh")], at: "/r/web")
+        let plain = try folder([stepJSON("update")], at: "/r/web/docs")
+        let bad = try folder([stepJSON("remove"), stepJSON("update")], at: "/r/web/api")
+        let later = try folder([stepJSON("remove")], at: "/r/web/tools")
+        let plan = [main, plain, bad, later]
+        let folding = PlanFolding()
+        #expect(folding.openIndex(plan) == 2)
+        #expect(folding.folded(plan) == [0, 1, 3])
+        #expect(openSteps(PlanStepFolds(folders: plan), plan)[2] == [0])
+        #expect(planFoldedFolderWords(main) == "2 steps")
+        #expect(planFoldedFolderWords(later) == "1 step · remove")
+        // A plan with no remove step opens on its first folder.
+        #expect(PlanFolding().openIndex([main, plain]) == 0)
+        // A click still opens another folder.
+        var clicked = PlanFolding()
+        clicked.select(0)
+        #expect(clicked.openIndex(plan) == 0)
     case "a step with two commands keeps its notes open":
         // The notes say how the commands go together (the tier split of a
         // pnpm major step), so a fold could leave the person running only

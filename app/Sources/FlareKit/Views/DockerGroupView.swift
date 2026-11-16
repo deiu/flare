@@ -177,7 +177,6 @@ struct DockerGroupView: View {
     }
 }
 
-
 /// DockerTitle is the small title of a section.
 private struct DockerTitle: View {
     let title: String

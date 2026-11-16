@@ -2,11 +2,11 @@ import SwiftUI
 
 // The fix plan of a repo in the detail view (repo fix plan design, sections
 // 3 and 4.0; redesign proposal 5.6 and mockup 4.1, R698): one plan for each
-// project folder, the most urgent folder open and the others folded. A real
-// plan folder was 1,800 points high in a popover that shows about 600, so a
-// step is one row until it opens, one step of a folder is open at a time, a
-// package is one line, and the notes that the person needs only when a fix
-// did not work fold under one row. The content does not change: every
+// project folder, the first folder with a remove step open (else the first
+// folder) and the others folded. A real plan folder was 1,800 points high in
+// a popover that shows about 600, so a step is one row until it opens, one
+// step of a folder is open at a time, a package is one line, and the notes
+// that the person needs only when a fix did not work fold under one row. The content does not change: every
 // command, note and package is one click away, and "Copy prompt" copies the
 // whole plan. The app never runs a command (main design 6.1): each command
 // block can be selected, and its "Copy" puts one full line on the clipboard,
@@ -19,34 +19,51 @@ import SwiftUI
 // scroll view, and a lazy stack that never measured its rows draws nothing.
 
 /// PlanFolding is which folder of a plan is open. Only one folder is open at
-/// a time: the most urgent at first, then the one the person clicks. The
-/// open folder heads the plan, and every other folder is one folded row with
-/// its count of steps (mockup 4.1, controller ruling on Task 6), so the plan
-/// of a monorepo with 24 lock folders shows one folder of steps (design
-/// section 3, review focus 1).
+/// a time: at first the first folder that has a remove step, else the first
+/// folder (planStartFolder), then the one the person clicks. The open folder
+/// heads the plan, and every other folder is one folded row with its count
+/// of steps (mockup 4.1, controller ruling on Task 6), so the plan of a
+/// monorepo with 24 lock folders shows one folder of steps (design section
+/// 3, review focus 1).
 struct PlanFolding: Equatable {
-    /// The index of the folder whose steps show, as the person chose it; a
-    /// new scan can make the plan shorter (openIndex).
-    private(set) var open = 0
+    /// The index of the folder that the person opened; nil until they click
+    /// one, so the plan opens where planStartFolder says. The view that
+    /// keeps the folding cannot read the plan when it makes its state, so
+    /// the start folder comes from the plan each time it is asked for.
+    private(set) var chosen: Int?
 
-    /// openIndex gives the folder that is open in a plan of `count` folders.
-    /// An index past the end, after a new scan, gives the first folder, as
-    /// the editor button does (openPlanFolder).
-    func openIndex(count: Int) -> Int {
-        open < count ? open : 0
+    /// openIndex gives the folder that is open in `plan`. A chosen index
+    /// past the end, after a new scan, gives the start folder, as the editor
+    /// button does (openPlanFolder).
+    func openIndex(_ plan: [PlanFolder]) -> Int {
+        if let chosen, plan.indices.contains(chosen) {
+            return chosen
+        }
+        return planStartFolder(plan)
     }
 
     /// folded gives the folders that show as folded rows, in plan order:
     /// every folder but the open one.
-    func folded(count: Int) -> [Int] {
-        let shown = openIndex(count: count)
-        return (0..<count).filter { $0 != shown }
+    func folded(_ plan: [PlanFolder]) -> [Int] {
+        let shown = openIndex(plan)
+        return plan.indices.filter { $0 != shown }
     }
 
     /// select opens the folder at `index` and closes the one that was open.
     mutating func select(_ index: Int) {
-        open = index
+        chosen = index
     }
+}
+
+/// planStartFolder gives the folder that a plan opens on: the first folder
+/// that has a remove step, else the first folder (controller ruling of
+/// 2026-11-16 on R698). A remove step holds a malicious package, and the
+/// engine puts the main tree first, so a malicious package of a later
+/// folder of a monorepo would else sit behind a folded row
+/// (hide-only-on-evidence). Its remove step is the first step of that
+/// folder, which PlanStepFolds opens.
+func planStartFolder(_ plan: [PlanFolder]) -> Int {
+    plan.firstIndex(where: planFolderHasRemove) ?? 0
 }
 
 /// PlanSection is the "Fix plan" part of the detail view of a repo with a
@@ -89,7 +106,7 @@ struct PlanSection: View {
 
     var body: some View {
         let plan = thing.plan
-        let open = folding.openIndex(count: plan.count)
+        let open = folding.openIndex(plan)
         VStack(alignment: .leading, spacing: 0) {
             if plan.indices.contains(open) {
                 PlanFolderView(
@@ -99,7 +116,7 @@ struct PlanSection: View {
                     stepID: { Self.stepID(folder: open, step: $0) },
                     toggleStep: { toggle(folder: open, step: $0) })
             }
-            ForEach(folding.folded(count: plan.count), id: \.self) { index in
+            ForEach(folding.folded(plan), id: \.self) { index in
                 Rule()
                 PlanFolderRow(folder: plan[index], repoName: thing.name) { folding.select(index) }
             }
@@ -225,7 +242,7 @@ struct PlanFolderRow: View {
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(planFolderCountWords(folder))
+                Text(planFoldedFolderWords(folder))
                     .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .monospacedDigit()

@@ -36,9 +36,11 @@ struct RepoActions: Equatable {
 
 /// openPlanFolder gives the folder of the plan whose steps show. A new scan
 /// can make the plan shorter than the index that was open, so an index past
-/// the end gives the first folder, which is the one that opens at first.
+/// the end gives the folder that opens at first (planStartFolder), as the
+/// plan section does.
 func openPlanFolder(of thing: Thing, open: Int) -> PlanFolder? {
-    thing.plan.indices.contains(open) ? thing.plan[open] : thing.plan.first
+    let index = thing.plan.indices.contains(open) ? open : planStartFolder(thing.plan)
+    return thing.plan.indices.contains(index) ? thing.plan[index] : nil
 }
 
 /// repoPlace gives the place that the editor button of a repo opens: the

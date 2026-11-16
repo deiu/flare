@@ -262,9 +262,11 @@ struct CheckNoteLine: View {
 /// CheckResultView draws the state of one check. `thing` is the thing as the
 /// view shows it: for a result that is not fixed it holds the flaws that
 /// remain. `nextThing` is nil where there is no next card to go to (the
-/// detail view). In the detail view (`place`), the button says "Checking…"
-/// in place, so the result has no line of its own while the check runs, and
-/// the box links its rest to the flaw page (`showFlaws`, R695).
+/// detail view). While a check runs, the line "Checking <name>…" here is the
+/// one place that says so, on the card and in the detail view, and the
+/// Check again button shows only its arrow (CheckAgainLook; rulings of the
+/// Task 12 review). In the detail view (`place`), the box of a result links
+/// its rest to the flaw page (`showFlaws`, R695).
 struct CheckResultView: View {
     let state: CheckState
     let thing: Thing

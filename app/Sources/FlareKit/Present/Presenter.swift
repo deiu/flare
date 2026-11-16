@@ -39,6 +39,18 @@ public struct Screen: Sendable, Equatable {
     /// which has this text (R693). It travels with `footerError`: each step
     /// that keeps the error keeps it, and each that sets another clears it.
     public var footerErrorDetail: String?
+    /// True when the last scan failed. Only `Presenter.apply(.failed)` sets
+    /// `footerErrorDetail`, so a locked scan and a notification line are
+    /// not a failed scan; Health reads this so its verdict agrees with the
+    /// bottom line's "The last scan failed." (controller ruling of
+    /// 2026-11-16 on R701).
+    public var scanFailed: Bool { footerErrorDetail != nil }
+    /// True when the last output lists inputs that Flare did not check
+    /// because Docker did not run. It is not a footer warning: Docker is off
+    /// on many Macs for weeks, and a lasting minor warning must not hide old
+    /// data, a failed part, an update or "Notifications are off", so the
+    /// bottom line shows it last (controller ruling of 2026-11-16 on R693).
+    public var dockerOff: Bool
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
     /// header shows "Scanning…" in place of "Scan now". The icon does not
@@ -58,7 +70,7 @@ public struct Screen: Sendable, Equatable {
     static let initial = Screen(
         state: .firstScan, tabs: emptyTabs, ignored: [],
         lastScan: nil, footerWarning: nil, footerWarningPart: nil, footerError: nil, footerErrorDetail: nil,
-        icon: .noResult,
+        dockerOff: false, icon: .noResult,
         scanning: false, noSavedScan: false, laterScanGaveNoOutput: false)
 
     // Every tab has a key, so a view and the tab rule read an empty tab as
@@ -469,21 +481,22 @@ public enum IconState: Sendable, Equatable {
         let warning = warning(for: output, now: now)
         screen.footerWarning = warning?.words
         screen.footerWarningPart = warning?.part
+        screen.dockerOff = output.notChecked.contains { $0.reason == dockerNotRunning }
         let urgent = tabs[.urgent]?.count ?? 0
         screen.icon = urgent == 0 ? .idle : .attention(count: urgent)
         return screen
     }
 
-    // Only the first warning shows, in the order of what the person can fix
-    // fastest. Error lines alone give no warning: the engine reports errors
-    // on every normal scan of the owner's Mac (R73, Review Focus 1). Each
-    // warning names the part of the Health tab that says more, so the
-    // footer link opens there (R676); the words and the part come from one
-    // decision, so they cannot disagree.
+    // Only the first warning shows: old data, then a part of the scan that
+    // failed. Error lines alone give no warning: the engine reports errors
+    // on every normal scan of the owner's Mac (R73, Review Focus 1). Docker
+    // off is no warning here (`Screen.dockerOff`): Docker can be off for
+    // weeks, and it would hide the warnings below it and every message that
+    // the bottom line ranks after them (controller ruling of 2026-11-16 on
+    // R693). Each warning names the part of the Health tab that says more,
+    // so the footer link opens there (R676); the words and the part come
+    // from one decision, so they cannot disagree.
     private static func warning(for output: ScanOutput, now: Date) -> (words: String, part: HealthPart)? {
-        if output.notChecked.contains(where: { $0.reason == dockerNotRunning }) {
-            return ("Docker was not running: images not checked", .notChecked(reason: dockerNotRunning))
-        }
         // Old data is the rule of the Health tab (dataIsOld): older than 3
         // days, or past the signed end of the feed (R318), so the footer and
         // the tab agree (R263). The words are the tab's age line
@@ -505,5 +518,5 @@ public enum IconState: Sendable, Equatable {
 
     /// The reason code of the inputs that Flare did not check because Docker
     /// did not run.
-    private static let dockerNotRunning = "docker_not_running"
+    nonisolated static let dockerNotRunning = "docker_not_running"
 }

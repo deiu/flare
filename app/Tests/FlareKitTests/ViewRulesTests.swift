@@ -136,11 +136,15 @@ func theFirstScanMessageSaysOnlyWhatFlareKnows(last: String, error: String?, tit
     ("a folded folder opens on click", 24, 5, 5, [0, 1, 2, 3, 4] + Array(6..<24)),
     ("an open folder that a new scan removed", 3, 7, 0, [1, 2]),
 ] as [(String, Int, Int?, Int, [Int])])
-func aRepoWithManyFoldersOpensOnlyTheFirst(name: String, count: Int, click: Int?, open: Int, rows: [Int]) {
+func aRepoWithManyFoldersOpensOnlyTheFirst(name: String, count: Int, click: Int?, open: Int, rows: [Int]) throws {
+    let plan = try (0..<count).map { index in
+        try JSONDecoder().decode(
+            PlanFolder.self, from: Data(#"{"folder": "/r/web/p\#(index)", "steps": [{"kind": "update"}]}"#.utf8))
+    }
     var folding = PlanFolding()
     if let click { folding.select(click) }
-    #expect(folding.openIndex(count: count) == open, "\(name)")
-    #expect(folding.folded(count: count) == rows, "\(name)")
+    #expect(folding.openIndex(plan) == open, "\(name)")
+    #expect(folding.folded(plan) == rows, "\(name)")
 }
 
 // Only a repo with a plan shows the plan in place of its action block; a repo

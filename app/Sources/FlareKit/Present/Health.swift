@@ -488,22 +488,27 @@ struct HealthVerdict: Equatable {
 /// ruling of the Task 9 review). It keeps the three lights of R309, as the
 /// proposal's author decided its open question 2. "Flare needs attention"
 /// when the light is red, when an area failed (a part of the Mac was not
-/// checked), or when no output exists; else "Flare is working", also with
-/// error lines, because the owner's Mac has an error line on every scan
-/// (R73), and with a yellow light, which is data that starts to age.
+/// checked), when no output exists, or when the last scan failed
+/// (`scanFailed`, `Screen.scanFailed`), so the tab agrees with the bottom
+/// line's "The last scan failed." (controller ruling of 2026-11-16). A
+/// locked scan and a notification that Flare could not show are not a
+/// failed scan: the next scan runs, and neither says anything about the
+/// results. Else "Flare is working", also with error lines, because the
+/// owner's Mac has an error line on every scan (R73), and with a yellow
+/// light, which is data that starts to age.
 ///
 /// Under "Flare is working" the rows are notes, so the count line never
 /// says that Flare can miss a flaw. Under "Flare needs attention" it does,
 /// except when every row is about a notification that Flare could not show,
 /// which says nothing about a flaw.
 func healthVerdict(
-    page: HealthPage, problems: [HealthProblem], laterScanGaveNoOutput: Bool, now: Date
+    page: HealthPage, problems: [HealthProblem], laterScanGaveNoOutput: Bool, scanFailed: Bool, now: Date
 ) -> HealthVerdict {
     let light = freshness(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
     let failedArea = problems.contains {
         if case .partFailed = $0.kind { true } else { false }
     }
-    let attention = light == .stale || failedArea || page.lastScan == nil
+    let attention = light == .stale || failedArea || page.lastScan == nil || scanFailed
     let count = problems.count
     guard count > 0 else {
         return HealthVerdict(light: light, words: attention ? HealthVerdict.attention : HealthVerdict.working, line: nil)
@@ -698,7 +703,8 @@ func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
     let iso = ISO8601DateFormatter()
     let problems = healthProblems(page: page, screen: screen, now: now)
     let verdict = healthVerdict(
-        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput, now: now)
+        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
+        scanFailed: screen.scanFailed, now: now)
     var lines = ["Flare health, \(iso.string(from: now))", "Verdict: \(verdict.words)"]
     if let light = verdict.light {
         lines.append("Light: \(light)")
