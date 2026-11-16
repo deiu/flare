@@ -106,8 +106,9 @@ public struct PopoverView: View {
     public var body: some View {
         // The controller is optional and a property wrapper cannot be, so a
         // small view observes it and draws the popover again when a result
-        // or the held card changes. The popover closing clears the results
-        // (R674).
+        // or the held card changes. The panel leaving clears the results
+        // (R674); onDisappear would not say it, because a MenuBarExtra
+        // window can keep its views between opens.
         Group {
             if let checks {
                 CheckObserver(checks: checks) { content }
@@ -115,7 +116,7 @@ public struct PopoverView: View {
                 content
             }
         }
-        .onDisappear { checks?.clear() }
+        .onPanelLeave { checks?.clear() }
     }
 
     private var content: some View {
@@ -184,8 +185,9 @@ public struct PopoverView: View {
     }
 
     /// The view of a detail or a flaw list whose thing a new scan no longer
-    /// has: it is done, or the scan changed. Back still works. A check that ended for this thing says why it is gone: it is fixed, or
-    /// it left the list with no proof (R674).
+    /// has: it is done, or the scan changed. Back still works. A check that
+    /// ended for this thing says why it is gone: it is fixed, or it left the
+    /// list with no proof (R674).
     @ViewBuilder private func gone(_ id: Thing.ID) -> some View {
         header(back: true, title: "Flare")
         switch checks?.state(for: id) {
@@ -256,22 +258,36 @@ public struct PopoverView: View {
         if let card = mainCard(held: checks?.held, stepperCurrent: stepper.current, thing: presenter.thing) {
             let thing = card.thing
             let group = presenter.dockerGroup(thing.id)
-            let stateID = checks?.held?.snapshot.id ?? thing.id
+            // The state of a held card is keyed by the thing that was
+            // checked; a group card that runs a check is keyed by its main
+            // entry, as the controller keys it.
+            let held = checks?.held != nil
+            let stateID = checks?.held?.snapshot.id ?? group?.main.id ?? thing.id
             // The steps move the card of the shown tab only; they make no
             // tab choice, because the person did not choose one.
             NextUpCard(
                 thing: thing, label: cardLabel(tab: tab, index: stepper.index), stepper: stepper,
                 step: { direction in
-                    // A fixed card and one that left the list are no longer
-                    // the stepper's card, which already shows the next thing,
-                    // so the step only lets go of them.
-                    let held = checks?.held
+                    // The card of a result that keeps its thing in the list
+                    // is the stepper's card, so the step moves on from it. A
+                    // fixed card and one that left the list are not: the
+                    // stepper already shows the next thing, so the step only
+                    // lets go. The code tells them by the held ID, which is
+                    // the stepper's card only for the first kind.
+                    let heldCard = checks?.held
                     checks?.dismissHeld()
-                    if held == nil || held?.id == stepper.current { presenter.stepCard(direction) }
+                    if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
                 },
                 open: { router.stack.append(.detail(thing.id)) },
-                ignore: ignore.map { controller in { Task { await controller.ignore(thing) } } },
-                group: group, check: checks?.state(for: stateID),
+                ignore: ignore.map { controller in
+                    {
+                        // An Ignore moves the card on (R547), so a held card
+                        // lets go.
+                        checks?.dismissHeld()
+                        Task { await controller.ignore(thing) }
+                    }
+                },
+                group: group, check: shownCheck(checks?.state(for: stateID), held: held),
                 checkAgain: checks.map { checks in
                     {
                         let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast

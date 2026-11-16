@@ -69,8 +69,10 @@ struct NextUpCard: View {
             }
             // The id gives each thing its own copied flag, so a step to the
             // next card never shows the copied line of the card before it.
+            let offers = offersCardActions(check)
             CardButtons(
-                thing: thing, open: open, ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
+                thing: thing, open: open, ignore: offers ? ignore : nil, checkAgain: offers ? checkAgain : nil,
+                checking: check?.isChecking == true)
                 .id(thing.id)
             if let stepper, stepper.showsButtons {
                 HStack(spacing: 10) {

@@ -132,30 +132,104 @@ private func untilChecking(_ controller: CheckController, _ id: Thing.ID) async 
     #expect(controller.held == nil)
 }
 
+/// dockerGroup is a Docker group of `count` entries, web:1 first.
+private func dockerGroup(_ count: Int) throws -> ShownDockerGroup {
+    let entries = (1...count).map { thingJSON("docker|containers|web:\($0)", name: "web:\($0)", kind: "docker_entry") }
+    let json = """
+        {"id": "docker", "place": "mac", "kind": "docker", "name": "Docker images", "location": "",
+         "when": "today", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
+         "effort": {"code": "pull", "label": "Pull"}, "action": {"type": "pull", "title": "Pull"},
+         "flaws": 1, "critical": 1, "finding_keys": [], "docker": {"containers": [\(entries.joined(separator: ","))]}}
+        """
+    let group = try output(things: [json]).things[0].docker!
+    return try #require(shownDockerGroup(group, hidden: [], now: shownAt))
+}
+
 @MainActor
 @Test func aGroupCheckFollowsItsMainEntryAndCountsTheEntriesLeft() async throws {
-    func group(_ count: Int) throws -> ShownDockerGroup {
-        let entries = (1...count).map { thingJSON("docker|containers|web:\($0)", name: "web:\($0)", kind: "docker_entry") }
-        let json = """
-            {"id": "docker", "place": "mac", "kind": "docker", "name": "Docker images", "location": "",
-             "when": "today", "reason": {"code": "critical", "label": "Critical"}, "not_sure": false,
-             "effort": {"code": "pull", "label": "Pull"}, "action": {"type": "pull", "title": "Pull"},
-             "flaws": 1, "critical": 1, "finding_keys": [], "docker": {"containers": [\(entries.joined(separator: ","))]}}
-            """
-        let group = try output(things: [json]).things[0].docker!
-        return try #require(shownDockerGroup(group, hidden: [], now: shownAt))
-    }
-    let before = try group(5)
-    let after = try group(4)
+    let before = try dockerGroup(5)
+    let after = try dockerGroup(4)
     let checker = FakeChecker([.output(try output(done: [done(before.main.id, kind: "docker_entry")]))])
     let controller = CheckController(checker: checker)
     await controller.check(
         before.main, shownAt: shownAt, tab: .urgent, group: before, after: { after })
     #expect(checker.areas == [.docker])
-    #expect(controller.state(for: "docker") == .done(.fixed, name: "web:1", imagesLeft: 4))
-    // The group is still there after the check, so its card shows the next
-    // entry and nothing is held (spec 4).
-    #expect(controller.held == nil)
+    #expect(controller.state(for: before.main.id) == .done(.fixed, name: "web:1", imagesLeft: 4))
+    // A group check is held like any card check: the card keeps the entry
+    // that was checked, with its result, until "Next thing" (R674).
+    #expect(controller.held?.snapshot.id == before.main.id)
+    #expect(controller.held?.outcome == .fixed)
+}
+
+@MainActor
+@Test func aGroupThatIsGoneAfterTheCheckIsHeldWithNoEntriesLeft() async throws {
+    let entry = try thing("docker|containers|web:1", name: "web:1", kind: "docker_entry")
+    let checker = FakeChecker([.output(try output(done: [done(entry.id, kind: "docker_entry")]))])
+    let controller = CheckController(checker: checker)
+    await controller.check(
+        entry, shownAt: shownAt, tab: .urgent, group: try dockerGroup(1), after: { nil })
+    #expect(controller.state(for: entry.id) == .done(.fixed, name: "web:1", imagesLeft: 0))
+    #expect(controller.held?.snapshot.id == entry.id)
+}
+
+@MainActor
+@Test func theNextEntryOfAGroupShowsWithNoResultAfterNextThing() async throws {
+    let before = try dockerGroup(5)
+    let controller = CheckController(
+        checker: FakeChecker([.output(try output(done: [done(before.main.id, kind: "docker_entry")]))]))
+    await controller.check(
+        before.main, shownAt: shownAt, tab: .urgent, group: before, after: { try? dockerGroup(4) })
+    let next = try thing("docker|containers|web:2", name: "web:2", kind: "docker_entry")
+    let lookup: (Thing.ID) -> Thing? = { $0 == next.id ? next : nil }
+    let held = mainCard(held: controller.held, stepperCurrent: next.id, thing: lookup)
+    #expect(held?.thing.id == before.main.id)
+    #expect(held?.outcome == .fixed)
+    controller.dismissHeld()
+    let after = mainCard(held: controller.held, stepperCurrent: next.id, thing: lookup)
+    #expect(after?.thing.id == next.id)
+    #expect(after?.outcome == nil)
+}
+
+private struct ShownRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let state: CheckState?
+    let held: Bool
+    let shows: Bool
+    var testDescription: String { name }
+}
+
+// A result shows on a card only for the card that was checked: while it is
+// held, or while it runs. After "Next thing" the same state must not show
+// on the entry that the card shows next.
+@Test(arguments: [
+    ShownRow(name: "a running check shows", state: .checking(name: "A"), held: false, shows: true),
+    ShownRow(name: "a result of a held card shows", state: .done(.fixed, name: "A", imagesLeft: nil), held: true, shows: true),
+    ShownRow(name: "a result of a card that is not held does not show", state: .done(.notFixed(count: 1), name: "A", imagesLeft: nil), held: false, shows: false),
+    ShownRow(name: "no state shows nothing", state: nil, held: true, shows: false),
+])
+private func aCardShowsAResultOnlyWhileItIsHeldOrRuns(row: ShownRow) {
+    #expect((shownCheck(row.state, held: row.held) != nil) == row.shows)
+}
+
+private struct ActionsRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let state: CheckState?
+    let offers: Bool
+    var testDescription: String { name }
+}
+
+// A fixed card and one that left the list are only snapshots: no saved
+// thing backs an Ignore or a check of them (R538).
+@Test(arguments: [
+    ActionsRow(name: "no result offers both", state: nil, offers: true),
+    ActionsRow(name: "a running check offers both", state: .checking(name: "A"), offers: true),
+    ActionsRow(name: "a fixed card offers none", state: .done(.fixed, name: "A", imagesLeft: nil), offers: false),
+    ActionsRow(name: "a left-list card offers none", state: .done(.leftList, name: "A", imagesLeft: nil), offers: false),
+    ActionsRow(name: "a not fixed card offers both", state: .done(.notFixed(count: 1), name: "A", imagesLeft: nil), offers: true),
+    ActionsRow(name: "a could not check card offers both", state: .done(.couldNotCheck(.busy), name: "A", imagesLeft: nil), offers: true),
+])
+private func aSnapshotCardOffersNoIgnoreAndNoCheck(row: ActionsRow) {
+    #expect(offersCardActions(row.state) == row.offers)
 }
 
 @MainActor

@@ -1137,7 +1137,7 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     expectPopoverSized(image, minHeight: 150)
 }
 
-// MARK: Check again (check again plan, Task 7)
+// MARK: The card row and the results of Check again
 
 /// checkOutput holds one app with `count` flaws, the first of them used in
 /// real attacks, so the red box shows a level, an ID and "Exploited". The
@@ -1248,4 +1248,35 @@ private final class ResultChecker: CheckRequesting, Sendable {
     let result: ScanResult
     init(_ result: ScanResult) { self.result = result }
     func check(_ area: ScanArea) async -> ScanResult { result }
+}
+
+// A check from the Docker group card is held like any card check: the card
+// keeps the entry that was checked, with its result and the entries left,
+// and after "Next thing" the group card shows again with its own steps and
+// no result.
+@MainActor
+@Test func theGroupCardKeepsItsCheckedEntryUntilNextThing() async throws {
+    let (presenter, now) = dockerPresenter(try dockerOutput())
+    let group = try #require(presenter.dockerGroup("docker"))
+    let entry = group.main
+    let done = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:10:00Z", "things": [], "done": [
+          {"id": "\(entry.id)", "name": "\(entry.name)", "place": "mac", "kind": "docker_entry", "when": "today",
+           "done_at": "2026-11-16T09:09:00Z"}]}
+        """.utf8))
+    let checks = CheckController(checker: ResultChecker(.output(done)))
+    let shownAt = try #require(presenter.output).generated
+    await checks.check(
+        try #require(presenter.thing("docker")), shownAt: shownAt, tab: .urgent, group: group,
+        after: { presenter.dockerGroup("docker") })
+    let held = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
+        name: "docker-check-held")
+    expectPopoverSized(held, minHeight: 200)
+    checks.dismissHeld()
+    let released = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, checks: checks),
+        name: "docker-check-released")
+    expectPopoverSized(released, minHeight: 200)
 }

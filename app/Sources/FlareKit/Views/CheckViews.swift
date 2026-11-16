@@ -251,3 +251,19 @@ extension CheckState {
         }
     }
 }
+
+/// shownCheck gives the result that a card shows: the state of the card that
+/// is held, or of a check that runs. A finished result of a card that is not
+/// held shows nothing, so after "Next thing" the entry that the group card
+/// shows next never wears the result of the entry that was checked (R674).
+func shownCheck(_ state: CheckState?, held: Bool) -> CheckState? {
+    guard let state else { return nil }
+    return held || state.isChecking ? state : nil
+}
+
+/// offersCardActions says whether a card shows "Ignore" and "Check again".
+/// A fixed card and one that left the list are only snapshots, and no saved
+/// thing backs an Ignore or a check of them (R538).
+func offersCardActions(_ state: CheckState?) -> Bool {
+    state?.endsTheCard != true
+}

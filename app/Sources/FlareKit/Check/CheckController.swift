@@ -7,7 +7,7 @@ import Foundation
 // "fixed": that is `checkOutcome`, from a done row of the check.
 
 /// CheckState is what the card of one thing says about its check.
-public enum CheckState: Equatable {
+public enum CheckState: Equatable, Sendable {
     /// The check runs; `name` is the name that the "Checking <name>…" line says.
     case checking(name: String)
     /// `imagesLeft` is the count of Docker entries that still need action,
@@ -78,8 +78,9 @@ public final class CheckController: ObservableObject {
         self.checker = checker
     }
 
-    /// state gives the state of the check of the thing with this ID; for the
-    /// Docker group the ID is the group's (`docker`).
+    /// state gives the state of the check of the thing with this ID. A check
+    /// from the Docker group card is keyed by the ID of the entry that it
+    /// checks (the group's main entry), as the held card is.
     public func state(for id: Thing.ID) -> CheckState? {
         states[id]
     }
@@ -87,14 +88,15 @@ public final class CheckController: ObservableObject {
     /// check runs one check and keeps its result. `shownAt` is the time of the
     /// part of the output that showed the thing. With a `tab` the check comes
     /// from a card, so its result is held. With a `group` it follows
-    /// `group.main` and its state is keyed by the group; `after` gives the
-    /// group as it shows once the result is applied.
+    /// `group.main`, and its state and held card are those of that entry;
+    /// `after` gives the group as it shows once the result is applied, for
+    /// the count of entries left.
     public func check(
         _ thing: Thing, shownAt: Date, tab: UrgencyTab?, group: ShownDockerGroup?,
         after: @escaping () -> ShownDockerGroup?
     ) async {
         let target = group?.main ?? thing
-        let key = group == nil ? thing.id : dockerGroupKind
+        let key = target.id
         // The scheduler would queue a second run for a second press, so the
         // controller refuses it, whatever the button does.
         if case .checking = states[key] { return }
@@ -104,9 +106,10 @@ public final class CheckController: ObservableObject {
         let (outcome, shownID) = checkOutcome(before: target, shownAt: shownAt, result: result)
         let left = after()
         states[key] = .done(outcome, name: target.name, imagesLeft: group == nil ? nil : (left?.entries.count ?? 0))
-        // A group check holds the card only when the group is gone: while it
-        // is there, its card shows the next entry (spec 4).
-        if tab != nil, closes == closesAtPress, group == nil || left == nil {
+        // A group check is held like any card check: the card keeps the
+        // entry that was checked, and "Next thing" shows the group's next
+        // entry with no result (spec 4, R674).
+        if tab != nil, closes == closesAtPress {
             held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome)
         }
     }

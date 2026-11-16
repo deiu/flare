@@ -43,9 +43,10 @@ let cardLineLimit = 4
 /// advisory step names the advisory by its ID or its link
 /// (`advisoryStep` in internal/finding/actions.go). So a `check_advisory`
 /// action shows no step at all, and any other step that names a flaw of the
-/// thing or holds a link is left out (R544, which the build narrows so). "Details" (tooltip "View finding")
-/// opens the detail view, which keeps those steps. A command is never left out: it is what the person
-/// copies, and the engine gives no command that names a flaw.
+/// thing or holds a link is left out (R544, which the build narrows so).
+/// "Details" (tooltip "View finding") opens the detail view, which keeps
+/// those steps. A command is never left out: it is what the person copies,
+/// and the engine gives no command that names a flaw.
 func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
     // The group card shows the summary of the entries that show and then
     // the lines of its main entry (ruling R571), cut as any card.

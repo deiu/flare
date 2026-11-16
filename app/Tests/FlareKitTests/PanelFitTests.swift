@@ -232,3 +232,25 @@ private final class ContentFrame {
     await turns(hosting)
     #expect(window.frame.height == 900)
 }
+
+// The popover lets go of a held check card when its panel stops being key or
+// closes. onDisappear is not used, because a MenuBarExtra window can keep its
+// views between opens (FlareApp). The panel of the real popover cannot be
+// made in a unit test, so the window notifications are posted on a panel
+// that hosts the view.
+@MainActor
+@Test(arguments: [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification])
+func thePopoverLetsGoWhenItsPanelLeaves(name: Notification.Name) async throws {
+    var calls = 0
+    let (panel, hosting) = hostedPanel(
+        RowsView(rows: Rows(2)).onPanelLeave { calls += 1 }, kind: NSPanel.self, height: 900)
+    await turns(hosting)
+    #expect(calls == 0)
+    NotificationCenter.default.post(name: name, object: panel)
+    #expect(calls == 1)
+    // Another window's notification is not this panel's.
+    let other = NSPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: false)
+    NotificationCenter.default.post(name: name, object: other)
+    #expect(calls == 1)
+}
