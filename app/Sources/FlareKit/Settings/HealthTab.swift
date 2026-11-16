@@ -97,7 +97,7 @@ struct HealthTab: View {
                         .id(problem.kind.rowKey == partFailedKey ? AnyHashable(HealthPart.failedAreas) : problem.kind.rowKey)
                     }
                 } header: {
-                    FormHeader("Problems")
+                    FormHeader(verdict.heading)
                 }
             }
             if !rows.isEmpty {

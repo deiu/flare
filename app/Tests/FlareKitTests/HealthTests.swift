@@ -567,6 +567,9 @@ func theVerdictFollowsTheLightAndTheProblems(
     #expect(verdict.light == light, "\(name)")
     #expect(verdict.words == words, "\(name)")
     #expect(verdict.line == line, "\(name)")
+    // The heading of the group of rows follows the verdict, so it agrees
+    // with the count line: notes under "Flare is working".
+    #expect(verdict.heading == (words == "Flare is working" ? "Notes" : "Problems"), "\(name)")
 }
 
 // "Scan Now" shows only when a scan can help (R297, kept by the controller's

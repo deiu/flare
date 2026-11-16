@@ -472,6 +472,14 @@ struct HealthVerdict: Equatable {
     /// "Flare is working", or nil with no row.
     let line: String?
 
+    /// heading names the group of rows under the facts: "Notes" under
+    /// "Flare is working", so it agrees with "N notes below.", and
+    /// "Problems" under "Flare needs attention" (controller ruling of the
+    /// Task 9 review).
+    var heading: String {
+        words == Self.working ? "Notes" : "Problems"
+    }
+
     static let working = "Flare is working"
     static let attention = "Flare needs attention"
 }
