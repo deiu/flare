@@ -1259,6 +1259,33 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
     expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 140)
 }
 
+// The name wins its room over a long label that the app does not know: the
+// name of a row with an unknown, long reason and effort is drawn as the same
+// name in a row with short words (R691). Only the label may be cut.
+@MainActor
+@Test func aLongUnknownLabelIsCutBeforeTheNameIs() throws {
+    let short = try mainOutput([
+        MainThing(id: "app|1", name: "Example Runtime", reason: ("exploited", "Exploited"), effort: ("pull", "Pull"), title: "Update")
+    ])
+    let long = try mainOutput([
+        MainThing(
+            id: "app|1", name: "Example Runtime",
+            reason: ("brand_new", "A reason that the engine words at great length"),
+            effort: ("brand_new", "An effort that the engine words at great length"), title: "Update")
+    ])
+    func row(_ output: ScanOutput, _ name: String) throws -> CGImage {
+        try render(
+            ThingRowView(thing: output.things[0], group: nil, select: {}).background(Theme.surface), name: name)
+    }
+    let a = try row(short, "row-name-short-labels")
+    let b = try row(long, "row-name-long-labels")
+    // The name sits in the first 125 points; the labels start after it.
+    let box = CGRect(x: 0, y: 0, width: 250, height: a.height)
+    let nameA = try #require(a.cropping(to: box))
+    let nameB = try #require(b.cropping(to: box))
+    #expect(try differentPixels(nameA, nameB) == 0)
+}
+
 /// lavenderPixels counts the pixels of the dark accent fill (and of its
 /// words), to tell how many main buttons a picture holds.
 private func lavenderPixels(_ image: CGImage) -> Int {

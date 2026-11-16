@@ -92,6 +92,12 @@ struct ThingRowView: View {
     /// words, "Critical (deps)" and "Code change", fit with room to spare.
     static let reasonMaxWidth: CGFloat = 110
     static let effortMaxWidth: CGFloat = 90
+    /// The least width that a reason or an effort keeps when the name needs
+    /// room (builder): wide enough for every word that the app knows
+    /// ("Critical (deps)" is 79 points, "Code change" 69), so only a long
+    /// label of an unknown code shrinks.
+    static let reasonLeastWidth: CGFloat = 80
+    static let effortLeastWidth: CGFloat = 70
 
     /// The width of `words` in a row's trailing text styles, for the test.
     static func measure(_ words: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
@@ -122,11 +128,16 @@ struct ThingRowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                // The name takes what is left; the words after it keep
-                // their room first.
+                // The name takes what is left and wins over the words after
+                // it, which shrink to their least width first: the reason,
+                // then the effort. Only a label that the app does not know
+                // is wider than its least width, so a known word never
+                // shrinks.
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(2)
                 if layout == .then {
                     let sign = ReasonSign.of(words)
+                    let width = min(Self.measure(sign.words, size: 11, weight: .semibold), Self.reasonMaxWidth)
                     Text(sign.words)
                         .font(Theme.text(.captionSemibold))
                         .foregroundStyle(sign.color)
@@ -134,21 +145,23 @@ struct ThingRowView: View {
                         .truncationMode(.tail)
                         // A frame with a maximum fills up to it, so the width
                         // is set from the measured words: natural, and at
-                        // most the maximum, where the words are cut.
+                        // most the maximum, where the words are cut. It may
+                        // shrink to its least width for the name.
                         .frame(
-                            width: min(Self.measure(sign.words, size: 11, weight: .semibold), Self.reasonMaxWidth),
+                            minWidth: min(width, Self.reasonLeastWidth), idealWidth: width, maxWidth: width,
                             alignment: .leading)
-                        .layoutPriority(1)
+                        .layoutPriority(0)
                         .accessibilityLabel(sign.words)
                 }
                 let effort = shortEffort(words.effort)
+                let effortWidth = max(Self.effortMinWidth, min(Self.measure(effort, size: 11, weight: .regular), Self.effortMaxWidth))
                 Text(effort)
                     .font(Theme.text(.caption))
                     .foregroundStyle(Theme.quiet)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(
-                        width: max(Self.effortMinWidth, min(Self.measure(effort, size: 11, weight: .regular), Self.effortMaxWidth)),
+                        minWidth: min(effortWidth, Self.effortLeastWidth), idealWidth: effortWidth, maxWidth: effortWidth,
                         alignment: .trailing)
                     .layoutPriority(1)
                 if layout == .list {
