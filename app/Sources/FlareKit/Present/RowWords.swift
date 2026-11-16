@@ -21,6 +21,9 @@ func shortEffort(_ effort: CodedLabel) -> String {
     // The efforts of the Docker entries (ruling R563).
     case "pull": "Pull"
     case "remove": "Remove"
+    // The efforts of the Docker pull advice (ruling R689).
+    case "move_tag": "Move tag"
+    case "wait_rebuild": "Wait"
     default: effort.label
     }
 }

@@ -22,6 +22,7 @@ private func thing(kind: String = "app", location: String = "", reason: String =
     ("code_change", "Code change"), ("rebuild", "Rebuild"), ("no_fix", "No fix yet"), ("app_store", "App Store"),
     ("download", "Download"), ("check_update", "Check"), ("check_advisory", "Advisory"),
     ("pull", "Pull"), ("remove", "Remove"),
+    ("move_tag", "Move tag"), ("wait_rebuild", "Wait"),
     ("brand_new", "The engine's words"),
 ])
 func shortEffortWordsFollowTheTable(code: String, want: String) throws {
