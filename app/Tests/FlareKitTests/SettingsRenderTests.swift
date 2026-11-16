@@ -12,14 +12,7 @@ import Testing
 // placeholder, so these tests draw through an NSHostingView that sits in no
 // window: AppKit draws it, and no window opens on the screen.
 
-/// settingsRenders is one folder for the PNG files of these tests, under the
-/// temporary folder, so a run never writes into the repo.
-private let settingsRenders: URL = {
-    let url = FileManager.default.temporaryDirectory
-        .appending(path: "flare-app-renders", directoryHint: .isDirectory)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    return url
-}()
+private let settingsRenders = renderFolder()
 
 /// renderSettings draws `view` in a hosting view of its own size, writes it
 /// to `name`.png and gives the size of the view in points.

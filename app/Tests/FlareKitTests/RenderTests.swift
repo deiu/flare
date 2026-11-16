@@ -12,14 +12,17 @@ import Testing
 // bar icon that each panel is not empty; a pixel compare would break on
 // every font or spacing change.
 
-/// renderedFolder is one folder per test run for the PNG files, under the
-/// temporary folder, so a run never writes into the repo.
-private let renderedFolder: URL = {
-    let url = FileManager.default.temporaryDirectory
-        .appending(path: "flare-app-renders", directoryHint: .isDirectory)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    return url
-}()
+/// Two checkouts of the repo, run in parallel, must not write their pictures
+/// into one folder, or each would look at the other's.
+@Test func eachCheckoutHasItsOwnRenderFolder() {
+    let a = renderFolder(packageFile: "/work/one/app/Tests/FlareKitTests/RenderTests.swift")
+    let b = renderFolder(packageFile: "/work/two/app/Tests/FlareKitTests/RenderTests.swift")
+    let again = renderFolder(packageFile: "/work/one/app/Tests/FlareKitTests/TellRenderTests.swift")
+    #expect(a != b)
+    #expect(a == again)
+}
+
+private let renderedFolder = renderFolder()
 
 /// render draws `view` at the popover width, writes it to `name`.png and
 /// gives the image. The scale is 2, as on a Retina display, and the color

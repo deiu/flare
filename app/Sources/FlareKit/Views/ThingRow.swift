@@ -52,7 +52,7 @@ struct RowTitleText: View {
     var body: some View {
         let parts = rowTitle(thing)
         if let lead = parts.lead {
-            Text("\(Text(lead).font(Theme.font(size, weight)))\(Text(" · ").foregroundStyle(Theme.faint))\(Text(parts.title).font(Theme.font(size, lighter)))")
+            Text("\(Text(lead).font(Theme.font(size, weight)))\(Text(" · ").foregroundStyle(Theme.quiet))\(Text(parts.title).font(Theme.font(size, lighter)))")
         } else {
             Text(parts.title).font(Theme.font(size, weight))
         }

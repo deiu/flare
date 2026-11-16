@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import Testing
@@ -332,4 +333,18 @@ func dockerFixtureOutput(dockerOff: Bool = false, ignored: Bool = false) throws 
         ]
     }
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+/// renderFolder gives the folder for the PNG files of the render tests:
+/// one for each checkout of the package, named by a hash of the package
+/// folder's path, so that parallel worktrees never overwrite each other's
+/// pictures. `packageFile` is the path of a file of `Tests/FlareKitTests`.
+func renderFolder(packageFile: String = #filePath) -> URL {
+    let package = URL(fileURLWithPath: packageFile)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let digest = SHA256.hash(data: Data(package.path.utf8))
+    let name = "flare-app-renders-" + digest.prefix(4).map { String(format: "%02x", $0) }.joined()
+    let url = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
 }

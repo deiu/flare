@@ -6,6 +6,20 @@ import SwiftUI
 // one test can name them. No view here runs anything: a press only asks the
 // controller for a check.
 
+/// CheckAgainLook is how the "Check again" arrow shows while a check runs.
+/// Nothing turns with Reduce motion on, so then the arrow stands still and
+/// the button says "Checking…" in words (R674).
+struct CheckAgainLook: Equatable {
+    let turns: Bool
+    let words: String?
+
+    static func of(checking: Bool, reduceMotion: Bool) -> CheckAgainLook {
+        guard checking else { return CheckAgainLook(turns: false, words: nil) }
+        return reduceMotion
+            ? CheckAgainLook(turns: false, words: "Checking…") : CheckAgainLook(turns: true, words: nil)
+    }
+}
+
 /// CardIconButton is a quiet icon button with the size and the soft fill that
 /// the "Ignore" button of the card had when it was a word (builder). Its
 /// tooltip is also its VoiceOver label, because an icon has no words.
@@ -19,14 +33,23 @@ struct CardIconButton: View {
     /// The turn of the glyph while `spinning`. It is state of the view and
     /// not of the check, so a check that ends stops it at once.
     @State private var angle = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion) }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .rotationEffect(.degrees(angle))
+                if let words = look.words {
+                    Text(words).font(Theme.font(12, .medium))
+                }
+            }
                 .foregroundStyle(Theme.soft)
-                .rotationEffect(.degrees(angle))
-                .frame(width: 32, height: 28)
+                .padding(.horizontal, look.words == nil ? 0 : 10)
+                .frame(minWidth: 32, minHeight: 28)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
                 .contentShape(Rectangle())
         }
@@ -34,7 +57,7 @@ struct CardIconButton: View {
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)
-        .onChange(of: spinning, initial: true) { _, on in
+        .onChange(of: look.turns, initial: true) { _, on in
             if on {
                 withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
             } else {

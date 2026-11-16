@@ -380,3 +380,22 @@ func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, wa
     #expect(odd.chatGPTWords == nil)
     #expect(AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true)).chatGPTWords == nil)
 }
+
+// The line under the setup title follows the access: a fixed "no data while
+// access is off" under an on switch told the person something false.
+@Suite struct AgentStateLineTests {
+    @Test(arguments: [
+        (false, nil as Date?, "off"),
+        (true, Date(timeIntervalSince1970: 1_700_000_000), "on with a time"),
+        (true, nil as Date?, "on with no time"),
+    ])
+    func theSetupLineFollowsTheAccess(isOn: Bool, since: Date?, row: String) {
+        let line = agentStateLine(isOn: isOn, since: since)
+        if !isOn {
+            #expect(line.contains("no data"), Comment(rawValue: row))
+        } else {
+            #expect(!line.contains("no data"), Comment(rawValue: row))
+            #expect(line.contains("On since") == (since != nil), Comment(rawValue: row))
+        }
+    }
+}

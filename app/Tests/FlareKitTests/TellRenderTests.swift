@@ -11,14 +11,7 @@ import Testing
 // D, and assert only sizes: the line adds height where it shows, and adds
 // none where it must not show.
 
-/// tellRenders is one folder for the PNG files of these tests, under the
-/// temporary folder, so a run never writes into the repo.
-private let tellRenders: URL = {
-    let url = FileManager.default.temporaryDirectory
-        .appending(path: "flare-app-renders", directoryHint: .isDirectory)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    return url
-}()
+private let tellRenders = renderFolder()
 
 /// tellerWith gives a teller whose last read of a fake notifier gave
 /// `permission`, as the app's teller after a read.

@@ -67,7 +67,7 @@ struct AgentTab: View {
     private var stateWords: String {
         guard model.on else { return "Off. No agent can read what Flare found." }
         guard let since = model.since else { return "On" }
-        return "On since \(since.formatted(date: .long, time: .shortened))"
+        return agentStateLine(isOn: true, since: since)
     }
 
     /// isOn turns access on only through the dialog: a switch to on asks
@@ -122,6 +122,16 @@ private struct AgentProblemLine: View {
     }
 }
 
+/// agentStateLine is the line under "Set up your agent". A fixed "no data
+/// while access is off" under an on switch said something false, so the line
+/// follows the access. The "On since" words are the ones of the switch row
+/// (builder).
+func agentStateLine(isOn: Bool, since: Date?) -> String {
+    guard isOn else { return "Your agent gets no data while access is off." }
+    guard let since else { return "Your agent can read what Flare found." }
+    return "On since \(since.formatted(date: .long, time: .shortened))"
+}
+
 /// SetupSection shows the lines of `flare-engine agent setup`, which name
 /// the engine in this app bundle. They show in both states, because the
 /// person can set up the agent before access goes on; the MCP server
@@ -135,7 +145,7 @@ private struct SetupSection: View {
                 Text("Set up your agent")
                     .font(Theme.font(13, .medium))
                     .foregroundStyle(Theme.text)
-                Text("Your agent gets no data while access is off.")
+                Text(agentStateLine(isOn: model.on, since: model.since))
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
