@@ -25,6 +25,23 @@ func engineOutputFixture() throws -> URL {
         Bundle.module.url(forResource: "output", withExtension: "json", subdirectory: "Fixtures"))
 }
 
+/// agentSetupFixture decodes Fixtures/agent-setup.json, the JSON of `flare-engine
+/// agent setup --format json` for an engine in /Applications. The Go test
+/// TestAgentSetupGivesEachAgentApartAsJSON compares the engine's output with
+/// the same file, so the two programs agree on its shape.
+func agentSetupFixture() throws -> AgentSetup {
+    let url = try #require(
+        Bundle.module.url(forResource: "agent-setup", withExtension: "json", subdirectory: "Fixtures"))
+    return try JSONDecoder().decode(AgentSetup.self, from: Data(contentsOf: url))
+}
+
+/// exampleAgentSetup is a setup for the fakes that need no file: the three
+/// texts of the engine in /Applications, as the fixture holds them.
+let exampleAgentSetup = AgentSetup(
+    claudeCode: "claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp",
+    cursor: "{\n  \"mcpServers\": {\n    \"flare\": {\n      \"command\": \"/Applications/Flare.app/Contents/MacOS/flare-engine\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}",
+    codex: "[mcp_servers.flare]\ncommand = \"/Applications/Flare.app/Contents/MacOS/flare-engine\"\nargs = [\"mcp\"]")
+
 /// scratchFolder makes an empty folder for the files of one test, so tests
 /// that run in parallel never share a file.
 func scratchFolder() throws -> URL {

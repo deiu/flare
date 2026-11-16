@@ -27,7 +27,7 @@ final class FakeSettingsRunner: SettingsRunning {
         var accessSince: Date?
         var agentResult: CommandResult = .done
         var agentCalls: [Bool] = []
-        var setup: Result<String, CommandError> = .success("claude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
+        var setup: Result<AgentSetup, CommandError> = .success(exampleAgentSetup)
         var setupReads = 0
         var scanWorktrees = false
         var worktreesResult: CommandResult = .done
@@ -107,7 +107,7 @@ final class FakeSettingsRunner: SettingsRunning {
     var agentCalls: [Bool] { state.withLock { $0.agentCalls } }
 
     /// What `agent setup` gives.
-    var setup: Result<String, CommandError> {
+    var setup: Result<AgentSetup, CommandError> {
         get { state.withLock { $0.setup } }
         set { state.withLock { $0.setup = newValue } }
     }
@@ -190,7 +190,7 @@ final class FakeSettingsRunner: SettingsRunning {
         }
     }
 
-    func agentSetup() async -> Result<String, CommandError> {
+    func agentSetup() async -> Result<AgentSetup, CommandError> {
         state.withLock { s in
             s.setupReads += 1
             return s.setup

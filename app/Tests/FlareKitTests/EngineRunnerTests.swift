@@ -397,26 +397,35 @@ func agentAccessUsesTheAppPathOnlyToTurnItOn(on: Bool, want: [String]) async thr
     #expect(args == want)
 }
 
-// The setup lines are the engine's own text: the app shows them as `agent
-// setup` printed them, and writes no configuration text of its own. An exit
-// other than 0 gives no lines.
+// The setups are the engine's own texts: the app decodes the JSON of `agent
+// setup --format json` and writes no configuration text of its own. An exit
+// other than 0, or an output that is no setup, gives none.
 @Test(.timeLimit(.minutes(1)), arguments: [
-    ("the lines", 0, "Cursor (add to ~/.cursor/mcp.json):\n\n{\n  \"mcpServers\": {}\n}\n",
-     Result<String, CommandError>.success("Cursor (add to ~/.cursor/mcp.json):\n\n{\n  \"mcpServers\": {}\n}")),
-    ("a failure", 1, "", .failure(.failed("flare-engine agent setup: cannot find this program's path"))),
-] as [(String, Int, String, Result<String, CommandError>)])
-func theSetupLinesAreWhatTheEnginePrints(name: String, code: Int, stdout: String, want: Result<String, CommandError>) async throws {
+    ("the setups", 0, "fixture", nil as String?),
+    ("a failure", 1, "", "flare-engine agent setup: cannot find this program's path"),
+    ("text in place of JSON", 0, "Connect your agent to Flare with one of these.\n", "Flare could not read the setup lines"),
+    ("a missing agent", 0, "{\"claude_code\":\"x\",\"cursor\":\"y\"}\n", "Flare could not read the setup lines"),
+] as [(String, Int, String, String?)])
+func theSetupIsWhatTheEnginePrints(name: String, code: Int, stdout: String, problem: String?) async throws {
     let folder = try scratchFolder()
     let argsFile = folder.appending(path: "args")
     let outputFile = folder.appending(path: "setup")
-    try Data(stdout.utf8).write(to: outputFile)
+    if stdout == "fixture" {
+        let fixture = try #require(
+            Bundle.module.url(forResource: "agent-setup", withExtension: "json", subdirectory: "Fixtures"))
+        try Data(contentsOf: fixture).write(to: outputFile)
+    } else {
+        try Data(stdout.utf8).write(to: outputFile)
+    }
     let runner = try fakeRunner([
         "FAKE_ARGS_FILE": argsFile.path, "FAKE_OUTPUT": outputFile.path, "FAKE_EXIT": "\(code)",
         "FAKE_STDERR": code == 0 ? "" : "flare-engine agent setup: cannot find this program's path\n",
     ])
+    let fixture = try agentSetupFixture()
+    let want: Result<AgentSetup, CommandError> = problem.map { .failure(.failed($0)) } ?? .success(fixture)
     #expect(await runner.agentSetup() == want, "\(name)")
     let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
-    #expect(args == ["agent", "setup"], "\(name)")
+    #expect(args == ["agent", "setup", "--format", "json"], "\(name)")
 }
 
 // The app ignores a thing with `mark --app --thing <id> --reason <text>` and

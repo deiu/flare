@@ -297,96 +297,52 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
     #expect(size.height >= 2 * 44)
 }
 
-// The Agent access tab (Task 17): off, on with its date, and an enable that
-// the engine refused, with the reason and the terminal command (ruling
-// R189). The setup lines are the text that `flare-engine agent setup`
-// prints for an engine in /Applications, so the PNG shows the real length.
-// The model reads the fake engine before the draw.
+/// agentTab makes the Agent Access tab with its models read: the fake engine
+/// has the setups of the fixture, and Claude Desktop is there unless
+/// `desktop` is false.
 @MainActor
-@Test(arguments: [
-    (false, false, "settings-agent-off"),
-    (true, false, "settings-agent-on"),
-    (false, true, "settings-agent-refused"),
-] as [(Bool, Bool, String)])
-func theAgentTabRenders(on: Bool, refused: Bool, name: String) async throws {
+private func agentTab(
+    on: Bool, refused: Bool = false, desktop: Bool = true, choice: AgentChoice? = nil
+) async -> (AgentTab, AgentModel, FakeSettingsRunner) {
     let runner = FakeSettingsRunner(stored: [])
     runner.access = on
     runner.accessSince = on ? fakeEnableTime : nil
-    runner.setup = .success(setupText)
+    runner.setup = .success(exampleAgentSetup)
     let model = AgentModel(
         runner: runner, confirmer: FakeConfirmer(true),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
-        claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
+        claudeDesktop: desktop
+            ? FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")) : nil)
     await model.load()
+    if let choice { model.choice = choice }
     if refused {
         runner.agentResult = .refused("this build of Flare is not signed")
         await model.turnOn()
     }
-    let size = try renderSettings(AgentTab(model: model), name: name)
-    #expect(size.width == settingsWidth)
-    // The access row and the setup section, each at least 44 points.
-    #expect(size.height >= 2 * 44)
+    return (AgentTab(model: model), model, runner)
 }
 
-/// setupText is what `flare-engine agent setup` prints for the engine of an
-/// app in /Applications (internal/agent/setup.go), without its last line end.
-let setupText = """
-    Connect your agent to Flare with one of these. Flare does not edit these files.
-
-    Claude Code (run in a terminal):
-
-    claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
-
-    Cursor (add to ~/.cursor/mcp.json):
-
-    {
-      "mcpServers": {
-        "flare": {
-          "command": "/Applications/Flare.app/Contents/MacOS/flare-engine",
-          "args": ["mcp"]
-        }
-      }
-    }
-
-    Codex and ChatGPT desktop (add to ~/.codex/config.toml):
-
-    [mcp_servers.flare]
-    command = "/Applications/Flare.app/Contents/MacOS/flare-engine"
-    args = ["mcp"]
-
-    The agent gets no data until you run: flare-engine agent enable
-    """
-
-// The Settings window takes the height of a tab when the tab shows, and does
-// not grow when the tab's content grows later (owner report: the Agent
-// access tab was cut off at the bottom until a second tab switch). The
-// Agent access tab reads the engine after it shows, and the person's
-// actions add lines to it, so it must have the same height before its read
-// as after it and after an action, and stay on a 13 inch screen. Each row
-// draws the tab once before the read, then reads the fake engine, makes the
-// change and draws it again. The panes that are forms take the height of
-// their content instead (R699): see theSettingsWindowFollowsAPaneThatGrows.
+// The Agent Access tab shows one agent at a time (R700): access on with Claude
+// Code chosen, access on with Claude Desktop chosen, the three other agents,
+// access off, and an enable that the engine refused, with the reason and the
+// terminal command (ruling R189). Each is drawn in both appearances, and a
+// person reads the PNGs next to mockup 6.3.
 @MainActor
 @Test(arguments: [
-    (false, "settings-agent-before-load"),
-    (true, "settings-agent-refused-after-load"),
-] as [(Bool, String)])
-func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(refused: Bool, name: String) async throws {
-    let runner = FakeSettingsRunner(stored: [])
-    runner.setup = .success(setupText)
-    let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
-    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
-    let before = try renderSettings(AgentTab(model: model), name: name)
-    await model.load()
-    if refused {
-        runner.agentResult = .refused("this build of Flare is not signed")
-        await model.turnOn()
-    }
-    let after = try renderSettings(AgentTab(model: model), name: "\(name)-after")
-    #expect(before.height == after.height)
-    // The window with its toolbar must fit the 800 point high screen of a
-    // 13 inch Mac.
-    #expect(after.height <= 650)
+    (true, false, AgentChoice.claudeCode, "settings-agent-on"),
+    (true, false, .claudeDesktop, "settings-agent-desktop"),
+    (true, false, .cursor, "settings-agent-cursor"),
+    (true, false, .codex, "settings-agent-codex"),
+    (false, false, .claudeCode, "settings-agent-off"),
+    (false, true, .claudeCode, "settings-agent-refused"),
+] as [(Bool, Bool, AgentChoice, String)])
+func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name: String) async throws {
+    let (tab, _, _) = await agentTab(on: on, refused: refused, choice: choice)
+    let size = try renderSettings(tab.tint(Theme.accent), name: name)
+    _ = try renderSettings(tab.tint(Theme.accent), name: "\(name)-light", scheme: .light)
+    #expect(size.width == settingsWidth)
+    // The switch row, and the picker with the setup below it.
+    #expect(size.height >= 3 * 44)
 }
 
 /// settingsWindow hosts `view` as the SwiftUI Settings window does on macOS
@@ -479,12 +435,16 @@ private struct SettingsPane {
         case "folders-none": (view, act) = await folders([])
         case "folders-refused": (view, act) = await folders(["/Users/me/dev"], refused: true)
         case "folders-many": (view, act) = await folders((1...30).map { "/Users/me/dev/project-\($0)" })
-        case "agent":
-            let runner = FakeSettingsRunner(stored: [])
-            runner.setup = .success(setupText)
-            let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
-            await model.load()
-            view = AnyView(AgentTab(model: model))
+        case "agent": view = AnyView(await agentTab(on: true, desktop: false).0)
+        case "agent-desktop": view = AnyView(await agentTab(on: true).0)
+        case "agent-refused":
+            let (tab, model, runner) = await agentTab(on: false, desktop: false)
+            view = AnyView(tab)
+            act = {
+                runner.agentResult = .refused("this build of Flare is not signed")
+                model.choice = .cursor
+                await model.turnOn()
+            }
         case "health":
             let (presenter, now) = try healthPresenter("problems")
             view = AnyView(
@@ -507,21 +467,22 @@ private struct SettingsPane {
 // host and 403 in the window.
 @MainActor
 @Test(arguments: [
-    "general", "general-denied", "folders", "folders-none", "folders-refused", "folders-many", "agent", "health",
+    "general", "general-denied", "folders", "folders-none", "folders-refused", "folders-many", "agent",
+    "agent-desktop", "agent-refused", "health",
     "sources", "about",
 ])
 func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     let pane = try await SettingsPane(name)
     let shown = await measured(pane.view, act: pane.act).after
     #expect(shown.ideal > 100, "\(name): \(shown.ideal)")
-    if name.hasPrefix("general") || name.hasPrefix("folders") {
+    if name.hasPrefix("general") || name.hasPrefix("folders") || name.hasPrefix("agent") {
         #expect(shown.ideal <= 650, "\(name): \(shown.ideal)")
     }
     #expect(abs(shown.zero - shown.ideal) < 1, "\(name): \(shown.zero) for an offer of 0, \(shown.ideal) ideal")
     #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
     // A form under its cap shows whole in the window: nothing scrolls out of
     // sight.
-    if (name.hasPrefix("general") || name.hasPrefix("folders")) && name != "folders-many" {
+    if (name.hasPrefix("general") || name.hasPrefix("folders") || name.hasPrefix("agent")) && name != "folders-many" {
         #expect(shown.hidden <= 1, "\(name): \(shown.hidden) points of the form are out of sight")
     }
 }
@@ -529,11 +490,24 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
 // On macOS 15 the Settings window follows its content's minimum and maximum
 // after it shows (R676), so a form pane that grows after it shows makes the
 // window grow, and nothing is cut: Code Folders after an add that the
-// engine refused, with its command, and General when macOS stops showing
-// Flare's notifications while the pane shows.
+// engine refused, with its command, Agent Access after an enable that the
+// engine refused, and General when macOS stops showing Flare's notifications
+// while the pane shows.
 @MainActor
-@Test(arguments: ["folders", "general"])
+@Test(arguments: ["folders", "general", "agent"])
 func theSettingsWindowFollowsAPaneThatGrows(pane: String) async throws {
+    if pane == "agent" {
+        // Agent Access after an enable that the engine refused: the problem
+        // and its command join the form.
+        let (tab, model, runner) = await agentTab(on: false, desktop: false)
+        let (before, after) = await measured(tab) {
+            runner.agentResult = .refused("this build of Flare is not signed")
+            await model.turnOn()
+        }
+        #expect(after.window > before.window + 20, "\(pane): \(before.window) then \(after.window)")
+        #expect(abs(after.window - after.ideal) <= 1, "\(pane): the window has \(after.window) points, the pane \(after.ideal)")
+        return
+    }
     let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects", "/Users/me/work/api"])
     let folders = FoldersModel(
         runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)]),

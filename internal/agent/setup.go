@@ -12,10 +12,15 @@ import (
 )
 
 // AgentSnippets are the configuration entries for one engine path.
+//
+// The JSON tags are a contract with the Flare app, which reads
+// `flare-engine agent setup --format json` to show one agent at a time
+// (R700); app/Tests/FlareKitTests/Fixtures/agent-setup.json is the shared
+// example that both sides test against.
 type AgentSnippets struct {
-	ClaudeCode string // a shell command, for every project of the user
-	Cursor     string // a JSON object for ~/.cursor/mcp.json
-	Codex      string // a TOML table for ~/.codex/config.toml
+	ClaudeCode string `json:"claude_code"` // a shell command, for every project of the user
+	Cursor     string `json:"cursor"`      // a JSON object for ~/.cursor/mcp.json
+	Codex      string `json:"codex"`       // a TOML table for ~/.codex/config.toml
 }
 
 // Snippets returns the entries that start `<path> mcp`. The path is quoted

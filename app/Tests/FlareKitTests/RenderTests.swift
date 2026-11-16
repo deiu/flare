@@ -1962,16 +1962,14 @@ func writeTheSiteImages() async throws {
     let runner = FakeSettingsRunner(stored: [])
     runner.access = true
     runner.accessSince = fakeEnableTime
-    // One setup only, so that the picture holds whole elements and no cut text.
-    runner.setup = .success(
-        "Connect your agent to Flare with one of these. Flare does not edit these files.\n\n"
-            + "Claude Code (run in a terminal):\n\n"
-            + "claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
+    // The setup of one agent, so that the picture holds whole elements and no cut text.
+    runner.setup = .success(try agentSetupFixture())
     let model = AgentModel(
         runner: runner, confirmer: FakeConfirmer(true),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
         claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
     await model.load()
+    model.choice = .claudeCode
     let hosting = NSHostingView(rootView: AgentTab(model: model).environment(\.colorScheme, .dark))
     hosting.frame.size = hosting.fittingSize
     hosting.layoutSubtreeIfNeeded()

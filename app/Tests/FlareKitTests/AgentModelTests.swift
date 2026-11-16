@@ -43,12 +43,13 @@ private let bundleEngine = URL(
     let runner = FakeSettingsRunner(stored: [])
     runner.access = true
     runner.accessSince = fakeEnableTime
-    runner.setup = .success("claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp")
+    let setup = AgentSetup(claudeCode: "claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp", cursor: "{}", codex: "[x]")
+    runner.setup = .success(setup)
     let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
     await model.load()
     #expect(model.on)
     #expect(model.since == fakeEnableTime)
-    #expect(model.setupLines == "claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp")
+    #expect(model.setup == setup)
     #expect(model.problem == nil)
     #expect(runner.agentCalls.isEmpty)
 }
@@ -205,27 +206,92 @@ func anEnableThatIsNotDoneStaysOff(result: CommandResult, problem: FoldersProble
     #expect(other.problem == .failed("flare-engine settings: open the database: it is newer than this engine"))
 }
 
-// The setup lines hold the path of the engine. A path with a control
+// The setup texts hold the path of the engine. A path with a control
 // character would put those keys into the person's terminal at the paste
-// (ruling R247), so the tab does not show such lines. The newlines between
-// the lines are no such risk, but a newline in the path is: it ends the
-// shell line at the paste, so the path itself is checked too.
+// (ruling R247), so the tab does not show such a text. The newlines between
+// the lines of a text are no such risk, but a newline in the path is: it
+// ends the shell line at the paste, so the path itself is checked for the
+// shell line. JSON and TOML escape the path, so Cursor and Codex stay.
 @MainActor
 @Test(arguments: [
-    ("plain lines", bundleEngine,
-     "Claude Code (run in a terminal):\n\nclaude mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp", true),
-    ("a control character in the path", bundleEngine,
-     "claude mcp add flare -- '/Applications/x\u{1B}[201~\u{15}open -a Calculator\r/flare-engine' mcp", false),
+    ("plain texts", bundleEngine, exampleAgentSetup, [true, true, true]),
+    ("a control character in the shell line", bundleEngine,
+     AgentSetup(
+        claudeCode: "claude mcp add flare -- '/Applications/x\u{1B}[201~\u{15}open -a Calculator\r/flare-engine' mcp",
+        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, true, true]),
     ("a newline in the path", URL(filePath: "/Applications/x\nopen -a Calculator\n/flare-engine"),
-     "claude mcp add flare -- '/Applications/x\nopen -a Calculator\n/flare-engine' mcp", false),
-] as [(String, URL, String, Bool)])
-func setupLinesWithAControlCharacterAreNotShown(name: String, engine: URL, lines: String, shown: Bool) async {
+     AgentSetup(
+        claudeCode: "claude mcp add flare -- '/Applications/x\nopen -a Calculator\n/flare-engine' mcp",
+        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, true, true]),
+] as [(String, URL, AgentSetup, [Bool])])
+func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup: AgentSetup, shown: [Bool]) async {
     let runner = FakeSettingsRunner(stored: [])
-    runner.setup = .success(lines)
+    runner.setup = .success(setup)
     let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
     await model.load()
-    #expect((model.setupLines == lines) == shown, "\(name)")
-    #expect((model.setupLines == nil) == !shown, "\(name)")
+    let texts = [AgentChoice.claudeCode, .cursor, .codex].map { model.setupText($0) != nil }
+    #expect(texts == shown, "\(name)")
+    #expect([AgentChoice.claudeCode, .cursor, .codex].map { model.isBlocked($0) } == shown.map { !$0 }, "\(name)")
+}
+
+// The engine's JSON is a contract: this is the file that the Go test
+// TestAgentSetupGivesEachAgentApartAsJSON compares the engine's output with.
+@Test func theSetupDecodesEachAgent() throws {
+    let setup = try agentSetupFixture()
+    #expect(setup.claudeCode.hasPrefix("claude mcp add --scope user flare -- "))
+    #expect(setup.cursor.contains("\"mcpServers\""))
+    #expect(setup.codex.hasPrefix("[mcp_servers.flare]"))
+    // Each text names the engine that the file was made for.
+    for text in [setup.claudeCode, setup.cursor, setup.codex] {
+        #expect(text.contains("/Applications/Flare.app/Contents/MacOS/flare-engine"))
+    }
+}
+
+// The picker shows one agent, and Copy gives only its text (R700).
+@MainActor
+@Test func eachChoiceGivesOnlyItsOwnText() async throws {
+    let setup = try agentSetupFixture()
+    let runner = FakeSettingsRunner(stored: [])
+    runner.setup = .success(setup)
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
+    await model.load()
+    #expect(AgentChoice.allCases.map(\.title) == ["Claude Desktop", "Claude Code", "Cursor", "Codex / ChatGPT"])
+    let rows: [(AgentChoice, String?, String?)] = [
+        (.claudeDesktop, nil, nil),
+        (.claudeCode, setup.claudeCode, "Run this in a terminal:"),
+        (.cursor, setup.cursor, "Add this to ~/.cursor/mcp.json:"),
+        (.codex, setup.codex, "Add this to ~/.codex/config.toml:"),
+    ]
+    for (choice, text, lead) in rows {
+        #expect(model.setupText(choice) == text, "\(choice)")
+        #expect(model.setupLead(choice) == lead, "\(choice)")
+    }
+    // No text holds the text of another agent.
+    #expect(!setup.cursor.contains(setup.codex) && !setup.codex.contains(setup.cursor))
+    // Before the read, and after a failed one, no choice has a text.
+    let empty = AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true))
+    #expect(AgentChoice.allCases.allSatisfy { empty.setupText($0) == nil })
+}
+
+// The person sees Claude Desktop first only when its button can open the
+// extension; a person's own choice stays when the tab reads again.
+@MainActor
+@Test(arguments: [
+    ("the button can show", URL(filePath: "/x/Flare.mcpb") as URL?, URL(filePath: "/x/Claude.app") as URL?, AgentChoice.claudeDesktop),
+    ("Claude Desktop is not installed", URL(filePath: "/x/Flare.mcpb") as URL?, nil as URL?, .claudeCode),
+    ("the bundle has no extension", nil as URL?, URL(filePath: "/x/Claude.app") as URL?, .claudeCode),
+] as [(String, URL?, URL?, AgentChoice)])
+func theFirstChoiceIsClaudeDesktopOnlyWhenItsButtonCanShow(
+    name: String, file: URL?, app: URL?, want: AgentChoice
+) async {
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true),
+        claudeDesktop: FakeClaudeDesktop(file: file, app: app))
+    await model.load()
+    #expect(model.choice == want, "\(name)")
+    model.choice = .cursor
+    await model.load()
+    #expect(model.choice == .cursor, "\(name): a later read keeps the person's choice")
 }
 
 // The setup lines name the engine in the app bundle, which does not move
@@ -381,21 +447,25 @@ func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, wa
     #expect(AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true)).chatGPTWords == nil)
 }
 
-// The line under the setup title follows the access: a fixed "no data while
-// access is off" under an on switch told the person something false.
+// The line under the group "Connect an agent" follows the access: a fixed
+// "no data while access is off" under an on switch told the person something
+// false. It never says "On since" again, because the switch row says that.
 @Suite struct AgentStateLineTests {
+    @Test(arguments: [false, true])
+    func theSetupLineFollowsTheAccess(isOn: Bool) {
+        let line = agentSetupLine(isOn: isOn)
+        #expect(line.contains("no data") == !isOn)
+        #expect(!line.contains("On since"))
+    }
+
     @Test(arguments: [
         (false, nil as Date?, "off"),
         (true, Date(timeIntervalSince1970: 1_700_000_000), "on with a time"),
         (true, nil as Date?, "on with no time"),
     ])
-    func theSetupLineFollowsTheAccess(isOn: Bool, since: Date?, row: String) {
+    func theSwitchLineGivesTheStateAndTheTimeOnlyWhenOn(isOn: Bool, since: Date?, row: String) {
         let line = agentStateLine(isOn: isOn, since: since)
-        if !isOn {
-            #expect(line.contains("no data"), Comment(rawValue: row))
-        } else {
-            #expect(!line.contains("no data"), Comment(rawValue: row))
-            #expect(line.contains("On since") == (since != nil), Comment(rawValue: row))
-        }
+        #expect(line.contains("On since") == (isOn && since != nil), Comment(rawValue: row))
+        #expect(!line.contains("no data") || !isOn, Comment(rawValue: row))
     }
 }
