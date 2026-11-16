@@ -209,9 +209,9 @@ final class AppModel: ObservableObject {
     /// long as the app, so a card still offers "Check again" in words after
     /// the person closed the popover to run its command.
     let starts = FixStarts()
-    /// The update state (R678). Task 3 gives it Sparkle's driver; with none,
-    /// as in a local build, it shows nothing.
-    let update = UpdateModel(driver: nil)
+    /// The update state (R678), driven by Sparkle in a release build. A local
+    /// build has no update keys and so no driver, and it shows nothing.
+    let update: UpdateModel
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
     /// that ask the scheduler for scans; nil when the engine is missing.
@@ -228,6 +228,12 @@ final class AppModel: ObservableObject {
     private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
+        // The model owns the driver and the driver holds the model weakly,
+        // so neither keeps the other alive in a cycle. This comes first: the
+        // early return for a missing engine below must still give the model.
+        let updater = SparkleUpdater(info: Bundle.main.infoDictionary)
+        update = UpdateModel(driver: updater)
+        updater?.model = update
         blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
         // A click on a notification opens the popover at its thing (rulings
         // R182 and R183). The model is made before the app finishes

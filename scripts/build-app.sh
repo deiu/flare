@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds build/Flare.app: the Swift app with the Go engine inside it, and
-# build/Flare.mcpb, the Claude Desktop Extension (scripts/build-mcpb.sh),
-# which it also puts in the app. It never installs, copies to
-# /Applications, launches or runs anything.
+# Builds build/Flare.app: the Swift app with the Go engine and
+# Sparkle.framework inside it, and build/Flare.mcpb, the Claude Desktop
+# Extension (scripts/build-mcpb.sh), which it also puts in the app. It never
+# installs, copies to /Applications, launches or runs anything.
 #
 #   scripts/build-app.sh             local build: Apple Development identity,
 #                                    else ad hoc
@@ -209,6 +209,18 @@ mkdir -p "$app/Contents/MacOS"
 cp "$bin_dir/Flare" "$app/Contents/MacOS/Flare"
 # The app finds the engine with Bundle.main.url(forAuxiliaryExecutable:).
 cp bin/flare-engine "$app/Contents/MacOS/flare-engine"
+# Every build embeds Sparkle, because the binary links it; a local build
+# just never starts the updater (R678). ditto keeps the symbolic links of the
+# versioned framework, which cp -R does not promise.
+mkdir -p "$app/Contents/Frameworks"
+ditto "$bin_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+# The binary finds the framework only through the rpath of the target's
+# linker setting. Without it the app would build and sign and then fail at
+# launch, so stop here.
+if ! otool -l "$app/Contents/MacOS/Flare" | grep -q "path @executable_path/../Frameworks "; then
+	echo "error: the Flare binary has no rpath @executable_path/../Frameworks; it could not load Sparkle" >&2
+	exit 1
+fi
 
 # The committed plist is the template; only the bundle copy gets the version.
 # macOS expects dotted numbers in both version keys, so the commit goes in a
@@ -235,8 +247,20 @@ cp app/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 scripts/build-mcpb.sh "$version"
 cp build/Flare.mcpb "$app/Contents/Resources/Flare.mcpb"
 
-# Sign the inner engine first, then the bundle. No --deep, so each
-# signature stays its own.
+# Sign from the inside out: Sparkle's inner parts, then the framework, then
+# the engine, then the bundle. No --deep, so each signature stays its own
+# (R678). Sparkle ships its helpers with an ad hoc signature, which
+# notarization refuses, so each one gets the identity and the flags of this
+# build. The list and its order are those of Sparkle's "Sandboxing and code
+# signing" page for Sparkle 2.6 and later, which matches the parts of the
+# pinned 2.6.4; the Downloader keeps the entitlements that Sparkle gave it
+# (--preserve-metadata=entitlements).
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/XPCServices/Installer.xpc"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --preserve-metadata=entitlements --sign "$identity" "$sparkle/Versions/B/XPCServices/Downloader.xpc"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/Autoupdate"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/Updater.app"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle"
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
