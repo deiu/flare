@@ -31,7 +31,8 @@ import (
 // Docker group, the progress, the ignored things, the actions and the texts
 // are made again from the merged parts with the functions of Run, so they
 // agree with them. AreaScans says when each part was scanned, and Check
-// gives the check's own state (R672).
+// gives the check's own state (R672). A check whose area failed as a whole
+// keeps the saved time and not checked entries of the area.
 func mergeArea(saved, check finding.Output, area string) (finding.Output, error) {
 	if !slices.Contains(allAreas, area) {
 		return finding.Output{}, fmt.Errorf("engine: no scan area %q to merge", area)
@@ -124,14 +125,19 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	}
 	active := mergeFindings(saved.Findings, check.Findings, area, carry)
 	marked := mergeFindings(saved.Marked, check.Marked, area, carryMarked)
+	// A check whose area failed as a whole read nothing of it, so the area
+	// keeps its saved not checked entries and its saved time in AreaScans:
+	// the agent must not read a failed area as fresh (spec 2, anti-goal 3;
+	// controller ruling of 2026-11-16 in R671).
+	failed := slices.Contains(check.FailedAreas, area)
 	nc := []inventory.NotChecked{}
 	for _, e := range saved.NotChecked {
-		if areaOf(e.Kind) != area {
+		if failed || areaOf(e.Kind) != area {
 			nc = append(nc, e)
 		}
 	}
 	for _, e := range check.NotChecked {
-		if areaOf(e.Kind) == area {
+		if !failed && areaOf(e.Kind) == area {
 			nc = append(nc, e)
 		}
 	}
@@ -171,7 +177,9 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 		out.AreaScans[a] = saved.Generated
 	}
 	maps.Copy(out.AreaScans, saved.AreaScans)
-	out.AreaScans[area] = check.Generated
+	if !failed {
+		out.AreaScans[area] = check.Generated
+	}
 
 	errs := check.Errors
 	if errs == nil {
@@ -202,8 +210,9 @@ func thingIDOf(f finding.Finding) string {
 // finding of the area: the area failed as a whole, Docker did not run (for
 // an image; a Dockerfile is read without Docker), or a chosen folder that
 // holds its path is gone, cannot be read or is a cloud folder that the walk
-// does not enter. These are the reasons that checkedPlace gives a thing
-// whose place the scan did not read (rulings R290 and R293).
+// does not enter (rulings R290 and R293). The merge keeps the marks of a
+// thing ignored whole only for these; checkedPlace also gives the reasons
+// scan_incomplete and feed_stale, which do not keep them.
 func placeUnread(check finding.Output, area string, f finding.Finding) bool {
 	if slices.Contains(check.FailedAreas, area) {
 		return true

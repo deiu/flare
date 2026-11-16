@@ -838,17 +838,12 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// alert about all it found at once (R670). The notifications
 	// are recorded already, so a failure here is an error line: the next
 	// scan is then a first scan again and stays quiet, which is the smaller
-	// error than a failed scan.
-	if tells {
+	// error than a failed scan. A check never ends it either: the first
+	// scan that tells must have seen every area, else the old findings of
+	// the other areas alert as new at the next full scan (R672).
+	if tells && !o.Merge {
 		if err := recordFirstScan(db, scanTime); err != nil {
-			// The errors of a merged output are those of the last full
-			// scan; the line of this check goes to its own block (R672).
-			line := fmt.Sprintf("the end of the first scan was not stored: %v", err)
-			if out.Check != nil {
-				out.Check.Errors = append(out.Check.Errors, line)
-			} else {
-				out.Errors = append(out.Errors, line)
-			}
+			out.Errors = append(out.Errors, fmt.Sprintf("the end of the first scan was not stored: %v", err))
 		}
 	}
 	return out, stats, nil

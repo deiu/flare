@@ -398,6 +398,25 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("a check of an area that failed keeps its saved time and not checked entries", func(t *testing.T) {
+		// A failed area read nothing, so the agent must not read it as
+		// fresh (spec 2, anti-goal 3).
+		savedImage := inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "old", Location: "old:1", Reason: inventory.ReasonDistroNotInFeed}
+		checkImage := inventory.NotChecked{Kind: inventory.KindImagePackage, Name: "new", Location: "new:1", Reason: inventory.ReasonDistroNotInFeed}
+		saved := scanOf{at: savedAt, active: []finding.Finding{zed, web}, nc: []inventory.NotChecked{savedImage}}.output(t)
+		check := scanOf{at: checkAt, kept: []finding.Finding{zed, web}, nc: []inventory.NotChecked{checkImage}, notChecked: map[string]string{
+			idOf(zed): things.NotCheckedScanIncomplete, idOf(web): things.NotCheckedScanIncomplete,
+		}}.output(t)
+		check.FailedAreas = []string{AreaDocker}
+		out := merged(t, saved, check, AreaDocker)
+		if !out.AreaScans[AreaDocker].Equal(savedAt) {
+			t.Errorf("area_scans[docker] = %v, want the saved %v", out.AreaScans[AreaDocker], savedAt)
+		}
+		if !slices.Equal(out.NotChecked, []inventory.NotChecked{savedImage}) {
+			t.Errorf("not checked = %+v, want the saved %+v", out.NotChecked, savedImage)
+		}
+	})
+
 	t.Run("a check that changes nothing leaves the things as saved", func(t *testing.T) {
 		// Two entries that the full scan kept with Docker off: no finding
 		// ranks them, so their order is the one that thingStep gave, by ID,

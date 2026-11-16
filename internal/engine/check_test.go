@@ -370,6 +370,29 @@ func TestACheckDoesNotCountAsACompleteScan(t *testing.T) {
 	}
 }
 
+// TestACheckThatTellsDoesNotEndTheFirstScan checks the controller ruling of
+// R672: the first scan that records its notifications must see every area,
+// else the old findings of the other areas alert as new at the next full
+// scan. The whole scan before the check keeps its state without telling
+// (R670), so it does not end the first scan either.
+func TestACheckThatTellsDoesNotEndTheFirstScan(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeRequirements(t, repo, "pillow==9.5.0\n")
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Folders, o.Areas = nil, nil
+	saveFolders(t, o, repo)
+	keep := at(o, 1)
+	keep.NoNotifyState, keep.KeepState = true, true
+	mustRun(t, keep)
+
+	check := at(o, 2)
+	check.Areas, check.Merge, check.NoNotifyState = []string{AreaCode}, true, false
+	mustRun(t, check)
+	if st := blindState(t, o); !st.FirstScan.IsZero() {
+		t.Errorf("first scan ended at %v by a check, want it still open", st.FirstScan)
+	}
+}
+
 // toolchainFirstStep gives the first step of the action of the Go toolchain
 // finding of an output.
 func toolchainFirstStep(t *testing.T, out finding.Output) string {

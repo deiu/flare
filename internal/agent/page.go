@@ -61,8 +61,9 @@ var (
 // cursor is where the next page starts. It holds the stamp of the list that
 // the page came from, because a changed list makes an offset skip or repeat
 // entries without a word. The stamp of a list read from the saved scan is
-// the time of the scan (scanStamp); the notified table changes without a
-// scan, so flare_notifications stamps its own rows (ruling R466).
+// the time of the scan and the time of each area in `area_scans`, which a
+// check moves (scanStamp); the notified table changes without a scan, so
+// flare_notifications stamps its own rows (ruling R466).
 //
 // It also holds the tool and a hash of the filters that made the list
 // (ruling R467): the offset counts entries of that list only, so a cursor
