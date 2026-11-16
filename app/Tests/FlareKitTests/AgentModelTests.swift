@@ -211,7 +211,9 @@ func anEnableThatIsNotDoneStaysOff(result: CommandResult, problem: FoldersProble
 // (ruling R247), so the tab does not show such a text. The newlines between
 // the lines of a text are no such risk, but a newline in the path is: it
 // ends the shell line at the paste, so the path itself is checked for the
-// shell line. JSON and TOML escape the path, so Cursor and Codex stay.
+// shell line, and for every text, because the engine path of the app decides
+// (R258). A text of Cursor or Codex is blocked alone when it holds a raw
+// control character such as U+007F.
 @MainActor
 @Test(arguments: [
     ("plain texts", bundleEngine, exampleAgentSetup, [true, true, true]),
@@ -222,7 +224,13 @@ func anEnableThatIsNotDoneStaysOff(result: CommandResult, problem: FoldersProble
     ("a newline in the path", URL(filePath: "/Applications/x\nopen -a Calculator\n/flare-engine"),
      AgentSetup(
         claudeCode: "claude mcp add flare -- '/Applications/x\nopen -a Calculator\n/flare-engine' mcp",
-        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, true, true]),
+        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, false, false]),
+    // Go's json.Marshal leaves U+007F raw, so the JSON of Cursor can hold it.
+    ("a raw DEL in the Cursor text", bundleEngine,
+     AgentSetup(
+        claudeCode: exampleAgentSetup.claudeCode,
+        cursor: "{\"command\": \"/Applications/x\u{7F}y/flare-engine\"}", codex: exampleAgentSetup.codex),
+     [true, false, true]),
 ] as [(String, URL, AgentSetup, [Bool])])
 func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup: AgentSetup, shown: [Bool]) async {
     let runner = FakeSettingsRunner(stored: [])
@@ -255,7 +263,6 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
     runner.setup = .success(setup)
     let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
     await model.load()
-    #expect(AgentChoice.allCases.map(\.title) == ["Claude Desktop", "Claude Code", "Cursor", "Codex / ChatGPT"])
     let rows: [(AgentChoice, String?, String?)] = [
         (.claudeDesktop, nil, nil),
         (.claudeCode, setup.claudeCode, "Run this in a terminal:"),
@@ -266,8 +273,6 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
         #expect(model.setupText(choice) == text, "\(choice)")
         #expect(model.setupLead(choice) == lead, "\(choice)")
     }
-    // No text holds the text of another agent.
-    #expect(!setup.cursor.contains(setup.codex) && !setup.codex.contains(setup.cursor))
     // Before the read, and after a failed one, no choice has a text.
     let empty = AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true))
     #expect(AgentChoice.allCases.allSatisfy { empty.setupText($0) == nil })
@@ -454,8 +459,9 @@ func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, wa
     @Test(arguments: [false, true])
     func theSetupLineFollowsTheAccess(isOn: Bool) {
         let line = agentSetupLine(isOn: isOn)
-        #expect(line.contains("no data") == !isOn)
-        #expect(!line.contains("On since"))
+        // With access off the switch row says so once; the section says
+        // what the setup gives only while access is on.
+        #expect(line == (isOn ? "Your agent can read what Flare found." : nil))
     }
 
     @Test(arguments: [

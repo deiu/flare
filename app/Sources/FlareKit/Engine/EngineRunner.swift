@@ -555,13 +555,13 @@ extension EngineRunner: SettingsRunning {
             // The texts are the engine's own (internal/agent/setup.go); the
             // app writes no configuration text of its own.
             guard let setup = try? JSONDecoder().decode(AgentSetup.self, from: stdout) else {
-                return .failure(.failed("Flare could not read the setup lines"))
+                return .failure(.failed("Flare could not read the setup"))
             }
             return .success(setup)
         case .exited(3, _, _):
             return .failure(.locked)
         case .exited(let code, _, let stderr):
-            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the setup lines (exit \(code))"))
+            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the setup (exit \(code))"))
         case .failed(let message):
             return .failure(.failed(message))
         }

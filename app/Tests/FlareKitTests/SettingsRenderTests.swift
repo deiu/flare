@@ -494,8 +494,31 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
 // engine refused, and General when macOS stops showing Flare's notifications
 // while the pane shows.
 @MainActor
-@Test(arguments: ["folders", "general", "agent"])
+@Test(arguments: ["folders", "general", "agent", "agent-load"])
 func theSettingsWindowFollowsAPaneThatGrows(pane: String) async throws {
+    if pane == "agent-load" {
+        // The R296 cut-off case: the window opens before the engine has
+        // given the setup, and the setup arrives later.
+        let runner = FakeSettingsRunner(stored: [])
+        runner.access = true
+        runner.accessSince = fakeEnableTime
+        runner.setup = .success(exampleAgentSetup)
+        // The tab reads the setup when it shows; the gate holds that read,
+        // so the first measure is of the tab with no setup yet.
+        let gate = Gate()
+        runner.setupGate = gate
+        let model = AgentModel(
+            runner: runner, confirmer: FakeConfirmer(true),
+            engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"))
+        let (before, after) = await measured(AgentTab(model: model)) {
+            gate.open()
+            await eventually("the setup arrives") { model.setup != nil }
+        }
+        #expect(model.setup != nil)
+        #expect(after.window > before.window + 20, "\(pane): \(before.window) then \(after.window)")
+        #expect(abs(after.window - after.ideal) <= 1, "\(pane): the window has \(after.window) points, the pane \(after.ideal)")
+        return
+    }
     if pane == "agent" {
         // Agent Access after an enable that the engine refused: the problem
         // and its command join the form.

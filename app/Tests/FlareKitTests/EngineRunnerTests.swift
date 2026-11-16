@@ -403,17 +403,25 @@ func agentAccessUsesTheAppPathOnlyToTurnItOn(on: Bool, want: [String]) async thr
 @Test(.timeLimit(.minutes(1)), arguments: [
     ("the setups", 0, "fixture", nil as String?),
     ("a failure", 1, "", "flare-engine agent setup: cannot find this program's path"),
-    ("text in place of JSON", 0, "Connect your agent to Flare with one of these.\n", "Flare could not read the setup lines"),
-    ("a missing agent", 0, "{\"claude_code\":\"x\",\"cursor\":\"y\"}\n", "Flare could not read the setup lines"),
+    ("text in place of JSON", 0, "Connect your agent to Flare with one of these.\n", "Flare could not read the setup"),
+    ("an extra field", 0, "fixture+extra", nil as String?),
+    ("a missing agent", 0, "{\"claude_code\":\"x\",\"cursor\":\"y\"}\n", "Flare could not read the setup"),
 ] as [(String, Int, String, String?)])
 func theSetupIsWhatTheEnginePrints(name: String, code: Int, stdout: String, problem: String?) async throws {
     let folder = try scratchFolder()
     let argsFile = folder.appending(path: "args")
     let outputFile = folder.appending(path: "setup")
-    if stdout == "fixture" {
+    if stdout.hasPrefix("fixture") {
         let fixture = try #require(
             Bundle.module.url(forResource: "agent-setup", withExtension: "json", subdirectory: "Fixtures"))
-        try Data(contentsOf: fixture).write(to: outputFile)
+        var data = try Data(contentsOf: fixture)
+        if stdout == "fixture+extra" {
+            // A newer engine may add an agent; the app still reads the three.
+            let text = String(decoding: data, as: UTF8.self).replacingOccurrences(
+                of: "{", with: "{\"windsurf\":\"x\",", options: .anchored)
+            data = Data(text.utf8)
+        }
+        try data.write(to: outputFile)
     } else {
         try Data(stdout.utf8).write(to: outputFile)
     }

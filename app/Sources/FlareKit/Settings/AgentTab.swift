@@ -41,11 +41,12 @@ struct AgentTab: View {
             } header: {
                 FormHeader("Connect an agent")
             } footer: {
-                // The first sentence follows the access; the second is the
-                // mockup's (builder: the first sentence, which the Task 0
-                // review asked for in place of a second "On since").
+                // With access on, the first sentence says what the setup
+                // gives (Task 0 review). With access off the switch row
+                // already says so, so the footer is the mockup's line alone.
                 FormFooter(
-                    "\(agentSetupLine(isOn: model.on)) Flare does not edit the files of your agent.")
+                    [agentSetupLine(isOn: model.on), "Flare does not edit the files of your agent."]
+                        .compactMap { $0 }.joined(separator: " "))
             }
         }
         // A terminal can turn access on or off, so the tab reads the state
@@ -79,12 +80,12 @@ func agentStateLine(isOn: Bool, since: Date?) -> String {
     return "On since \(since.formatted(date: .long, time: .shortened))"
 }
 
-/// agentSetupLine is the sentence under the group "Connect an agent". It
-/// follows the access, because a fixed "no data while access is off" under
-/// an on switch said something false, and it never says "On since" again:
-/// the switch row says that (Task 0 review).
-func agentSetupLine(isOn: Bool) -> String {
-    isOn ? "Your agent can read what Flare found." : "Your agent gets no data while access is off."
+/// agentSetupLine is the sentence under the group "Connect an agent" while
+/// access is on; with access off it is nil, because the switch row says
+/// "Off. No agent can read what Flare found." once. It never says "On since"
+/// again: the switch row says that (Task 0 review).
+func agentSetupLine(isOn: Bool) -> String? {
+    isOn ? "Your agent can read what Flare found." : nil
 }
 
 /// AgentProblemLine says why the last action changed nothing. For an enable
@@ -150,17 +151,15 @@ private struct SetupRows: View {
 
 /// ClaudeDesktopRow is the words of the extension and its button. The
 /// button is off with its reason when Claude Desktop or the extension file
-/// is missing. The mockup names it "Connect…", because Claude Desktop then
-/// shows its own install dialog; the words for VoiceOver are the owner's
-/// ones, "Connect to Claude Desktop".
+/// is missing. Its words are the owner's, "Connect to Claude Desktop"
+/// (docs/DECISIONS.md, 2026-11-09), where the mockup says "Connect…".
 private struct ClaudeDesktopRow: View {
     @ObservedObject var model: AgentModel
 
     var body: some View {
         LabeledContent {
-            Button("Connect\u{2026}") { model.connectClaudeDesktop() }
+            Button("Connect to Claude Desktop") { model.connectClaudeDesktop() }
                 .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
-                .accessibilityLabel("Connect to Claude Desktop")
                 .disabled(model.desktop != .ready)
                 .fixedSize()
         } label: {

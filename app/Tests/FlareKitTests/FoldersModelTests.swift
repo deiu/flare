@@ -29,6 +29,7 @@ final class FakeSettingsRunner: SettingsRunning {
         var agentCalls: [Bool] = []
         var setup: Result<AgentSetup, CommandError> = .success(exampleAgentSetup)
         var setupReads = 0
+        var setupGate: Gate?
         var scanWorktrees = false
         var worktreesResult: CommandResult = .done
         var worktreesCalls: [Bool] = []
@@ -112,6 +113,14 @@ final class FakeSettingsRunner: SettingsRunning {
         set { state.withLock { $0.setup = newValue } }
     }
 
+    /// When set, `agent setup` waits for this gate, so a test can look at the
+    /// tab before the setup arrives. Unlike `readGate` it stays set, because
+    /// a tab can read from more than one host.
+    var setupGate: Gate? {
+        get { state.withLock { $0.setupGate } }
+        set { state.withLock { $0.setupGate = newValue } }
+    }
+
     /// The number of `agent setup` reads.
     var setupReads: Int { state.withLock { $0.setupReads } }
 
@@ -191,7 +200,9 @@ final class FakeSettingsRunner: SettingsRunning {
     }
 
     func agentSetup() async -> Result<AgentSetup, CommandError> {
-        state.withLock { s in
+        let gate = state.withLock { $0.setupGate }
+        if let gate { await gate.wait() }
+        return state.withLock { s in
             s.setupReads += 1
             return s.setup
         }

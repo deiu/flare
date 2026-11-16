@@ -201,13 +201,14 @@ public final class AgentModel: ObservableObject {
 
     /// isBlocked says that the engine gave a text for `choice` that Flare
     /// does not show, because it holds a control character other than the
-    /// newlines between its lines. The shell line of Claude Code does not
-    /// escape the path, so a newline in the path passes that check, and
-    /// `engineHasControl` checks the path itself. JSON and TOML escape every
-    /// control character.
+    /// newlines between its lines. A newline in the path passes that check
+    /// in the shell line, so `engineHasControl` checks the path itself, for
+    /// every choice (R258). The JSON of Cursor and the TOML of Codex escape
+    /// most control characters, but Go's `json.Marshal` leaves U+007F and
+    /// U+0085 raw, so they are no safer than the shell line.
     public func isBlocked(_ choice: AgentChoice) -> Bool {
         guard let text = rawText(choice) else { return false }
-        return Self.hasControl(text) || (choice == .claudeCode && engineHasControl)
+        return Self.hasControl(text) || engineHasControl
     }
 
     private func rawText(_ choice: AgentChoice) -> String? {
