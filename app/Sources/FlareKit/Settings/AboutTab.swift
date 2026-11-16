@@ -34,11 +34,10 @@ enum AboutSources {
     /// so that a fold never hides how much it holds.
     static var moreWords: String { "\(folded.count) more sources" }
 
-    /// startsOpen says whether a source shows its license and credit when
-    /// the pane opens: only a source whose license needs its credit in view
-    /// (`DataSource.creditInView`), so the pane stays short and the others
-    /// are one click away.
-    static func startsOpen(_ source: DataSource) -> Bool { source.creditInView }
+    /// secondLine is the second line of a closed row: the credit line with
+    /// the address of the data, so the credit is in view with no click. The
+    /// row opens for what Flare takes and the license.
+    static func secondLine(_ source: DataSource) -> String { source.credit }
 }
 
 /// AboutTab is the last tab of the Settings window.
@@ -58,7 +57,7 @@ struct AboutTab: View {
     /// fixed values, so a render never depends on the test runner. `showAll`
     /// and `open` are the state of the folds: a render test shows the folded
     /// sources and an open one; the app starts with the folded ones hidden
-    /// and only the sources of `AboutSources.startsOpen` open.
+    /// and every source closed.
     init(
         icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary),
         showAll: Bool = false, open: Set<String>? = nil
@@ -67,7 +66,7 @@ struct AboutTab: View {
         self.version = version
         _showAll = State(initialValue: showAll)
         _open = State(
-            initialValue: open ?? Set(DataSources.all.filter(AboutSources.startsOpen).map(\.name)))
+            initialValue: open ?? [])
     }
 
     var body: some View {
@@ -140,11 +139,12 @@ struct AboutTab: View {
                     ForEach(AboutSources.folded, id: \.name) { sourceRow($0) }
                 }
             } header: {
-                FormHeader("Data sources")
-            } footer: {
-                // The NVD asks for its sentence word for word, so it stands
-                // under the group and not in a row that folds.
+                // The NVD asks for its sentence word for word, and the line
+                // under it holds the notice that every source shares. Both
+                // stand above the list, so they are in view with no scroll
+                // (R702), and not in a row that folds.
                 VStack(alignment: .leading, spacing: 6) {
+                    FormHeader("Data sources")
                     Text(DataSources.nvdNotice)
                         .font(Theme.text(.small))
                         .foregroundStyle(Theme.soft)
@@ -157,11 +157,11 @@ struct AboutTab: View {
         }
     }
 
-    /// One source: its name and license name, and under them, when it is
-    /// open, what Flare takes, the license and the credit line.
+    /// One source: its name and its credit line, and under them, when it is
+    /// open, what Flare takes and the license.
     private func sourceRow(_ source: DataSource) -> some View {
         HealthFoldRow(
-            words: source.name, note: source.licenseName, count: nil, hasDetail: true,
+            words: source.name, note: AboutSources.secondLine(source), count: nil, hasDetail: true,
             isOpen: Binding(
                 get: { open.contains(source.name) },
                 set: { if $0 { open.insert(source.name) } else { open.remove(source.name) } })
@@ -171,7 +171,6 @@ struct AboutTab: View {
                 if let license = source.license {
                     detailLine("License: \(license)", color: Theme.soft)
                 }
-                detailLine(source.credit, color: Theme.muted)
             }
             .textSelection(.enabled)
         }

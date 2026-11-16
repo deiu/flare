@@ -464,8 +464,9 @@ private struct SettingsPane {
 // the short frame and open as a strip. A form pane stays on the 800 point
 // high screen of a 13 inch Mac with the window's toolbar, also with 30
 // folders, and so does the Health form (R699), whose problems pane is under
-// its cap and shows whole. The About pane has 17 credited sources open, so it
-// scrolls at its cap like many folders. The window may be one point taller than the
+// its cap and shows whole. The About pane lists 17 credited sources, each
+// with its credit line, so it scrolls at its cap like many folders. The
+// window may be one point taller than the
 // pane: the empty view measured 402 points in its own host and 403 in the
 // window.
 @MainActor

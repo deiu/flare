@@ -38,21 +38,20 @@ func theVersionLineFollowsTheBundleKeys(row: String, info: [String: String]?, wa
     }
 }
 
-@Test func aCreditThatMustShowIsOpen() {
+// A closed row says its credit line with its address, so the credit that a
+// license asks for needs no click.
+@Test func aClosedRowShowsItsCredit() {
     let creditSources = DataSources.all.filter(\.creditInView)
     #expect(!creditSources.isEmpty)
     for source in creditSources {
-        #expect(AboutSources.startsOpen(source), "\(source.name): its credit is behind a click")
-    }
-    // A source with no such need stays closed, so the pane is short.
-    for source in DataSources.all where !source.creditInView {
-        #expect(!AboutSources.startsOpen(source), "\(source.name)")
+        #expect(AboutSources.secondLine(source) == source.credit, "\(source.name)")
+        #expect(!source.credit.isEmpty, "\(source.name)")
     }
 }
 
 // A license that asks for credit, a copyright line or its own text where the
-// data is used must have its source open, so a source added later with such
-// a license is not left folded by mistake.
+// data is used must have its source outside the fold, so a source added
+// later with such a license is not folded by mistake.
 @Test func aLicenseThatAsksForCreditMarksItsSource() {
     let asks = ["CC BY", "MIT", "Apache", "Terms of Use"]
     for source in DataSources.all {
