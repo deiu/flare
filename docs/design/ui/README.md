@@ -16,7 +16,7 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |
 | `briefs/` | The design briefs, as given to the design agents. They are dated records: they name the scratch folder of that session, and the agents changed some words later. Do not change them to match the boards. |
 | `2026-11-16-ux-audit.md` | A UX audit of the whole app at commit `bae54eb`: what makes it cluttered, view by view, ranked, with the render and the source of each point. A report; it decides nothing. |
-| `2026-11-16-redesign-proposal.md` | The redesign proposal that follows from the audit. Not approved and not built. Section 6 lists what needs the owner's yes. |
+| `2026-11-16-redesign-proposal.md` | The redesign proposal that follows from the audit. Approved by the owner on 2026-11-16 and built (Tasks 0 to 12; the plan in a window, Task 13, waits for the owner); the owner's check is `docs/QA.md` section 4ah. Section 6 lists what needed the owner's yes, and the rulings are R690 to R706. |
 | `mockups-2026-11-16/` | The mockups of the proposal as HTML pages (open `index.html` in a browser). Each page puts a render of the current app, from `mockups-2026-11-16/before/`, next to the proposed view at its real size. |
 
 The boards:
@@ -46,7 +46,7 @@ The model of D:
 8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings (built in stage 4 as a tab of the Settings window, R193). The footer shows a warning only when it changes the results.
 9. Notifications (owner, ruling R69): Flare interrupts only for a proven threat: a flaw that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) with a fix, or a malicious package. The rest come in one daily summary at a time the user chooses.
 
-The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#f7867a`) for urgent, soft pastel reason labels, and the icon of each thing: an app shows its own icon, and macOS, Safari, Docker and an editor extension show the icon of that app (owner, 2026-11-10: the "No brand logos" rule of stage 1 is gone); a thing with no icon on the Mac keeps a pastel glyph tile. The filled and the dashed square are gone: a sign with a glyph and words ("Used in real attacks", "Not sure") says why a thing is on the list, so severity reads without color.
+The look: a dark ground (`#0f1115`), a lavender accent (`#c4b5fd`), warm red (`#f7867a`) for urgent, reason words in two colors (warm red for "Used in real attacks" and "Malicious package", apricot for "Critical flaw", plain for every other reason; the six pastel labels and the font Inter of board D are gone since 2026-11-16, R690) and the system font in four styles, and the icon of each thing: an app shows its own icon, and macOS, Safari, Docker and an editor extension show the icon of that app (owner, 2026-11-10: the "No brand logos" rule of stage 1 is gone); a thing with no icon on the Mac keeps a glyph tile. Since 2026-11-16 (owner) Settings > General has "Appearance" with "System" (the default), "Light" and "Dark", and every color has a light form (R706); the dark values above are the dark form. The filled and the dashed square are gone: a sign with a glyph and words ("Used in real attacks", "Not sure") says why a thing is on the list, so severity reads without color.
 
 ## Words the owner chose
 
@@ -81,7 +81,19 @@ The plan `docs/superpowers/plans/2026-11-05-things.md` built all of these in the
 
 The alert rules and the daily summary are decided (owner, ruling R69). Their engine work is built (plan `docs/superpowers/plans/2026-11-05-alert-rules.md`). Their app work is built in stage 3 (plan `docs/superpowers/plans/2026-11-06-app-stages-3-4.md`): the banner of each scan that records, the daily summary at 9:00 (the person chooses the time in the General tab of the Settings window, R194), the app's own "Flare cannot see" alert, and the line "Notifications are off" in the popover. `app/Tests/FlareKitTests/TellRenderTests.swift` draws that line to the temporary folder; no stage 3 render is in `renders/`.
 
-Stage 4 is built in the same plan: the Settings window, opened from the gear in the popover header, with the tabs General (the switch "Notifications" with the macOS state, the summary time, start at login), Code folders, Agent access and Health. `app/Tests/FlareKitTests/SettingsRenderTests.swift` draws the tabs to the temporary folder; no stage 4 render is in `renders/`.
+Stage 4 is built in the same plan (the tabs of the redesign of 2026-11-16 are in the section below): the Settings window, opened from the gear in the popover header, with the tabs General (the switch "Notifications" with the macOS state, the summary time, start at login), Code folders, Agent access and Health. `app/Tests/FlareKitTests/SettingsRenderTests.swift` draws the tabs to the temporary folder; no stage 4 render is in `renders/`.
+
+## The UI redesign of 2026-11-16
+
+The proposal `2026-11-16-redesign-proposal.md` (audit `2026-11-16-ux-audit.md`, mockups in `mockups-2026-11-16/`) was approved by the owner on 2026-11-16 and is built (the plan `docs/superpowers/plans/2026-11-16-ui-redesign.md`, Tasks 0 to 12; the rulings are R690 to R706; the owner's check is `docs/QA.md` section 4ah). The plan in a window (Task 13, R705) is not built and waits for the owner. What is true now, and was not in board D:
+
+- The text is the system font in four styles; Inter is gone. Reason words have two colors, not six (R690).
+- The card has the top line "Do this first · N of M" with the arrows (the row of steps under the buttons and the label that repeated the tab are gone), its buttons are "Details" (tooltip "View finding"), the icons "Ignore" and "Check again", and "Copy prompt" at the right; after a copy "Check again" shows its words (R704). The red box of the card lists 3 flaws and then "and N more, in Details" (R695).
+- The header has no power button; the gear is a menu with "Settings…", "Scan Now" and "Quit Flare" (R692). The popover has one line at the bottom (R693). "Next thing" is "Next" (R691).
+- The Docker group opens one entry at a time (R697). The fix plan of a repo is folded (R698). Settings has five tabs: General, Code Folders, Agent Access, Health and About, and each is a grouped form (R699 to R702). The data sources are in About.
+- Only an alert plays a sound; the notification words changed (R703).
+
+It changes these rules that the owner approved before: the row "Previous, N of M, Next" (2026-11-10), mockup A of the Docker group, the heading colors of the whole list (2026-11-12), the glyph column of the detail view (narrowed), the stage 3 line "Notifications are off" in every state, R132 (the power button), and the dark-only look (R706). `docs/DECISIONS.md` section 3 (2026-11-16, "UI redesign approved") lists each one.
 
 ## The popover redesign
 
