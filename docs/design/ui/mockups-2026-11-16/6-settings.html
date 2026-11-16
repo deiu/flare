@@ -388,7 +388,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
      <div class="fr"><span class="l">The feed has had no new data since 30 October<small>The publisher of the feed has to publish a new one. A scan cannot fix this.</small></span></div>
      <div class="fr"><span class="l">The Docker scan did not finish</span><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></div>
      <div class="fr"><span class="l">Flare could not update the npm data</span><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></div>
-     <div class="fr"><span class="l">2 files could not be read</span><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></div>
+     <div class="fr"><span class="l">2 errors in the last scan</span><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></div>
     </div>
     <div class="grp-h">Not checked</div>
     <div class="grp">
@@ -402,7 +402,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  </div>
  <div class="col notes"><ol>
   <li><span class="mark st">structural</span> <b>A verdict first.</b> One light and one sentence: "Flare is working" or "Flare needs attention". Then the three facts as label and value.</li>
-  <li><span class="mark st">structural</span> <b>A problem is one row in plain words.</b> The engine's raw line ("code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input") is one click away, not the first thing a person reads.</li>
+  <li><span class="mark st">structural</span> <b>A problem is one row in plain words</b>, one row for each kind that the scan output has. The engine's raw line ("code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input") is one click away, not the first thing a person reads.</li>
   <li><span class="mark ok">polish</span> A reason code never shows as text (<code>folder_not_found</code>). Each group of "Not checked" has a sentence and a count.</li>
   <li><span class="mark ok">polish</span> "Copy the technical details" gives one text for a bug report.</li>
   <li>The Health tab stays the home of inputs that Flare did not check and of errors (board D, point 8, and R193). The footer line of the popover still opens it at the part that it names.</li>

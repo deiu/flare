@@ -15,6 +15,9 @@ This folder holds the UI design talk of 2026-11-05 for the Swift menu bar app (s
 | `boards/canvas.json` | The canvas layout: where each board sits and its title. |
 | `render.sh` | Renders one board to a PNG with headless Chrome: `docs/design/ui/render.sh docs/design/ui/boards/OptionD.dc.html /tmp/d.png`. It needs Google Chrome in `/Applications` and `python3`. |
 | `briefs/` | The design briefs, as given to the design agents. They are dated records: they name the scratch folder of that session, and the agents changed some words later. Do not change them to match the boards. |
+| `2026-11-16-ux-audit.md` | A UX audit of the whole app at commit `bae54eb`: what makes it cluttered, view by view, ranked, with the render and the source of each point. A report; it decides nothing. |
+| `2026-11-16-redesign-proposal.md` | The redesign proposal that follows from the audit. Not approved and not built. Section 6 lists what needs the owner's yes. |
+| `mockups-2026-11-16/` | The mockups of the proposal as HTML pages (open `index.html` in a browser). Each page puts a render of the current app, from `mockups-2026-11-16/before/`, next to the proposed view at its real size. |
 
 The boards:
 
