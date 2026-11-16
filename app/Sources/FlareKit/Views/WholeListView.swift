@@ -25,7 +25,7 @@ struct WholeListView: View {
                 WholeListGroupTitle(group: group)
                 ForEach(group.ids, id: \.self) { id in
                     if let thing = things.first(where: { $0.id == id }) {
-                        ThingRowView(thing: thing, group: docker[id], isCard: id == cardID) { select(id) }
+                        ThingRowView(thing: thing, group: docker[id], isCard: id == cardID, layout: .list) { select(id) }
                     }
                 }
             }

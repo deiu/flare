@@ -486,7 +486,7 @@ struct CopyButton: View {
             CopyLabel(words: "Copy", isOn: isOn)
                 .frame(minWidth: 52)
         }
-        .buttonStyle(FlareButtonStyle(.neutral, size: .inRow, padding: 8))
+        .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
     }
 }
 

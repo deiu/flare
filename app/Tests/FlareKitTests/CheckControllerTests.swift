@@ -157,7 +157,7 @@ private func dockerGroup(_ count: Int) throws -> ShownDockerGroup {
     #expect(checker.areas == [.docker])
     #expect(controller.state(for: before.main.id) == .done(.fixed, name: "web:1", imagesLeft: 4))
     // A group check is held like any card check: the card keeps the entry
-    // that was checked, with its result, until "Next thing" (R674).
+    // that was checked, with its result, until "Next" (R674).
     #expect(controller.held?.snapshot.id == before.main.id)
     #expect(controller.held?.outcome == .fixed)
 }
@@ -200,7 +200,7 @@ private struct ShownRow: Sendable, CustomTestStringConvertible {
 }
 
 // A result shows on a card only for the card that was checked: while it is
-// held, or while it runs. After "Next thing" the same state must not show
+// held, or while it runs. After "Next" the same state must not show
 // on the entry that the card shows next.
 @Test(arguments: [
     ShownRow(name: "a running check shows", state: .checking(name: "A"), held: false, shows: true),

@@ -823,3 +823,17 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
         #expect(prompt?.contains(tool) == true, "\(name)")
     }
 }
+
+// A disabled button is dimmed, except one that shows progress (the spinner of
+// "Scan now", the turning "Check again"): it is disabled for the pointer and
+// VoiceOver but stays fully readable (R691).
+@MainActor
+@Test func aDisabledButtonDimsUnlessItShowsProgress() {
+    let dimmed = FlareButtonStyle.opacity(isEnabled: false, isPressed: false, dimsWhenDisabled: true)
+    let progress = FlareButtonStyle.opacity(isEnabled: false, isPressed: false, dimsWhenDisabled: false)
+    let normal = FlareButtonStyle.opacity(isEnabled: true, isPressed: false, dimsWhenDisabled: true)
+    let pressed = FlareButtonStyle.opacity(isEnabled: true, isPressed: true, dimsWhenDisabled: true)
+    #expect(dimmed < normal)
+    #expect(progress == normal)
+    #expect(pressed < normal)
+}

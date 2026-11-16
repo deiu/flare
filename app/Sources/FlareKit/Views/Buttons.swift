@@ -20,14 +20,27 @@ struct FlareButtonStyle: ButtonStyle {
 
     let look: Look
     let size: Size
-    /// The space at each side of the words. An icon button gives 0 and a
-    /// width of its own.
-    let padding: CGFloat
+    /// True for a button of one glyph, which has no space at its sides and
+    /// a width of its own (IconButton).
+    let iconOnly: Bool
+    /// False for a control that shows progress while it is disabled (the
+    /// spinner of "Scan now", the turning "Check again"): it is disabled for
+    /// the pointer and for VoiceOver but keeps its full opacity, so the
+    /// progress stays readable.
+    let dimsWhenDisabled: Bool
 
-    init(_ look: Look, size: Size = .regular, padding: CGFloat = 12) {
+    init(_ look: Look, size: Size = .regular, iconOnly: Bool = false, dimsWhenDisabled: Bool = true) {
         self.look = look
         self.size = size
-        self.padding = padding
+        self.iconOnly = iconOnly
+        self.dimsWhenDisabled = dimsWhenDisabled
+    }
+
+    /// opacity gives how much of the button shows: a pressed one a little
+    /// less, a disabled one half, unless it shows progress.
+    static func opacity(isEnabled: Bool, isPressed: Bool, dimsWhenDisabled: Bool) -> Double {
+        if !isEnabled { return dimsWhenDisabled ? 0.5 : 1 }
+        return isPressed ? 0.75 : 1
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -45,11 +58,11 @@ struct FlareButtonStyle: ButtonStyle {
             configuration.label
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(foreground)
-                .padding(.horizontal, style.padding)
+                .padding(.horizontal, style.iconOnly ? 0 : style.size == .regular ? 12 : 8)
                 .frame(minHeight: style.size.height)
                 .background(RoundedRectangle(cornerRadius: style.size.radius, style: .continuous).fill(fill))
                 .contentShape(Rectangle())
-                .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
+                .opacity(FlareButtonStyle.opacity(isEnabled: isEnabled, isPressed: configuration.isPressed, dimsWhenDisabled: style.dimsWhenDisabled))
         }
 
         private var foreground: Color {
@@ -97,7 +110,7 @@ struct IconButton: View {
             }
             .frame(minWidth: 28)
         }
-        .buttonStyle(FlareButtonStyle(.neutral, padding: look.words == nil ? 0 : 8))
+        .buttonStyle(FlareButtonStyle(.neutral, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

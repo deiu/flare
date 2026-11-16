@@ -66,11 +66,15 @@ struct NextUpCard: View {
             }
             // The id gives each thing its own copied flag, so a step to the
             // next card never shows the copied line of the card before it.
-            let offers = offersCardActions(check)
-            CardButtons(
-                thing: thing, open: open, ignore: offers ? ignore : nil, checkAgain: offers ? checkAgain : nil,
-                checking: check?.isChecking == true)
-                .id(thing.id)
+            // A card that a check ended shows only "Next" (inside its result),
+            // never "Details" next to it, so the card has one main button
+            // (mockup 1.4).
+            if offersCardActions(check) {
+                CardButtons(
+                    thing: thing, open: open, ignore: ignore, checkAgain: checkAgain,
+                    checking: check?.isChecking == true)
+                    .id(thing.id)
+            }
             if let stepper, stepper.showsButtons {
                 HStack(spacing: 10) {
                     stepButton("Previous", symbol: "chevron.left", enabled: stepper.canGoPrevious, key: .leftArrow) {
@@ -144,7 +148,7 @@ struct CardButtons: View {
     var body: some View {
         HStack(spacing: 8) {
             Button("Details", action: open)
-                .buttonStyle(FlareButtonStyle(.main, padding: 14))
+                .buttonStyle(FlareButtonStyle(.main))
                 .help("View finding")
             if let ignore, showsIgnore(thing) {
                 IconButton(symbol: "eye.slash", help: "Ignore", action: ignore)

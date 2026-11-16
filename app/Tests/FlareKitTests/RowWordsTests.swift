@@ -96,26 +96,36 @@ func eachKindHasItsIconTarget(kind: String, location: String, exists: Bool, want
     #expect(colors.label == ReasonColor.of("may_be_behind"))
 }
 
-// The two trailing columns of a row have a fixed width, so every row lines
-// up (R691). A word wider than its column would push the next column out of
-// line, so each column must hold the widest word that a row can show.
+// The words after the name of a row keep their room (R691): every word of a
+// reason and an effort that the app knows fits whole, and the engine's own
+// label of a code that the app does not know is cut in its place, so it can
+// never push the name out or run into the next column.
 @MainActor
-@Test func theRowColumnsHoldTheWidestWordsOfARow() throws {
-    let reasons = [
-        "Exploited", "Malicious", "Internet", "Critical", "Critical (deps)", "No support", "Fix", "Unused",
-        "Build only", "Not sure",
+@Test func theWordsOfARowFitWholeAndAnUnknownLabelIsCut() throws {
+    let known = [
+        ("exploited", "x"), ("malicious", "x"), ("reachable", "x"), ("critical", "x"), ("critical_dev", "x"),
+        ("out_of_support", "x"), ("security_fix", "x"), ("unused", "x"), ("build_only", "x"),
     ]
-    for words in reasons {
+    for (code, label) in known {
+        let words = ReasonSign.of(try thing(reason: code, label: label)).words
         let width = ThingRowView.measure(words, size: 11, weight: .semibold)
-        #expect(width <= ThingRowView.reasonColumn, "\(words) is wider than the reason column")
+        #expect(width <= ThingRowView.reasonMaxWidth, "\(words) is cut")
     }
+    #expect(ThingRowView.measure(ReasonSign.of(try thing(notSure: true)).words, size: 11, weight: .semibold) <= ThingRowView.reasonMaxWidth)
     let efforts = [
         "relaunch", "update", "restart", "one_command", "code_change", "rebuild", "no_fix", "app_store", "download",
-        "check_update", "check_advisory", "pull", "remove",
+        "check_update", "check_advisory", "pull", "remove", "move_tag", "wait_rebuild",
     ]
     for code in efforts {
         let label = try JSONDecoder().decode(CodedLabel.self, from: Data(#"{"code":"\#(code)","label":"x"}"#.utf8))
         let width = ThingRowView.measure(shortEffort(label), size: 11, weight: .regular)
-        #expect(width <= ThingRowView.effortColumn, "\(code) is wider than the effort column")
+        #expect(width <= ThingRowView.effortMaxWidth, "\(code) is cut")
     }
+    // The fallbacks give the engine's full label, which may be long.
+    let long = "A reason that the engine words at great length"
+    let unknownReason = ReasonSign.of(try thing(reason: "brand_new", label: long)).words
+    #expect(unknownReason == long)
+    #expect(ThingRowView.measure(unknownReason, size: 11, weight: .semibold) > ThingRowView.reasonMaxWidth)
+    let unknownEffort = try JSONDecoder().decode(CodedLabel.self, from: Data(#"{"code":"brand_new","label":"\#(long)"}"#.utf8))
+    #expect(ThingRowView.measure(shortEffort(unknownEffort), size: 11, weight: .regular) > ThingRowView.effortMaxWidth)
 }

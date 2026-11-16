@@ -944,28 +944,48 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
     expectPopoverSized(image, minHeight: 400)
 }
 
-// The row of a thing is one line of 32 points whose reason word and effort
-// sit in two columns: rows of different words and a very long name must
-// leave both columns where they are, and the name must give way.
+// "Then" and the whole list draw rows of one line of 32 points, in both
+// appearances, even with a very long name and an engine label that the app
+// does not know (R691): a long word is cut in its place and never makes the
+// row taller. The light picture is lighter than the dark one.
 @MainActor
-@Test func theRowLinesUpItsReasonAndEffort() throws {
+@Test func aThenListAndTheWholeListKeepOneLineForEachRowInBothAppearances() throws {
     let rows = [
         ("exploited", "Used in real attacks", "one_command", "Run one command", "Example App"),
-        ("critical_dev", "Critical flaw in dev dependencies", "code_change", "Change the code", "A Repository With A Very Long Name That Cannot Fit In One Line Of The Popover"),
-        ("out_of_support", "Out of support", "update", "Update", "Example Runtime"),
+        (
+            "critical_dev", "Critical flaw in dev dependencies", "code_change", "Change the code",
+            "A Repository With A Very Long Name That Cannot Fit In One Line Of The Popover"
+        ),
+        (
+            "brand_new", "A reason that the engine words at great length", "brand_new",
+            "An effort that the engine words at great length", "Example Runtime"
+        ),
     ]
     let output = try mainOutput(rows.enumerated().map { i, row in
         MainThing(
             id: "app|\(i)", name: row.4, reason: (row.0, row.1), notSure: false, effort: (row.2, row.3), title: "Update")
     })
-    let image = try render(
-        VStack(spacing: 0) {
-            ForEach(output.things, id: \.id) { ThingRowView(thing: $0, group: nil, select: {}) }
-        }
-        .frame(width: 360)
-        .background(Theme.surface),
-        name: "row-columns")
-    expectPopoverSized(image, minHeight: 3 * 32)
+    var lightness: [Double] = []
+    for (scheme, suffix) in [(ColorScheme.dark, "dark"), (ColorScheme.light, "light")] {
+        let then = try render(
+            ThenList(things: output.things, linkWords: thenLinkWords(moreAfter: 5), select: { _ in }, openList: {})
+                .background(Theme.surface),
+            name: "row-then-\(suffix)", scheme: scheme)
+        let list = try render(
+            WholeListView(things: output.things, cardID: output.things[1].id, ignored: [], select: { _ in }, showAgain: nil)
+                .background(Theme.surface),
+            name: "row-list-\(suffix)", scheme: scheme)
+        // Each row is 32 points, so a list of three rows with its headings
+        // stays below the height that a second line for any row would give.
+        let oneRow = try render(
+            ThingRowView(thing: output.things[2], group: nil, select: {}).background(Theme.surface),
+            name: "row-one-\(suffix)", scheme: scheme)
+        #expect(oneRow.height == 32 * 2)
+        expectPopoverSized(then, minHeight: 3 * 32)
+        expectPopoverSized(list, minHeight: 3 * 32)
+        lightness.append(meanLightness(then))
+    }
+    #expect(lightness[1] > lightness[0])
 }
 
 // One "Then" row for each sign of spec 5.2, with its words and short effort,
@@ -1239,6 +1259,45 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
     expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 140)
 }
 
+/// lavenderPixels counts the pixels of the dark accent fill (and of its
+/// words), to tell how many main buttons a picture holds.
+private func lavenderPixels(_ image: CGImage) -> Int {
+    let rep = NSBitmapImageRep(cgImage: image)
+    var count = 0
+    for row in 0..<rep.pixelsHigh {
+        for column in 0..<rep.pixelsWide {
+            guard let c = rep.colorAt(x: column, y: row) else { continue }
+            if abs(c.redComponent - 0.769) < 0.05, abs(c.greenComponent - 0.710) < 0.05,
+                abs(c.blueComponent - 0.992) < 0.05
+            {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
+// A card that a check ended shows "Next" and no other main button
+// (mockup 1.4): the part of the picture that "Next" adds is the size of one
+// "Next" button, not of two buttons.
+@MainActor
+@Test func aFixedCardShowsOnlyNextAsItsButton() throws {
+    let output = try checkOutput()
+    let state = CheckState.done(.fixed, name: "Example Notes", imagesLeft: nil)
+    func card(next: (() -> Void)?) -> some View {
+        NextUpCard(
+            thing: output.things[0], label: "Do this first", open: {}, ignore: {}, check: state,
+            checkAgain: {}, nextThing: next)
+            .background(Theme.surface)
+    }
+    let without = lavenderPixels(try render(card(next: nil), name: "check-fixed-no-next"))
+    let with = lavenderPixels(try render(card(next: {}), name: "check-fixed-next"))
+    let next = lavenderPixels(try render(NextThingButton(action: {}).padding(8).background(Theme.surface), name: "next-button"))
+    #expect(next > 0)
+    #expect(without < next / 2, "a card with no Next holds a main button")
+    #expect(with - without < next * 13 / 10)
+}
+
 // Each result of a check on the card, as spec 4 words it.
 @MainActor
 @Test func theCardDrawsEachCheckResult() throws {
@@ -1248,7 +1307,7 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
         let view = NextUpCard(
             thing: thing, label: "Do this first", open: {}, ignore: {}, group: group, check: state,
             checkAgain: {}, nextThing: {})
-        expectPopoverSized(try render(view.background(Theme.surface), name: name), minHeight: 160)
+        expectPopoverSized(try render(view.background(Theme.surface), name: name), minHeight: 140)
     }
     try card(.checking(name: "Example Notes"), name: "check-checking")
     try card(.done(.fixed, name: "Example Notes", imagesLeft: nil), name: "check-fixed")
@@ -1308,7 +1367,7 @@ private final class ResultChecker: CheckRequesting, Sendable {
 
 // A check from the Docker group card is held like any card check: the card
 // keeps the entry that was checked, with its result and the entries left,
-// and after "Next thing" the group card shows again with its own steps and
+// and after "Next" the group card shows again with its own steps and
 // no result.
 @MainActor
 @Test func theGroupCardKeepsItsCheckedEntryUntilNextThing() async throws {
@@ -1339,7 +1398,7 @@ private final class ResultChecker: CheckRequesting, Sendable {
 
 // A fix that empties the Urgent tab moves the shown tab to High, and a fix
 // that empties the list makes the view all clear. The held card stays with
-// "Fixed", "Next thing" and "1 of 1 fixed" under the Urgent tab, and above
+// "Fixed", "Next" and "1 of 1 fixed" under the Urgent tab, and above
 // the all clear view (R674).
 @MainActor
 @Test func theHeldCardStaysWhenTheFixEmptiesItsTabOrTheList() async throws {

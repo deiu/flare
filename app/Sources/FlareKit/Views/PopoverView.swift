@@ -604,7 +604,7 @@ struct ScanNowButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button { if !scanning { action() } } label: {
+        Button(action: action) {
             ZStack {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
@@ -631,9 +631,10 @@ struct ScanNowButton: View {
             }
         }
         // The plain look: words only, because Scan now is the quiet act of
-        // the header (R691). A press while a scan runs does nothing, and the
-        // button is not disabled, so the style does not dim the spinner.
-        .buttonStyle(FlareButtonStyle(.plain, padding: 8))
+        // the header (R691). While a scan runs the button is disabled, and
+        // keeps its full opacity so the spinner stays readable.
+        .buttonStyle(FlareButtonStyle(.plain, dimsWhenDisabled: false))
+        .disabled(scanning)
         .accessibilityLabel(scanning ? "Scanning" : "Scan now")
     }
 

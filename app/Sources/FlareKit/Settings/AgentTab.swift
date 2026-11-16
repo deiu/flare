@@ -24,7 +24,7 @@ struct AgentTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Toggle("Agent access", isOn: isOn)
+                Toggle("Agent Access", isOn: isOn)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .disabled(model.busy)

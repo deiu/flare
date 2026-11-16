@@ -17,7 +17,7 @@ public enum CheckState: Equatable, Sendable {
 
 /// HeldCard is the card that a check keeps in the main view, whatever tab,
 /// all clear view or step the new output gives, until the person presses
-/// "Next thing", steps, changes the tab or closes the popover (R674).
+/// "Next", steps, changes the tab or closes the popover (R674).
 public struct HeldCard {
     /// The thing's ID after the check when it is still listed, else the ID
     /// at the press.
@@ -50,7 +50,7 @@ func cardTab(held: HeldCard?, shown: UrgencyTab) -> UrgencyTab {
 
 /// drawsHeldCard says whether the main view in `state` draws the card that a
 /// check holds. A fix can empty the whole list, and the card must still say
-/// "Fixed" with "Next thing" above the all clear view (R674).
+/// "Fixed" with "Next" above the all clear view (R674).
 func drawsHeldCard(state: Screen.State, held: HeldCard?) -> Bool {
     guard held != nil else { return false }
     return state == .things || state == .allClear
@@ -134,7 +134,7 @@ public final class CheckController: ObservableObject {
         let left = after()
         states[key] = .done(outcome, name: target.name, imagesLeft: group == nil ? nil : (left?.entries.count ?? 0))
         // A group check is held like any card check: the card keeps the
-        // entry that was checked, and "Next thing" shows the group's next
+        // entry that was checked, and "Next" shows the group's next
         // entry with no result (spec 4, R674).
         if let tab, closes == closesAtPress, heldChanges == heldChangesAtPress {
             held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome, tab: tab)
