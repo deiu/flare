@@ -75,6 +75,8 @@ public func checkOutcome(
     let old = before.flawList.map(\.id)
     let now = found.flawList.map(\.id)
     let gone = Set(old).subtracting(now).count
+    // With no flaw list to compare, the old IDs prove nothing: say not fixed,
+    // never partly or fixed.
     if gone == 0 || now.isEmpty {
         return (.notFixed(count: found.flawList.isEmpty ? found.flaws : now.count), found.id)
     }
@@ -110,7 +112,7 @@ public enum CheckWords {
         switch why {
         case .dockerOff: reason = "Docker is not running. Start Docker, then check again."
         case .folderGone: reason = "its folder is not there. Connect it or choose it again, then check again."
-        case .folderUnreadable: reason = "Flare cannot read its folder. Allow access, then check again."
+        case .folderUnreadable: reason = "it cannot read its folder. Allow access, then check again."
         case .busy: reason = "another scan is running. Check again in a minute."
         case .needsUpdate: reason = "Flare needs an update."
         case .other: reason = "the check did not finish. Check again later."

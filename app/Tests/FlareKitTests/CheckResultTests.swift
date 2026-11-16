@@ -210,7 +210,7 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
             == "Flare could not check this: its folder is not there. Connect it or choose it again, then check again.")
     #expect(
         CheckWords.couldNotCheck(.folderUnreadable)
-            == "Flare could not check this: Flare cannot read its folder. Allow access, then check again.")
+            == "Flare could not check this: it cannot read its folder. Allow access, then check again.")
     #expect(CheckWords.couldNotCheck(.needsUpdate) == "Flare could not check this: Flare needs an update.")
     #expect(
         CheckWords.couldNotCheck(.other)
