@@ -580,7 +580,7 @@ private func planPackageJSON(
 /// 12 also a remove step. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func planOutput(folders: Int) throws -> ScanOutput {
+private func planOutput(folders: Int, dependabot: Bool = true) throws -> ScanOutput {
     let refreshed = [
         planPackageJSON("ws", "8.11.0", "8.17.1", via: "socket.io"),
         planPackageJSON("braces", "3.0.2", "3.0.3", via: "socket.io"),
@@ -657,7 +657,7 @@ private func planOutput(folders: Int) throws -> ScanOutput {
            "effort": {"code": "code_change", "label": "Code change"},
            "action": {"type": "remove_dependency", "title": "Remove evil-pkg"},
            "flaws": 14, "critical": 2, "counts": {"exploited": 0, "likely": 0, "critical": 2, "high": 5, "medium": 6, "low": 1, "unknown": 0},
-           "dependabot_url": "https://github.com/example/web/security/dependabot",
+           \(dependabot ? #""dependabot_url": "https://github.com/example/web/security/dependabot","# : "")
            "plan": [\(plan.joined(separator: ","))]}
         ],
         "texts": {"malicious": "This package was published to steal data or run harmful code. Remove it today."}}
@@ -905,22 +905,25 @@ private func mainOutput(
 
 /// nineUrgentThings are nine Urgent things of every kind, with long names,
 /// so the card and the rows show that no text goes past the popover edge.
-private func nineUrgentThings() -> [MainThing] {
-    [
+private func nineUrgentThings(longNames: Bool = true) -> [MainThing] {
+    // The homepage pictures use short names, so that no name ends in "…".
+    let tag = longNames ? "golang:1.25-bookworm-with-a-long-tag-name" : "golang:1.25-bookworm"
+    let editor = longNames ? "Example Editor With A Very Long Application Name" : "Example Editor"
+    return [
         MainThing(
             id: "macos", kind: "macos", name: "macOS", reason: ("exploited", "Used in real attacks"),
             effort: ("restart", "Restart, about 20 min"), title: "Update macOS to 15.8.3",
             steps: ["Open System Settings › General › Software Update.", "Install 15.8.3 and restart."]),
         MainThing(
-            id: "image|golang", kind: "image", name: "golang:1.25-bookworm-with-a-long-tag-name",
+            id: "image|golang", kind: "image", name: tag,
             reason: ("exploited", "Used in real attacks"), effort: ("rebuild", "Rebuild"),
-            title: "Rebuild golang:1.25-bookworm-with-a-long-tag-name",
+            title: "Rebuild \(tag)",
             steps: ["Pull the new base image.", "Rebuild the image and restart its containers."],
-            command: "docker pull golang:1.25-bookworm-with-a-long-tag-name"),
+            command: "docker pull \(tag)"),
         MainThing(
-            id: "app|editor", name: "Example Editor With A Very Long Application Name",
+            id: "app|editor", name: editor,
             reason: ("malicious", "Malicious package"), effort: ("relaunch", "Relaunch, 1 min"),
-            title: "Update Example Editor With A Very Long Application Name to 3.0.0"),
+            title: "Update \(editor) to 3.0.0"),
         MainThing(
             id: "runtime|node", kind: "runtime", name: "node 26", reason: ("reachable", "Reachable from the internet"),
             title: "Update node 26 to 26.3.1", command: "nvm install 26.3.1"),
@@ -2039,14 +2042,15 @@ private func writeSiteImage(_ image: CGImage, name: String, filePath: String = #
 @MainActor
 @Test(.enabled(if: siteImagesEnabled))
 func writeTheSiteImages() async throws {
+    // Every picture is drawn in the light appearance, as the homepage is light only.
     // The popover on its first card, and stepped to the second one.
-    let output = try mainOutput(nineUrgentThings(), progress: #"{"mac": {"done": 3, "left": 9}}"#)
+    let output = try mainOutput(nineUrgentThings(longNames: false), progress: #"{"mac": {"done": 3, "left": 9}}"#)
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let popover = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
-        name: "site-popover")
+        name: "site-popover", scheme: .light)
     try writeSiteImage(popover, name: "popover")
     // The High tab, with its own card and list.
     let highThings = [
@@ -2060,23 +2064,23 @@ func writeTheSiteImages() async throws {
             reason: ("security_fix", "Security fix"), effort: ("one_command", "One command"),
             title: "Upgrade Homebrew packages", command: "brew upgrade"),
     ]
-    let highOutput = try mainOutput(Array(nineUrgentThings().prefix(2)) + highThings)
+    let highOutput = try mainOutput(Array(nineUrgentThings(longNames: false).prefix(2)) + highThings)
     let highPresenter = Presenter()
     highPresenter.apply(.output(highOutput), now: now)
     highPresenter.chooseTab(.high)
     #expect(highPresenter.shownTab == .high)
     let urgent = try render(
         PopoverView(presenter: highPresenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
-        name: "site-urgent")
+        name: "site-urgent", scheme: .light)
     try writeSiteImage(urgent, name: "urgent")
 
     // The fix plan of a repo.
-    let plan = try planOutput(folders: 2)
+    let plan = try planOutput(folders: 2, dependabot: false)
     let planImage = try await renderInWindow(
         DetailView(
             thing: plan.things[0], sentence: { plan.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             heightCap: uncapped),
-        name: "site-plan")
+        name: "site-plan", scheme: .light)
     // The plan folds to its steps (R698), with the first step open; the crop
     // keeps a page of the size it had before, should a plan be taller.
     let planTop = try #require(
@@ -2088,7 +2092,7 @@ func writeTheSiteImages() async throws {
     let card = NextUpCard(
         thing: checkThings.things[0], label: "Do this first", open: {}, ignore: {},
         check: .done(.fixed, name: "Example Notes", imagesLeft: nil), checkAgain: {}, nextThing: {})
-    let check = try render(card.background(Theme.surface), name: "site-check")
+    let check = try render(card.background(Theme.surface), name: "site-check", scheme: .light)
     try writeSiteImage(check, name: "check")
 
     // The Agent tab with access on.
@@ -2103,7 +2107,8 @@ func writeTheSiteImages() async throws {
         claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
     await model.load()
     model.choice = .claudeCode
-    let hosting = NSHostingView(rootView: AgentTab(model: model).environment(\.colorScheme, .dark))
+    let hosting = NSHostingView(rootView: AgentTab(model: model).environment(\.colorScheme, .light))
+    hosting.appearance = NSAppearance(named: .aqua)
     hosting.frame.size = hosting.fittingSize
     hosting.layoutSubtreeIfNeeded()
     let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))

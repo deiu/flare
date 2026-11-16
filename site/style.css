@@ -1,15 +1,19 @@
 /* The style sheet of the homepage and the sources page. System fonts only,
    and no url() to another host (R681). */
 :root {
-  --bg: #14161c;
-  --surface: #1c1f27;
-  --raised: #232733;
-  --line: #2c3140;
-  --text: #eceef4;
-  --soft: #9aa1b3;
-  --accent: #c9b6ff;
-  --accent-ink: #1a1230;
-  color-scheme: dark;
+  /* The light palette of the app (Theme.swift, R706): ground, surface,
+     border, text, soft, muted, accent and onAccent. The homepage is light
+     only. */
+  --bg: #ebecef;
+  --surface: #f6f6f8;
+  --raised: #ffffff;
+  --line: #d3d5db;
+  --text: #1c1e24;
+  --soft: #4d5461;
+  --body: #363b46;
+  --accent: #5b3fc4;
+  --accent-ink: #ffffff;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -35,12 +39,12 @@ p { margin: 0; }
 .wrap { max-width: 1130px; margin: 0 auto; padding: 0 24px; }
 .wrap.narrow { max-width: 760px; }
 .fine { color: var(--soft); font-size: 0.9rem; }
-.lead { color: var(--soft); font-size: 1.25rem; }
+.lead { color: var(--body); font-size: 1.25rem; }
 
 /* The top bar */
 .bar {
   position: sticky; top: 0; z-index: 5;
-  background: rgba(20, 22, 28, 0.85);
+  background: rgba(235, 236, 239, 0.85);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
@@ -63,7 +67,7 @@ p { margin: 0; }
   font-weight: 650; font-size: 1.05rem;
   transition: background-color 0.2s ease;
 }
-.button:hover { background: #ddd0ff; text-decoration: none; }
+.button:hover { background: #4a31a8; text-decoration: none; }
 .button.small { padding: 7px 16px; font-size: 0.9rem; border-radius: 9px; }
 
 /* The parts, with a lot of room between them */
@@ -76,15 +80,14 @@ section { padding: 72px 0; }
 .features .feature { padding: 96px 0; }
 .privacy, .faq, .get { padding: 120px 0; }
 .privacy .wrap > * + *, .faq .wrap > * + * { margin-top: 36px; }
-.privacy p { color: var(--soft); font-size: 1.15rem; }
+.privacy p { color: var(--body); font-size: 1.15rem; }
 .get { text-align: center; }
 .get .wrap > * + * { margin-top: 28px; }
 
-.stage {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 28px;
-  padding: 40px; display: flex; justify-content: center;
-}
-.stage img { border-radius: 14px; border: 1px solid var(--line); }
+/* A screenshot sits on the page background with its own rounded corners and
+   a soft shadow, and no panel behind it. */
+.stage { display: flex; justify-content: center; }
+.stage img { border-radius: 14px; box-shadow: 0 1px 2px rgba(28, 30, 36, 0.08), 0 12px 32px rgba(28, 30, 36, 0.14); }
 
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
 .panel {
@@ -98,7 +101,7 @@ section { padding: 72px 0; }
 .feature { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
 .feature:nth-child(even) .words { order: 2; }
 .feature .words > * + * { margin-top: 18px; }
-.feature .words p { color: var(--soft); font-size: 1.15rem; max-width: 420px; }
+.feature .words p { color: var(--body); font-size: 1.15rem; max-width: 420px; }
 
 /* The questions */
 .faq details { border-bottom: 1px solid var(--line); padding: 22px 0; }
@@ -111,7 +114,7 @@ section { padding: 72px 0; }
 .faq summary::after { content: "+"; color: var(--accent); font-size: 1.4rem; line-height: 1; }
 .faq details[open] summary::after { content: "\2212"; }
 .faq summary:hover { color: var(--accent); }
-.faq details p { color: var(--soft); margin-top: 14px; }
+.faq details p { color: var(--body); margin-top: 14px; }
 
 /* The footer */
 .foot { border-top: 1px solid var(--line); padding: 40px 0 56px; }
@@ -127,7 +130,7 @@ section { padding: 72px 0; }
 .doc h1 { font-size: 2.4rem; margin-bottom: 40px; }
 .doc h2 { font-size: 1.7rem; margin: 80px 0 24px; }
 .doc h3 { font-size: 1.25rem; margin: 56px 0 14px; letter-spacing: -0.01em; }
-.doc p, .doc li { color: #c4c9d6; overflow-wrap: anywhere; }
+.doc p, .doc li { color: var(--body); overflow-wrap: anywhere; }
 .doc p + p { margin-top: 18px; }
 .doc ul { padding-left: 22px; }
 .doc li + li { margin-top: 10px; }
@@ -145,7 +148,6 @@ section { padding: 72px 0; }
   .grid3, .feature { grid-template-columns: 1fr; }
   .feature { gap: 32px; }
   .feature:nth-child(even) .words { order: 0; }
-  .stage { padding: 20px; border-radius: 20px; }
   .hero { padding-top: 72px; }
   .bar nav { gap: 16px; }
 }
@@ -154,6 +156,5 @@ section { padding: 72px 0; }
   .bar-in, .wrap, .foot-in { padding-left: 16px; padding-right: 16px; }
   .bar nav { gap: 12px; }
   .bar nav a[href$="#features"] { display: none; }
-  .stage { padding: 12px; }
   .doc { padding-left: 16px; padding-right: 16px; }
 }
