@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -252,9 +257,9 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
    <div class="hdr" style="height:auto;padding:12px 16px 0;align-items:flex-start">
     <span class="btn icon plain back" title="Back" style="margin-top:4px"><svg class="i" aria-hidden="true"><use href="#back"/></svg></span>
     <span class="tile app a1">E</span>
-    <div style="min-width:0"><p class="ttl">Update Example Editor to 3.0.0</p><p class="why"><span class="attack">Used in real attacks</span> · Update, a few min</p></div>
+    <div style="min-width:0"><p class="ttl">Update Example Editor to 3.0.0</p><p class="why"><span class="attack">Used in real attacks</span> · Update, a few min</p><p class="why" style="font-size:11px;color:var(--faint)">A code editor with built-in terminal and extensions.</p></div>
    </div>
-   <p class="p q" style="margin:10px 16px 0">Attackers use a flaw here now. Update today. <a href="#" style="font-weight:500;white-space:nowrap">Release notes ↗</a></p>
+   <div class="stat"><svg class="i attack" aria-hidden="true"><use href="#bolt"/></svg><span>Attackers use a flaw here now. Update today. <a href="#" style="font-weight:500;white-space:nowrap">Release notes ↗</a></span></div>
    <div class="acts pad" style="margin-top:10px"><span class="btn primary">Open Example Editor</span><span class="btn"><svg class="i m" aria-hidden="true"><use href="#redo"/></svg>Check again</span></div>
    <div class="rule"></div>
    <div class="sec-h">How to fix</div>
@@ -273,9 +278,10 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
   <p class="cap">The part above the first line stays in place. The rest scrolls.</p>
  </div>
  <div class="col notes"><ol>
-  <li><span class="mark st">structural</span> <b>The header is the card's header.</b> Title, then the same line "reason · effort" as on the card. The glyph column and the separate effort row go. The reason sentence stays, once.</li>
+  <li><span class="mark st">structural</span> <b>The header is the card's header.</b> Title, then the same line "reason · effort" as on the card, then the description of the app, which stays (owner, 2026-11-10).</li>
+  <li><span class="mark">narrows an owner decision</span> <b>The column of small glyphs stays, with one row for each statement</b> (owner, 2026-11-12: "keeps its column of small glyphs"). The row of the reason keeps its glyph and its sentence, and loses the reason words that the header line already has. The row of the effort with its clock goes, because the effort is in the header line.</li>
   <li><span class="mark ok">polish</span> <b>The path leaves the subtitle of an app in /Applications.</b> It shows when the place tells copies apart: a repo, a runtime, an app in another folder. It is always in the tooltip of the icon.</li>
-  <li><span class="mark ok">polish</span> "Release notes" is a link at the end of the reason sentence. It stays in the part that does not scroll.</li>
+  <li><span class="mark ok">polish</span> "Release notes" is a link at the end of the reason row. It stays in the part that does not scroll.</li>
   <li><span class="mark ok">polish</span> <b>"Open Example Editor" is as wide as its words</b> and 28 points high, as the owner asked for the card button on 2026-11-06 ("it's too big now"). "Check again" has its words here, because the row has room.</li>
   <li><span class="mark ok">polish</span> "How to fix" does not print the title a second time when it is the title of the header.</li>
   <li>"Flare never runs a command." stays under the fix (owner, 2026-11-12), on the line of "Copy prompt".</li>
@@ -285,7 +291,35 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  </ol></div>
 </div>
 
-<h2>3.2 The check result in the detail view</h2>
+<h2>3.2 The hard cases of the top: doubt, and a place that was not checked</h2>
+<div class="pair">
+ <div class="col">
+  <span class="tag">Before</span>
+  <img class="before" src="before/detail-browser.png" alt="The current detail view of a host browser: a title of two lines, the path, a wide open button, then May be behind on security fixes with a long explanation, an effort row, How to fix, and What this fixes with 60 flaws.">
+  <p class="cap">Render <code>detail-browser.png</code>.</p>
+ </div>
+ <div class="col">
+  <span class="tag after">After</span>
+  <div class="pop">
+   <div class="hdr" style="height:auto;padding:12px 16px 0;align-items:flex-start">
+    <span class="btn icon plain back" style="margin-top:4px"><svg class="i" aria-hidden="true"><use href="#back"/></svg></span>
+    <span class="tile app a4">B</span>
+    <div style="min-width:0"><p class="ttl">Check Example Browser for an update</p><p class="why"><span class="plain">May be behind on security fixes</span> · Check for an update</p></div>
+   </div>
+   <div class="stat"><svg class="i" aria-hidden="true"><use href="#ask"/></svg><span>This app ships its own browser engine, and Flare compares only that engine's version. It may already have the fixes.</span></div>
+   <div class="stat"><svg class="i" aria-hidden="true"><use href="#eye"/></svg><span><b>Not checked in the last scan.</b> Flare could not finish the check of this place in this scan. Its list may be missing items.</span></div>
+   <div class="acts pad" style="margin:10px 16px 14px"><span class="btn primary">Open Example Browser</span><span class="btn"><svg class="i m" aria-hidden="true"><use href="#redo"/></svg>Check again</span></div>
+  </div>
+  <p class="cap">Two statements, two rows. The second row shows only when the last scan did not check this place.</p>
+ </div>
+ <div class="col notes"><ul>
+  <li><b>Every statement of doubt and of evidence stays.</b> The doubt of a host browser, "Not checked in the last scan", and the evidence of "Reachable from the internet" ("Example Browser opens web pages, so a flaw here can be used from outside.") each keep their row, their glyph and their full sentence.</li>
+  <li>A row that says a second fact keeps its own title in the sentence ("Not checked in the last scan.").</li>
+  <li>The long explanation under "What this fixes" for a host browser stays as it is.</li>
+ </ul></div>
+</div>
+
+<h2>3.3 The check result in the detail view</h2>
 <div class="pair">
  <div class="col">
   <span class="tag">Before</span>
@@ -319,7 +353,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  </ul></div>
 </div>
 
-<h2>3.3 The page of all flaws</h2>
+<h2>3.4 The page of all flaws</h2>
 <div class="pair">
  <div class="col">
   <span class="tag">Before</span>

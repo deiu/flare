@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -244,7 +249,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col notes" style="max-width:60ch"><ul>
   <li><span class="mark ok">polish</span> A small change that keeps every decision. A builder can do it without a question.</li>
   <li><span class="mark st">structural</span> A change of layout or behavior in a part that no owner decision covers.</li>
-  <li><span class="mark">changes an owner decision</span> The owner decided this part. The proposal argues a change, and it waits for the owner's yes. There are two of these, on pages 1 and 5, and smaller marks of the same color: "extends an owner decision", "changes an approved detail" and "owner decides the words".</li>
+  <li><span class="mark">changes an owner decision</span> The owner decided this part. The proposal argues a change, and it waits for the owner's yes. There are three of these, on pages 1, 2 and 5. Smaller marks of the same color say how far a change goes: "narrows an owner decision", "extends an owner decision", "narrows an approved look", "changes an approved detail" and "owner decides the words".</li>
   <li>"Before" pictures are in the folder <code>before/</code> next to these pages. The pages load nothing from a network.</li>
  </ul></div>
 </div>

@@ -41,7 +41,7 @@ The proposal keeps every decision in this table.
 | Part | Decision | Who |
 |---|---|---|
 | Model | Things, not vulnerabilities. One card first, the rest waits (board D). | owner |
-| Tabs | Urgent, High and Low, with counts. | owner |
+| Tabs | Urgent, High and Low, with counts, and the red dot of the Urgent tab. | owner |
 | Card | The main button is "Details" (tooltip "View finding"), then the icons "Ignore" and "Check again", and "Copy prompt" at the right. | owner, 2026-11-16 and 2026-11-12 |
 | Card | The button is as wide as its words and 28 points high. | owner, 2026-11-06 |
 | Rows | A reason is words with no glyph. Short effort words in rows. | owner, 2026-11-12 and 2026-11-10 |
@@ -52,6 +52,7 @@ The proposal keeps every decision in this table.
 | Footer | The data age warning and the link "Learn more". | owner, 2026-11-07 and 2026-11-16 |
 | Detail view | The top stays in place and the rest scrolls. "How to fix" comes before "What this fixes", with "Flare never runs a command." under the fix. | owner, 2026-11-10 and 2026-11-12 |
 | Detail view | Every thing except the Docker group has "Copy prompt". A repo with a plan keeps its own. | owner, 2026-11-12 |
+| Detail view | The description of an app in the top. The column of small glyphs (section 5.4 keeps it and narrows it). | owner, 2026-11-10 and 2026-11-12 |
 | Flaws | Each flaw shows its ID and a link to its details. | owner, 2026-11-06 |
 | Docker | One group "Docker images" with the sections of mockup A. | owner, 2026-11-10 |
 | Settings | The switch "Notifications" with the macOS state, the summary time, "Scan Git worktrees", "Connect to Claude Desktop", the About tab, the sources list with the NVD sentence. | owner |
@@ -66,7 +67,7 @@ Mockup page: `mockups-2026-11-16/index.html`.
 
 1. **One job for each view** **(my call)**. The popover says what to do next. The detail view says how and why. Settings says how Flare behaves and whether it works.
 2. **One accent, one job** **(my call)**. A lavender fill is the one main action of a view. Lavender text is a link that moves the person to another view. Every button that acts (Copy, Copy prompt, Ignore, Check again, Undo, Show again) is neutral. Source: HIG, Buttons ("Keep the number of prominent buttons to one or two per view.") and Color.
-3. **Red means a real attack** **(my call)**. "Used in real attacks" and "Malicious" are red. "Critical" is apricot. Every other reason is plain text. Green is only "fixed" and "healthy". Source: HIG, Color.
+3. **Red means a real attack** **(my call)**. "Used in real attacks" and "Malicious" are red. "Critical" is apricot. Every other reason keeps its words and is plain text. Green is only "fixed" and "healthy". Source: HIG, Color. This rule **changes an owner decision** for the headings of the whole list (section 5.3).
 4. **Say a fact once in a view** **(my call)**. Source: NN/g heuristic 8.
 5. **Show the next step, fold the reference** **(my call)**. A long view opens folded to its headings. One click opens a part. A folded part never holds another fold. Source: NN/g, Progressive disclosure, and HIG, Disclosure controls.
 6. **Look like the Mac** **(my call)**. System font, standard controls, a key for each command, standard forms in Settings. Source: HIG, Designing for macOS, Typography and Settings.
@@ -94,7 +95,7 @@ All of section 4 is **polish**, except 4.1 and 4.2 where a line says more.
 ### 4.2 Color
 
 - The proposal adds no color. It uses the colors of `Theme.swift`.
-- The accent and the reason colors follow rules 2 and 3. This **narrows an approved look**: board D gave each reason its own pastel color.
+- The accent and the reason colors follow rules 2 and 3. This **narrows an approved look**: board D gave each reason its own pastel color. For the headings of the whole list it **changes an owner decision** of 2026-11-12 (section 5.3). No reason word goes away: only its color changes.
 - Text has four colors: `text`, `soft`, `muted` and `quiet`. Each is 5 to 1 or more on the surface and on the card. `faint` (3.7 to 1) is for dots and lines, never for words.
 - The switches and the selection of the Settings window take the app's accent, so the window has one accent and not two.
 
@@ -103,7 +104,7 @@ All of section 4 is **polish**, except 4.1 and 4.2 where a line says more.
 - Three button looks **(my call)**: main (lavender fill, at most one in a view), neutral (a soft fill), plain (words only, for "Scan now"). All are 28 points high; a button inside a row or a command block is 24.
 - An icon button is 28 by 28 points and always has a tooltip and the same words for VoiceOver.
 - One row for a thing everywhere ("Then", the whole list, an empty tab): the icon, the name, the reason word, the effort, on one line of 32 points. The reason and the effort sit in two columns that line up.
-- "Copy" shows "Copied" for 2 seconds.
+- "Copy" shows "Copied" in the button for 2 seconds. Today a line under the command says "Copied. Paste it into a terminal." and the view grows by a row.
 
 ### 4.4 Keys
 
@@ -124,7 +125,7 @@ Tab reaches every control in reading order.
 ### 4.5 Motion and VoiceOver
 
 - A view that opens (a list, a detail view) slides in over 150 ms. With "Reduce motion" on, it fades. A step or an entry that opens grows in place; with "Reduce motion" on, it changes with no animation.
-- The spinner of a scan and of a check stays.
+- The spinner of a scan stays. The arrow of "Check again" turns while a check runs (`CheckViews.swift`, line 39) and does not read "Reduce motion" today. With "Reduce motion" on, it shows "Checking…" and does not turn.
 - Each folded row says its state to VoiceOver ("Step 3, Refresh the indirect packages, 7 packages, collapsed").
 - The two arrows of the card are "Previous" and "Next" for VoiceOver.
 
@@ -149,7 +150,7 @@ Mockup: `1-popover.html`, sections 1.2 to 1.6.
 
 **The header.**
 
-- Stays: "Flare", the time of the last scan, "Scan now" with its words **(owner)**.
+- Stays: "Flare", and the time of the last scan next to "Scan now" with its words **(owner)**.
 - Gets quieter: "Scan now" loses its filled background and its arrow glyph. The arrow then means only "Check again". Polish **(my call)**.
 - Moves: "Quit Flare" goes into a menu of the gear, with "Settings…" and "Scan Now" and their keys. The power button leaves the header. Polish **(my call)**.
 - Goes away: "Scan now" in the header of a list or a detail view. It stays on the main view and in the gear menu. Polish **(my call)**.
@@ -157,7 +158,7 @@ Mockup: `1-popover.html`, sections 1.2 to 1.6.
 **The tabs and the progress line.**
 
 - Stay **(owner)**.
-- Gets quieter: a tab with 0 things is dim. Polish.
+- Gets quieter: a tab with 0 things is dim. The red dot of the Urgent tab stays. Polish.
 - Goes away: the progress line when it has no news ("0 of 2 fixed" and nothing ignored). It shows when a thing is fixed or ignored today. Polish **(my call)**.
 
 **The card.**
@@ -192,7 +193,8 @@ Mockup: `2-lists.html`.
 
 - Stays: the groups by reason, the accent bar on the thing of the card, "Ignored" with "Show again".
 - Goes away: the second line of each row, which repeats the name. Polish **(my call)**.
-- Gets quieter: only the two attack headings are red, and "Critical flaw" is apricot. "Show again" is a neutral button.
+- Gets quieter: only the two attack headings are red, and "Critical flaw" is apricot. The other headings are plain. This **changes an owner decision** (2026-11-12: "a heading of the whole list has the color of its reason"). The reason is rule 3: with one color for each reason, color marks nothing.
+- "Show again" is a neutral button. Polish.
 - An empty tab gives its ways out as two rows ("High 2", "Ignored 1") and not as two text links. Polish.
 - The all-clear view does not change.
 
@@ -202,9 +204,11 @@ Mockup: `3-detail.html`.
 
 **The top, which stays in place** **(owner)**.
 
-- The title, then the same line "reason · effort" as on the card. Structural **(my call)**.
-- Goes away: the glyph column, the separate effort row, the reason as a title of its own, and the severity square on the icon (the popover redesign already removed the square from the main view).
-- Stays: the reason sentence, once ("Attackers use a flaw here now. Update today."), with "Release notes" as a link at its end.
+- The title, then the same line "reason · effort" as on the card, then the description of the app **(owner: the description stays in the top)**. Structural **(my call)**.
+- Stays: the column of small glyphs **(owner, 2026-11-12)**, with one row for each statement. The row of the reason has its glyph and its sentence ("Attackers use a flaw here now. Update today."), with "Release notes" as a link at its end.
+- Stays in full: every statement of doubt and of evidence. "Not checked in the last scan", the doubt of a host browser, and the evidence of "Reachable from the internet" each keep their row, their glyph and their whole sentence.
+- Goes away: the reason words on the reason row, because the header line has them. The row of the effort with its clock, because the header line has the effort. This **narrows an owner decision** (2026-11-12: "The detail view keeps its column of small glyphs").
+- Goes away: the severity square on the icon. The popover redesign already removed the square from the main view **(owner)**.
 - Gets quieter: the path. An app in the Applications folder shows no path. A repo, a runtime and an app in another folder show it, because it tells copies apart. The tooltip of the icon always has it. Polish **(my call)**.
 - Gets smaller: the open button is as wide as its words and 28 points high, as the owner asked for the card button. "Check again" sits next to it with its words. Polish.
 
@@ -243,7 +247,7 @@ Mockup: `5-docker.html`.
 - Stays: one group, the sections of mockup A and their order, the entries and their words **(owner)**.
 - **One entry is open at a time** **(my call)**. Structural. A row has the title in full, a second line with the reason and the context, and the effort. A click opens the entry in place: its commands, its folder, its steps and its buttons. The view opens with the first entry open. This **changes an owner decision**: in mockup A, each entry gives its command at once.
 - "Ignore" is in the open entry, next to "Details" and "Check again". It is not a button on a line of its own in every entry. Structural.
-- The reason words "Unused" and "Fix" go, because the section name says the same. Polish.
+- Every reason word stays **(owner, 2026-11-12)**. It moves to the second line of the row. "Exploited" and "Critical" keep their color; the others are plain.
 - The images that Flare cannot check are one row that opens their list. Polish.
 - The card of the group follows the step cap of every card (R544): the first command, then one line that counts the rest. Its top line says "Docker images, 1 of 6". The bold line with four counts moves to the group view. Polish **(my call)**.
 - The detail view of an entry gets the "Ignore" icon.
@@ -292,7 +296,7 @@ Mockup: `7-notifications.html`.
 
 - The rules of when Flare notifies stay **(owner, R69)**.
 - **Only an alert makes a sound** **(my call)**. Structural, in the app. Today every notification plays the default sound.
-- **The daily summary and the weekly reminder are passive** **(my call)**: the macOS level for news that a person reads when they have time. An alert and "Flare cannot see" stay active. Flare does not use "time sensitive", which breaks through Focus.
+- **The daily summary and the weekly reminder lose their sound** **(my call)**. They become passive (the macOS level for news that a person reads when they have time) only if macOS 15 still shows a banner for a passive notification **(builder: check first)**. The summary is the one channel for everything that is not an alert, so it must stay in view. An alert and "Flare cannot see" stay active. Flare does not use "time sensitive", which breaks through Focus.
 - While the popover is open, Flare shows a new result in the popover and sends no banner for it **(my call; first check what the app does today)**.
 - No action buttons.
 - Words, which the engine makes, so **the owner decides the words**:
@@ -308,18 +312,23 @@ Mockup: `7-notifications.html`.
 
 ## 6. What needs the owner's yes
 
-Two changes of an owner decision:
+Three changes of an owner decision:
 
-1. **The step control of the card moves to its top line** (section 5.2). It changes the row "Previous, 1 of 9, Next" of the popover redesign.
-2. **The Docker group opens one entry at a time** (section 5.7). It changes mockup A, where each entry gives its command at once.
+1. **The step control of the card moves to its top line** (section 5.2). It changes the row "Previous, 1 of 9, Next" of the popover redesign (2026-11-10).
+2. **The Docker group opens one entry at a time** (section 5.7). It changes mockup A (2026-11-10), where each entry gives its command at once.
+3. **Only the attack and the critical headings of the whole list have a color** (section 5.3). It changes the decision of 2026-11-12 that each heading has the color of its reason.
+
+One decision that the proposal keeps and narrows:
+
+4. **The column of small glyphs of the detail view loses the effort row and the reason words** (section 5.4). The owner kept the column on 2026-11-12. The rows of the statements stay.
 
 Smaller points that touch something approved:
 
-3. "Check again" shows its words after a copy, and "Copy prompt" folds to its icon for that card (section 5.2). Optional.
-4. The system font replaces Inter, and reasons have two colors and not six (sections 4.1 and 4.2). Both change the look of board D.
-5. "Notifications are off" shows in the popover only when nothing more serious does (section 5.2).
-6. "Dependabot" moves into the menu of the editor button (section 5.6).
-7. The words of four notifications (section 5.9). This also closes item 19 of `docs/DECISIONS.md`, section 4, for the banner.
+5. "Check again" shows its words after a copy, and "Copy prompt" folds to its icon for that card (section 5.2). Optional.
+6. The system font replaces Inter, and the reason words of the rows have two colors and not six (sections 4.1 and 4.2). Both change the look of board D.
+7. "Notifications are off" shows in the popover only when nothing more serious does (section 5.2).
+8. "Dependabot" moves into the menu of the editor button (section 5.6).
+9. The words of four notifications (section 5.9). This also closes item 19 of `docs/DECISIONS.md`, section 4, for the banner.
 
 Everything else is polish or a structural change in a part that the popover redesign left open (the detail view, the flaw list, the repo plan, Settings and the notifications were non-goals of that work).
 
@@ -330,14 +339,14 @@ Two builds change the app files now. Start after they land. Each step is a worki
 | Step | What | Size | Needs |
 |---|---|---|---|
 | 0 | Fixes that need no design: the wrong line of the Agent Access tab, the three `faint` captions. | polish | nothing |
-| 1 | The shared parts of section 4: text styles, color rules, the three button looks, the shared row, the switch tint, the words, the keys. | polish | yes to point 4 of section 6, or keep Inter and the reason colors |
-| 2 | The popover: the header and the gear menu, the dim tab, the progress line, "Then", the one line at the bottom, the whole list, the empty tab. | polish, one structural | yes to point 5, or keep the line |
-| 3 | The detail view of an app and the flaw row. The cap of the check box on the card. | structural | nothing |
+| 1 | The shared parts of section 4: text styles, color rules, the three button looks, the shared row, the switch tint, the words, the keys. | polish | yes to points 3 and 6 of section 6, or keep Inter and the reason colors |
+| 2 | The popover: the header and the gear menu, the dim tab, the progress line, "Then", the one line at the bottom, the whole list, the empty tab. | polish, one structural | yes to point 7, or keep the line |
+| 3 | The detail view of an app and the flaw row. The cap of the check box on the card. | structural | yes to point 4, or keep the effort row |
 | 4 | The Docker group and its card. | structural | yes to point 2 |
-| 5 | The fix plan of a repo, folded. | structural | point 6 is optional |
+| 5 | The fix plan of a repo, folded. | structural | point 8 is optional |
 | 6 | Settings: the forms, then Agent Access, then Health, then About with the sources. | structural | the engine need below for Agent Access |
-| 7 | Notifications: sound and levels in the app. The words in the engine. | structural | yes to point 7 for the words |
-| 8 | The card: the step control at the top, and "Check again" with words after a copy. | structural | yes to points 1 and 3 |
+| 7 | Notifications: sound and levels in the app. The words in the engine. | structural | yes to point 9 for the words |
+| 8 | The card: the step control at the top, and "Check again" with words after a copy. | structural | yes to points 1 and 5 |
 | 9 | Optional: a plan in a window. | structural | the owner's wish |
 
 Steps 1 to 3 give most of the calm for the least risk. Steps 4 and 5 remove the two longest views.
@@ -354,12 +363,12 @@ Nothing else needs the engine. The plan data, the Docker entries, the reasons an
 - The render tests draw each changed view, with the same worst cases as today: the long image tag, 40 things, 60 flaws, 85 packages, 24 lock folders, a long error, each check result, the Docker group with Docker off.
 - New renders: a folded and an open step, a folded and an open Docker entry, each Settings pane as a form, the one line at the bottom with two problems, the card after a copy.
 - A test for each key of section 4.4, and one that the detail view fades with "Reduce motion" on.
-- A test that only an alert has a sound, and that the summary is passive.
+- A test that only an alert has a sound.
 - A section in `docs/QA.md` for the owner's live check of each build step.
 - `docs/design/ui/README.md`, `docs/DECISIONS.md` and `AGENTS.md` change in the same work where a line becomes false.
 
 ## 9. Open questions
 
-1. Points 1 to 7 of section 6.
+1. Points 1 to 9 of section 6.
 2. Health: is "Flare needs attention" the right verdict for data that is only a few days old, or should that be "Flare is working" with a yellow light, as the freshness light of today (R309)? **(my call: keep the three lights of today; the sentence follows the light.)**
 3. The plan in a window (section 5.6): wanted, or is the folded plan enough?

@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -255,19 +260,19 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
   <div class="notif" style="opacity:.82"><span class="ic"><svg style="width:22px;height:20px"><use href="#flare"/></svg></span><div class="b"><div class="top"><span>FLARE</span>18:30</div><b>Daily summary: 4 new problems</b><p>Update Example Notes to 2.0, and 3 more.</p></div></div>
   <div class="notif" style="opacity:.82"><span class="ic"><svg style="width:22px;height:20px"><use href="#flare"/></svg></span><div class="b"><div class="top"><span>FLARE</span>18:30</div><b>Weekly reminder: 12 problems are still open</b><p>The most urgent: Update macOS to 15.8.3.</p></div></div>
   <div class="notif"><span class="ic"><svg style="width:22px;height:20px"><use href="#flare"/></svg></span><div class="b"><div class="top"><span>FLARE</span>09:02</div><b>No scan has finished for 3 days</b><p>Flare can miss new problems. The Health page says why.</p></div></div>
-  <p class="cap">The two dim banners are quiet: no sound, and macOS does not light up the screen for them.</p>
+  <p class="cap">The two dim banners are quiet: no sound.</p>
  </div>
  <div class="col notes">
   <table class="k">
    <tr><th>Kind</th><th>Sound</th><th>Level</th><th>A click opens</th></tr>
    <tr><td>Alert (proven threat)</td><td>yes</td><td>active</td><td>the thing, as today</td></tr>
-   <tr><td>Daily summary</td><td>no</td><td>passive</td><td>the thing, or the main view</td></tr>
-   <tr><td>Weekly reminder</td><td>no</td><td>passive</td><td>the main view</td></tr>
+   <tr><td>Daily summary</td><td>no</td><td>passive, if a banner still shows</td><td>the thing, or the main view</td></tr>
+   <tr><td>Weekly reminder</td><td>no</td><td>passive, if a banner still shows</td><td>the main view</td></tr>
    <tr><td>Flare cannot see</td><td>no</td><td>active</td><td>the Health page</td></tr>
   </table>
   <ol style="margin-top:14px">
    <li><span class="mark st">structural</span> <b>Only an alert makes a sound.</b> Today every notification plays the default sound. A summary that the person asked for at 18:30 is not an interruption.</li>
-   <li><span class="mark st">structural</span> <b>The summary and the weekly reminder are passive</b> (the macOS level for news that can wait). An alert stays active. Flare does not ask for the "time sensitive" level: it breaks through Focus, and most fixes can wait an hour.</li>
+   <li><span class="mark st">structural</span> <b>The summary and the weekly reminder can be passive</b> (the macOS level for news that can wait), but only if macOS 15 still shows a banner for a passive notification. The builder checks this first. The summary is the one channel for everything that is not an alert, so it must stay in view. If no banner shows, only the sound goes. An alert stays active. Flare does not ask for the "time sensitive" level: it breaks through Focus, and most fixes can wait an hour.</li>
    <li><span class="mark">owner decides the words</span> The title does not start with "Flare": macOS prints the app name above it. "Today" becomes "now", as the builder proposed in <code>docs/DECISIONS.md</code>, section 4, item 19.</li>
    <li><span class="mark">owner decides the words</span> No body says only "Open Flare". The weekly reminder names the most urgent thing. The "cannot see" alert opens the Health page, not the main view.</li>
    <li><span class="mark ok">polish</span> While the popover is open, Flare shows a new result in the popover and sends no banner for it.</li>

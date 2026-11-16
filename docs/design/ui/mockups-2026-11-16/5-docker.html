@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -264,9 +269,9 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
    </div>
    <div class="row wrap"><span class="n">Pull db:1 for db<small><b style="color:var(--apricot)">Critical</b> · not running now</small></span><span class="e">Pull</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="sec-h">No fix yet</div>
-   <div class="row wrap"><span class="n">No fix yet for glibc<small>In db:1</small></span><span class="e">No fix yet</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
+   <div class="row wrap"><span class="n">No fix yet for glibc<small><b>Fix</b> · in db:1</small></span><span class="e">No fix yet</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="sec-h">Unused images</div>
-   <div class="row wrap"><span class="n">Remove the images that nothing uses<small>old:1, spare:1</small></span><span class="e">Remove</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
+   <div class="row wrap"><span class="n">Remove the images that nothing uses<small><b>Unused</b> · old:1, spare:1</small></span><span class="e">Remove</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="rule" style="margin-top:6px"></div>
    <div class="row"><span class="n" style="color:var(--muted)">1 image that Flare cannot check</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="row" style="border-top:1px solid var(--divider)"><span class="n" style="color:var(--muted)">cache:7 <span style="color:var(--faint)">· ignored</span></span><span class="btn sm">Show again</span></div>
@@ -278,7 +283,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
   <li><span class="mark">changes an owner decision</span> <b>One entry is open at a time.</b> A row gives the title in full, then the reason and the context, and the effort at the right. A click opens the entry in place: its commands, its folder, its steps, and its buttons. The owner chose the layout of this view on 2026-11-10 (mockup A), where each entry gives its command at once. The sections and the entries stay as mockup A has them. Only the open state changes.</li>
   <li>The view opens with the first entry open, so the first command is in view without a click.</li>
   <li><span class="mark st">structural</span> <b>"Ignore" is in the open entry</b>, next to "Details" and "Check again", not a button on a line of its own in every entry. Ignore still acts on one entry and never on the group (popover redesign 4.2).</li>
-  <li><span class="mark ok">polish</span> "Exploited" and "Critical" keep their color. "No support" is plain. "Unused" and "Fix" go, because the section name ("Unused images", "No fix yet") says the same.</li>
+  <li><span class="mark">narrows an approved look</span> Every reason word stays (owner, 2026-11-12). "Exploited" and "Critical" keep their color. "No support", "Fix" and "Unused" are plain text.</li>
   <li><span class="mark ok">polish</span> The images that Flare cannot check are one row. It opens their list with the reason of each, as the Health tab gives it.</li>
   <li>The sections and their order stay (R569).</li>
  </ol></div>

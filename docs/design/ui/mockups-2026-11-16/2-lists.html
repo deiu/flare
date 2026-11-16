@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -269,7 +274,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col notes"><ol>
   <li><span class="mark ok">polish</span> <b>One row, one line.</b> The second line repeated the name ("Example Notes", "Update Example Notes to 2.0"). The action is on the card and in the detail view. The row is the same row as in "Then".</li>
   <li><span class="mark ok">polish</span> <b>No "Scan now" in a list or a detail header.</b> It stays on the main view and in the gear menu (⌘R). A sub view has one job, and its header has Back and the title.</li>
-  <li><span class="mark ok">polish</span> Group headings keep their words. Only the two attack reasons are red, and "Critical flaw" is apricot.</li>
+  <li><span class="mark">changes an owner decision</span> Group headings keep their words. Only the two attack reasons are red, and "Critical flaw" is apricot. The other headings are plain. On 2026-11-12 the owner gave each heading the color of its reason.</li>
   <li><span class="mark ok">polish</span> "Show again" is a neutral button, because it acts. It was accent text, like a link.</li>
   <li>The accent bar on the thing of the card stays (popover redesign 3.6).</li>
  </ol></div>
@@ -286,14 +291,14 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col">
   <span class="tag after">After</span>
   <div class="pop">
-   <div class="hdr"><span class="name">Flare</span><span class="status">Checked 2 min ago</span><span class="sp"></span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
+   <div class="hdr"><span class="name">Flare</span><span class="sp"></span><span class="status">Checked 2 min ago</span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
    <div class="seg"><span class="on zero"><b>Urgent</b><em>0</em></span><span>High <em>2</em></span><span>Low <em>1</em></span></div>
-   <div class="empty"><span class="tile"><svg class="i" aria-hidden="true"><use href="#check"/></svg></span><div><b>Nothing urgent left</b><span>Fixed, or ignored by you.</span></div></div>
+   <div class="empty"><span class="tile"><svg class="i" aria-hidden="true"><use href="#check"/></svg></span><div><b>Nothing urgent left.</b><span>Fixed, or ignored by you.</span></div></div>
    <div class="row" style="border-top:1px solid var(--divider)"><span class="n">High</span><span class="e" style="width:auto">2</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="row" style="border-top:1px solid var(--divider)"><span class="n" style="color:var(--muted)">Ignored</span><span class="e" style="width:auto">1</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
   </div>
   <div class="pop" style="margin-top:14px">
-   <div class="hdr"><span class="name">Flare</span><span class="status">Checked 2 min ago</span><span class="sp"></span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
+   <div class="hdr"><span class="name">Flare</span><span class="sp"></span><span class="status">Checked 2 min ago</span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
    <div class="empty"><span class="tile"><svg class="i" aria-hidden="true"><use href="#check"/></svg></span><div><b>Nothing to do</b><span>Your Mac and code are up to date as far as Flare can see.</span></div></div>
   </div>
  </div>

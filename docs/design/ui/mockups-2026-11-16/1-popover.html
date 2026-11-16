@@ -69,6 +69,7 @@ img.before.wide{width:480px}
 .seg span em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--faint)}
 .seg .on{background:rgba(255,255,255,.09);color:var(--text)} .seg .on em{color:var(--soft)}
 .seg .zero{color:var(--faint)}
+.seg .dot{width:5px;height:5px;border-radius:3px;background:var(--urgent)}
 .prog{display:flex;align-items:center;gap:10px;margin:8px 16px 0;font-size:11px;color:var(--muted)}
 .prog .bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden}
 .prog .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
@@ -118,6 +119,8 @@ img.before.wide{width:480px}
 .foot .sp{flex:1}
 .foot .warn{color:var(--apricot)} .foot .bad{color:var(--urgent)}
 .foot a{font-weight:500;white-space:nowrap}
+.stat{display:flex;gap:10px;margin:8px 16px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.stat .i{margin-top:1px;color:var(--soft)} .stat .i.attack{color:var(--urgent)} .stat b{color:var(--soft);font-weight:500}
 .rule{height:1px;background:var(--divider);margin:12px 0 0}
 .pad{padding:0 16px}
 .sec-h{font-size:11px;font-weight:600;color:var(--faint);margin:14px 16px 6px}
@@ -232,6 +235,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 <symbol id="pulse" viewBox="0 0 16 16"><path d="M1.6 8h3l1.6-4 3 8 1.6-4h3.6"/></symbol>
 <symbol id="info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5v.2"/></symbol>
 <symbol id="win" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M1.8 5.8h12.4"/></symbol>
+<symbol id="bolt" viewBox="0 0 16 16"><path d="M9.2 1.8 3.8 9h3.5l-.6 5.2L12.2 7H8.6z"/></symbol>
+<symbol id="ask" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.4-.9.8-.9 1.4M8 11.5v.2"/></symbol>
 <symbol id="flare" viewBox="0 0 20 18"><path d="M3 16c.4-5.5 3.8-9.6 9-11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M13.6 0.8l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="currentColor" stroke="none"/></symbol>
 </defs></svg>
 
@@ -270,8 +275,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col">
   <span class="tag after">After</span>
   <div class="pop">
-   <div class="hdr"><span class="name">Flare</span><span class="status">Checked 2 min ago</span><span class="sp"></span><span class="btn plain">Scan now</span><span class="btn icon plain" title="Settings and Quit"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
-   <div class="seg"><span class="on"><b>Urgent</b><em>9</em></span><span class="zero">High <em>0</em></span><span class="zero">Low <em>0</em></span></div>
+   <div class="hdr"><span class="name">Flare</span><span class="sp"></span><span class="status">Checked 2 min ago</span><span class="btn plain">Scan now</span><span class="btn icon plain" title="Settings and Quit"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
+   <div class="seg"><span class="on"><i class="dot"></i><b>Urgent</b><em>9</em></span><span class="zero">High <em>0</em></span><span class="zero">Low <em>0</em></span></div>
    <div class="prog"><span>3 of 12 fixed</span><span class="bar"><i style="width:25%"></i></span></div>
    <div class="card">
     <div class="kick"><span>2 of 9</span><span class="sp"></span><span class="step" title="Previous"><svg class="i m" aria-hidden="true"><use href="#back"/></svg></span><span class="step" title="Next"><svg class="i m" aria-hidden="true"><use href="#fwd"/></svg></span></div>
@@ -290,12 +295,12 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  </div>
  <div class="col notes"><ol>
   <li><span class="mark ok">polish</span> <b>One accent, one job.</b> Lavender fill is only the main button. "Copy", "Copy prompt", Ignore and Check again are neutral. Lavender text is only a link that moves you ("4 more after these").</li>
-  <li><span class="mark ok">polish</span> <b>Red is only for a real attack</b> (exploited, malicious). "Critical" keeps apricot. Every other reason is plain text. The "Then" column no longer has six colors.</li>
+  <li><span class="mark">narrows an approved look</span> <b>Red is only for a real attack</b> (exploited, malicious). "Critical" keeps apricot. Every other reason is plain text. The "Then" column no longer has six colors. Board D gave each reason its own pastel color.</li>
   <li><span class="mark">changes an owner decision</span> <b>The step control moves to the top line of the card.</b> "2 of 9" with two arrows replaces the label "URGENT" (it repeated the tab) and the row "Previous, 2 of 9, Next". The words stay as tooltips and VoiceOver labels. The arrow keys work as today. The card loses two rows.</li>
-  <li><span class="mark ok">polish</span> <b>The header has one icon.</b> The gear opens a menu: Settings…, Quit Flare. The power button leaves the header. "Scan now" keeps its words and loses its filled background and its arrow, so it does not compete with the card, and the arrow glyph means only "Check again".</li>
+  <li><span class="mark ok">polish</span> <b>The header has one icon.</b> The gear opens a menu: Settings…, Quit Flare. The power button leaves the header. "Scan now" keeps its words and its place next to the time (owner, 2026-11-06). It loses its filled background and its arrow, so it does not compete with the card, and the arrow glyph means only "Check again".</li>
   <li><span class="mark ok">polish</span> <b>The same four buttons</b>, each 28 points high. Both icon buttons keep their tooltips.</li>
   <li><span class="mark ok">polish</span> The reason and the effort of the "Then" rows sit in two aligned columns. A long name is cut in one place only.</li>
-  <li><span class="mark ok">polish</span> A tab with 0 things is dim. The progress line shows only when something is fixed or ignored today.</li>
+  <li><span class="mark ok">polish</span> A tab with 0 things is dim. The red dot of the Urgent tab stays. The progress line shows only when something is fixed or ignored today.</li>
   <li><span class="mark ok">polish</span> System font (SF) at four sizes: 15 semibold, 13, 12 and 11. Today the app uses Inter when the Mac has it, so two Macs can show two different apps.</li>
  </ol></div>
 </div>
@@ -314,7 +319,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col notes"><ul>
   <li><span class="mark">extends an owner decision</span> At rest, the row is the owner's row of 2026-11-16: Details, two icons, "Copy prompt".</li>
   <li>After the person presses "Copy" (or opens the app from the detail view), the Check again icon shows its words for this card, and "Copy prompt" folds to its icon. The person fixed something, so the next step is to check it. A label that shows at the right moment needs no tooltip hunt.</li>
-  <li>"Copy" answers with "Copied" for 2 seconds. Visible status, no sound.</li>
+  <li><span class="mark ok">polish</span> Today a line under the command says "Copied. Paste it into a terminal." and the card grows by a row. The proposal shows "Copied" in the button, so the card keeps its height.</li>
  </ul></div>
 </div>
 
@@ -363,8 +368,8 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
  <div class="col">
   <span class="tag after">After</span>
   <div class="pop">
-   <div class="hdr"><span class="name">Flare</span><span class="status">Checked 2 min ago</span><span class="sp"></span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
-   <div class="seg"><span class="on"><b>Urgent</b><em>2</em></span><span>High <em>1</em></span><span>Low <em>3</em></span></div>
+   <div class="hdr"><span class="name">Flare</span><span class="sp"></span><span class="status">Checked 2 min ago</span><span class="btn plain">Scan now</span><span class="btn icon plain"><svg class="i" aria-hidden="true"><use href="#gear"/></svg></span></div>
+   <div class="seg"><span class="on"><i class="dot"></i><b>Urgent</b><em>2</em></span><span>High <em>1</em></span><span>Low <em>3</em></span></div>
    <div class="card">
     <div class="kick"><b>Do this first</b>&nbsp;· 1 of 2<span class="sp"></span><span class="step off"><svg class="i m" aria-hidden="true"><use href="#back"/></svg></span><span class="step"><svg class="i m" aria-hidden="true"><use href="#fwd"/></svg></span></div>
     <div class="head"><span class="tile"><svg class="i" aria-hidden="true"><use href="#folder"/></svg></span><div><p class="ttl">app</p><p class="why"><span class="crit">Critical flaw</span> · One command</p></div></div>
