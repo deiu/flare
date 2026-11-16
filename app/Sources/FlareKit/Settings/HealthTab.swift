@@ -322,8 +322,9 @@ extension Freshness {
 /// to open. The whole row is one button, so it is reachable by keyboard, and
 /// it says "collapsed" or "expanded" to VoiceOver (proposal 4.5). It opens
 /// with no animation, as the folds of the plan and the Docker group do, so
-/// the window that follows the form's height never moves with it.
-private struct HealthFoldRow<Detail: View>: View {
+/// the window that follows the form's height never moves with it. The About
+/// pane's data sources use it too (R702).
+struct HealthFoldRow<Detail: View>: View {
     let words: String
     let note: String?
     let count: Int?

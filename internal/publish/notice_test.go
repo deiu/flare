@@ -69,7 +69,7 @@ func TestANoticeFailureDoesNotFailThePublish(t *testing.T) {
 // API to show word for word, so its text is the contract here.
 const nvdNotice = "This product uses the NVD API but is not endorsed or certified by the NVD."
 
-// The app's Sources tab is the short form of NOTICE.md. A source added to or
+// The app's About tab (its group "Data sources") is the short form of NOTICE.md. A source added to or
 // taken from one list and not the other would show the person a list that
 // the feed does not have, and a reworded NVD sentence breaks the NVD terms.
 // The test is in Go, because `go test ./...` runs on every change and reads

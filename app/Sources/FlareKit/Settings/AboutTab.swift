@@ -1,11 +1,35 @@
 import AppKit
 import SwiftUI
 
-// The About tab of the Settings window (owner request of 2026-11-11): the
-// app name, its version and how to reach the author. Like the Sources tab it
-// is static, needs no model and runs no command, so it shows in every
-// build. It says nothing about a license, because the owner has not chosen
-// one yet.
+// The About tab of the Settings window (owner request of 2026-11-11), a
+// grouped form (R699, R702): the app name, its version and how to reach the
+// author, then the data sources of the feed with their licenses (R420),
+// which were the Sources tab before the redesign. It is static, needs no
+// model and runs no command, so it shows in every build. It says nothing
+// about a license of Flare, because the owner has not chosen one yet.
+
+/// AboutSources is what the "Data sources" group shows: the first three
+/// sources, one row for the rest, and which sources start open.
+enum AboutSources {
+    /// How many sources show before the fold.
+    static let shownCount = 3
+
+    /// The sources that show with no click.
+    static var shown: [DataSource] { Array(DataSources.all.prefix(shownCount)) }
+
+    /// The sources under the row "N more sources".
+    static var folded: [DataSource] { Array(DataSources.all.dropFirst(shownCount)) }
+
+    /// The words of the row that shows the folded sources, with their count
+    /// so that a fold never hides how much it holds.
+    static var moreWords: String { "\(folded.count) more sources" }
+
+    /// startsOpen says whether a source shows its license and credit when
+    /// the pane opens: only a source whose license needs its credit in view
+    /// (`DataSource.creditInView`), so the pane stays short and the others
+    /// are one click away.
+    static func startsOpen(_ source: DataSource) -> Bool { source.creditInView }
+}
 
 /// AboutTab is the last tab of the Settings window.
 struct AboutTab: View {
@@ -13,70 +37,142 @@ struct AboutTab: View {
     let icon: NSImage?
     /// The version line under the name, from `versionLine`.
     let version: String
+    /// Whether the folded sources show.
+    @State private var showAll: Bool
+    /// The names of the sources that show open.
+    @State private var open: Set<String>
 
     /// Makes the tab. The defaults read the running app: the icon only in
     /// an app bundle, because elsewhere (a test, `swift run`) macOS gives
     /// the generic icon of a program, which is not Flare's. A test passes
-    /// fixed values, so a render never depends on the test runner.
-    init(icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary)) {
+    /// fixed values, so a render never depends on the test runner. `showAll`
+    /// and `open` are the state of the folds: a render test shows the folded
+    /// sources and an open one; the app starts with the folded ones hidden
+    /// and only the sources of `AboutSources.startsOpen` open.
+    init(
+        icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary),
+        showAll: Bool = false, open: Set<String>? = nil
+    ) {
         self.icon = icon
         self.version = version
+        _showAll = State(initialValue: showAll)
+        _open = State(
+            initialValue: open ?? Set(DataSources.all.filter(AboutSources.startsOpen).map(\.name)))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                if let icon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 48, height: 48)
+        SettingsForm {
+            Section {
+                HStack(alignment: .center, spacing: 12) {
+                    if let icon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 48, height: 48)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Flare")
+                            .font(Theme.text(.title))
+                            .foregroundStyle(Theme.text)
+                        Text(version)
+                            .font(Theme.text(.small))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Flare")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
-                    Text(version)
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.muted)
+                LabeledContent("Made by Andrei Sambra") {
+                    // A mailto link opens the person's mail app; the app
+                    // itself sends nothing. The help shows the address
+                    // before the click.
+                    Link(destination: Self.contact) {
+                        Text(Self.address)
+                            .font(Theme.text(.smallMedium))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .help(Self.contact.absoluteString)
+                    // Text in a link cannot be selected, and with no mail
+                    // account the link opens the Mail setup, so the address
+                    // must be copyable another way.
+                    .contextMenu {
+                        Button("Copy address") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Self.address, forType: .string)
+                        }
+                    }
+                    .fixedSize()
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Made by Andrei Sambra")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                // A mailto link opens the person's mail app; the app itself
-                // sends nothing. The help shows the address before the click.
-                Link(destination: Self.contact) {
-                    Text(Self.address)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.accent)
+            // The group "Updates" of the release plan goes here, under the
+            // version and above the data sources, and shows only while the
+            // update setting is on.
+            Section {
+                ForEach(AboutSources.shown, id: \.name) { sourceRow($0) }
+                // The row says how many sources it holds, so a person sees
+                // how much is folded.
+                Button {
+                    showAll.toggle()
+                } label: {
+                    HStack {
+                        Text(AboutSources.moreWords)
+                            .foregroundStyle(Theme.muted)
+                        Spacer(minLength: 0)
+                        Image(systemName: showAll ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                            .frame(width: 14)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(Self.contact.absoluteString)
-                // Text in a link cannot be selected, and with no mail
-                // account the link opens the Mail setup, so the address
-                // must be copyable another way.
-                .contextMenu {
-                    Button("Copy address") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Self.address, forType: .string)
-                    }
+                .accessibilityValue(showAll ? "expanded" : "collapsed")
+                if showAll {
+                    ForEach(AboutSources.folded, id: \.name) { sourceRow($0) }
                 }
-                .fixedSize()
+            } header: {
+                FormHeader("Data sources")
+            } footer: {
+                // The NVD asks for its sentence word for word, so it stands
+                // under the group and not in a row that folds.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(DataSources.nvdNotice)
+                        .font(Theme.text(.small))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    FormFooter(DataSources.changed + " " + DataSources.fullNotice)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .overlay(alignment: .top) { Rule() }
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, alignment: .topLeading)
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
+    }
+
+    /// One source: its name and license name, and under them, when it is
+    /// open, what Flare takes, the license and the credit line.
+    private func sourceRow(_ source: DataSource) -> some View {
+        HealthFoldRow(
+            words: source.name, note: source.licenseName, count: nil, hasDetail: true,
+            isOpen: Binding(
+                get: { open.contains(source.name) },
+                set: { if $0 { open.insert(source.name) } else { open.remove(source.name) } })
+        ) {
+            VStack(alignment: .leading, spacing: 3) {
+                detailLine(source.takes, color: Theme.soft)
+                if let license = source.license {
+                    detailLine("License: \(license)", color: Theme.soft)
+                }
+                detailLine(source.credit, color: Theme.muted)
+            }
+            .textSelection(.enabled)
+        }
+    }
+
+    private func detailLine(_ words: String, color: Color) -> some View {
+        Text(words)
+            .font(Theme.text(.caption))
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The contact address of the author.

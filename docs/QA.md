@@ -313,9 +313,9 @@ Menu bar icon (R423 to R425):
     - Open the popover (the icon is pressed): the dim and the plain glyph take the pressed color; the glyph with the dot keeps its colors. Tell the agent if it is hard to see then.
     - With VoiceOver on, move to the icon. It reads "Flare" with nothing due, "Flare, 1 urgent thing" or "Flare, N urgent things" with Urgent things shown (R551, section 4o), and "Flare, no scan result yet" before the first result. Before the popover redesign it read "Flare, N things today".
 
-Sources tab (R420):
+Data sources in the About tab (R420, R702):
 
-32. Press the gear and open the Sources tab. It must show this sentence word for word, near the top: "This product uses the NVD API but is not endorsed or certified by the NVD." Under it is the line that the full notice is NOTICE.md in the feed, and then the list of sources: each with what Flare takes, its license (none for Debian, EPSS and the Chrome Releases blog) and its credit line. The list scrolls inside the tab, and the whole tab shows on a 13 inch screen.
+32. Press the gear and open the About tab. Under the version and the contact link is the group "Data sources" with 3 sources and the row "18 more sources". Under the group, with no click, are this sentence word for word: "This product uses the NVD API but is not endorsed or certified by the NVD." and the line that the full notice is NOTICE.md in the feed. Press "18 more sources": the other sources show. Each source opens to what Flare takes, its license (none for Debian, EPSS and the Chrome Releases blog) and its credit line. A source whose license asks for credit (CC BY, CC BY-SA, MIT, Apache, the CVE terms, CISA KEV, the NVD) is open when the pane shows. There are five tabs: General, Code Folders, Agent Access, Health, About. The pane is not a strip, and a long list scrolls inside it.
 
 ## 4d. Feed decoupling, please verify
 
@@ -785,7 +785,7 @@ Tell the agent what looks wrong.
 
 On 2026-11-11 the owner saw the popover panel keep its old height after its content got shorter, and the Settings window open once as a strip as tall as its tab bar. An agent built the fixes (rulings R662 and R663), tested with views in test windows and test panels; three fresh review agents checked them. No test could open the real MenuBarExtra panel, so these steps are the only check of R663. On 2026-11-11 the owner still saw the gap after a tab change; ruling R665 fixed it, and on 2026-11-12 the owner checked the fix on macOS 27.2 with a probe app that shows the real popover with the test fixture (no gap, no flicker). Do the steps with the installed app on macOS 26 and on the macOS 15 Mac. In step 3, also change between the Urgent, High and Low tabs: the panel follows each tab with no flicker and no content cut off.
 
-1. **Settings.** Open Settings straight on Health with the footer's "Learn more" link, and then each tab (General, Code folders, Agent access, Health, Sources, About). No tab is a strip with only the tab bar. A long Health page opens at its full height, at most about 600 points.
+1. **Settings.** Open Settings straight on Health with the footer's "Learn more" link, and then each tab (General, Code Folders, Agent Access, Health, About). No tab is a strip with only the tab bar. A long Health page opens at its full height, at most about 600 points.
 2. **A shorter popover.** Open a long detail view (many flaws), then go back. The panel takes the height of the main view, with its top under the menu bar, no empty band above or below the content, and the top row fully visible.
 3. **A fix while it shows.** With the popover open, fix or ignore a thing so that "Then" gets shorter. The panel gets shorter at once.
 4. **A scan while it is closed.** Close the popover, let a scan remove things, and open it again. The panel opens at the new height.

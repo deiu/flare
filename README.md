@@ -121,7 +121,7 @@ This serves the feed folder on `http://127.0.0.1:8787/` (`--addr` changes it). S
 
 ### Data sources and licenses
 
-The feed holds converted and changed data of outside sources (OSV.dev and the databases that it collects, the CVE List, the NVD, CISA KEV, EPSS, SOFA, endoflife.date and others). Each publish writes `NOTICE.md` next to the manifest, and the upload sends it to the bucket. It names each source, what Flare takes from it, its license with a link, the copyright and credit lines, and the license of each shard: the `ubuntu-*` and `alpine-*` shards are CC BY-SA 4.0. The text is `internal/publish/NOTICE.md`, which the pipeline builds in. The app shows the same list in short form, with the NVD notice, in the Sources tab of the Settings window (`app/Sources/FlareKit/Settings/DataSources.swift`). When you add or remove a source, change both files: a Go test fails when their source names differ.
+The feed holds converted and changed data of outside sources (OSV.dev and the databases that it collects, the CVE List, the NVD, CISA KEV, EPSS, SOFA, endoflife.date and others). Each publish writes `NOTICE.md` next to the manifest, and the upload sends it to the bucket. It names each source, what Flare takes from it, its license with a link, the copyright and credit lines, and the license of each shard: the `ubuntu-*` and `alpine-*` shards are CC BY-SA 4.0. The text is `internal/publish/NOTICE.md`, which the pipeline builds in. The app shows the same list in short form, with the NVD notice, in the group "Data sources" of the About tab of the Settings window (`app/Sources/FlareKit/Settings/DataSources.swift`). When you add or remove a source, change both files: a Go test fails when their source names differ.
 
 ## 2. The app
 

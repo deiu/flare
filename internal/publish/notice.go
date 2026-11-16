@@ -12,7 +12,7 @@ const noticeName = "NOTICE.md"
 // noticeText is the notice that the sources of the feed require: each
 // source, its license, its credit line and the license of each shard. It is
 // in the binary, so that the feed carries the notice of the build that made
-// it and no file outside the repo can change it. The app's Sources tab shows
+// it and no file outside the repo can change it. The app's About tab (its group "Data sources") shows
 // the same list in short form; a test in notice_test.go keeps the names of
 // both lists the same.
 //

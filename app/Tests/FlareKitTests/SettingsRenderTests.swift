@@ -450,7 +450,8 @@ private struct SettingsPane {
             view = AnyView(
                 HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
                     .environment(\.scanNow, ScanNowAction {}))
-        case "sources": view = AnyView(SourcesTab())
+        case "about-open":
+            view = AnyView(AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", showAll: true))
         default: view = AnyView(AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)"))
         }
     }
@@ -470,13 +471,13 @@ private struct SettingsPane {
 @Test(arguments: [
     "general", "general-denied", "folders", "folders-none", "folders-refused", "folders-many", "agent",
     "agent-desktop", "agent-refused", "health",
-    "sources", "about",
+    "about", "about-open",
 ])
 func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     let pane = try await SettingsPane(name)
     let shown = await measured(pane.view, act: pane.act).after
     #expect(shown.ideal > 100, "\(name): \(shown.ideal)")
-    let isForm = ["general", "folders", "agent", "health"].contains { name.hasPrefix($0) }
+    let isForm = ["general", "folders", "agent", "health", "about"].contains { name.hasPrefix($0) }
     if isForm {
         #expect(shown.ideal <= 650, "\(name): \(shown.ideal)")
     }
@@ -484,7 +485,7 @@ func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
     #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
     // A form under its cap shows whole in the window: nothing scrolls out of
     // sight.
-    if isForm && name != "folders-many" {
+    if isForm && name != "folders-many" && name != "about-open" {
         #expect(shown.hidden <= 1, "\(name): \(shown.hidden) points of the form are out of sight")
     }
 }
@@ -560,31 +561,31 @@ func theSettingsWindowFollowsAPaneThatGrows(pane: String) async throws {
     #expect(abs(after.window - after.ideal) <= 1, "\(pane): the window has \(after.window) points, the pane \(after.ideal)")
 }
 
-// The Sources tab (ruling R420): the NVD notice, the line about the full
-// notice and the list of sources, which scrolls. A person reads the PNG for
-// the words; the test asserts the size. The list is taller than the tab, so
-// the tab must scroll and stay on the 800 point high screen of a 13 inch Mac
-// with the window's toolbar.
+// The About pane (owner request of 2026-11-11, R702): the name, the version
+// and the contact link, then the data sources with the first three and one
+// row for the rest, and the NVD sentence and the closing line under them. The
+// test runs in no app bundle, so it passes the committed master of the app
+// icon and a fixed version. The PNG files show the pane folded and with every
+// source listed and one folded source open, in both appearances; the test
+// asserts the size.
 @MainActor
-@Test func theSourcesTabRenders() throws {
-    let size = try renderSettings(SourcesTab(), name: "settings-sources")
-    #expect(size.width == settingsWidth)
-    #expect(size.height <= 650)
-}
-
-// The About tab (owner request of 2026-11-11): the name, the version and the
-// contact link. The test runs in no app bundle, so it passes the committed
-// master of the app icon and a fixed version, and the PNG shows the tab as
-// the installed app draws it.
-@MainActor
-@Test func theAboutTabRenders() throws {
+@Test(arguments: [
+    ("settings-about", false, nil as [String]?),
+    ("settings-about-open", true, ["Alpine Security Database"]),
+] as [(String, Bool, [String]?)])
+func theAboutTabRenders(name: String, showAll: Bool, open: [String]?) throws {
     let master = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Resources/AppIcon-1024.png")
     let icon = try #require(NSImage(contentsOf: master))
-    let size = try renderSettings(AboutTab(icon: icon, version: "Version 0.1.0 (412)"), name: "settings-about")
+    func tab() -> some View {
+        AboutTab(icon: icon, version: "Version 0.1.0 (412)", showAll: showAll, open: open.map(Set.init))
+            .tint(Theme.accent)
+    }
+    let size = try renderSettings(tab(), name: name)
+    _ = try renderSettings(tab(), name: "\(name)-light", scheme: .light)
     #expect(size.width == settingsWidth)
-    #expect(size.height <= 650)
+    #expect(size.height > 300)
 }
 
 /// renderMeasured draws `view` as renderSettings does, after the view had

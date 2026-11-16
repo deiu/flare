@@ -18,3 +18,37 @@ import Testing
 func theVersionLineFollowsTheBundleKeys(row: String, info: [String: String]?, want: String) {
     #expect(versionLine(info) == want, "\(row)")
 }
+
+// The data sources of the About pane (R702): the first three show, the rest
+// fold under one row, and no source is lost between the two.
+
+@Test func theAboutPaneListsEverySourceOnce() {
+    let shown = AboutSources.shown
+    let folded = AboutSources.folded
+    #expect(shown.count == 3)
+    #expect((shown + folded).map(\.name) == DataSources.all.map(\.name))
+    #expect(AboutSources.moreWords == "\(folded.count) more sources")
+}
+
+@Test func aCreditThatMustShowIsOpen() {
+    let creditSources = DataSources.all.filter(\.creditInView)
+    #expect(!creditSources.isEmpty)
+    for source in creditSources {
+        #expect(AboutSources.startsOpen(source), "\(source.name): its credit is behind a click")
+    }
+    // A source with no such need stays closed, so the pane is short.
+    for source in DataSources.all where !source.creditInView {
+        #expect(!AboutSources.startsOpen(source), "\(source.name)")
+    }
+}
+
+// A license that asks for credit, a copyright line or its own text where the
+// data is used must have its source open, so a source added later with such
+// a license is not left folded by mistake.
+@Test func aLicenseThatAsksForCreditMarksItsSource() {
+    let asks = ["CC BY", "MIT", "Apache", "Terms of Use"]
+    for source in DataSources.all {
+        let needs = source.license.map { license in asks.contains { license.contains($0) } } ?? false
+        if needs { #expect(source.creditInView, "\(source.name): \(source.license ?? "")") }
+    }
+}
