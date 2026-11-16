@@ -161,7 +161,7 @@ img.before.wide{width:480px}
 .win .lights i{width:12px;height:12px;border-radius:6px;background:#4A4D55} .win .lights i:first-child{background:#EC6A5E}
 .win .wt{text-align:center;font-size:13px;font-weight:600;color:var(--soft);height:20px}
 .win .tabs{display:flex;justify-content:center;gap:2px;padding:6px 0 6px}
-.win .tabs span{width:74px;padding:5px 0 4px;border-radius:7px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
+.win .tabs span{width:80px;padding:5px 0 4px;border-radius:7px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
 .win .tabs .on{background:rgba(255,255,255,.08);color:var(--accent)}
 .win .tabs .i{width:20px;height:20px}
 .form{padding:18px 20px 20px}
@@ -237,7 +237,7 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
 
 <main class="doc">
 <h1>5. The Docker images group</h1>
-<p class="lede">The group view is the most crowded view of the app. Each entry shows its title, its signs, an "Ignore" button on a line of its own, its context, two commands and its notes, all at once. Each entry already has a detail view with the same content. So the group view can be a plain list.</p>
+<p class="lede">The group view is the most crowded view of the app. Each entry shows its title, its signs, an "Ignore" button on a line of its own, its context, two commands and its notes, all at once. The proposal keeps the sections and the entries, and opens one entry at a time.</p>
 <nav class="nav" aria-label="Mockup pages"><a href="index.html">Start</a><a href="1-popover.html">1 Popover</a><a href="2-lists.html">2 Lists and empty states</a><a href="3-detail.html">3 Detail view</a><a href="4-repo-plan.html">4 Repo fix plan</a><a href="5-docker.html" class=here>5 Docker images</a><a href="6-settings.html">6 Settings</a><a href="7-notifications.html">7 Notifications</a></nav>
 <h2>5.1 The group view</h2>
 <div class="pair">
@@ -252,9 +252,16 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
    <div class="hdr"><span class="btn icon plain back"><svg class="i" aria-hidden="true"><use href="#back"/></svg></span><span class="name">Docker images <span class="count">6</span></span></div>
    <div class="sec-h">Dockerfiles · app</div>
    <div class="row wrap"><span class="n">Pull worker:1 again and rebuild<small><b style="color:var(--urgent)">Exploited</b> · FROM worker:1 · Dockerfile</small></span><span class="e">Pull</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
-   <div class="row wrap" style="background:var(--hover)"><span class="n">Rebuild on node:22-alpine<small><b>No support</b> · FROM node:16-alpine · build stage, not shipped</small></span><span class="btn icon sm" title="Ignore" style="width:24px"><svg class="i m" aria-hidden="true"><use href="#eye"/></svg></span><span class="e" style="min-width:0">Code change</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
+   <div class="row wrap"><span class="n">Rebuild on node:22-alpine<small><b>No support</b> · FROM node:16-alpine · build stage, not shipped</small></span><span class="e">Code change</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="sec-h">Containers</div>
-   <div class="row wrap"><span class="n">Pull web:1 and start api, api-old again<small><b style="color:var(--urgent)">Exploited</b> · api running, api-old stopped</small></span><span class="e">Pull</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
+   <div class="row wrap" style="background:var(--hover)"><span class="n">Pull web:1 and start api, api-old again<small><b style="color:var(--urgent)">Exploited</b> · api running, api-old stopped</small></span><span class="e">Pull</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#down"/></svg></span></div>
+   <div style="padding:2px 16px 12px;background:var(--hover)">
+    <div class="cmd" style="margin-top:0"><code>docker pull 'web:1'</code><span class="btn sm">Copy</span></div>
+    <p class="where">In /tmp/flare-fixture/002/app</p>
+    <div class="cmd wrap"><code>docker compose -p 'app' -f 'compose.yaml' up -d</code><span class="btn sm">Copy</span></div>
+    <ol class="steps"><li>Stop api-old and start it again from the new image.</li></ol>
+    <div class="acts" style="margin-top:8px"><span class="btn sm">Details</span><span class="btn icon sm" title="Check again" style="width:24px"><svg class="i m" aria-hidden="true"><use href="#redo"/></svg></span><span class="btn icon sm" title="Ignore" style="width:24px"><svg class="i m" aria-hidden="true"><use href="#eye"/></svg></span></div>
+   </div>
    <div class="row wrap"><span class="n">Pull db:1 for db<small><b style="color:var(--apricot)">Critical</b> · not running now</small></span><span class="e">Pull</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
    <div class="sec-h">No fix yet</div>
    <div class="row wrap"><span class="n">No fix yet for glibc<small>In db:1</small></span><span class="e">No fix yet</span><span class="chev"><svg class="i s" aria-hidden="true"><use href="#fwd"/></svg></span></div>
@@ -265,11 +272,12 @@ table.k th{color:var(--faint);font-weight:600;font-size:11px}
    <div class="row" style="border-top:1px solid var(--divider)"><span class="n" style="color:var(--muted)">cache:7 <span style="color:var(--faint)">· ignored</span></span><span class="btn sm">Show again</span></div>
    <div style="height:6px"></div>
   </div>
-  <p class="cap">6 entries in about 450 points. The second row shows the pointer over it: "Ignore" appears in the row.</p>
+  <p class="cap">The picture shows the third entry open, after a click. 6 entries take about 620 points with one entry open.</p>
  </div>
  <div class="col notes"><ol>
-  <li><span class="mark st">structural</span> <b>The group view is a list of rows.</b> Row: the title in full, then one line with the reason and the context, and the effort at the right. A click opens the detail view of the entry, which has the commands, the folder and the notes, as today.</li>
-  <li><span class="mark st">structural</span> <b>"Ignore" is not a button on every entry.</b> It shows in the row under the pointer, in the context menu of the row, and as an icon in the detail view of the entry. The keyboard reaches it with Tab. Ignore still acts on one entry and never on the group (popover redesign 4.2).</li>
+  <li><span class="mark">changes an owner decision</span> <b>One entry is open at a time.</b> A row gives the title in full, then the reason and the context, and the effort at the right. A click opens the entry in place: its commands, its folder, its steps, and its buttons. The owner chose the layout of this view on 2026-11-10 (mockup A), where each entry gives its command at once. The sections and the entries stay as mockup A has them. Only the open state changes.</li>
+  <li>The view opens with the first entry open, so the first command is in view without a click.</li>
+  <li><span class="mark st">structural</span> <b>"Ignore" is in the open entry</b>, next to "Details" and "Check again", not a button on a line of its own in every entry. Ignore still acts on one entry and never on the group (popover redesign 4.2).</li>
   <li><span class="mark ok">polish</span> "Exploited" and "Critical" keep their color. "No support" is plain. "Unused" and "Fix" go, because the section name ("Unused images", "No fix yet") says the same.</li>
   <li><span class="mark ok">polish</span> The images that Flare cannot check are one row. It opens their list with the reason of each, as the Health tab gives it.</li>
   <li>The sections and their order stay (R569).</li>
