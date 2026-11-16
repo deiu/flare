@@ -1213,7 +1213,7 @@ func TestACommandNeverRunsAComposeBaseFileAsAProject(t *testing.T) {
 			}
 			base := filepath.Join(repo, "docker", "compose.app-base.yml")
 			writeFile(t, base, "services:\n  app:\n    build:\n      context: .\n      dockerfile: Dockerfile\n    volumes:\n      - node_modules:/app/node_modules\n")
-			writeFile(t, filepath.Join(repo, "docker", "Dockerfile"), "FROM worker:1\n")
+			writeFile(t, filepath.Join(repo, "docker", "Dockerfile"), "FROM worker:1 AS run\n")
 			extend := "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
 			// deps comes before api in the file, so deps is the service of
 			// this file, although api sorts first.
@@ -1227,12 +1227,13 @@ func TestACommandNeverRunsAComposeBaseFileAsAProject(t *testing.T) {
 			o.Docker = d.connect
 			if stored {
 				// The stored ref differs from the one that this scan
-				// reads (no compose_files, which names its own file), so
-				// the merge keeps both, and the old one must be marked by
-				// the path of its file.
+				// reads (no compose_files, which names its own file, and a
+				// target), so the merge keeps both, and buildOf picks the
+				// old one because its target names the stage of the line.
+				// It must be marked by the path of its file.
 				old := docker.FileUse{Path: base, Kind: docker.KindFileCompose, Repo: repo, Refs: []docker.RefUse{{
 					Role: docker.RoleComposeBuild, Service: "app", Context: filepath.Join(repo, "docker"),
-					Dockerfile: filepath.Join(repo, "docker", "Dockerfile"),
+					Dockerfile: filepath.Join(repo, "docker", "Dockerfile"), Target: "run",
 				}}}
 				body, err := json.Marshal(old)
 				if err != nil {
