@@ -357,7 +357,8 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 		}
 		effort = EffortRemove
 	}
-	if pa, pe, ok := pullAdviceAction(e, top, fs, entry); ok {
+	pa, pe, advised := pullAdviceAction(e, top, fs, entry)
+	if advised {
 		a, effort = pa, pe
 		entry.Commands = []DockerCommand{}
 	}
@@ -365,8 +366,9 @@ func fillEntry(t *Thing, e entryKey, fs []finding.Finding) {
 	// would promise a fix that Flare cannot name, so the entry asks the
 	// person to read the advisory, as a repo does (rulings R464 and R562).
 	// The unused entry keeps its docker rmi: a removed image has no flaw,
-	// whatever the advisory says.
-	if e.entry != EntryUnused && !slices.ContainsFunc(fs, func(f finding.Finding) bool { return !f.Fix.Unknown }) {
+	// whatever the advisory says. An image out of support keeps its move: a
+	// frozen image cannot be fixed by reading an advisory.
+	if e.entry != EntryUnused && !(advised && effort == EffortMoveTag) && !slices.ContainsFunc(fs, func(f finding.Finding) bool { return !f.Fix.Unknown }) {
 		a, effort = top.Action, EffortCheckAdvisory
 		entry.Commands = []DockerCommand{}
 	}
@@ -416,7 +418,7 @@ func pullAdviceAction(e entryKey, top finding.Finding, fs []finding.Finding, ent
 		case EntryContainers:
 			a.Steps = append(a.Steps, "Start "+strings.Join(containerNames(d.Containers), ", ")+" again from "+name+" in place of "+p.Tag+".")
 		case EntryCompose:
-			file := ""
+			file := "the Compose file"
 			if len(d.Compose) > 0 && len(d.Compose[0].Files) > 0 {
 				file = d.Compose[0].Files[0]
 			}

@@ -654,6 +654,19 @@ func TestThePullStepFollowsTheRulesInOrder(t *testing.T) {
 			t.Errorf("things = %+v, want the no_fix entry", got)
 		}
 	})
+	t.Run("rule 1 wins over unknown fixes", func(t *testing.T) {
+		got := Build([]finding.Finding{fnd(used("node:16", "openssl", uses[EntryContainers]("node:16")), "CVE-1", feed.SeverityHigh, unknownFix, move("node:22"))})
+		if len(got) != 1 || got[0].Effort.Code != EffortMoveTag {
+			t.Errorf("things = %+v, want move_tag", got)
+		}
+	})
+	t.Run("a Compose entry with no file still reads as a sentence", func(t *testing.T) {
+		u := inventory.DockerUse{Use: inventory.UseUsed, Pull: "node:16", Compose: []inventory.ComposeRef{{Service: "cache", Image: "node:16"}}}
+		got := Build([]finding.Finding{fnd(used("node:16", "openssl", u), "CVE-1", feed.SeverityHigh, fix("3.0.13"), move("node:22"))})
+		if len(got) != 1 || len(got[0].Action.Steps) != 2 || strings.Contains(got[0].Action.Steps[1], "in ,") {
+			t.Errorf("things = %+v, want a step with the Compose file named in words", got)
+		}
+	})
 	t.Run("only unknown fixes check the advisory", func(t *testing.T) {
 		got := Build([]finding.Finding{fnd(used("node:22", "openssl", uses[EntryContainers]("node:22")), "CVE-1", feed.SeverityHigh, unknownFix, wait)})
 		if len(got) != 1 || got[0].Effort.Code != EffortCheckAdvisory || len(got[0].Entry.Commands) != 0 {
