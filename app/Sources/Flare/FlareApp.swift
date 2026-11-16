@@ -50,7 +50,10 @@ struct FlareApp: App {
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
                 folders: model.folders, agent: model.agent, presenter: model.presenter,
                 notificationsButton: model.notificationsButton,
-                timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged
+                timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged,
+                // A new choice of "Appearance" changes every window of the
+                // app at once (R706).
+                appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) }
             )
             // The Health tab's "Scan now" goes through the same scheduler
             // as the popover's, so one scan runs at a time.
@@ -119,6 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // delegate of the center must be set before that, or the click is
         // lost. Reading the notifier makes it, and makes it the delegate.
         _ = Self.notifier
+        // The stored appearance (R706) is applied before any window exists,
+        // so the popover and the Settings window never show in the other
+        // look first.
+        AppearanceSetting.apply(AppearanceSetting.choice(in: DefaultsChoiceStore()), to: NSApp)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -486,7 +493,7 @@ final class AppModel: ObservableObject {
 
 /// SheetFolderPicker asks for code folders with the macOS open panel (ruling
 /// R191). The panel is a sheet on the Settings window: it takes the window's
-/// dark look, and it never blocks the popover or the rest of the app as an
+/// look, and it never blocks the popover or the rest of the app as an
 /// app-modal panel would. No test makes one; the tests use a fake.
 @MainActor
 struct SheetFolderPicker: FolderPicking {

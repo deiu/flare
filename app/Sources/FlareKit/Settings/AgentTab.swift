@@ -244,7 +244,7 @@ private struct SetupBlock: View {
 
 /// makeAccessAlert makes the dialog that asks before agent access goes on
 /// (ruling R191). The app shows it as a sheet on the Settings window, so it
-/// takes the window's dark look and never blocks the rest of the app.
+/// takes the window's look and never blocks the rest of the app.
 ///
 /// "Cancel" is the first button and has Return as its key, and "Turn on"
 /// has no key, so a stray Return never turns access on. The keys are set

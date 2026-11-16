@@ -46,18 +46,17 @@ enum Glyph: Equatable, Sendable {
         }
     }
 
-    /// The pastel tint of the tile. Board D gives macOS mint, browsers blue,
-    /// other apps pink and repos teal; the other kinds get pastels of the same
-    /// lightness (my call), so no tile is louder than another.
+    /// The tint of the tile. The colors are Theme tokens, so each has a
+    /// light form (R706); Theme says why each kind has its hue.
     var tint: Color {
         switch self {
-        case .laptop: Color(hex: 0xA9DCC6)
-        case .compass, .globe: Color(hex: 0xA9C8F0)
-        case .appWindow: Color(hex: 0xE6B4C9)
-        case .terminal: Color(hex: 0xB9C2F2)
-        case .puzzle: Color(hex: 0xD6BDF0)
-        case .box: Color(hex: 0xB7D9B0)
-        case .folder: Color(hex: 0xA3D3DC)
+        case .laptop: Theme.tileMac
+        case .compass, .globe: Theme.tileBrowser
+        case .appWindow: Theme.tileApp
+        case .terminal: Theme.tileTerminal
+        case .puzzle: Theme.tileExtension
+        case .box: Theme.tilePackage
+        case .folder: Theme.tileFolder
         }
     }
 }

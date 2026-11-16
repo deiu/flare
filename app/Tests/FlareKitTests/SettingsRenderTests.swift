@@ -15,10 +15,13 @@ import Testing
 private let settingsRenders = renderFolder()
 
 /// renderSettings draws `view` in a hosting view of its own size, writes it
-/// to `name`.png and gives the size of the view in points.
+/// to `name`.png and gives the size of the view in points. The scheme is
+/// dark unless the test names another (R706); the hosting view gets its
+/// appearance too, so the native controls follow it and not this Mac.
 @MainActor
-private func renderSettings(_ view: some View, name: String) throws -> CGSize {
-    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+private func renderSettings(_ view: some View, name: String, scheme: ColorScheme = .dark) throws -> CGSize {
+    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+    hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
     hosting.frame.size = hosting.fittingSize
     hosting.layoutSubtreeIfNeeded()
     let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds), "\(name) did not render")
@@ -300,7 +303,17 @@ func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Boo
 /// window.
 @MainActor
 private func renderMeasured(_ view: some View, name: String) async throws -> CGSize {
-    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+    try await renderMeasuredImage(view, name: name).size
+}
+
+/// renderMeasuredImage is renderMeasured in the scheme `scheme`, and gives
+/// the picture too.
+@MainActor
+private func renderMeasuredImage(
+    _ view: some View, name: String, scheme: ColorScheme = .dark
+) async throws -> (size: CGSize, image: CGImage) {
+    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+    hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
     for _ in 0..<20 {
         hosting.layoutSubtreeIfNeeded()
         hosting.frame.size = hosting.fittingSize
@@ -312,7 +325,7 @@ private func renderMeasured(_ view: some View, name: String) async throws -> CGS
     let url = settingsRenders.appending(path: "\(name).png")
     try png.write(to: url)
     print("render: \(url.path)")
-    return hosting.bounds.size
+    return (hosting.bounds.size, try #require(rep.cgImage))
 }
 
 // The Health tab (Task 18; ruling R196):
@@ -390,6 +403,33 @@ func theHealthTabRenders(output: String, name: String) async throws {
     if let floor = floors[output] {
         #expect(size.height >= floor, "\(name): \(size.height)")
     }
+}
+
+// The appearance (R706): the General tab, with the setting "Appearance" set
+// to the scheme of the draw, and the Health tab with a failed part, drawn
+// light and dark. The light pictures must be light on the whole and the
+// dark ones dark.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theGeneralAndHealthTabsFollowTheAppearance(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let store = DictStore()
+    AppearanceSetting.set(scheme == .light ? .light : .dark, in: store)
+    let teller = Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock())
+    await teller.refreshPermission()
+    let login = LoginModel(control: FakeLoginControl(.off), app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
+    let general = try await renderMeasuredImage(
+        GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}),
+        name: "appearance-settings-general-\(suffix)", scheme: scheme)
+    #expect(general.size.width == settingsWidth)
+    #expect((meanLightness(general.image) > 0.5) == (scheme == .light))
+    let (presenter, now) = try healthPresenter("problems")
+    let health = try await renderMeasuredImage(
+        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+            .environment(\.scanNow, ScanNowAction {}),
+        name: "appearance-settings-health-\(suffix)", scheme: scheme)
+    #expect(health.size.width == settingsWidth)
+    #expect((meanLightness(health.image) > 0.5) == (scheme == .light))
 }
 
 /// healthPresenter gives a presenter that shows the case `output` of

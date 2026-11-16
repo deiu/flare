@@ -525,7 +525,7 @@ struct OpenButton: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .foregroundStyle(Theme.ground)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 40)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.accent))

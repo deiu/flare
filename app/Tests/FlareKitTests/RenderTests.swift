@@ -26,11 +26,12 @@ private let renderedFolder = renderFolder()
 
 /// render draws `view` at the popover width, writes it to `name`.png and
 /// gives the image. The scale is 2, as on a Retina display, and the color
-/// scheme is dark, as board D; the views set their own colors anyway.
+/// scheme is dark, as board D, unless the test names another (R706): the
+/// picture never depends on the appearance of this Mac.
 @MainActor
-private func render(_ view: some View, name: String) throws -> CGImage {
+private func render(_ view: some View, name: String, scheme: ColorScheme = .dark) throws -> CGImage {
     let renderer = ImageRenderer(
-        content: view.frame(width: popoverWidth).environment(\.colorScheme, .dark))
+        content: view.frame(width: popoverWidth).environment(\.colorScheme, scheme))
     renderer.scale = 2
     let image = try #require(renderer.cgImage, "\(name) did not render")
     let url = renderedFolder.appending(path: "\(name).png")
@@ -46,10 +47,13 @@ private func render(_ view: some View, name: String) throws -> CGImage {
 /// ScrollView, because AppKit draws the scroll view; a hosting view lets
 /// AppKit draw it. The window size follows the view, after the view had
 /// turns to lay itself out, so a view that changes its height after the
-/// first pass is drawn at the height that it settles on.
+/// first pass is drawn at the height that it settles on. The hosting view
+/// gets the appearance of `scheme` too, so the native controls in it follow
+/// the scheme of the colors.
 @MainActor
-private func renderInWindow(_ view: some View, name: String) async throws -> CGImage {
-    let hosting = NSHostingView(rootView: view.frame(width: popoverWidth).environment(\.colorScheme, .dark))
+private func renderInWindow(_ view: some View, name: String, scheme: ColorScheme = .dark) async throws -> CGImage {
+    let hosting = NSHostingView(rootView: view.frame(width: popoverWidth).environment(\.colorScheme, scheme))
+    hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
     hosting.sizingOptions = [.intrinsicContentSize]
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 100), styleMask: [.borderless],
@@ -827,6 +831,31 @@ private struct SquareIcons: IconSource {
     let image = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "popover")
     expectPopoverSized(image, minHeight: 300)
+}
+
+// The appearance (R706): the Urgent tab and a detail view drawn light and
+// dark. The light pictures must be light on the whole and the dark ones
+// dark, so no part keeps a color of the other palette over most of the
+// picture.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let popover = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}),
+        name: "appearance-popover-\(suffix)", scheme: scheme)
+    expectPopoverSized(popover, minHeight: 300)
+    #expect((meanLightness(popover) > 0.5) == (scheme == .light))
+    let flaws = try flawsOutput()
+    let detail = try await renderInWindow(
+        DetailView(thing: flaws.things[0], sentence: { flaws.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+        name: "appearance-detail-\(suffix)", scheme: scheme)
+    expectPopoverSized(detail, minHeight: 450)
+    #expect((meanLightness(detail) > 0.5) == (scheme == .light))
 }
 
 // The card stepped to 2 of 9: the label is the tab's name, the card shows

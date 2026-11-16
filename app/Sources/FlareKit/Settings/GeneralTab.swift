@@ -4,7 +4,8 @@ import SwiftUI
 // rulings R193 and R194): Flare's own switch "Notifications" with the macOS
 // state and the button of the popover line (Task 10, rulings R198 and R669),
 // the time of the daily summary, start at login (Task 15, ruling R197) and
-// the switch "Scan when something changes" (R598).
+// the switch "Scan when something changes" (R598) and the setting
+// "Appearance" (R706).
 
 /// settingsWidth is the width of the Settings window's content in points.
 public let settingsWidth: CGFloat = 480
@@ -19,6 +20,9 @@ struct GeneralTab: View {
     /// Called with the new state when the person turns the switch "Scan
     /// when something changes" on or off; the tab has saved it already.
     let scanOnChange: (Bool) -> Void
+    /// Called with the new choice when the person picks another appearance;
+    /// the tab has saved it already.
+    let appearanceChanged: (AppearanceChoice) -> Void
 
     /// The time that the picker shows. It is read from the store once, when
     /// the tab is made; only this tab writes the time.
@@ -29,10 +33,12 @@ struct GeneralTab: View {
     /// it at once. `login` is the start at login setting. `teller` holds
     /// the switch "Notifications" and the macOS state, and the button of
     /// that state calls `notificationsButton` as the popover's line does.
+    /// `appearanceChanged` applies a new appearance to the app.
     init(
         store: any ChoiceStore, teller: Teller?, login: LoginModel,
         notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void,
-        scanOnChange: @escaping (Bool) -> Void = { _ in }
+        scanOnChange: @escaping (Bool) -> Void = { _ in },
+        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in }
     ) {
         self.store = store
         self.teller = teller
@@ -40,6 +46,7 @@ struct GeneralTab: View {
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
         self.scanOnChange = scanOnChange
+        self.appearanceChanged = appearanceChanged
         _time = State(initialValue: SummaryTime.load(from: store))
     }
 
@@ -55,6 +62,7 @@ struct GeneralTab: View {
             }
             LoginRow(login: login)
             ScanOnChangeRow(store: store, changed: scanOnChange)
+            AppearanceRow(store: store, changed: appearanceChanged)
         }
         .padding(.vertical, 8)
         .frame(width: settingsWidth, alignment: .topLeading)
@@ -411,6 +419,72 @@ struct ScanOnChangeRow: View {
                 guard value != on else { return }
                 on = value
                 EventScanSetting.set(value, in: store)
+                changed(value)
+            })
+    }
+}
+
+/// AppearanceRow is the setting "Appearance" (R706): System, Light or Dark,
+/// System until the person picks another. The choice is saved in the store,
+/// and `changed` applies it to the app at once. It is the last row, so the
+/// rows above keep their places (builder); Task 7 moves it into the grouped
+/// form of the tab.
+struct AppearanceRow: View {
+    let store: any ChoiceStore
+    let changed: (AppearanceChoice) -> Void
+    @State private var choice: AppearanceChoice
+
+    init(store: any ChoiceStore, changed: @escaping (AppearanceChoice) -> Void) {
+        self.store = store
+        self.changed = changed
+        _choice = State(initialValue: AppearanceSetting.choice(in: store))
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Appearance")
+                    .font(Theme.text(.bodyMedium))
+                    .foregroundStyle(Theme.text)
+                Text(line)
+                    .font(Theme.text(.caption))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Picker("Appearance", selection: binding) {
+                ForEach(AppearanceChoice.allCases, id: \.self) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    /// line says what the choice does (builder words).
+    private var line: String {
+        switch choice {
+        case .system: "Flare follows the appearance of macOS."
+        case .light: "Flare is always light."
+        case .dark: "Flare is always dark."
+        }
+    }
+
+    /// binding saves a new choice and applies it; a set to the same choice
+    /// does nothing, so a redraw never applies it again.
+    private var binding: Binding<AppearanceChoice> {
+        Binding(
+            get: { choice },
+            set: { value in
+                guard value != choice else { return }
+                choice = value
+                AppearanceSetting.set(value, in: store)
                 changed(value)
             })
     }

@@ -577,7 +577,7 @@ public struct PopoverView: View {
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
-            .background(Color.black.opacity(0.12))
+            .background(Theme.footerFill)
             .overlay(alignment: .top) { Rule(color: Theme.border) }
         }
     }
@@ -618,10 +618,10 @@ struct ScanNowButton: View {
                     ZStack {
                         Color.clear
                         if scanning {
-                            // The popover is dark on a light Mac too (Theme),
-                            // and the system spinner follows the color scheme,
-                            // so it is drawn for dark or it would not show.
-                            ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+                            // The system spinner follows the color scheme, as
+                            // the colors of Theme do (R706), so it shows on
+                            // the light and the dark popover.
+                            ProgressView().controlSize(.small)
                         }
                     }
                     .frame(width: Self.spinnerSize, height: Self.spinnerSize)

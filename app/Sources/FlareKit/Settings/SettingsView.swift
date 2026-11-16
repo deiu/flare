@@ -21,6 +21,7 @@ public struct SettingsView: View {
     let notificationsButton: (NotificationsOff) -> Void
     let timeChanged: () -> Void
     let scanOnChange: (Bool) -> Void
+    let appearanceChanged: (AppearanceChoice) -> Void
 
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
@@ -33,14 +34,16 @@ public struct SettingsView: View {
     /// the last scan output to the Health tab, which counts ages from `now`
     /// and reads the reasons of the last scan from `store`; nil leaves the
     /// tab out. `scanOnChange` is called with the new state of the switch
-    /// "Scan when something changes".
+    /// "Scan when something changes", and `appearanceChanged` with the new
+    /// choice of the setting "Appearance", to apply it to the app.
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
         folders: FoldersModel? = nil, agent: AgentModel? = nil, presenter: Presenter? = nil,
         now: @escaping () -> Date = Date.init,
         notificationsButton: @escaping (NotificationsOff) -> Void,
         timeChanged: @escaping () -> Void,
-        scanOnChange: @escaping (Bool) -> Void = { _ in }
+        scanOnChange: @escaping (Bool) -> Void = { _ in },
+        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in }
     ) {
         self.navigation = navigation
         self.store = store
@@ -53,13 +56,14 @@ public struct SettingsView: View {
         self.notificationsButton = notificationsButton
         self.timeChanged = timeChanged
         self.scanOnChange = scanOnChange
+        self.appearanceChanged = appearanceChanged
     }
 
     public var body: some View {
         TabView(selection: $navigation.tab) {
             GeneralTab(
                 store: store, teller: teller, login: login, notificationsButton: notificationsButton,
-                timeChanged: timeChanged, scanOnChange: scanOnChange
+                timeChanged: timeChanged, scanOnChange: scanOnChange, appearanceChanged: appearanceChanged
             )
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(SettingsTab.general)
@@ -91,9 +95,9 @@ public struct SettingsView: View {
         }
         .frame(width: settingsWidth)
         .background(Theme.surface)
-        // Board D is dark, and the popover is dark on a light Mac too
-        // (Theme), so the window and its native controls are dark as well.
-        .preferredColorScheme(.dark)
+        // No color scheme is forced here: the window takes the appearance
+        // that the setting "Appearance" gives the whole app (R706), and its
+        // native controls and the colors of Theme follow it.
         // The native controls (switches, the picker) take the one accent
         // of the app and not the system blue (R690).
         .tint(Theme.accent)

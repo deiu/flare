@@ -149,7 +149,7 @@ struct CardButtons: View {
                 Button(action: open) {
                     Text("Details")
                         .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.ground)
+                        .foregroundStyle(Theme.onAccent)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 28)
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent))

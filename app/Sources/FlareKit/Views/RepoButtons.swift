@@ -176,7 +176,7 @@ struct EditorButton: View {
             .buttonStyle(.plain)
             if !others.isEmpty {
                 Rectangle()
-                    .fill(Theme.ground.opacity(0.3))
+                    .fill(Theme.onAccent.opacity(0.3))
                     .frame(width: 1, height: 22)
                 Menu {
                     ForEach(others) { app in
@@ -195,7 +195,7 @@ struct EditorButton: View {
                 .accessibilityLabel("Other editors")
             }
         }
-        .foregroundStyle(Theme.ground)
+        .foregroundStyle(Theme.onAccent)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.accent))
     }
 }

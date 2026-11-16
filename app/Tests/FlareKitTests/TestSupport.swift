@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Foundation
 import Synchronization
@@ -347,4 +348,21 @@ func renderFolder(packageFile: String = #filePath) -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+}
+
+/// meanLightness gives the mean lightness of a picture from 0 (black) to 1
+/// (white), from every 4th pixel of every 4th row, so an appearance test can
+/// tell a light picture from a dark one without comparing pixels.
+func meanLightness(_ image: CGImage) -> Double {
+    let rep = NSBitmapImageRep(cgImage: image)
+    var sum = 0.0
+    var count = 0
+    for y in stride(from: 0, to: rep.pixelsHigh, by: 4) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 4) {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            sum += 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
+            count += 1
+        }
+    }
+    return count == 0 ? 0 : sum / Double(count)
 }
