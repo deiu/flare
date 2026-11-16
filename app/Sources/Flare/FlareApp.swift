@@ -42,7 +42,7 @@ struct FlareApp: App {
         }
         .menuBarExtraStyle(.window)
         // The Settings window opens only from the gear of the popover and
-        // from the "Details" link of its footer; a Settings scene never
+        // from the "Learn more" link of its footer; a Settings scene never
         // opens by itself at launch (ruling R193).
         Settings {
             SettingsView(
@@ -162,7 +162,7 @@ final class AppModel: ObservableObject {
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
     /// The tab of the Settings window, kept for the life of the app, so the
-    /// gear opens the tab that the person last saw, and the "Details" link
+    /// gear opens the tab that the person last saw, and the "Learn more" link
     /// of the popover footer can open the Health tab.
     let settings = SettingsNavigation()
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off

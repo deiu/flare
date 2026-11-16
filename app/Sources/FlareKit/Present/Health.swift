@@ -158,7 +158,7 @@ public func healthPage(_ output: ScanOutput?) -> HealthPage {
 /// showsClearLine tells whether the Health tab may say "Flare checked
 /// everything that it can check." It needs a clean page, and also no news
 /// that the page does not know: a later scan that failed, or a notification
-/// that Flare could not show (the popover's footer error, which "Details"
+/// that Flare could not show (the popover's footer error, which "Learn more"
 /// sits next to), and old data (dataIsOld). A clean scan on old data could
 /// miss what the new data knows.
 func showsClearLine(page: HealthPage, footerError: String?, now: Date) -> Bool {

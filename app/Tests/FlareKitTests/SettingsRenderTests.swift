@@ -451,10 +451,10 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     return (presenter, now)
 }
 
-// The popover footer has "Details" next to its line, also next to a long
+// The popover footer has "Learn more" next to its line, also next to a long
 // error that takes two lines (Task 18; ruling R193).
 @MainActor
-@Test func theFooterKeepsDetailsNextToALongError() throws {
+@Test func theFooterKeepsLearnMoreNextToALongError() throws {
     let presenter = Presenter()
     let output = try smallOutput()
     let now = output.generated.addingTimeInterval(5 * 60)
@@ -464,7 +464,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         now: now)
     let view = PopoverView(
         presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, settings: SettingsNavigation())
-    let size = try renderSettings(view.frame(width: popoverWidth), name: "footer-details-long-error")
+    let size = try renderSettings(view.frame(width: popoverWidth), name: "footer-learn-more-long-error")
     #expect(size.width == popoverWidth)
 }
 

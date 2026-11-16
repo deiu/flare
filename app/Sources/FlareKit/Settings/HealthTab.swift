@@ -119,7 +119,7 @@ struct HealthTab: View {
 
 /// LastScanSection is the top of the tab: when the last scan ran and how
 /// old its data is, in the words of the popover header and footer. It also
-/// shows the footer error of the popover, because the "Details" link next
+/// shows the footer error of the popover, because the "Learn more" link next
 /// to that line opens this tab, and a scan that failed as a whole leaves no
 /// line in the output that the rest of the page reads.
 private struct LastScanSection: View {

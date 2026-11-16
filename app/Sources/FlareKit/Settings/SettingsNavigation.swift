@@ -2,7 +2,7 @@ import Combine
 
 // Which tab the Settings window shows (app stages 3 and 4 plan, Task 14;
 // ruling R193). The app owns one navigation for its whole life, so the gear
-// opens the tab that the person last saw, and the "Details" link of the
+// opens the tab that the person last saw, and the "Learn more" link of the
 // popover footer (Task 18) can open the Health tab.
 
 /// SettingsTab is one tab of the Settings window. Task 14 builds General;

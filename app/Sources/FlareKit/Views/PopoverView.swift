@@ -77,7 +77,7 @@ public struct PopoverView: View {
     /// off, and its button calls `notificationsButton` with the line that
     /// the person saw. No teller shows no line, for the tests that are not
     /// about it. `settings` is the tab of the Settings window: with it, the
-    /// footer has a "Details" link that opens the Health tab (ruling R193);
+    /// footer has a "Learn more" link that opens the Health tab (ruling R193);
     /// with none, the footer has no link. `ignore` runs Ignore and Undo and
     /// holds the note above the footer; with none, the card has no Ignore
     /// button, for the tests that are not about it.
@@ -417,7 +417,7 @@ public struct PopoverView: View {
     }
 
     /// showHealth opens the Settings window on the Health tab, for the
-    /// "Details" link of the footer (Task 18). The tab is set first, so the
+    /// "Learn more" link of the footer (Task 18). The tab is set first, so the
     /// window opens on it and not on the tab that the person saw last; then
     /// the window opens as from the gear.
     private func showHealth() {
@@ -436,7 +436,7 @@ public struct PopoverView: View {
     /// plan changes it): an error of the last scan when there is one,
     /// because it is the newest; else the one warning that changes the
     /// results. With neither it is hidden: the time of the last scan is in
-    /// the header, next to "Scan now". Next to the line, "Details" opens the
+    /// the header, next to "Scan now". Next to the line, "Learn more" opens the
     /// Health tab, which has the whole story (ruling R193).
     @ViewBuilder private var footer: some View {
         let screen = presenter.screen
@@ -449,7 +449,7 @@ public struct PopoverView: View {
                 }
                 if settings != nil {
                     Spacer(minLength: 0)
-                    DetailsLink(action: showHealth)
+                    LearnMoreLink(action: showHealth)
                 }
             }
             .font(Theme.font(12))
@@ -590,14 +590,14 @@ struct HeaderIconButton: View {
     }
 }
 
-/// DetailsLink is the quiet link at the end of the footer line that opens
+/// LearnMoreLink is the quiet link at the end of the footer line that opens
 /// the Health tab of the Settings window.
-struct DetailsLink: View {
+struct LearnMoreLink: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("Details")
+            Text("Learn more")
                 .font(Theme.font(12, .medium))
                 .foregroundStyle(Theme.accent)
                 .fixedSize()
