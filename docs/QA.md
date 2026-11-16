@@ -890,6 +890,21 @@ On 2026-11-12 the owner decided: "Keep the progress when notifs are off." While 
 
 Tell the agent what looks wrong.
 
+## 4ad. Check again, please verify
+
+On 2026-11-16 the owner asked for a "Check again" button on the card, so that a fixed thing can be checked at once and not at the next scan of the whole Mac. The button scans only the area of the thing (the Mac, the code or Docker) and merges that area into the saved scan (rulings R671 to R675, spec `docs/superpowers/specs/2026-11-16-check-again-design.md`). The card's main button is now "Details" (tooltip "View finding"), followed by the icon buttons "Ignore" and "Check again". An agent built it with test feeds, a fake Docker and a scripted engine. No test read or wrote your engine database, talked to your Docker or used the network.
+
+1. **Fixed.** Fix a thing, for example `docker pull` of an image of the Docker group, or an update of a package in a repo. Press "Check again" on its card. The card shows "Checking <name>…", then "Fixed. <name> has no known flaws now." The progress line counts it, and the button "Next thing" shows the next card.
+2. **Not fixed.** Press "Check again" on a thing that you did not fix. A red box names the flaws that are still there (at most 5, then "and N more"). With a part fixed, the box says, for example, "3 of 5 flaws fixed. 2 are still there:". With nothing fixed it says "None of the 5 flaws is fixed yet."
+3. **Docker off.** Quit Docker, then press "Check again" on a Docker thing. The card says "Flare could not check this: Docker is not running. Start Docker, then check again." Nothing in the list changes and nothing shows as fixed. The Docker group still names the images.
+4. **A restart.** Fix and check a thing, then quit and start Flare. The thing stays fixed, and the Urgent tab does not show it again. The Health tab and the time in the footer still show the last scan of the whole Mac, not the check.
+5. **Ignore after a check.** Press "Check again" on a thing, then at once press "Ignore" on another thing of the same area, and then on the checked one. No error note "exit 7" shows. An ignore of a thing in another area, pressed before a check, stays hidden after the check.
+6. **The row.** Hover over the buttons: "View finding" on "Details", "Ignore" on the eye icon and "Check again" on the arrow icon. With VoiceOver, the two icons read "Ignore" and "Check again". A fixed card shows neither icon. The popover has no "Scanning…" in the header during a check. "Scan now" during a check runs a scan of the whole Mac after it.
+7. **Closing the popover.** Press "Check again", then close the popover (click outside it) before or after the result, and open it again. The card is the normal card of the tab, not the held card. In the detail view of the thing, the result still shows.
+8. **The time of a check of the code area** (spec 7). Press "Check again" on a repo with your usual code folders. Tell the agent when it takes much longer than a few seconds, and from which folder.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 4af. Settings window on macOS 15, please verify
 
 On 2026-11-16 the owner saw the Settings window open on the Health tab at about 336 points in all, with the tab scrolled inside it, on macOS 15.5. macOS restored a short saved frame, and the Health tab accepted any height. The owner also asked that the footer link be named "Learn more" and open the tab at the part that the footer line names. An agent built both (ruling R676) and checked it with a probe app that has a real Settings scene on macOS 15.5, and with a test window. Do steps 1 to 5 with the installed app on the macOS 15 Mac, and then steps 1 to 5 again on the other Mac (macOS 27.2, where the owner checked R665). On the macOS 15 Mac, also do section 4u, steps 3 and 5: they check the popover panel and its flicker there (R684).

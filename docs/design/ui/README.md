@@ -39,7 +39,7 @@ The model of D:
 4. Each thing shows its effort: "Relaunch, 1 min", "Restart, about 20 min", "One command" or "Code change".
 5. One card for the most urgent thing of the tab, then "Then" with the next 3 things and a link to the whole list of the tab (it replaces the two places to act, "Apps and tools" and "In your code"). Code has one row per repo.
 6. Progress: "N of M fixed" with a bar, on the Urgent tab only, and "· K ignored" when you ignored something today. A thing that the next scan does not find is done.
-7. The main button of the card is "View finding" (it was "How to fix"), and the soft button next to it is "Ignore" (owner, 2026-11-10). "Tomorrow" and "Not relevant…" are not in the app any more; the engine keeps `flare-engine tomorrow`.
+7. The main button of the card is "View finding" (it was "How to fix"), and the soft button next to it is "Ignore" (owner, 2026-11-10). Since 2026-11-16 (owner) the main button is "Details" with the tooltip "View finding", followed by the icon buttons "Ignore" (eye with a slash) and "Check again" (a circular arrow), which scans the area of the thing and shows its result on the card. "Tomorrow" and "Not relevant…" are not in the app any more; the engine keeps `flare-engine tomorrow`.
 8. The footer is one line. Inputs that Flare did not check and errors go to a Health page in Settings (built in stage 4 as a tab of the Settings window, R193). The footer shows a warning only when it changes the results.
 9. Notifications (owner, ruling R69): Flare interrupts only for a proven threat: a flaw that attackers use (KEV, Apple's note, or Google's "exploit exists in the wild" note) with a fix, or a malicious package. The rest come in one daily summary at a time the user chooses.
 
