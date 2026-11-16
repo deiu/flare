@@ -369,11 +369,11 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 	const (
 		df    = "/code/app/docker/Dockerfile"
-		base  = "/code/app/docker/compose.app-base.yml"
+		base  = "/code/app/docker/compose.base.yml"
 		main  = "/code/app/compose.yml"
 		extra = "/code/app/compose.extra.yml"
 	)
-	users := []inventory.ComposeUser{{File: extra, Service: "worker"}, {File: main, Service: "deps"}}
+	users := []inventory.ComposeUser{{File: extra, Service: "worker"}, {File: main, Service: "setup"}}
 	baseRef := func(image string, change func(*inventory.ComposeRef)) *inventory.ComposeRef {
 		c := &inventory.ComposeRef{
 			Files: []string{base}, Service: "app", Image: image, Context: "/code/app/docker", Dockerfile: df,
@@ -391,7 +391,7 @@ func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 	}
 	builds := []DockerCommand{
 		{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
-		{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+		{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'setup'"},
 	}
 	tests := []struct {
 		name  string
@@ -411,7 +411,7 @@ func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 			[]DockerCommand{
 				{Command: "docker pull 'redis:7'"},
 				{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' up -d 'worker'"},
-				{Folder: "/code/app", Command: "docker compose -f 'compose.yml' up -d 'deps'"},
+				{Folder: "/code/app", Command: "docker compose -f 'compose.yml' up -d 'setup'"},
 			}, nil},
 		{"a base service that no project service extends", "node:22",
 			pullLine(baseRef("", func(c *inventory.ComposeRef) { c.Users = nil })), EntryFromPull, nil, []string{base, extra, main}},
@@ -421,7 +421,7 @@ func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 		// image.
 		{"a project service that fails the check", "node:22",
 			pullLine(baseRef("", func(c *inventory.ComposeRef) {
-				c.Users = []inventory.ComposeUser{{File: extra, Service: "-x"}, {File: main, Service: "deps"}}
+				c.Users = []inventory.ComposeUser{{File: extra, Service: "-x"}, {File: main, Service: "setup"}}
 			})), EntryFromPull, nil, []string{base, extra, main}},
 	}
 	for _, tt := range tests {
@@ -846,7 +846,7 @@ func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
 		df    = "/code/app/Dockerfile"
 		main  = "/code/app/compose.yml"
 		extra = "/code/app/compose.extra.yml"
-		base  = "/code/app/docker/compose.app-base.yml"
+		base  = "/code/app/docker/compose.base.yml"
 	)
 	build := func(c inventory.ComposeRef) inventory.DockerUse {
 		f := fromLine(df, "node:22", true)
@@ -858,11 +858,15 @@ func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
 		return inventory.ComposeRef{
 			Files: []string{base}, Service: "app", Context: "/code/app/docker", Dockerfile: df,
 			Base: base, ExtendedBy: []string{extra, main}, Undeclared: []string{"volume:node_modules"},
-			Users: []inventory.ComposeUser{{File: extra, Service: "worker", Undeclared: extraUndeclared}, {File: main, Service: "deps"}},
+			Users: []inventory.ComposeUser{{File: extra, Service: "worker", Undeclared: extraUndeclared}, {File: main, Service: "setup"}},
 		}
 	}
-	undeclared := plain
-	undeclared.Undeclared = []string{"volume:node_modules"}
+	withUndeclared := func(names ...string) inventory.ComposeRef {
+		c := plain
+		c.Undeclared = names
+		return c
+	}
+	undeclared := withUndeclared("volume:node_modules")
 	tests := []struct {
 		name  string
 		use   inventory.DockerUse
@@ -871,12 +875,16 @@ func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
 	}{
 		{"a file that declares what it uses", build(plain),
 			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'web'"}}, nil},
-		{"a file with an undeclared volume", build(undeclared), nil, []string{main, "node_modules"}},
+		{"a file with an undeclared volume", build(undeclared), nil, []string{main, "node_modules", "web"}},
 		{"a base file whose project files declare it", build(withBase(nil)), []DockerCommand{
 			{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
-			{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+			{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'setup'"},
 		}, nil},
-		{"a project file that does not declare it", build(withBase([]string{"volume:node_modules"})), nil, []string{extra, "node_modules"}},
+		{"a project file that does not declare it", build(withBase([]string{"volume:node_modules"})), nil, []string{extra, "node_modules", "worker"}},
+		{"an entry that Flare cannot read", build(withUndeclared(inventory.ComposeUndeclaredUnread)), nil, []string{main, "web"}},
+		// A name from the file is data: one that is not printable stays
+		// out of the words.
+		{"a name that is not printable", build(withUndeclared("volume:bad\x07name")), nil, []string{main, "web"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -902,6 +910,11 @@ func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
 			}
 			if !found {
 				t.Errorf("steps = %q, want one that names %q", th.Action.Steps, tt.named)
+			}
+			for _, s := range th.Action.Steps {
+				if strings.ContainsRune(s, '\x07') {
+					t.Errorf("step %q holds a character that is not printable", s)
+				}
 			}
 		})
 	}

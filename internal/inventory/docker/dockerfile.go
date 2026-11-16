@@ -497,18 +497,20 @@ type FileUse struct {
 	// in full into the new ones (R573), and a folder with extends never is:
 	// a ref of an older build, with no mark, must still give no command.
 	Extended *ExtendedFile `json:"extended,omitempty"`
-	// Project holds the named volumes and networks of a Compose file, for
-	// the check that a command loads a complete project (controller ruling
-	// on R707). Like Extended, it is a field of the file.
+	// Project holds the named volumes, networks, secrets and configs of a
+	// Compose file, for the check that a command loads a complete project
+	// (controller ruling on R707). Like Extended, it is a field of the file.
 	Project *ComposeProject `json:"project,omitempty"`
 }
 
-// ComposeProject is what a Compose file says about its named volumes and
-// networks: Uses names those that its services use, Declares those that
-// its top-level volumes: and networks: declare (an external: true entry is
-// declared), both as "volume:<name>" or "network:<name>", sorted. Unread
-// says that a volumes: or networks: entry has a shape that Flare does not
-// read, so the file may use a name that it does not declare.
+// ComposeProject is what a Compose file says about its named volumes,
+// networks, secrets and configs: Uses names those that its services use,
+// with those that they inherit through extends, and Declares those that its
+// top-level volumes:, networks:, secrets: and configs: declare (an
+// external: true entry is declared), as "volume:<name>", "network:<name>",
+// "secret:<name>" or "config:<name>", sorted. Unread says that such an
+// entry has a shape that Flare does not read, so the file may use a name
+// that it does not declare.
 type ComposeProject struct {
 	Uses     []string `json:"uses,omitempty"`
 	Declares []string `json:"declares,omitempty"`
@@ -760,9 +762,25 @@ type extendEdge struct {
 	file, service         string
 	order                 int
 	baseFile, baseService string
-	// inherits holds the named volumes and networks of the extended
-	// services along the chain, which the project file must declare.
-	inherits []string
+}
+
+// inheritedUses returns the named volumes, networks, secrets and configs of
+// one extended service and of every service that it extends in turn; seen
+// stops a loop. A service name that Flare cannot read gives nothing here:
+// that extends already takes the commands away as doubt.
+func inheritedUses(edges []extendEdge, parsed map[string]parsedCompose, file, service string, seen map[string]bool) []string {
+	key := file + "\x00" + service
+	if !readableService(service) || seen[key] {
+		return nil
+	}
+	seen[key] = true
+	out := slices.Clone(parsed[file].serviceUses[service])
+	for _, e := range edges {
+		if e.file == file && e.service == service {
+			out = append(out, inheritedUses(edges, parsed, e.baseFile, e.baseService, seen)...)
+		}
+	}
+	return out
 }
 
 // extendedFiles finds the base files of extends among the Compose files that
@@ -803,6 +821,28 @@ func extendedFiles(paths []string, parsed map[string]parsedCompose, repoOf func(
 				continue
 			}
 			edges = append(edges, extendEdge{file: p, service: s.Name, order: pc.order[s.Name], baseFile: b, baseService: s.ExtendsService})
+		}
+	}
+	// A file that extends a service inherits its named volumes, networks,
+	// secrets and configs, through every extends of the file and up the
+	// chain, and Docker refuses the file when it does not declare them, for
+	// every service of it (controller ruling on R707). They are folded into
+	// the facts of the file, so that its own services and the users below
+	// are checked with them.
+	for _, p := range paths {
+		pc, ok := parsed[p]
+		if !ok {
+			continue
+		}
+		var inherited []string
+		for _, e := range edges {
+			if e.file == p {
+				inherited = append(inherited, inheritedUses(edges, parsed, e.baseFile, e.baseService, map[string]bool{})...)
+			}
+		}
+		if len(inherited) > 0 {
+			pc.project.Uses = sortedUnique(slices.Concat(pc.project.Uses, inherited))
+			parsed[p] = pc
 		}
 	}
 	out := map[string]*ExtendedFile{}
@@ -873,7 +913,7 @@ func extendUsers(edges []extendEdge, bases map[string]*ExtendedFile, parsed map[
 	// extends the base service builds the same Dockerfile, so one build
 	// --pull refreshes the image (owner, 2026-11-16).
 	first := map[string]extendEdge{}
-	for _, e := range projectEdges(edges, bases, parsed, file, service, nil, map[string]bool{}) {
+	for _, e := range projectEdges(edges, bases, file, service, map[string]bool{}) {
 		if old, ok := first[e.file]; !ok || e.order < old.order {
 			first[e.file] = e
 		}
@@ -881,38 +921,35 @@ func extendUsers(edges []extendEdge, bases map[string]*ExtendedFile, parsed map[
 	out := make([]inventory.ComposeUser, 0, len(first))
 	for _, f := range slices.Sorted(maps.Keys(first)) {
 		// The project file is checked alone, with what it inherits
-		// through extends (controller ruling on R707): Docker refuses it
-		// when a service uses a name that the file does not declare.
+		// through each of its extends (folded into its facts above):
+		// Docker refuses it when a service uses a name that the file does
+		// not declare (controller ruling on R707).
 		pr := parsed[f].project
 		out = append(out, inventory.ComposeUser{
 			File: f, Service: first[f].service,
-			Undeclared: missingNames(slices.Concat(pr.Uses, first[f].inherits), pr.Declares, pr.Unread),
+			Undeclared: missingNames(pr.Uses, pr.Declares, pr.Unread),
 		})
 	}
 	return out
 }
 
 // projectEdges returns every service of a project file that extends one
-// service of a base file, directly or through other base files, with the
-// named volumes and networks that it inherits along the way: those of the
-// service, with inherited from the services that extend it.
-func projectEdges(edges []extendEdge, bases map[string]*ExtendedFile, parsed map[string]parsedCompose, file, service string, inherited []string, seen map[string]bool) []extendEdge {
+// service of a base file, directly or through other base files.
+func projectEdges(edges []extendEdge, bases map[string]*ExtendedFile, file, service string, seen map[string]bool) []extendEdge {
 	key := file + "\x00" + service
 	if !readableService(service) || seen[key] {
 		return nil
 	}
 	seen[key] = true
-	inherited = slices.Concat(inherited, parsed[file].serviceUses[service])
 	var out []extendEdge
 	for _, e := range edges {
 		if e.baseFile != file || e.baseService != service {
 			continue
 		}
 		if bases[e.file].extended(e.service) {
-			out = append(out, projectEdges(edges, bases, parsed, e.file, e.service, inherited, seen)...)
+			out = append(out, projectEdges(edges, bases, e.file, e.service, seen)...)
 			continue
 		}
-		e.inherits = inherited
 		out = append(out, e)
 	}
 	return out

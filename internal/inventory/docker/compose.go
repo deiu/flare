@@ -52,9 +52,13 @@ type composeFile struct {
 		// Flare does not know is no parse error of the file.
 		Volumes  yaml.Node `yaml:"volumes"`
 		Networks yaml.Node `yaml:"networks"`
+		Secrets  yaml.Node `yaml:"secrets"`
+		Configs  yaml.Node `yaml:"configs"`
 	} `yaml:"services"`
 	Volumes  yaml.Node `yaml:"volumes"`
 	Networks yaml.Node `yaml:"networks"`
+	Secrets  yaml.Node `yaml:"secrets"`
+	Configs  yaml.Node `yaml:"configs"`
 }
 
 // composeOrder reads the names of the services in file order, which the map
@@ -172,15 +176,19 @@ func parseCompose(r io.Reader) (parsedCompose, error) {
 		p.project.Unread = p.project.Unread || !ok
 		nets, ok := serviceNetworks(&s.Networks)
 		p.project.Unread = p.project.Unread || !ok
-		p.project.Uses = append(p.project.Uses, vols...)
-		p.project.Uses = append(p.project.Uses, nets...)
-		p.serviceUses[name] = sortedUnique(slices.Concat(vols, nets))
+		secrets, ok := serviceRefs(&s.Secrets, "secret:")
+		p.project.Unread = p.project.Unread || !ok
+		configs, ok := serviceRefs(&s.Configs, "config:")
+		p.project.Unread = p.project.Unread || !ok
+		uses := slices.Concat(vols, nets, secrets, configs)
+		p.project.Uses = append(p.project.Uses, uses...)
+		p.serviceUses[name] = sortedUnique(uses)
 	}
 	sort.Slice(p.services, func(i, j int) bool { return p.services[i].Name < p.services[j].Name })
 	for _, top := range []struct {
 		n    *yaml.Node
 		kind string
-	}{{&f.Volumes, "volume:"}, {&f.Networks, "network:"}} {
+	}{{&f.Volumes, "volume:"}, {&f.Networks, "network:"}, {&f.Secrets, "secret:"}, {&f.Configs, "config:"}} {
 		names, ok := mapKeys(top.n)
 		p.project.Unread = p.project.Unread || !ok
 		for _, name := range names {
@@ -199,10 +207,10 @@ var volumeNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // serviceVolumes returns the named volumes that the volumes: of a service
 // uses, as "volume:<name>". A bind mount, an anonymous volume and a tmpfs
-// are no named volume. A source with a variable is known only at run time,
-// so it is kept as a name, and missingNames counts it as undeclared
-// (controller ruling on R707: doubt). ok is false for a shape that Flare
-// does not read.
+// are no named volume. A short source with a variable is a bind mount when
+// variableBind says so; else it is known only at run time, so it is kept as
+// a name, and missingNames counts it as undeclared (controller ruling on
+// R707: doubt). ok is false for a shape that Flare does not read.
 func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 	n = deref(n)
 	switch n.Kind {
@@ -226,7 +234,7 @@ func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 			if !found {
 				src, _, found = strings.Cut(e.Value, ":")
 			}
-			if found && (volumeNameRe.MatchString(src) || strings.Contains(src, "$")) {
+			if found && (volumeNameRe.MatchString(src) || (strings.Contains(src, "$") && !variableBind(src))) {
 				out = append(out, "volume:"+src)
 			}
 		case yaml.MappingNode:
@@ -241,6 +249,55 @@ func serviceVolumes(n *yaml.Node) (out []string, ok bool) {
 			if m.Type == "volume" && (volumeNameRe.MatchString(m.Source) || strings.Contains(m.Source, "$")) {
 				out = append(out, "volume:"+m.Source)
 			}
+		default:
+			ok = false
+		}
+	}
+	return out, ok
+}
+
+// variableBind says whether a volume source with a variable is a bind mount
+// (controller ruling on R707): a volume name never holds "/", so a source
+// with one is a path, and $PWD and $HOME alone are absolute folders.
+func variableBind(src string) bool {
+	switch src {
+	case "$PWD", "${PWD}", "$HOME", "${HOME}":
+		return true
+	}
+	return strings.Contains(src, "/")
+}
+
+// serviceRefs returns the secrets or configs that a service names, in the
+// short form (a name) or the long form (a map with source:), as kind plus
+// the name. ok is false for a shape that Flare does not read.
+func serviceRefs(n *yaml.Node, kind string) (out []string, ok bool) {
+	n = deref(n)
+	switch n.Kind {
+	case 0:
+		return nil, true
+	case yaml.ScalarNode:
+		return nil, n.Tag == "!!null"
+	case yaml.SequenceNode:
+	default:
+		return nil, false
+	}
+	ok = true
+	for _, e := range n.Content {
+		e = deref(e)
+		switch e.Kind {
+		case yaml.ScalarNode:
+			if e.Value != "" {
+				out = append(out, kind+e.Value)
+			}
+		case yaml.MappingNode:
+			var m struct {
+				Source string `yaml:"source"`
+			}
+			if e.Decode(&m) != nil || m.Source == "" {
+				ok = false
+				continue
+			}
+			out = append(out, kind+m.Source)
 		default:
 			ok = false
 		}
@@ -280,7 +337,8 @@ func serviceNetworks(n *yaml.Node) (out []string, ok bool) {
 	return out, ok
 }
 
-// mapKeys returns the keys of a top-level volumes: or networks: map. Every
+// mapKeys returns the keys of a top-level volumes:, networks:, secrets: or
+// configs: map. Every
 // key declares its name, an external: true entry too. ok is false for a
 // shape that Flare does not read.
 func mapKeys(n *yaml.Node) (out []string, ok bool) {
@@ -300,7 +358,9 @@ func mapKeys(n *yaml.Node) (out []string, ok bool) {
 	return out, true
 }
 
-// deref follows a YAML alias.
+// deref follows a YAML alias: a Compose file may share a list or map with an
+// anchor (&x) and an alias (*x), and the alias node itself holds no content,
+// so reading it as it is would miss a use or read a known shape as unread.
 func deref(n *yaml.Node) *yaml.Node {
 	for n.Kind == yaml.AliasNode && n.Alias != nil {
 		n = n.Alias
@@ -326,6 +386,9 @@ func missingNames(uses, declares []string, unread bool) []string {
 	return out
 }
 
+// sortedUnique sorts the names and drops repeats, so that the stored facts
+// of a file and the names in a step do not depend on the order of its
+// services, which a YAML map does not keep.
 func sortedUnique(ss []string) []string {
 	slices.Sort(ss)
 	return slices.Compact(ss)

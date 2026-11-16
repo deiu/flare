@@ -385,10 +385,11 @@ type ComposeRef struct {
 	BaseUnsure bool          `json:"base_unsure,omitempty"`
 	ExtendedBy []string      `json:"extended_by,omitempty"`
 	Users      []ComposeUser `json:"users,omitempty"`
-	// Undeclared names the named volumes and networks that a service of
-	// Files uses and that no file of Files declares at its top level, as
-	// "volume:<name>" or "network:<name>", and "unread" for an entry that
-	// Flare cannot read. Docker refuses such files as a project ("refers to
+	// Undeclared names the named volumes, networks, secrets and configs
+	// that a service of Files uses or inherits through extends and that no
+	// file of Files declares at its top level, as "volume:<name>",
+	// "network:<name>", "secret:<name>" or "config:<name>", and "unread"
+	// for an entry that Flare cannot read. Docker refuses such files as a project ("refers to
 	// undefined volume"), so no command loads them (controller ruling on
 	// R707).
 	Undeclared []string `json:"undeclared,omitempty"`

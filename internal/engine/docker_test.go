@@ -1211,13 +1211,13 @@ func TestACommandNeverRunsAComposeBaseFileAsAProject(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			base := filepath.Join(repo, "docker", "compose.app-base.yml")
+			base := filepath.Join(repo, "docker", "compose.base.yml")
 			writeFile(t, base, "services:\n  app:\n    build:\n      context: .\n      dockerfile: Dockerfile\n    volumes:\n      - node_modules:/app/node_modules\n")
 			writeFile(t, filepath.Join(repo, "docker", "Dockerfile"), "FROM worker:1 AS run\n")
-			extend := "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
-			// deps comes before api in the file, so deps is the service of
+			extend := "    extends:\n      file: docker/compose.base.yml\n      service: app\n"
+			// setup comes before api in the file, so setup is the service of
 			// this file, although api sorts first.
-			writeFile(t, filepath.Join(repo, "compose.yml"), "services:\n  deps:\n"+extend+"  api:\n"+extend+"volumes:\n  node_modules:\n")
+			writeFile(t, filepath.Join(repo, "compose.yml"), "services:\n  setup:\n"+extend+"  api:\n"+extend+"volumes:\n  node_modules:\n")
 			writeFile(t, filepath.Join(repo, "compose.extra.yml"), "services:\n  worker:\n"+extend+"volumes:\n  node_modules:\n")
 			d := &fakeDocker{fs: map[string]string{}}
 			img, dir := dockerImage("worker:1", filepath.Join(root, "images", "worker"))
@@ -1259,7 +1259,7 @@ func TestACommandNeverRunsAComposeBaseFileAsAProject(t *testing.T) {
 			}
 			want := []things.DockerCommand{
 				{Folder: repo, Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
-				{Folder: repo, Command: "docker compose -f 'compose.yml' build --pull 'deps'"},
+				{Folder: repo, Command: "docker compose -f 'compose.yml' build --pull 'setup'"},
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("commands = %+v, want %+v", got, want)

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
@@ -639,7 +641,7 @@ func composeBuild(b *inventory.ComposeRef) ([]DockerCommand, string) {
 func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand, step string) {
 	if c.Base == "" {
 		if len(c.Undeclared) > 0 {
-			return nil, undeclaredStep(c.Files, c.Undeclared)
+			return nil, undeclaredStep(c.Files, c.Undeclared, verb, c.Service)
 		}
 		if cmd, ok := composeService(c, verb); ok {
 			return []DockerCommand{cmd}, ""
@@ -649,7 +651,7 @@ func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand,
 	if !c.BaseUnsure && len(c.Users) > 0 {
 		for _, u := range c.Users {
 			if len(u.Undeclared) > 0 {
-				return nil, undeclaredStep([]string{u.File}, u.Undeclared)
+				return nil, undeclaredStep([]string{u.File}, u.Undeclared, verb, u.Service)
 			}
 			cmd, ok := composeService(inventory.ComposeRef{Files: []string{u.File}, Service: u.Service}, verb)
 			if !ok {
@@ -662,22 +664,51 @@ func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand,
 	return nil, baseStep(c)
 }
 
-// undeclaredStep is the step of a Compose file that uses a named volume or
-// network that the files of its command do not declare (controller ruling
-// on R707): Docker refuses such a file as a project ("refers to undefined
-// volume"), so it gets no command for any of its services.
-func undeclaredStep(files []string, names []string) string {
+// undeclaredStep is the step of a Compose file whose services use or
+// inherit a named volume, network, secret or config that the files of its
+// command do not declare (controller ruling on R707): Docker refuses such a
+// file as a project ("refers to undefined volume"), so it gets no command
+// for any of its services. The step says what the command would have done
+// and for which service, because the card shows no command. A name from
+// the file goes into the words only when it is short and printable: the
+// file is data that Flare does not control.
+func undeclaredStep(files, names []string, verb, service string) string {
+	do := "rebuild"
+	if verb == "up -d" {
+		do = "start"
+	}
+	if !sayable(service) {
+		service = "the service"
+	}
+	what := do + " " + service
 	var words []string
+	unread := false
 	for _, n := range names {
-		kind, name, _ := strings.Cut(n, ":")
 		if n == inventory.ComposeUndeclaredUnread {
-			words = append(words, "a volume or network that Flare cannot read")
+			unread = true
 			continue
 		}
-		words = append(words, "the "+kind+" "+name)
+		kind, name, _ := strings.Cut(n, ":")
+		if sayable(name) {
+			words = append(words, "the "+kind+" "+name)
+		} else {
+			words = append(words, "a "+kind+" whose name Flare does not show")
+		}
 	}
-	return "Flare gives no command for " + strings.Join(files, ", ") + ": it uses " + strings.Join(words, ", ") +
-		" and does not declare it, so Docker does not load it alone. Run the command from the Compose project file that declares it."
+	list := strings.Join(files, ", ")
+	if len(words) == 0 && unread {
+		return "Flare gives no command to " + what + ": " + list + " has a volumes:, networks:, secrets: or configs: entry that Flare cannot read, " +
+			"so Flare cannot tell whether Docker loads the file. Check that entry, then " + what + " with docker compose in the folder of the file."
+	}
+	return "Flare gives no command to " + what + ": " + list + " uses " + strings.Join(words, ", ") +
+		" and does not declare it at the top level, so Docker refuses the file. Declare it in " + list + ", or " + what +
+		" from the Compose project that declares it."
+}
+
+// sayable says whether a name from a Compose file may go into the words of
+// a step: short, valid UTF-8 and printable.
+func sayable(s string) bool {
+	return s != "" && len(s) <= 128 && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // baseStep is the step of a service of a base file of extends that gets no

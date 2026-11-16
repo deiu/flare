@@ -23,8 +23,8 @@ func TestParseComposeReadsExtends(t *testing.T) {
 		want    ComposeService
 	}{
 		{"a service of the same file", "app", ComposeService{Name: "w", Extends: true, ExtendsService: "app"}},
-		{"a map with a file", "{file: docker/compose.app-base.yml, service: app}",
-			ComposeService{Name: "w", Extends: true, ExtendsFile: "docker/compose.app-base.yml", ExtendsService: "app"}},
+		{"a map with a file", "{file: docker/compose.base.yml, service: app}",
+			ComposeService{Name: "w", Extends: true, ExtendsFile: "docker/compose.base.yml", ExtendsService: "app"}},
 		{"a map with no file", "{service: app}", ComposeService{Name: "w", Extends: true, ExtendsService: "app"}},
 		{"a list", "[app]", ComposeService{Name: "w", Extends: true, ExtendsUnread: true}},
 		{"a file of another shape", "{file: [a], service: app}", ComposeService{Name: "w", Extends: true, ExtendsUnread: true}},
@@ -50,8 +50,8 @@ func TestParseComposeReadsExtends(t *testing.T) {
 // that extend it, one for each project file, the first in file order.
 func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 	const (
-		base       = "services:\n  app:\n    build:\n      context: .\n    volumes:\n      - node_modules:/app/node_modules\n  other:\n    image: other:1\n"
-		extendsApp = "    extends:\n      file: docker/compose.app-base.yml\n      service: app\n"
+		base       = "services:\n  app:\n    build:\n      context: .\n    volumes:\n      - node_modules:/app/node_modules\n  other:\n    image: other:1\n    volumes:\n      - cache:/cache\n"
+		extendsApp = "    extends:\n      file: docker/compose.base.yml\n      service: app\n"
 		declares   = "volumes:\n  node_modules:\n"
 	)
 	tests := []struct {
@@ -63,53 +63,59 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 	}{
 		{"two project files, the first service of each in file order",
 			map[string]string{
-				"compose.yml":       "services:\n  deps:\n" + extendsApp + "  api:\n" + extendsApp + declares,
+				"compose.yml":       "services:\n  setup:\n" + extendsApp + "  api:\n" + extendsApp + declares,
 				"compose.extra.yml": "services:\n  worker:\n" + extendsApp + declares,
 			},
 			inventory.ComposeRef{
-				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.extra.yml", "compose.yml"},
-				Users: []inventory.ComposeUser{{File: "compose.extra.yml", Service: "worker"}, {File: "compose.yml", Service: "deps"}},
+				Base: "docker/compose.base.yml", ExtendedBy: []string{"compose.extra.yml", "compose.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.extra.yml", Service: "worker"}, {File: "compose.yml", Service: "setup"}},
 			}},
 		// The mark is per service (controller ruling on R707): a service
 		// that no file extends keeps the command of its own file.
 		{"a service of the file that no file extends keeps its own build",
-			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: docker/compose.app-base.yml\n      service: other\n"},
+			map[string]string{"compose.yml": "services:\n  setup:\n    extends:\n      file: docker/compose.base.yml\n      service: other\n"},
 			inventory.ComposeRef{}},
 		{"an extends whose service Flare cannot read marks every service of the file",
-			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: docker/compose.app-base.yml\n      service: ${SERVICE}\n"},
-			inventory.ComposeRef{Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"}}},
+			map[string]string{"compose.yml": "services:\n  setup:\n    extends:\n      file: docker/compose.base.yml\n      service: ${SERVICE}\n"},
+			inventory.ComposeRef{Base: "docker/compose.base.yml", ExtendedBy: []string{"compose.yml"}}},
 		{"a project file that reaches the base through another base file",
 			map[string]string{
-				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
-				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.app-base.yml\n      service: app\n",
+				"compose.yml":            "services:\n  setup:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
+				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.base.yml\n      service: app\n",
 			},
 			inventory.ComposeRef{
-				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
-				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps"}},
+				Base: "docker/compose.base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "setup"}},
 			}},
 		// A project file is checked with the named volumes of the service
 		// that it extends, through every file of the chain (controller
 		// ruling on R707): Docker refuses it when it does not declare them.
 		{"a project file that does not declare the volume of the base service",
-			map[string]string{"compose.yml": "services:\n  deps:\n" + extendsApp},
+			map[string]string{"compose.yml": "services:\n  setup:\n" + extendsApp},
 			inventory.ComposeRef{
-				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"compose.yml"},
-				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps", Undeclared: []string{"volume:node_modules"}}},
+				Base: "docker/compose.base.yml", ExtendedBy: []string{"compose.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "setup", Undeclared: []string{"volume:node_modules"}}},
+			}},
+		{"a project file that does not declare the volume of its other extends",
+			map[string]string{"compose.yml": "services:\n  setup:\n" + extendsApp + "  helper:\n    extends:\n      file: docker/compose.base.yml\n      service: other\n" + declares},
+			inventory.ComposeRef{
+				Base: "docker/compose.base.yml", ExtendedBy: []string{"compose.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "setup", Undeclared: []string{"volume:cache"}}},
 			}},
 		{"a project file that does not declare the volume of a service in the chain",
 			map[string]string{
-				"compose.yml":            "services:\n  deps:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
-				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.app-base.yml\n      service: app\n    volumes:\n      - cache:/cache\n",
+				"compose.yml":            "services:\n  setup:\n    extends:\n      file: docker/compose.mid.yml\n      service: mid\n" + declares,
+				"docker/compose.mid.yml": "services:\n  mid:\n    extends:\n      file: compose.base.yml\n      service: app\n    volumes:\n      - cache:/cache\n",
 			},
 			inventory.ComposeRef{
-				Base: "docker/compose.app-base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
-				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "deps", Undeclared: []string{"volume:cache"}}},
+				Base: "docker/compose.base.yml", ExtendedBy: []string{"docker/compose.mid.yml"},
+				Users: []inventory.ComposeUser{{File: "compose.yml", Service: "setup", Undeclared: []string{"volume:cache"}}},
 			}},
 		{"an extends: file: that Flare cannot read makes the base file unsure",
-			map[string]string{"compose.yml": "services:\n  deps:\n    extends:\n      file: ${BASE}\n      service: app\n"},
-			inventory.ComposeRef{Base: "docker/compose.app-base.yml", BaseUnsure: true, ExtendedBy: []string{"compose.yml"}}},
+			map[string]string{"compose.yml": "services:\n  setup:\n    extends:\n      file: ${BASE}\n      service: app\n"},
+			inventory.ComposeRef{Base: "docker/compose.base.yml", BaseUnsure: true, ExtendedBy: []string{"compose.yml"}}},
 		{"an extends of the same file makes no base file",
-			map[string]string{"compose.yml": "services:\n  deps:\n    image: deps:1\n  web:\n    extends: deps\n"},
+			map[string]string{"compose.yml": "services:\n  setup:\n    image: setup:1\n  web:\n    extends: setup\n"},
 			inventory.ComposeRef{}},
 	}
 	img := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
@@ -119,7 +125,7 @@ func TestABaseFileOfExtendsGivesTheBuildToItsProjectServices(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files := map[string]string{"docker/compose.app-base.yml": base, "docker/Dockerfile": "FROM node:22\n"}
+			files := map[string]string{"docker/compose.base.yml": base, "docker/Dockerfile": "FROM node:22\n"}
 			for p, body := range tt.files {
 				files[p] = body
 			}
@@ -296,6 +302,17 @@ func TestAComposeFileThatUsesAnUndeclaredVolumeIsNoProject(t *testing.T) {
 		// (controller ruling on R707: doubt).
 		{"volume and network names with a variable", map[string]string{"compose.yml": web + "    volumes:\n      - ${VOL}:/data\n      - $CACHE:/cache\n    networks:\n      - ${NET}\nvolumes:\n  ${VOL}:\n"},
 			[]string{"network:${NET}", "volume:$CACHE", "volume:${VOL}"}},
+		// A path with a variable is a bind mount: a volume name holds no
+		// "/", the command runs in its folder, and HOME is absolute.
+		{"bind mounts with a variable", map[string]string{"compose.yml": web + "    volumes:\n      - ${PWD}:/app\n      - $PWD:/app2\n      - $HOME/x:/y\n      - ${PWD}/src:/src\n      - ${SRC:-./src}:/src2\n      - ${HOME}/.aws:/root/.aws:ro\n"}, nil},
+		{"an undeclared secret", map[string]string{"compose.yml": web + "    secrets:\n      - api_key\n"}, []string{"secret:api_key"}},
+		{"an undeclared config in the long form", map[string]string{"compose.yml": web + "    configs:\n      - source: app_conf\n        target: /etc/app.conf\n"}, []string{"config:app_conf"}},
+		// A project file inherits the volumes of the services that it
+		// extends, so Docker refuses it for every service.
+		{"a plain service of a file that extends a base with an undeclared volume", map[string]string{
+			"compose.yml":             web + "  setup:\n    extends:\n      file: docker/compose.base.yml\n      service: app\n",
+			"docker/compose.base.yml": "services:\n  app:\n    image: app:1\n    volumes:\n      - node_modules:/app/node_modules\n",
+		}, []string{"volume:node_modules"}},
 		{"a volumes entry that Flare cannot read", map[string]string{"compose.yml": web + "    volumes: 3\n"}, []string{inventory.ComposeUndeclaredUnread}},
 	}
 	img := Image{ID: "sha256:node", Tags: []string{"node:22"}, Digests: []string{"node@sha256:aaa"}, Digest: "sha256:aaa"}
