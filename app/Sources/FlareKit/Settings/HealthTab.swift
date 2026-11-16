@@ -28,12 +28,14 @@ struct HealthTab: View {
 
     private func content(page: HealthPage, now: Date) -> some View {
         // The whole tab is one scroll, as tall as its content up to its
-        // cap, so a short page gives a short window. The Settings window
-        // takes the height of the tab when the tab shows and does not grow
-        // later (ruling R296), and a scan can then add lines anywhere in the
+        // cap, so a short page gives a short window. R296 saw a Settings
+        // window that takes the height of the tab when the tab shows and
+        // does not grow later, and a scan can then add lines anywhere in the
         // tab: the feed line, the causes of old data, "Scan now", the
         // footer error. The scroll then takes the height of the window and
-        // scrolls, so no line is cut or drawn over (R380). One scroll for
+        // scrolls, so no line is cut or drawn over (R380). On macOS 15 the
+        // window follows the tab's minimum height instead, so it opens at
+        // the tab's height and grows with it up to the cap (R676). One scroll for
         // the whole tab, not one for the parts below the last scan: a clear
         // page has no parts, and a growth taller than the parts would still
         // run past the bottom.

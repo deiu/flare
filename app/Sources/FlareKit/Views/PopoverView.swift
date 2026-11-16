@@ -638,10 +638,13 @@ struct FooterNote: View {
 /// it has laid out its rows.
 ///
 /// With `shrinks`, it also takes less height when its container has less,
-/// and scrolls in that height. The Health tab needs this: the Settings
-/// window takes the height of a tab when the tab shows and does not grow
-/// later (ruling R296), so when the tab grows, the tab must give up height,
-/// and only a scroll can do so without hiding words (R380).
+/// and scrolls in that height. The Health tab needs this: R296 saw a
+/// Settings window that takes the height of a tab when the tab shows and
+/// does not grow later, so when the tab grows there, the tab must give up
+/// height, and only a scroll can do so without hiding words (R380). Its
+/// minimum size is still its full height (R676): on macOS 15 the Settings
+/// window sizes only by the minimum and maximum of its content, so it opens
+/// at the tab's height and follows the tab up to the cap.
 /// The popover keeps the fixed height: its window sizes to its content, and
 /// a height that gives way would let that window keep a height that the
 /// content does not need.
@@ -691,8 +694,12 @@ private struct CappedHeight: Layout {
         var height = min(max(ideal.height, 1), maxHeight + base)
         // The ideal height stays the capped one with `shrinks` too, so a
         // window that sizes to its content gets the same height either way;
-        // only a smaller offer makes the scroll smaller.
-        if shrinks, let offered = proposal.height {
+        // only a smaller offer makes the scroll smaller. An offer of 0 is
+        // the question for the minimum size, and it gets the full height
+        // too (R676): on macOS 15 the Settings window takes no ideal size,
+        // only its content's minimum and maximum, so a minimum of 1 point
+        // let it keep a short restored frame and the tab scrolled in it.
+        if shrinks, let offered = proposal.height, offered > 0 {
             height = max(min(height, offered), 1)
         }
         return CGSize(width: ideal.width, height: height)

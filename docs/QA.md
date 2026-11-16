@@ -890,6 +890,16 @@ On 2026-11-12 the owner decided: "Keep the progress when notifs are off." While 
 
 Tell the agent what looks wrong.
 
+## 4af. Settings window on macOS 15, please verify
+
+On 2026-11-16 the owner saw the Settings window open on the Health tab at about 336 points in all, with the tab scrolled inside it, on macOS 15.5. macOS restored a short saved frame, and the Health tab accepted any height. An agent fixed it (ruling R676) and checked it with a probe app that has a real Settings scene on macOS 15.5, and with a test window. Do the steps with the installed app on the macOS 15 Mac, and then step 1 on macOS 26.
+
+1. **Health opens at its height.** With a footer line in the popover (for example "Docker was not running: images not checked"), click the footer link. The Settings window opens on Health at the height of the page, at most about 590 points of content. It is not a short window with the page scrolled inside it. Close the window and click the link again: the same height.
+2. **From another tab.** Open Settings with the gear on General, then click Health. The window takes the height of the Health page. Go back to General: the window takes the height of General.
+3. **A scan while it shows.** Keep Health open and press "Scan now" in it. When a line comes or goes, the window follows the page, up to about 590 points; a longer page scrolls inside the window, and no line is cut.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
