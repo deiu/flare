@@ -1,6 +1,6 @@
 ---
 name: inventory-stays-on-the-mac
-subject: Network requests, logs and files written by the pipeline, the engine and the harness.
+subject: Network requests, logs and files written by the pipeline, the engine, the app and the harness.
 requirement: >
   The pipeline sends requests only to the source URLs and the upload endpoint
   in its configuration, with nothing about the Mac; it uploads only the feed
@@ -10,7 +10,7 @@ requirement: >
   sends what it found on the Mac. The one exception is agent access (engine design 12):
   the MCP server gives the findings to the user's local agent, only after a
   person turns access on in a terminal, or in the Flare app's confirmation
-  dialog (R189, R191), and every answer carries the privacy note. Only the
+  dialog (R189, R191), and every answer carries the privacy note. The app sends requests only to the feed (through the engine) and to the update address, and the update check sends nothing about the Mac. Only the
   harness runs reference tools that send package lists to their own
   services, and only when someone starts it. Private names
   (the owner's repos, apps, packages) never go into a file in Git: layer 3

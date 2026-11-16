@@ -81,6 +81,14 @@ if [ -z "$sign_update" ] || [ ! -x "$sign_update" ]; then
 	exit 1
 fi
 
+# The account of the Sparkle key in the login keychain. After a key rotation
+# it is not Sparkle's default, so sign_update must be told which key to use.
+account="$(plutil -extract ed_account raw -o - release/config.json 2>/dev/null)" || account=""
+if [ -z "$account" ]; then
+	echo "error: release/config.json has no ed_account" >&2
+	exit 1
+fi
+
 # The identity of the build (scripts/build-app.sh): the .dmg is signed with
 # the same Developer ID as the app, so the record names one certificate.
 identity="$(security find-identity -v -p codesigning |
@@ -146,10 +154,9 @@ echo "$assessment" | grep -q "source=Notarized Developer ID" || {
 
 # Step 7: the Sparkle signature, of the stapled file, because stapling changes
 # the bytes and Sparkle checks the bytes that it downloads. The key stays in
-# the login keychain. sign_update is called with no --account: ed_account of
-# release/config.json is "ed25519", Sparkle's default account, and the Sparkle
-# facts of the pinned version are not confirmed yet.
-signed="$("$sign_update" "$dmg")"
+# the login keychain, in the account that ed_account of release/config.json
+# names (Sparkle 2.6.4 takes --account on sign_update).
+signed="$("$sign_update" --account "$account" "$dmg")"
 signature="$(echo "$signed" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' | head -n 1)"
 length="$(echo "$signed" | sed -n 's/.*length="\([0-9]*\)".*/\1/p' | head -n 1)"
 size="$(wc -c <"$dmg" | tr -d ' ')"

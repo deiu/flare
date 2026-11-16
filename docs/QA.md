@@ -213,7 +213,7 @@ Stage 1 is the menu bar app (`docs/superpowers/specs/2026-11-05-app-stages-desig
 
 After the popover redesign (section 4o) the sections Today, This week and Later, "In your code" and the progress line of stage 2 are gone. Steps 5, 6 and 30 were written for the stage 1 popover: read them with section 4o (the tabs Urgent, High and Low, the card, "Then" and the whole list).
 
-1. Run `make app` (or `scripts/build-app.sh`). It prints the bundle path, the version (0.1.0), the build number, the commit, the signing identity, the feed (`feed:`: the feed URL and where it came from; with no override it is `https://feed.flarescan.dev/ (from trust.json)`; "development fallback: the local feed folder" shows only when `trust.json` has no URL; section 4d) and the notarization result. It signs with your "Apple Development" identity, or ad hoc when it finds none. Every build signs the app and the engine with the hardened runtime (ruling R236), so after the first such build check that one scan and the Go call check still work. The app's `--app` path trusts a program that your "Apple Development" identity signs (ruling R236). In Keychain Access, open the private key of that identity, and on the Access Control tab check that codesign asks before it uses the key; if it does not ask, any program that runs as you can sign itself as Flare. For a notarized build, store the notary credentials once with `xcrun notarytool store-credentials flare-notary --apple-id <apple id> --team-id 9NH9RD9DM5`, then run `make notarize`. It uploads the app to Apple and uses your personal Developer ID only.
+1. Run `make app` (or `scripts/build-app.sh`). It prints the bundle path, the version (the newest tag `v<x.y.z>`, else 0.0.0), the build number, the commit, the signing identity, the feed (`feed:`: the feed URL and where it came from; with no override it is `https://feed.flarescan.dev/ (from trust.json)`; "development fallback: the local feed folder" shows only when `trust.json` has no URL; section 4d) and the notarization result. It signs with your "Apple Development" identity, or ad hoc when it finds none. Every build signs the app and the engine with the hardened runtime (ruling R236), so after the first such build check that one scan and the Go call check still work. The app's `--app` path trusts a program that your "Apple Development" identity signs (ruling R236). In Keychain Access, open the private key of that identity, and on the Access Control tab check that codesign asks before it uses the key; if it does not ask, any program that runs as you can sign itself as Flare. For a notarized build, store the notary credentials once with `xcrun notarytool store-credentials flare-notary --apple-id <apple id> --team-id 9NH9RD9DM5`, then run `make notarize`. It uploads the app to Apple and uses your personal Developer ID only.
 2. After `make app`, run `make install`. It quits Flare, removes `/Applications/Flare.app`, copies `build/Flare.app` there with `ditto` and opens it. It does not build. The same steps by hand: quit Flare (press the power button at the right of the popover header, or run `killall Flare`), then `rm -rf /Applications/Flare.app`, then `ditto build/Flare.app /Applications/Flare.app`, and open it. Do not copy it over the old app: macOS then stops the engine with "Code Signature Invalid" (the app says that the scan stopped on signal 9). If macOS blocks it, open it from System Settings, Privacy & Security.
 3. Look at the menu bar icon. It is a sharp 4-point spark with a solid trail that falls to the bottom left and fades toward its tail (R423, R425). Before the first result it is dim (R424). With nothing due today it is the plain glyph. With things due today it has an orange dot at the top right of the spark, and no count: VoiceOver reads the count. Check that the glyph takes the menu bar color, in a light menu bar and in a dark menu bar (ruling R126); section 4c, step 31, has the full list.
 4. Click the icon. The popover opens. Check its height in the real menu bar window.
@@ -904,6 +904,36 @@ On 2026-11-16 the owner asked for a "Check again" button on the card, so that a 
 8. **The time of a check of the code area** (spec 7). Press "Check again" on a repo with your usual code folders. Tell the agent when it takes much longer than a few seconds, and from which folder.
 
 Tell the agent what looks wrong, with a screenshot.
+
+## 4ae. Releases, please verify
+
+On 2026-11-16 the owner asked for a homepage, a download and updates in the app (spec `docs/superpowers/specs/2026-11-16-releases-design.md`, rulings R677 to R683 and R708, procedure `docs/RELEASES.md`). An agent built the release tool, the skill `/release`, the homepage and Sparkle in the app with fake S3 servers, test keys and fake tools. It never ran the app, notarized, uploaded or sent a request to Cloudflare or Apple. Everything below is yours.
+
+### Part A. Once, before the first release
+
+1. **The bucket.** In the Cloudflare dashboard make the R2 bucket `flare-downloads` and connect the domain `downloads.flarescan.dev`.
+2. **The token.** Make an API token for that bucket only. Put it in the key file with the mode 600: `cd ~/Library/Application\ Support && mkdir -p flare-release && cd flare-release && (umask 077; printf 'access_key_id=%s\nsecret_access_key=%s\n' '<id>' '<secret>' > r2.credentials)`. Never use the key file of the feed.
+3. **The Cache Rule.** Make a Cache Rule for `downloads.flarescan.dev` that keeps the cache headers of the bucket, as in section 4f, step 6: Eligible for cache; Edge TTL "Use cache-control header if present, use default Cloudflare caching behavior if not"; Browser TTL "Respect origin TTL".
+4. **The Sparkle key.** Run `generate_keys` once (`app/.build/artifacts/sparkle/Sparkle/bin/generate_keys`; run `swift build --package-path app` first if the tool is missing). Give the public key to the agent, who puts it in `release/config.json` and commits it. Then run `generate_keys -x <file>`, keep the file in your password manager, delete the file, and run `generate_keys -f <file>` on the backup Mac.
+5. **Apple.** Check that "Developer ID Application" of team `9NH9RD9DM5` is in the keychain (`security find-identity -v -p codesigning`), and run `xcrun notarytool store-credentials flare-notary` once.
+6. **The account ID.** Check that `account_id` in `release/config.json` is the one of your Cloudflare account.
+7. **The tool.** Run `make release-tool` and `bin/flare-release check`. It sends no request and says what is missing.
+
+### Part B. The first release
+
+1. **Run `/release`.** It checks this Mac, proposes `0.1.0`, shows the notes and waits for your "go". After the "go" it builds, notarizes, uploads and checks each address. It must name the step that stopped when one fails, and, for a failed upload, which files are in the bucket. Run `/release` again after a failure: nothing is built again, and the files that are there are skipped.
+2. **Create the Pages project** only now (the skill tells you): folder `site/`, branch `main`, domain `flarescan.dev`. A push before the first `.dmg` exists would deploy a button that points to a missing file.
+3. **The homepage.** It loads with no third-party request: the network panel of the browser shows only `flarescan.dev` and `downloads.flarescan.dev`. With "Reduce motion" on in macOS, nothing moves. With JavaScript off, everything shows. Check its words and spacing, which are a draft for you.
+4. **The download.** The button opens `Flare.dmg`, and the app installs by drag to Applications. Gatekeeper opens it with no warning.
+5. **The notarization of the `.dmg`.** `spctl -a -t open --context context:primary-signature -v build/release/<version>/Flare-<version>.dmg` says `source=Notarized Developer ID`.
+6. **The certificate.** The leaf certificate that `codesign -d --extract-certificates` writes parses in `prepare` (the release does not stop at that step).
+7. **A local build.** `make app` makes an app that starts and has no update line and no controls in About (it also proves that the hardened runtime loads Sparkle). On a Mac with no signing identity, the ad hoc build also starts (R708).
+8. **An update.** An older release build sees the newer appcast, the popover shows "Flare <version> is ready." with "Update…", and Flare updates itself only after you press "Install Update".
+9. **The windows.** A scheduled check shows the popover line and no window. "Update…" (the bottom line), the gear item and "Check for updates" in About bring Sparkle's window in front of other apps. The About button is dimmed while a check runs.
+10. **An update while a scan runs.** Start a scan, then install an update. Flare starts again and the next scan works (the engine database stays).
+11. **The headers.** `curl -sI https://downloads.flarescan.dev/Flare-<version>.dmg`, `.../Flare.dmg`, `.../appcast.xml` and `.../notes/<version>.html` show the cache headers of `docs/RELEASES.md` section 4: `max-age=31536000, immutable`, `max-age=300`, `max-age=300` and `max-age=3600`. The browser cache of the zone must not replace them.
+
+Tell the agent what looks wrong.
 
 ## 4af. Settings window on macOS 15, please verify
 

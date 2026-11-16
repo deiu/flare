@@ -114,7 +114,7 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 			t.Fatal(err)
 		}
 	}
-	e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": "ed25519", "ed_public_key": "PUBLICKEYBASE64="}`)
+	e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": "flare-2", "ed_public_key": "PUBLICKEYBASE64="}`)
 	e.write(".gitignore", "/build/\n")
 	e.git("init", "-q")
 	e.git("add", ".")
@@ -238,6 +238,13 @@ func TestReleaseBuildRunsItsStepsInOrder(t *testing.T) {
 	final, err := os.ReadFile(e.path(dmg))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// After a key rotation the account is not Sparkle's default, so the
+	// signature must come from the account of the config.
+	for _, line := range log {
+		if strings.HasPrefix(line, "sign_update") && !strings.Contains(line, "--account flare-2 ") {
+			t.Errorf("sign_update was not given the account of release/config.json: %q", line)
+		}
 	}
 	if signed != sha256Hex(final) {
 		t.Errorf("sign_update signed %s, the final .dmg is %s", signed, sha256Hex(final))

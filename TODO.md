@@ -75,8 +75,15 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 - Built and reviewed on 2026-11-16: Tasks 0 to 12 of `docs/superpowers/plans/2026-11-16-ui-redesign.md` (the system font and four text styles, the three button looks and one row, the gear menu and the keys, one bottom line, the calm detail view, the Docker group with one open entry, the folded repo plan, the grouped Settings forms, Agent Access with one setup at a time, the Health verdict, the sources in About, the notification sound and words, the step control on the card, and the light appearance of Task 1b). Rulings R690 to R706 are in `docs/superpowers/rulings.md`, section "UI redesign (2026-11-16)". The owner's approval and each changed decision are in `docs/DECISIONS.md` section 3 and section 4, item 32.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4ah (20 parts; part 3 is the menu bar glyph in the crossed light and dark cases, part 11 the Settings pane heights on macOS 15).
-- **Owner decision:** Task 13, the plan in a window (R705), is not built. Decide after 4ah part 20. Release Task 2 is built (the "Updates" group of About and `BottomMessage.update` wired to `UpdateModel`, with no driver until release Task 3); the homepage polish of release Task 11 comes later; the site pictures in `site/images/` are drawn from the redesigned app, still dark.
+- **Owner decision:** Task 13, the plan in a window (R705), is not built. Decide after 4ah part 20. Release Task 2 is built (the "Updates" group of About and `BottomMessage.update` wired to `UpdateModel`, and `SparkleUpdater` drives it in a release build, release Task 3); the homepage polish of release Task 11 comes later; the site pictures in `site/images/` are drawn from the redesigned app, still dark.
 - Left, small: the parameters `capBase` and `shrinks` of `CappedScroll` are unused (one commit that removes them); `Theme.tokens` is a hand-kept list; the comment in `AppearanceSetting.swift` should cite R706; two light fills are not in the contrast test; the render folder test leaves two empty temp folders each run; `rotateSecretsNote` has no test that ties it to `finding.RotateNote`; `router.docker` is reset only in `openCardDetails`; the Docker entry open state redraws the whole popover.
+
+## 3g. Releases: built up to the docs, waiting for the owner
+
+- Built on 2026-11-16: the plan `docs/superpowers/plans/2026-11-16-releases.md`, Tasks 1 to 9 (the update keys of a release build, Sparkle in the app, the record and the appcast, the upload tool, the homepage in `site/`, the release build script, the skill `/release` and `docs/RELEASES.md`). Rulings R677 to R683 and R708.
+- **Owner:** the one-time steps and the first release, `docs/QA.md` section 4ae (Part A, then Part B). Make the Pages project only after the first upload.
+- **Not built:** Task 10, the Intel build (R685), has not started. The words of the homepage (spec 4) are a draft for the owner.
+- **Owner decision:** whether `docs/conventions/inventory-stays-on-the-mac.md` also names `flare-release` (`docs/DECISIONS.md` section 4, item 33).
 
 ## 4. The owner's checks and the watch list
 

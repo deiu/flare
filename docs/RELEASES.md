@@ -1,0 +1,206 @@
+# Releases: how Flare is released
+
+Spec: `docs/superpowers/specs/2026-11-16-releases-design.md`. Rulings: R677 to
+R683 and R708 in `docs/superpowers/rulings.md`. The owner's live check is
+`docs/QA.md` section 4ae. Each decision has a mark: **(owner)**, **(my call)**
+or **(builder)**.
+
+## 1. What a release is
+
+- The owner builds and notarizes on their own Mac, and starts it with the
+  Claude Code skill `/release` (`.claude/skills/release/SKILL.md`) **(owner)**.
+- The homepage is `https://flarescan.dev/`, built from the folder `site/` by
+  Cloudflare Pages **(my call)**.
+- The files of a release are in the R2 bucket `flare-downloads`, behind
+  `https://downloads.flarescan.dev/` **(my call)**:
+  - `Flare-<version>.dmg`, the `.dmg` of one version, kept for ever.
+  - `Flare.dmg`, the newest `.dmg`. The homepage button links to it.
+  - `appcast.xml`, Sparkle's release file. The app reads it.
+  - `notes/<version>.html`, the notes of one version.
+- Only a release build checks for updates. A local build (`make app`) has no
+  `SUFeedURL` and no `SUPublicEDKey`, so it shows no update line and no update
+  controls **(my call, R677)**.
+- Sparkle sends nothing about the Mac. Its system profile is off, and the
+  check carries only what any HTTP client sends **(my call)**.
+
+## 2. The owner's one-time steps
+
+Step by step, with the checks, in `docs/QA.md` section 4ae, Part A **(owner
+does them)**:
+
+1. Make the R2 bucket `flare-downloads`, connect the domain
+   `downloads.flarescan.dev`, and make an API token for that bucket only. Put
+   it in `~/Library/Application Support/flare-release/r2.credentials` with the
+   mode 600 (the format of `internal/upload/credentials.go`). The release never
+   uses the feed's key file.
+2. Add a Cache Rule for `downloads.flarescan.dev` that respects the cache
+   headers of the bucket (like the rule for `feed.`, `docs/QA.md` section 4f,
+   step 6). Without it the zone's browser cache of 4 hours replaces the short
+   times below.
+3. Make the Sparkle key with `generate_keys`, give the public key to the agent
+   for `release/config.json`, then export it once with `generate_keys -x`,
+   keep the file in the password manager, delete the file, and import it on the
+   backup Mac with `generate_keys -f`.
+4. Check that "Developer ID Application" of team `9NH9RD9DM5` is in the
+   keychain, and make the notary profile once: `xcrun notarytool
+   store-credentials flare-notary`.
+5. Check the account ID in `release/config.json`.
+6. After the first release only: make the Pages project (folder `site/`,
+   branch `main`, domain `flarescan.dev`). A push before the first `.dmg`
+   exists would deploy a button that points to a missing file.
+
+## 3. The release procedure
+
+Run `/release` in Claude Code. It does the ten steps of spec 6 **(owner)**:
+
+1. Check this Mac: clean tree, branch `main`, `make check`, the tools, the
+   identity, the notary profile and the Sparkle key. One line for each missing
+   part, then stop.
+2. Read the last tag `v<x.y.z>` and propose the next version. The owner
+   confirms the number. The first release is `0.1.0`.
+3. Write the notes from `git log` to `build/release/<version>/notes.txt`: one
+   line for each feature or important change, one line "Bug fixes".
+4. Show the version and the notes. Wait for the owner's "go". Nothing leaves
+   the Mac before it.
+5. to 7. `scripts/release-build.sh <version>`: the notarized app, the `.dmg`
+   (signed, notarized, stapled), the Sparkle signature of the stapled `.dmg`,
+   then `bin/flare-release prepare`. The files are in the git-ignored
+   `build/release/<version>/`, so a failed build leaves the tree clean.
+8. and 9. `bin/flare-release upload --version <version>`: the four files in
+   this order, `Flare-<version>.dmg`, `notes/<version>.html`, `Flare.dmg`,
+   then `appcast.xml` last, so that no app sees a version whose file is
+   missing. Then a HEAD request to each public address.
+10. Copy the record and the notes into `release/`, update the version line of
+    `site/index.html` (`bin/flare-release site`), commit "Release Flare
+    <version>", tag `v<version>` on the built commit (R679), push the commit
+    and the tag. The push deploys the homepage.
+
+The version is an argument of the build because the tag is made last (R677).
+`CFBundleVersion` is the commit count of `main`, which Sparkle compares as the
+build number.
+
+### A rerun
+
+- When `build/release/<version>/appcast.xml` exists, the release is prepared.
+  `scripts/release-build.sh` refuses it, and `/release` goes to step 8.
+- A folder with no `appcast.xml` is from a build that stopped. It is built
+  again; `notes.txt` stays.
+- The upload skips a versioned file that has the same bytes in the bucket, and
+  stops before any upload when the bytes differ (R680). It refuses a bucket
+  whose `appcast.xml` names a higher build.
+- A failed upload leaves the bucket as it was after the last file that went up.
+  A release is live only when `appcast.xml` is in the bucket.
+
+## 4. Cache headers (R680, builder)
+
+| File | Cache-Control | Content-Type |
+|---|---|---|
+| `Flare-<version>.dmg` | `public, max-age=31536000, immutable` | `application/x-apple-diskimage` |
+| `notes/<version>.html` | `public, max-age=3600` | `text/html; charset=utf-8` |
+| `Flare.dmg` | `public, max-age=300` | `application/x-apple-diskimage` |
+| `appcast.xml` | `public, max-age=300` | `application/xml` |
+
+After the upload, a versioned file needs the status 200 and its length.
+`Flare.dmg` and `appcast.xml` need 200 only, because the edge may hold the copy
+of the last release for up to 5 minutes. The requests carry the User-Agent
+`flare-release`.
+
+## 5. Keys and rotation
+
+- The Sparkle private key is in the login keychain of the work Mac. It never
+  goes in the repo. The public key and the account name are in the committed
+  `release/config.json` (`ed_public_key`, `ed_account`; the first account is
+  `ed25519`, Sparkle's default) **(my call, R677)**.
+- The backup Mac holds the same key, imported with `generate_keys -f`. To make a
+  release there it also needs the Developer ID identity, the notary profile and
+  the R2 key file **(owner)**.
+- The release record `release/releases.json` keeps, for each release, the
+  certificate and the EdDSA key that it used. `prepare` refuses a release whose
+  version or build is not higher, whose team is not the config team, or that
+  changes both the certificate and the EdDSA key against the last release
+  (R679) **(my call)**.
+- Rotation: `/release rotate`. It makes a new key (`generate_keys --account
+  flare-<n>`), puts the public key and account in `release/config.json`,
+  commits that as "Rotate the Sparkle key", and then makes a normal release
+  signed with the new key. `scripts/release-build.sh` passes the account of
+  `release/config.json` to `sign_update`. Export the new key once and keep it
+  (step 3 of section 2).
+- A renewal of the Developer ID certificate is a release of its own, with the
+  same EdDSA key.
+- A change of the team is refused. The company identity (team `X836BQV3KR`) is
+  never used.
+
+### The Sparkle rule, as confirmed for 2.6.4 (builder)
+
+Source: the 2.6.4 headers and checkout (`Sparkle/SUUpdateValidator.m`,
+`Autoupdate/AppInstaller.m`) and sparkle-project.org.
+
+- The documentation says that an app that is signed with a Developer ID and has
+  an EdDSA key can rotate keys by an update that changes the Apple code signing
+  certificate or the EdDSA key, but not both. It also says that a lost EdDSA key
+  can be replaced this way.
+- What 2.6.4 does with a full app update in a `.dmg`: it accepts the update when
+  either the EdDSA signature verifies with the old app's public key, or the new
+  app's code signature is valid and satisfies the designated requirement of the
+  old app. One of the two may fail; that is the rotation.
+- When the new app has another EdDSA key and the old key does not verify, the
+  archive must verify with the new key, else Sparkle refuses it.
+- An update that removes the EdDSA key is refused.
+- A binary delta and a `.pkg` must verify the EdDSA signature before extraction,
+  so they cannot rotate the key. Flare ships neither.
+- The Sparkle site also describes `SUVerifyUpdateBeforeExtraction`. That key is
+  not in the 2.6.4 source, so the condition does not apply to Flare.
+- Sparkle compares the designated requirement of the old app, not "the same
+  certificate". For a Developer ID app it normally names the identifier and the
+  team, so a renewed certificate of the same team should pass. The release tool
+  refuses "both changed" anyway; that is the safe side.
+
+## 6. Sparkle 2.6.4 facts for the build (builder)
+
+- The package is pinned with `exact: "2.6.4"` in `app/Package.swift` (revision
+  `0ef1ee0220239b3776f433314515fd849025673f`). Only the `Flare` target links it;
+  FlareKit and its tests do not.
+- `SparkleUpdater` (in the `Flare` target) is made only when the bundle has both
+  update keys. It uses gentle reminders: a scheduled check that finds an update
+  shows the popover line and no window; the line "Update…", the gear item and
+  "Check for updates" open Sparkle's window, in front of other apps.
+- Signing list, from the inside out, each with the flags of the build (hardened
+  runtime; a secure timestamp when notarizing), and never `--deep`:
+  1. `Sparkle.framework/Versions/B/XPCServices/Installer.xpc`
+  2. `Sparkle.framework/Versions/B/XPCServices/Downloader.xpc`, with
+     `--preserve-metadata=entitlements` (Sparkle 2.6 or later)
+  3. `Sparkle.framework/Versions/B/Autoupdate`
+  4. `Sparkle.framework/Versions/B/Updater.app`
+  5. `Sparkle.framework`
+  then the engine, then the app.
+- The tools are under `app/.build/artifacts/sparkle/Sparkle/bin/`:
+  `sign_update`, `generate_keys`, `generate_appcast` and `BinaryDelta`. Never use
+  `bin/old_dsa_scripts/sign_update`: it makes DSA signatures.
+- `generate_keys`: `--account <name>` (default `ed25519`), `-p` prints the
+  public key, `-x <file>` exports (refuses a file that exists), `-f <file>`
+  imports. The public key is the base64 of 32 bytes (the `SUPublicEDKey` form).
+  The exported file is the base64 text of the 32-byte seed, with no newline.
+- `sign_update`: `--account <name>` reads the key from the login keychain;
+  `--ed-key-file <file>` reads a base64 key (32 or 96 bytes). The output is one
+  line, `sparkle:edSignature="<base64 of 64 bytes>" length="<bytes>"`.
+- A release plist has `SUFeedURL`, `SUPublicEDKey`, `SUEnableAutomaticChecks`
+  true, `SUAllowsAutomaticUpdates` false, `SUEnableSystemProfiling` false and
+  `SUScheduledCheckInterval` 86400 (R677). Flare returns no system profile key,
+  so the appcast address gets no query.
+- Every build embeds `Sparkle.framework` and needs the rpath
+  `@executable_path/../Frameworks`; the build stops when the binary lacks it.
+- Library validation: the hardened runtime refuses a framework with another
+  team. An ad hoc build (no signing identity) therefore signs the app alone with
+  `com.apple.security.cs.disable-library-validation`, so that it can load
+  Sparkle (R708). A build with an identity or `--notarize` (also `--release`)
+  refuses that entitlement and checks the signed result.
+
+## 7. The release files in the repo
+
+- `release/config.json`: the feed address, the public address, the bucket, the
+  account ID, the team, the minimum macOS, the Sparkle account and public key.
+- `release/releases.json`: the record, oldest first. A lost record is rebuilt by
+  hand from the tags.
+- `release/notes/<version>.txt`: the notes of each release.
+- `site/`: the homepage. `bin/flare-release sources` makes the sources page from
+  `internal/publish/NOTICE.md`.

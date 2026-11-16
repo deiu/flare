@@ -138,6 +138,8 @@ This builds the engine and the app into `build/Flare.app`. It prints the signing
 
 To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
 
+Every build embeds Sparkle (`Sparkle.framework` in `Contents/Frameworks`), but only a release build checks for updates: a local build has no update keys, so it shows no update line and no update controls.
+
 ### Install
 
 ```sh
@@ -236,6 +238,10 @@ flare-engine summary       # the daily summary of the last scan
 ```
 
 `flare-engine sync --reset` deletes the stored feed data and the matches, then downloads the feed data again. The next scan takes longer. If it exits with code 3, a scan holds the lock: wait, then run it again. Use it when a scan says that the feed has another key than the stored feed, or to undo a move of the feed. A feed host that serves an older seq of the same feed for a short time, such as a CDN cache, needs no reset: Flare keeps the stored data and the scan says so. When the publisher starts the feed again at a lower seq, each scan says so until you run `flare-engine sync --reset`.
+
+### Make a release
+
+The owner makes a release with the Claude Code skill `/release` (`.claude/skills/release/SKILL.md`): it builds and notarizes the app, uploads the `.dmg` and the Sparkle release file to the bucket `flare-downloads`, and updates the homepage line. `docs/RELEASES.md` has the one-time steps, the procedure, the rerun after a failure, key rotation and the cache headers. Only the owner starts it.
 
 ## 5. Develop
 
