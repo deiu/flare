@@ -92,8 +92,37 @@ func ApplyPullAdvice(fs []Finding, lookup EOLLookup, shown map[ImageFlaw]time.Ti
 		f.Pull = adv
 		f.Facts = FactsOf(*f)
 		f.Tier = Tier(f.Facts)
+		if f.Action.Type == ActionRebuildImage {
+			// An alert, the banner and flare_finding read this title, so it
+			// says what the Docker entry says (R582, R689) and never "pull".
+			// Only the title of imageTitle changes: a malicious package, a
+			// flaw with no fix and an unknown fix keep their own words.
+			f.Action.Title = pullTitle(*adv, d.Use, imageOr(f.Component))
+			f.Action.Command, f.Action.Folder = "", ""
+		}
 	}
 	return first
+}
+
+// pullTitle is the title of the fix of an image package that a pull cannot
+// fix, in the words of the Docker entry (R689). An unused image keeps the
+// choice of its unused entry, remove it or get a copy that helps; rule 2
+// keeps that title whole, because a pull after the image is rebuilt does
+// help.
+func pullTitle(p PullAdvice, use, ref string) string {
+	to := p.MoveTo
+	if to == "" {
+		to = "a supported tag"
+	}
+	switch {
+	case p.Rule == PullOutOfSupport && use == inventory.UseUnused:
+		return "Remove " + ref + ", or move to " + to + " before you use it"
+	case p.Rule == PullOutOfSupport:
+		return "Move " + p.Tag + " to " + to
+	case use == inventory.UseUnused:
+		return "Remove " + ref + ", or pull a new copy before you use it"
+	}
+	return "Wait for a new copy of " + p.Tag
 }
 
 func outOfSupport(cycles []feed.EOLCycle, cycle string) bool {

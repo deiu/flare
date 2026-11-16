@@ -44,6 +44,21 @@ func pullData(product string) ([]feed.EOLCycle, error) {
 	}, nil
 }
 
+// goData holds the go rows of the end-of-life source as it stores them
+// (product "go", cycles "1.N") at the release of Go 1.27, when Go supports
+// its two newest lines.
+func goData(product string) ([]feed.EOLCycle, error) {
+	if product != "go" {
+		return nil, errors.New("no data for " + product)
+	}
+	return []feed.EOLCycle{
+		{Product: "go", Cycle: "1.24", EOL: true, Latest: "1.24.13"},
+		{Product: "go", Cycle: "1.25", EOL: true, Latest: "1.25.9"},
+		{Product: "go", Cycle: "1.26", Latest: "1.26.4"},
+		{Product: "go", Cycle: "1.27", Latest: "1.27.1"},
+	}, nil
+}
+
 func TestPullAdviceFollowsTheTagAndThePullTime(t *testing.T) {
 	seen := map[ImageFlaw]time.Time{}
 	for _, ref := range []string{"node:16", "node:16-alpine", "node:22", "worker:1", "myorg/app:1.0-buster"} {
@@ -115,6 +130,8 @@ func TestPullAdviceFollowsTheTagAndThePullTime(t *testing.T) {
 		{"a release taken from another image's release name gets no rule 1", pullFinding("myorg/app:1.0-buster", buster, time.Time{}), func(string) ([]feed.EOLCycle, error) {
 			return []feed.EOLCycle{{Product: "debian", Cycle: "10", EOL: true}}, nil
 		}, seen, nil},
+		{"a Go tag out of support moves to the newest Go line", pullFinding("golang:1.25", parsed("golang", "1.25"), time.Time{}), goData, seen,
+			&PullAdvice{Rule: PullOutOfSupport, Tag: "golang:1.25", MoveTo: "golang:1.27"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,5 +164,71 @@ func TestPullAdviceLookupErrorChangesNothingAndIsReturned(t *testing.T) {
 	}
 	if fs[2].Pull == nil || fs[2].Pull.Rule != PullRebuildPending {
 		t.Errorf("a finding that needs no lookup lost rule 2: %+v", fs[2].Pull)
+	}
+}
+
+// An alert, the banner and an agent read the title of a finding's action, so
+// a finding that a pull cannot fix must name what the Docker entry names
+// (R582, R689), and its action holds no command.
+func TestPullAdviceGivesTheFindingTheTitleOfItsEntry(t *testing.T) {
+	seen := map[ImageFlaw]time.Time{{Ref: "node:22", Flaw: "CVE-1"}: shownAt}
+	onlyOld := func(string) ([]feed.EOLCycle, error) {
+		return []feed.EOLCycle{{Product: "nodejs", Cycle: "16", EOL: true, Latest: "16.20.2"}}, nil
+	}
+	// withAction gives a finding the action that Build gives it.
+	withAction := func(f Finding, typ, title string) Finding {
+		f.Action = Action{Type: typ, Title: title, Steps: []string{}}
+		if typ == ActionRebuildImage {
+			f.Action.Title = imageTitle(f.Component)
+		}
+		return f
+	}
+	use := func(f Finding, u string) Finding {
+		f.Component.Docker.Use = u
+		return f
+	}
+	malicious := pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{})
+	malicious.Kind = KindMalicious
+	tests := []struct {
+		name   string
+		f      Finding
+		lookup EOLLookup
+		want   string
+	}{
+		{"rule 1 names the new tag", withAction(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), ActionRebuildImage, ""), pullData,
+			"Move node:16 to node:22"},
+		{"rule 1 with no supported line names no tag", withAction(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), ActionRebuildImage, ""), onlyOld,
+			"Move node:16 to a supported tag"},
+		{"rule 2 waits for a new copy", withAction(pullFinding("node:22", nodeRelease("22", "", "node:22"), pulledAt), ActionRebuildImage, ""), pullData,
+			"Wait for a new copy of node:22"},
+		{"an image used only to build gets the words of its entry too", withAction(use(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), inventory.UseBuildStage), ActionRebuildImage, ""), pullData,
+			"Move node:16 to node:22"},
+		{"an unused image out of support names the move", withAction(use(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), inventory.UseUnused), ActionRebuildImage, ""), pullData,
+			"Remove node:16, or move to node:22 before you use it"},
+		{"an unused image with no supported line names a supported tag", withAction(use(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), inventory.UseUnused), ActionRebuildImage, ""), onlyOld,
+			"Remove node:16, or move to a supported tag before you use it"},
+		{"an unused image after a pull keeps its words", withAction(use(pullFinding("node:22", nodeRelease("22", "", "node:22"), pulledAt), inventory.UseUnused), ActionRebuildImage, ""), pullData,
+			"Remove node:22, or pull a new copy before you use it"},
+		{"a malicious package keeps its title", withAction(malicious, ActionRemovePackage, "Remove musl"), pullData,
+			"Remove musl"},
+		{"a flaw with no fix keeps its title", withAction(pullFinding("node:16", nodeRelease("16", "", "node:16"), time.Time{}), ActionRemoveOrMitigate, "No fix exists: remove musl or limit its use"), pullData,
+			"No fix exists: remove musl or limit its use"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs := []Finding{tt.f}
+			if err := ApplyPullAdvice(fs, tt.lookup, seen, time.UTC); err != nil {
+				t.Fatal(err)
+			}
+			if fs[0].Pull == nil {
+				t.Fatal("the finding got no pull advice, so this row proves nothing")
+			}
+			if got := fs[0].Action.Title; got != tt.want {
+				t.Errorf("title = %q, want %q", got, tt.want)
+			}
+			if a := fs[0].Action; a.Command != "" || a.Folder != "" {
+				t.Errorf("action command %q in %q, want none", a.Command, a.Folder)
+			}
+		})
 	}
 }

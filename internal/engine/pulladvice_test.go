@@ -184,6 +184,44 @@ func TestARunningImageUnderAttackKeepsItsTierAfterAPull(t *testing.T) {
 	}
 }
 
+func TestAnAlertAfterAPullNamesTheWaitAndNotAPull(t *testing.T) {
+	o := pullOptions(t)
+	dir := alpineImage(t)
+	// A scan that keeps its state shows the flaw, and so starts its clock,
+	// but records no alert, so that the scan after the pull is the one that
+	// alerts.
+	keep := o
+	keep.NoNotifyState, keep.KeepState = true, true
+	running := docker.Container{Name: "app", State: "running", ImageRef: "node:22", ImageID: "sha256:n1"}
+	scanWith(t, keep, pulledDocker(dir, "node:22", testNow.Add(-24*time.Hour), running), 0)
+
+	// The pull gives the tag a new copy with the same flaws, which a running
+	// container uses, so the flaw that attackers use still alerts (R687).
+	d := pulledDocker(dir, "node:22", testNow.Add(time.Hour))
+	d.images[0].ID, d.images[0].Digest, d.images[0].Digests = "sha256:n2", "sha256:d2", []string{"node@sha256:d2"}
+	d.fs = map[string]string{"sha256:n2": dir}
+	d.containers = []docker.Container{{Name: "app", State: "running", ImageRef: "node:22", ImageID: "sha256:n2"}}
+	out := scanWith(t, o, d, 24*time.Hour)
+	if e := imageEntry(t, out); e.Effort.Code != things.EffortWaitRebuild {
+		t.Fatalf("effort = %q, want %q", e.Effort.Code, things.EffortWaitRebuild)
+	}
+	// The feed of the test is days old by now, so the blind alert comes too;
+	// only the alert of the flaw counts here.
+	key := muslFinding(t, out).Key
+	var alerts []finding.Notification
+	for _, n := range out.Notifications {
+		if slices.Contains(n.FindingKeys, key) {
+			alerts = append(alerts, n)
+		}
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("notifications = %+v, want one for %s", out.Notifications, key)
+	}
+	if a, want := alerts[0].Action, imageEntry(t, out).Action.Title; a != want || strings.Contains(a, "Pull a new copy") {
+		t.Errorf("alert action = %q, want the title of the entry, %q", a, want)
+	}
+}
+
 func TestAnUnreadableTagTimePutsTheTierBackWithNoNewAlert(t *testing.T) {
 	o := pullOptions(t)
 	dir := alpineImage(t)
@@ -199,6 +237,11 @@ func TestAnUnreadableTagTimePutsTheTierBackWithNoNewAlert(t *testing.T) {
 	out = scanWith(t, o, pulledDocker(dir, "node:22", time.Time{}, stoppedNodeContainer), 48*time.Hour)
 	if e := imageEntry(t, out); e.Effort.Code != things.EffortPull || e.When != things.Today {
 		t.Errorf("effort %q, when %q; want %q and %q", e.Effort.Code, e.When, things.EffortPull, things.Today)
+	}
+	// The title of the finding goes back with the tier, so the person reads
+	// the pull that helps again.
+	if f := muslFinding(t, out); !strings.HasPrefix(f.Action.Title, "Pull ") {
+		t.Errorf("finding title = %q, want the pull again", f.Action.Title)
 	}
 	if len(out.Notifications) != 0 {
 		t.Errorf("notifications = %+v, want none: the alert of the first sight holds", out.Notifications)
