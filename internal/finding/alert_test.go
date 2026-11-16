@@ -40,6 +40,7 @@ func TestWhichFindingsAlert(t *testing.T) {
 		{"engine finding with KEV and a fix", engine(Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh}), true},
 		{"engine finding with KEV and an unknown fix", engine(Facts{Confidence: "not_sure", KEV: true, Class: ClassTool, Severity: feed.SeverityHigh, FixUnknown: true}), false},
 		{"engine finding critical, not exploited", engine(Facts{Confidence: "not_sure", Class: ClassTool, Severity: feed.SeverityCritical, Exposed: true}), false},
+		{"a pulled image that waits never alerts", withFacts(Facts{Confidence: "certain", KEV: true, Class: ClassImage, Severity: feed.SeverityHigh, PullWaits: true}, hasFix), false},
 		{"hidden finding", withFacts(Facts{Confidence: "certain", KEV: true, Class: ClassTool, Severity: feed.SeverityLow, EOL: false}, hasFix), false},
 	}
 	// The last row is hidden by its tier, whatever its facts say.
@@ -255,5 +256,16 @@ func TestAMaliciousImagePackageAlertsOnlyInAUsedImage(t *testing.T) {
 	}
 	if unused := build(true); unused.Tier != List || Alerts(unused) {
 		t.Errorf("unused image: tier %s, alerts %v; want list and no alert", unused.Tier, Alerts(unused))
+	}
+}
+
+func TestAPulledImageThatWaitsGetsNoReminder(t *testing.T) {
+	f := waitingImage(t, "node:22", func(f *Finding) { f.KEV = &feed.KEVInfo{} })
+	f.Key = "k1"
+	if f.Facts.PullWaits != true {
+		t.Fatal("the finding does not wait")
+	}
+	if got, rec := Reminders([]Finding{f}, alertRow(f, ChannelAlert, now.Add(-96*time.Hour)), now); len(got) != 0 || len(rec) != 0 {
+		t.Errorf("reminders %+v and recorded %v, want none", got, rec)
 	}
 }

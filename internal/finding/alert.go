@@ -26,6 +26,11 @@ func Alerts(f Finding) bool {
 	if facts.ImageUnused {
 		return false
 	}
+	// Ruling R687: a flaw that waits for a rebuilt image never interrupts,
+	// because the person can do nothing about it now.
+	if facts.PullWaits {
+		return false
+	}
 	if facts.Confidence == certain && (facts.Malicious || Exploited(facts) && !lacksFix(facts)) {
 		return true
 	}

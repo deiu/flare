@@ -1,7 +1,10 @@
 package finding
 
 import (
+	"encoding/json"
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/inventory"
@@ -280,5 +283,75 @@ func TestOnlyTheCommandLineToolsPythonIsCapped(t *testing.T) {
 	eol, err := BuildEOL([]inventory.Component{runtimeComp(feed.EcoRuntime, "python", "3.8.10", "apple")}, eolData, now)
 	if err != nil || len(eol) != 1 || eol[0].Tier != List || eol[0].Confidence != "certain" {
 		t.Fatalf("end of life finding = %+v, %v; want one certain list finding", eol, err)
+	}
+}
+
+// waitingImage is an image package finding of node:22 whose tag was pulled
+// after Flare showed the flaw, run through ApplyPullAdvice as a scan does.
+func waitingImage(t *testing.T, tag string, mod func(*Finding)) Finding {
+	t.Helper()
+	f := pullFinding(tag, nodeRelease("22", "", tag), pulledAt)
+	if tag == "node:16" {
+		f.Component.Docker.Release = nodeRelease("16", "", tag)
+	}
+	f.Severity = feed.Severity{Level: feed.SeverityCritical}
+	mod(&f)
+	f.Facts = FactsOf(f)
+	f.Tier = Tier(f.Facts)
+	fs := []Finding{f}
+	shown := map[ImageFlaw]time.Time{{Ref: tag, Flaw: f.VulnID}: shownAt}
+	if err := ApplyPullAdvice(fs, pullData, shown, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	return fs[0]
+}
+
+func TestAPulledImageWaitsInTheListUnlessARunningContainerMeetsAnAttack(t *testing.T) {
+	running := []inventory.ContainerRef{{Name: "web", State: "running"}}
+	stopped := []inventory.ContainerRef{{Name: "web", State: "exited"}}
+	tests := []struct {
+		name       string
+		tag        string
+		mod        func(*Finding)
+		before     string
+		wantTier   string
+		wantAlerts bool
+	}{
+		{"a high flaw of a used image", "node:22", func(f *Finding) {}, Top, List, false},
+		{"a KEV flaw with a fix and a stopped container", "node:22", func(f *Finding) {
+			f.KEV, f.Component.Docker.Containers = &feed.KEVInfo{}, stopped
+		}, Notify, List, false},
+		{"a KEV flaw with a fix and a running container", "node:22", func(f *Finding) {
+			f.KEV, f.Component.Docker.Containers = &feed.KEVInfo{}, running
+		}, Notify, Notify, true},
+		{"a malicious package and a running container", "node:22", func(f *Finding) {
+			f.Kind, f.Component.Docker.Containers = KindMalicious, running
+		}, Notify, Notify, true},
+		{"a low flaw stays hidden", "node:22", func(f *Finding) {
+			f.Severity = feed.Severity{Level: feed.SeverityLow}
+		}, Hidden, Hidden, false},
+		{"rule 1 keeps the tier", "node:16", func(f *Finding) {}, Top, Top, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := waitingImage(t, tt.tag, tt.mod)
+			if f.Pull == nil {
+				t.Fatal("no pull advice was set")
+			}
+			if f.Tier != tt.wantTier || Alerts(f) != tt.wantAlerts {
+				t.Errorf("tier %s, alerts %v; want %s and %v", f.Tier, Alerts(f), tt.wantTier, tt.wantAlerts)
+			}
+			b, err := json.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back Finding
+			if err := json.Unmarshal(b, &back); err != nil {
+				t.Fatal(err)
+			}
+			if got := FactsOf(back); !reflect.DeepEqual(got, f.Facts) {
+				t.Errorf("facts of the stored finding = %+v, want %+v", got, f.Facts)
+			}
+		})
 	}
 }

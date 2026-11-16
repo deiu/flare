@@ -67,6 +67,11 @@ type Facts struct {
 	// it with fixes of its own, and only an update from Apple can change it.
 	// Tier reads it (R667).
 	CommandLineTools bool `json:"command_line_tools,omitempty"`
+	// PullWaits is true when the flaw of an image package waits for a rebuilt
+	// image: the tag was pulled after Flare showed the flaw (PullRebuildPending)
+	// and no running container meets an attack with it. Tier and Alerts read
+	// it (R687).
+	PullWaits bool `json:"pull_waits,omitempty"`
 }
 
 // lacksFix reports whether the facts give no fix to install, proven or not.
@@ -114,7 +119,14 @@ func Tier(f Facts) string {
 	// reads the class image: the only other kind of that class, a base
 	// image, gives end of life findings, which are list before the cap, and
 	// has no Docker use, so ImageUnused is never set for it.
-	if f.Class == ClassImage && (f.ImageUnused || f.NoFix && !f.Malicious) && (t == Notify || t == Top) {
+	//
+	// Ruling R687 changes the same table and the alert rule R69 once more:
+	// a flaw that Flare showed before the person pulled the tag is still in
+	// that copy, so a new pull is no action and it waits in the list until
+	// the image is rebuilt. PullWaits is false for an exploited or malicious
+	// flaw of an image that a running container uses, so that it keeps its
+	// tier. It never makes a finding hidden.
+	if f.Class == ClassImage && (f.ImageUnused || f.PullWaits || f.NoFix && !f.Malicious) && (t == Notify || t == Top) {
 		return List
 	}
 	// Ruling R667 changes the same tier table, by owner decision of

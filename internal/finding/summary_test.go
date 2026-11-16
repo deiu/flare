@@ -390,3 +390,24 @@ func TestASummaryItemOfAnEngineWithNoFixNamesNoFix(t *testing.T) {
 		t.Errorf("summary items = %+v, want the engine title with no fix, not sure", s.New)
 	}
 }
+
+func TestAPulledImageThatWaitsIsNotInTheSummary(t *testing.T) {
+	mk := func(rule2 bool) Finding {
+		f := pullFinding("node:22", nodeRelease("22", "", "node:22"), time.Time{})
+		f.Severity, f.Exposed, f.Key = feed.Severity{Level: feed.SeverityCritical}, true, "k1"
+		f.Facts, f.Tier = FactsOf(f), Tier(FactsOf(f))
+		if rule2 {
+			f = waitingImage(t, "node:22", func(f *Finding) { f.Exposed, f.Key = true, "k1" })
+		}
+		return f
+	}
+	if f := mk(false); f.Tier != Notify {
+		t.Fatalf("the control finding has tier %s, want notify", f.Tier)
+	}
+	if s, _ := BuildSummary([]Finding{mk(false)}, nil, time.Time{}, now); len(s.New) != 1 {
+		t.Fatalf("the control finding is not in the summary: %+v", s)
+	}
+	if s, rec := BuildSummary([]Finding{mk(true)}, nil, time.Time{}, now); len(s.New) != 0 || len(rec) != 0 {
+		t.Errorf("summary = %+v, recorded %v; want no item for a finding that waits", s, rec)
+	}
+}

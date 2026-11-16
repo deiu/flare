@@ -53,6 +53,9 @@ type Finding struct {
 	Tier      string    `json:"tier"`
 	Blast     Blast     `json:"blast"`
 	Mark      *Mark     `json:"mark,omitempty"`
+	// Pull says why a new pull of the image does not fix this image package
+	// flaw, set by ApplyPullAdvice (R686, R687); nil for every other finding.
+	Pull *PullAdvice `json:"pull_advice,omitempty"`
 	// Facts is what the tier was computed from. Marks and notifications
 	// compare it with an earlier scan (MoreUrgent). It is not part of the
 	// JSON, because its content is already shown by the fields above.
@@ -281,6 +284,11 @@ func FactsOf(f Finding) Facts {
 		facts.ImageUnused = d.Use == inventory.UseBuildStage || d.Use == inventory.UseUnused
 	}
 	facts.CommandLineTools = isCommandLineTools(f.Component)
+	// Rule 2 waits, unless a running container uses the image and attackers
+	// use the flaw or the package is malicious: that stays in sight (R687).
+	if f.Pull != nil && f.Pull.Rule == PullRebuildPending {
+		facts.PullWaits = !(runningContainer(f.Component.Docker) && (facts.Malicious || Exploited(facts)))
+	}
 	return facts
 }
 
@@ -330,4 +338,17 @@ func fixEcosystem(c inventory.Component) string {
 // list and not null.
 func nonNil(s []string) []string {
 	return append([]string{}, s...)
+}
+
+// runningContainer reports whether a container of the image is running.
+func runningContainer(d *inventory.DockerUse) bool {
+	if d == nil {
+		return false
+	}
+	for _, c := range d.Containers {
+		if c.State == "running" {
+			return true
+		}
+	}
+	return false
 }
