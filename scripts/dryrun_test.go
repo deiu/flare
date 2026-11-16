@@ -227,7 +227,12 @@ func TestTheScriptWritesSettingsThatHoldTheAgentInItsWorkFolder(t *testing.T) {
 	if !strings.HasSuffix(s.Env["GOPROXY"], ",https://proxy.golang.org") {
 		t.Errorf("GOPROXY = %q, want the real download cache first and the proxy after it", s.Env["GOPROXY"])
 	}
-	if out, err := exec.Command("go", "env", "GOMODCACHE").Output(); err == nil {
+	// The script runs with the fake home, so the module cache that it reads
+	// is the one of that home unless GOMODCACHE or GOPATH is set; ask go
+	// with the same home.
+	goenv := exec.Command("go", "env", "GOMODCACHE")
+	goenv.Env = append(os.Environ(), "HOME="+e.home)
+	if out, err := goenv.Output(); err == nil {
 		want := "file://" + strings.TrimSpace(string(out)) + "/cache/download,"
 		if !strings.HasPrefix(s.Env["GOPROXY"], want) {
 			t.Errorf("GOPROXY = %q, want it to start with %q", s.Env["GOPROXY"], want)
