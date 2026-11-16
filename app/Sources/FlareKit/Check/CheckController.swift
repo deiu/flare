@@ -8,6 +8,7 @@ import Foundation
 
 /// CheckState is what the card of one thing says about its check.
 public enum CheckState: Equatable {
+    /// The check runs; `name` is the name that the "Checking <name>…" line says.
     case checking(name: String)
     /// `imagesLeft` is the count of Docker entries that still need action,
     /// for a check from the group card; nil for any other.
@@ -23,8 +24,11 @@ public struct HeldCard {
     public let id: Thing.ID
     /// The thing as the person saw it at the press.
     public let snapshot: Thing
+    /// What the check said, which the card shows and which decides whether
+    /// `mainCard` gives the snapshot or the thing after the check.
     public let outcome: CheckOutcome
 
+    /// Makes the held card of one check result.
     public init(id: Thing.ID, snapshot: Thing, outcome: CheckOutcome) {
         self.id = id
         self.snapshot = snapshot
@@ -54,6 +58,10 @@ public func mainCard(
     return nil
 }
 
+/// CheckController runs the checks of the popover and keeps what the cards
+/// say about them. It is the one owner of that state, so the card, the detail
+/// view and the `gone` view of one thing read the same result, and the
+/// popover closing clears it in one place (R674).
 @MainActor
 public final class CheckController: ObservableObject {
     /// The card that the check keeps; nil when none.
@@ -61,11 +69,13 @@ public final class CheckController: ObservableObject {
     @Published private var states: [Thing.ID: CheckState] = [:]
 
     private let checker: any CheckRequesting
-    private let now: () -> Date
+    /// Counts the closes of the popover (`clear`). A check that began before
+    /// a close and ends after it must not hold a card: the person left the
+    /// popover, and the held card would show on their next open.
+    private var closes = 0
 
-    public init(checker: any CheckRequesting, now: @escaping () -> Date = Date.init) {
+    public init(checker: any CheckRequesting) {
         self.checker = checker
-        self.now = now
     }
 
     /// state gives the state of the check of the thing with this ID; for the
@@ -89,13 +99,14 @@ public final class CheckController: ObservableObject {
         // controller refuses it, whatever the button does.
         if case .checking = states[key] { return }
         states[key] = .checking(name: target.name)
+        let closesAtPress = closes
         let result = await checker.check(ScanArea.of(kind: target.kind))
         let (outcome, shownID) = checkOutcome(before: target, shownAt: shownAt, result: result)
         let left = after()
         states[key] = .done(outcome, name: target.name, imagesLeft: group == nil ? nil : (left?.entries.count ?? 0))
         // A group check holds the card only when the group is gone: while it
         // is there, its card shows the next entry (spec 4).
-        if tab != nil, group == nil || left == nil {
+        if tab != nil, closes == closesAtPress, group == nil || left == nil {
             held = HeldCard(id: shownID ?? target.id, snapshot: target, outcome: outcome)
         }
     }
@@ -109,6 +120,7 @@ public final class CheckController: ObservableObject {
     /// clear forgets every finished result and the held card, when the
     /// popover closes. A check that still runs keeps its state.
     public func clear() {
+        closes += 1
         held = nil
         states = states.filter { if case .checking = $0.value { true } else { false } }
     }

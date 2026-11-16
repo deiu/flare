@@ -115,6 +115,24 @@ private func untilChecking(_ controller: CheckController, _ id: Thing.ID) async 
 }
 
 @MainActor
+@Test func aResultThatArrivesAfterTheCloseKeepsItsStateButHoldsNoCard() async throws {
+    // The popover closed during the check (clear). The result still says what
+    // happened to the thing, but a card must not be held for a popover that
+    // the person has already left.
+    let gate = Gate()
+    let arc = try thing()
+    let controller = CheckController(checker: FakeChecker([.output(try output(done: [done(arc.id)]))], gate: gate))
+    let run = Task { await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil }) }
+    await untilChecking(controller, arc.id)
+    controller.clear()
+    #expect(controller.state(for: arc.id) == .checking(name: "Arc"))
+    gate.open()
+    await run.value
+    #expect(controller.state(for: arc.id) == .done(.fixed, name: "Arc", imagesLeft: nil))
+    #expect(controller.held == nil)
+}
+
+@MainActor
 @Test func aGroupCheckFollowsItsMainEntryAndCountsTheEntriesLeft() async throws {
     func group(_ count: Int) throws -> ShownDockerGroup {
         let entries = (1...count).map { thingJSON("docker|containers|web:\($0)", name: "web:\($0)", kind: "docker_entry") }
@@ -166,16 +184,16 @@ private struct CardRow: Sendable, CustomTestStringConvertible {
 @Test(arguments: [
     CardRow(name: "no held card gives the stepper's thing", held: nil, stepper: "app|Other", want: "Other", wantOutcome: nil),
     CardRow(name: "a fixed card gives its snapshot", held: "fixed", stepper: nil, want: "Arc", wantOutcome: .fixed),
-    CardRow(name: "a partly fixed card gives the thing after the check", held: "partly", stepper: nil, want: "Arc after", wantOutcome: .notFixed(count: 1)),
+    CardRow(name: "a partly fixed card gives the thing after the check", held: "partly", stepper: nil, want: "Arc after", wantOutcome: .partly(fixed: 1, of: 2, still: ["CVE-2"])),
     CardRow(name: "a held card wins over another stepper thing", held: "fixed", stepper: "app|Other", want: "Arc", wantOutcome: .fixed),
-    CardRow(name: "a held card with no stepper thing (all clear or an empty tab) still shows", held: "partly", stepper: nil, want: "Arc after", wantOutcome: .notFixed(count: 1)),
+    CardRow(name: "a held card with no stepper thing (all clear or an empty tab) still shows", held: "partly", stepper: nil, want: "Arc after", wantOutcome: .partly(fixed: 1, of: 2, still: ["CVE-2"])),
 ])
 private func mainCardKeepsTheCheckedCard(row: CardRow) throws {
     let snapshot = try thing(name: "Arc")
     let after = try thing(name: "Arc after")
     let other = try thing("app|Other", name: "Other")
     let held = row.held.map { kind in
-        HeldCard(id: snapshot.id, snapshot: snapshot, outcome: kind == "fixed" ? .fixed : .notFixed(count: 1))
+        HeldCard(id: snapshot.id, snapshot: snapshot, outcome: kind == "fixed" ? .fixed : .partly(fixed: 1, of: 2, still: ["CVE-2"]))
     }
     let card = mainCard(held: held, stepperCurrent: row.stepper, thing: { id in
         id == snapshot.id ? after : (id == other.id ? other : nil)

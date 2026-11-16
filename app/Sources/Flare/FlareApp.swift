@@ -181,7 +181,7 @@ final class AppModel: ObservableObject {
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
     /// The check of one thing, on the scheduler (check again design, section
-    /// 5); nil when the engine is missing. PopoverView takes it in Task 7.
+    /// 5); nil when the engine is missing.
     let check: CheckController?
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
