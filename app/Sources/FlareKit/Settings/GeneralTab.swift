@@ -1,11 +1,12 @@
 import SwiftUI
 
 // The General tab of the Settings window (app stages 3 and 4 plan, Task 14;
-// rulings R193 and R194): Flare's own switch "Notifications" with the macOS
-// state and the button of the popover line (Task 10, rulings R198 and R669),
-// the time of the daily summary, start at login (Task 15, ruling R197) and
-// the switch "Scan when something changes" (R598) and the setting
-// "Appearance" (R706).
+// rulings R193 and R194), a grouped form since the redesign (R699): the
+// group "Notifications" with Flare's own switch, the macOS state as a row
+// only when there is a problem (Task 10, rulings R198 and R669) and the time
+// of the daily summary; the group "Scanning" with the switch "Scan when
+// something changes" (R598) and start at login (Task 15, ruling R197); and
+// the setting "Appearance" (R706).
 
 /// settingsWidth is the width of the Settings window's content in points.
 public let settingsWidth: CGFloat = 480
@@ -51,28 +52,39 @@ struct GeneralTab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // The switch comes first, because the summary below it depends
-            // on it (R669).
-            if let teller {
-                NotificationsRow(teller: teller, action: notificationsButton)
-                FollowingSummaryRow(teller: teller, time: pickerTime)
-            } else {
-                SummaryRow(time: pickerTime, switchOn: true, ruleOnTop: false)
+        SettingsForm {
+            Section {
+                // The switch comes first, because the summary below it
+                // depends on it (R669).
+                if let teller {
+                    NotificationsRows(teller: teller, time: pickerTime, action: notificationsButton)
+                } else {
+                    SummaryRow(time: pickerTime, switchOn: true)
+                }
+            } header: {
+                FormHeader("Notifications")
+            } footer: {
+                FormFooter(
+                    "Flare interrupts only for a flaw that attackers use, or for a malicious package. "
+                        + "The rest comes in the daily summary.")
             }
-            LoginRow(login: login)
-            ScanOnChangeRow(store: store, changed: scanOnChange)
-            AppearanceRow(store: store, changed: appearanceChanged)
+            Section {
+                ScanOnChangeRow(store: store, changed: scanOnChange)
+                LoginRows(login: login)
+            } header: {
+                FormHeader("Scanning")
+            }
+            // Appearance came after the mockup of the form (R706), so its
+            // place is the builder's: a group of its own at the end, where
+            // the groups above keep the order of the mockup.
+            Section {
+                AppearanceRow(store: store, changed: appearanceChanged)
+            }
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, alignment: .topLeading)
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
         // The person can change login items in System Settings, so the
         // toggle reads the system each time the tab shows (ruling R197).
-        // The same holds for the notification permission, so the macOS line
-        // of the switch row is true when the person looks (R669). The read
-        // never asks.
+        // The same holds for the notification permission, so the macOS row
+        // is true when the person looks (R669). The read never asks.
         .onAppear {
             login.refresh()
             if let teller {
@@ -123,171 +135,77 @@ extension SummaryTime {
 
 /// SummaryRow is the time of the daily summary. While Flare's switch
 /// "Notifications" is off, no summary shows (R669), so the picker is
-/// disabled and the line says why; the stored time stays for when the person
-/// turns the switch on again.
+/// disabled; the stored time stays for when the person turns the switch on
+/// again. With macOS saying no the picker works, as R669 decided, and the
+/// macOS row above it says what to do.
 struct SummaryRow: View {
     let time: Binding<Date>
     let switchOn: Bool
-    /// False when macOS does not show Flare's notifications; the line then
-    /// says where to turn them on.
-    var macOSAllows = true
-    /// False for the first row of the tab, which has no rule above it.
-    let ruleOnTop: Bool
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Daily summary at")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(switchOn ? Theme.text : Theme.muted)
-                Text(line)
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.muted)
-            }
-            Spacer(minLength: 0)
-            // The native picker follows the Mac's choice of a 12 or 24
-            // hour clock, and takes typed digits and the arrow keys, so
-            // any minute is quick to set (ruling R194). It shows and sets
-            // the time in GMT, as the picker date is made (see
-            // SummaryTime.pickerDate), so no time zone or daylight saving
-            // change can move the hour that the person sees.
-            DatePicker("Daily summary at", selection: time, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.stepperField)
-                .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
-                .environment(\.calendar, SummaryTime.pickerCalendar)
-                .disabled(!switchOn)
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .top) {
-            if ruleOnTop { Rule() }
-        }
-    }
-
-    /// line is the help line: what the summary does, or what keeps it from
-    /// showing.
-    private var line: String {
-        if !switchOn { return "Turn on notifications to get the summary." }
-        if !macOSAllows { return "Turn on notifications in macOS to get the summary." }
-        return "Flare tells you then what is new."
+        // The native picker follows the Mac's choice of a 12 or 24 hour
+        // clock, and takes typed digits and the arrow keys, so any minute is
+        // quick to set (ruling R194). It shows and sets the time in GMT, as
+        // the picker date is made (see SummaryTime.pickerDate), so no time
+        // zone or daylight saving change can move the hour that the person
+        // sees.
+        DatePicker("Daily summary", selection: time, displayedComponents: .hourAndMinute)
+            .datePickerStyle(.stepperField)
+            .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
+            .environment(\.calendar, SummaryTime.pickerCalendar)
+            .disabled(!switchOn)
     }
 }
 
-/// FollowingSummaryRow is the summary row that follows the switch of
-/// `teller`, so the picker turns off and on with it.
-struct FollowingSummaryRow: View {
+/// NotificationsRows are the rows of the group "Notifications": Flare's own
+/// switch (R669), then the macOS state as a row of its own only when macOS
+/// does not show Flare's notifications or has not asked yet (R699), with the
+/// button of the popover line (R198), then the summary time, which follows
+/// the switch. "macOS allows Flare's notifications" is no news, so it has no
+/// row.
+///
+/// On macOS 15 the Settings window follows the pane when the row comes or
+/// goes (R676), so the pane no longer keeps hidden copies of its tallest
+/// state, which in a form would draw as empty rows (this changes the one
+/// height of R669).
+struct NotificationsRows: View {
     @ObservedObject var teller: Teller
     let time: Binding<Date>
-
-    var body: some View {
-        SummaryRow(
-            time: time, switchOn: teller.switchOn, macOSAllows: teller.permission == .allowed, ruleOnTop: true)
-    }
-}
-
-/// NotificationsRow is Flare's own switch "Notifications" (R669), with the
-/// macOS state under it while the switch is on: a quiet line when macOS
-/// shows Flare's notifications, and else a line in the warning color with
-/// the button of the popover line (R198). It replaces the separate state
-/// row of R239, which would say the same thing twice.
-///
-/// The Settings window takes the height of a tab when the tab shows, and
-/// R296 saw it not grow later (on macOS 15 it follows the tab, R676). The
-/// macOS line comes and goes with the switch
-/// and the permission, so the row holds hidden copies of its tallest states
-/// and keeps one height in every state; nothing is cut when the person
-/// turns the switch on with the window open. The spare height is under the
-/// visible row.
-struct NotificationsRow: View {
-    @ObservedObject var teller: Teller
-    /// Called with the line that the person saw, so a permission that
+    /// Called with the state that the person saw, so a permission that
     /// changes between the drawing and the click cannot change the action.
     let action: (NotificationsOff) -> Void
 
     var body: some View {
-        // The row is pinned to the top and the spare height is under it, so
-        // the switch stays in one place in every state and a second click
-        // does not miss it.
-        ZStack(alignment: .topLeading) {
-            // The copies are laid out only to be measured: they are never
-            // drawn, hit or read by VoiceOver, and disabled, so the Tab key
-            // never stops on their switches and buttons.
-            Group {
-                content(on: true, line: .needed(.turnOn), isOn: .constant(true))
-                content(on: true, line: .needed(.allow), isOn: .constant(true))
-                content(on: false, line: nil, isOn: .constant(false))
-            }
-            .hidden()
-            .disabled(true)
-            .accessibilityHidden(true)
-            content(
-                on: teller.switchOn,
-                line: MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission),
-                isOn: binding)
+        Toggle("Send notifications", isOn: binding)
+        if case .needed(let off) = MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission) {
+            ProblemRow(words: Self.words(off), button: Self.button(off)) { action(off) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        SummaryRow(time: time, switchOn: teller.switchOn)
     }
 
-    private func content(on: Bool, line: MacNotificationsLine?, isOn: Binding<Bool>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Notifications")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
-                    Text(
-                        on
-                            ? "Flare tells you about urgent flaws, sends the daily summary and tells you when scans stop."
-                            : "Flare sends no notifications. The menu bar icon and the list still show every flaw."
-                    )
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Toggle("Notifications", isOn: isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            if let line {
-                macLine(line)
-            }
+    /// words is the row of a macOS state with a problem. The words of a
+    /// denial are the mockup's; those of a question that macOS never asked
+    /// are the builder's.
+    static func words(_ off: NotificationsOff) -> String {
+        switch off {
+        case .turnOn: "macOS does not show Flare's notifications"
+        case .allow: "macOS has not asked you about Flare's notifications"
         }
     }
 
-    private func macLine(_ line: MacNotificationsLine) -> some View {
-        let color = line == .allowed ? Theme.quiet : Theme.apricot
-        return HStack(alignment: .center, spacing: 8) {
-            Image(systemName: line == .allowed ? "bell" : "bell.slash")
-                .font(.system(size: 11))
-                .foregroundStyle(color)
-            Text(line.sentence)
-                .font(Theme.text(.caption))
-                .foregroundStyle(color)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if case .needed(let off) = line {
-                Button { action(off) } label: {
-                    Text(off.button)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.soft)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-            }
+    /// button says where the button goes (proposal 5.8): System Settings for
+    /// a denial. "Allow" goes nowhere: it shows the macOS dialog, so it keeps
+    /// the word of the popover line.
+    static func button(_ off: NotificationsOff) -> String {
+        switch off {
+        case .turnOn: "Open System Settings\u{2026}"
+        case .allow: off.button
         }
     }
 
     /// binding saves the switch through the teller, which the gate and the
     /// popover line read. Turning it on reads the permission again, so the
-    /// macOS line is true at once, and shows the macOS dialog when macOS has
+    /// macOS row is true at once, and shows the macOS dialog when macOS has
     /// never asked (Teller.turnOn).
     private var binding: Binding<Bool> {
         Binding(
@@ -305,60 +223,25 @@ struct NotificationsRow: View {
     }
 }
 
-/// LoginRow is the start at login toggle, with the line of a state that
-/// needs one (ruling R197): the approval that macOS waits for, with a button
-/// to Login Items, or a change that failed (ruling R245). The switch is
-/// never disabled, because macOS cannot say before a register whether it
-/// will work.
-struct LoginRow: View {
+/// LoginRows are the start at login switch (ruling R197), with a change that
+/// failed under it (ruling R245), and the row of the approval that macOS
+/// waits for, with a button to Login Items. The switch is never disabled,
+/// because macOS cannot say before a register whether it will work. A line
+/// that only says the switch's state is gone (R699).
+struct LoginRows: View {
     @ObservedObject var login: LoginModel
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Start at login")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(sentence)
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(login.message == nil && login.state != .needsApproval ? Theme.muted : Theme.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-                if login.state == .needsApproval {
-                    Button { login.openSystemSettings() } label: {
-                        Text("Open Login Items")
-                            .font(Theme.text(.smallMedium))
-                            .foregroundStyle(Theme.soft)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 28)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .padding(.top, 6)
-                }
+        Toggle(isOn: isOn) {
+            Text("Start Flare at login")
+            if let message = login.message {
+                FormSubtitle(message)
             }
-            Spacer(minLength: 0)
-            Toggle("Start at login", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
-    }
-
-    /// sentence is the line under the title. A failed change comes first,
-    /// because the state line under it would not say why nothing changed.
-    private var sentence: String {
-        if let message = login.message {
-            return message
-        }
-        switch login.state {
-        case .needsApproval: return "macOS needs your approval in Login Items."
-        case .on: return "Flare starts when you log in to this Mac."
-        case .off: return "Flare does not start when you log in."
+        if login.state == .needsApproval {
+            ProblemRow(words: "macOS needs your approval in Login Items", button: "Open Login Items") {
+                login.openSystemSettings()
+            }
         }
     }
 
@@ -374,7 +257,8 @@ struct LoginRow: View {
 
 /// ScanOnChangeRow is the switch "Scan when something changes" (R598). It is
 /// on until the person turns it off; the choice is saved in the store, and
-/// `changed` tells the running event watch.
+/// `changed` tells the running event watch. Its line says which changes
+/// count, in both states.
 struct ScanOnChangeRow: View {
     let store: any ChoiceStore
     let changed: (Bool) -> Void
@@ -387,29 +271,10 @@ struct ScanOnChangeRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Scan when something changes")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(
-                    on
-                        ? "Flare scans when the feed has new data, or when an app, a repo or Docker changes."
-                        : "Flare scans once a day and when you press Scan now."
-                )
-                .font(Theme.text(.caption))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Toggle("Scan when something changes", isOn: binding)
-                .labelsHidden()
-                .toggleStyle(.switch)
+        Toggle(isOn: binding) {
+            Text("Scan when something changes")
+            FormSubtitle("New vulnerability data, an app, a repo or Docker.")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
     }
 
     private var binding: Binding<Bool> {
@@ -426,9 +291,8 @@ struct ScanOnChangeRow: View {
 
 /// AppearanceRow is the setting "Appearance" (R706): System, Light or Dark,
 /// System until the person picks another. The choice is saved in the store,
-/// and `changed` applies it to the app at once. It is the last row, so the
-/// rows above keep their places (builder); Task 7 moves it into the grouped
-/// form of the tab.
+/// and `changed` applies it to the app at once. The three words say what
+/// each does, so the row has no line under it (R699).
 struct AppearanceRow: View {
     let store: any ChoiceStore
     let changed: (AppearanceChoice) -> Void
@@ -441,39 +305,12 @@ struct AppearanceRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Appearance")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(line)
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+        Picker("Appearance", selection: binding) {
+            ForEach(AppearanceChoice.allCases, id: \.self) { choice in
+                Text(choice.title).tag(choice)
             }
-            Spacer(minLength: 0)
-            Picker("Appearance", selection: binding) {
-                ForEach(AppearanceChoice.allCases, id: \.self) { choice in
-                    Text(choice.title).tag(choice)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .fixedSize()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
-    }
-
-    /// line says what the choice does (builder words).
-    private var line: String {
-        switch choice {
-        case .system: "Flare follows the appearance of macOS."
-        case .light: "Flare is always light."
-        case .dark: "Flare is always dark."
-        }
+        .pickerStyle(.segmented)
     }
 
     /// binding saves a new choice and applies it; a set to the same choice

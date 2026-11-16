@@ -103,3 +103,127 @@ public struct SettingsView: View {
         .tint(Theme.accent)
     }
 }
+
+/// SettingsForm is a pane of the Settings window as a standard grouped form
+/// (R699). Each pane's height comes from its content, up to `maxHeight`.
+///
+/// A grouped Form is a scroll of its own, and asked for its minimum size (an
+/// offer of 0 points) it answers 0. On macOS 15 the Settings window reads
+/// only its content's minimum and maximum, so it would keep a short saved
+/// frame and open as a strip (R676). CappedHeight with `shrinks` gives the
+/// form's full height to that question, and its ideal height to the
+/// maximum, so the window opens at the height of the pane and follows it
+/// when the pane grows. Only a window that gives less than that height
+/// makes the form smaller, and it then scrolls, so no row is cut.
+struct SettingsForm<Content: View>: View {
+    /// The cap of the pane's height: with the window's toolbar the window
+    /// stays on the 800 point high screen of a 13 inch Mac, and a longer
+    /// form (many code folders) scrolls.
+    var maxHeight: CGFloat = 600
+    /// The ID of a row that the form brings into view when it shows and
+    /// when the ID changes, or nil.
+    var scrollTo: AnyHashable?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        CappedHeight(maxHeight: maxHeight, shrinks: true) {
+            // The reader adds no layout of its own, so the form keeps its
+            // ideal height (R662). With no anchor the form moves only as far
+            // as it must, so a row already in sight stays put.
+            ScrollViewReader { proxy in
+                Form {
+                    content()
+                }
+                .formStyle(.grouped)
+                .font(Theme.text(.body))
+                // The form draws on the surface of the window, as the other
+                // tabs do, and not on the system's window color.
+                .scrollContentBackground(.hidden)
+                .onChange(of: scrollTo, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+            }
+        }
+        .frame(width: settingsWidth)
+        .background(Theme.surface)
+        .foregroundStyle(Theme.text)
+    }
+}
+
+/// FormHeader is the name of a group of a Settings form (the caption style
+/// of a section name, proposal 4.1).
+struct FormHeader: View {
+    let words: String
+
+    init(_ words: String) {
+        self.words = words
+    }
+
+    var body: some View {
+        Text(words)
+            .font(Theme.text(.captionSemibold))
+            .foregroundStyle(Theme.soft)
+    }
+}
+
+/// FormFooter is the line under a group of a Settings form: a fact that the
+/// rows do not say. It starts at the left edge of the group, as the mockup
+/// draws it, and not at the right, where macOS puts a footer.
+struct FormFooter: View {
+    let words: String
+
+    init(_ words: String) {
+        self.words = words
+    }
+
+    var body: some View {
+        Text(words)
+            .font(Theme.text(.caption))
+            .foregroundStyle(Theme.quiet)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// FormSubtitle is the second line of a row's label: the help text of a
+/// control, shown only when it adds a fact (R699).
+struct FormSubtitle: View {
+    let words: String
+
+    init(_ words: String) {
+        self.words = words
+    }
+
+    var body: some View {
+        Text(words)
+            .font(Theme.text(.caption))
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// ProblemRow is a row of a Settings form that says what is wrong, with the
+/// warning glyph, and the button that fixes it at its right (the macOS
+/// state of notifications, a login item that waits for approval).
+struct ProblemRow: View {
+    let words: String
+    let button: String
+    let action: () -> Void
+
+    var body: some View {
+        LabeledContent {
+            Button(button, action: action)
+                .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                .fixedSize()
+        } label: {
+            Label {
+                Text(words)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Theme.apricot)
+            }
+        }
+    }
+}

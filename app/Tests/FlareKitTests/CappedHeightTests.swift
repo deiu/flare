@@ -50,9 +50,10 @@ private func fixturePresenter() throws -> (Presenter, Date) {
 
 /// The Health pages of the test: the fixture, and a page long enough to
 /// reach the cap of its scroll, which follows the height of its Last scan
-/// section. The other Settings tabs have no capped scroll: General and
-/// About ask for the height of their content, and Code folders, Agent
-/// access and Sources have a fixed height (R296, R420).
+/// section. General and Code Folders are forms with a capped height of
+/// their own (SettingsForm, R699), which SettingsRenderTests checks; About
+/// asks for the height of its content, and Agent access and Sources have a
+/// fixed height (R296, R420).
 private enum HealthCase: String, CaseIterable, Sendable {
     case fixture, long
 }

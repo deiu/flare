@@ -54,11 +54,12 @@ public enum FoldersProblem: Sendable, Equatable {
 /// linked Git worktrees (R660).
 @MainActor
 public final class FoldersModel: ObservableObject {
-    /// The line of a list with no folder.
-    public nonisolated static let noFolders = "Flare checks no code. Add the folders where you keep your projects."
-
     /// The folders as the engine stores them, in their order.
     @Published public private(set) var folders: [String] = []
+    /// True once a read of the engine's settings gave the folders. Until
+    /// then an empty list says nothing, so the tab does not show its empty
+    /// view and its "Add Folder…" before the first read ends.
+    @Published public private(set) var hasRead = false
     /// Whether the code scan also reads each linked Git worktree, as the
     /// engine stores it (R660). The switch shows only this value, so it
     /// never shows a state that the engine did not store.
@@ -225,6 +226,7 @@ public final class FoldersModel: ObservableObject {
         case .success(let settings):
             folders = settings.folders
             scanWorktrees = settings.scanWorktrees
+            hasRead = true
             return settings.folders
         case .failure(.locked):
             problem = .locked

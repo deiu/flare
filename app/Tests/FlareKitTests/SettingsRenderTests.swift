@@ -33,15 +33,16 @@ private func renderSettings(_ view: some View, name: String, scheme: ColorScheme
     return hosting.bounds.size
 }
 
-// The General tab shows the switch "Notifications" with the macOS state
-// under it (R669), the stored summary time, start at login and the switch
-// "Scan when something changes". The macOS line is quiet when macOS allows
-// Flare's notifications and has its button when it does not; with the
-// switch off it does not show, and the summary picker is off. The login
-// rows show the line of each login state that needs one (Task 15); one is a
-// register that failed outside the Applications folder (ruling R245). The
-// time is 18:30, so the PNG shows whether the picker keeps the hour and the
-// minute. The last row has the switch "Scan when something changes" off.
+// The General tab is a grouped form (R699) with the switch "Send
+// notifications" (R669), the stored summary time, the switch "Scan when
+// something changes" and start at login. The macOS state is a row with its
+// button only when macOS does not show Flare's notifications or has not
+// asked; with the switch off it does not show, and the summary picker is
+// off. The login rows show the row or the line of each login state that
+// needs one (Task 15); one is a register that failed outside the
+// Applications folder (ruling R245). The time is 18:30, so the PNG shows
+// whether the picker keeps the hour and the minute. The last row has the
+// switch "Scan when something changes" off.
 @MainActor
 @Test(arguments: [
     (NotifyPermission.allowed, true, LoginState.off, false, false, "settings-general"),
@@ -71,8 +72,21 @@ func theGeneralTabRenders(
 @MainActor
 private func renderGeneralTab(
     permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
-    scanOff: Bool = false, name: String
+    scanOff: Bool = false, scheme: ColorScheme = .dark, name: String
 ) async throws -> CGSize {
+    let tab = try await generalPane(
+        permission: permission, notifications: notifications, login: login, failedOutside: failedOutside,
+        scanOff: scanOff)
+    return try renderSettings(tab, name: name, scheme: scheme)
+}
+
+/// generalPane makes the General tab with the given states, with the
+/// accent that the Settings window gives its switches (R690).
+@MainActor
+private func generalPane(
+    permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
+    scanOff: Bool = false
+) async throws -> some View {
     let store = DictStore()
     EventScanSetting.set(!scanOff, in: store)
     NotificationSetting.set(notifications, in: store)
@@ -85,23 +99,120 @@ private func renderGeneralTab(
         control.failLeaving = login
         model.set(true)
     }
-    let tab = GeneralTab(
-        store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
-    return try renderSettings(tab, name: name)
+    return GeneralTab(store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
+        .tint(Theme.accent)
 }
 
-// R296: the Settings window takes the height of the tab when the tab shows
-// and does not grow later. The macOS line comes and goes with the switch and
-// the permission, so the tab must keep one height in each of their states,
-// or a line would be cut when the person turns the switch on.
+// The macOS state of notifications is a row of the form only when there is
+// a problem (R669, R699): macOS does not show Flare's notifications, or has
+// not asked yet. With the switch off, or with macOS allowing them, the row
+// is not there.
 @MainActor
-@Test func theGeneralTabKeepsOneHeightInEveryNotificationState() async throws {
-    var heights: [CGFloat] = []
-    for (permission, on) in [(NotifyPermission.allowed, true), (.denied, true), (.notAsked, true), (.allowed, false)] {
-        let name = "settings-general-height-\(permission)-\(on ? "on" : "off")"
-        heights.append(try await renderGeneralTab(permission: permission, notifications: on, name: name).height)
+@Test func theGeneralTabShowsTheMacOSRowOnlyWithAProblem() async throws {
+    func height(_ permission: NotifyPermission, _ on: Bool) async throws -> CGFloat {
+        let name = "settings-general-row-\(permission)-\(on ? "on" : "off")"
+        return try await renderGeneralTab(permission: permission, notifications: on, name: name).height
     }
-    #expect(Set(heights).count == 1, "heights: \(heights)")
+    let allowed = try await height(.allowed, true)
+    #expect(try await height(.denied, true) > allowed + 20)
+    #expect(try await height(.notAsked, true) > allowed + 20)
+    #expect(abs(try await height(.denied, false) - allowed) < 1)
+}
+
+// Each pane is a grouped form (R699), so a window that gives the General
+// pane less than its height cuts nothing: the form scrolls. The pane is
+// drawn in both appearances, with the macOS row.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theGeneralTabIsAGroupedForm(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let size = try await renderGeneralTab(
+        permission: .denied, notifications: true, scheme: scheme, name: "settings-general-form-\(suffix)")
+    #expect(size.width == settingsWidth)
+    #expect(size.height > 100)
+    let host = NSHostingView(
+        rootView: try await generalPane(permission: .denied, notifications: true).environment(\.colorScheme, scheme))
+    host.sizingOptions = []
+    // A scroll view scrolls only in a window; the window is never shown.
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 150), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.contentView = host
+    for _ in 0..<20 {
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    let scroll = try #require(firstScroll(in: host), "the cut pane does not scroll")
+    let document = try #require(scroll.documentView)
+    #expect(document.frame.height > scroll.contentView.bounds.height + 50)
+}
+
+// Code Folders with no folder shows the standard empty view with "Add
+// Folder…" (R699), and the pane takes the height of its content: seven
+// folders make it taller than two, and two make it differ from none. Before
+// its first read ends the pane does not show the empty view: an empty list
+// says nothing yet, and the main button would offer to add folders that the
+// person may have already.
+@MainActor
+@Test func theFoldersTabShowsTheEmptyView() async throws {
+    let unread = FoldersModel(
+        runner: FakeSettingsRunner(stored: []), picker: FakeFolderPicker([]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    // One layout pass: the tab's own read has not ended.
+    let before = try renderSettings(FoldersTab(model: unread).tint(Theme.accent), name: "settings-folders-unread")
+    let none = try await renderFoldersTab(stored: [], name: "settings-folders-empty")
+    #expect(before.height < none.height - 50, "unread \(before.height), empty \(none.height)")
+    let two = try await renderFoldersTab(
+        stored: ["/Users/me/dev", "/Users/me/Documents/Projects"], name: "settings-folders-two")
+    let seven = try await renderFoldersTab(
+        stored: (1...7).map { "/Users/me/dev/project-\($0)" }, name: "settings-folders-seven")
+    #expect(none.width == settingsWidth)
+    #expect(none.height > 100)
+    #expect(abs(two.height - none.height) >= 1)
+    #expect(seven.height > two.height + 100)
+}
+
+// A problem of the worktree switch shows under the switch, in sight (R660).
+// With twelve folders and the refused change the pane reaches its cap, and
+// the problem is below the edge of the window, so the form scrolls to it.
+@MainActor
+@Test func theFoldersTabScrollsAProblemOfTheSwitchIntoView() async throws {
+    let runner = FakeSettingsRunner(stored: (1...12).map { "/Users/me/dev/project-\($0)" })
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    let window = settingsWindow(FoldersTab(model: model), restored: 60)
+    /// The offset of the form's scroll, and the offset of its end.
+    func offset() async throws -> (now: CGFloat, end: CGFloat) {
+        for _ in 0..<50 {
+            window.layoutIfNeeded()
+            await Task.yield()
+        }
+        let host = try #require(window.contentView)
+        let scroll = try #require(firstScroll(in: host))
+        let end = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+        return (scroll.contentView.bounds.origin.y, end)
+    }
+    let before = try await offset()
+    runner.worktreesResult = .refused("this build of Flare is not signed")
+    await model.setWorktrees(true)
+    let after = try await offset()
+    #expect(abs(before.now) < 1, "the form did not start at its top: \(before.now)")
+    // The problem is the last row, so in view means scrolled to the end, less
+    // the bottom margin of the form (20 points), which may stay below the
+    // edge.
+    #expect(after.end > 100, "the pane did not reach its cap: \(after.end)")
+    #expect(after.now >= after.end - 25, "the form did not scroll to the problem: \(after.now) of \(after.end)")
+}
+
+/// renderFoldersTab draws the Code Folders tab after a read of `stored`.
+@MainActor
+private func renderFoldersTab(stored: [String], name: String) async throws -> CGSize {
+    let model = FoldersModel(
+        runner: FakeSettingsRunner(stored: stored), picker: FakeFolderPicker([]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    await model.load()
+    return try renderSettings(FoldersTab(model: model).tint(Theme.accent), name: name)
 }
 
 // The gear of the Settings window sits in the popover header (Task 14). The
@@ -121,14 +232,15 @@ func theHeaderKeepsCheckedNextToTheGear(age: Double, name: String) throws {
     #expect(size.width == popoverWidth)
 }
 
-// The Code folders tab (Task 16): two folders, no folder with its line, and
-// a change that the engine refused, with the reason and the terminal command
-// (ruling R189). The model reads the fake engine before the draw, so the PNG
-// shows the list and not the state before the read.
+// The Code folders tab (Task 16): two folders with the second selected, as
+// mockup 6.2 draws it, no folder with the empty view, and a change that the
+// engine refused, with the reason and the terminal command (ruling R189).
+// The model reads the fake engine before the draw, so the PNG shows the list
+// and not the state before the read.
 // The worktree switch shows off in the first three and on in the fourth
 // (R660), each with its help line. In the last, a switch change that the
-// engine refused shows its reason under the switch, in sight, below a list
-// of seven folders that scrolls.
+// engine refused shows its reason under the switch, below a list of seven
+// folders, and the pane reaches its cap, so the form scrolls.
 @MainActor
 @Test(arguments: [
     (["/Users/me/dev", "/Users/me/Documents/Projects"], false, false, false, "settings-folders"),
@@ -154,7 +266,11 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
         runner.worktreesResult = .refused("this build of Flare is not signed")
         await model.setWorktrees(true)
     }
-    let size = try renderSettings(FoldersTab(model: model), name: name)
+    let tab = FoldersTab(model: model, selected: stored.count == 2 ? stored[1] : nil).tint(Theme.accent)
+    let size = try renderSettings(tab, name: name)
+    // The light appearance too (R706), for the selection fill, the glyphs
+    // and the main button of the empty view.
+    _ = try renderSettings(tab, name: "\(name)-light", scheme: .light)
     #expect(size.width == settingsWidth)
     // The add row, and a row or the line for no folder, each at least 44
     // points.
@@ -224,49 +340,194 @@ let setupText = """
 // The Settings window takes the height of a tab when the tab shows, and does
 // not grow when the tab's content grows later (owner report: the Agent
 // access tab was cut off at the bottom until a second tab switch). The
-// Agent access and Code folders tabs read the engine after they show, and
-// the person's actions add lines to them, so each tab must have the same
-// height before its read as after it and after an action, and stay on a
-// 13 inch screen. Each row draws the tab once before the read, then reads
-// the fake engine, makes the change and draws it again.
+// Agent access tab reads the engine after it shows, and the person's
+// actions add lines to it, so it must have the same height before its read
+// as after it and after an action, and stay on a 13 inch screen. Each row
+// draws the tab once before the read, then reads the fake engine, makes the
+// change and draws it again. The panes that are forms take the height of
+// their content instead (R699): see theSettingsWindowFollowsAPaneThatGrows.
 @MainActor
 @Test(arguments: [
-    ("agent", false, "settings-agent-before-load"),
-    ("agent", true, "settings-agent-refused-after-load"),
-    ("folders", false, "settings-folders-before-load"),
-    ("folders", true, "settings-folders-refused-after-load"),
-] as [(String, Bool, String)])
-func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(tab: String, refused: Bool, name: String) async throws {
-    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects", "/Users/me/work/api"])
+    (false, "settings-agent-before-load"),
+    (true, "settings-agent-refused-after-load"),
+] as [(Bool, String)])
+func aSettingsTabKeepsItsHeightAfterItsReadAndAnAction(refused: Bool, name: String) async throws {
+    let runner = FakeSettingsRunner(stored: [])
     runner.setup = .success(setupText)
     let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
-    let before: CGSize
-    let after: CGSize
-    if tab == "agent" {
-        let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
-        before = try renderSettings(AgentTab(model: model), name: name)
-        await model.load()
-        if refused {
-            runner.agentResult = .refused("this build of Flare is not signed")
-            await model.turnOn()
-        }
-        after = try renderSettings(AgentTab(model: model), name: "\(name)-after")
-    } else {
-        let model = FoldersModel(
-            runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)]),
-            engine: engine, scanNow: {})
-        before = try renderSettings(FoldersTab(model: model), name: name)
-        await model.load()
-        if refused {
-            runner.setResult = .refused("this build of Flare is not signed")
-            await model.add()
-        }
-        after = try renderSettings(FoldersTab(model: model), name: "\(name)-after")
+    let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+    let before = try renderSettings(AgentTab(model: model), name: name)
+    await model.load()
+    if refused {
+        runner.agentResult = .refused("this build of Flare is not signed")
+        await model.turnOn()
     }
+    let after = try renderSettings(AgentTab(model: model), name: "\(name)-after")
     #expect(before.height == after.height)
     // The window with its toolbar must fit the 800 point high screen of a
     // 13 inch Mac.
     #expect(after.height <= 650)
+}
+
+/// settingsWindow hosts `view` as the SwiftUI Settings window does on macOS
+/// 15: the window reads only its content's minimum and maximum sizes and
+/// takes no ideal size, so a frame that macOS restores stays when it is
+/// within them (R676, from a probe app on macOS 15.5). The window starts
+/// with the short frame `restored` and is never shown.
+@MainActor
+private func settingsWindow(_ view: some View, restored: CGFloat) -> NSWindow {
+    let controller = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+    controller.sizingOptions = [.minSize, .maxSize]
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: restored),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.contentViewController = controller
+    window.setContentSize(NSSize(width: settingsWidth, height: restored))
+    return window
+}
+
+/// PaneHeights are the heights that measured gives, in points.
+private struct PaneHeights {
+    /// The height that the pane asks for in a host of its own.
+    var ideal: CGFloat = 0
+    /// The pane's answer to an offer of 0 points, the question for its
+    /// minimum size, in that host.
+    var zero: CGFloat = 0
+    /// The height of the window's content.
+    var window: CGFloat = 0
+}
+
+/// measured lays `view` out in a host of its own and in a settingsWindow
+/// with the short frame of 60 points, and gives their heights before and
+/// after `act`. A tab reads its model when it shows, so `act` runs after
+/// the first layout passes, and that read cannot undo it.
+@MainActor
+private func measured(_ view: some View, act: () async -> Void = {}) async -> (before: PaneHeights, after: PaneHeights) {
+    let controller = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+    let hosting = controller.view
+    let window = settingsWindow(view, restored: 60)
+    func heights() async -> PaneHeights {
+        for _ in 0..<20 {
+            hosting.frame.size = hosting.fittingSize
+            hosting.layoutSubtreeIfNeeded()
+            window.layoutIfNeeded()
+            await Task.yield()
+        }
+        return PaneHeights(
+            ideal: hosting.fittingSize.height,
+            zero: controller.sizeThatFits(in: CGSize(width: settingsWidth, height: 0)).height,
+            window: window.contentLayoutRect.height)
+    }
+    let before = await heights()
+    await act()
+    return (before, await heights())
+}
+
+/// SettingsPane is a pane of eachSettingsPaneGivesItsFullHeightToAZeroOffer
+/// with its models read, and the action that brings it to its state.
+@MainActor
+private struct SettingsPane {
+    let view: AnyView
+    var act: () async -> Void = {}
+
+    init(_ name: String) async throws {
+        let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+        func folders(_ stored: [String], refused: Bool = false) async -> (AnyView, () async -> Void) {
+            let runner = FakeSettingsRunner(stored: stored)
+            let model = FoldersModel(
+                runner: runner,
+                picker: FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)]),
+                engine: engine, scanNow: {})
+            await model.load()
+            return (AnyView(FoldersTab(model: model)), {
+                if refused {
+                    runner.setResult = .refused("this build of Flare is not signed")
+                    await model.add()
+                }
+            })
+        }
+        switch name {
+        case "general": view = AnyView(try await generalPane(permission: .allowed, notifications: true))
+        case "general-denied": view = AnyView(try await generalPane(permission: .denied, notifications: true))
+        case "folders": (view, act) = await folders(["/Users/me/dev", "/Users/me/Documents/Projects"])
+        case "folders-none": (view, act) = await folders([])
+        case "folders-refused": (view, act) = await folders(["/Users/me/dev"], refused: true)
+        case "folders-many": (view, act) = await folders((1...30).map { "/Users/me/dev/project-\($0)" })
+        case "agent":
+            let runner = FakeSettingsRunner(stored: [])
+            runner.setup = .success(setupText)
+            let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+            await model.load()
+            view = AnyView(AgentTab(model: model))
+        case "health":
+            let (presenter, now) = try healthPresenter("problems")
+            view = AnyView(
+                HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+                    .environment(\.scanNow, ScanNowAction {}))
+        case "sources": view = AnyView(SourcesTab())
+        default: view = AnyView(AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)"))
+        }
+    }
+}
+
+// Every pane of the Settings window gives its full height to an offer of 0
+// points, the question for its minimum size, and a window with a short
+// saved frame opens at that height (R676, R699). A grouped form scrolls by
+// itself and on its own would answer 0, so on macOS 15 the window would keep
+// the short frame and open as a strip. A form pane stays on the 800 point
+// high screen of a 13 inch Mac with the window's toolbar, also with 30
+// folders; the Health tab has its own cap (R662). The window may be one
+// point taller than the pane: the empty view measured 402 points in its own
+// host and 403 in the window.
+@MainActor
+@Test(arguments: [
+    "general", "general-denied", "folders", "folders-none", "folders-refused", "folders-many", "agent", "health",
+    "sources", "about",
+])
+func eachSettingsPaneGivesItsFullHeightToAZeroOffer(name: String) async throws {
+    let pane = try await SettingsPane(name)
+    let shown = await measured(pane.view, act: pane.act).after
+    #expect(shown.ideal > 100, "\(name): \(shown.ideal)")
+    if name.hasPrefix("general") || name.hasPrefix("folders") {
+        #expect(shown.ideal <= 650, "\(name): \(shown.ideal)")
+    }
+    #expect(abs(shown.zero - shown.ideal) < 1, "\(name): \(shown.zero) for an offer of 0, \(shown.ideal) ideal")
+    #expect(abs(shown.window - shown.ideal) <= 1, "\(name): the window has \(shown.window) points, the pane \(shown.ideal)")
+}
+
+// On macOS 15 the Settings window follows its content's minimum and maximum
+// after it shows (R676), so a form pane that grows after it shows makes the
+// window grow, and nothing is cut: Code Folders after an add that the
+// engine refused, with its command, and General when macOS stops showing
+// Flare's notifications while the pane shows.
+@MainActor
+@Test(arguments: ["folders", "general"])
+func theSettingsWindowFollowsAPaneThatGrows(pane: String) async throws {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects", "/Users/me/work/api"])
+    let folders = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    let store = DictStore()
+    let notifier = FakeNotifier(.allowed)
+    let teller = Teller(notifier: notifier, store: store, clock: TestClock())
+    await teller.refreshPermission()
+    let login = LoginModel(
+        control: FakeLoginControl(.off), app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
+    let view: AnyView =
+        pane == "folders"
+        ? AnyView(FoldersTab(model: folders))
+        : AnyView(GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))
+    let (before, after) = await measured(view) {
+        if pane == "folders" {
+            runner.setResult = .refused("this build of Flare is not signed")
+            await folders.add()
+        } else {
+            notifier.current = .denied
+            await teller.refreshPermission()
+        }
+    }
+    #expect(after.window > before.window + 20, "\(pane): \(before.window) then \(after.window)")
+    #expect(abs(after.window - after.ideal) <= 1, "\(pane): the window has \(after.window) points, the pane \(after.ideal)")
 }
 
 // The Sources tab (ruling R420): the NVD notice, the line about the full

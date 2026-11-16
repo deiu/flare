@@ -948,8 +948,9 @@ extension CappedScroll where CapBase == EmptyView {
 /// second subview, when there is one. A ScrollView asked for its ideal
 /// height answers with the height of its content, so the layout needs no
 /// stored state and is right on the first pass, except for the estimate of
-/// a lazy stack (see CappedScroll).
-private struct CappedHeight: Layout {
+/// a lazy stack (see CappedScroll). A grouped Form is a scroll of its own,
+/// so a Settings pane holds its form in one too (SettingsForm, R699).
+struct CappedHeight: Layout {
     let maxHeight: CGFloat
     let shrinks: Bool
 

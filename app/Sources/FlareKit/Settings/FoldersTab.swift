@@ -1,122 +1,147 @@
 import SwiftUI
 
-// The Code folders tab of the Settings window (app stages 3 and 4 plan,
-// Task 16; rulings R191, R195 and R199): the folders whose lock files Flare
-// reads, with "Add folder…" (the macOS open panel) and a remove button on
-// each folder, and under them the switch "Scan Git worktrees" (R660). The
-// model decides what each action runs; this view only shows it.
+// The Code Folders tab of the Settings window (app stages 3 and 4 plan,
+// Task 16; rulings R191, R195 and R199), a grouped form since the redesign
+// (R699): the folders whose lock files Flare reads, as a list with a plus
+// (the macOS open panel) and a minus (the selected folder) under it, the
+// standard empty view with no folder, and the next group with the switch
+// "Scan Git worktrees" (R660). The model decides what each action runs;
+// this view only shows it.
 
 /// FoldersTab is the second tab of the Settings window.
 struct FoldersTab: View {
     @ObservedObject var model: FoldersModel
+    /// The folder that the minus removes, or nil.
+    @State private var selected: String?
+
+    /// Makes the tab with `selected` as the selected folder (a render test
+    /// shows the selection; the app starts with none).
+    init(model: FoldersModel, selected: String? = nil) {
+        self.model = model
+        _selected = State(initialValue: selected)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Code Folders")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
-                    Text("Flare reads the lock files in these folders to check your dependencies.")
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                SettingsButton(words: "Add folder\u{2026}") {
-                    Task { await model.add() }
-                }
-                .disabled(model.busy)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            // The Settings window takes the height of a tab when the tab
-            // shows, and R296 saw it not grow when the tab grows later (on
-            // macOS 15 it follows the tab, R676). The folders
-            // come from the engine after the tab shows, and an add or a
-            // problem line comes after an action, so the tab has one fixed
-            // height, and the list scrolls when it is taller than the rest
-            // of the tab (ruling R296).
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if model.folders.isEmpty {
-                        Text(FoldersModel.noFolders)
-                            .font(Theme.text(.body))
-                            .foregroundStyle(Theme.soft)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .overlay(alignment: .top) { Rule() }
-                    }
+        // A problem comes into view when it shows: the switch sits under a
+        // list that can be taller than the pane, so its problem could be
+        // below the edge of the window (R660).
+        SettingsForm(scrollTo: problemShown) {
+            Section {
+                // The empty view shows only after a read found no folder,
+                // so it never shows with its "Add Folder…" for the moment
+                // before the first read ends.
+                if model.hasRead && model.folders.isEmpty {
+                    emptyView
+                } else {
                     ForEach(model.folders, id: \.self) { folder in
-                        FolderRow(folder: folder, busy: model.busy) {
-                            Task { await model.remove(folder) }
+                        FolderRow(folder: folder, selected: selected == folder) {
+                            selected = folder
                         }
                     }
-                    if let problem = model.problem, !model.problemAtSwitch {
-                        ProblemLine(problem: problem)
-                    }
+                    listBar
+                }
+                // A folder problem stays at the end of the list, under the
+                // plus that made it, and a problem of the switch under the
+                // switch (R660).
+                if let problem = model.problem, !model.problemAtSwitch {
+                    ProblemLine(problem: problem)
+                        .id("problem-list")
+                }
+            } header: {
+                FormHeader("Folders that Flare checks")
+            } footer: {
+                FormFooter("Flare reads the lock files in these folders to check your dependencies.")
+            }
+            Section {
+                WorktreesRow(model: model)
+                if let problem = model.problem, model.problemAtSwitch {
+                    ProblemLine(problem: problem)
+                        .id("problem-switch")
                 }
             }
-            // The switch sits under the list and not in it, so a long list
-            // never scrolls it out of sight. Its own problem shows right
-            // under it for the same reason; the list then takes less room
-            // and scrolls.
-            WorktreesRow(model: model)
-            if let problem = model.problem, model.problemAtSwitch {
-                ProblemLine(problem: problem)
-            }
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: Self.height, alignment: .topLeading)
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
         // A terminal or another Flare can change the folders, so the tab
-        // reads them each time it shows.
+        // reads them each time it shows. On macOS 15 the window follows the
+        // pane when the list arrives or grows (R676).
         .task { await model.load() }
     }
 
-    /// The height of the tab in points: the add row, three folders and a
-    /// refused change with its command show whole, or seven folders with no
-    /// problem (rulings R296 and R676), and the worktree switch under them (R660). A
-    /// problem of the switch shows under the switch, and the list above
-    /// it scrolls.
-    static let height: CGFloat = 470
+    /// emptyView is the standard empty view of a list with no folder, with
+    /// its one next step. It is the one main button of the pane.
+    private var emptyView: some View {
+        // The fonts are the app's title and small styles (proposal 4.1), not
+        // the large title of the standard view.
+        ContentUnavailableView {
+            Label {
+                Text("No code folders")
+                    .font(Theme.text(.title))
+                    .foregroundStyle(Theme.text)
+            } icon: {
+                Image(systemName: "folder")
+                    .foregroundStyle(Theme.faint)
+            }
+        } description: {
+            Text("Add the folders where you keep your projects.")
+                .font(Theme.text(.small))
+                .foregroundStyle(Theme.muted)
+        } actions: {
+            Button("Add Folder\u{2026}") { Task { await model.add() } }
+                .buttonStyle(FlareButtonStyle(.main))
+                .disabled(model.busy)
+        }
+    }
+
+    /// listBar is the plus and the minus under the list, as in System
+    /// Settings. Removing needs no dialog, because it narrows what Flare
+    /// reads (ruling R191).
+    private var listBar: some View {
+        HStack(spacing: 4) {
+            IconButton(symbol: "plus", help: "Add a folder", enabled: !model.busy, size: .inRow) {
+                Task { await model.add() }
+            }
+            IconButton(
+                symbol: "minus", help: "Remove the selected folder", enabled: !model.busy && removable != nil,
+                size: .inRow
+            ) {
+                guard let folder = removable else { return }
+                selected = nil
+                Task { await model.remove(folder) }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// problemShown is the ID of the problem row that shows, which the form
+    /// scrolls to, or nil.
+    private var problemShown: String? {
+        guard model.problem != nil else { return nil }
+        return model.problemAtSwitch ? "problem-switch" : "problem-list"
+    }
+
+    /// removable is the selected folder while it is still in the list.
+    private var removable: String? {
+        guard let selected, model.folders.contains(selected) else { return nil }
+        return selected
+    }
 }
 
 /// WorktreesRow is the switch "Scan Git worktrees" (R660). The switch shows
 /// the state that the engine stores and changes only when the engine
-/// stored the change; a failure shows in the problem line of the list.
+/// stored the change; a failure shows in the problem row under it. Its line
+/// says what each state does (the Off words are the mockup's, the On words
+/// the builder's).
 private struct WorktreesRow: View {
     @ObservedObject var model: FoldersModel
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Scan Git worktrees")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(
-                    model.scanWorktrees
-                        ? "Flare also scans each linked worktree of a repo."
-                        : "Flare scans the main checkout of each repo, and lists its linked worktrees as not checked."
-                )
-                .font(Theme.text(.caption))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Toggle("Scan Git worktrees", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .disabled(model.busy)
+        Toggle(isOn: isOn) {
+            Text("Scan Git worktrees")
+            FormSubtitle(
+                model.scanWorktrees
+                    ? "On: Flare also scans each linked worktree of a repo."
+                    : "Off: Flare scans the main checkout of each repo and lists its linked worktrees as not checked.")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
+        .disabled(model.busy)
     }
 
     /// isOn asks the model for the change and does not set the state
@@ -131,44 +156,43 @@ private struct WorktreesRow: View {
     }
 }
 
-/// FolderRow is one code folder with its remove button. Removing needs no
-/// dialog, because it narrows what Flare reads (ruling R191).
+/// FolderRow is one code folder of the list. A click selects it for the
+/// minus under the list.
 private struct FolderRow: View {
     let folder: String
-    let busy: Bool
-    let remove: () -> Void
+    let selected: Bool
+    let select: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 8) {
             Image(systemName: "folder")
-                .font(.system(size: 12))
                 .foregroundStyle(Theme.quiet)
             // The home folder shows as ~, as in Finder's path bar, so a long
             // path keeps the part that tells the folders apart. The full
             // path is the help text.
             Text((folder as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.text(.body))
                 .foregroundStyle(Theme.soft)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(folder)
             Spacer(minLength: 0)
-            Button(action: remove) {
-                Image(systemName: "minus.circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.quiet)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(busy)
-            .help("Remove this folder")
-            .accessibilityLabel("Remove \(folder)")
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        // A grouped form on macOS draws no row background of its own, so the
+        // selection is a rounded fill of the accent, a little wider than the
+        // row's words, as System Settings draws a selected row.
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Theme.accent.opacity(0.14))
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -4)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, select)
     }
 }
 
@@ -181,49 +205,21 @@ private struct ProblemLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 11))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(Theme.apricot)
                 Text(problem.sentence)
-                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To make this change, run this in a terminal and type yes:")
-                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
                     text: command, copyText: command, moreWords: "Show the whole command")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
-    }
-}
-
-/// SettingsButton is a soft button of the Settings window, as the button
-/// of the notification line.
-private struct SettingsButton: View {
-    let words: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(words)
-                .font(Theme.text(.smallMedium))
-                .foregroundStyle(Theme.soft)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
     }
 }
