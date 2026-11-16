@@ -2,8 +2,8 @@
    and no url() to another host (R681). */
 :root {
   /* The light palette of the app (Theme.swift, R706): ground, surface,
-     border, text, soft, muted, accent and onAccent. The homepage is light
-     only. */
+     border, text, muted (--soft here), soft (--body here), accent and
+     onAccent. The homepage is light only. */
   --bg: #ebecef;
   --surface: #f6f6f8;
   --raised: #ffffff;
@@ -67,6 +67,7 @@ p { margin: 0; }
   font-weight: 650; font-size: 1.05rem;
   transition: background-color 0.2s ease;
 }
+/* A darker tone of the accent for hover; it is not in the app palette. */
 .button:hover { background: #4a31a8; text-decoration: none; }
 .button.small { padding: 7px 16px; font-size: 0.9rem; border-radius: 9px; }
 
