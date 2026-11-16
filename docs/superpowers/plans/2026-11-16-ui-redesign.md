@@ -124,6 +124,24 @@ Mockup: `index.html` (the six rules), `1-popover.html` 1.2, `2-lists.html` 2.1.
 - [ ] **Step 4: Run** the render tests; compare `card-middle`, `signs`, `list-urgent`, `detail-flaws` and `settings-general` with the mockup pages, then the three verification commands. Expected: PASS. Most text grows from 12 to 13 points, so the tests that pin a fit or a height can fail: `theHeaderHoldsItsLongestTimeWords` (R238), `PanelFitTests` and `CappedHeightTests`. When one fails because text grew, fix the layout, not the test, and name it in the task report.
 - [ ] **Step 5: Commit**: "Use the system font in four styles and keep red for real attacks".
 
+### Task 1b: A light appearance and the Appearance setting (owner request of 2026-11-16)
+
+Model: Opus. Conventions: `comments-explain-why.md`, `tests-earn-their-place.md`, `prove-each-new-test.md`. Ruling: R706 (below). Runs after Task 1, because Task 1 sets the text styles and the reason colors that this task gives a light form.
+
+The owner: "Add one more thing to the UI redesign: light/dark mode theme switch." Today every color of `Views/Theme.swift` is one fixed dark hex value, and `SettingsView` (and the popover) force `.preferredColorScheme(.dark)` (Board D, R193 era). This changes that owner decision of the dark-only app, at the owner's request.
+
+- **R706 (appearance).** Owner request of 2026-11-16 with controller choices. Settings > General gets "Appearance" with three choices: "System", "Light", "Dark" (a segmented picker or a pop-up, as the grouped form of Task 7 shows other choices). The default is "System": the app follows macOS (my call: the standard for a Mac app; the owner can change the default). The choice is kept as `appearance` in the app's defaults, read at launch and applied at once to the popover, the detail views, the Settings window and every render test that names an appearance. Every color of `Theme` becomes a pair (dark, light) that resolves for the current appearance (`NSColor(name:dynamicProvider:)` wrapped as a SwiftUI `Color`), so no view code picks a color by appearance. The light palette keeps the meaning of each token (one accent for the main button, red only for an attack, the reason colors of Task 1) and passes WCAG AA contrast (4.5:1 for text, 3:1 for icons and borders) on its own surface; the dark palette does not change. Menu bar icon: unchanged (it is a template image). Notifications: unchanged (macOS draws them). Cost if wrong: words and colors, which the owner checks in QA 4ah.
+
+**Files:**
+- Modify: `app/Sources/FlareKit/Views/Theme.swift`, `app/Sources/FlareKit/Settings/SettingsView.swift` and `GeneralTab.swift` (the picker), the views that force `.preferredColorScheme(.dark)`, `app/Sources/Flare/FlareApp.swift` (apply the choice), the render tests.
+- Create: `app/Sources/FlareKit/Settings/AppearanceSetting.swift` (the stored choice, as `NotificationSetting` keeps its switch), its tests.
+
+- [ ] **Step 1: Write the failing tests.** `appearanceSettingDefaultsToSystemAndKeepsTheChoice` (a fresh store gives `.system`; each of the three choices reads back). `everyThemeColorHasALightAndADarkForm` (each token resolves to two different colors under `NSAppearance(named: .aqua)` and `.darkAqua`, except the tokens that are meant to stay equal, named in the test). `theLightPaletteMeetsTheContrastOfItsUse` (text tokens on `surface` and `cardFill` at 4.5:1 or more, icon and border tokens at 3:1 or more, computed from the resolved sRGB values). Render tests draw the main popover, a detail view, the Settings General tab and the Health tab in both appearances.
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement** the color pairs, the setting, the picker and its application; remove the forced dark scheme. Task 7 later moves the picker into the grouped General form and keeps it.
+- [ ] **Step 4: Run** the three verification commands; look at every render in both appearances. Expected: PASS.
+- [ ] **Step 5: Commit**: "Add a light appearance and the Appearance setting".
+
 ### Task 2: Buttons, the shared row and the words
 
 Model: Sonnet. Conventions: `tests-check-meaning-not-words.md`, `tests-earn-their-place.md`, `comments-explain-why.md`. Rulings: R691 (changes "Next thing", section 6 point 10), R552, R543, R571.
