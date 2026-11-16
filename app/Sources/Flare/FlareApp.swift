@@ -24,7 +24,8 @@ struct FlareApp: App {
                 PopoverView(
                     presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
                     notice: model.notice, chooser: model.chooser, teller: model.teller,
-                    notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore)
+                    notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore,
+                    checks: model.check)
                     // The icons of the rows come from this Mac only
                     // (NSWorkspace); the render tests give a fixed source.
                     .environment(\.iconSource, WorkspaceIcons())

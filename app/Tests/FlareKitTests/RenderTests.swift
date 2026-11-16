@@ -1136,3 +1136,116 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
         name: "docker-list")
     expectPopoverSized(image, minHeight: 150)
 }
+
+// MARK: Check again (check again plan, Task 7)
+
+/// checkOutput holds one app with `count` flaws, the first of them used in
+/// real attacks, so the red box shows a level, an ID and "Exploited". The
+/// names are generic, because the PNG files go into Git
+/// (inventory-stays-on-the-mac).
+private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
+    let levels = ["critical", "high", "medium", "low", "unknown"]
+    let list = (1...count).map { n in
+        """
+        {"id": "CVE-2026-\(1000 + n)", "title": "Example flaw \(n)", "level": "\(levels[(n - 1) % levels.count])",
+         "exploited": \(n == 1)}
+        """
+    }
+    let json = """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [
+          {"id": "app|/Applications/Example Notes.app", "place": "mac", "kind": "app", "name": "Example Notes",
+           "location": "/Applications/Example Notes.app", "when": "today",
+           "reason": {"code": "exploited", "label": "Used in real attacks"}, "not_sure": false,
+           "effort": {"code": "update", "label": "Update, a few min"},
+           "action": {"type": "update_app", "title": "Update Example Notes to 2.0",
+                      "steps": ["Open the App Store and update Example Notes."]},
+           "flaws": \(count), "critical": 1, "flaw_list": [\(list.joined(separator: ","))],
+           "finding_keys": ["k|notes"]}
+        ]}
+        """
+    return try decodeScanOutput(Data(json.utf8))
+}
+
+// The row of the card: "Details" in the accent, the two icon buttons, and
+// "Copy prompt" at the right edge; the Docker group has no Ignore.
+@MainActor
+@Test func theCardDrawsItsButtonRow() throws {
+    let output = try checkOutput()
+    let card = NextUpCard(
+        thing: output.things[0], label: "Do this first", open: {}, ignore: {}, checkAgain: {})
+    expectPopoverSized(try render(card.background(Theme.surface), name: "card-buttons"), minHeight: 140)
+    let docker = try dockerOutput()
+    let (presenter, _) = dockerPresenter(docker)
+    let group = try #require(presenter.dockerGroup("docker"))
+    let groupCard = NextUpCard(
+        thing: try #require(presenter.thing("docker")), label: "Do this first", open: {}, ignore: {},
+        group: group, checkAgain: {})
+    expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 140)
+}
+
+// Each result of a check on the card, as spec 4 words it.
+@MainActor
+@Test func theCardDrawsEachCheckResult() throws {
+    let output = try checkOutput(flaws: 7)
+    let notes = output.things[0]
+    func card(_ state: CheckState, name: String, thing: Thing = notes, group: ShownDockerGroup? = nil) throws {
+        let view = NextUpCard(
+            thing: thing, label: "Do this first", open: {}, ignore: {}, group: group, check: state,
+            checkAgain: {}, nextThing: {})
+        expectPopoverSized(try render(view.background(Theme.surface), name: name), minHeight: 160)
+    }
+    try card(.checking(name: "Example Notes"), name: "check-checking")
+    try card(.done(.fixed, name: "Example Notes", imagesLeft: nil), name: "check-fixed")
+    try card(
+        .done(.partly(fixed: 2, of: 9, still: notes.flawList.map(\.id)), name: "Example Notes", imagesLeft: nil),
+        name: "check-partly")
+    try card(.done(.notFixed(count: 7), name: "Example Notes", imagesLeft: nil), name: "check-not-fixed")
+    try card(.done(.couldNotCheck(.dockerOff), name: "Example Notes", imagesLeft: nil), name: "check-could-not")
+    try card(.done(.leftList, name: "Example Notes", imagesLeft: nil), name: "check-left")
+    let (presenter, _) = dockerPresenter(try dockerOutput())
+    let group = try #require(presenter.dockerGroup("docker"))
+    try card(
+        .done(.fixed, name: group.main.name, imagesLeft: 4), name: "check-group-fixed",
+        thing: try #require(presenter.thing("docker")), group: group)
+}
+
+// The detail view has the check button at the right end of the row of the
+// open button, with the result under it; a fixed thing shows its result in
+// place of the sentence that the last scan no longer has it.
+@MainActor
+@Test func theDetailViewDrawsItsCheckButtonAndResult() async throws {
+    let output = try checkOutput(flaws: 4)
+    let thing = output.things[0]
+    let image = try await renderInWindow(
+        DetailView(
+            thing: thing, sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            checkAgain: {}, check: .done(.partly(fixed: 1, of: 5, still: thing.flawList.map(\.id)), name: "Example Notes", imagesLeft: nil)),
+        name: "detail-check-partly")
+    expectPopoverSized(image, minHeight: 300)
+    // The check made a done row, so the new output no longer lists the thing
+    // and the gone view says "Fixed" for the state of its ID.
+    let after = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:10:00Z", "things": [], "done": [
+          {"id": "\(thing.id)", "name": "Example Notes", "place": "mac", "kind": "app", "when": "today",
+           "done_at": "2026-11-16T09:09:00Z"}]}
+        """.utf8))
+    let presenter = Presenter()
+    let now = after.generated.addingTimeInterval(60)
+    presenter.apply(.output(after), now: now)
+    let checks = CheckController(checker: ResultChecker(.output(after)))
+    await checks.check(thing, shownAt: output.generated, tab: nil, group: nil, after: { nil })
+    let gone = try await renderInWindow(
+        PopoverView(
+            presenter: presenter, router: PopoverRouter(stack: [.detail(thing.id)]), now: now, scanNow: {},
+            checks: checks),
+        name: "detail-check-gone")
+    expectPopoverSized(gone, minHeight: 80)
+}
+
+/// ResultChecker answers every check with one result at once.
+private final class ResultChecker: CheckRequesting, Sendable {
+    let result: ScanResult
+    init(_ result: ScanResult) { self.result = result }
+    func check(_ area: ScanArea) async -> ScanResult { result }
+}

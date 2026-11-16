@@ -1,0 +1,253 @@
+import SwiftUI
+
+// The views of "Check again" (check again design, sections 3 and 4; rulings
+// R674 and R666): the two icon buttons of the card row, and the result lines
+// that sit on the card and in the detail view. The words are `CheckWords`, so
+// one test can name them. No view here runs anything: a press only asks the
+// controller for a check.
+
+/// CardIconButton is a quiet icon button with the size and the soft fill that
+/// the "Ignore" button of the card had when it was a word (builder). Its
+/// tooltip is also its VoiceOver label, because an icon has no words.
+struct CardIconButton: View {
+    let symbol: String
+    let help: String
+    var spinning = false
+    var enabled = true
+    let action: () -> Void
+
+    /// The turn of the glyph while `spinning`. It is state of the view and
+    /// not of the check, so a check that ends stops it at once.
+    @State private var angle = 0.0
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.soft)
+                .rotationEffect(.degrees(angle))
+                .frame(width: 32, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(help)
+        .accessibilityLabel(help)
+        .onChange(of: spinning, initial: true) { _, on in
+            if on {
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
+            } else {
+                // A new animation of the same value ends the endless one.
+                withAnimation(.linear(duration: 0)) { angle = 0 }
+            }
+        }
+    }
+}
+
+/// CheckAgainButton is the "Check again" icon: it turns and takes no press
+/// while its check runs (spec 4, result 1).
+struct CheckAgainButton: View {
+    let checking: Bool
+    let action: () -> Void
+
+    var body: some View {
+        CardIconButton(symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, action: action)
+    }
+}
+
+/// CheckingLine is "Checking <name>…" while the check runs.
+struct CheckingLine: View {
+    let name: String
+
+    var body: some View {
+        Text(CheckWords.checking(name))
+            .font(Theme.font(12, .medium))
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// NextThingButton is the soft button under a result that ends the card's
+/// work: it takes the person to the next card.
+struct NextThingButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(CheckWords.nextThing)
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.soft)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// FixedLine is the green line of a fixed thing, with "Next thing" when the
+/// card can go on, and under it the count of Docker entries that still need
+/// action (spec 4, the group card).
+struct FixedLine: View {
+    let name: String
+    let imagesLeft: Int?
+    let nextThing: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.fresh)
+                    .accessibilityHidden(true)
+                Text(CheckWords.fixed(name))
+                    .font(Theme.font(12, .medium))
+                    .foregroundStyle(Theme.fresh)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let nextThing {
+                NextThingButton(action: nextThing)
+            }
+            ImagesLeftLine(count: imagesLeft)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// ImagesLeftLine says how many entries of the Docker group still need
+/// action; it shows nothing for a count of 0 or none.
+struct ImagesLeftLine: View {
+    let count: Int?
+
+    var body: some View {
+        if let count, let words = CheckWords.imagesLeft(count) {
+            Text(words)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// StillThereBox is the red box of a result that is not fixed or only partly
+/// fixed: the headline, and the flaws that remain, at most `StillThereBox.shown`
+/// of them and then "and N more" (R674). Red is the urgent color, as the rest
+/// of the popover uses it for what needs action.
+struct StillThereBox: View {
+    let headline: String
+    let flaws: [Flaw]
+    /// How many flaws remain in all, which may be more than `flaws` holds.
+    let remaining: Int
+
+    /// The most flaws that the box lists (builder).
+    static let shown = 5
+
+    var body: some View {
+        let listed = Array(flaws.prefix(Self.shown))
+        VStack(alignment: .leading, spacing: 8) {
+            Text(headline)
+                .font(Theme.font(12, .medium))
+                .foregroundStyle(Theme.urgent)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(listed) { flaw in
+                HStack(spacing: 5) {
+                    LevelSquare(level: flaw.level)
+                    Text(flaw.id)
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(Theme.soft)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(LevelSquare.word(flaw.level))
+                        .font(Theme.font(11, .medium))
+                        .foregroundStyle(LevelSquare.textColor(flaw.level))
+                    if flaw.exploited {
+                        Text("Exploited")
+                            .font(Theme.font(11, .medium))
+                            .foregroundStyle(Theme.urgent)
+                    }
+                }
+            }
+            if remaining > listed.count, !listed.isEmpty {
+                Text(CheckWords.more(remaining - listed.count))
+                    .font(Theme.font(11))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.urgent.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.urgent.opacity(0.35)))
+    }
+}
+
+/// CheckNoteLine is a grey line: the check could not run, or the thing is no
+/// longer on the list. A thing that left the list can go on with "Next thing".
+struct CheckNoteLine: View {
+    let words: String
+    var imagesLeft: Int?
+    var nextThing: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(words)
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let nextThing {
+                NextThingButton(action: nextThing)
+            }
+            ImagesLeftLine(count: imagesLeft)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// CheckResultView draws the state of one check. `thing` is the thing as the
+/// view shows it: for a result that is not fixed it holds the flaws that
+/// remain. `nextThing` is nil where there is no next card to go to (the
+/// detail view).
+struct CheckResultView: View {
+    let state: CheckState
+    let thing: Thing
+    var nextThing: (() -> Void)?
+
+    var body: some View {
+        switch state {
+        case .checking(let name):
+            CheckingLine(name: name)
+        case .done(let outcome, let name, let imagesLeft):
+            switch outcome {
+            case .fixed:
+                FixedLine(name: name, imagesLeft: imagesLeft, nextThing: nextThing)
+            case .leftList:
+                CheckNoteLine(words: CheckWords.leftList(name), imagesLeft: imagesLeft, nextThing: nextThing)
+            case .couldNotCheck(let why):
+                CheckNoteLine(words: CheckWords.couldNotCheck(why), imagesLeft: imagesLeft)
+            case .partly(let fixed, let of, let still):
+                let byID = Dictionary(thing.flawList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                StillThereBox(
+                    headline: CheckWords.partly(fixed: fixed, of: of, still: still.count),
+                    flaws: still.compactMap { byID[$0] }, remaining: still.count)
+            case .notFixed(let count):
+                StillThereBox(headline: CheckWords.notFixed(count: count), flaws: [], remaining: 0)
+            }
+        }
+    }
+}
+
+extension CheckState {
+    /// True while the check runs.
+    var isChecking: Bool {
+        if case .checking = self { true } else { false }
+    }
+
+    /// True for a result whose card has nothing left to fix, so the card
+    /// shows no fix steps under it.
+    var endsTheCard: Bool {
+        switch self {
+        case .done(.fixed, _, _), .done(.leftList, _, _): true
+        default: false
+        }
+    }
+}

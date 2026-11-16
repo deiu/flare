@@ -29,6 +29,10 @@ public struct DetailView: View {
     /// scrolls. The popover gives its own cap; a test that measures the
     /// length of the content gives a very large one.
     let heightCap: CGFloat
+    /// Starts a check of the thing; nil hides the button.
+    let checkAgain: (() -> Void)?
+    /// What the check of this thing says; nil before a press.
+    let check: CheckState?
 
     /// Which folder of the plan is open. The detail view keeps it, and not
     /// the plan section, because the editor button opens that folder.
@@ -42,14 +46,17 @@ public struct DetailView: View {
     /// of a reason or not checked code (the `texts` of the output); `back`
     /// returns to the list that opened it; `showFlaws` opens the list of all
     /// its flaws; `chooser` makes the editor list of a repo, and with none a
-    /// repo has no editor button.
+    /// repo has no editor button. `checkAgain` starts a check of the thing and
+    /// `check` is what that check says (check again design, section 4).
     public init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil
+        showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil,
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil
     ) {
         self.init(
             thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
-            exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser)
+            exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser,
+            checkAgain: checkAgain, check: check)
     }
 
     // The render tests give the file check, because the apps of their
@@ -58,9 +65,12 @@ public struct DetailView: View {
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
-        chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight
+        chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight,
+        checkAgain: (() -> Void)? = nil, check: CheckState? = nil
     ) {
         self.heightCap = heightCap
+        self.checkAgain = checkAgain
+        self.check = check
         self.thing = thing
         self.sentence = sentence
         self.back = back
@@ -139,7 +149,7 @@ public struct DetailView: View {
             // act at once (owner, stage 1 polish), before reading why.
             let target = openTarget(for: thing, exists: exists)
             let notes = releaseNotesLink(for: thing)
-            if target != nil || notes != nil {
+            if target != nil || notes != nil || checkAgain != nil {
                 HStack(spacing: 12) {
                     if let target {
                         OpenButton(target: target)
@@ -149,9 +159,21 @@ public struct DetailView: View {
                         WebLinkLabel(words: "Release notes", url: notes)
                             .frame(minHeight: 28)
                     }
+                    // At the right end of the row, so it is in reach of the
+                    // fix that the person has just done (builder).
+                    if let checkAgain {
+                        CheckAgainButton(checking: check?.isChecking == true, action: checkAgain)
+                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                .padding(.bottom, check == nil ? 14 : 10)
+            }
+            // The result is under the row and before the repo buttons, so it
+            // is the first thing that the person reads after a press (builder).
+            if let check {
+                CheckResultView(state: check, thing: thing)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
             }
             if let actions = repoActions(for: thing, editors: editors, open: folding.open), actions.hasButtons {
                 RepoButtons(actions: actions, prompt: prompt, pick: pick)

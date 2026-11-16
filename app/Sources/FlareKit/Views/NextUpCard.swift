@@ -3,8 +3,9 @@ import SwiftUI
 // The card of the main view: one thing of the shown tab, above everything
 // else (board D, "one card first; the rest waits"; popover redesign, spec
 // 3.4). Its icon, a small label, its title, its reason words and its
-// effort, its fix steps, "View finding", "Ignore" and "Copy prompt", and the
-// steps through the tab (ruling R533). No button runs a command: a command
+// effort, the result of a check, its fix steps, "Details", the "Ignore" and
+// "Check again" icons and "Copy prompt", and the steps through the tab
+// (rulings R533 and R674). No button runs a command: a command
 // line and the prompt only copy.
 
 struct NextUpCard: View {
@@ -24,6 +25,14 @@ struct NextUpCard: View {
     /// takes the words of its main entry and the summary of its entries
     /// (ruling R571). The icon and the open button stay those of the group.
     var group: ShownDockerGroup?
+    /// What the check of this card says, or nil before any press.
+    var check: CheckState?
+    /// Starts a check of the thing; nil hides the button, for a popover with
+    /// no controller.
+    var checkAgain: (() -> Void)?
+    /// Goes on to the next card after a result that ends this one; nil for a
+    /// card with nothing to go on to.
+    var nextThing: (() -> Void)?
 
     /// The thing whose words the card says.
     private var words: Thing { group?.main ?? thing }
@@ -50,13 +59,18 @@ struct NextUpCard: View {
                     reasonLine
                 }
             }
-            let lines = cardLines(thing, group: group)
+            if let check {
+                CheckResultView(state: check, thing: words, nextThing: nextThing)
+            }
+            // A fixed thing or one that left the list has no fix to show.
+            let lines = check?.endsTheCard == true ? [] : cardLines(thing, group: group)
             if !lines.isEmpty {
                 CardStepLines(lines: lines)
             }
             // The id gives each thing its own copied flag, so a step to the
             // next card never shows the copied line of the card before it.
-            CardButtons(thing: thing, open: open, ignore: ignore)
+            CardButtons(
+                thing: thing, open: open, ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
                 .id(thing.id)
             if let stepper, stepper.showsButtons {
                 HStack(spacing: 10) {
@@ -97,32 +111,43 @@ struct NextUpCard: View {
     }
 }
 
-/// CardButtons is the row of buttons of the card. "View finding" is the
-/// main button, in the accent color, and "Ignore" the soft one next to it
-/// (owner). Each is as wide as its words, because a full-width button was
-/// louder than the card's title (owner, 2026-11-06). "Copy prompt" sits at
-/// the right edge (owner, 2026-11-12), apart from the two that act on the
-/// list. The row is its own view, so the copied flag is its own state.
+/// CardButtons is the row of buttons of the card. "Details" is the main
+/// button, in the accent color, with the tooltip "View finding"; the soft
+/// icons "Ignore" and "Check again" follow it (owner, 2026-11-16). Each is as
+/// wide as its content, because a full-width button was louder than the
+/// card's title (owner, 2026-11-06). "Copy prompt" sits at the right edge
+/// (owner, 2026-11-12), apart from the buttons that act on the list. The
+/// Docker group has no Ignore (R571). The row is its own view, so the copied
+/// flag is its own state.
 struct CardButtons: View {
     let thing: Thing
     let open: () -> Void
     let ignore: (() -> Void)?
+    /// Starts a check; nil hides the icon.
+    let checkAgain: (() -> Void)?
+    /// True while the check runs: the icon turns and takes no press.
+    let checking: Bool
 
     /// The copied line shows for 4 seconds, as under the fix of the detail
     /// view.
     private var copied = CopiedFlag(for: .seconds(4))
 
-    init(thing: Thing, open: @escaping () -> Void, ignore: (() -> Void)?) {
+    init(
+        thing: Thing, open: @escaping () -> Void, ignore: (() -> Void)?, checkAgain: (() -> Void)? = nil,
+        checking: Bool = false
+    ) {
         self.thing = thing
         self.open = open
         self.ignore = ignore
+        self.checkAgain = checkAgain
+        self.checking = checking
     }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             HStack(spacing: 8) {
                 Button(action: open) {
-                    Text("View finding")
+                    Text("Details")
                         .font(Theme.font(12, .semibold))
                         .foregroundStyle(Theme.ground)
                         .padding(.horizontal, 14)
@@ -131,18 +156,12 @@ struct CardButtons: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("View finding")
                 if let ignore, showsIgnore(thing) {
-                    Button(action: ignore) {
-                        Text("Ignore")
-                            .font(Theme.font(12, .medium))
-                            .foregroundStyle(Theme.soft)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 28)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Hide this until you show it again")
+                    CardIconButton(symbol: "eye.slash", help: "Ignore", action: ignore)
+                }
+                if let checkAgain {
+                    CheckAgainButton(checking: checking, action: checkAgain)
                 }
                 Spacer(minLength: 0)
                 if cardCopiesPrompt(thing) {

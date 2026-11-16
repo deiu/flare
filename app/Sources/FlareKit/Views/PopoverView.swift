@@ -7,7 +7,7 @@ import SwiftUI
 // and Low, the progress line of the Urgent tab, the card of the shown tab
 // (or its calm block), "Then" with the 3 things after the card, the line
 // that notifications are off, the note of an Ignore, and the footer, which
-// shows only an error or a warning. "View finding" opens the detail of the
+// shows only an error or a warning. "Details" opens the detail of the
 // card's thing, and the link under "Then" opens the list of the tab, inside
 // the popover; a detail opens the list of all the flaws of its thing.
 // Navigation is a plain stack of routes and not a NavigationStack, because
@@ -63,6 +63,7 @@ public struct PopoverView: View {
     let notificationsButton: (NotificationsOff) -> Void
     let settings: SettingsNavigation?
     let ignore: IgnoreController?
+    let checks: CheckController?
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
 
@@ -80,12 +81,14 @@ public struct PopoverView: View {
     /// footer has a "Learn more" link that opens the Health tab (ruling R193);
     /// with none, the footer has no link. `ignore` runs Ignore and Undo and
     /// holds the note above the footer; with none, the card has no Ignore
-    /// button, for the tests that are not about it.
+    /// button, for the tests that are not about it. `checks` runs "Check again"
+    /// and holds its results; with none, no view has the button.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
         notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
-        settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil
+        settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
+        checks: CheckController? = nil
     ) {
         self.presenter = presenter
         self.router = router
@@ -97,9 +100,25 @@ public struct PopoverView: View {
         self.notificationsButton = notificationsButton
         self.settings = settings
         self.ignore = ignore
+        self.checks = checks
     }
 
     public var body: some View {
+        // The controller is optional and a property wrapper cannot be, so a
+        // small view observes it and draws the popover again when a result
+        // or the held card changes. The popover closing clears the results
+        // (R674).
+        Group {
+            if let checks {
+                CheckObserver(checks: checks) { content }
+            } else {
+                content
+            }
+        }
+        .onDisappear { checks?.clear() }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch router.stack.last {
             case nil:
@@ -121,9 +140,10 @@ public struct PopoverView: View {
                     // its top in place.
                     DetailView(
                         thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
-                        showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser)
+                        showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser,
+                        checkAgain: checkAgain(thing), check: checks?.state(for: thing.id))
                 } else {
-                    gone
+                    gone(id)
                 }
             case .flaws(let id):
                 if let thing = presenter.thing(id) {
@@ -133,7 +153,7 @@ public struct PopoverView: View {
                         FlawListView(thing: thing)
                     }
                 } else {
-                    gone
+                    gone(id)
                 }
             case .ignored:
                 ignoredView
@@ -164,10 +184,31 @@ public struct PopoverView: View {
     }
 
     /// The view of a detail or a flaw list whose thing a new scan no longer
-    /// has: it is done, or the scan changed. Back still works.
-    @ViewBuilder private var gone: some View {
+    /// has: it is done, or the scan changed. Back still works. A check that ended for this thing says why it is gone: it is fixed, or
+    /// it left the list with no proof (R674).
+    @ViewBuilder private func gone(_ id: Thing.ID) -> some View {
         header(back: true, title: "Flare")
-        MessageBlock(symbol: "checkmark", title: "The last scan no longer has this thing", line: nil)
+        switch checks?.state(for: id) {
+        case .done(.fixed, let name, _)?:
+            FixedLine(name: name, imagesLeft: nil, nextThing: nil)
+                .padding(16)
+        case .done(.leftList, let name, _)?:
+            CheckNoteLine(words: CheckWords.leftList(name))
+                .padding(16)
+        default:
+            MessageBlock(symbol: "checkmark", title: "The last scan no longer has this thing", line: nil)
+        }
+    }
+
+    /// checkAgain gives the press of "Check again" for a thing of the detail
+    /// view, or nil with no controller. `shownAt` is the time of the part of
+    /// the output that showed the thing (R674).
+    private func checkAgain(_ thing: Thing) -> (() -> Void)? {
+        guard let checks else { return nil }
+        return {
+            let shownAt = presenter.output?.partTime(of: thing.kind) ?? .distantPast
+            Task { await checks.check(thing, shownAt: shownAt, tab: nil, group: nil, after: { nil }) }
+        }
     }
 
     // MARK: Main view
@@ -203,32 +244,57 @@ public struct PopoverView: View {
     @ViewBuilder private var things: some View {
         let tab = presenter.shownTab
         let tabs = presenter.screen.tabs
-        TabBar(tabs: tabs, shown: tab, choose: presenter.chooseTab)
+        TabBar(tabs: tabs, shown: tab, choose: { checks?.dismissHeld(); presenter.chooseTab($0) })
         // The engine counts progress only for its Today things, so the
         // line shows on the Urgent tab alone (spec 3.3, ruling R548).
         if tab == .urgent, let progress = presenter.progress {
             UrgentProgressLine(progress: progress)
         }
         let stepper = presenter.stepper(for: tab)
-        if let id = stepper.current, let thing = presenter.thing(id) {
+        // The card that a check holds stays whatever tab or step the new
+        // output gives, until the person goes on (R674).
+        if let card = mainCard(held: checks?.held, stepperCurrent: stepper.current, thing: presenter.thing) {
+            let thing = card.thing
+            let group = presenter.dockerGroup(thing.id)
+            let stateID = checks?.held?.snapshot.id ?? thing.id
             // The steps move the card of the shown tab only; they make no
             // tab choice, because the person did not choose one.
             NextUpCard(
                 thing: thing, label: cardLabel(tab: tab, index: stepper.index), stepper: stepper,
-                step: presenter.stepCard, open: { router.stack.append(.detail(id)) },
+                step: { direction in
+                    // A fixed card and one that left the list are no longer
+                    // the stepper's card, which already shows the next thing,
+                    // so the step only lets go of them.
+                    let held = checks?.held
+                    checks?.dismissHeld()
+                    if held == nil || held?.id == stepper.current { presenter.stepCard(direction) }
+                },
+                open: { router.stack.append(.detail(thing.id)) },
                 ignore: ignore.map { controller in { Task { await controller.ignore(thing) } } },
-                group: presenter.dockerGroup(id))
+                group: group, check: checks?.state(for: stateID),
+                checkAgain: checks.map { checks in
+                    {
+                        let shownAt = presenter.output?.partTime(of: (group?.main ?? thing).kind) ?? .distantPast
+                        Task {
+                            await checks.check(
+                                thing, shownAt: shownAt, tab: tab, group: group,
+                                after: { presenter.dockerGroup(thing.id) })
+                        }
+                    }
+                },
+                nextThing: checks.map { checks in { checks.dismissHeld() } })
             let window = presenter.cardWindow
             let then = window.then.compactMap(presenter.thing)
             ThenList(
                 things: then, linkWords: thenLinkWords(moreAfter: window.moreAfter),
-                select: presenter.showOnCard, openList: { router.stack.append(.list(tab)) },
+                select: { checks?.dismissHeld(); presenter.showOnCard($0) },
+                openList: { checks?.dismissHeld(); router.stack.append(.list(tab)) },
                 groups: presenter.dockerGroups(of: then))
         } else {
             let link = emptyTabLink(from: tab, tabs: tabs)
             EmptyTabBlock(
                 tab: tab, link: link.map { ($0, tabs[$0]?.count ?? 0) }, ignoredCount: presenter.ignoredCount,
-                choose: presenter.chooseTab, openIgnored: openIgnored)
+                choose: { checks?.dismissHeld(); presenter.chooseTab($0) }, openIgnored: openIgnored)
         }
     }
 
@@ -310,6 +376,7 @@ public struct PopoverView: View {
     /// A click on a row of the whole list moves the card to that thing and
     /// goes back to the main view; it counts as a step (ruling R543).
     private func openOnCard(_ id: Thing.ID) {
+        checks?.dismissHeld()
         presenter.showOnCard(id)
         router.stack.removeAll()
     }
@@ -476,6 +543,14 @@ public struct PopoverView: View {
     /// The most that a list or a detail view grows before it scrolls, so the
     /// popover stays on a 13 inch screen.
     static let maxScrollHeight: CGFloat = 560
+}
+
+/// CheckObserver draws `content` again when the check controller changes.
+private struct CheckObserver<Content: View>: View {
+    @ObservedObject var checks: CheckController
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
 }
 
 /// ScanNowButton starts a scan, and while one runs it shows a spinner and
