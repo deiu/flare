@@ -251,3 +251,42 @@ func TestEveryBuildStripsTheEngineInOneLdflags(t *testing.T) {
 		})
 	}
 }
+
+// A release with no version must stop at the usage check, before the team
+// check, the version check and any tool: an empty value once ran a notarized
+// build with no version and no update keys. Fakes stand first on PATH, so
+// even a script that got past the check signs nothing and sends nothing.
+func TestBuildAppRefusesAReleaseWithNoVersion(t *testing.T) {
+	script, err := filepath.Abs("build-app.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "tools.log")
+	for _, name := range []string{"go", "swift", "security", "codesign", "xcrun", "plutil", "git", "ditto", "spctl", "zip"} {
+		body := "#!/bin/sh\necho \"" + name + " $*\" >> \"$TOOLS_LOG\"\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []struct {
+		name string
+		args []string
+	}{
+		{"an empty version", []string{"--release", ""}},
+		{"no version", []string{"--release"}},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			os.Remove(log)
+			env := []string{"TOOLS_LOG=" + log, "PATH=" + bin + ":" + os.Getenv("PATH")}
+			out, code := run(t, "..", env, "bash", append([]string{script}, r.args...)...)
+			if code != 2 {
+				t.Errorf("exit %d, want the usage exit 2: %s", code, out)
+			}
+			if b, _ := os.ReadFile(log); len(b) != 0 {
+				t.Errorf("a tool ran before the refusal:\n%s", b)
+			}
+		})
+	}
+}

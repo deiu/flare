@@ -50,7 +50,10 @@ case "${1-}" in
 --release)
 	release="${2-}"
 	notarize=1
-	if [ "$#" -ne 2 ]; then
+	# An empty value would pass as no release and run a notarized build with
+	# the version of the last tag and no update keys, so it is refused here,
+	# before any other check or tool.
+	if [ "$#" -ne 2 ] || [ -z "$release" ]; then
 		echo "usage: scripts/build-app.sh [--notarize | --release <x.y.z>]" >&2
 		exit 2
 	fi
