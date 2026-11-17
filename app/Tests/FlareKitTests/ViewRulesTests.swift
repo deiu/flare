@@ -106,9 +106,9 @@ func theHeaderSaysTheAgeOfTheLastScan(age: TimeInterval, want: String) {
     ("no saved scan", nil, "Flare is checking your Mac for the first time.", nil),
     ("last failed", nil, "Flare is checking your Mac.", nil),
     ("last has not answered", nil, "Flare is checking your Mac.", nil),
-    ("no saved scan", "boom", "Flare could not finish its first scan.", "Press Scan now, or Flare tries again later."),
-    ("last failed", "boom", "Flare could not finish its scan.", "Press Scan now, or Flare tries again later."),
-    ("last has not answered", "boom", "Flare could not finish its scan.", "Press Scan now, or Flare tries again later."),
+    ("no saved scan", "boom", "Flare could not finish its first scan.", "Click the arrow at the top, or Flare tries again later."),
+    ("last failed", "boom", "Flare could not finish its scan.", "Click the arrow at the top, or Flare tries again later."),
+    ("last has not answered", "boom", "Flare could not finish its scan.", "Click the arrow at the top, or Flare tries again later."),
 ] as [(String, String?, String, String?)])
 func theFirstScanMessageSaysOnlyWhatFlareKnows(last: String, error: String?, title: String, line: String?) {
     let presenter = Presenter()
@@ -824,8 +824,8 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     }
 }
 
-// A disabled button is dimmed, except one that shows progress (the spinner of
-// "Scan now", the turning "Check again"): it is disabled for the pointer and
+// A disabled button is dimmed, except one that shows progress (the turning
+// arrow of "Scan now" or "Check again"): it is disabled for the pointer and
 // VoiceOver but stays fully readable (R691).
 @MainActor
 @Test func aDisabledButtonDimsUnlessItShowsProgress() {

@@ -51,7 +51,7 @@ func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     clock.advance(by: .seconds(1))
     await eventually("the daily scan") { results.count == 4 }
     // The scan at start, both retries and the daily scan each tell the app
-    // that a scan starts, so "Scan now" shows "Scanning…" for each.
+    // that a scan starts, so "Scan now" shows that each one runs.
     #expect(starts == 4)
 }
 
@@ -756,9 +756,9 @@ func resultStepsFollowTheKindOfScan(row: ResultStepsRow) throws {
     #expect(ResultSteps.of(result, reasons: reasons) == want)
 }
 
-// The header shows "Scanning…" for every scan but a check, whose card says
-// "Checking…", so a failed check cannot leave the header on "Scanning…"
-// (R673).
+// The header shows that a scan runs for every scan but a check, whose card
+// says "Checking…", so a failed check cannot leave the header's arrow
+// turning (R673).
 @Test func onlyACheckDoesNotShowScanning() {
     #expect(!ResultSteps.showsScanning([.checkAgain]))
     for reason in ScanReason.allCases where reason != .checkAgain {

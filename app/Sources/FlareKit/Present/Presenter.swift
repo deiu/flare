@@ -46,8 +46,9 @@ public struct Screen: Sendable, Equatable {
     public var notCheckedReasons: Set<String>
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
-    /// header shows "Scanning…" in place of "Scan now". The icon does not
-    /// change (app stages design, section 4).
+    /// "Scan now" arrow of the header turns (R713), and the "Scan now" of
+    /// the Health tab says "Scanning…". The icon does not change (app stages
+    /// design, section 4).
     public var scanning: Bool
     /// True when `flare-engine last` said that no scan has finished on this
     /// Mac. Only then is the first scan of the app really the first, and
@@ -258,7 +259,7 @@ public enum IconState: Sendable, Equatable {
     /// read the engine any more.
     public func apply(_ result: ScanResult, now: Date) {
         // Every kind of result ends the scan, also a failure or a lock, or
-        // the button would stay "Scanning…" until the next scan. The cases
+        // "Scan now" would stay busy until the next scan. The cases
         // that make a new screen start from one that is not scanning.
         screen.scanning = false
         switch result {
@@ -303,7 +304,7 @@ public enum IconState: Sendable, Equatable {
     /// launch, so once a scan gave an answer (an output, or an unknown
     /// schema) the saved result is ignored (ruling R171). A failure or a lock
     /// gives no answer, so the saved output still shows after one, and the
-    /// footer keeps that scan's error. A scan that runs keeps "Scanning…":
+    /// footer keeps that scan's error. A scan that runs stays shown as running:
     /// the app starts its first scan at the same time as `last`, so that
     /// scan usually runs when the saved output comes.
     public func applySaved(_ result: LastResult, now: Date) {

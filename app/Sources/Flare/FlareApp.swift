@@ -271,8 +271,9 @@ final class AppModel: ObservableObject {
         self.ignore = ignore
         // Only a scan that started after a mark was written applies it, so
         // the controller keeps the start of each scan of the scheduler.
-        // A check starts no "Scanning…" in the header: its card says
-        // "Checking…", and a failed check could not clear the header (R673).
+        // A check does not turn the "Scan now" arrow of the header: its
+        // card says "Checking…", and a failed check could not clear the
+        // header (R673).
         // The ignore controller needs the start of every scan (R547).
         scheduler.onScanStart = { [presenter, ignore] reasons in
             ignore.scanStarted()

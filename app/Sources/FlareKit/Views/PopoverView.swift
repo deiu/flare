@@ -3,7 +3,7 @@ import SwiftUI
 
 // The popover of the menu bar icon (app stages design, section 4, stage 1;
 // board D; popover redesign, spec 3; redesign proposal 5.2). Top to bottom:
-// the header with the time of the last scan, "Scan now" and the gear menu,
+// the header with the time of the last scan, the "Scan now" arrow and the gear menu,
 // the tabs Urgent, High and Low, the progress line of the Urgent tab when
 // it has news, the card of the shown tab (or its calm block), "Then" with
 // the 3 things after the card, and one line at the bottom with the most
@@ -44,11 +44,12 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 /// so the text says that the scan could not finish (ruling R135). It names
 /// no retry time, because a failed scan and a locked scan retry at
 /// different times; the bottom line holds the error, and the Health tab its
-/// exact text.
+/// exact text. The line names the arrow and not "Scan now", because in the
+/// main view "Scan now" is an arrow with no words (R713).
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {
         let title = screen.noSavedScan ? "Flare could not finish its first scan." : "Flare could not finish its scan."
-        return (title, "Press Scan now, or Flare tries again later.")
+        return (title, "Click the arrow at the top, or Flare tries again later.")
     }
     return (screen.noSavedScan ? "Flare is checking your Mac for the first time." : "Flare is checking your Mac.", nil)
 }
@@ -573,9 +574,10 @@ public struct PopoverView: View {
     // MARK: Header
 
     /// The header: the title, and in the main view the time of the last
-    /// scan, "Scan now" and the gear. A view opened on top has a back button
-    /// in front and no "Scan now": it is about one part of the results, and
-    /// ⌘R and the gear menu of the main view still scan (R692).
+    /// scan, the "Scan now" arrow and the gear (R713). A view opened on top
+    /// has a back button in front and no "Scan now": it is about one part of
+    /// the results, and ⌘R and the gear menu of the main view still scan
+    /// (R692).
     ///
     /// The gear opens a menu with "Settings…", "Scan Now" and "Quit Flare",
     /// in every state, also when no scan can run: a menu bar app has no Dock
@@ -595,7 +597,7 @@ public struct PopoverView: View {
             }
             // The title takes the free width, in place of a Spacer, whose
             // own two gaps would cost the header room that it needs for the
-            // time words, "Scan now" and the gear.
+            // time words, the "Scan now" arrow and the gear.
             HStack(spacing: 8) {
                 Text(title).font(Theme.text(.title))
                 if let count {
@@ -612,10 +614,11 @@ public struct PopoverView: View {
                         // was missed (the safety scan is overdue, R594); else
                         // muted, because a fresh time is no news.
                         // With the system font, "Checked 23 hours ago" fits
-                        // next to "Scan now" and the gear. A wider font or
-                        // larger text may not fit; the words then drop
-                        // "Checked" and never cut the age itself (ruling
-                        // R238).
+                        // next to the "Scan now" arrow and the gear, also
+                        // when the arrow says "Scanning…" with Reduce motion
+                        // on. A wider font or larger text may not fit; the
+                        // words then drop "Checked" and never cut the age
+                        // itself (ruling R238).
                         let ago = checkedAgo(lastScan, now: now)
                         ViewThatFits(in: .horizontal) {
                             Text("Checked \(ago)")
@@ -625,7 +628,7 @@ public struct PopoverView: View {
                             .foregroundStyle(presenter.screen.scanIsOverdue(now: now) ? Theme.apricot : Theme.muted)
                             .lineLimit(1)
                     }
-                    ScanNowButton(scanning: presenter.screen.scanning, action: scanNow)
+                    ScanNowIconButton(scanning: presenter.screen.scanning, action: scanNow)
                 }
                 GearMenu(
                     scanNow: scanNow, settings: showSettings, quit: quit, update: update, notice: notice != nil,
@@ -740,11 +743,34 @@ extension PopoverCommand {
     }
 }
 
-/// ScanNowButton starts a scan, and while one runs it shows a spinner and
+/// ScanNowIconButton is "Scan now" in the main header: the arrow of
+/// `arrow.clockwise` with the tooltip "Scan now", in the plain look of the
+/// gear next to it (owner, 2026-11-17, R713). While a scan runs the arrow
+/// turns, the tooltip and VoiceOver say "Scanning" and it takes no click.
+/// The card's "Check again" uses the same arrow; the tooltips tell the two
+/// apart. The button keeps its 28 points when a scan starts or ends, so the
+/// header does not move; only with Reduce motion on does it grow to say
+/// "Scanning…" in words, as "Check again" says "Checking…".
+struct ScanNowIconButton: View {
+    let scanning: Bool
+    let action: () -> Void
+
+    var body: some View {
+        IconButton(
+            symbol: "arrow.clockwise", help: scanning ? "Scanning" : "Scan now", spinning: scanning,
+            enabled: !scanning, plain: true, busyWords: "Scanning…", action: action)
+            // As the gear does: the header gives its free width to the
+            // title, and the time words drop "Checked" before this button
+            // could cut "Scanning…" (R238).
+            .fixedSize()
+    }
+}
+
+/// ScanNowButton is "Scan now" in words, for the Health tab, whose text
+/// says "Press Scan now". While a scan runs it shows a spinner and
 /// "Scanning…" and takes no click. Both labels are laid out and only one
-/// shows, so the button keeps the width of the wider one and the header does
-/// not move when a scan starts or ends (R238). It has no glyph, so the
-/// arrow means only "Check again" (proposal 5.2).
+/// shows, so the button keeps the width of the wider one and does not jump
+/// when a scan starts or ends.
 struct ScanNowButton: View {
     let scanning: Bool
     let action: () -> Void
@@ -773,9 +799,9 @@ struct ScanNowButton: View {
                 .opacity(scanning ? 1 : 0)
             }
         }
-        // The plain look: words only, because Scan now is the quiet act of
-        // the header (R691). While a scan runs the button is disabled, and
-        // keeps its full opacity so the spinner stays readable.
+        // The plain look: words only, because a scan is a quiet act that
+        // Flare also does by itself (R691). While a scan runs the button is
+        // disabled, and keeps its full opacity so the spinner stays readable.
         .buttonStyle(FlareButtonStyle(.plain, dimsWhenDisabled: false))
         .disabled(scanning)
         .accessibilityLabel(scanning ? "Scanning" : "Scan now")
@@ -785,7 +811,7 @@ struct ScanNowButton: View {
     private static let spinnerSize: CGFloat = 16
 }
 
-/// GearMenu is the one icon of the main header (mockup 1.6, R692): a menu
+/// GearMenu is the last icon of the main header (mockup 1.6, R692): a menu
 /// with "Settings…", "Scan Now" and "Quit Flare", each with its key shown,
 /// and "Update to Flare <version>…" first while an update is ready. With a
 /// `notice` no scan can run, so the menu has no "Scan Now"; while a scan

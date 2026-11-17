@@ -24,7 +24,7 @@ struct FlareButtonStyle: ButtonStyle {
     /// a width of its own (IconButton).
     let iconOnly: Bool
     /// False for a control that shows progress while it is disabled (the
-    /// spinner of "Scan now", the turning "Check again"): it is disabled for
+    /// turning arrow of "Scan now" and of "Check again"): it is disabled for
     /// the pointer and for VoiceOver but keeps its full opacity, so the
     /// progress stays readable.
     let dimsWhenDisabled: Bool
@@ -79,16 +79,24 @@ struct FlareButtonStyle: ButtonStyle {
     }
 }
 
-/// IconButton is a glyph button: 28 by 28 points, neutral, with a tooltip
-/// that is also its VoiceOver label, because an icon has no words. While
-/// `spinning` the glyph turns, and with Reduce motion on it stands still and
-/// the button says "Checking…" in words (R674); then the button is as wide
-/// as its words.
+/// IconButton is a glyph button: 28 by 28 points, with a tooltip that is
+/// also its VoiceOver label, because an icon has no words. While `spinning`
+/// the glyph turns, and with Reduce motion on it stands still and the button
+/// says `busyWords` in words (R674); then the button is as wide as its words.
+///
+/// The card's buttons take the neutral look. The header's "Scan now" is
+/// `plain`: it draws the glyph as the gear next to it draws its own (13
+/// points, muted, no fill), so the two read as a pair and neither is louder
+/// than the other (R713).
 struct IconButton: View {
     let symbol: String
     let help: String
     var spinning = false
     var enabled = true
+    var plain = false
+    /// The words that stand in for the turn with Reduce motion on: what the
+    /// running work is, such as "Checking…" or "Scanning…".
+    var busyWords = "Checking…"
     let action: () -> Void
 
     /// The turn of the glyph while `spinning`. It is state of the view and
@@ -96,21 +104,25 @@ struct IconButton: View {
     @State private var angle = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion) }
+    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion, words: busyWords) }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: plain ? 13 : 12, weight: .medium))
                     .rotationEffect(.degrees(angle))
                 if let words = look.words {
                     Text(words)
                 }
             }
+            // The plain look of the style draws in the soft color of words;
+            // the gear's glyph is muted, so a plain glyph takes that color.
+            // A neutral button keeps the color of FlareButtonStyle.
+            .foregroundStyle(plain ? AnyShapeStyle(Theme.muted) : AnyShapeStyle(.foreground))
             .frame(minWidth: 28)
         }
-        .buttonStyle(FlareButtonStyle(.neutral, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
+        .buttonStyle(FlareButtonStyle(plain ? .plain : .neutral, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

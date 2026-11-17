@@ -62,9 +62,9 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
 
     /// onScanStart is called when a scan starts, on the main actor, for
     /// every scan the scheduler runs, with the reasons of that scan. The
-    /// header shows "Scanning…" from this call until `onResult`, but not for
-    /// a check, whose card says "Checking…" (R673); the pending ignores need
-    /// the start of every scan, a check too (R547).
+    /// header shows that a scan runs from this call until `onResult`, but
+    /// not for a check, whose card says "Checking…" (R673); the pending
+    /// ignores need the start of every scan, a check too (R547).
     public var onScanStart: (Set<ScanReason>) -> Void = { _ in }
 
     /// safetyInterval is the time from the start of a scan to the next
@@ -352,7 +352,7 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
         _ reasons: Set<ScanReason>, area: ScanArea?, answering checks: [CheckedContinuation<ScanResult, Never>]
     ) async {
         // Every path to a scan passes here, and only after launch, so a
-        // click that starts no scan never shows "Scanning…".
+        // click that starts no scan never shows a scan that runs.
         onScanStart(reasons)
         // The safety scan comes a day after the start of the last scan of
         // any kind, so a day with event scans gives no extra scan (R593).

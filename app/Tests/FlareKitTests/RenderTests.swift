@@ -127,26 +127,28 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
-// While a scan runs, "Scan now" shows a spinner and "Scanning…". The
-// spinner is an AppKit view, which ImageRenderer draws as a placeholder, so
-// this picture goes through a window.
+// While a scan runs, the "Scan now" arrow of the header turns and takes no
+// click (R713). A still picture cannot show the turn, so a person reads this
+// one for the place of the arrow next to the gear: it must not move from its
+// place in `header-longest`. The arrow is a SwiftUI glyph, so ImageRenderer
+// draws it; the spinner that needed a window is gone from the header.
 @MainActor
-@Test func theHeaderShowsAScanThatRuns() async throws {
+@Test func theHeaderShowsAScanThatRuns() throws {
     let presenter = Presenter()
     let output = try smallOutput()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     presenter.scanStarted()
     #expect(presenter.screen.scanning)
-    let image = try await renderInWindow(
+    let image = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-scanning")
     expectPopoverSized(image, minHeight: 100)
 }
 
 // A last scan 23 hours old gives the longest time words that the header
 // shows ("Checked 23 hours ago"), so this picture is the check that the
-// header holds them, the button, the gear and the quit button on one line
-// (Task 14). With one safety scan a day, that age is in time, so the words
+// header holds them, the "Scan now" arrow and the gear on one line (Task
+// 14). With one safety scan a day, that age is in time, so the words
 // stay muted.
 @MainActor
 @Test func theHeaderHoldsItsLongestTimeWords() throws {

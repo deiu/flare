@@ -51,10 +51,10 @@ public struct ResultSteps: Equatable {
         return steps
     }
 
-    /// showsScanning says whether the header shows "Scanning…" for a scan
-    /// with `reasons`: for every scan but a check, whose card says
-    /// "Checking…", so a failed check cannot leave the header on
-    /// "Scanning…" (R673).
+    /// showsScanning says whether the header shows that a scan with
+    /// `reasons` runs (its "Scan now" arrow turns, R713): for every scan but
+    /// a check, whose card says "Checking…", so a failed check cannot leave
+    /// the header's arrow turning (R673).
     public static func showsScanning(_ reasons: Set<ScanReason>) -> Bool {
         !isCheck(reasons)
     }

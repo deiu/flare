@@ -524,7 +524,7 @@ func aMissedNotificationShowsInTheFooterUntilTheNextOutput(kind: String) throws 
     #expect(presenter.screen.footerError == nil, "\(kind)")
 }
 
-// "Scan now" shows "Scanning…" from the start of a scan until its result.
+// "Scan now" shows that a scan runs from its start until its result.
 // Every kind of result ends it, or a failed or locked scan would leave the
 // button disabled until the next scan.
 @MainActor
@@ -593,8 +593,8 @@ func aSavedOutputNeverReplacesANewerResult(kind: String) throws {
 }
 
 // The app starts its first scan at the same time as `last`, so the scan
-// usually runs before the saved output comes. The header must still say
-// "Scanning…" next to the saved time, until that scan gives its result.
+// usually runs before the saved output comes. The header must still show
+// that it runs next to the saved time, until that scan gives its result.
 @MainActor
 @Test func aSavedOutputKeepsAScanThatRuns() throws {
     let out = try output(things: [thingJSON("a")])
