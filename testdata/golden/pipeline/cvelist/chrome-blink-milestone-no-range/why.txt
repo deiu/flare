@@ -1,1 +1,0 @@
-"before Blink M12" names a milestone, not a version number, so there is no bound to read and the record keeps no range (doubt means not sure). Cut down from the public CVE-2011-2335 of the cache cvelist baseline.zip.

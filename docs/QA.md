@@ -760,7 +760,7 @@ On 2026-11-11 the second dry run of the harness (run 20261111T143001Z) found pro
 5. **vitest** (R645). In a repo with vitest below its fix and `@vitest/mocker` held at vitest's own version, the plan moves vitest to the version of the mocker fix, lists mocker in the same step, and keeps the mocker override as the fallback.
 6. **A held package** (R646, R647). A refresh step of a held package gives `npm update '<parent>'` (or the pnpm form) as a command before the override. A major step of an indirect package that only an override can move gives the range-key override snippet and the note to check its parents.
 7. **A short plan** (R648). `flare_repo_plan` of the biggest repo gives all folders in few pages, each step with only its urgent packages and a `list_packages` count; the pip and Go checks and notes are still there; `detail: "full"` gives every package and note.
-8. **Old browser flaws** (R649). After the next run of the feed workflow (converter version 3), Chrome and Arc no longer have the action "Flare cannot tell which versions ... CVE-2016-5194". CVE-2011-2335 ("before Blink M12") stays as it is.
+8. **Old browser flaws** (R649). After the next run of the feed workflow (converter version 3), Chrome and Arc no longer have the action "Flare cannot tell which versions ... CVE-2016-5194". CVE-2011-2335 ("before Blink M12") leaves Chrome and Arc after the run of converter version 4 (R708, section 4aj).
 9. **Homebrew formulas** (R650). A Homebrew formula with a flaw, for example `node` or `brotli`, has the command `brew upgrade <name>` on its card and in the thing.
 10. **The Go of a go.mod** (R651, R653). A repo whose Go version has a flaw says "Update Go to X", with the command `go mod edit -toolchain=goX` and steps; when the repo has a Dockerfile with a golang image, the steps name it. A go get step names those Dockerfiles in its go line note.
 11. **A Go commit fix** (R652). A Go fix that is a pseudo-version (an untagged commit) says that it has no release tag and names its records.
@@ -946,6 +946,16 @@ Before the steps, install the new build and let one scan finish ("Scan now", or 
 3. **The service of each file.** Each command names the first service of its file that extends the base service. Tell the agent if you want another service.
 4. **Other Compose cards.** A Compose service that no other file extends keeps its command as before (`docker compose -f '<file>' build --pull '<service>'` or `up -d`), also when another service of the same file is extended, unless the file uses a named volume, network, secret or config that it does not declare (a volume name with a variable counts as not declared; a path with a variable is a bind mount): then the card gives no command, and its step names the file, the service and what is missing. A project file that extends a base service is checked with the volumes of that service too: in your case the root files must declare the base's volume, else their card gives a step and no command. Tell the agent if Docker refuses a command that Flare gave, with the error.
 5. **After the rebuild.** Press "Check again" or "Scan now". The entry is done, or it says which flaws are still there.
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4aj. Chrome milestone, please verify
+
+On 2026-11-17 Chrome 157 had a card "Flare cannot tell which versions of Google Chrome have this flaw" for CVE-2011-2335. The record says only "before Blink M12", and a Chrome milestone is the major version. Ruling R708 reads this text as the bound 12 for Chrome, and `converterVersion` of the cvelist source is 4. A feed that the new converter made is needed, so this check waits for the next run of the feed workflow.
+
+1. **After the run.** Install the build, let the engine sync the new feed, and let one scan finish.
+2. **The old card.** Chrome and Arc have no finding for CVE-2011-2335, and no card says "Flare cannot tell which versions of Google Chrome have this flaw" for it. Arc gets the range through its Chromium engine version (R708).
+3. **Other Chrome findings.** Tell the agent if a Chrome flaw of an old release shows with a wrong fix version, or if Chrome lost a flaw that you know applies.
 
 Tell the agent what looks wrong, with a screenshot.
 

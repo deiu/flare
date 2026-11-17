@@ -71,6 +71,11 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4ag (steps 1 to 7; step 1 is the `golang:1.25` case, and step 2 shows whether a pull that says "Image is up to date" moves the tag time, which R688 depends on).
 - Left from the reviews: the image inspect loop does not stop on `ctx.Err()` between images (`internal/inventory/docker/client.go`); the condition at `use_test.go:254` is hard to read.
 
+## 3f. Chrome milestone bound: built, waiting for the owner's check
+
+- Built on 2026-11-17: the cvelist converter reads `before [Blink] M<N>` for the product `chrome` as the bound N (converter version 4). Ruling R708, in `docs/superpowers/rulings.md`, section "Chrome milestone bound (2026-11-17)".
+- **Owner:** after the next run of the feed workflow, `make app`, `make install`, then `docs/QA.md` section 4aj (Chrome and Arc have no finding for CVE-2011-2335).
+
 ## 4. The owner's checks and the watch list
 
 - **The feed workflow restored an old state (fixed 2026-11-11).** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. The cause was `state.sh put`. `read_pointer` wrote the old pointer into the file that held the new pointer. Thus each `put` uploaded the old pointer again, and `current` never moved after the handover. The last-modified time of `current` (22:26:12 UTC) was the time of the failed run's save. Fixed in `deploy/ci/state.sh`, with the test `TestStateSecondPutMovesThePointerToItsArchive`. An agent, with the owner's permission for this session, set `current` to `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35, checked with `state.sh get`); the three archives stay in the bucket. Also built with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). **Owner:** enable the workflow (`gh workflow enable feed.yml`), and check after two runs that the second one restored the archive of the first. Docker group Task 12 numbers any new ruling from R579.

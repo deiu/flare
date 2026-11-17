@@ -23,13 +23,26 @@
         {
           "ecosystem": "Flare:macapp",
           "package": "chrome",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "12"
+                }
+              ]
+            }
+          ],
           "action": {
-            "type": "remove_or_mitigate"
+            "type": "update_app",
+            "fixed_versions": [
+              "12"
+            ]
           }
         }
-      ],
-      "confidence_hints": [
-        "no_version_range"
       ],
       "refs": [
         "https://www.cve.org/CVERecord?id=CVE-2011-2335",
@@ -37,8 +50,6 @@
       ]
     }
   },
-  "Warnings": [
-    "CVE-2011-2335 Google/Chrome: skipped version entry \"before Blink M12\": unusable version"
-  ],
+  "Warnings": null,
   "PlatformSkipped": 0
 }

@@ -201,7 +201,8 @@ type hit struct {
 	fixed    []string
 	skipped  int // affected version entries that gave no range or version; placeholders count
 	// before holds the distinct bounds of the version texts "before V" and
-	// "prior to V" (ruling R649), and beforeType the range type of the first.
+	// "prior to V" (ruling R649) and, for Chrome, the milestone N of "before
+	// [Blink] M<N>" (ruling R708), and beforeType the range type of the first.
 	before     []string
 	beforeN    int // how many such entries there were
 	beforeType string
@@ -505,7 +506,16 @@ func (h *hit) addVersion(v versionEntry) string {
 	if lt == "" && lte == "" {
 		// "before 54.0.2840.59" and "prior to 73.0.3683.75" are an upper
 		// bound in words (ruling R649). finishBefore makes the range.
-		if m := boundText.FindStringSubmatch(version); m != nil {
+		m := boundText.FindStringSubmatch(version)
+		if m == nil && h.product.ID == "chrome" {
+			// A Chrome milestone is the major version, so "before Blink
+			// M12" is the bound 12, and "fixed 12" is at or below every
+			// release of major 12 and of later majors (12 is 12.0.0.0,
+			// which is below 12.0.742.91). "M<N>" means a milestone only
+			// for Chrome, so no other product reads it (ruling R708).
+			m = milestoneText.FindStringSubmatch(version)
+		}
+		if m != nil {
 			if reason := unusable(v, ""); reason != "" {
 				return reason
 			}
@@ -557,6 +567,9 @@ func (h *hit) addVersion(v versionEntry) string {
 
 // boundText is a whole version text that only gives an upper bound in words.
 var boundText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(\d+(?:\.\d+)*)$`)
+
+// milestoneText is a whole version text that bounds Chrome by a milestone.
+var milestoneText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(?:blink\s+)?m(\d+)$`)
 
 // finishBefore turns the "before V" version texts of the hit into a range.
 // One bound gives the range from 0 up to, but not including, V. Two or more

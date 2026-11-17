@@ -72,7 +72,8 @@ func (*cveSource) Name() string { return sourceName }
 // version (ruling R426) and the summary cut at a word (ruling R428): both
 // reach the feed in the same run, so one raise covers both. Version 3 is the
 // upper bound read from the words "before V" and "prior to V" (ruling R649).
-const converterVersion = 3
+// Version 4 adds the Chrome milestone bound "before Blink M<N>" (ruling R708).
+const converterVersion = 4
 
 // extra is the JSON kept in State.Extra.
 type extra struct {

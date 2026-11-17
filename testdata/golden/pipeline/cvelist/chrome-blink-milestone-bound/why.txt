@@ -1,0 +1,1 @@
+The version text "before Blink M12" names a Chrome milestone, which is the major version, so the record gets the range 0 to 12 (ruling R708). Cut down from the public CVE-2011-2335 of the cache cvelist baseline.zip.

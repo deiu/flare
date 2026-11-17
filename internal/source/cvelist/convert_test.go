@@ -612,9 +612,10 @@ func TestNotMacProductName(t *testing.T) {
 	}
 }
 
-// TestAUpperBoundInWordsGivesARange covers ruling R649: a version text
-// "before V" or "prior to V" gives a range, one bound only; the description
-// is never read, and two different bounds give none.
+// TestAUpperBoundInWordsGivesARange covers rulings R649 and R708: a version
+// text "before V" or "prior to V" gives a range, one bound only; for Chrome
+// only, "before [Blink] M<N>" gives the bound N; the description is never
+// read, and two different bounds give none.
 func TestAUpperBoundInWordsGivesARange(t *testing.T) {
 	withText := func(text, versions string) string {
 		return `{"descriptions":[{"lang":"en","value":"` + text + `"}],"affected":[{"vendor":"Google","product":"Chrome","versions":[` + versions + `]}]}`
@@ -624,14 +625,18 @@ func TestAUpperBoundInWordsGivesARange(t *testing.T) {
 		want string // the fixed version, or "" for no range
 		typ  string
 	}{
-		"before":                 {chromeCNA("", `{"version":"Before 3.1.2","status":"affected"}`), "3.1.2", "ECOSYSTEM"},
-		"prior to":               {chromeCNA("", `{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
-		"semver type":            {chromeCNA("", `{"version":"before 3.1","versionType":"semver","status":"affected"}`), "3.1", "SEMVER"},
-		"same bound twice":       {chromeCNA("", `{"version":"before 3.1","status":"affected"},{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
-		"two different bounds":   {chromeCNA("", `{"version":"before 3.1.5","status":"affected"},{"version":"before 4.0.2","status":"affected"}`), "", ""},
-		"milestone":              {chromeCNA("", `{"version":"before Blink M12","status":"affected"}`), "", ""},
-		"wildcard":               {chromeCNA("", `{"version":"before 3.x","status":"affected"}`), "", ""},
-		"bound only in the text": {withText("Flaw in Chrome before 3.1.2.", `{"version":"n/a","status":"affected"}`), "", ""},
+		"before":                       {chromeCNA("", `{"version":"Before 3.1.2","status":"affected"}`), "3.1.2", "ECOSYSTEM"},
+		"prior to":                     {chromeCNA("", `{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
+		"semver type":                  {chromeCNA("", `{"version":"before 3.1","versionType":"semver","status":"affected"}`), "3.1", "SEMVER"},
+		"same bound twice":             {chromeCNA("", `{"version":"before 3.1","status":"affected"},{"version":"prior to 3.1","status":"affected"}`), "3.1", "ECOSYSTEM"},
+		"two different bounds":         {chromeCNA("", `{"version":"before 3.1.5","status":"affected"},{"version":"before 4.0.2","status":"affected"}`), "", ""},
+		"chrome milestone":             {chromeCNA("", `{"version":"before Blink M12","status":"affected"}`), "12", "ECOSYSTEM"},
+		"chrome milestone plain":       {chromeCNA("", `{"version":"Prior to M9","status":"affected"}`), "9", "ECOSYSTEM"},
+		"milestone of another product": {`{"affected":[{"vendor":"fnando","product":"svg_optimizer","versions":[{"version":"before M12","status":"affected"}]}]}`, "", ""},
+		"milestone with a dot":         {chromeCNA("", `{"version":"before M12.1","status":"affected"}`), "", ""},
+		"milestone and version":        {chromeCNA("", `{"version":"before M12","status":"affected"},{"version":"before 13.0.1","status":"affected"}`), "", ""},
+		"wildcard":                     {chromeCNA("", `{"version":"before 3.x","status":"affected"}`), "", ""},
+		"bound only in the text":       {withText("Flaw in Chrome before 3.1.2.", `{"version":"n/a","status":"affected"}`), "", ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
