@@ -653,7 +653,7 @@ func composeCommands(c inventory.ComposeRef, verb string) (cmds []DockerCommand,
 			if len(u.Undeclared) > 0 {
 				return nil, undeclaredStep([]string{u.File}, u.Undeclared, verb, u.Service)
 			}
-			cmd, ok := composeService(inventory.ComposeRef{Files: []string{u.File}, Service: u.Service}, verb)
+			cmd, ok := composeService(inventory.ComposeRef{Files: []string{u.File}, Service: u.Service, Project: c.Project}, verb)
 			if !ok {
 				return nil, baseStep(c)
 			}
@@ -739,7 +739,7 @@ func baseStep(c inventory.ComposeRef) string {
 // amends R562 and R576). The files of one service are in one folder; a
 // file elsewhere or any value that fails the checks gives no command.
 func composeService(c inventory.ComposeRef, verb string) (DockerCommand, bool) {
-	if !serviceRe.MatchString(c.Service) || len(c.Files) == 0 {
+	if !serviceRe.MatchString(c.Service) || len(c.Files) == 0 || (c.Project != "" && !projectRe.MatchString(c.Project)) {
 		return DockerCommand{}, false
 	}
 	dir := filepath.Dir(c.Files[0])
@@ -748,6 +748,9 @@ func composeService(c inventory.ComposeRef, verb string) (DockerCommand, bool) {
 	}
 	var b strings.Builder
 	b.WriteString("docker compose")
+	if c.Project != "" {
+		b.WriteString(" -p " + quote(c.Project))
+	}
 	for _, f := range c.Files {
 		name := filepath.Base(f)
 		if filepath.Dir(f) != dir || !finding.SafeInQuotes(name) {

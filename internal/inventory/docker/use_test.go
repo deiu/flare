@@ -590,3 +590,134 @@ func TestUseOfListsAFromLineWhoseImageIsNotPulled(t *testing.T) {
 		t.Errorf("not checked:\n got %+v\nwant %+v", nc, want)
 	}
 }
+
+// The shape of a Mac with the containerd image store: a local Compose build
+// has a RepoDigest of its own name, and only Identity says that it was built.
+func TestUseOfReadsALocalBuildOfAContainerdStoreAsBuilt(t *testing.T) {
+	const compose = "/code/flare/docker-compose.yml"
+	built := Image{
+		ID: "sha256:feed", Tags: []string{"flare-feed:latest"}, Digests: []string{"flare-feed@sha256:9ad5"}, Digest: "sha256:9ad5",
+		BuiltHere: true, ComposeProject: "flare", ComposeService: "feed",
+	}
+	ct := Container{
+		Name: "flare-feed-1", State: "running", ImageRef: "flare-feed", ImageID: built.ID,
+		Project: "flare", WorkingDir: "/code/flare", ConfigFiles: compose,
+	}
+	files := []FileUse{composeUse(compose, "/code/flare",
+		RefUse{Role: RoleComposeBuild, Service: "feed", Context: "/code/flare", Dockerfile: "/code/flare/Dockerfile", ComposeFiles: []string{compose}},
+		RefUse{Role: RoleComposeBuild, Service: "pipeline", Context: "/code/flare", Dockerfile: "/code/flare/Dockerfile", ComposeFiles: []string{compose}},
+	)}
+	uses, _ := UseOf(UseInput{Images: []Image{built}, Containers: []Container{ct}, Files: files, FilesComplete: true})
+	u := uses[built.ID]
+	if !u.Built || u.Pull != "" {
+		t.Errorf("built = %v, pull = %q; want a built image with no pull ref", u.Built, u.Pull)
+	}
+	if u.Repo != "/code/flare" || u.Build == nil || u.Build.Service != "feed" || u.Build.Project != "flare" {
+		t.Errorf("repo = %q, build = %+v; want the repo of the file and the service feed", u.Repo, u.Build)
+	}
+}
+
+func TestUseOfLinksABuiltImageByItsComposeLabelsOnlyOnProof(t *testing.T) {
+	const compose, other = "/code/flare/docker-compose.yml", "/code/flare/docker-compose.override.yml"
+	built := Image{ID: "sha256:feed", Tags: []string{"flare-feed:latest"}, BuiltHere: true, ComposeProject: "flare", ComposeService: "feed"}
+	ct := func(files string) Container {
+		return Container{Name: "flare-feed-1", State: "running", ImageRef: "flare-feed", ImageID: built.ID, Project: "flare", WorkingDir: "/code/flare", ConfigFiles: files}
+	}
+	build := func(path, service string) FileUse {
+		return composeUse(path, "/code/flare", RefUse{Role: RoleComposeBuild, Service: service, Context: "/code/flare", Dockerfile: "/code/flare/Dockerfile", ComposeFiles: []string{path}})
+	}
+	tests := []struct {
+		name       string
+		image      Image
+		containers []Container
+		files      []FileUse
+		want       bool
+	}{
+		{"one file of the container with the service", built, []Container{ct(compose)}, []FileUse{build(compose, "feed")}, true},
+		{"a file that the container does not name", built, []Container{ct(other)}, []FileUse{build(compose, "feed")}, false},
+		{"no service of that name", built, []Container{ct(compose)}, []FileUse{build(compose, "web")}, false},
+		{"two files that build the service", built, []Container{ct(compose + "," + other)}, []FileUse{build(compose, "feed"), build(other, "feed")}, false},
+		{"no container", built, nil, []FileUse{build(compose, "feed")}, false},
+		{"a tag that is not project-service", Image{ID: built.ID, Tags: []string{"flare-base:latest"}, BuiltHere: true, ComposeProject: "flare", ComposeService: "feed"}, []Container{ct(compose)}, []FileUse{build(compose, "feed")}, false},
+		{"the project of a container that is not the name of the file", Image{ID: built.ID, Tags: []string{"flare-test-feed:latest"}, BuiltHere: true, ComposeProject: "flare-test", ComposeService: "feed"}, []Container{func() Container { c := ct(compose); c.Project = "flare-test"; return c }()}, []FileUse{build(compose, "feed")}, true},
+		{"another project", Image{ID: built.ID, Tags: built.Tags, BuiltHere: true, ComposeProject: "else", ComposeService: "feed"}, []Container{ct(compose)}, []FileUse{build(compose, "feed")}, false},
+		{"labels of the image itself make the container untrusted", withComposeLabels(built), []Container{ct(compose)}, []FileUse{build(compose, "feed")}, false},
+		{"a worktree file", built, []Container{ct(compose)}, []FileUse{func() FileUse { f := build(compose, "feed"); f.Worktree = true; return f }()}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, Containers: tt.containers, Files: tt.files, FilesComplete: true})
+			u := uses[tt.image.ID]
+			if !u.Built {
+				t.Fatal("the image is built")
+			}
+			if linked := u.Build != nil && u.Repo != ""; linked != tt.want {
+				t.Errorf("linked = %v, want %v (repo %q, build %+v)", linked, tt.want, u.Repo, u.Build)
+			}
+			if tt.want && u.Build != nil && (u.Build.Service != "feed" || u.Build.Project != tt.image.ComposeProject) {
+				t.Errorf("service = %q, project = %q, want feed of the project of the image", u.Build.Service, u.Build.Project)
+			}
+		})
+	}
+}
+
+func TestThePullRefOfAnImageWithRecordedPullsIsOneOfThem(t *testing.T) {
+	tests := []struct {
+		name  string
+		image Image
+		want  string
+	}{
+		{"a pulled tag", Image{ID: "sha256:n", Tags: []string{"node:22"}, Digests: []string{"node@sha256:a"}, Digest: "sha256:a", PulledFrom: []string{"node"}}, "node:22"},
+		// A containerd store gives a local alias a digest of its own name.
+		{"a local alias with a digest of its own name", Image{ID: "sha256:n", Tags: []string{"me/web:1", "node:22"}, Digests: []string{"me/web@sha256:a", "node@sha256:a"}, Digest: "sha256:a", PulledFrom: []string{"node"}}, "node:22"},
+		{"only a local alias", Image{ID: "sha256:n", Tags: []string{"me/web:1"}, Digests: []string{"me/web@sha256:a"}, Digest: "sha256:a", PulledFrom: []string{"node"}}, ""},
+		{"no record keeps the digest rule", Image{ID: "sha256:n", Tags: []string{"me/web:1"}, Digests: []string{"me/web@sha256:a"}, Digest: "sha256:a"}, "me/web:1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uses, _ := UseOf(UseInput{Images: []Image{tt.image}, FilesComplete: true})
+			if got := uses[tt.image.ID].Pull; got != tt.want {
+				t.Errorf("pull = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A repo that the source label gave has no service, so the Compose labels
+// may add one, but never for another repo.
+func TestUseOfAddsTheServiceOfTheComposeLabelsToTheRepoOfTheSourceLabel(t *testing.T) {
+	const compose = "/code/flare/docker-compose.yml"
+	img := Image{ID: "sha256:feed", Tags: []string{"flare-feed:latest"}, BuiltHere: true, ComposeProject: "flare", ComposeService: "feed", Source: "https://github.com/o/flare"}
+	ct := Container{Name: "flare-feed-1", State: "running", ImageID: img.ID, Project: "flare", WorkingDir: "/code/flare", ConfigFiles: compose}
+	files := func(repo string) []FileUse {
+		return []FileUse{composeUse(compose, repo, RefUse{Role: RoleComposeBuild, Service: "feed", Context: "/code/flare", Dockerfile: "/code/flare/Dockerfile", ComposeFiles: []string{compose}})}
+	}
+	for _, tt := range []struct {
+		name, page string
+		wantBuild  bool
+	}{
+		{"the same repo", "https://github.com/o/flare", true},
+		{"another repo", "https://github.com/o/other", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// The label names /code/flare in the first case only.
+			in := UseInput{Images: []Image{img}, Containers: []Container{ct}, Files: files("/code/flare"), FilesComplete: true,
+				RepoPage: func(string) string { return tt.page }}
+			if !tt.wantBuild {
+				in.Files = files("/code/flare")
+				in.Files = append(in.Files, dockerfileUse("/code/other/Dockerfile", "/code/other"))
+				in.RepoPage = func(r string) string {
+					if r == "/code/other" {
+						return "https://github.com/o/flare"
+					}
+					return ""
+				}
+			}
+			uses, _ := UseOf(in)
+			got := uses[img.ID]
+			if (got.Build != nil) != tt.wantBuild {
+				t.Errorf("build = %+v, want set = %v (repo %q)", got.Build, tt.wantBuild, got.Repo)
+			}
+		})
+	}
+}

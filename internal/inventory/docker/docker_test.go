@@ -1089,7 +1089,8 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 				"Labels": map[string]string{"com.docker.compose.project.config_files": "/Users/me/dev/other/compose.yaml"},
 			}, {
 				// Compose puts these on every image that it builds, so they
-				// say nothing against the labels of its containers.
+				// say nothing against the labels of its containers; the
+				// project and service are kept to be compared.
 				"Id": "sha256:d", "RepoTags": []string{"app-web:latest"},
 				"Labels": map[string]string{"com.docker.compose.project": "app", "com.docker.compose.service": "web", "com.docker.compose.version": "5.3.1"},
 			}})
@@ -1107,7 +1108,7 @@ func TestImagesKeepEveryDigestAndOnlyTheSourceLabel(t *testing.T) {
 	}
 	want := []Image{{ID: "sha256:a", Digest: "sha256:d1", Digests: []string{"app@sha256:d1", "mirror/app@sha256:d2"},
 		Tags: []string{"app:1"}, Source: "https://github.com/o/r"}, {ID: "sha256:b", Tags: []string{"evil:1"}, ComposeLabels: true},
-		{ID: "sha256:c", Tags: []string{"evil:2"}, ComposeLabels: true}, {ID: "sha256:d", Tags: []string{"app-web:latest"}}}
+		{ID: "sha256:c", Tags: []string{"evil:2"}, ComposeLabels: true}, {ID: "sha256:d", Tags: []string{"app-web:latest"}, ComposeProject: "app", ComposeService: "web"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("images = %+v, want %+v", got, want)
 	}
@@ -1154,6 +1155,67 @@ func TestImagesReadTheTimeEachTagWasSet(t *testing.T) {
 	for _, i := range []int{1, 2, 3} {
 		if !got[i].LastTagTime.IsZero() {
 			t.Errorf("%s: LastTagTime = %v, want the zero time", got[i].ID, got[i].LastTagTime)
+		}
+	}
+}
+
+func TestImagesReadWhatDockerRecordsOfABuildAndAPull(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{"Id": "sha256:built", "RepoTags": []string{"flare-feed:latest"}, "RepoDigests": []string{"flare-feed@sha256:9ad5"},
+					"Labels": map[string]string{"com.docker.compose.project": "flare", "com.docker.compose.service": "feed"}},
+				{"Id": "sha256:pulled", "RepoTags": []string{"node:22"}, "RepoDigests": []string{"node@sha256:aaa"}},
+				{"Id": "sha256:old", "RepoTags": []string{"app:1"}, "RepoDigests": []string{"app@sha256:bbb"}},
+				{"Id": "sha256:odd", "RepoTags": []string{"odd:1"}},
+				{"Id": "sha256:half", "RepoTags": []string{"half:1"}, "RepoDigests": []string{"half@sha256:ccc"}},
+			})
+		case "/images/sha256:built/json":
+			io.WriteString(w, `{"Identity":{"Build":[{"Ref":"0nq","CreatedAt":"2026-11-08T19:47:27Z"}]}}`)
+		case "/images/sha256:pulled/json":
+			io.WriteString(w, `{"Identity":{"Build":[{"Ref":"x"}],"Pull":[{"Repository":"docker.io/library/node"}]}}`)
+		case "/images/sha256:old/json":
+			// An older Docker has no Identity.
+			io.WriteString(w, `{"Metadata":{"LastTagTime":"2026-11-16T09:30:00Z"}}`)
+		case "/images/sha256:half/json":
+			// One pull with no repository proves nothing about the names.
+			io.WriteString(w, `{"Identity":{"Pull":[{"Repository":"docker.io/library/node"},{}]}}`)
+		case "/images/sha256:odd/json":
+			// A shape that Flare does not know costs only the Identity facts.
+			io.WriteString(w, `{"Metadata":{"LastTagTime":"2026-11-16T09:30:00Z"},"Identity":{"Pull":"x"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("got %d images, want 5", len(got))
+	}
+	if h := got[4]; len(h.PulledFrom) != 0 || h.BuiltHere {
+		t.Errorf("half = %+v, want no Identity facts", h)
+	}
+	if b := got[0]; !b.BuiltHere || len(b.PulledFrom) != 0 || b.ComposeProject != "flare" || b.ComposeService != "feed" {
+		t.Errorf("built = %+v, want a local build of the service feed of project flare", b)
+	}
+	if p := got[1]; p.BuiltHere || !reflect.DeepEqual(p.PulledFrom, []string{"node"}) {
+		t.Errorf("pulled = %+v, want a pull from node", p)
+	}
+	for _, i := range []int{2, 3} {
+		if img := got[i]; img.BuiltHere || len(img.PulledFrom) != 0 {
+			t.Errorf("%s = %+v, want no Identity facts", img.ID, img)
+		}
+		if got[i].LastTagTime.IsZero() {
+			t.Errorf("%s: the tag time is lost", got[i].ID)
 		}
 	}
 }
@@ -1640,5 +1702,32 @@ func TestBadComposeFilesAreReportedInMergeOrder(t *testing.T) {
 	}
 	if len(res.Errors) != 2 || !strings.HasPrefix(res.Errors[0], filepath.Join(root, "compose.yaml")+":") {
 		t.Errorf("errors = %q, want compose.yaml first and its override second", res.Errors)
+	}
+}
+
+// The Compose labels come from the list, so an inspect that fails does not
+// drop the link that they make.
+func TestImagesKeepTheComposeLabelsWhenTheInspectFails(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/images/json":
+			json.NewEncoder(w).Encode([]map[string]any{{"Id": "sha256:a", "RepoTags": []string{"flare-feed:latest"},
+				"Labels": map[string]string{"com.docker.compose.project": "flare", "com.docker.compose.service": "feed"}}})
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Images(context.Background())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("images = %+v, err = %v", got, err)
+	}
+	if got[0].ComposeProject != "flare" || got[0].ComposeService != "feed" {
+		t.Errorf("labels = %q, %q, want flare and feed", got[0].ComposeProject, got[0].ComposeService)
 	}
 }

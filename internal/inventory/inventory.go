@@ -287,8 +287,8 @@ const (
 // when nothing does. The last two are set only when Flare read every file
 // that could name the image, so a use that is not proven counts as used;
 // "" (a component of an older build) counts as used too. Tags holds every tag
-// of the image, sorted. Built says that the image has no registry digest:
-// it was built on this Mac. Repo and Build link a built image to the repo
+// of the image, sorted. Built says that the image was built on this Mac:
+// it has no registry digest, or Docker records a local build and no pull. Repo and Build link a built image to the repo
 // that builds it, only on evidence (R561). Pull is the reference that
 // docker pull may fetch (R575), "" when none is proven. Froms and Compose
 // hold only the files of the chosen folders: a skipped worktree (R659) can
@@ -393,6 +393,11 @@ type ComposeRef struct {
 	// undefined volume"), so no command loads them (controller ruling on
 	// R707).
 	Undeclared []string `json:"undeclared,omitempty"`
+	// Project is the Compose project of the container that proved the build
+	// of a built image by its labels (docker.linkByLabel), "" for every
+	// other ref. The command names it with -p, because the image of a
+	// service with no image: line is called <project>-<service>.
+	Project string `json:"project,omitempty"`
 }
 
 // ComposeUndeclaredUnread is the entry of ComposeRef.Undeclared for a

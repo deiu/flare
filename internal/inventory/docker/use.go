@@ -143,7 +143,7 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 	pages := map[string]string{}
 	uses := make(map[string]inventory.DockerUse, len(in.Images))
 	for _, img := range in.Images {
-		u := inventory.DockerUse{Built: img.Digest == "" && len(img.Digests) == 0}
+		u := inventory.DockerUse{Built: isBuilt(img)}
 		if len(img.Tags) > 0 {
 			u.Tags = slices.Clone(img.Tags)
 			slices.Sort(u.Tags)
@@ -191,6 +191,13 @@ func UseOf(in UseInput) (map[string]inventory.DockerUse, []inventory.NotChecked)
 		u.Use = raisedByWorktree(u.Use, img, worktree)
 		if u.Built {
 			u.Repo, u.Build = linkBuilt(img, real, pages, ext)
+			if u.Build == nil {
+				// A repo from the source label has no service; the
+				// Compose labels add it only for that same repo.
+				if repo, b := linkByLabel(img, containers, real, ext); b != nil && (u.Repo == "" || u.Repo == repo) {
+					u.Repo, u.Build = repo, b
+				}
+			}
 		} else {
 			// A built image came from no registry, so it has nothing to
 			// pull: docker pull of its tag could fetch an unrelated image
@@ -561,6 +568,81 @@ func linkBuilt(img Image, in UseInput, pages map[string]string, ext fileFacts) (
 	return match[0], nil
 }
 
+// isBuilt says whether the image was built on this Mac. An image with no
+// registry digest was never pushed or pulled. A containerd image store gives
+// every image a digest, so there Docker's own record of the build decides
+// (Image.BuiltHere). An image with no such record (an older Docker, or an
+// inspect that failed) keeps the digest rule, so a containerd store that
+// cannot say still reads a local build as pulled; that is the old weakness,
+// and it only shows a docker pull step that the person can see is wrong.
+func isBuilt(img Image) bool {
+	return img.BuiltHere || (img.Digest == "" && len(img.Digests) == 0)
+}
+
+// linkByLabel links a built image to the Compose service that built it when
+// Compose's own labels and the files of a container prove it (ruling R561):
+// the image carries the project and service labels that Compose writes on an
+// image that it builds, a container of the image has Compose labels that are
+// trusted (the image has no folder or files label of its own), the same
+// project, one tag of the image is <project>-<service> or <project>_<service>
+// (the name that Compose gives an image that it builds, which also stops an
+// image built FROM such an image and so inheriting its labels), and exactly
+// one file that this scan read is one of the container's config files and
+// holds a service of that name that builds. The result carries the project
+// of the container: a service with no image: line builds <project>-<service>,
+// so the rebuild command must name that project with -p, or it would rebuild
+// the image of the default project of the file. Any doubt gives
+// no link: two matches, a worktree file, no container. The labels are only
+// compared; the service in the result is the parsed one from the file, so
+// label text never reaches a command.
+func linkByLabel(img Image, containers []Container, in UseInput, ext fileFacts) (string, *inventory.ComposeRef) {
+	if img.ComposeService == "" || img.ComposeProject == "" || img.ComposeLabels {
+		return "", nil
+	}
+	if !hasComposeTag(img) {
+		return "", nil
+	}
+	var repo string
+	var found []inventory.ComposeRef
+	for _, c := range containers {
+		if c.Project != img.ComposeProject {
+			continue
+		}
+		cfg := containerRef(c, true).ConfigFiles
+		for _, f := range in.Files {
+			if f.Kind != KindFileCompose || !slices.Contains(cfg, f.Path) {
+				continue
+			}
+			for _, r := range f.Refs {
+				if r.Role == RoleComposeBuild && r.Service == img.ComposeService && hasBuild(r) {
+					ref := composeRef(f, r, ext)
+					ref.Project = img.ComposeProject
+					if !slices.ContainsFunc(found, func(o inventory.ComposeRef) bool { return slices.Equal(o.Files, ref.Files) && o.Service == ref.Service }) {
+						found = append(found, ref)
+						repo = f.Repo
+					}
+				}
+			}
+		}
+	}
+	if len(found) != 1 {
+		return "", nil
+	}
+	return repo, &found[0]
+}
+
+// hasComposeTag says whether a tag of the image is the name that Compose
+// gives an image that it builds from its project and service.
+func hasComposeTag(img Image) bool {
+	for _, t := range img.Tags {
+		name, _, _ := parseRef(t)
+		if name == img.ComposeProject+"-"+img.ComposeService || name == img.ComposeProject+"_"+img.ComposeService {
+			return true
+		}
+	}
+	return false
+}
+
 // composeBuildKey is one build of a tag. Two services that build the tag
 // with the same folder, context, Dockerfile and target build the same image;
 // any other pair does not. The repo alone cannot tell them apart: two
@@ -581,8 +663,9 @@ func labelPage(source string) string {
 
 // pullRef returns the reference that docker pull may fetch for a pulled
 // image (ruling R575, as the controller tightened it on Task 4, I3): only a
-// tag whose name equals the name of one of the image's registry digests,
-// because a local alias (docker tag node:22 me/web:1) names a repository
+// tag whose name equals a repository that Docker records a pull from
+// (Image.PulledFrom), and with no such record only a tag whose name equals the
+// name of one of the image's registry digests, because a local alias (docker tag node:22 me/web:1) names a repository
 // that the image never came from, and docker pull of it fetches another
 // image (spec 6, point 8). Among those tags, the one that a container of the
 // image was started from comes first, then the first sorted one; with none
@@ -593,6 +676,16 @@ func pullRef(img Image, tags []string, containers []Container) string {
 		if n, _, ok := strings.Cut(d, "@"); ok {
 			name, _, _ := parseRef(n)
 			names[name] = true
+		}
+	}
+	// Docker's record of the pulls is better than the digests: a containerd
+	// image store gives a local alias a digest of its own name, so the
+	// digest rule alone would take the alias for a pulled name. With no
+	// record, the digest rule stays, with that weakness.
+	if len(img.PulledFrom) > 0 {
+		names = map[string]bool{}
+		for _, n := range img.PulledFrom {
+			names[n] = true
 		}
 	}
 	var pullable []string

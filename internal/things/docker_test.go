@@ -919,3 +919,38 @@ func TestAComposeFileWithAnUndeclaredVolumeGetsNoCommand(t *testing.T) {
 		})
 	}
 }
+
+// A service with no image: line builds <project>-<service>, so the rebuild of
+// a container's image must name the project of that container, or it would
+// rebuild the image of the default project of the file (R729).
+func TestTheRebuildOfAComposeBuiltImageNamesItsProject(t *testing.T) {
+	const compose = "/code/flare/docker-compose.yml"
+	build := func(project string) *inventory.ComposeRef {
+		return &inventory.ComposeRef{Files: []string{compose}, Service: "feed", Context: "/code/flare", Dockerfile: "/code/flare/Dockerfile", Project: project}
+	}
+	tests := []struct {
+		name    string
+		project string
+		want    []DockerCommand
+	}{
+		{"a project", "flare-test", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -p 'flare-test' -f 'docker-compose.yml' build --pull 'feed'"}}},
+		{"a project that fails the check", "Flare;x", nil},
+		{"a ref with no project", "", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -f 'docker-compose.yml' build --pull 'feed'"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			use := inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/flare", Build: build(tt.project)}
+			got := Build([]finding.Finding{fnd(used("flare-feed:latest", "openssl", use), "CVE-1", feed.SeverityHigh, fix("3.0.13"))})
+			if len(got) != 1 || got[0].Entry == nil {
+				t.Fatalf("things = %q, want one entry", ids(got))
+			}
+			cmds := got[0].Entry.Commands
+			if len(cmds) == 0 {
+				cmds = nil
+			}
+			if !reflect.DeepEqual(cmds, tt.want) {
+				t.Errorf("commands = %+v, want %+v", cmds, tt.want)
+			}
+		})
+	}
+}

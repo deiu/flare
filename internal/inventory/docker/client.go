@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -57,7 +58,9 @@ type Client struct {
 //
 // Digests holds every RepoDigests entry whole ("name@sha256:..."); Digest is
 // the digest part of the first one. Source is the value of the label
-// org.opencontainers.image.source, "" when absent; no other label is kept.
+// org.opencontainers.image.source, "" when absent. The only other label text
+// that is kept is the Compose project and service of ComposeProject and
+// ComposeService; the folder and files labels are kept as a fact only.
 type Image struct {
 	ID      string
 	Digest  string
@@ -76,6 +79,20 @@ type Image struct {
 	// when unknown (no tag, a failed inspect, or Docker's own zero time;
 	// R688).
 	LastTagTime time.Time
+	// BuiltHere says that Docker records a local build of the image and no
+	// pull (Identity of GET /images/{id}/json, API 1.50 and later). A
+	// containerd image store gives every image a RepoDigest, a local build
+	// too, so the digest alone cannot tell a build from a pull (R562, R575).
+	BuiltHere bool
+	// PulledFrom holds the repository names of the pulls that Docker records
+	// for the image, in the normal form of NormalizeRef without a tag.
+	PulledFrom []string
+	// ComposeProject and ComposeService are the Compose labels of the image
+	// as Compose writes them on an image that it builds, read from the list.
+	// They are only compared with the labels of a container, the tags of the
+	// image and the services of a file (linkByLabel); the text never
+	// reaches a use, a command or the output.
+	ComposeProject, ComposeService string
 }
 
 // Container is one container in any state and the ports it maps. State is as
@@ -229,7 +246,10 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	defer cancel()
 	out := make([]Image, 0, len(raw))
 	for _, r := range raw {
-		img := Image{ID: r.ID, Size: r.Size, Source: r.Labels["org.opencontainers.image.source"]}
+		img := Image{
+			ID: r.ID, Size: r.Size, Source: r.Labels["org.opencontainers.image.source"],
+			ComposeProject: r.Labels["com.docker.compose.project"], ComposeService: r.Labels["com.docker.compose.service"],
+		}
 		// A Compose folder label on the image makes the labels of its
 		// containers untrusted (Image.ComposeLabels). Only the fact is kept.
 		for _, l := range composeFolderLabels {
@@ -252,7 +272,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 			}
 		}
 		if len(img.Tags) > 0 {
-			img.LastTagTime = c.lastTagTime(ictx, img.ID)
+			c.inspectImage(ictx, &img)
 		}
 		out = append(out, img)
 	}
@@ -267,19 +287,47 @@ func (c *Client) inspectBound() time.Duration {
 	return listTimeout
 }
 
-// lastTagTime reads Metadata.LastTagTime of one image (GET /images/{id}/json).
-// It never fails the list: any error, or Docker's zero time, gives the zero
-// time, and the rules that use it then do not apply (R688).
-func (c *Client) lastTagTime(ctx context.Context, id string) time.Time {
+// inspectImage reads what one image holds that the list does not
+// (GET /images/{id}/json, one request): Metadata.LastTagTime and the Identity
+// of Docker 1.50 and later. It never fails
+// the list: any error gives an image with none of these facts, and the rules
+// that use them then do not apply (R688); an answer with no Identity (an
+// older Docker) gives no BuiltHere and no PulledFrom, so the rules of the
+// digest keep working as before. That is also the cost on a containerd image
+// store that is too old for Identity: a local build still looks pulled.
+// Identity is read apart from the rest, so that a shape that Flare does not
+// know costs only the Identity facts.
+func (c *Client) inspectImage(ctx context.Context, img *Image) {
 	var info struct {
 		Metadata struct {
 			LastTagTime time.Time
 		}
+		Identity json.RawMessage
 	}
-	if err := c.getJSON(ctx, "/images/"+url.PathEscape(id)+"/json", &info); err != nil {
-		return time.Time{}
+	if err := c.getJSON(ctx, "/images/"+url.PathEscape(img.ID)+"/json", &info); err != nil {
+		return
 	}
-	return info.Metadata.LastTagTime
+	img.LastTagTime = info.Metadata.LastTagTime
+	var id struct {
+		Build []json.RawMessage
+		Pull  []struct{ Repository string }
+	}
+	if len(info.Identity) == 0 || json.Unmarshal(info.Identity, &id) != nil {
+		return
+	}
+	for _, p := range id.Pull {
+		if p.Repository == "" {
+			// A pull that names no repository proves nothing about the
+			// names of the tags.
+			img.PulledFrom = nil
+			return
+		}
+		name, _, _ := parseRef(p.Repository)
+		if !slices.Contains(img.PulledFrom, name) {
+			img.PulledFrom = append(img.PulledFrom, name)
+		}
+	}
+	img.BuiltHere = len(id.Build) > 0 && len(id.Pull) == 0
 }
 
 // Containers lists the containers in every state (GET /containers/json?all=1),

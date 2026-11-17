@@ -1009,6 +1009,16 @@ At your decision of 2026-11-17 ("go with your recommendation, add the --before c
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ao. Built image, please verify
+
+After the dry run of 2026-11-17 (P3), Flare no longer says to `docker pull` an image that Compose built on this Mac (R729). Before the steps, install the new build (`make app`, then `make install`). You need the Flare Docker services (`flare-feed` and `flare-pipeline`, built by `docker-compose.yml` in the repo) as local images, with their containers (running or stopped), and the repo folder as a code folder of Flare.
+
+1. **The command.** Open the Docker images group in the popover. The entries of `flare-feed` and `flare-pipeline` give no `docker pull`. When they have a command, it is `docker compose -p 'flare' -f 'docker-compose.yml' build --pull 'feed'` (or `'pipeline'`) in the repo folder, then the `up -d` command with the same `-p`; else the step "Rebuild <image> with docker build --pull in the folder that builds it."
+2. **A pulled image.** An image that you pulled from a registry (for example `node:24-alpine`) still gives `docker pull` with its tag.
+3. **An agent.** Ask your agent for `flare_update` of the Docker group, then `flare_repo_plan` of a repo whose Dockerfile names an image that is not on this Mac. The plan gives `images_not_checked` with that Dockerfile (R730).
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

@@ -79,8 +79,12 @@ var ErrBadOptions = errors.New("engine: bad options")
 // on (R659). The stored things of older builds were made with worktrees
 // read, and a database with no stamp of the setting reads as off, so the bump
 // makes the first recording scan record no done rows for the worktree
-// findings that leave (R661).
-const cacheVersion = 31
+// findings that leave (R661). Version 32: an image that Docker records as
+// built here is read as built also when it has a registry digest (a
+// containerd image store), so the Docker entry IDs of such images change
+// (docker|built|... in place of docker|image|...) and the stored things come
+// from other rules (R471).
+const cacheVersion = 32
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
