@@ -100,9 +100,9 @@ func (s *server) tools() []namedTool {
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
 			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in, the number of its step and the step's tier (a long command is left out and long is true; flare_update gives it). The steps are numbered from 1 over every folder of the plan. When the last step that fixes a flaw of the plan's highest tier is another step, urgent_step names it: the first command alone does not fix every flaw of that tier. Run the steps in plan order up to and including it, because a step can need the one before it. The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in, the number of its step and the step's tier (a long command is left out and long is true; flare_update gives it). The steps are numbered from 1 over every folder of the plan. When the last step that fixes a flaw of the plan's highest tier is another step, urgent_step names it: the first command alone does not fix every flaw of that tier. Run the steps in plan order up to and including it, because a step can need the one before it. The first page also gives the updates done since the last summary, with the same when, place and kind filters, each with its finding_count and done_at; not_recorded true (with done_note) means that only a scan that records no update as done, such as flare_scan, found it done, so done_at is the time of that scan and is not kept yet. Every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "done_note": "string", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
-			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them; a repo with a fix plan gives in their place its plan steps in order, steps, each with its number, folder, kind, tier and commands, at most 10, and counts the actions it left out; an npm step of a repo whose Dependabot file asks for a cooldown also gives cooldown_commands, the same commands with --before so that they keep the cooldown of cooldown_days: run one form, not both) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
+			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them, except the one combined action of a repo or of Homebrew, Update the dependencies of <repo> or Upgrade Homebrew packages, which the list and action_count hold too; a repo with a fix plan gives in their place its plan steps in order, steps, each with its number, folder, kind, tier and commands, at most 10, and counts in actions_left_out the actions that flare_actions with the update ID gives; an npm step of a repo whose Dependabot file asks for a cooldown also gives cooldown_commands, the same commands with --before so that they keep the cooldown of cooldown_days: run one form, not both) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings. The ID of an update that is done gives done_update in place of update (its name, place, kind, time word, done_at, finding_count and, when no scan recorded it yet, not_recorded) with a message, and no actions and no findings. An update that is ignored or whose findings are marked is not done: its ID gives not_found." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array", "done_update": "object", "message": "string"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
@@ -120,7 +120,7 @@ func (s *server) tools() []namedTool {
 		{&mcp.Tool{Name: "flare_notifications", Annotations: read, InputSchema: schema(limitParam, cursorParam),
 			Description: "The notifications Flare sent the user, the newest first, one page at a time, with the finding key, the vulnerability ID, tier, date and channel (alert, summary, reminder, or first: recorded at the first scan and never shown, so not told). When one notification covers a whole macOS or app update, group is the ID of that update. flare_finding gives the details of a finding."}, s.notifications, true, join(pageField, fields{"notifications": "array"})},
 		{&mcp.Tool{Name: "flare_scan", InputSchema: noParams,
-			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent. The answer has the same fields as flare_status. A fix plan ends with the same call."}, s.scan, false, statusFields},
+			Description: "Start a new scan, for example to check that a fix worked, and wait for it (up to 10 minutes). If a scan already runs, the answer says so at once; wait and call flare_status. A scan started here records no notification as sent and no update as done. An update that it finds done shows with not_recorded true and the time of this scan, which the next scan of the Flare app records. The answer has the same fields as flare_status, and since_last_scan, the change against the scan saved before it (left out when there was none): since (the time of that scan, or of its newest area after a check of one area), the updates that left (updates_left: each ID with its finding_count and done; done is true only when this scan found the update done. False means that Flare did not record a fix: it can have left with no fix (a mark, a new ID), or Flare had not stored the update, for example when only scans started here saw it. At most 25, and updates_left_more counts the rest), updates_came, and the findings that are gone and new. Each finding that is gone is in one count: findings_marked (marked or ignored now, not fixed), findings_not_checked (the scan could not check its place; its update is still listed with not_checked, and it is not fixed), or findings_left, which splits into the findings of the updates that left, findings_left_in_open_updates (in an update that is still open) and findings_left_outside_updates (in no update, such as findings of tier hidden, which no update shows). Each new finding is in findings_unmarked (marked before) or findings_came; findings_came_outside_updates counts those of findings_came in no update. So the findings of flare_status went down by findings_left + findings_not_checked + findings_marked - findings_came - findings_unmarked. A fix plan ends with the same call."}, s.scan, false, join(statusFields, fields{"since_last_scan": "object"})},
 		{&mcp.Tool{Name: "flare_mark_irrelevant", InputSchema: schema(text("key", keyParam, true), text("reason", "Why the finding does not matter on this Mac.", true)),
 			Description: "Mark a finding irrelevant, with a reason. It moves to the marked list at the next scan and comes back if it becomes more urgent. Findings that notify because of KEV or a malicious package cannot be marked by the agent, nor can a finding that notifies before the user got its notification."}, s.mark, false, fields{"marked": "string", "who": "string", "next": "string"}},
 		{&mcp.Tool{Name: "flare_unmark", InputSchema: schema(text("key", keyParam, true)),
@@ -650,9 +650,23 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 			return nil, err
 		}
 		fields["done"] = done
+		// The note comes only with an update whose time is not recorded,
+		// so that the agent does not read a time that moves at each of its
+		// scans as the time of the fix (R723).
+		if slices.ContainsFunc(done, func(d json.RawMessage) bool {
+			var v struct {
+				NotRecorded bool `json:"not_recorded"`
+			}
+			return json.Unmarshal(d, &v) == nil && v.NotRecorded
+		}) {
+			fields["done_note"] = notRecordedNote
+		}
 	}
 	return fields, nil
 }
+
+// notRecordedNote says what not_recorded of a done update means (R723).
+const notRecordedNote = "An update with not_recorded true was found done by a scan that records no update as done, such as flare_scan: its done_at is the time of that scan, and the next such scan gives its own time. The next scan of the Flare app records the update as done, and its done_at then stays."
 
 // doneOf gives the done updates of the saved scan that pass the when, place
 // and kind filters of a.
@@ -868,16 +882,33 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	flat, err := flattenRaw(list)
+	if err != nil {
+		return nil, err
+	}
 	t := thingByID(list, id)
 	if t == nil {
-		flat, err := flattenRaw(list)
-		if err != nil {
-			return nil, err
-		}
 		t = thingByID(flat, id)
 	}
 	if t == nil {
-		return nil, noThing(id)
+		// An update whose findings are marked, or that is ignored, has no
+		// open update, and its done row would read as fixed: the person put
+		// it aside, and its flaws are still there (R724).
+		quiet, err := quietUpdate(out, id)
+		if err != nil {
+			return nil, err
+		}
+		if quiet {
+			return nil, fail(codeNotFound, "the last scan has update %q only as ignored or with marked findings, so it is not done; flare_marked gives the marked findings", id)
+		}
+		d, ok, err := s.doneUpdate(out, id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, noThing(id)
+		}
+		return map[string]any{"last_scan": out.Generated, "done_update": d, "message": doneMessage(d)}, nil
 	}
 	if field(t, "kind") == things.KindDocker {
 		return s.dockerGroup(a, out, t)
@@ -890,19 +921,23 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	}
 	actions := []json.RawMessage{}
 	_ = json.Unmarshal(t["actions"], &actions)
-	m["action_count"] = len(actions)
 	// A repo with a plan gives its plan steps in place of its actions
 	// (ruling R717, which changes R447 for such a repo): in dry run 4 the
 	// 12 actions of one repo repeated its 2 steps, and one of them named a
 	// weaker command than the plan. The saved scan keeps the actions, which
-	// the app reads.
+	// the app reads. The count of the actions left out is the number that
+	// flare_actions with this update ID gives (R725, which changes R717):
+	// the actions of the update also hold its one combined action, which is
+	// no action group of the scan, so their number was one more.
 	if plan := planOf(t); field(t, "kind") == things.KindRepo && len(plan) > 0 {
 		steps, left := planSteps(plan)
-		m["steps"], m["actions_left_out"], m["actions_note"] = steps, len(actions), stepsNote
+		n := actionGroupsOf(out, flat, id)
+		m["steps"], m["action_count"], m["actions_left_out"], m["actions_note"] = steps, n, n, stepsNote
 		if left > 0 {
 			m["steps_left_out"] = left
 		}
 	} else {
+		m["action_count"] = len(actions)
 		m["actions"] = actions[:min(len(actions), thingActions)]
 	}
 	if err := addCounts(m, t, true); err != nil {
@@ -1188,6 +1223,92 @@ func entryOf(e groupEntry, byKey map[string]finding.Finding) map[string]any {
 	}
 	m["top_findings"] = briefs(mostUrgent(fs), topFindings)
 	return m
+}
+
+// actionGroupsOf counts the action groups of the scan that belong to the
+// update id, by the same rule as flare_actions: a group belongs to the
+// update of any of its finding keys.
+func actionGroupsOf(out finding.Output, flat []map[string]json.RawMessage, id string) int {
+	thingOf := thingOfKeys(flat)
+	n := 0
+	for _, g := range out.Actions {
+		if slices.ContainsFunc(g.FindingKeys, func(k string) bool { return thingOf[k] == id }) {
+			n++
+		}
+	}
+	return n
+}
+
+// quietUpdate says whether the saved scan holds the update id only as
+// ignored or through marked findings (R724).
+func quietUpdate(out finding.Output, id string) (bool, error) {
+	for _, f := range out.Marked {
+		if tid, _, _ := things.IDOf(f); tid == id {
+			return true, nil
+		}
+	}
+	var ignored []things.Ignored
+	if len(out.Ignored) > 0 && string(out.Ignored) != "null" {
+		if err := json.Unmarshal(out.Ignored, &ignored); err != nil {
+			return false, fmt.Errorf("read the ignored updates of the saved scan: %w", err)
+		}
+	}
+	return slices.ContainsFunc(ignored, func(i things.Ignored) bool { return i.ID == id }), nil
+}
+
+// doneUpdate gives the done update with the ID (ruling R724): first from the
+// done list of the saved scan, which alone holds what a dry scan (R39, R70)
+// found done, then from the done rows of the database, which stay 7
+// days, while the saved scan lists only the updates done since the last
+// daily summary. When the ID was done more than once, the newest wins. A
+// done row that cannot be read is left out, as the engine leaves it out of
+// its done list (ruling R103).
+func (s *server) doneUpdate(out finding.Output, id string) (things.Done, bool, error) {
+	var list []things.Done
+	if len(out.Done) > 0 && string(out.Done) != "null" {
+		if err := json.Unmarshal(out.Done, &list); err != nil {
+			return things.Done{}, false, fmt.Errorf("read the done updates of the saved scan: %w", err)
+		}
+	}
+	var found things.Done
+	var ok bool
+	for _, d := range list {
+		if d.ID == id && (!ok || !d.DoneAt.Before(found.DoneAt)) {
+			found, ok = d, true
+		}
+	}
+	if ok {
+		return found, true, nil
+	}
+	var rows []edb.DoneRow
+	err := readDB(s.o, func(db *edb.DB) error {
+		var err error
+		rows, err = db.DoneSince(time.Time{})
+		return err
+	})
+	if err != nil && !errors.Is(err, edb.ErrNoDatabase) {
+		return things.Done{}, false, err
+	}
+	// The rows come oldest first, so the last one with the ID is the newest.
+	for _, r := range rows {
+		var t things.Thing
+		if r.ID != id || json.Unmarshal(r.Body, &t) != nil {
+			continue
+		}
+		found = things.Done{ID: r.ID, Name: t.Name, Place: t.Place, Kind: t.Kind, When: r.When, DoneAt: r.DoneAt, FindingCount: len(t.FindingKeys)}
+		ok = true
+	}
+	return found, ok, nil
+}
+
+// doneMessage says that an update is done, so that the answer does not read
+// as an open update with nothing to do.
+func doneMessage(d things.Done) string {
+	msg := "This update is done: a scan that checked its place found none of its findings. It has no actions and no findings now."
+	if d.NotRecorded {
+		msg += " " + notRecordedNote
+	}
+	return msg
 }
 
 // noThing is the error for an update ID that the saved scan does not have.
@@ -1567,7 +1688,14 @@ func listStamp[T any](list []T) (string, error) {
 // scans do, so the agent cannot use up a notification before the person
 // sees it. A held engine.lock answers at once, because lock.Acquire does not
 // wait.
+//
+// The answer also gives since_last_scan, the change against the saved scan
+// before this one (ruling R725). That scan is read before the run, because
+// the run replaces it. With no saved scan before, or one that cannot be
+// read, the answer has no change: the scan itself worked, and a change
+// against nothing would count every finding as new.
 func (s *server) scan(ctx context.Context, _ toolArgs) (map[string]any, error) {
+	before, beforeErr := s.lastOutput(toolArgs{})
 	o := s.o
 	o.Folders = nil
 	o.Background = true
@@ -1586,7 +1714,16 @@ func (s *server) scan(ctx context.Context, _ toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.statusOf(out, st)
+	data, err := s.statusOf(out, st)
+	if err != nil {
+		return nil, err
+	}
+	if beforeErr == nil {
+		if ch, err := scanChangeOf(before, out); err == nil {
+			data["since_last_scan"] = ch
+		}
+	}
+	return data, nil
 }
 
 // mark stores the agent's irrelevant mark. The finding moves to the marked

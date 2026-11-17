@@ -132,7 +132,7 @@ func TestARemovedAppIsDoneAfterACheckedScan(t *testing.T) {
 		t.Errorf("things = %+v, want none after the app is gone", list)
 	}
 	want := things.Done{ID: chrome.ID, Name: chrome.Name, Place: things.PlaceMac, Kind: things.KindApp,
-		When: things.Today, DoneAt: testNow.Add(time.Hour)}
+		When: things.Today, DoneAt: testNow.Add(time.Hour), FindingCount: len(chrome.FindingKeys)}
 	if len(done) != 1 || done[0] != want {
 		t.Errorf("done = %+v, want %+v", done, want)
 	}
@@ -691,15 +691,33 @@ func TestADryScanWritesNoThingState(t *testing.T) {
 		t.Fatalf("a dry scan gave things %+v and stored %v, want the thing in the output and no row", list, rows)
 	}
 
-	mustRun(t, at(o, 1))
+	recorded, _, _ := outThings(t, mustRun(t, at(o, 1)))
+	chrome := thingOfKind(t, recorded, things.KindApp)
 	if err := os.RemoveAll(app); err != nil {
 		t.Fatal(err)
 	}
-	// Two dry scans show the same done thing, because neither records it.
+	// doneItem reads the one done item of a scan as the agent reads it, so
+	// that the test sees the JSON fields and not only the Go type.
+	doneItem := func(h int, out finding.Output) (doneAt time.Time, count int, notRecorded bool) {
+		t.Helper()
+		var done []struct {
+			ID           string    `json:"id"`
+			DoneAt       time.Time `json:"done_at"`
+			FindingCount int       `json:"finding_count"`
+			NotRecorded  bool      `json:"not_recorded"`
+		}
+		if err := json.Unmarshal(out.Done, &done); err != nil || len(done) != 1 || done[0].ID != chrome.ID {
+			t.Fatalf("scan %d: done = %s (%v), want the app it finds done", h, out.Done, err)
+		}
+		return done[0].DoneAt, done[0].FindingCount, done[0].NotRecorded
+	}
+	// Two dry scans show the same done thing, each at its own time and
+	// marked as not recorded, because neither records it (dry run 4, P4).
 	for h := 2; h <= 3; h++ {
-		_, done, _ := outThings(t, mustRun(t, at(dry, h)))
-		if len(done) != 1 {
-			t.Errorf("dry scan %d: done = %+v, want the app it finds done", h, done)
+		doneAt, count, notRecorded := doneItem(h, mustRun(t, at(dry, h)))
+		if !doneAt.Equal(testNow.Add(time.Duration(h)*time.Hour)) || !notRecorded || count != len(chrome.FindingKeys) {
+			t.Errorf("dry scan %d: done at %v, not recorded %v, %d findings; want the time of this scan, not recorded, %d findings",
+				h, doneAt, notRecorded, count, len(chrome.FindingKeys))
 		}
 		if rows, doneRows := thingState(t, o); len(rows) != 1 || len(doneRows) != 0 {
 			t.Errorf("dry scan %d: stored things %v and done rows %+v, want the row of the recording scan and no done row", h, rows, doneRows)
@@ -709,6 +727,30 @@ func TestADryScanWritesNoThingState(t *testing.T) {
 	mustRun(t, at(o, 4))
 	if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 1 || !doneRows[0].DoneAt.Equal(testNow.Add(4*time.Hour)) {
 		t.Errorf("after a recording scan: stored things %v and done rows %+v, want one done row from that scan", rows, doneRows)
+	}
+	// A dry scan after the recording scan gives the recorded time, and does
+	// not say that it is not recorded.
+	if doneAt, count, notRecorded := doneItem(5, mustRun(t, at(dry, 5))); !doneAt.Equal(testNow.Add(4*time.Hour)) || notRecorded || count != len(chrome.FindingKeys) {
+		t.Errorf("dry scan after the recording scan: done at %v, not recorded %v, %d findings; want the recorded time, recorded, %d findings",
+			doneAt, notRecorded, count, len(chrome.FindingKeys))
+	}
+}
+
+// TestAKeepStateScanRecordsItsDoneThing checks the other branch of R723: a
+// KeepState scan saves its state (R670), so the thing it finds done has its
+// row and is not marked as not recorded.
+func TestAKeepStateScanRecordsItsDoneThing(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	app := writeChrome(t, o.Root, "100.0.4896.60")
+	mustRun(t, at(o, 0))
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
+	keep := o
+	keep.NoNotifyState, keep.KeepState = true, true
+	_, done, _ := outThings(t, mustRun(t, at(keep, 1)))
+	if _, doneRows := thingState(t, o); len(done) != 1 || done[0].NotRecorded || len(doneRows) != 1 {
+		t.Errorf("done = %+v, %d done rows; want the app done, recorded, with its row", done, len(doneRows))
 	}
 }
 

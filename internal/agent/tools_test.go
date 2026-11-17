@@ -558,6 +558,11 @@ func TestARepoUpdateNamesTheStepOfItsUrgentFlaw(t *testing.T) {
 	if total != len(fs) {
 		t.Errorf("flare_actions gives %d actions of the update, want one for each package, %d", total, len(fs))
 	}
+	// The count of the actions left out is what flare_actions gives, not the
+	// actions of the update, which also hold its combined action (R725).
+	if one.ActionsLeftOut != total {
+		t.Errorf("actions_left_out = %d, flare_actions gives %d; want the same", one.ActionsLeftOut, total)
+	}
 
 	// When the first command is in the urgent step, no urgent_step is given.
 	o2, _ := savedScan(t, []finding.Finding{depFinding(repo, "vite", "CVE-2026-3001", finding.Notify, feed.SeverityCritical),

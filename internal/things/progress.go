@@ -6,13 +6,22 @@ import "time"
 // recorded scan had it, and this scan checked its place and did not find it.
 // It carries what the app needs to say "1 of 4 done on this Mac". When is the
 // time word the thing had when a scan last saw it.
+//
+// FindingCount is the number of findings that the thing had when a scan last
+// saw it, so that an agent can compare a done update with the findings that
+// left (dry run 4, P4). NotRecorded says that the scan that gave the list
+// found the thing done but saves no state (a dry scan, rulings R39 and R70):
+// DoneAt is then the time of that scan, and each such scan gives its own
+// time, until a scan that saves records the row and its time stays (R723).
 type Done struct {
-	ID     string    `json:"id"`
-	Name   string    `json:"name"`
-	Place  string    `json:"place"`
-	Kind   string    `json:"kind"`
-	When   string    `json:"when"`
-	DoneAt time.Time `json:"done_at"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Place        string    `json:"place"`
+	Kind         string    `json:"kind"`
+	When         string    `json:"when"`
+	DoneAt       time.Time `json:"done_at"`
+	FindingCount int       `json:"finding_count"`
+	NotRecorded  bool      `json:"not_recorded,omitempty"`
 }
 
 // PlaceProgress counts the Today things of one place: those done since the

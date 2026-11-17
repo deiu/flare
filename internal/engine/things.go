@@ -62,7 +62,9 @@ import (
 // Only a scan that saves its state (save: a recording scan or a KeepState
 // scan, R670) writes the rows. A dry scan computes the same list and the same
 // done list, with the things that it finds done at now, and writes nothing,
-// so the next scan that saves still sees them (rulings R39 and R70).
+// so the next scan that saves still sees them (rulings R39 and R70). Such a
+// done item has NotRecorded set: each dry scan gives its own time until a
+// scan that saves records the row, whose time then stays (R723).
 //
 // done is every thing done since the last daily summary, or since the start
 // of the local day of now when no summary was recorded yet.
@@ -195,7 +197,12 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 				continue
 			}
 			doneRows = append(doneRows, edb.DoneRow{ID: id, Body: row.Body, When: t.When, DoneAt: now})
-			newDone = append(newDone, doneOf(t, t.When, now))
+			d := doneOf(t, t.When, now)
+			// A dry scan writes no row, so the next scan finds the thing done
+			// again at its own time; the flag tells the reader that this time
+			// is not the recorded one (R723).
+			d.NotRecorded = !save
+			newDone = append(newDone, d)
 		}
 	}
 
@@ -260,9 +267,11 @@ func carryMark(carry map[string]string, built []things.Thing, oldID string, keys
 	}
 }
 
-// doneOf gives the done item of a thing.
+// doneOf gives the done item of a thing. The finding count comes from the
+// keys of the stored thing, which every stored body holds, so a done row of
+// an older build gets it too.
 func doneOf(t things.Thing, when string, at time.Time) things.Done {
-	return things.Done{ID: t.ID, Name: t.Name, Place: t.Place, Kind: t.Kind, When: when, DoneAt: at}
+	return things.Done{ID: t.ID, Name: t.Name, Place: t.Place, Kind: t.Kind, When: when, DoneAt: at, FindingCount: len(t.FindingKeys)}
 }
 
 // dayStart returns the start of the day of the done list: the last daily
