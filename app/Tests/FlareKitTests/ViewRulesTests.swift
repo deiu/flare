@@ -874,6 +874,20 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     }
 }
 
+// The card of the Docker group says the words of its main entry, so its
+// "Copy prompt" copies the prompt of that entry (owner, 2026-11-17); with no
+// main entry the group has no prompt. Every other card keeps its own thing.
+@Test func theDockerGroupCardCopiesThePromptOfItsMainEntry() throws {
+    let group = try repoThing(kind: "docker", plan: false)
+    let entry = try repoThing(kind: "docker_entry", plan: false, id: "docker|image|web")
+    let app = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    #expect(cardPromptThing(group, groupMain: entry).id == entry.id)
+    #expect(cardPrompt(for: cardPromptThing(group, groupMain: entry))?.contains(entry.id) == true)
+    #expect(cardPromptThing(group, groupMain: nil).id == group.id)
+    #expect(cardPrompt(for: cardPromptThing(group, groupMain: nil)) == nil)
+    #expect(cardPromptThing(app, groupMain: entry).id == app.id)
+}
+
 // A disabled button is dimmed, except one that shows progress (the turning
 // arrow of "Scan now" or "Check again"): it is disabled for the pointer and
 // VoiceOver but stays fully readable (R691).

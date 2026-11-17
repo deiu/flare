@@ -123,11 +123,22 @@ func showsIgnore(_ thing: Thing) -> Bool {
     thing.kind != dockerGroupKind
 }
 
+/// cardPromptThing gives the thing whose prompt the card copies. The card of
+/// the Docker group says the words and the commands of the group's main
+/// entry (R571), so it copies the prompt of that entry, which the entry's
+/// own detail view gives too (owner, 2026-11-17). Every other card copies
+/// the prompt of its own thing. With no main entry the group stays, and it
+/// has no prompt.
+func cardPromptThing(_ thing: Thing, groupMain: Thing?) -> Thing {
+    thing.kind == dockerGroupKind ? groupMain ?? thing : thing
+}
+
 /// cardCopiesPrompt says whether the card of `thing` has "Copy prompt"
 /// (owner, 2026-11-12). The card gives the prompt that the detail view of
 /// the thing gives: the repo plan prompt for a repo with a fix plan, else the
 /// generic prompt (ruling R666). The Docker group has neither, because its
-/// entries are its updates. It is true exactly when cardPrompt is not nil.
+/// entries are its updates; its card passes its main entry here
+/// (cardPromptThing). It is true exactly when cardPrompt is not nil.
 func cardCopiesPrompt(_ thing: Thing) -> Bool {
     DetailView.showsPlan(thing)
         ? Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name) : copiesFixPrompt(thing)

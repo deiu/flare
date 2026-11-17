@@ -74,8 +74,8 @@ struct NextUpCard: View {
             // (mockup 1.4).
             if offersCardActions(check) {
                 CardButtons(
-                    thing: thing, open: open, ignore: ignore, checkAgain: checkAgain,
-                    checking: check?.isChecking == true)
+                    thing: thing, prompt: cardPromptThing(thing, groupMain: group?.main), open: open,
+                    ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
                     .id(thing.id)
             }
             if let stepper, stepper.showsButtons {
@@ -128,6 +128,8 @@ struct NextUpCard: View {
 /// (R571). The row is its own view, so the copied flag is its own state.
 struct CardButtons: View {
     let thing: Thing
+    /// The thing whose prompt "Copy prompt" copies (cardPromptThing).
+    let prompt: Thing
     let open: () -> Void
     let ignore: (() -> Void)?
     /// Starts a check; nil hides the icon.
@@ -138,10 +140,11 @@ struct CardButtons: View {
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
-        thing: Thing, open: @escaping () -> Void, ignore: (() -> Void)?, checkAgain: (() -> Void)? = nil,
-        checking: Bool = false
+        thing: Thing, prompt: Thing? = nil, open: @escaping () -> Void, ignore: (() -> Void)?,
+        checkAgain: (() -> Void)? = nil, checking: Bool = false
     ) {
         self.thing = thing
+        self.prompt = prompt ?? thing
         self.open = open
         self.ignore = ignore
         self.checkAgain = checkAgain
@@ -160,11 +163,11 @@ struct CardButtons: View {
                 CheckAgainButton(checking: checking, action: checkAgain)
             }
             Spacer(minLength: 0)
-            if cardCopiesPrompt(thing) {
+            if cardCopiesPrompt(prompt) {
                 // The prompt is made only on a press, because a repo plan
                 // can hold hundreds of packages and the card draws often.
                 Button {
-                    if let text = cardPrompt(for: thing) {
+                    if let text = cardPrompt(for: prompt) {
                         Opener.copy(text)
                         copied.show()
                     }

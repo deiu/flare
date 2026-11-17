@@ -1062,6 +1062,14 @@ At your request of 2026-11-17, the view of an item that a scan no longer lists s
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4as. Docker card prompt, please verify
+
+At your request of 2026-11-17, the card of the Docker images group has "Copy prompt" (`cardPromptThing`). Before the steps, install the new build (`make app`, then `make install`).
+
+1. Open the tab whose card shows the Docker group (for example "Rebuild flare-feed:latest and start flare-feed-1 again"). "Copy prompt" sits at the right of the button row.
+2. Press it and paste the text in a note. It names the image of the card and its `flare_update` ID, and gives the `cd '<folder>' && docker compose ...` lines of the card in the same order.
+3. Open "Details", then the same image. Its "Copy prompt" gives the same text.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
