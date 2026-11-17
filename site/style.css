@@ -80,10 +80,7 @@ section { padding: 72px 0; }
 .get { text-align: center; }
 .get .wrap > * + * { margin-top: 28px; }
 
-.stage {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 28px;
-  padding: 40px; display: flex; justify-content: center;
-}
+.stage { display: flex; justify-content: center; }
 .stage img { border-radius: 14px; border: 1px solid var(--line); }
 
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
@@ -145,7 +142,6 @@ section { padding: 72px 0; }
   .grid3, .feature { grid-template-columns: 1fr; }
   .feature { gap: 32px; }
   .feature:nth-child(even) .words { order: 0; }
-  .stage { padding: 20px; border-radius: 20px; }
   .hero { padding-top: 72px; }
   .bar nav { gap: 16px; }
 }
@@ -154,6 +150,5 @@ section { padding: 72px 0; }
   .bar-in, .wrap, .foot-in { padding-left: 16px; padding-right: 16px; }
   .bar nav { gap: 12px; }
   .bar nav a[href$="#features"] { display: none; }
-  .stage { padding: 12px; }
   .doc { padding-left: 16px; padding-right: 16px; }
 }
