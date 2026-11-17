@@ -62,6 +62,9 @@ struct NextThingButton: View {
 /// action (spec 4, the group card).
 struct FixedLine: View {
     let name: String
+    /// A grey line under the green one: what the fix removed and when, in
+    /// the gone view (R734); nil for none.
+    var line: String?
     let imagesLeft: Int?
     let nextThing: (() -> Void)?
 
@@ -75,6 +78,12 @@ struct FixedLine: View {
                 Text(CheckWords.fixed(name))
                     .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.fresh)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let line {
+                Text(line)
+                    .font(Theme.text(.small))
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let nextThing {

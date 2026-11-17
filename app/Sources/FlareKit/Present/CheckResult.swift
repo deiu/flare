@@ -139,4 +139,40 @@ public enum CheckWords {
     public static func more(_ count: Int) -> String {
         "and \(count) more"
     }
+
+    // The words of the gone view (R734): the item of an open view that a
+    // scan no longer lists.
+
+    /// The name of an item that the app never saw listed.
+    public static let unknownName = "This item"
+
+    /// The line under "Fixed" in the gone view: what the fix removed and
+    /// when. `ago` is `checkedAgo` of the done time, nil for a row of a dry
+    /// scan (R723); with neither a count nor a time there is no line.
+    public static func fixedCount(_ count: FixedCount?, ago: String?) -> String? {
+        let when = ago.map { " \($0)" } ?? ""
+        switch count {
+        case .flaws(let n)?: return "\(n) \(n == 1 ? "flaw" : "flaws") fixed\(when)."
+        case .findings(let n)?: return "\(n) \(n == 1 ? "finding" : "findings") fixed\(when)."
+        case nil: return ago.map { "Fixed \($0)." }
+        }
+    }
+
+    public static func ignored(_ name: String) -> String {
+        "\(name) is ignored."
+    }
+
+    /// The line of an ignored item after "Show again", until a scan brings
+    /// it back.
+    public static let showsAgainAfterScan = "Flare shows it again after the next scan."
+
+    public static let showAgain = "Show again"
+
+    public static func notOnList(_ name: String) -> String {
+        "\(name) is not on the list after the last scan."
+    }
+
+    public static let noProof = "Flare has no proof that it is fixed."
+
+    public static let checkAgain = "Check again"
 }

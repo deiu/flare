@@ -402,3 +402,21 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
     #expect(unknown.check != nil)
     #expect(unknown.check?.area == nil)
 }
+
+// The gone view counts what a fix removed and leaves out the time of a dry
+// scan (R723, R734), so both done keys must read, and an output of an older
+// engine, which has neither, must still read.
+@Test func aDoneThingGivesItsFindingCountAndWhetherItIsRecorded() throws {
+    let output = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [], "done": [
+          {"id": "a", "name": "A", "place": "mac", "kind": "app", "when": "today",
+           "done_at": "2026-11-16T09:30:00Z", "finding_count": 4, "not_recorded": true},
+          {"id": "b", "name": "B", "place": "mac", "kind": "app", "when": "today",
+           "done_at": "2026-11-16T09:30:00Z", "finding_count": 2},
+          {"id": "c", "name": "C", "place": "mac", "kind": "app", "when": "today",
+           "done_at": "2026-11-16T09:30:00Z"}]}
+        """.utf8))
+    #expect(output.done.map(\.findingCount) == [4, 2, nil])
+    #expect(output.done.map(\.notRecorded) == [true, false, false])
+}

@@ -196,6 +196,13 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
     #expect(CheckWords.leftList("Arc") == "Arc is no longer on the list.")
     #expect(CheckWords.imagesLeft(4) == "4 images still need action.")
     #expect(CheckWords.next == "Next")
+    // The builder words of the gone view (R734).
+    #expect(CheckWords.fixedCount(.flaws(3), ago: "5 min ago") == "3 flaws fixed 5 min ago.")
+    #expect(CheckWords.fixedCount(.findings(4), ago: nil) == "4 findings fixed.")
+    #expect(CheckWords.fixedCount(nil, ago: "yesterday") == "Fixed yesterday.")
+    #expect(CheckWords.fixedCount(nil, ago: nil) == nil)
+    #expect(CheckWords.ignored("Arc") == "Arc is ignored.")
+    #expect(CheckWords.notOnList("Arc") == "Arc is not on the list after the last scan.")
 }
 
 @Test func checkWordsUseTheSingularWhereOneIsMeant() {
@@ -206,6 +213,8 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
     #expect(CheckWords.imagesLeft(1) == "1 image still needs action.")
     #expect(CheckWords.imagesLeft(0) == nil)
     #expect(CheckWords.more(3) == "and 3 more")
+    #expect(CheckWords.fixedCount(.flaws(1), ago: "just now") == "1 flaw fixed just now.")
+    #expect(CheckWords.fixedCount(.findings(1), ago: nil) == "1 finding fixed.")
     #expect(
         CheckWords.couldNotCheck(.busy)
             == "Flare could not check this: another scan is running. Check again in a minute.")

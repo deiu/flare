@@ -1676,3 +1676,51 @@ func writeTheSiteImages() async throws {
     let agentTop = try #require(agent.cropping(to: CGRect(x: 0, y: 0, width: agent.width, height: min(agent.height, 680))))
     try writeSiteImage(agentTop, name: "agent")
 }
+
+// The three gone views of R734: an item that a scan dropped while its detail
+// was open. A done row after the shown output gives "Fixed" with the count,
+// the time and "Next" to the next Urgent item; an ignored item gives "Show
+// again"; an item with neither gives no "fixed" and "Check again".
+@MainActor
+@Test func theGoneViewsRender() async throws {
+    let before = try checkOutput(flaws: 3)
+    let thing = before.things[0]
+    let other = """
+        {"id": "app|/Applications/Example Maps.app", "place": "mac", "kind": "app", "name": "Example Maps",
+         "location": "/Applications/Example Maps.app", "when": "today",
+         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "update", "label": "Update, a few min"},
+         "action": {"type": "update_app", "title": "Update Example Maps to 3.1"}, "flaws": 1, "critical": 1}
+        """
+    let cases: [(name: String, after: String)] = [
+        ("detail-gone-fixed", """
+            "things": [\(other)], "done": [
+              {"id": "\(thing.id)", "name": "Example Notes", "place": "mac", "kind": "app", "when": "today",
+               "done_at": "2026-11-16T09:09:00Z", "finding_count": 4}]
+            """),
+        ("detail-gone-ignored", """
+            "things": [\(other)], "ignored": [
+              {"id": "\(thing.id)", "place": "mac", "kind": "app", "name": "Example Notes",
+               "location": "/Applications/Example Notes.app", "when": "today",
+               "ignored_at": "2026-11-16T09:05:00Z", "by_agent": true}]
+            """),
+        ("detail-gone-no-proof", #""things": [\#(other)]"#),
+    ]
+    for (name, body) in cases {
+        let after = try decodeScanOutput(Data(#"{"schema": 4, "generated": "2026-11-16T09:10:00Z", \#(body)}"#.utf8))
+        let presenter = Presenter()
+        let now = after.generated.addingTimeInterval(20 * 60)
+        presenter.apply(.output(before), now: now)
+        presenter.apply(.output(after), now: now)
+        let ignore = IgnoreController(
+            runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+            sleep: { _ in }, scanNow: {})
+        let checks = CheckController(checker: ResultChecker(.output(after)))
+        let image = try await renderInWindow(
+            PopoverView(
+                presenter: presenter, router: PopoverRouter(stack: [.detail(thing.id)]), now: now, scanNow: {},
+                ignore: ignore, checks: checks),
+            name: name)
+        expectPopoverSized(image, minHeight: 110)
+    }
+}

@@ -36,6 +36,21 @@ import Foundation
     public func show(thing id: Thing.ID?) {
         stack = id.map { [.detail($0)] } ?? []
     }
+
+    /// next opens the detail of `next` in place of every view of `gone`, an
+    /// item that a scan no longer lists ("Next" of the gone view, R734).
+    /// Back from the new detail then goes where Back from the gone view
+    /// went, and never to the detail or the flaw list of the gone item.
+    public func next(_ next: Thing.ID, after gone: Thing.ID) {
+        let kept = stack.filter { $0 != .detail(gone) && $0 != .flaws(gone) }
+        // The next item can be the view under the gone one, as the Docker
+        // group under a gone entry: it shows again and is not opened twice,
+        // or Back would seem to do nothing.
+        stack = kept.last == .detail(next) ? kept : kept + [.detail(next)]
+        // The stack may be no longer than before, but a view opened, so it
+        // slides in (proposal 4.5).
+        lastChangeOpened = true
+    }
 }
 
 /// Route is one view opened on top of the main view. It is Hashable, so the

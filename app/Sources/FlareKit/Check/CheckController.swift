@@ -87,6 +87,10 @@ public final class CheckController: ObservableObject {
     /// The card that the check keeps; nil when none.
     @Published public private(set) var held: HeldCard?
     @Published private var states: [Thing.ID: CheckState] = [:]
+    /// The part time of the output that each ended check decided from, by
+    /// the ID of its state. The gone view drops a result that an output
+    /// listing the thing again made old (R734).
+    private var decided: [Thing.ID: Date] = [:]
 
     private let checker: any CheckRequesting
     /// Counts the closes of the popover (`clear`). A check that began before
@@ -111,6 +115,14 @@ public final class CheckController: ObservableObject {
         states[id]
     }
 
+    /// decidedAt gives `partTime(of:)` of the output that the ended check of
+    /// this ID decided from, the time to compare with the last output that
+    /// listed the thing (R734); nil while it runs and for a result with no
+    /// output.
+    public func decidedAt(for id: Thing.ID) -> Date? {
+        decided[id]
+    }
+
     /// check runs one check and keeps its result. `shownAt` is the time of the
     /// part of the output that showed the thing. With a `tab` the check comes
     /// from a card, so its result is held. With a `group` it follows
@@ -127,10 +139,12 @@ public final class CheckController: ObservableObject {
         // controller refuses it, whatever the button does.
         if case .checking = states[key] { return }
         states[key] = .checking(name: target.name)
+        decided[key] = nil
         let closesAtPress = closes
         let heldChangesAtPress = heldChanges
         let result = await checker.check(ScanArea.of(kind: target.kind))
         let (outcome, shownID) = checkOutcome(before: target, shownAt: shownAt, result: result)
+        if case .output(let output) = result { decided[key] = output.partTime(of: target.kind) }
         let left = after()
         states[key] = .done(outcome, name: target.name, imagesLeft: group == nil ? nil : (left?.entries.count ?? 0))
         // A group check is held like any card check: the card keeps the
@@ -155,5 +169,6 @@ public final class CheckController: ObservableObject {
         closes += 1
         held = nil
         states = states.filter { if case .checking = $0.value { true } else { false } }
+        decided = decided.filter { states[$0.key] != nil }
     }
 }

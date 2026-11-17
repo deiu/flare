@@ -1048,6 +1048,20 @@ At your request of 2026-11-17, the gear menu has no "Scan Now", and the buttons 
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ar. Gone item result, please verify
+
+At your request of 2026-11-17, the view of an item that a scan no longer lists says why, when Flare has proof (R734). Before the steps, install the new build (`make app`, then `make install`).
+
+1. **Fixed.** Open the detail view of a repo with flaws. Leave the popover open on it. Let your agent fix the repo, or edit its lock file to a fixed version yourself, so that a scan runs on the file change (or press ⌘R). When the scan ends, the view says "Fixed. <name> has no known flaws now.", then a grey line such as "3 flaws fixed 1 min ago.", and "Next". The count is the flaw count that the detail view showed.
+2. **Next.** Press "Next". The detail of the item that the card of the same tab shows now opens. Press Back: the main view shows, not the fixed item. When the tab has no other item, the view has no "Next".
+3. **The flaw list.** Do step 1 again with the flaw list of the item open ("Show all N flaws"). The flaw list gives the same "Fixed" view.
+4. **Ignored.** Open the detail view of an item. In a terminal, ignore it with `flare-engine mark --thing <id> --reason test` and type `yes` (the ID is in `flare-engine last`), then press ⌘R. The view says "<name> is ignored." with "Show again". Press "Show again": the button goes and the line says "Flare shows it again after the next scan." When that scan ends, the detail view of the item shows again.
+5. **No proof.** This case is hard to make by hand: the item must leave the list with no done row and no ignore, for example after an update of Flare that changes its rules. If you see it, the view says "<name> is not on the list after the last scan." and "Flare has no proof that it is fixed.", with "Check again", and never "Fixed". Press "Check again": the result of the check shows under the button.
+6. **Docker group.** Open the Docker images group, then an entry. Fix that entry (pull or remove the image) and press ⌘R. The entry view says "Fixed". When "Next" names the group, it shows the group, and one Back goes to the main view. When you fix every entry of the group while the group view is open, the group view says "Fixed" too.
+7. **Both appearances.** Look at the views of steps 1 and 4 in Light and in Dark.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

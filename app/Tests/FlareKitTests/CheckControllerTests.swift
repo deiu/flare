@@ -356,3 +356,22 @@ private func mainCardKeepsTheCheckedCard(row: CardRow) throws {
     #expect(controller.held?.snapshot.id == zed.id)
     #expect(controller.state(for: arc.id) == .done(.fixed, name: "Arc", imagesLeft: nil))
 }
+
+// The gone view drops a check result that an output listing the thing again
+// made old, so the controller keeps the time of the output that each ended
+// check decided from (R734).
+@MainActor
+@Test func anEndedCheckKeepsTheTimeOfItsOutput() async throws {
+    let after = try decodeScanOutput(Data(
+        #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [], "area_scans": {"mac": "2026-11-16T09:20:00Z"}}"#
+            .utf8))
+    let controller = CheckController(checker: FakeChecker([.output(after)]))
+    let arc = try thing()
+    await controller.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil })
+    #expect(controller.decidedAt(for: arc.id) == after.partTime(of: "app"))
+    #expect(after.partTime(of: "app") != after.generated)
+
+    let failing = CheckController(checker: FakeChecker([.failed("no")]))
+    await failing.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil })
+    #expect(failing.decidedAt(for: arc.id) == nil)
+}

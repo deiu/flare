@@ -23,3 +23,24 @@ import Testing
     router.show(thing: nil)
     #expect(router.stack.isEmpty)
 }
+
+// "Next" of the gone view opens the next item in place of every view of the
+// gone one (R734). A stack that kept the gone detail under the flaw list
+// would send Back to a gone view again.
+@MainActor
+@Test func nextFromAGoneItemDropsItsViewsAndOpensTheNextDetail() {
+    let router = PopoverRouter(stack: [.detail("docker"), .detail("app|old"), .flaws("app|old")])
+    router.next("app|new", after: "app|old")
+    #expect(router.stack == [.detail("docker"), .detail("app|new")])
+    #expect(router.lastChangeOpened)
+}
+
+// When the next item is the view under the gone one, as the Docker group
+// under a gone entry, it shows again and is not on the stack twice, or Back
+// would seem to do nothing.
+@MainActor
+@Test func nextToTheViewUnderTheGoneItemDoesNotOpenItTwice() {
+    let router = PopoverRouter(stack: [.detail("docker"), .detail("docker|containers|web:1")])
+    router.next("docker", after: "docker|containers|web:1")
+    #expect(router.stack == [.detail("docker")])
+}

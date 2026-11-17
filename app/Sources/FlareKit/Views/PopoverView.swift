@@ -331,20 +331,86 @@ public struct PopoverView: View {
     }
 
     /// The view of a detail or a flaw list whose thing a new scan no longer
-    /// has: it is done, or the scan changed. Back still works. A check that
-    /// ended for this thing says why it is gone: it is fixed, or it left the
-    /// list with no proof (R674).
+    /// has. Back still works. A check that ended for this thing says why it
+    /// is gone: it is fixed, or it left the list with no proof (R674). Else
+    /// `goneResult` decides from the output (R734): a done row says "Fixed"
+    /// with "Next", an ignored thing offers "Show again", and any other gone
+    /// thing says that Flare has no proof, with "Check again" when the app
+    /// kept the thing as it was shown.
     @ViewBuilder private func gone(_ id: Thing.ID) -> some View {
         header(back: true, title: "Flare")
-        switch checks?.state(for: id) {
-        case .done(.fixed, let name, _)?:
+        let shown = presenter.lastShown(id)
+        let askedBack = Set(presenter.pendingIgnores.filter(\.state.asksBack).map(\.thingID))
+        switch goneResult(
+            id: id, shown: shown, output: presenter.output, askedBack: askedBack, check: checks?.state(for: id),
+            checkDecidedAt: checks?.decidedAt(for: id))
+        {
+        case .checkFixed(let name):
             FixedLine(name: name, imagesLeft: nil, nextThing: nil)
                 .padding(16)
-        case .done(.leftList, let name, _)?:
+        case .checkLeftList(let name):
             CheckNoteLine(words: CheckWords.leftList(name))
                 .padding(16)
-        default:
-            MessageBlock(symbol: "checkmark", title: "This is no longer on the list.", line: nil)
+        case .fixed(let name, let count, let doneAt, let tab):
+            // "Next" opens the thing that the card of the tab shows now: the
+            // fixed thing left the tab, so that is the one the card's own
+            // "Next" after a check would show.
+            let next = presenter.stepper(for: tab).current
+            FixedLine(
+                name: name, line: CheckWords.fixedCount(count, ago: doneAt.map { checkedAgo($0, now: now) }),
+                imagesLeft: nil, nextThing: next.map { next in { router.next(next, after: id) } }
+            )
+            .padding(16)
+        case .ignored(let name, let item, let askedBack):
+            goneIgnored(name: name, item: item, askedBack: askedBack)
+        case .noProof(let name, let checkable, let check):
+            goneNoProof(name: name, shown: checkable ? shown : nil, check: check)
+        }
+    }
+
+    /// The gone view of an ignored thing, with "Show again" as the Ignored
+    /// list has it (R547, R552). After the press the thing leaves that list,
+    /// and the line says that the next scan brings it back.
+    @ViewBuilder private func goneIgnored(name: String, item: IgnoredThing, askedBack: Bool) -> some View {
+        MessageBlock(
+            symbol: "eye.slash", title: CheckWords.ignored(name),
+            line: askedBack ? CheckWords.showsAgainAfterScan : nil, tint: Theme.muted)
+        if !askedBack, let showAgain = showAgainAction {
+            Button(CheckWords.showAgain) {
+                showAgain(
+                    IgnoredRow(
+                        id: item.id, name: item.name, kind: item.kind, location: item.location, when: item.when,
+                        byAgent: item.byAgent, pending: false))
+            }
+            .buttonStyle(FlareButtonStyle(.neutral))
+            .help("Stop ignoring this item")
+            .padding(.horizontal, 16)
+            .padding(.top, -8)
+            .padding(.bottom, 16)
+        }
+    }
+
+    /// The gone view of a thing with no proof of a fix: never the word
+    /// "fixed" (hide-only-on-evidence). `shown` is the thing as it was shown
+    /// when the app can check it again; the check runs as from the detail
+    /// view, against that thing and the time of the output that showed it.
+    @ViewBuilder private func goneNoProof(name: String, shown: ShownThing?, check: CheckState?) -> some View {
+        MessageBlock(
+            symbol: "questionmark", title: CheckWords.notOnList(name), line: CheckWords.noProof, tint: Theme.muted)
+        if let shown, let checks {
+            VStack(alignment: .leading, spacing: 10) {
+                Button(CheckWords.checkAgain) {
+                    Task { await checks.check(shown.thing, shownAt: shown.shownAt, tab: nil, group: nil, after: { nil }) }
+                }
+                .buttonStyle(FlareButtonStyle(.neutral))
+                .disabled(check?.isChecking == true)
+                if let check {
+                    CheckResultView(state: check, thing: shown.thing)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, -8)
+            .padding(.bottom, 16)
         }
     }
 

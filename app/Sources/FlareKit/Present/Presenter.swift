@@ -119,6 +119,11 @@ public enum IconState: Sendable, Equatable {
     /// again with each output and keeps the shown thing by the rule of
     /// R533 (2a).
     @Published private var steppers: [UrgencyTab: NextUpStepper] = [:]
+    /// The items that an output dropped, as the output before showed them,
+    /// so the gone view of an open detail can name the item, say whether a
+    /// later scan fixed it and check it again (R734). Each new output keeps
+    /// this up to date, so it changes only with `output`, which is published.
+    private var departed: [Thing.ID: ShownThing] = [:]
     /// The ignores, Undos and Show agains that no scan has applied yet
     /// (ruling R547). The screen hides or shows things by them.
     private var pending: [PendingIgnore] = []
@@ -264,6 +269,7 @@ public enum IconState: Sendable, Equatable {
         screen.scanning = false
         switch result {
         case .output(let new):
+            departed = departedThings(kept: departed, old: output, new: new)
             output = new
             resultTime = now
             var next = Self.screen(for: new, pending: pending, now: now)
@@ -290,6 +296,9 @@ public enum IconState: Sendable, Equatable {
         case .needsUpdate:
             output = nil
             resultTime = nil
+            // The kept items stay: the router keeps an open detail through
+            // this result, and the next output that the app can read decides
+            // its gone view as before (R734).
             screen = Screen.initial
             screen.state = .needsUpdate
             steppers = [:]
@@ -401,6 +410,13 @@ public enum IconState: Sendable, Equatable {
     /// Ignore work as for any thing (ruling R577).
     public func thing(_ id: Thing.ID) -> Thing? {
         output?.allThings.first { $0.id == id }
+    }
+
+    /// lastShown gives the item with this ID as the last output that listed
+    /// it showed it, when a later output dropped it; nil for an item that is
+    /// still listed or that this run of the app never saw (R734).
+    public func lastShown(_ id: Thing.ID) -> ShownThing? {
+        departed[id]
     }
 
     /// dockerGroup gives the Docker group of the last output as the main

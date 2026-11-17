@@ -148,10 +148,35 @@ public struct DoneThing: Decodable, Sendable, Equatable {
     public let kind: String
     public let when: String
     public let doneAt: Date
+    /// How many findings the thing had when it was last stored; nil for an
+    /// output of an engine before R723. A finding is one flaw in one copy of
+    /// a package, so this count can be higher than the flaw count of the
+    /// thing (R734).
+    public let findingCount: Int?
+    /// True when the scan that found the thing done saves no state (a dry
+    /// scan of an agent): `doneAt` is the time of that scan and moves with
+    /// each such scan until the app records it (R723).
+    public let notRecorded: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, name, place, kind, when
         case doneAt = "done_at"
+        case findingCount = "finding_count"
+        case notRecorded = "not_recorded"
+    }
+
+    // The engine leaves `not_recorded` out when it is false (omitempty), and
+    // an older engine gives neither key, so both are read as optional.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        place = try c.decode(String.self, forKey: .place)
+        kind = try c.decode(String.self, forKey: .kind)
+        when = try c.decode(String.self, forKey: .when)
+        doneAt = try c.decode(Date.self, forKey: .doneAt)
+        findingCount = try c.decodeIfPresent(Int.self, forKey: .findingCount)
+        notRecorded = try c.decodeIfPresent(Bool.self, forKey: .notRecorded) ?? false
     }
 }
 
