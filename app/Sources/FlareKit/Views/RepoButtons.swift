@@ -131,6 +131,7 @@ struct RepoButtons: View {
                                 copied.show()
                             }
                         }
+                        .help("Copy a prompt for your agent")
                     }
                     Spacer(minLength: 0)
                     if let url = actions.dependabot {
@@ -166,9 +167,13 @@ struct EditorButton: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 40)
+                // Each part of the split button lights alone, with the
+                // corners of its own side.
+                .hoverFill(.main, corners: others.isEmpty ? .all(9) : RectangleCornerRadii(topLeading: 9, bottomLeading: 9))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help("Open the folder of this repo")
             if !others.isEmpty {
                 Rectangle()
                     .fill(Theme.onAccent.opacity(0.3))
@@ -187,6 +192,8 @@ struct EditorButton: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .hoverFill(.main, corners: RectangleCornerRadii(bottomTrailing: 9, topTrailing: 9))
+                .help("Open in another editor")
                 .accessibilityLabel("Other editors")
             }
         }

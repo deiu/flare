@@ -57,6 +57,7 @@ struct AboutTab: View {
                     Text(Self.address)
                         .font(Theme.text(.smallMedium))
                         .foregroundStyle(Theme.accent)
+                        .hoverFill(outset: 6, outsetY: 3)
                 }
                 .buttonStyle(.plain)
                 .help(Self.contact.absoluteString)

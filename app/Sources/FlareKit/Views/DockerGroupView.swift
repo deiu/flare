@@ -221,7 +221,7 @@ struct DockerEntryRow: View {
                 .foregroundStyle(Theme.soft)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 24)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                .hoverFill(.neutral, radius: 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

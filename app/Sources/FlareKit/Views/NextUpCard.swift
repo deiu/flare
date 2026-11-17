@@ -194,11 +194,15 @@ extension NextUpCard {
             }
             .foregroundStyle(enabled ? Theme.accent : Theme.muted.opacity(0.5))
             .frame(minHeight: 24)
+            .hoverFill(outset: 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .keyboardShortcut(key, modifiers: [])
+        // The words name the act; the tooltip names the key, which the card
+        // shows nowhere else.
+        .help(key == .leftArrow ? "Shortcut: left arrow key" : "Shortcut: right arrow key")
     }
 }
 

@@ -56,6 +56,13 @@ enum Theme {
     static let hover = pair(dark: NSColor(white: 1, alpha: 0.045), light: NSColor(white: 0, alpha: 0.04))
     /// The ground of the soft buttons and the step numbers.
     static let softFill = pair(dark: NSColor(white: 1, alpha: 0.06), light: NSColor(white: 0, alpha: 0.05))
+    /// The ground of a soft button under the pointer (R733): a little more
+    /// of the same white or black, so the hover is seen and stays quiet.
+    static let softFillHover = pair(dark: NSColor(white: 1, alpha: 0.10), light: NSColor(white: 0, alpha: 0.085))
+    /// The accent fill of a main button under the pointer (R733): paler on
+    /// the dark ground, a little lighter on the light ground, where the
+    /// white words keep more than 4.5 to 1 (ThemeTests).
+    static let accentHover = pair(dark: 0xD3C8FD, light: 0x6F56CB)
     /// The shade of the bottom line of the popover, under its words.
     static let footerFill = pair(dark: NSColor(white: 0, alpha: 0.12), light: NSColor(white: 0, alpha: 0.04))
 
@@ -92,7 +99,8 @@ enum Theme {
         ("ground", ground), ("surface", surface), ("border", border), ("divider", divider), ("text", text),
         ("soft", soft), ("muted", muted), ("quiet", quiet), ("faint", faint), ("accent", accent),
         ("onAccent", onAccent), ("urgent", urgent), ("apricot", apricot), ("notSure", notSure),
-        ("fresh", fresh), ("aging", aging), ("hover", hover), ("softFill", softFill), ("footerFill", footerFill),
+        ("fresh", fresh), ("aging", aging), ("hover", hover), ("softFill", softFill), ("softFillHover", softFillHover),
+        ("accentHover", accentHover), ("footerFill", footerFill),
         ("cardFill", cardFill), ("cardBorder", cardBorder),
     ] + tiles
 

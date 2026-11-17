@@ -88,9 +88,11 @@ struct EmptyTabBlock: View {
             MessageBlock(symbol: "checkmark", title: tab.emptyTitle, line: "Fixed, or ignored by you.")
             if let link {
                 WayOutRow(title: link.tab.title, count: link.count, quiet: false) { choose(link.tab) }
+                    .help("Go to the \(link.tab.title) tab")
             }
             if ignoredCount > 0 {
                 WayOutRow(title: "Ignored", count: ignoredCount, quiet: true, action: openIgnored)
+                    .help("Show the ignored items")
             }
         }
     }
@@ -143,6 +145,7 @@ struct IgnoredLink: View {
 
     var body: some View {
         QuietLink(words: "Ignored · \(count) ›", color: Theme.quiet, action: open)
+            .help("Show the ignored items")
     }
 }
 
@@ -159,6 +162,7 @@ struct QuietLink: View {
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(color)
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .hoverFill(.row, radius: 8, outset: 8)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

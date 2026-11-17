@@ -92,25 +92,26 @@ struct BottomLineView: View {
         switch message {
         case .ignored(let note):
             if let id = note.undo {
-                lineButton("Undo") { undo(id) }
+                lineButton("Undo", help: "Show it again in its tab") { undo(id) }
             }
         case .error(_, let part), .data(_, let part), .notChecked(_, let part):
             if let learnMore {
                 LearnMoreLink { learnMore(part) }
             }
         case .update:
-            lineButton(BottomLineWords.update) { action(message) }
+            lineButton(BottomLineWords.update, help: "Install the new version of Flare") { action(message) }
         case .notificationsOff(let off):
-            lineButton(off.button) { action(message) }
+            lineButton(off.button, help: off.help) { action(message) }
         }
     }
 
     /// A button of the line: neutral, because it acts, and 24 points high,
     /// as a button inside a row (R691).
-    private func lineButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func lineButton(_ title: String, help: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
             .fixedSize()
+            .help(help)
     }
 }
 
@@ -208,6 +209,7 @@ struct LearnMoreLink: View {
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
                 .fixedSize()
+                .hoverFill(outset: 6, outsetY: 3)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

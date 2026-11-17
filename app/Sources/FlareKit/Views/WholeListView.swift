@@ -113,6 +113,7 @@ struct IgnoredRowView: View {
                 Button("Show again") { showAgain(row) }
                     .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
                     .fixedSize()
+                    .help("Stop ignoring this item")
                 .accessibilityLabel("Show \(row.name) again")
             }
         }

@@ -70,10 +70,10 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // The light palette passes WCAG AA where the views draw it: 4.5 to 1 for
 // words, 3 to 1 for glyphs and the strokes of a sign. Words sit on the
 // popover (`surface`), the card, a code block (`ground`), a neutral button
-// (also on the card and in a code block), a row under the pointer and the
-// bottom line; a pill or a box puts its
+// (also on the card and in a code block, and under the pointer), a row under
+// the pointer and the bottom line; a pill or a box puts its
 // words on a faint fill of their own color; the main button puts its words
-// on the accent. A glyph tile puts its glyph on a faint fill of its tint.
+// on the accent, also on its lighter form under the pointer. A glyph tile puts its glyph on a faint fill of its tint.
 // Not held to 3 to 1: the separator lines (`border`, `divider`,
 // `cardBorder`), which only part the popover and whose dark forms are about
 // 1.2 to 1 too, the grounds and fills themselves, and the level square of a
@@ -91,6 +91,10 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
         // ("Copy") lies over two fills.
         ("neutral button on the card", [Theme.surface, Theme.cardFill, Theme.softFill]),
         ("neutral button in a code block", [Theme.ground, Theme.softFill]),
+        // The same buttons under the pointer (R733).
+        ("hovered neutral button", [Theme.surface, Theme.softFillHover]),
+        ("hovered neutral button on the card", [Theme.surface, Theme.cardFill, Theme.softFillHover]),
+        ("hovered neutral button in a code block", [Theme.ground, Theme.softFillHover]),
     ]
     let words: [(String, Color)] = [
         ("text", Theme.text), ("soft", Theme.soft), ("muted", Theme.muted), ("quiet", Theme.quiet),
@@ -133,5 +137,6 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
         }
     }
     try check("onAccent", Theme.onAccent, on: "accent", [Theme.accent], 4.5)
+    try check("onAccent", Theme.onAccent, on: "hovered accent", [Theme.accentHover], 4.5)
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }

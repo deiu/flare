@@ -539,9 +539,13 @@ struct BackButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.muted)
                 .frame(width: 44, height: 44)
+                // The fill is 28 points, as the gear's, inside the target
+                // of 44 points.
+                .hoverFill(radius: 7, inset: 8)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help("Back")
         .accessibilityLabel("Back")
     }
 }
@@ -567,6 +571,7 @@ struct FixPromptButton: View {
                 copied.show()
             }
         }
+        .help("Copy a prompt for your agent")
     }
 }
 

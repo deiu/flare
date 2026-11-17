@@ -51,6 +51,9 @@ struct TabBar: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill)
                 }
             }
+            // The faint fill of a row, under the fill of a selected tab, so
+            // a tab under the pointer never looks selected.
+            .hoverFill(.row, radius: 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

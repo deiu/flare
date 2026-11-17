@@ -368,6 +368,7 @@ private struct MoreButton: View {
             Text("\(count) more")
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
+                .hoverFill(outset: 6, outsetY: 3)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

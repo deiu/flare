@@ -40,6 +40,15 @@ public enum NotificationsOff: Sendable, Equatable {
         case .turnOn: "Turn on"
         }
     }
+
+    /// The tooltip of the button, which says where the button goes: the
+    /// words "Allow" and "Turn on" do not say that macOS decides (R733).
+    public var help: String {
+        switch self {
+        case .allow: "Ask macOS to let Flare send notifications"
+        case .turnOn: "Open the notification settings of Flare in System Settings"
+        }
+    }
 }
 
 /// NotificationSetting is Flare's own switch "Notifications" in the General

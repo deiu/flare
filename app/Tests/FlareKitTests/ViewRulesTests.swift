@@ -838,6 +838,18 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     #expect(pressed < normal)
 }
 
+// Every look of button shows a fill of its own under the pointer and while
+// it is pressed, and a disabled button keeps its fill at rest, so the pointer
+// never offers a click that does nothing (R733).
+@Test(arguments: [HoverLook.main, .neutral, .plain, .row])
+func aButtonLightsUnderThePointerOnlyWhenEnabled(look: HoverLook) {
+    let rest = ButtonFill.of(look, hovered: false, pressed: false, enabled: true)
+    #expect(ButtonFill.of(look, hovered: true, pressed: false, enabled: true) != rest, "hovered")
+    #expect(ButtonFill.of(look, hovered: false, pressed: true, enabled: true) != rest, "pressed")
+    #expect(ButtonFill.of(look, hovered: true, pressed: false, enabled: false) == rest, "disabled and hovered")
+    #expect(ButtonFill.of(look, hovered: true, pressed: true, enabled: false) == rest, "disabled and pressed")
+}
+
 // The progress line of the Urgent tab shows only with news: a thing fixed or
 // ignored today. "0 of 2 fixed" with nothing ignored says nothing new
 // (proposal 5.2).

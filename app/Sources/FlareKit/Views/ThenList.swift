@@ -60,6 +60,8 @@ struct ThenList: View {
                     .font(Theme.text(.smallMedium))
                     .foregroundStyle(Theme.accent)
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    // As wide as the fill of the rows above it.
+                    .hoverFill(.row, radius: 8, outset: 8)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

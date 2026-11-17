@@ -90,6 +90,7 @@ struct PlanSection: View {
                     }
                     .foregroundStyle(Theme.accent)
                     .frame(minHeight: 32)
+                    .hoverFill(outset: 6)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -179,9 +180,12 @@ struct PlanFolderView: View {
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 28)
+            // An open header does nothing on a click, so it does not light.
+            .hoverFill(.row, outset: 6, active: !isOpen)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(isOpen ? "" : "Show the steps of this folder")
     }
 }
 
@@ -330,9 +334,11 @@ struct PlanStepView: View {
                 }
                 .foregroundStyle(Theme.soft)
                 .frame(minHeight: 28)
+                .hoverFill(outset: 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(showsOverride ? "Hide the override snippet" : "Show the override snippet")
             if showsOverride {
                 // The snippet goes into a file as it is, so Copy gives the
                 // snippet alone, with no cd line.
@@ -405,9 +411,11 @@ struct PlanPackageRow: View {
                         .font(Theme.text(.captionSemibold))
                         .foregroundStyle(Theme.accent)
                         .frame(minHeight: 28)
+                        .hoverFill(outset: 6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Open the file in \(editor.name)")
             }
         }
     }
@@ -534,6 +542,7 @@ struct CopyButton: View {
                 .frame(minWidth: 52)
         }
         .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+        .help("Copy to the clipboard")
     }
 }
 
@@ -548,6 +557,7 @@ struct ShowMoreButton: View {
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: 28)
+                .hoverFill(outset: 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

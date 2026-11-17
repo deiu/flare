@@ -848,6 +848,10 @@ struct GearMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        // The fill goes on the menu and not in its label, which the menu
+        // draws as a button of its own; it is the plain fill of the "Scan
+        // now" arrow next to it, so the two glyphs answer the pointer alike.
+        .hoverFill(radius: 7)
         .help("Settings and Quit")
         .accessibilityLabel("Settings and Quit")
     }

@@ -44,6 +44,7 @@ struct FlawsSection: View {
                         .font(Theme.text(.bodyMedium))
                         .foregroundStyle(Theme.accent)
                         .frame(minHeight: 32)
+                        .hoverFill(outset: 6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -235,6 +236,7 @@ struct WebLinkLabel: View {
                 .font(Theme.text(.captionSemibold))
                 .foregroundStyle(Theme.accent)
                 .lineLimit(1)
+                .hoverFill(outset: 6, outsetY: 3)
         }
         .buttonStyle(.plain)
         .help(url.absoluteString)

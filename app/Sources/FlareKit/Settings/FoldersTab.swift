@@ -27,6 +27,7 @@ struct FoldersTab: View {
                     Task { await model.add() }
                 }
                 .disabled(model.busy)
+                .help("Choose a folder of code for Flare to check")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -151,6 +152,7 @@ private struct FolderRow: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.quiet)
                     .frame(width: 28, height: 28)
+                    .hoverFill(radius: 7)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -213,7 +215,7 @@ private struct SettingsButton: View {
                 .foregroundStyle(Theme.soft)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.softFill))
+                .hoverFill(.neutral, radius: 7)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

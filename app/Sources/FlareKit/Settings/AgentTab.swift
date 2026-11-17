@@ -179,11 +179,12 @@ private struct ClaudeDesktopRow: View {
                     .foregroundStyle(enabled ? Theme.accent : Theme.muted)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 28)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.softFill))
+                    .hoverFill(.neutral, radius: 6)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
+            .help("Add Flare to Claude Desktop as an extension")
             if case .unavailable(let reason) = model.desktop {
                 Text(reason)
                     .font(Theme.text(.body))

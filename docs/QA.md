@@ -991,7 +991,7 @@ Tell the agent what looks wrong, with a screenshot.
 
 At your request of 2026-11-17, "Scan now" in the header of the popover is the arrow icon, as the gear is an icon (R713). Before the steps, install the new build (`make app`, then `make install`).
 
-1. **The tooltip.** Open the popover and hold the pointer on the arrow next to the gear. The tooltip says "Scan now". The arrow has the color and size of the gear, with no fill. Hold the pointer on the arrow of the card's "Check again": its tooltip says "Check again".
+1. **The tooltip.** Open the popover and hold the pointer on the arrow next to the gear. The tooltip says "Scan now". The arrow has the color and size of the gear, with no fill until the pointer is on it (R733). Hold the pointer on the arrow of the card's "Check again": its tooltip says "Check again".
 2. **A scan.** Click the arrow. A small spinner takes the place of the arrow while the scan runs, and a second click does nothing. The time words and the gear do not move. When the scan ends, the arrow comes back and the header says "Checked just now".
 3. **Reduce motion.** In System Settings, Accessibility, Display, turn on "Reduce motion", and click the arrow. No spinner shows, the arrow stays, and the button says "Scanning…" in words until the scan ends. The time words move to the left while it shows, and must not be cut. Turn "Reduce motion" off again.
 4. **Health.** Open Settings, Health. When the tab offers a scan, its "Scan now" button still has words, and shows a spinner and "Scanning…" while a scan runs.
@@ -1016,6 +1016,21 @@ After the dry run of 2026-11-17 (P3), Flare no longer says to `docker pull` an i
 1. **The command.** Open the Docker images group in the popover. The entries of `flare-feed` and `flare-pipeline` give no `docker pull`. When they have a command, it is `docker compose -p 'flare' -f 'docker-compose.yml' build --pull 'feed'` (or `'pipeline'`) in the repo folder, then the `up -d` command with the same `-p`; else the step "Rebuild <image> with docker build --pull in the folder that builds it."
 2. **A pulled image.** An image that you pulled from a registry (for example `node:24-alpine`) still gives `docker pull` with its tag.
 3. **An agent.** Ask your agent for `flare_update` of the Docker group, then `flare_repo_plan` of a repo whose Dockerfile names an image that is not on this Mac. The plan gives `images_not_checked` with that Dockerfile (R730).
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4aq. Gear menu, hover states and tooltips, please verify
+
+At your request of 2026-11-17, the gear menu has no "Scan Now", and the buttons show a fill under the pointer and a tooltip (R733). Before the steps, install the new build (`make app`, then `make install`). A render test cannot draw a hover, so these steps are the only check.
+
+1. **The gear menu.** Open the popover and click the gear. The menu has "Settings…" and "Quit Flare" only (and "Update to Flare <version>…" first when an update is ready). The tooltip of the gear says "Settings and Quit".
+2. **⌘R.** With the popover open, press ⌘R. A scan starts, as with the arrow next to the gear. Open a detail view and press ⌘R again after the scan ends: it scans there too. While a scan runs, ⌘R does nothing.
+3. **Hover in the popover.** Move the pointer slowly over each kind of button: the gear and the arrow (a soft square fill), "Details" (a lighter accent), the eye and the arrow of the card, "Copy prompt" and "Copy" (a stronger soft fill), "Previous" and "Next" of the card, the tabs, the rows of "Then" and the link under them, a row of the whole list, "Show again", "Undo" and "Learn more" in the bottom line, Back, the editor button and its arrow (each part alone), "Override", "Open the manifest", "Show all N flaws" and the links with ↗. Each shows a quiet fill, and no button changes its size or moves the buttons next to it. The fill goes when the pointer leaves.
+4. **No hover when disabled.** Click the arrow next to the gear and keep the pointer on it: while the spinner shows, no fill shows. On the first card, "Previous" shows no fill.
+5. **The menus.** Open the gear menu, then close it with Esc or a click outside. Check that the gear does not stay lit after the pointer leaves it. Do the same with the arrow of the editor button. Then close the popover while the pointer is on a button, and open it again: no button stays lit.
+6. **Settings.** Open Settings. Hover "Add folder…" and the remove icon of a folder (Code Folders), "Allow" or "Turn on" and "Open Login Items" when they show (General), "Connect to Claude Desktop" and "Copy" (Agent Access), "Scan now" and "N more" (Health) and the address link (About). Each shows a fill. The switches, the pickers and the tabs keep the look of macOS.
+7. **Both appearances.** In Settings, General, set "Appearance" to Light, and do steps 3 and 6 again; then to Dark. The fills show in both, and the words on "Details" and the editor button stay easy to read under the pointer.
+8. **Tooltips.** Hold the pointer still on each icon button, and on "Copy prompt", "Copy", "Undo", "Show again", "Add folder…" and "Connect to Claude Desktop". A tooltip shows in plain words that do not repeat the button's words. In a repo with more than one plan folder, a closed folder says "Show the steps of this folder", and the open folder shows no tooltip, also no empty one.
 
 Tell the agent what looks wrong, with a screenshot.
 

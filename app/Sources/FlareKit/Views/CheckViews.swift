@@ -53,6 +53,7 @@ struct NextThingButton: View {
     var body: some View {
         Button(CheckWords.next, action: action)
             .buttonStyle(FlareButtonStyle(.main))
+            .help("Show the next item")
     }
 }
 
