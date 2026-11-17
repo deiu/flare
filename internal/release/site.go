@@ -12,7 +12,9 @@ import (
 var ErrSiteMarks = errors.New("the homepage must have each release mark exactly once")
 
 // SitePlaceholder is the text of the version mark before the first release.
-const SitePlaceholder = "not released yet"
+// It is empty, so the homepage hides the version part until a release
+// (owner, 2026-11-17).
+const SitePlaceholder = ""
 
 var (
 	versionMarkRe = regexp.MustCompile(`(<[a-z][a-z0-9]*\b[^>]*\bdata-release="version"[^>]*>)([^<]*)(</)`)

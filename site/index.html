@@ -14,6 +14,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1115">
 <title>Flare · Know which security flaws affect your Mac</title>
 <meta name="description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
 <link rel="icon" href="images/icon.png">
@@ -34,84 +36,82 @@
 
 <main>
 <section class="hero">
-<div class="wrap narrow">
-<img class="hero-icon reveal" src="images/icon.png" alt="The Flare icon" width="96" height="96">
+<div class="wrap split">
+<div class="words">
 <h1 class="reveal">Know which security flaws affect your Mac.</h1>
 <p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do.</p>
-<p class="reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
-<p class="fine reveal">Version <span data-release="version">not released yet</span> · macOS 15 or later · Signed and notarized by Apple · Free</p>
+<p class="act reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
+<p class="fine reveal"><span class="ver">Version <span data-release="version"></span> ·</span> <span>macOS 15 or later ·</span> <span>Signed and notarized by Apple · Free</span></p>
 </div>
-<div class="wrap">
-<div class="stage reveal">
-<img src="images/popover.png" alt="The Flare popover with the card of the most urgent update and the list of the next ones" width="360" height="482">
+<div class="show">
+<div class="lamp reveal"><img src="images/icon.png" alt="The Flare icon" width="96" height="96"></div>
+<div class="shot reveal"><img src="images/popover.png" alt="The Flare popover with the card of the most urgent update and the list of the next ones" width="360" height="488"></div>
 </div>
 </div>
 </section>
 
-<section class="blocks">
-<div class="wrap">
-<div class="grid3">
-<div class="panel reveal">
+<section>
+<div class="wrap cols">
+<div class="reveal">
 <h2>Your Mac</h2>
 <p>Apps, Homebrew packages, Node, Python and Go, browser and editor extensions, macOS and Safari.</p>
 </div>
-<div class="panel reveal">
+<div class="reveal">
 <h2>Your code</h2>
-<p>The packages in the lock files of the folders that you choose, with the fix for each repo.</p>
+<p>The packages and dependencies of the projects that you choose, with the fix for each repo.</p>
 </div>
-<div class="panel reveal">
+<div class="reveal">
 <h2>Your Docker images</h2>
 <p>The packages inside your images, and which images you still use.</p>
-</div>
 </div>
 </div>
 </section>
 
 <section id="features" class="features">
 <div class="wrap">
-<div class="feature reveal">
-<div class="words">
+<div class="feature split">
+<div class="words reveal">
 <h2>See what is urgent first</h2>
 <p>One card shows the update to do now, with its steps. The tabs Urgent, High and Low sort the rest.</p>
 </div>
-<div class="stage"><img src="images/urgent.png" alt="The Flare popover on its High tab, with the card of the first update and the next things in the list" width="360" height="416"></div>
+<div class="shot reveal"><img src="images/urgent.png" alt="The Flare popover on its High tab, with the card of the first update and the next things in the list" width="360" height="404" loading="lazy" decoding="async"></div>
 </div>
 
-<div class="feature reveal">
-<div class="words">
+<div class="feature split">
+<div class="words reveal">
 <h2>A fix plan for each repo</h2>
 <p>For each lock file, Flare gives the steps in order, with the command to copy. Flare never runs a command for you.</p>
 </div>
-<div class="stage"><img src="images/plan.png" alt="The fix plan of a repo with numbered steps and commands to copy" width="360" height="795"></div>
+<div class="shot cut reveal"><img src="images/plan.png" alt="The fix plan of a repo with numbered steps and commands to copy" width="360" height="795" loading="lazy" decoding="async"></div>
 </div>
 
-<div class="feature reveal">
-<div class="words">
+<div class="feature split">
+<div class="words reveal">
 <h2>Check again after a fix</h2>
 <p>After you fix something, press the check button. Flare looks at that one thing again and tells you if it is fixed.</p>
 </div>
-<div class="stage"><img src="images/check.png" alt="A card that says the update is fixed and the app has no known flaws now" width="360" height="192"></div>
+<div class="shot reveal"><img src="images/check.png" alt="A card that says the update is fixed and the app has no known flaws now" width="360" height="151" loading="lazy" decoding="async"></div>
 </div>
 
-<div class="feature reveal">
-<div class="words">
+<div class="feature split">
+<div class="words reveal">
 <h2>Your AI agent can help</h2>
-<p>If you turn on agent access, Claude, Cursor or Codex can read your results and help with the plan. It gets nothing until you turn it on.</p>
+<p>If you turn on agent access, Claude, Cursor or Codex can read your results and help with the plan.</p>
 </div>
-<div class="stage"><img src="images/agent.png" alt="The Agent tab of the Flare settings with agent access turned on" width="480" height="340"></div>
+<div class="shot cut short reveal"><img src="images/agent.png" alt="The Agent tab of the Flare settings with agent access turned on" width="480" height="340" loading="lazy" decoding="async"></div>
 </div>
 </div>
 </section>
 
 <section class="privacy">
-<div class="wrap narrow">
+<div class="wrap split">
 <h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
-<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them. The page that you read now has no analytics and loads nothing from another site.</p>
+<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
 </div>
 </section>
 
 <section id="faq" class="faq">
-<div class="wrap narrow">
+<div class="wrap split">
 <h2 class="reveal">Questions</h2>
 <div class="reveal">
 <details>
@@ -151,11 +151,11 @@
 </section>
 
 <section id="download" class="get">
-<div class="wrap narrow">
-<img class="hero-icon reveal" src="images/icon.png" alt="" width="72" height="72">
+<div class="wrap">
+<div class="lamp reveal"><img src="images/icon.png" alt="" width="96" height="96"></div>
 <h2 class="reveal">Get Flare for your Mac.</h2>
-<p class="reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
-<p class="fine reveal">macOS 15 or later · Signed and notarized by Apple · Free</p>
+<p class="act reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
+<p class="fine reveal"><span>macOS 15 or later ·</span> <span>Signed and notarized by Apple · Free</span></p>
 </div>
 </section>
 </main>
