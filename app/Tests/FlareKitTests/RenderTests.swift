@@ -911,8 +911,8 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
     expectPopoverSized(image, minHeight: 210)
 }
 
-// The gear of the main header, which opens the menu with Settings, Scan Now
-// and Quit (mockup 1.6), is drawn by SwiftUI in both appearances and with a
+// The gear of the main header, which opens the menu with Settings and Quit
+// (mockup 1.6, R733), is drawn by SwiftUI in both appearances and with a
 // notice. A menu drawn by AppKit would be a yellow placeholder in every
 // picture of the popover; the pixel check of that yellow is an accepted
 // exception to the size-only rule of these tests (ruling of the Task 3

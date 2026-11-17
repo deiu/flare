@@ -576,14 +576,14 @@ public struct PopoverView: View {
     /// The header: the title, and in the main view the time of the last
     /// scan, the "Scan now" arrow and the gear (R713). A view opened on top
     /// has a back button in front and no "Scan now": it is about one part of
-    /// the results, and ⌘R and the gear menu of the main view still scan
-    /// (R692).
+    /// the results, and ⌘R still scans there (R692).
     ///
-    /// The gear opens a menu with "Settings…", "Scan Now" and "Quit Flare",
-    /// in every state, also when no scan can run: a menu bar app has no Dock
-    /// icon and no menu, and each stage install must replace the running copy
-    /// (ruling R132, which R692 changes: Quit moves from its own button into
-    /// the menu).
+    /// The gear opens a menu with "Settings…" and "Quit Flare", in every
+    /// state, also when no scan can run: a menu bar app has no Dock icon and
+    /// no menu, and each stage install must replace the running copy (ruling
+    /// R132, which R692 changes: Quit moves from its own button into the
+    /// menu). The menu has no "Scan Now", because the arrow next to the gear
+    /// scans (owner, 2026-11-17, R733).
     ///
     /// The main header says when the last scan ran, right before the button
     /// that starts the next one, so the person sees at a glance whether a
@@ -630,9 +630,7 @@ public struct PopoverView: View {
                     }
                     ScanNowIconButton(scanning: presenter.screen.scanning, action: scanNow)
                 }
-                GearMenu(
-                    scanNow: scanNow, settings: showSettings, quit: quit, update: update, notice: notice != nil,
-                    scanning: presenter.screen.scanning, installUpdate: installUpdate)
+                GearMenu(settings: showSettings, quit: quit, update: update, installUpdate: installUpdate)
             }
         }
         .padding(.leading, 16)
@@ -812,24 +810,22 @@ struct ScanNowButton: View {
 }
 
 /// GearMenu is the last icon of the main header (mockup 1.6, R692): a menu
-/// with "Settings…", "Scan Now" and "Quit Flare", each with its key shown,
-/// and "Update to Flare <version>…" first while an update is ready. With a
-/// `notice` no scan can run, so the menu has no "Scan Now"; while a scan
-/// runs, "Scan Now" is off, as ⌘R is.
+/// with "Settings…" and "Quit Flare", each with its key shown, and "Update
+/// to Flare <version>…" first while an update is ready. It has no "Scan
+/// Now" (owner, 2026-11-17, R733): the arrow next to it scans, and ⌘R is a
+/// hidden button of the popover (PopoverCommand), which never needed the
+/// menu item.
 ///
 /// The menu takes the button look of SwiftUI and not the pop-up button of
 /// AppKit: SwiftUI draws the gear, so the render tests draw it too, and the
-/// key of an item works only while the menu is open, so ⌘R never runs twice
-/// next to its hidden button (both seen in a test window on macOS 15 while
-/// this was built; the owner's check of the live popover is in QA).
+/// key of an item works only while the menu is open, so ⌘, and ⌘Q never run
+/// twice next to their hidden buttons (both seen in a test window on macOS
+/// 15 while this was built; the owner's check of the live popover is in QA).
 struct GearMenu: View {
-    let scanNow: () -> Void
     let settings: () -> Void
     let quit: () -> Void
     /// The version of a ready update, or nil.
     let update: String?
-    let notice: Bool
-    var scanning = false
     var installUpdate: () -> Void = {}
 
     var body: some View {
@@ -839,10 +835,6 @@ struct GearMenu: View {
                 Divider()
             }
             item("Settings…", .settings, action: settings)
-            if !notice {
-                item("Scan Now", .scanNow, action: scanNow)
-                    .disabled(scanning)
-            }
             Divider()
             item("Quit Flare", .quit, action: quit)
         } label: {
@@ -856,8 +848,8 @@ struct GearMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Settings, Scan Now and Quit")
-        .accessibilityLabel("Settings, Scan Now and Quit")
+        .help("Settings and Quit")
+        .accessibilityLabel("Settings and Quit")
     }
 
     /// An item of the menu with the key of its command, which the menu shows
