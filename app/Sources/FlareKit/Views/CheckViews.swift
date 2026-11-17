@@ -6,10 +6,10 @@ import SwiftUI
 // one test can name them. No view here runs anything: a press only asks the
 // controller for a check.
 
-/// CheckAgainLook is how a turning arrow shows while its work runs: the
+/// CheckAgainLook is how an arrow button shows while its work runs: the
 /// arrow of "Check again", and since R713 the arrow of "Scan now" in the
-/// header. Nothing turns with Reduce motion on, so then the arrow stands
-/// still and the button says `words` ("Checking…" for a check, "Scanning…"
+/// header. `turns` puts a spinner in place of the arrow. Nothing turns with
+/// Reduce motion on, so then the arrow stands still and the button says `words` ("Checking…" for a check, "Scanning…"
 /// for a scan) (R674).
 struct CheckAgainLook: Equatable {
     let turns: Bool
@@ -22,7 +22,7 @@ struct CheckAgainLook: Equatable {
     }
 }
 
-/// CheckAgainButton is the "Check again" icon: it turns and takes no press
+/// CheckAgainButton is the "Check again" icon: it shows a spinner and takes no press
 /// while its check runs (spec 4, result 1).
 struct CheckAgainButton: View {
     let checking: Bool

@@ -52,7 +52,7 @@ public struct ResultSteps: Equatable {
     }
 
     /// showsScanning says whether the header shows that a scan with
-    /// `reasons` runs (its "Scan now" arrow turns, R713): for every scan but
+    /// `reasons` runs (its "Scan now" button shows a spinner, R713): for every scan but
     /// a check, whose card says "Checking…", so a failed check cannot leave
     /// the header's arrow turning (R673).
     public static func showsScanning(_ reasons: Set<ScanReason>) -> Bool {

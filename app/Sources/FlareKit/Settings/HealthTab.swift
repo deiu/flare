@@ -166,7 +166,7 @@ private struct LastScanSection: View {
     let noOutput: String
     let now: Date
     /// True while a scan runs, so "Scan now" shows "Scanning…" while the
-    /// arrow of the popover header turns.
+    /// spinner of the popover header shows.
     let scanning: Bool
     /// True when a scan after the shown output gave no output (Screen).
     let laterScanGaveNoOutput: Bool

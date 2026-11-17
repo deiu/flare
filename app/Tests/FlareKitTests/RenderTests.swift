@@ -127,20 +127,21 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
-// While a scan runs, the "Scan now" arrow of the header turns and takes no
-// click (R713). A still picture cannot show the turn, so a person reads this
-// one for the place of the arrow next to the gear: it must not move from its
-// place in `header-longest`. The arrow is a SwiftUI glyph, so ImageRenderer
-// draws it; the spinner that needed a window is gone from the header.
+// While a scan runs, a small system spinner takes the place of the "Scan
+// now" arrow of the header, and the button takes no click (R713; owner,
+// 2026-11-17). A person reads this picture for the spinner next to the gear:
+// it must not move the gear or the time words from their place in
+// `header-longest`. ImageRenderer does not draw a system spinner, so the
+// picture comes from a window.
 @MainActor
-@Test func theHeaderShowsAScanThatRuns() throws {
+@Test func theHeaderShowsAScanThatRuns() async throws {
     let presenter = Presenter()
     let output = try smallOutput()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     presenter.scanStarted()
     #expect(presenter.screen.scanning)
-    let image = try render(
+    let image = try await renderInWindow(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-scanning")
     expectPopoverSized(image, minHeight: 100)
 }

@@ -24,7 +24,7 @@ struct FlareButtonStyle: ButtonStyle {
     /// a width of its own (IconButton).
     let iconOnly: Bool
     /// False for a control that shows progress while it is disabled (the
-    /// turning arrow of "Scan now" and of "Check again"): it is disabled for
+    /// spinner of "Scan now" and of "Check again"): it is disabled for
     /// the pointer and for VoiceOver but keeps its full opacity, so the
     /// progress stays readable.
     let dimsWhenDisabled: Bool
@@ -81,8 +81,10 @@ struct FlareButtonStyle: ButtonStyle {
 
 /// IconButton is a glyph button: 28 by 28 points, with a tooltip that is
 /// also its VoiceOver label, because an icon has no words. While `spinning`
-/// the glyph turns, and with Reduce motion on it stands still and the button
-/// says `busyWords` in words (R674); then the button is as wide as its words.
+/// the small system spinner takes the place of the glyph (owner, 2026-11-17:
+/// a turning arrow does not read as work in progress), and with Reduce
+/// motion on the glyph stands still and the button says `busyWords` in words
+/// (R674); then the button is as wide as its words.
 ///
 /// The card's buttons take the neutral look. The header's "Scan now" is
 /// `plain`: it draws the glyph as the gear next to it draws its own (13
@@ -99,9 +101,6 @@ struct IconButton: View {
     var busyWords = "Checking…"
     let action: () -> Void
 
-    /// The turn of the glyph while `spinning`. It is state of the view and
-    /// not of the check, so a check that ends stops it at once.
-    @State private var angle = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion, words: busyWords) }
@@ -109,9 +108,15 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: plain ? 13 : 12, weight: .medium))
-                    .rotationEffect(.degrees(angle))
+                // The spinner exists only while the work runs, so it never
+                // spins out of sight. The system spinner follows the color
+                // scheme, as the colors of Theme do (R706).
+                if look.turns {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: plain ? 13 : 12, weight: .medium))
+                }
                 if let words = look.words {
                     Text(words)
                 }
@@ -126,14 +131,6 @@ struct IconButton: View {
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)
-        .onChange(of: look.turns, initial: true) { _, on in
-            if on {
-                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
-            } else {
-                // A new animation of the same value ends the endless one.
-                withAnimation(.linear(duration: 0)) { angle = 0 }
-            }
-        }
     }
 }
 

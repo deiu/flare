@@ -745,8 +745,8 @@ extension PopoverCommand {
 
 /// ScanNowIconButton is "Scan now" in the main header: the arrow of
 /// `arrow.clockwise` with the tooltip "Scan now", in the plain look of the
-/// gear next to it (owner, 2026-11-17, R713). While a scan runs the arrow
-/// turns, the tooltip and VoiceOver say "Scanning" and it takes no click.
+/// gear next to it (owner, 2026-11-17, R713). While a scan runs a small
+/// system spinner takes the place of the arrow, the tooltip and VoiceOver say "Scanning" and it takes no click.
 /// The card's "Check again" uses the same arrow; the tooltips tell the two
 /// apart. The button keeps its 28 points when a scan starts or ends, so the
 /// header does not move; only with Reduce motion on does it grow to say
