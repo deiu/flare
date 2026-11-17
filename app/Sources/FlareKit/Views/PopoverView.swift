@@ -192,7 +192,7 @@ public struct PopoverView: View {
         switch message {
         case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
-        case .ignored, .error, .data: break
+        case .ignored, .error, .data, .notChecked: break
         }
     }
 

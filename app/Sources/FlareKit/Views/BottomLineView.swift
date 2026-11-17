@@ -3,6 +3,7 @@ import SwiftUI
 // The one line at the bottom of the popover (redesign proposal 5.2, mockup
 // 1.5; R693). It takes the place of the note of an Ignore, the line
 // "Notifications are off" and the footer, which could stack as three bars.
+// It also draws the note of the Chrome folder that Flare cannot read (R712).
 // `bottomMessage` decides what it says; this file only draws it.
 
 /// BottomLineView draws one message of the bottom line: its glyph, its
@@ -20,9 +21,12 @@ struct BottomLineView: View {
     let learnMore: ((HealthPart) -> Void)?
 
     /// The least height of the line. A line with a button is 40 points (the
-    /// button of 24 and the padding), and every line takes that height, so
-    /// the popover does not change its height when the note of an Ignore
-    /// takes the line for 5 seconds and gives it back (R663).
+    /// button of 24 and the padding), and every line of one row takes that
+    /// height, so the popover does not change its height when the note of an
+    /// Ignore takes such a line for 5 seconds and gives it back (R663). A
+    /// line of two rows ("Notifications are off", the Chrome note) is 46
+    /// points, so an Ignore note over it makes the popover 6 points shorter
+    /// for those 5 seconds (R663, R712).
     static let minHeight: CGFloat = 40
 
     /// lineLimit gives the most lines that the words of `message` take: two,
@@ -59,15 +63,18 @@ struct BottomLineView: View {
     private var words: String {
         switch message {
         case .ignored(let note): note.text
-        case .error(let words, _), .data(let words, _): words
+        case .error(let words, _), .data(let words, _), .notChecked(let words, _): words
         case .update(let version): BottomLineWords.updateReady(version)
         case .notificationsOff: NotificationsOff.sentence
         }
     }
 
-    /// The glyph of the line and its color. Only an error is red and only a
-    /// warning is apricot, as in the footer before; the others are quiet,
-    /// because they are no problem of the results.
+    /// The glyph of the line and its color. Only an error is red, and only a
+    /// warning and the note of inputs that Flare did not check are apricot,
+    /// as in the footer before; the others are quiet, because they are no
+    /// problem of the results. The Chrome note has the look of a warning
+    /// (R712): the results miss the Chrome extensions until the person
+    /// gives Flare access.
     private var glyph: (symbol: String, color: Color) {
         switch message {
         case .ignored(let note):
@@ -75,7 +82,7 @@ struct BottomLineView: View {
             // not read as a done ignore (R550).
             note.undo == nil ? ("exclamationmark.circle", Theme.urgent) : ("eye.slash", Theme.quiet)
         case .error: ("exclamationmark.circle", Theme.urgent)
-        case .data: ("exclamationmark.triangle", Theme.apricot)
+        case .data, .notChecked: ("exclamationmark.triangle", Theme.apricot)
         case .update: ("arrow.down.circle", Theme.quiet)
         case .notificationsOff: ("bell.slash", Theme.quiet)
         }
@@ -87,7 +94,7 @@ struct BottomLineView: View {
             if let id = note.undo {
                 lineButton("Undo") { undo(id) }
             }
-        case .error(_, let part), .data(_, let part):
+        case .error(_, let part), .data(_, let part), .notChecked(_, let part):
             if let learnMore {
                 LearnMoreLink { learnMore(part) }
             }

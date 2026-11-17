@@ -39,6 +39,11 @@ public struct Screen: Sendable, Equatable {
     /// which has this text (R693). It travels with `footerError`: each step
     /// that keeps the error keeps it, and each that sets another clears it.
     public var footerErrorDetail: String?
+    /// The reasons of the inputs that the last output did not check, from
+    /// its `not_checked` list, the list that the footer warning and the
+    /// Health tab read. `bottomMessage` decides which of them gives a note
+    /// (R712); the screen only carries them.
+    public var notCheckedReasons: Set<String>
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
     /// header shows "Scanning…" in place of "Scan now". The icon does not
@@ -58,7 +63,7 @@ public struct Screen: Sendable, Equatable {
     static let initial = Screen(
         state: .firstScan, tabs: emptyTabs, ignored: [],
         lastScan: nil, footerWarning: nil, footerWarningPart: nil, footerError: nil, footerErrorDetail: nil,
-        icon: .noResult,
+        notCheckedReasons: [], icon: .noResult,
         scanning: false, noSavedScan: false, laterScanGaveNoOutput: false)
 
     // Every tab has a key, so a view and the tab rule read an empty tab as
@@ -469,6 +474,7 @@ public enum IconState: Sendable, Equatable {
         let warning = warning(for: output, now: now)
         screen.footerWarning = warning?.words
         screen.footerWarningPart = warning?.part
+        screen.notCheckedReasons = Set(output.notChecked.map(\.reason))
         let urgent = tabs[.urgent]?.count ?? 0
         screen.icon = urgent == 0 ? .idle : .attention(count: urgent)
         return screen

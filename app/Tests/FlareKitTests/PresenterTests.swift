@@ -315,6 +315,20 @@ func theProgressCountsOnlyUrgentThings(row: ProgressRow) throws {
     #expect(presenter.screen.footerWarning == "Docker was not running: images not checked")
 }
 
+// The Chrome data folder that Flare cannot read is no warning (R709), but
+// the presenter gives the reasons of the not checked list to the screen,
+// so the bottom line can show its note last (R712).
+@MainActor
+@Test func aChromeFolderThatFlareCannotReadReachesTheBottomLine() throws {
+    let presenter = shown(try output(notChecked: ["browser_data_not_readable"]))
+    #expect(presenter.screen.footerWarning == nil)
+    let message = bottomMessage(
+        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
+    #expect(
+        message == .notChecked(
+            words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable")))
+}
+
 @MainActor
 @Test func oldFeedWarnsAfterThreeDays() throws {
     let exactly = shown(try output(feedGenerated: now - 3 * day))

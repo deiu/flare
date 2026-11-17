@@ -950,7 +950,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its five messages (R693). A
+// The one line at the bottom draws each of its six messages (R693, R712). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
 // raw text no longer makes the line taller: it is in the Health tab.
 @MainActor
@@ -962,6 +962,11 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
         ("update", .update(version: "1.4.0")),
         ("notifications-off", .notificationsOff(.turnOn)),
+        (
+            "not-checked",
+            .notChecked(
+                words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"))
+        ),
     ]
     for scheme in [ColorScheme.dark, .light] {
         let suffix = scheme == .light ? "light" : "dark"

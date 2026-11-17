@@ -9,13 +9,17 @@ import Testing
 // message that lasts for months ("Notifications are off", a ready update)
 // must never take the line from a scan error or old data, and the note of
 // an Ignore takes it only while the note lasts: when the note goes, the
-// function runs again with no note and the status comes back.
+// function runs again with no note and the status comes back. The note of
+// the Chrome folder that Flare cannot read is the lowest of all (R712).
 
-/// screen gives a screen with the footer error and the data warning that a
-/// row asks for.
-private func screen(error: Bool, oldData: Bool) -> Screen {
+/// screen gives a screen with the footer error, the data warning and the
+/// not checked reason that a row asks for.
+private func screen(error: Bool, oldData: Bool, notChecked: String? = nil) -> Screen {
     var screen = Screen.initial
     screen.state = .things
+    if let notChecked {
+        screen.notCheckedReasons = [notChecked]
+    }
     if error {
         screen.footerError = Presenter.scanFailedLine
         screen.footerErrorDetail = "feedsync: read manifest: offline"
@@ -29,7 +33,7 @@ private func screen(error: Bool, oldData: Bool) -> Screen {
 
 /// The kind of a message, so a row names what wins and not its words.
 enum BottomLineKind: Equatable {
-    case ignored, error, data, update, notificationsOff
+    case ignored, error, data, update, notificationsOff, notChecked
 }
 
 private func kind(_ message: BottomMessage?) -> BottomLineKind? {
@@ -39,32 +43,43 @@ private func kind(_ message: BottomMessage?) -> BottomLineKind? {
     case .data?: .data
     case .update?: .update
     case .notificationsOff?: .notificationsOff
+    case .notChecked?: .notChecked
     case nil: nil
     }
 }
 
 private let note = IgnoreNote(text: "Example ignored", undo: "app|/Applications/Example.app")
 private let off = MacNotificationsLine.needed(.turnOn)
+/// The reason of the Chrome data folder that Flare cannot read (R709).
+private let chrome: String? = "browser_data_not_readable"
 
+// The columns: the note, an error, old data, an update, the main view, a
+// notice, notifications off, the reason of a not checked input, and the
+// message that wins. The Chrome folder that Flare cannot read is in every
+// row but the last two, so each row proves that its note does not win
+// where another message shows (R712).
 @Test(arguments: [
-    ("the note wins over an error", true, true, true, true, true, false, BottomLineKind?.some(.ignored)),
-    ("an error wins over old data", false, true, true, true, true, false, .error),
-    ("old data wins over an update", false, false, true, true, true, false, .data),
-    ("an update wins over notifications off", false, false, false, true, true, false, .update),
-    ("notifications off only in the main view", false, false, false, false, false, false, nil),
-    ("an update only in the main view", false, false, false, true, false, false, nil),
-    ("a notice shows only the note", false, true, true, true, true, true, nil),
-    ("nothing to say gives nil", false, false, false, false, true, false, nil),
-] as [(String, Bool, Bool, Bool, Bool, Bool, Bool, BottomLineKind?)])
+    ("the note wins over an error", true, true, true, true, true, false, true, chrome, BottomLineKind?.some(.ignored)),
+    ("an error wins over old data", false, true, true, true, true, false, true, chrome, .error),
+    ("old data wins over an update", false, false, true, true, true, false, true, chrome, .data),
+    ("an update wins over notifications off", false, false, false, true, true, false, true, chrome, .update),
+    ("notifications off wins over the Chrome note", false, false, false, false, true, false, true, chrome, .notificationsOff),
+    ("the Chrome note when nothing else shows", false, false, false, false, true, false, false, chrome, .notChecked),
+    ("notifications off only in the main view", false, false, false, false, false, false, true, chrome, nil),
+    ("an update only in the main view", false, false, false, true, false, false, true, chrome, nil),
+    ("the Chrome note only in the main view", false, false, false, false, false, false, false, chrome, nil),
+    ("a notice shows only the note", false, true, true, true, true, true, true, chrome, nil),
+    ("another not checked reason gives no note", false, false, false, false, true, false, false, "folder_not_readable", nil),
+    ("nothing to say gives nil", false, false, false, false, true, false, false, nil, nil),
+] as [(String, Bool, Bool, Bool, Bool, Bool, Bool, Bool, String?, BottomLineKind?)])
 func bottomLineShowsTheMostSeriousMessage(
-    row: String, hasNote: Bool, error: Bool, oldData: Bool, update: Bool, mainView: Bool, notice: Bool, want: BottomLineKind?
+    row: String, hasNote: Bool, error: Bool, oldData: Bool, update: Bool, mainView: Bool, notice: Bool,
+    notificationsOff: Bool, notChecked: String?, want: BottomLineKind?
 ) {
-    // "Notifications are off" is set in every row but the last, so each row
-    // proves that it does not win where a more serious message shows.
-    let notifications: MacNotificationsLine? = row == "nothing to say gives nil" ? .allowed : off
     let message = bottomMessage(
-        note: hasNote ? note : nil, screen: screen(error: error, oldData: oldData), mainView: mainView,
-        update: update ? "1.4.0" : nil, notifications: notifications, notice: notice)
+        note: hasNote ? note : nil, screen: screen(error: error, oldData: oldData, notChecked: notChecked),
+        mainView: mainView,
+        update: update ? "1.4.0" : nil, notifications: notificationsOff ? off : .allowed, notice: notice)
     #expect(kind(message) == want, "\(row)")
 }
 
