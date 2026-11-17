@@ -388,9 +388,17 @@ public struct PlanStep: Decodable, Sendable, Hashable {
     /// each package row shows its own values.
     public let notes: [String]
     /// The optional checks of the step, run in the folder after the change;
-    /// empty when there are none. Only a pip step has one, because its fix
-    /// is the pin change in a note and it has no command (ruling R176).
+    /// empty when there are none. A pip step has one, because its fix is
+    /// the pin change in a note and it has no command (ruling R176), and the
+    /// last step of an npm or pnpm folder has the test and build scripts of
+    /// its package.json (ruling R721).
     public let checks: [String]
+    /// The commands again, in the same order, in the form that keeps the
+    /// cooldown of the repo (`--before`), and that cooldown in days; empty
+    /// and 0 for a step with none, and from an older engine (ruling R728).
+    /// The person runs one form of the commands, not both.
+    public let cooldownCommands: [String]
+    public let cooldownDays: Int
     /// The override snippet of the tool for a refresh step, or "".
     public let override: String
     public let packages: [PlanPackage]
@@ -400,6 +408,8 @@ public struct PlanStep: Decodable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case kind, title, commands, notes, checks, override, packages, tier
+        case cooldownCommands = "cooldown_commands"
+        case cooldownDays = "cooldown_days"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -410,6 +420,8 @@ public struct PlanStep: Decodable, Sendable, Hashable {
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
         // An output saved by an engine older than the checks has no field.
         checks = try c.decodeIfPresent([String].self, forKey: .checks) ?? []
+        cooldownCommands = try c.decodeIfPresent([String].self, forKey: .cooldownCommands) ?? []
+        cooldownDays = try c.decodeIfPresent(Int.self, forKey: .cooldownDays) ?? 0
         override = try c.decodeIfPresent(String.self, forKey: .override) ?? ""
         packages = try c.decodeIfPresent([PlanPackage].self, forKey: .packages) ?? []
         tier = try c.decodeIfPresent(String.self, forKey: .tier) ?? ""

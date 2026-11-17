@@ -433,28 +433,6 @@ func lockstepLead(d inventory.DepInfo, holder inventory.Requirer, pkg, installed
 		holder.Name + " at " + fix + " may bring " + pkg + " " + fix + ". "
 }
 
-// LockstepNote is the sentence of a plan step that moves a holder to a
-// version that fixes the packages that it pins to its own version (R645).
-// final is that version, the highest fix of the packages. Flare reads no
-// registry, so it cannot know that the holder has a release at final. A wrong
-// version fails in npm and pnpm and changes nothing, so the sentence gives
-// the fallback: the target that the holder had before (old, left out when it
-// is not a plain version), and the override of the step for the packages,
-// because an urgent flaw must not wait for a release. key is the place of the
-// override.
-func LockstepNote(holder string, pkgs []string, final, old, key string) string {
-	names := strings.Join(pkgs, ", ")
-	if n := len(pkgs); n > 1 {
-		names = strings.Join(pkgs[:n-1], ", ") + " and " + pkgs[n-1]
-	}
-	s := holder + " asks for exactly its own version of " + names + ", so Flare moves " + holder + " to " + final +
-		", a version that fixes " + names + ". Flare did not check " + holder + " " + final + " for flaws of its own. If " + holder + " " + final + " does not exist, "
-	if versionRe.MatchString(old) {
-		s += "use " + holder + " " + old + " and "
-	}
-	return s + "set each of them to its fixed version or later in " + key + " (the snippet of this step)."
-}
-
 // pnpmMajorNote is the note of an indirect pnpm package whose fix is in
 // another major than the installed version, when no parent range is known to
 // stop it, and "" otherwise. A refresh stays inside the ranges of the

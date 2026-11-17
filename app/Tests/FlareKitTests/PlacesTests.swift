@@ -172,6 +172,8 @@ private struct TestStep: PromptPlanStep {
     let commands: [String]
     var notes: [String] = []
     var checks: [String] = []
+    var cooldownCommands: [String] = []
+    var cooldownDays = 0
     var override = ""
     let packages: [TestPackage]
 }
@@ -238,6 +240,26 @@ private struct TestFolder: PromptPlanFolder {
     let check = try #require(pip.range(
         of: "Optional check, after the change: cd '/Users/test/dev/web/apps/api' && pip install -r 'requirements.txt'"))
     #expect(lastNote.upperBound < check.lowerBound)
+}
+
+// An npm step of a repo with a Dependabot cooldown has its commands in a
+// second form that keeps the cooldown (ruling R728). The prompt gives it
+// after the commands, as the other form of them and never as one more "Run:"
+// line, because the steps run in order and the person runs one form.
+@Test func thePromptGivesTheFormThatKeepsTheCooldown() throws {
+    let plan = [
+        TestFolder(folder: "/Users/test/dev/web", tool: "npm", steps: [
+            TestStep(title: "Refresh the indirect packages", commands: ["npm update 'qs'"],
+                     cooldownCommands: ["npm update 'qs' --before=2026-11-03"], cooldownDays: 14,
+                     packages: [TestPackage(name: "qs", from: "6.0.0", to: "6.0.1")]),
+        ]),
+    ]
+    let prompt = try #require(Copied.agentPrompt(thingID: "repo:1", repoName: "web", plan: plan))
+    let run = try #require(prompt.range(of: "Run: cd '/Users/test/dev/web' && npm update 'qs'"))
+    let keep = try #require(prompt.range(
+        of: "To keep the cooldown of 14 days, run instead: cd '/Users/test/dev/web' && npm update 'qs' --before=2026-11-03"))
+    #expect(run.upperBound < keep.lowerBound)
+    #expect(!prompt.contains("Run: cd '/Users/test/dev/web' && npm update 'qs' --before"))
 }
 
 // A linked worktree that needs the same steps is no folder of the plan any

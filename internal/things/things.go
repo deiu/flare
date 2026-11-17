@@ -355,8 +355,16 @@ func repoOf(c inventory.Component) string {
 
 // Build makes the things of the active findings, in the order the app shows
 // them. Hidden findings make no thing and do not count. The result depends
-// only on the findings, not on their order.
+// only on the findings, not on their order. It knows no scan time, so a plan
+// gives no command that keeps a cooldown (BuildAt).
 func Build(active []finding.Finding) []Thing {
+	return BuildAt(active, time.Time{})
+}
+
+// BuildAt is Build for a scan at now. The plan of a repo counts the date of
+// a command that keeps the cooldown of the repo from now (R728); the zero
+// time gives no such command.
+func BuildAt(active []finding.Finding, now time.Time) []Thing {
 	byID := map[string][]finding.Finding{}
 	for _, f := range active {
 		if f.Tier == finding.Hidden {
@@ -372,7 +380,7 @@ func Build(active []finding.Finding) []Thing {
 	all := make([]built, 0, len(byID))
 	for id, fs := range byID {
 		sort.Slice(fs, func(i, j int) bool { return MoreUrgent(fs[i], fs[j]) })
-		all = append(all, built{t: makeThing(id, fs), top: fs[0]})
+		all = append(all, built{t: makeThing(id, fs, now), top: fs[0]})
 	}
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]
@@ -404,7 +412,7 @@ func Merge(built, kept []Thing) []Thing {
 }
 
 // makeThing makes one thing from its findings, most urgent first.
-func makeThing(id string, fs []finding.Finding) Thing {
+func makeThing(id string, fs []finding.Finding, now time.Time) Thing {
 	top := fs[0]
 	_, place, kind := IDOf(top)
 	t := Thing{
@@ -477,7 +485,7 @@ func makeThing(id string, fs []finding.Finding) Thing {
 		}
 	}
 	if kind == KindRepo {
-		t.Plan = buildPlan(fs)
+		t.Plan = buildPlan(fs, now)
 		t.DependabotURL = DependabotURL(repoOf(top.Component))
 	}
 	onlyAdvisory := !slices.ContainsFunc(fs, func(f finding.Finding) bool { return f.Action.Type != finding.ActionCheckAdvisory })

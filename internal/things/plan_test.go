@@ -716,10 +716,11 @@ func TestNotesThatDifferOnlyInTheNameAreJoined(t *testing.T) {
 	}{
 		// Each package of unknown directness has its own command for the case
 		// that package.json lists it; the joined note keeps the form of that
-		// command with <name> and <version>.
-		{"three packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c"), StepRefresh, "a, b and c: ", 2},
-		{"seven packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c", "d", "e", "f", "g"), StepRefresh, "a, b, c, d, e and 2 more: ", 2},
-		{"one package keeps its own note", pkgs("package-lock.json", unknown, "a"), StepRefresh, "Flare cannot tell whether package.json lists a.", 2},
+		// command with <name> and <version>. An npm step also has the note
+		// that npm takes the newest version in a range (R722).
+		{"three packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c"), StepRefresh, "a, b and c: ", 3},
+		{"seven packages of unknown directness", pkgs("package-lock.json", unknown, "a", "b", "c", "d", "e", "f", "g"), StepRefresh, "a, b, c, d, e and 2 more: ", 3},
+		{"one package keeps its own note", pkgs("package-lock.json", unknown, "a"), StepRefresh, "Flare cannot tell whether package.json lists a.", 3},
 		// The pin notes join, and the note that names no package stays once.
 		{"the pins of two requirements", pkgs("requirements.txt", direct, "a", "b"), StepUpdate, "a and b: ", 2},
 	}

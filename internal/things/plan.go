@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
@@ -62,6 +64,14 @@ type PlanFolder struct {
 	// detached says that the HEAD of the worktree is a bare commit, which
 	// tells it from a branch that Flare cannot read.
 	detached bool
+	// repo is the working folder of the lock file, where Dependabot reads its
+	// file, and cooldown the sentences about the cooldown that it asks for
+	// (R722).
+	repo     string
+	cooldown cooldown
+	// now is the time of the scan, from which the date of a cooldown
+	// command is counted (R728); zero gives no such command.
+	now time.Time
 }
 
 // Step kinds, in the order in which a folder shows its steps.
@@ -101,10 +111,20 @@ type PlanStep struct {
 	// never count: they have no command for any package by design.
 	PackagesWithoutCommand int `json:"packages_without_command,omitempty"`
 	// Checks are the optional checks of the step, to run in the folder after
-	// the change, empty when there are none. Only a pip step has one: its
-	// fix is the pin change that a note asks for, so it has no command, and
-	// pip install -r only checks the changed file (ruling R176).
+	// the change, empty when there are none. A pip step has one: its fix is
+	// the pin change that a note asks for, so it has no command, and pip
+	// install -r only checks the changed file (ruling R176). The last step of
+	// an npm or pnpm folder has the test and build scripts of its
+	// package.json, in fixed words (R721).
 	Checks []string `json:"checks"`
+	// CooldownCommands are the commands of an npm step again, in the same
+	// order, each with --before set to the date of the scan minus the
+	// cooldown of the repo, and CooldownDays is that cooldown (R728). They
+	// are another form of Commands, never more steps: the person runs one
+	// form. Only an npm update or refresh step of a repo whose Dependabot
+	// file asks for a cooldown that its .npmrc does not set has them.
+	CooldownCommands []string `json:"cooldown_commands,omitempty"`
+	CooldownDays     int      `json:"cooldown_days,omitempty"`
 	// Override is the override snippet of the tool for a refresh step, with
 	// every package of the step at its fixed version, else "". A major step
 	// gives it for the packages that only an override can move (R647).
@@ -124,10 +144,15 @@ type PlanPackage struct {
 	// fix exists or the package is malicious.
 	To string `json:"to"`
 	// Via is the package that brings it in, the top of its chain. Only npm
-	// lock files give a chain.
-	Via       string `json:"via,omitempty"`
-	Dev       bool   `json:"dev,omitempty"`
-	Malicious bool   `json:"malicious,omitempty"`
+	// and pnpm lock files give a chain. The app shows it as a string.
+	Via string `json:"via,omitempty"`
+	// ViaAll names the parents that ask for the package in the lock file,
+	// the ones on its chain first, at most maxVia, and ViaMore counts the
+	// others. Both are left out when they say no more than Via (R720).
+	ViaAll    []string `json:"via_all,omitempty"`
+	ViaMore   int      `json:"via_more,omitempty"`
+	Dev       bool     `json:"dev,omitempty"`
+	Malicious bool     `json:"malicious,omitempty"`
 	// NoCommand is set on a package of an update, refresh or major step that
 	// has no command (a package held back by its parent, an unsafe name, a
 	// Yarn 1 refresh): a note of the step says what to do instead. It is on
@@ -161,6 +186,11 @@ type planRow struct {
 	covers    []*planRow
 	was       string
 	coveredBy *planRow
+	// checked says that the engine read the records of the holder and found
+	// no flaw at the target of the move, and refused is the check that found
+	// one, so the holder was not moved (R719).
+	checked bool
+	refused *finding.Lockstep
 }
 
 // planGroup is the rows of one folder while the plan is built.
@@ -175,7 +205,7 @@ type planGroup struct {
 // buildPlan makes the plan of a repo from its findings, most urgent first.
 // The same package in two folders is a row in each, because each folder has
 // its own lock file and the person fixes each one (design review focus 2).
-func buildPlan(fs []finding.Finding) []PlanFolder {
+func buildPlan(fs []finding.Finding, now time.Time) []PlanFolder {
 	groups := map[string]*planGroup{}
 	var order []*planGroup
 	for _, f := range fs {
@@ -201,6 +231,7 @@ func buildPlan(fs []finding.Finding) []PlanFolder {
 	paths := map[string]string{}
 	out := make([]PlanFolder, 0, len(order))
 	for _, g := range order {
+		g.folder.now = now
 		out = append(out, g.build(func(path, tool string) (string, map[string]int) {
 			if _, ok := manifests[path]; !ok {
 				paths[path], manifests[path] = fileLines(path, tool)
@@ -285,7 +316,7 @@ func worktreeNote(f PlanFolder) string {
 // and manifest lines follow from those, so they are not compared.
 func sameSteps(a, b []PlanStep) bool {
 	return slices.EqualFunc(a, b, func(x, y PlanStep) bool {
-		return x.Kind == y.Kind && slices.Equal(x.Commands, y.Commands) &&
+		return x.Kind == y.Kind && slices.Equal(x.Commands, y.Commands) && slices.Equal(x.CooldownCommands, y.CooldownCommands) &&
 			slices.EqualFunc(x.Packages, y.Packages, func(p, q PlanPackage) bool {
 				return p.Name == q.Name && p.From == q.From && p.To == q.To
 			})
@@ -321,6 +352,7 @@ func groupOf(f finding.Finding) (string, *planGroup) {
 		g.folder.treeRel = relativeTo(c.Location.Repo, p.Folder)
 		g.folder.WorktreeBranch, g.folder.detached = c.Location.Branch, c.Location.Detached
 	}
+	g.folder.repo = c.Location.Repo
 	g.lockFile = lock
 	return lock, g
 }
@@ -469,8 +501,10 @@ func highestAction(fs []finding.Finding) otherAction {
 	return otherAction{Action: best.Action, fix: best.Fix.Version}
 }
 
-// build makes the folder from its rows.
-func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[string]int)) PlanFolder {
+// prepare gives each row its step and puts the rows in the order of the
+// plan. LockstepLifts runs it too, so that the engine and the plan decide the
+// move of a holder from the same rows (R718).
+func (g *planGroup) prepare() {
 	var second []*planRow
 	for _, r := range g.rows {
 		if extra := r.classify(); extra != nil {
@@ -492,6 +526,11 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		}
 		return cmp.Or(strings.Compare(a.c.Name, b.c.Name), strings.Compare(a.c.Version, b.c.Version))
 	})
+}
+
+// build makes the folder from its rows.
+func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[string]int)) PlanFolder {
+	g.prepare()
 	liftLockstep(g.rows)
 	// The row of a name in this folder, for what a step needs to know about
 	// a package that is not its own (the pnpm group of a holder, R646).
@@ -505,6 +544,7 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		return out
 	}
 	f := g.folder
+	f.cooldown = cooldownOf(f.Tool, f.repo, f.Folder)
 	byKind := map[string][]*planRow{}
 	for _, r := range g.rows {
 		if r.coveredBy != nil {
@@ -564,6 +604,7 @@ func (g *planGroup) build(manifest func(lockFile, tool string) (string, map[stri
 		}
 	}
 	lastCheck(f.Steps)
+	addScriptChecks(f.Steps, scriptChecks(manifestPath(g.lockFile, f.Tool), f.Tool))
 	f.Closing = closing(f)
 	return f
 }
@@ -597,9 +638,42 @@ func packageOf(r *planRow) PlanPackage {
 		p.Dev = d.Dev
 		if !(d.DirectKnown && d.Direct) && len(d.Chain) > 1 {
 			p.Via = d.Chain[0]
+			p.ViaAll, p.ViaMore = parentsOf(*d)
 		}
 	}
 	return p
+}
+
+// maxVia is how many parents ViaAll names before it counts the rest.
+const maxVia = 3
+
+// parentsOf gives the parents that ask for a package in its lock file (npm
+// requirers, pnpm snapshots), each name once: the ones on the chain first,
+// nearest the top first, because the person moves those through the
+// dependency that the manifest lists, then the others in the order of the
+// lock file. The root is no parent. It gives nothing when the only parent is
+// the top of the chain, which Via names already (dry run 4, P6, R720).
+func parentsOf(d inventory.DepInfo) (names []string, more int) {
+	var all []string
+	for _, r := range d.Requirers {
+		if !r.Root && r.Name != "" && !slices.Contains(all, r.Name) {
+			all = append(all, r.Name)
+		}
+	}
+	rank := func(name string) int {
+		if i := slices.Index(d.Chain, name); i >= 0 {
+			return i
+		}
+		return len(d.Chain)
+	}
+	slices.SortStableFunc(all, func(a, b string) int { return rank(a) - rank(b) })
+	if len(all) == 0 || len(all) == 1 && all[0] == d.Chain[0] {
+		return nil, 0
+	}
+	if len(all) > maxVia {
+		return all[:maxVia], len(all) - maxVia
+	}
+	return all, 0
 }
 
 // addNotes appends general notes, which no package owns.
@@ -733,6 +807,19 @@ func lastCheck(steps []PlanStep) {
 	}
 }
 
+// addScriptChecks puts the checks of the scripts of package.json on the last
+// step that changes the project, so that they run once, after every change
+// (R721). An npm or pnpm folder has no pip check, so lastCheck never drops
+// them.
+func addScriptChecks(steps []PlanStep, checks []string) {
+	for i := len(steps) - 1; i >= 0 && len(checks) > 0; i-- {
+		if steps[i].Kind != StepOther {
+			steps[i].Checks = append(steps[i].Checks, checks...)
+			return
+		}
+	}
+}
+
 // fixStep is an update, refresh or major step: the commands of its packages
 // combined, their checks once, their notes joined (noteList), and for a
 // refreshed package the step for a package that stays old, with the override
@@ -812,8 +899,12 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 		s.Packages = append(s.Packages, covPkgs...)
 		cmds = addCommand(cmds, r.c.Name, p.Command, pnpmGroup(f.Tool, r.c, p), tierOf(kind, f.Tool, pkg))
 		if len(covNames) > 0 {
-			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, covNames, r.to, r.was, finding.OverrideKey(f.Tool, f.workspace)))
+			lockstep = append(lockstep, finding.LockstepNote(r.c.Name, covNames, r.to, r.was, f.Tool, finding.OverrideKey(f.Tool, f.workspace), r.checked, true))
 			lockstepOwners = append(lockstepOwners, append([]string{r.c.Name}, covNames...))
+		}
+		if r.refused != nil {
+			lockstep = append(lockstep, finding.LockstepRefusedNote(r.c.Name, r.refused.Covers, r.refused.To, r.refused.Has))
+			lockstepOwners = append(lockstepOwners, append([]string{r.c.Name}, r.refused.Covers...))
 		}
 		if kind == StepRefresh && p.Pinned && !freed && !p.OverrideBlocked {
 			// A newer holder inside its own range can allow the fix, so its
@@ -958,6 +1049,23 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 			s.addList(older)
 		}
 	}
+	// npm and pnpm take the newest version that a range allows, so a step
+	// with a command says so, with the cooldown that the repo asks for
+	// (R722). Words only.
+	if n := newestNote(kind, f.Tool); n != "" && len(s.Commands) > 0 {
+		s.addNotes(n)
+		s.addNotes(f.cooldown.notes()...)
+		// The second form of the commands keeps the cooldown (R728). The
+		// commands are Flare's own, and the option holds only a date that
+		// Flare built from a number, so no text of a file goes into it.
+		if date := f.cooldown.beforeDate(f.Tool, f.now); date != "" {
+			for _, c := range s.Commands {
+				s.CooldownCommands = append(s.CooldownCommands, c+" --before="+date)
+			}
+			s.CooldownDays = f.cooldown.days
+			s.addNotes(cooldownCommandNote(f.cooldown.days, f.cooldown.file, date))
+		}
+	}
 	s.settleNotes()
 	return s
 }
@@ -966,21 +1074,19 @@ func fixStep(kind string, f PlanFolder, rows []*planRow, pkgOf func(*planRow) Pl
 // override can move: its parents ask for an older major version.
 const parentsMajorNote = "Its parents ask for an older major version, and Flare cannot check that they work with the fixed version. Check how they use it before you set the override, and run your tests after."
 
-// liftLockstep finds the held packages whose one holder asks for exactly its
+// lockstepPair is a held row and the one holder row whose move fixes it.
+type lockstepPair struct{ held, holder *planRow }
+
+// lockstepPairs finds the held packages whose one holder asks for exactly its
 // own version of them, when an update or major step of the same folder moves
 // that holder to a version below the fix of the held package, in the major
-// line of that fix. It raises the target of the holder to the fix, so that the
-// holder brings the held package at the fixed version, and takes the held
-// package out of its own step (ruling R645). Flare reads no registry, so it
-// cannot prove that the holder has that version; the note of the step says
-// what to use when it does not, and the step keeps the override row of the
-// package as the fallback. A held package that an override of the lock file
-// keeps out is not lifted, because a newer holder does not help it. A holder with a second pinning package, one
-// that moves to the fix or above already, or two candidate rows, is left to
-// the old rules (R465 and R605).
-func liftLockstep(rows []*planRow) {
-	type pair struct{ held, holder *planRow }
-	var pairs []pair
+// line of that fix (ruling R645). A held package that an override of the lock
+// file keeps out is not lifted, because a newer holder does not help it. A
+// holder with a second pinning package, one that moves to the fix or above
+// already, or two candidate rows, is left to the old rules (R465 and R605).
+// The rows must be prepared.
+func lockstepPairs(rows []*planRow) []lockstepPair {
+	var pairs []lockstepPair
 	for _, r := range rows {
 		// A held package is a row of the refresh step, or of the major step
 		// when its fix is in another major than the version that it has: its
@@ -1005,19 +1111,114 @@ func liftLockstep(rows []*planRow) {
 			}
 		}
 		if len(holders) == 1 {
-			pairs = append(pairs, pair{r, holders[0]})
+			pairs = append(pairs, lockstepPair{r, holders[0]})
 		}
 	}
+	return pairs
+}
+
+// lockstepMove is the move of one holder row: the version that fixes every
+// package that it covers, and those packages in row order.
+type lockstepMove struct {
+	holder *planRow
+	to     string
+	held   []*planRow
+}
+
+// lockstepMoves joins the pairs of each holder row into one move, whose
+// target is the highest fix of the packages that it covers.
+func lockstepMoves(pairs []lockstepPair) []*lockstepMove {
+	var moves []*lockstepMove
+	byHolder := map[*planRow]*lockstepMove{}
 	for _, p := range pairs {
-		if p.holder.covers == nil {
-			p.holder.was = p.holder.to
+		m := byHolder[p.holder]
+		if m == nil {
+			m = &lockstepMove{holder: p.holder, to: p.holder.to}
+			byHolder[p.holder] = m
+			moves = append(moves, m)
 		}
-		if above(p.holder.c, p.held.to, p.holder.to) {
-			p.holder.to = p.held.to
+		if above(p.holder.c, p.held.to, m.to) {
+			m.to = p.held.to
 		}
-		p.holder.covers = append(p.holder.covers, p.held)
-		p.held.coveredBy = p.holder
+		m.held = append(m.held, p.held)
 	}
+	return moves
+}
+
+// checkOf gives what the engine found about the version of a move, from the
+// findings of the holder row (ApplyLockstep, R719), or nil when no finding
+// carries it for that version: a plan of findings that the engine did not
+// check keeps the words of R645.
+func checkOf(m *lockstepMove) *finding.Lockstep {
+	for _, f := range m.holder.fs {
+		if f.Lockstep != nil && f.Lockstep.To == m.to {
+			return f.Lockstep
+		}
+	}
+	return nil
+}
+
+// liftLockstep raises the target of each holder that lockstepPairs finds to
+// the fix of the packages that it pins, so that the holder brings them at the
+// fixed version, and takes those packages out of their own steps (ruling
+// R645). Flare reads no registry, so it cannot prove that the holder has that
+// version; the note of the step says what to use when it does not, and the
+// step keeps the override row of each package as the fallback. When the
+// engine found a flaw of the holder at that version, the holder is not moved
+// and its row gets the sentence that names the flaw (R719).
+func liftLockstep(rows []*planRow) {
+	for _, m := range lockstepMoves(lockstepPairs(rows)) {
+		check := checkOf(m)
+		if check != nil && !check.Moved() {
+			m.holder.refused = check
+			continue
+		}
+		m.holder.was, m.holder.to = m.holder.to, m.to
+		m.holder.checked = check != nil && check.Checked
+		m.holder.covers = m.held
+		for _, h := range m.held {
+			h.coveredBy = m.holder
+		}
+	}
+}
+
+// LockstepLifts gives the moves of holders that the repo plans of these
+// findings make (R645), for the engine to check against the records of each
+// holder and to give to the actions (finding.ApplyLockstep, R718). It reads
+// the findings as the things do: a hidden finding is in no plan.
+func LockstepLifts(fs []finding.Finding) []finding.LockstepLift {
+	// Build gives each thing its findings most urgent first, and buildPlan
+	// adds the rows in that order, so the same order here makes the action
+	// name the covered packages as the plan does.
+	sorted := slices.Clone(fs)
+	sort.SliceStable(sorted, func(i, j int) bool { return MoreUrgent(sorted[i], sorted[j]) })
+	groups := map[string]*planGroup{}
+	var order []*planGroup
+	for _, f := range sorted {
+		if f.Tier == finding.Hidden || f.Component.Kind != inventory.KindPackage {
+			continue
+		}
+		key, g := groupOf(f)
+		if have, ok := groups[key]; ok {
+			g = have
+		} else {
+			groups[key] = g
+			order = append(order, g)
+		}
+		g.add(f)
+	}
+	var out []finding.LockstepLift
+	for _, g := range order {
+		g.prepare()
+		for _, m := range lockstepMoves(lockstepPairs(g.rows)) {
+			l := finding.LockstepLift{Holder: m.holder.c, Lockstep: finding.Lockstep{To: m.to, From: m.holder.to}}
+			for _, h := range m.held {
+				l.Covers = append(l.Covers, h.c.Name)
+			}
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // sameLine says that two versions of a package are in one major line. A

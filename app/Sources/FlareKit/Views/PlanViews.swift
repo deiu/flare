@@ -133,10 +133,11 @@ struct PlanFolderView: View {
                 }
                 let lines = planCopyLines(folder)
                 let checkLines = planCopyLines(folder, of: \.checks)
+                let cooldownLines = planCopyLines(folder, of: \.cooldownCommands)
                 ForEach(Array(folder.steps.enumerated()), id: \.offset) { index, step in
                     PlanStepView(
                         number: index + 1, step: step, copyLines: lines[index], checkLines: checkLines[index],
-                        editor: editor, overrideOpen: overridesOpen)
+                        cooldownLines: cooldownLines[index], editor: editor, overrideOpen: overridesOpen)
                 }
                 if !folder.closing.isEmpty {
                     Text(folder.closing)
@@ -195,6 +196,8 @@ struct PlanStepView: View {
     let copyLines: [String?]
     /// The line that the Copy of each check gives, in check order.
     let checkLines: [String?]
+    /// The line that the Copy of each cooldown command gives, in order.
+    let cooldownLines: [String?]
     let editor: EditorApp?
 
     @State private var showsOverride: Bool
@@ -202,13 +205,14 @@ struct PlanStepView: View {
     @State private var showsAllPackages = false
 
     init(
-        number: Int, step: PlanStep, copyLines: [String?], checkLines: [String?], editor: EditorApp?,
-        overrideOpen: Bool = false
+        number: Int, step: PlanStep, copyLines: [String?], checkLines: [String?], cooldownLines: [String?],
+        editor: EditorApp?, overrideOpen: Bool = false
     ) {
         self.number = number
         self.step = step
         self.copyLines = copyLines
         self.checkLines = checkLines
+        self.cooldownLines = cooldownLines
         self.editor = editor
         _showsOverride = State(initialValue: overrideOpen)
     }
@@ -236,6 +240,9 @@ struct PlanStepView: View {
                     CodeBlock(
                         text: pair.0, copyText: pair.1, moreWords: "Show the full command")
                 }
+                if !step.cooldownCommands.isEmpty {
+                    cooldown
+                }
                 notes
                 if !step.checks.isEmpty {
                     checks
@@ -259,6 +266,21 @@ struct PlanStepView: View {
         }
         if !showsAllNotes, step.notes.count > Self.notesShown {
             ShowMoreButton(words: "Show all \(step.notes.count) notes") { showsAllNotes = true }
+        }
+    }
+
+    /// The commands in the form that keeps the cooldown of the repo come
+    /// under the commands, with a label that says it is their other form:
+    /// the person runs one form, not both (ruling R728).
+    private var cooldown: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("To keep the cooldown of \(step.cooldownDays) days:")
+                .font(Theme.text(.captionSemibold))
+                .foregroundStyle(Theme.quiet)
+            ForEach(Array(zip(step.cooldownCommands, cooldownLines).enumerated()), id: \.offset) { _, pair in
+                CodeBlock(
+                    text: pair.0, copyText: pair.1, moreWords: "Show the full command")
+            }
         }
     }
 

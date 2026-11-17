@@ -729,6 +729,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !slices.Equal(settings.Folders, o.Folders) {
 		owner = inventory.ResolveFolders(settings.Folders)
 	}
+	// A holder that a repo plan moves to the fix of the packages that it pins
+	// gets the version of the plan in its action, after a check of its
+	// records (R718, R719). The plan reads the shown findings, so the pass
+	// runs after the marks, on the findings that the things read.
+	applyLockstep(db, active)
 	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), settings.ScanWorktrees, saves, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err

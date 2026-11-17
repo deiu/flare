@@ -998,6 +998,17 @@ At your request of 2026-11-17, "Scan now" in the header of the popover is the ar
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4an. Cooldown commands, please verify
+
+At your decision of 2026-11-17 ("go with your recommendation, add the --before command"), an npm step of a repo whose Dependabot file asks for a cooldown gives its commands a second time, with `--before=<date>` (R728). Before the steps, install the new build (`make app`, then `make install`). You need an npm repo in a code folder of Flare, with a Dependabot file (`dependabot.yml` in its `.github` folder) that has `cooldown: default-days: 14` in its npm entry, no `min-release-age` or `before` in its `.npmrc`, and a flaw that Flare shows.
+
+1. **The view.** Open the repo in the popover. Under the commands of its update or refresh step, the line "To keep the cooldown of 14 days:" shows the same command with `--before=` and the UTC date of the last scan minus 14 days, with a Copy button. The commands above it do not change.
+2. **The command.** Copy the cooldown command, and run it in a copy of the repo (never in your only copy). It installs no version younger than 14 days. An install of a named version stops with "No matching version found" when that version is younger, and an update can keep the old version with no error. In both cases the plain command is the one to use, and you check the release dates on the npm page of each package; after a cooldown command, scan again to see whether the flaw is gone.
+3. **Copy prompt.** Press "Copy prompt" of the repo and paste it into a note. The step has the line "To keep the cooldown of 14 days, run instead:" after its "Run:" line.
+4. **An agent.** Ask your agent for `flare_update` of the repo. The step gives `cooldown_commands` and `cooldown_days`.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

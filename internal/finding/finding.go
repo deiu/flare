@@ -56,6 +56,10 @@ type Finding struct {
 	// Pull says why a new pull of the image does not fix this image package
 	// flaw, set by ApplyPullAdvice (R686, R687); nil for every other finding.
 	Pull *PullAdvice `json:"pull_advice,omitempty"`
+	// Lockstep is the move of this holder that the repo plan decides, set by
+	// ApplyLockstep on the findings whose fix is in the line of the move
+	// (R718, R719); nil for every other finding.
+	Lockstep *Lockstep `json:"lockstep,omitempty"`
 	// Facts is what the tier was computed from. Marks and notifications
 	// compare it with an earlier scan (MoreUrgent). It is not part of the
 	// JSON, because its content is already shown by the fields above.

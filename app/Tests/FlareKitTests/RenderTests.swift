@@ -512,7 +512,8 @@ private func planPackageJSON(
 }
 
 /// planOutput has one repo with a fix plan. With `folders` 2, the first
-/// folder has a remove, an update, a refresh with an override and a parent,
+/// folder has a remove, an update with its form that keeps the cooldown, a
+/// refresh with an override and a parent,
 /// and a new major with its release link, and the second folder is a folder
 /// of Dockerfiles with an other step. With more folders, each folder has one
 /// small update step, as a monorepo with many lock files. The
@@ -544,6 +545,8 @@ private func planOutput(folders: Int) throws -> ScanOutput {
                         \(planPackageJSON("old-parser", "2.3.0", "", via: "legacy-kit"))]},
           {"kind": "update", "title": "Update the direct packages in their major version",
            "commands": ["npm install 'lodash@4.17.21' 'express@4.21.2' 'eslint-plugin-import@2.31.0'"], "notes": [],
+           "cooldown_commands": ["npm install 'lodash@4.17.21' 'express@4.21.2' 'eslint-plugin-import@2.31.0' --before=2026-10-22"],
+           "cooldown_days": 14,
            "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 9)),
                         \(planPackageJSON("express", "4.18.2", "4.21.2", line: 8)),
                         \(planPackageJSON("eslint-plugin-import", "2.27.5", "2.31.0", dev: true, line: 21))]},

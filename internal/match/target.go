@@ -207,6 +207,33 @@ func ProvenAt(c inventory.Component, recs []feed.Record, v string) (ids []string
 	return ids, malicious
 }
 
+// DoubtAt says that a record of the package of c may affect version v while
+// it does not prove it: the record has a confidence hint other than
+// no_version_range, its entry has no range, or the range cannot compare v.
+// ProvenAt leaves such a record out, so a caller that would say that the
+// feed has no flaw at v asks this too (doubt-means-not-sure, R719).
+func DoubtAt(c inventory.Component, recs []feed.Record, v string) bool {
+	name := edb.NormalizeName(c.Ecosystem, c.Name)
+	for _, rec := range recs {
+		if rec.Kind != feed.KindVuln && rec.Kind != feed.KindMalicious {
+			continue
+		}
+		hinted := slices.ContainsFunc(rec.ConfidenceHints, func(h string) bool { return h != HintNoVersionRange })
+		for _, a := range rec.Affected {
+			if a.Ecosystem != c.Ecosystem || edb.NormalizeName(a.Ecosystem, a.Package) != name {
+				continue
+			}
+			if len(a.Ranges) == 0 && len(a.Versions) == 0 {
+				return true
+			}
+			if ok, err := Affects(compareEcosystem(a), a, v); err != nil || ok && hinted {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // nextTarget gives the lowest version in the given line that is above cur and
 // fixes every hit, or false when a hit has no fix in the line. A hit that two
 // entries prove needs the fix of both.

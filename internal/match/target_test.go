@@ -205,3 +205,40 @@ func TestTheFixTargetIsLeftAloneWhereTheWalkDoesNotApply(t *testing.T) {
 		})
 	}
 }
+
+// TestDoubtAtSaysWhenARecordMayAffectAVersionWithoutProof checks each branch
+// of DoubtAt (ruling R719): a record that ProvenAt leaves out because of a
+// doubt must still keep the words "Flare did not check", and a record that
+// does not affect the version gives no doubt.
+func TestDoubtAtSaysWhenARecordMayAffectAVersionWithoutProof(t *testing.T) {
+	c := inventory.Component{Ecosystem: "npm", Name: "lodash", Version: "4.17.20"}
+	hinted := lodashRecord("H-1", [2]string{"4.17.0", "4.17.30"})
+	hinted.ConfidenceHints = []string{"version_unclear"}
+	hintedMiss := lodashRecord("H-2", [2]string{"4.17.0", "4.17.21"})
+	hintedMiss.ConfidenceHints = []string{"version_unclear"}
+	noRange := feed.Record{ID: "N-1", Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: "npm", Package: "lodash"}}}
+	notComparable := feed.Record{ID: "C-1", Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: "npm", Package: "lodash",
+		Ranges: []feed.Range{rng("SEMVER", intro("0"), fixed("not-a-version"))}}}}
+	inverted := feed.Record{ID: "I-1", Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: "npm", Package: "lodash",
+		Ranges: []feed.Range{rng("SEMVER", intro("4.17.30"), fixed("4.17.10"))}}}}
+	tests := []struct {
+		name string
+		rec  feed.Record
+		want bool
+	}{
+		{"a record with a confidence hint that affects the version", hinted, true},
+		{"a record with a confidence hint that does not affect the version", hintedMiss, false},
+		{"an entry with no range and no versions", noRange, true},
+		{"a range that cannot compare the version", notComparable, true},
+		{"an inverted range", inverted, true},
+		{"a proven record is no doubt", lodashRecord("P-1", [2]string{"4.17.0", "4.17.30"}), false},
+		{"a record that does not affect the version", lodashRecord("M-1", [2]string{"4.17.0", "4.17.21"}), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DoubtAt(c, []feed.Record{tt.rec}, "4.17.25"); got != tt.want {
+				t.Errorf("DoubtAt = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

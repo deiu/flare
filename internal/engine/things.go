@@ -124,7 +124,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		present[f.Key] = true
 	}
 
-	built := things.Build(active)
+	built := things.BuildAt(active, now)
 	put := make([]edb.ThingRow, 0, len(built))
 	inScan := map[string]bool{}
 	for i := range built {

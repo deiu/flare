@@ -256,6 +256,7 @@ private let flawFields = #"""
                   "steps": [{"kind": "refresh", "title": "Refresh the indirect packages",
                              "commands": ["pnpm update -r 'ws'"], "notes": ["If ws stays old, update the parent."],
                              "checks": ["pip install -r 'requirements.txt'"],
+                             "cooldown_commands": ["npm update 'ws' --before=2026-11-03"], "cooldown_days": 14,
                              "override": "overrides:\n  \"ws\": \"8.17.1\"",
                              "packages": [{"name": "ws", "from": "8.11.0", "to": "8.17.1", "via": "socket.io",
                                            "dev": true, "malicious": true, "manifest": "/Users/me/dev/web/package.json",
@@ -276,6 +277,8 @@ private let flawFields = #"""
     #expect(step.commands == ["pnpm update -r 'ws'"])
     #expect(step.notes == ["If ws stays old, update the parent."])
     #expect(step.checks == ["pip install -r 'requirements.txt'"])
+    #expect(step.cooldownCommands == ["npm update 'ws' --before=2026-11-03"])
+    #expect(step.cooldownDays == 14)
     #expect(step.override == "overrides:\n  \"ws\": \"8.17.1\"")
     let package = try #require(step.packages.first)
     #expect(package.name == "ws")

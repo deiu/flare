@@ -1,9 +1,9 @@
 {
   "schema": 4,
-  "generated": "2026-11-12T10:49:26.130125+01:00",
+  "generated": "2026-11-17T13:15:30.373577+01:00",
   "feed_seq": 1,
   "feed_generated": "2026-11-01T01:00:00Z",
-  "feed_checked": "2026-11-12T09:49:26.131696Z",
+  "feed_checked": "2026-11-17T12:15:30.375858Z",
   "feed_source": "folder",
   "stale": {},
   "missing": [],
@@ -162,7 +162,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -247,7 +247,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -326,7 +326,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -409,7 +409,7 @@
         ]
       },
       "proof": [],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -485,7 +485,7 @@
         "steps": []
       },
       "proof": [],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "list",
       "blast": {
         "direct": false,
@@ -584,7 +584,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "notify",
       "blast": {
         "direct": true,
@@ -683,7 +683,7 @@
       "proof": [
         "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
       ],
-      "first_seen": "2026-11-12T10:49:26.130125+01:00",
+      "first_seen": "2026-11-17T13:15:30.373577+01:00",
       "tier": "top",
       "blast": {
         "direct": true,
@@ -701,7 +701,7 @@
   "errors": [],
   "failed_areas": [],
   "storage": {
-    "data_bytes": 724936,
+    "data_bytes": 741416,
     "limit_bytes": 524288000
   },
   "things": [
@@ -783,7 +783,9 @@
               "commands": [
                 "npm install 'lodash@4.17.21'"
               ],
-              "notes": [],
+              "notes": [
+                "npm install sets each package that it names to the version of this step, and it can take the newest version that the ranges allow for a package that they bring in. That version can be newer than the version that this plan names, and only days old."
+              ],
               "checks": [],
               "packages": [
                 {
@@ -991,7 +993,9 @@
               "commands": [
                 "npm install 'lodash@4.17.21'"
               ],
-              "notes": [],
+              "notes": [
+                "npm install sets each package that it names to the version of this step, and it can take the newest version that the ranges allow for a package that they bring in. That version can be newer than the version that this plan names, and only days old."
+              ],
               "checks": [],
               "packages": [
                 {

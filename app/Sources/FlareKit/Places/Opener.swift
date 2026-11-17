@@ -31,6 +31,11 @@ public protocol PromptPlanStep {
     /// The optional checks of the step, to run after the change. They are
     /// never part of the fix, so the prompt writes them after the notes.
     var checks: [String] { get }
+    /// The commands in the form that keeps the cooldown of the repo, and
+    /// that cooldown in days (ruling R728). They are the other form of the
+    /// commands, so the prompt never gives them as more "Run:" lines.
+    var cooldownCommands: [String] { get }
+    var cooldownDays: Int { get }
     /// The override snippet of a refresh step, or "".
     var override: String { get }
     var packages: [Package] { get }
@@ -174,6 +179,13 @@ public enum Copied {
                     // there.
                     if let line = commandLine(folder: planFolder.folder, command: command) {
                         lines.append("   Run: " + line)
+                    }
+                }
+                // The form that keeps the cooldown follows the commands as
+                // their other form (ruling R728).
+                for command in step.cooldownCommands {
+                    if let line = commandLine(folder: planFolder.folder, command: command) {
+                        lines.append("   To keep the cooldown of \(step.cooldownDays) days, run instead: " + line)
                     }
                 }
                 for note in step.notes {

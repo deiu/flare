@@ -58,11 +58,14 @@ private func renderPopover(
 func theMainViewSaysWhenNotificationsAreOff(permission: NotifyPermission, name: String) async throws {
     let text = try String(contentsOf: engineOutputFixture(), encoding: .utf8)
     let old = try decodeScanOutput(Data(text.utf8))
-    // The fixture's data is 11 days older than its scan; the fresh copy has
-    // data of the same day.
+    // The fixture's data (2026-11-01) is many days older than its scan; the
+    // fresh copy has data of the time of its scan. The time comes from the
+    // fixture itself, because scripts/app-fixture.sh writes the fixture with
+    // the clock of the day it runs.
+    let scanTime = ISO8601DateFormatter().string(from: old.generated)
     let fresh = try decodeScanOutput(Data(
         text.replacingOccurrences(of: #""feed_generated": "2026-11-01T01:00:00Z""#,
-                                  with: #""feed_generated": "2026-11-12T08:00:00Z""#).utf8))
+                                  with: "\"feed_generated\": \"\(scanTime)\"").utf8))
     for (output, suffix) in [(fresh, ""), (old, "-old-data")] {
         let presenter = Presenter()
         let now = output.generated.addingTimeInterval(120)

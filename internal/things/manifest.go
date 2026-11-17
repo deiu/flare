@@ -104,6 +104,52 @@ func manifestPath(lockFile, tool string) string {
 	return ""
 }
 
+// npmInitTest is the part of the test script that npm init writes, which only
+// fails: it is no test to run.
+const npmInitTest = "Error: no test specified"
+
+// scriptChecks gives the checks of an npm or pnpm folder from the scripts of
+// its package.json (R721): the test command when scripts.test is a string
+// that is not empty and not the one of npm init, and the build command when
+// scripts.build is a string that is not empty. Only the presence of the keys
+// comes from the file; the commands are fixed text, because commands are
+// never data (AGENTS.md). Any other tool, and a file that is missing, too big
+// or not valid JSON, gives none.
+func scriptChecks(path, tool string) []string {
+	cmds, ok := scriptCommands[tool]
+	if !ok || path == "" {
+		return nil
+	}
+	data, ok := readLocal(path)
+	if !ok {
+		return nil
+	}
+	var m struct {
+		Scripts map[string]any `json:"scripts"`
+	}
+	if json.Unmarshal(data, &m) != nil {
+		return nil
+	}
+	has := func(name string) bool {
+		v, ok := m.Scripts[name].(string)
+		return ok && strings.TrimSpace(v) != ""
+	}
+	var out []string
+	if has("test") && !strings.Contains(m.Scripts["test"].(string), npmInitTest) {
+		out = append(out, cmds.test)
+	}
+	if has("build") {
+		out = append(out, cmds.build)
+	}
+	return out
+}
+
+// scriptCommands are the fixed check commands of each tool that has them.
+var scriptCommands = map[string]struct{ test, build string }{
+	finding.ToolNPM:  {"npm test", "npm run build"},
+	finding.ToolPnpm: {"pnpm test", "pnpm run build"},
+}
+
 // manifestKey is the form of a name that two spellings of one package share:
 // the PEP 503 form for Python, because pip treats Foo_Bar and foo-bar as one
 // package, and the name as it is for npm and Go, whose names are exact.

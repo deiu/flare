@@ -1422,3 +1422,35 @@ func TestStatusGivesTheTimeOfEachAreaOfAMergedScan(t *testing.T) {
 		})
 	}
 }
+
+// TestTheCooldownCommandsOfAStepReachTheAgent checks ruling R728: the second
+// form of the commands of an npm step, which keeps the cooldown of the repo,
+// is in the steps of flare_update and in both forms of flare_repo_plan. In
+// flare_update it counts toward the long rule of a step with its commands,
+// so a step never gives one form whole and the other cut.
+func TestTheCooldownCommandsOfAStepReachTheAgent(t *testing.T) {
+	step := func(cmd string) things.PlanStep {
+		return things.PlanStep{Kind: things.StepRefresh, Commands: []string{cmd},
+			CooldownCommands: []string{cmd + " --before=2026-11-03"}, CooldownDays: 14}
+	}
+	short := "npm update 'qs'"
+	long := "npm update '" + strings.Repeat("a", longCommand/2) + "'"
+	steps, _ := planSteps([]things.PlanFolder{{Folder: "/code/web", Steps: []things.PlanStep{step(short), step(long)}}})
+	if want := []string{short + " --before=2026-11-03"}; !slices.Equal(steps[0].CooldownCommands, want) || steps[0].CooldownDays != 14 {
+		t.Errorf("step 1 = %+v, want the cooldown form %q of 14 days", steps[0], want)
+	}
+	if !steps[1].Long || len(steps[1].Commands) != 0 || len(steps[1].CooldownCommands) != 0 {
+		t.Errorf("step 2 = %+v, want long with neither form, because both together are over %d bytes", steps[1], longCommand)
+	}
+	raw, err := json.Marshal(things.PlanFolder{Folder: "/code/web", Steps: []things.PlanStep{step(short)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := shortPlan([]json.RawMessage{raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out[0]), `"cooldown_commands":["npm update 'qs' --before=2026-11-03"]`) {
+		t.Errorf("short plan = %s, want the cooldown commands", out[0])
+	}
+}
