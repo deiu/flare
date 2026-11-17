@@ -163,6 +163,16 @@ struct HoverFill: ViewModifier {
                     .padding(.horizontal, -outset)
                     .padding(.vertical, -outsetY))
             .onHover { hovering = $0 }
+            // macOS sends no hover event to a disabled view and no exit to a
+            // panel that closed, so a button that was disabled under the
+            // pointer (Scan now during its scan) or a popover that closed
+            // over a button would keep the fill after the pointer left.
+            // Each of these drops it; the next move over the button
+            // lights it again.
+            .onChange(of: isEnabled && active) { _, on in
+                if !on { hovering = false }
+            }
+            .onDisappear { hovering = false }
     }
 }
 
@@ -288,5 +298,18 @@ struct CopyLabel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isOn ? Self.copied : words)
+    }
+}
+
+extension View {
+    /// help(ifAny:) gives the view a tooltip only when `text` is not nil.
+    /// SwiftUI has no "no tooltip" value, and an empty one is still a
+    /// VoiceOver hint.
+    @ViewBuilder func help(ifAny text: String?) -> some View {
+        if let text {
+            help(text)
+        } else {
+            self
+        }
     }
 }

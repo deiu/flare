@@ -185,7 +185,9 @@ struct PlanFolderView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(isOpen ? "" : "Show the steps of this folder")
+        // An open header gets no tooltip at all, not an empty one, because
+        // `.help` is also the VoiceOver hint.
+        .help(ifAny: isOpen ? nil : "Show the steps of this folder")
     }
 }
 
