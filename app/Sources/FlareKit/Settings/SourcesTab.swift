@@ -31,9 +31,8 @@ struct SourcesTab: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            // The list is taller than a 13 inch screen, and the Settings
-            // window takes the height of a tab when the tab shows (R296, R676), so
-            // the tab has one fixed height and the list scrolls.
+            // The list is taller than a 13 inch screen, so it scrolls in
+            // the one fixed height of the Settings window (R731).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(DataSources.all, id: \.name) { source in
@@ -43,15 +42,11 @@ struct SourcesTab: View {
             }
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: Self.height, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         .textSelection(.enabled)
     }
-
-    /// The height of the tab in points, as the Agent access tab, so the
-    /// window stays on a 13 inch screen.
-    static let height: CGFloat = 580
 }
 
 /// SourceRow is one source: its name, what Flare takes, the license and the

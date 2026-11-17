@@ -870,91 +870,43 @@ struct GearMenu: View {
 
 /// CappedScroll is as tall as its content up to its cap, and scrolls
 /// beyond it. A plain ScrollView in a MenuBarExtra window does not size to
-/// its content, so the height is set here. The cap is `maxHeight`, plus the
-/// ideal height of `capBase` when one is given: the Health tab gives its
-/// Last scan section there, so its cap follows that section (R380).
+/// its content, so the height is set here.
 ///
 /// The height and the cap come from ideal heights in the same layout pass
 /// (CappedHeight), not from a measure that a later pass stores. A stored
 /// measure starts at 0, so on the first pass the scroll asked for 1 point,
-/// and a window that took its size then opened as a strip: the owner saw
-/// the Settings window as tall as its tab bar (R662, which changes R380).
+/// and a window that took its size then opened as a strip (R662).
 /// One content is still not exact on the first pass: a lazy stack, as in
 /// the full flaw list (FlawListView), gives an estimate of its height until
 /// it has laid out its rows.
-///
-/// With `shrinks`, it also takes less height when its container has less,
-/// and scrolls in that height. The Health tab needs this: R296 saw a
-/// Settings window that takes the height of a tab when the tab shows and
-/// does not grow later, so when the tab grows there, the tab must give up
-/// height, and only a scroll can do so without hiding words (R380). Its
-/// minimum size is still its full height (R676): on macOS 15 the Settings
-/// window sizes only by the minimum and maximum of its content, so it opens
-/// at the tab's height and follows the tab up to the cap.
-/// The popover keeps the fixed height: its window sizes to its content, and
-/// a height that gives way would let that window keep a height that the
-/// content does not need.
-struct CappedScroll<Content: View, CapBase: View>: View {
+struct CappedScroll<Content: View>: View {
     let maxHeight: CGFloat
-    var shrinks = false
-    @ViewBuilder let capBase: () -> CapBase
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        CappedHeight(maxHeight: maxHeight, shrinks: shrinks) {
+        CappedHeight(maxHeight: maxHeight) {
             ScrollView {
                 content()
             }
-            // The base is laid out only to be measured: it is never drawn,
-            // never hit and never read by VoiceOver. It is placed with no room;
-            // its ideal height is asked for apart from that.
-            capBase()
-                .hidden()
-                .accessibilityHidden(true)
         }
     }
 }
 
-extension CappedScroll where CapBase == EmptyView {
-    /// Makes a scroll whose cap is `maxHeight` alone.
-    init(maxHeight: CGFloat, shrinks: Bool = false, @ViewBuilder content: @escaping () -> Content) {
-        self.init(maxHeight: maxHeight, shrinks: shrinks, capBase: { EmptyView() }, content: content)
-    }
-}
-
-/// CappedHeight gives its first subview, a ScrollView, the ideal height of
-/// the scroll's content up to `maxHeight` plus the ideal height of its
-/// second subview, when there is one. A ScrollView asked for its ideal
+/// CappedHeight gives its subview, a ScrollView, the ideal height of the
+/// scroll's content up to `maxHeight`. A ScrollView asked for its ideal
 /// height answers with the height of its content, so the layout needs no
 /// stored state and is right on the first pass, except for the estimate of
 /// a lazy stack (see CappedScroll).
 private struct CappedHeight: Layout {
     let maxHeight: CGFloat
-    let shrinks: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let scroll = subviews.first else { return .zero }
-        let width = ProposedViewSize(width: proposal.width, height: nil)
-        let ideal = scroll.sizeThatFits(width)
-        let base = subviews.count > 1 ? subviews[1].sizeThatFits(width).height : 0
-        var height = min(max(ideal.height, 1), maxHeight + base)
-        // The ideal height stays the capped one with `shrinks` too, so a
-        // window that sizes to its content gets the same height either way;
-        // only a smaller offer makes the scroll smaller. An offer of 0 is
-        // the question for the minimum size, and it gets the full height
-        // too (R676): on macOS 15 the Settings window takes no ideal size,
-        // only its content's minimum and maximum, so a minimum of 1 point
-        // let it keep a short restored frame and the tab scrolled in it.
-        if shrinks, let offered = proposal.height, offered > 0 {
-            height = max(min(height, offered), 1)
-        }
-        return CGSize(width: ideal.width, height: height)
+        let ideal = scroll.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: ideal.width, height: min(max(ideal.height, 1), maxHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        if subviews.count > 1 {
-            subviews[1].place(at: bounds.origin, proposal: .zero)
-        }
     }
 }

@@ -10,6 +10,18 @@ import SwiftUI
 /// settingsWidth is the width of the Settings window's content in points.
 public let settingsWidth: CGFloat = 480
 
+/// settingsHeight is the height of every tab of the Settings window in
+/// points (R731). The SwiftUI Settings window takes the size of the tab that
+/// shows, so tabs of different heights made it resize at each tab change,
+/// and the owner saw the content of a tab land at another place during and
+/// after that resize. One height for every tab means the window never
+/// resizes. It is the height of the tallest fixed tabs, Agent Access and
+/// Sources: their content shows whole there and needs it, and with the
+/// toolbar the window still fits the 800 point high screen of a 13 inch
+/// Mac. A shorter tab leaves room under its content, and a longer content
+/// scrolls inside the tab.
+public let settingsHeight: CGFloat = 580
+
 /// GeneralTab is the first tab of the Settings window.
 struct GeneralTab: View {
     let store: any ChoiceStore
@@ -65,7 +77,7 @@ struct GeneralTab: View {
             AppearanceRow(store: store, changed: appearanceChanged)
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // The person can change login items in System Settings, so the
@@ -192,13 +204,12 @@ struct FollowingSummaryRow: View {
 /// the button of the popover line (R198). It replaces the separate state
 /// row of R239, which would say the same thing twice.
 ///
-/// The Settings window takes the height of a tab when the tab shows, and
-/// R296 saw it not grow later (on macOS 15 it follows the tab, R676). The
-/// macOS line comes and goes with the switch
-/// and the permission, so the row holds hidden copies of its tallest states
-/// and keeps one height in every state; nothing is cut when the person
-/// turns the switch on with the window open. The spare height is under the
-/// visible row.
+/// The macOS line comes and goes with the switch and the permission, so the
+/// row holds hidden copies of its tallest states and keeps one height in
+/// every state: the rows under it stay in one place when the person turns
+/// the switch on or off. The tab has the one fixed height of the Settings
+/// window (R731), so nothing is cut in any state. The spare height is
+/// under the visible row.
 struct NotificationsRow: View {
     @ObservedObject var teller: Teller
     /// Called with the line that the person saw, so a permission that

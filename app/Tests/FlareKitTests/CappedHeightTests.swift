@@ -9,8 +9,10 @@ import Testing
 // pass (ruling R662). The owner saw the Settings window open once as a
 // strip as tall as its tab bar: the Health tab asked for 1 point until it
 // had measured itself, and a window that takes its size on that pass keeps
-// it (R296). The real Settings window cannot be made in a unit test, so
-// these tests measure what a window reads from a new hosting view.
+// it. The Health tab now has the one fixed height of the Settings window
+// (R731), which SettingsRenderTests checks; the popover keeps its capped
+// scrolls. The real popover panel cannot be made in a unit test, so these
+// tests measure what a window reads from a new hosting view.
 
 /// firstHeight is the height that `view` asks for in the first layout pass
 /// of a new hosting view, before any measured state can change it. A window
@@ -48,40 +50,6 @@ private func fixturePresenter() throws -> (Presenter, Date) {
     presenter(try decodeScanOutput(Data(contentsOf: engineOutputFixture())))
 }
 
-/// The Health pages of the test: the fixture, and a page long enough to
-/// reach the cap of its scroll, which follows the height of its Last scan
-/// section. The other Settings tabs have no capped scroll: General and
-/// About ask for the height of their content, and Code folders, Agent
-/// access and Sources have a fixed height (R296, R420).
-private enum HealthCase: String, CaseIterable, Sendable {
-    case fixture, long
-}
-
-// The Health tab asks for its settled height on the first layout pass, so
-// a window that takes its size then is never a strip with only the tab bar
-// (R662). The long page asks for its cap at once, and the cap counts the
-// Last scan section on that pass too.
-@MainActor
-@Test(arguments: HealthCase.allCases)
-private func theHealthTabAsksForItsSettledHeightOnTheFirstPass(page: HealthCase) async throws {
-    let (presenter, now) =
-        switch page {
-        case .fixture: try fixturePresenter()
-        case .long: presenter(try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40))
-        }
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-        .environment(\.scanNow, ScanNowAction {})
-    let first = firstHeight(tab)
-    let settled = await settledHeight(tab)
-    #expect(first >= 100, "\(page.rawValue): \(first)")
-    #expect(abs(first - settled) < 1, "\(page.rawValue): \(first) then \(settled)")
-    // The long page reaches its cap, so it is taller than the padding and
-    // the parts alone (16 + 500): the cap counts the Last scan section.
-    if page == .long {
-        #expect(first > 516, "long: \(first)")
-    }
-}
-
 // A list of the popover asks for the height of its content on the first
 // pass, and not for 1 point until it has measured itself. A long detail
 // view asks for its cap on the first pass, and not for a height that drops
@@ -100,49 +68,4 @@ private func theHealthTabAsksForItsSettledHeightOnTheFirstPass(page: HealthCase)
         thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }
     ).frame(width: popoverWidth)
     #expect(abs(firstHeight(detail) - (await settledHeight(detail))) < 1)
-}
-
-/// settingsWindowHeight is the content height of a window that sizes as the
-/// SwiftUI Settings window does on macOS 15: its content's minimum and
-/// maximum sizes bound the window, and the window takes no ideal size, so a
-/// frame that macOS restores stays when it is within those bounds. A probe
-/// app with a real Settings scene on macOS 15.5 showed this: the window's
-/// content minimum and maximum followed the tab, and the window opened at
-/// its restored or default height. The window starts with a short frame,
-/// as the owner's Mac restored one (R676), and is never shown. The frame is
-/// shorter than every page of the test, because a frame taller than a page
-/// is cut down to it by the maximum alone.
-@MainActor
-private func settingsWindowHeight(_ view: some View, restored: CGFloat) async -> CGFloat {
-    let controller = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
-    controller.sizingOptions = [.minSize, .maxSize]
-    let window = NSWindow(
-        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: restored),
-        styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    window.contentViewController = controller
-    window.setContentSize(NSSize(width: settingsWidth, height: restored))
-    for _ in 0..<20 {
-        window.layoutIfNeeded()
-        await Task.yield()
-    }
-    return window.contentLayoutRect.height
-}
-
-// The Settings window opens at the height of the Health tab, also when
-// macOS restores a shorter frame (R676). The owner's window opened at a
-// saved 336 points in all and the tab scrolled inside it, because the tab
-// took any height below its own.
-@MainActor
-@Test(arguments: HealthCase.allCases)
-private func theSettingsWindowOpensAtTheHeightOfTheHealthTab(page: HealthCase) async throws {
-    let (presenter, now) =
-        switch page {
-        case .fixture: try fixturePresenter()
-        case .long: presenter(try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40))
-        }
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-        .environment(\.scanNow, ScanNowAction {})
-    let own = await settledHeight(tab)
-    let window = await settingsWindowHeight(tab, restored: 100)
-    #expect(abs(window - own) < 1, "\(page.rawValue): the window has \(window) points, the tab \(own)")
 }

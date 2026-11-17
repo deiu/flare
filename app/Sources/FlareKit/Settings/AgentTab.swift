@@ -31,14 +31,15 @@ struct AgentTab: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            // The Settings window takes the height of a tab when the tab
-            // shows, and R296 saw it not grow when the tab grows later (on
-            // macOS 15 it follows the tab, R676). The setup
-            // lines come from the engine after the tab shows, and a problem
-            // line with its command comes after an action, so the tab has
-            // one fixed height, and the part below the switch scrolls when
-            // it is taller than the rest of the tab (ruling R296).
+            // The row is pinned to the top, so its first line sits at the
+            // same place as the first line of every other tab (R731).
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
+            // The tab has the one fixed height of the Settings window
+            // (R731). The setup lines come from the engine after the tab
+            // shows, and a problem line with its command comes after an
+            // action, so the part below the switch scrolls when it is
+            // taller than the rest of the tab, and the switch stays in
+            // place (R296).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let problem = model.problem {
@@ -49,18 +50,13 @@ struct AgentTab: View {
             }
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: Self.height, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // A terminal can turn access on or off, so the tab reads the state
         // each time it shows.
         .task { await model.load() }
     }
-
-    /// The height of the tab in points: the switch row and the setup lines
-    /// of an engine in /Applications show whole with a little room left,
-    /// and the window stays on a 13 inch screen (rulings R296 and R676).
-    static let height: CGFloat = 580
 
     /// stateWords says whether access is on, and since when. The date and
     /// time follow the Mac's language and time zone.

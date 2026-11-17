@@ -42,8 +42,11 @@ struct AboutTab: View {
                 }
                 Spacer(minLength: 0)
             }
+            // The same padding as the first row of every other tab, so the
+            // row starts at the same place (R731).
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Made by Andrei Sambra")
                     .font(Theme.text(.bodyMedium))
@@ -74,7 +77,7 @@ struct AboutTab: View {
             .overlay(alignment: .top) { Rule() }
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
     }

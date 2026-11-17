@@ -29,28 +29,15 @@ struct HealthTab: View {
     }
 
     private func content(page: HealthPage, now: Date) -> some View {
-        // The whole tab is one scroll, as tall as its content up to its
-        // cap, so a short page gives a short window. R296 saw a Settings
-        // window that takes the height of the tab when the tab shows and
-        // does not grow later, and a scan can then add lines anywhere in the
-        // tab: the feed line, the causes of old data, "Scan now", the
-        // footer error. The scroll then takes the height of the window and
-        // scrolls, so no line is cut or drawn over (R380). On macOS 15 the
-        // window follows the tab's minimum height instead, so it opens at
-        // the tab's height and grows with it up to the cap (R676). One
+        // The whole tab is one scroll in the one fixed height of the
+        // Settings window (R731), so the window never resizes when the
+        // person comes to this tab, and a scan that adds lines while the
+        // tab shows (the feed line, the causes of old data, "Scan now", the
+        // footer error) never cuts a line: the page scrolls (R380). One
         // scroll for the whole tab, not one for the parts below the last
         // scan: a clear page has no parts, and a growth taller than the
         // parts would still run past the bottom.
-        // The cap is the height of the Last scan section, plus the padding,
-        // plus the most that the parts add. The section is given as the base
-        // of the cap, so the cap is right on the first layout pass (R662).
-        // The base never scans: its "Scan now" would spin out of sight while
-        // a scan runs, and both states of the button have the same height.
-        CappedScroll(maxHeight: 16 + Self.maxPartsHeight, shrinks: true) {
-            lastScan(page: page, now: now, scanning: false)
-        } content: {
-            // The reader sits inside the scroll, so the scroll stays the
-            // first subview that CappedHeight measures.
+        ScrollView {
             ScrollViewReader { proxy in
                 VStack(alignment: .leading, spacing: 0) {
                     lastScan(page: page, now: now)
@@ -74,7 +61,7 @@ struct HealthTab: View {
                 .onChange(of: navigation.healthPart) { scroll(proxy, page: page) }
             }
         }
-        .frame(width: settingsWidth, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
     }
@@ -94,12 +81,12 @@ struct HealthTab: View {
         }
     }
 
-    private func lastScan(page: HealthPage, now: Date, scanning: Bool? = nil) -> some View {
+    private func lastScan(page: HealthPage, now: Date) -> some View {
         LastScanSection(
             page: page, reason: reasonLine(store.flatMap(ScanReasonRecord.load(from:)), lastScan: page.lastScan),
             footerError: presenter.screen.footerError, footerErrorDetail: presenter.screen.footerErrorDetail,
             noOutput: noOutputWords(presenter.screen),
-            now: now, scanning: scanning ?? presenter.screen.scanning,
+            now: now, scanning: presenter.screen.scanning,
             laterScanGaveNoOutput: presenter.screen.laterScanGaveNoOutput)
     }
 
@@ -140,13 +127,6 @@ struct HealthTab: View {
             }
         }
     }
-
-    /// The most that the parts below the last scan add to the height of
-    /// the tab before the tab scrolls, so the window stays on a 13 inch
-    /// screen. The cap of the scroll counts the last scan section and the
-    /// padding as well, so the first size of the window is the one it had
-    /// when only these parts scrolled (R380).
-    private static let maxPartsHeight: CGFloat = 500
 }
 
 /// LastScanSection is the top of the tab: when the last scan ran and how
@@ -267,7 +247,10 @@ private struct LastScanSection: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        // The section is pinned to the top, so its first line sits at the
+        // same place as the first line of every other tab, also when the
+        // section is short, as before the first scan (R731).
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
     }
 }
 

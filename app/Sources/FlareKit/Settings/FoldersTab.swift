@@ -30,14 +30,14 @@ struct FoldersTab: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            // The Settings window takes the height of a tab when the tab
-            // shows, and R296 saw it not grow when the tab grows later (on
-            // macOS 15 it follows the tab, R676). The folders
-            // come from the engine after the tab shows, and an add or a
-            // problem line comes after an action, so the tab has one fixed
-            // height, and the list scrolls when it is taller than the rest
-            // of the tab (ruling R296).
+            // The row is pinned to the top, so its first line sits at the
+            // same place as the first line of every other tab (R731).
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
+            // The tab has the one fixed height of the Settings window
+            // (R731). The folders come from the engine after the tab shows,
+            // and an add or a problem line comes after an action, so the
+            // list scrolls when it is taller than the rest of the tab, and
+            // the row above it stays in place (R296).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if model.folders.isEmpty {
@@ -70,20 +70,13 @@ struct FoldersTab: View {
             }
         }
         .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: Self.height, alignment: .topLeading)
+        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // A terminal or another Flare can change the folders, so the tab
         // reads them each time it shows.
         .task { await model.load() }
     }
-
-    /// The height of the tab in points: the add row, three folders and a
-    /// refused change with its command show whole, or seven folders with no
-    /// problem (rulings R296 and R676), and the worktree switch under them (R660). A
-    /// problem of the switch shows under the switch, and the list above
-    /// it scrolls.
-    static let height: CGFloat = 470
 }
 
 /// WorktreesRow is the switch "Scan Git worktrees" (R660). The switch shows

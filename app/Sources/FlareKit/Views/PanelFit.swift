@@ -138,7 +138,7 @@ final class PanelFitter: NSObject, ObservableObject {
     }
 
     /// attach starts to fit `window` when it is a panel. Any other window is
-    /// left to SwiftUI: the Settings window has its own sizing (R296, R676).
+    /// left to SwiftUI: the Settings window has its own sizing (R731).
     func attach(_ window: NSWindow?) {
         guard let panel = window as? NSPanel, panel !== self.panel else { return }
         if let old = self.panel {
