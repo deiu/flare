@@ -37,7 +37,7 @@ Next, in this order (keep this list current; remove a line when its work is done
 14. Small follow-ups (found 2026-11-10; done on 2026-11-11, `a641aa6`, `a6f8f8e`, `0e39327`): the image scan lists the Debian source `shim-signed` as left out, as R523 does for `linux-signed-<arch>`; `TestOSVStopsReadingEarly` waits for the server with no sleep; `TestReplaceEPSSBatch` counts commits instead of timing the batch.
 15. The agent dry run 3 fixes, the owner's check: `make app`, `make install`, then `docs/QA.md` section 4r. Check rulings R603 to R622 (section 4, item 22).
 16. The UI redesign, the owner's check: `make app`, `make install`, then `docs/QA.md` section 4ah. Check rulings R690 to R706 (section 4, item 32). Then decide the plan in a window (R705, Task 13).
-17. The first release, the owner's steps: `docs/QA.md` section 4ae, Part A (the bucket, the token, the Cache Rule, the Sparkle key and its backup, the Apple identity and the notary profile), then Part B (`/release`, then the Pages project). Check rulings R677 to R683 and R708 (section 4, item 33).
+17. The first release, the owner's steps: `docs/QA.md` section 4ae, Part A (the bucket, the token, the Cache Rule, the Sparkle key and its backup, the Apple identity and the notary profile), then Part B (`/release` 0.1.0, install it, `/release` 0.1.1 at once and prove the update, then the Pages project). Check rulings R677 to R683 and R708 (section 4, item 33).
 
 Documents:
 

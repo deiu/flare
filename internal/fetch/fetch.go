@@ -330,8 +330,8 @@ func (c *Client) withRetry(ctx context.Context, u *url.URL, ok304 bool, send fun
 }
 
 // Send sends one request with any method and an optional body, for the
-// upload (spec 5.12). It holds a concurrency slot, sets the flare-pipeline
-// User-Agent, counts the request in Metrics, and retries a 429 or a 5xx
+// upload (spec 5.12). It holds a concurrency slot, sets the User-Agent of the
+// client (Options.UserAgent, default flare-pipeline), counts the request in Metrics, and retries a 429 or a 5xx
 // answer with the same body, as Get does. It never follows a redirect: a 3xx
 // answer is a *StatusError, so a signed request never goes to another host
 // (R387). A 2xx answer returns its body; any other answer is a *StatusError,

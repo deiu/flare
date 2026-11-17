@@ -81,8 +81,8 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 ## 3g. Releases: built up to the docs, waiting for the owner
 
 - Built on 2026-11-16: the plan `docs/superpowers/plans/2026-11-16-releases.md`, Tasks 1 to 9 (the update keys of a release build, Sparkle in the app, the record and the appcast, the upload tool, the homepage in `site/`, the release build script, the skill `/release` and `docs/RELEASES.md`). Rulings R677 to R683 and R708.
-- **Owner:** the one-time steps and the first release, `docs/QA.md` section 4ae (Part A, then Part B). Make the Pages project only after the first upload.
-- **Not built:** Task 10, the Intel build (R685), has not started. The words of the homepage (spec 4) are a draft for the owner.
+- **Owner:** the one-time steps and the first release, `docs/QA.md` section 4ae (Part A, then Part B). Make the Pages project only after the first update is proven (0.1.0 installed, 0.1.1 released at once).
+- **Not built:** Task 10, the Intel build (R685), has not started. The words of the homepage (spec 4) are a draft for the owner. Until it ships, the homepage says "on Apple silicon" in the version line, the FAQ and the download line (final review I1); Task 10 changes these words back to "macOS 15 or later" and the FAQ to every Mac.
 - **Owner decision:** whether `docs/conventions/inventory-stays-on-the-mac.md` also names `flare-release` (`docs/DECISIONS.md` section 4, item 33).
 
 ## 4. The owner's checks and the watch list

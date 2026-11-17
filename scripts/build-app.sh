@@ -207,6 +207,14 @@ else
 	fi
 fi
 
+# The build number and the commit are read before the builds, so that they
+# name the files that the builds read. A commit that lands during the minutes
+# of the build would otherwise leave a binary of the old files under the
+# number of the new commit (checked again after the signing, for a release).
+build="$(git rev-list --count HEAD)"
+commit="$(git describe --always --dirty)"
+head_at_start="$(git rev-parse HEAD)"
+
 go build "${engine_flags[@]+"${engine_flags[@]}"}" -o bin/flare-engine ./cmd/flare-engine
 swift build -c release --package-path app
 bin_dir="$(swift build -c release --package-path app --show-bin-path)"
@@ -236,8 +244,6 @@ fi
 # macOS expects dotted numbers in both version keys, so the commit goes in a
 # key of its own; --dirty marks a build from a changed tree (ruling R134).
 cp app/Info.plist "$app/Contents/Info.plist"
-build="$(git rev-list --count HEAD)"
-commit="$(git describe --always --dirty)"
 if [ -n "$release" ]; then
 	scripts/app-plist.sh "$app/Contents/Info.plist" "$version" "$build" "$commit" --release release/config.json
 	updates="on ($(plutil -extract SUFeedURL raw -o - "$app/Contents/Info.plist"))"
@@ -311,6 +317,20 @@ if [ "$identity" != "-" ] || [ "$notarize" = 1 ]; then
 		exit 1
 		;;
 	esac
+fi
+
+# A release names its commit in the plist, the record and the tag. Refuse,
+# before any upload to Apple, when the checkout moved or changed since the
+# build began: the binary would not be the code of that commit.
+if [ -n "$release" ]; then
+	if [ "$(git rev-parse HEAD)" != "$head_at_start" ]; then
+		echo "error: HEAD changed during the build; the app does not match its commit. Run the release again" >&2
+		exit 1
+	fi
+	if [ -n "$(git status --porcelain)" ]; then
+		echo "error: the tree changed during the build; the app does not match its commit. Run the release again" >&2
+		exit 1
+	fi
 fi
 
 result="not notarized"

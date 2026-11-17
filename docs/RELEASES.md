@@ -46,9 +46,15 @@ does them)**:
    keychain, and make the notary profile once: `xcrun notarytool
    store-credentials flare-notary`.
 5. Check the account ID in `release/config.json`.
-6. After the first release only: make the Pages project (folder `site/`,
-   branch `main`, domain `flarescan.dev`). A push before the first `.dmg`
-   exists would deploy a button that points to a missing file.
+6. Make the Pages project (folder `site/`, branch `main`, domain
+   `flarescan.dev`) only after the first update is proven. Release 0.1.0,
+   install it from `Flare.dmg`, release 0.1.1 at once, and update the installed
+   0.1.0 with "Check for updates" in About. If the updater of 0.1.0 were broken,
+   no later release could reach its users. The `.dmg` files are public in the
+   bucket from the first upload, but nothing links to them until the Pages
+   project exists.
+7. Turn off Email Address Obfuscation for the zone `flarescan.dev`; it would
+   add a script from `/cdn-cgi/` to the page that has a `mailto:` link.
 
 ## 3. The release procedure
 
@@ -80,6 +86,13 @@ The version is an argument of the build because the tag is made last (R677).
 `CFBundleVersion` is the commit count of `main`, which Sparkle compares as the
 build number.
 
+No other session may commit or edit files in the checkout from the build
+(step 5) to the end of step 7: `scripts/build-app.sh --release` refuses a build
+whose HEAD moved or whose tree changed, but only after the signing.
+
+`make clean` keeps `build/release/`: between the upload and step 10 that folder
+holds the only record of a release that is live.
+
 ### A rerun
 
 - When `build/release/<version>/appcast.xml` exists, the release is prepared.
@@ -89,6 +102,15 @@ build number.
 - The upload skips a versioned file that has the same bytes in the bucket, and
   stops before any upload when the bytes differ (R680). It refuses a bucket
   whose `appcast.xml` names a higher build.
+- A refusal by `prepare` (exit 2: not newer, both keys changed, another team,
+  a signature that does not verify) comes after the notarizations and repeats on
+  a rerun. `scripts/release-build.sh` refuses a version that is not higher than
+  the last of `release/releases.json` before any tool runs.
+- Before any upload, removing `build/release/<version>/` is safe and starts that
+  version again. After any file went up, the way out is a new version.
+- When step 10 stopped halfway, skip steps 1 to 9 on the rerun: check `git
+  status`, `git log -1` and `git tag`, then continue step 10 from the first part
+  that is not done.
 - A failed upload leaves the bucket as it was after the last file that went up.
   A release is live only when `appcast.xml` is in the bucket.
 
@@ -101,7 +123,9 @@ build number.
 | `Flare.dmg` | `public, max-age=300` | `application/x-apple-diskimage` |
 | `appcast.xml` | `public, max-age=300` | `application/xml` |
 
-After the upload, a versioned file needs the status 200 and its length.
+After the upload, a versioned file needs the status 200 and its length (the
+notes page needs the length only when the response has a `Content-Length`,
+because Cloudflare may serve HTML with none).
 `Flare.dmg` and `appcast.xml` need 200 only, because the edge may hold the copy
 of the last release for up to 5 minutes. The requests carry the User-Agent
 `flare-release`.
@@ -119,12 +143,21 @@ of the last release for up to 5 minutes. The requests carry the User-Agent
   certificate and the EdDSA key that it used. `prepare` refuses a release whose
   version or build is not higher, whose team is not the config team, or that
   changes both the certificate and the EdDSA key against the last release
-  (R679) **(my call)**.
-- Rotation: `/release rotate`. It makes a new key (`generate_keys --account
-  flare-<n>`), puts the public key and account in `release/config.json`,
-  commits that as "Rotate the Sparkle key" (the first rotation uses the account
-  `flare-2`, the next `flare-3`), and then makes a normal release
-  signed with the new key. `scripts/release-build.sh` passes the account of
+  (R679) **(my call)**. The rule compares only with the last release. Sparkle
+  offers the newest item to every installed version, so a person who skipped a
+  release (key changed in N, certificate in N+1, app still on N-1) would see
+  both changed against the app they have. Sparkle compares the designated
+  requirement, which names the team, so a renewed certificate of the same team
+  should still pass; to be safe, never change the key and the certificate in two
+  consecutive releases.
+- Rotation: `/release rotate`, for a lost or leaked key as much as for a planned
+  change. It runs before step 1 of the release: it makes a new key
+  (`generate_keys --account flare-<n>`), puts the public key and account in
+  `release/config.json`, commits that as "Rotate the Sparkle key" (the first
+  rotation uses the account `flare-2`, the next `flare-3`; `<n>` is one more than
+  the number of distinct `ed_public_key` values in `release/releases.json`), and
+  then makes a normal release signed with the new key; step 1 then checks the
+  new account and key, and the tree is clean. `scripts/release-build.sh` passes the account of
   `release/config.json` to `sign_update`. Export the new key once and keep it
   (step 3 of section 2).
 - A renewal of the Developer ID certificate is a release of its own, with the

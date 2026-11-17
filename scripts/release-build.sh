@@ -56,6 +56,20 @@ if [ -e "$dir/appcast.xml" ]; then
 	exit 1
 fi
 
+# prepare refuses a version that is not higher than the last one of the
+# record (ErrNotNewer), but only after two notarizations; so the same rule runs
+# here first. The record of a checkout is release/releases.json.
+if [ -f release/releases.json ]; then
+	last="$(grep -o '"version": *"[0-9.]*"' release/releases.json | tail -n 1 | sed 's/.*"\([0-9.]*\)"$/\1/')" || last=""
+	if [ -n "$last" ]; then
+		top="$(printf '%s\n%s\n' "$last" "$version" | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)"
+		if [ "$last" = "$version" ] || [ "$top" != "$version" ]; then
+			echo "error: version $version is not higher than $last, the last release of release/releases.json" >&2
+			exit 1
+		fi
+	fi
+fi
+
 # Everything that the steps after the notarization need is checked here, so a
 # missing part never wastes an upload to Apple.
 notes="$rel/notes.txt"

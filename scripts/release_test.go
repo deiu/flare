@@ -347,6 +347,18 @@ func TestReleaseBuildStops(t *testing.T) {
 			check: logIsEmpty,
 		},
 		{
+			// 1.10.0 is higher than 1.2.3 by number, not by text; the refusal
+			// comes before any tool, because prepare would refuse it only
+			// after two notarizations.
+			name: "a version that is not higher than the last release", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/releases.json", `[{"version": "1.9.0"}, {"version": "1.10.0"}]`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "a record with 1.10.0")
+			},
+			check: logIsEmpty,
+		},
+		{
 			name: "a release with no notes", version: "1.2.3",
 			setup: func(e *releaseEnv) { os.Remove(e.path("build/release/1.2.3/notes.txt")) },
 			check: logIsEmpty,
