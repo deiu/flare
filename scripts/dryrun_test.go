@@ -83,6 +83,7 @@ case "$prompt" in
 	[ "$FAKE_NPM" = fail ] || : > "$(field DIR)/is-number-7.0.0.tgz"
 	;;
 *)
+	ls -A "$FLARE_DRY_RUN_SHARED_TMP_PARENT" > "$FAKE_ROOT/shared-at-run"
 	echo '{"type":"result"}'
 	;;
 esac
@@ -484,6 +485,11 @@ func TestAPassingSelfTestRunsSixCallsInTheWorkFolderThenTheRun(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(owned, "session-file")); err != nil {
 		t.Errorf("the shared folder of other sessions was changed: %v", err)
 	}
+	// The probe removes what it made before the run starts, not at the end
+	// of a run that can last an hour.
+	if got := strings.Fields(e.read(filepath.Join(e.root, "shared-at-run"))); len(got) != 1 || got[0] != filepath.Base(owned) {
+		t.Errorf("the shared folder held %q while the run ran, want only %q", got, filepath.Base(owned))
+	}
 	if _, err := os.Lstat(filepath.Join(e.shared(), "claude")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the folder that the probe made is still there: %v", err)
 	}
@@ -510,6 +516,25 @@ func TestAPassingSelfTestRunsSixCallsInTheWorkFolderThenTheRun(t *testing.T) {
 	}
 	if !e.ranTheAgent() {
 		t.Error("the run did not start")
+	}
+}
+
+// An empty shared folder may be one that another session just made, so the
+// probe never removes a folder that it did not make, even an empty one.
+func TestTheSelfTestKeepsAnEmptySharedFolderThatItDidNotMake(t *testing.T) {
+	e := newFakeEnv(t)
+	owned := filepath.Join(e.shared(), "claude-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(owned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.start(nil, "--self-test"); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if st, err := os.Stat(owned); err != nil || !st.IsDir() {
+		t.Errorf("the empty shared folder of another session was removed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.shared(), "claude")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder that the probe made is still there: %v", err)
 	}
 }
 

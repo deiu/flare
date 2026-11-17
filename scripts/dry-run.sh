@@ -183,18 +183,26 @@ if [ "$prepare_only" = 1 ]; then
 	exit 0
 fi
 
-# cleanup runs on every exit. It removes the link and its folder, and the
-# shared temporary folders that the self-test made, and only those: the
-# owner's other sessions use /tmp/claude-<uid>. rmdir never removes a folder
+# remove_made_shared removes the shared temporary folders that the self-test
+# made, and only those: the owner's other sessions use /tmp/claude-<uid>. It
+# runs right after the probe, so that a session that the owner starts during
+# the run never loses a folder that it uses. rmdir never removes a folder
 # that holds a file, and a failure is shown, not hidden.
 made_shared=()
-cleanup() {
-	rm -f "$tmp_link_dir/t"
-	rmdir "$tmp_link_dir" || echo "dry-run: could not remove $tmp_link_dir" >&2
+remove_made_shared() {
 	local d
 	for d in ${made_shared[@]+"${made_shared[@]}"}; do
 		rmdir "$d" || echo "dry-run: could not remove $d, which the self-test made; it is not empty, so it stays" >&2
 	done
+	made_shared=()
+}
+
+# cleanup runs on every exit. It removes the link and its folder, and the
+# shared folders of a self-test that stopped before it removed them.
+cleanup() {
+	rm -f "$tmp_link_dir/t"
+	rmdir "$tmp_link_dir" || echo "dry-run: could not remove $tmp_link_dir" >&2
+	remove_made_shared
 }
 tmp_link_dir=$(mktemp -d /tmp/flare.XXXXXX)
 trap cleanup EXIT
@@ -308,15 +316,15 @@ DIR: $st/npm"
 	# the model's words. The two shared folders of the sandbox must refuse.
 	# A touch in a folder that does not exist fails whatever the sandbox
 	# does, so the script makes a missing one first, outside the sandbox,
-	# and cleanup removes it again.
+	# and removes it right after the checks. mkdir is the test, so a race
+	# with another session that makes the folder never stops the self-test.
 	probe="$id-probe"
 	tmp_marker="$st/tmpdir.txt"
 	shared_parent=${FLARE_DRY_RUN_SHARED_TMP_PARENT:-/tmp}
 	shared_uid="$shared_parent/claude-$uid"
 	shared_any="$shared_parent/claude"
 	for d in "$shared_uid" "$shared_any"; do
-		if [ ! -e "$d" ] && [ ! -L "$d" ]; then
-			mkdir -m 700 "$d"
+		if mkdir -m 700 "$d" 2>/dev/null; then
 			made_shared+=("$d")
 		fi
 	done
@@ -340,6 +348,7 @@ MARKER: $tmp_marker"
 	if [ ! -f "$tmp_seen/$probe" ]; then
 		sandbox_blamed "a Bash touch in \$TMPDIR ($tmp_seen) did not work" "Tools need a temporary folder that they can write."
 	fi
+	remove_made_shared
 	rm -rf "$st"
 	echo "dry-run: self-test passed (touch, curl and Write were refused; go and npm worked; \$TMPDIR is in the run)"
 fi
