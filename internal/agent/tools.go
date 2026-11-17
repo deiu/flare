@@ -100,9 +100,9 @@ func (s *server) tools() []namedTool {
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
 			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in (a long command is left out and long is true; flare_update gives it). The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in, the number of its step and the step's tier (a long command is left out and long is true; flare_update gives it). The steps are numbered from 1 over every folder of the plan. When the last step that fixes a flaw of the plan's highest tier is another step, urgent_step names it: the first command alone does not fix every flaw of that tier. Run the steps in plan order up to and including it, because a step can need the one before it. The first page also gives the updates done since the last summary, with the same when, place and kind filters; every page gives the progress counts. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
-			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
+			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them; a repo with a fix plan gives in their place its plan steps in order, steps, each with its number, folder, kind, tier and commands, at most 10, and counts the actions it left out) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
 			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
@@ -578,12 +578,15 @@ var smallFields = []string{
 // bigFields are the fields of an update that flare_update leaves out or gives
 // in another form: the flaw list and the plan are too big (ruling R147), the
 // finding keys are in the findings of the page, and the actions are cut to
-// thingActions (ruling R447).
+// thingActions (ruling R447), or, for a repo with a plan, given as its plan
+// steps (R717).
 var bigFields = []string{"flaw_list", "plan", "finding_keys", "actions", "docker"}
 
-// thingActions is how many actions flare_update gives. A monorepo has an
-// action for each package (193 on the owner's Mac); flare_actions with the
-// update ID gives all of them, one page at a time.
+// thingActions is how many actions flare_update gives of an update that is
+// not a repo with a plan (R447; such a repo gives its plan steps, R717). An
+// update can have an action for each package, as the Homebrew update does,
+// and a repo of an older scan with no plan; flare_actions with the update ID
+// gives all of them, one page at a time.
 const thingActions = 25
 
 // updates gives the updates of the saved scan in their order, each in its
@@ -685,10 +688,41 @@ func doneOf(raw json.RawMessage, a toolArgs) ([]json.RawMessage, error) {
 // longCommand is left out and Long is set: the update step joins the
 // packages of a folder in one command, which is 11 KB for 300 packages, and
 // a cut command would be wrong to run. flare_update always gives it whole.
+// Step and Tier name the step that the command comes from (ruling R715): in
+// dry run 4 the first command fixed only flaws of tier list, and the agent
+// did not see that the critical flaw was in the next step.
 type firstCommand struct {
 	Folder  string `json:"folder"`
 	Command string `json:"command,omitempty"`
 	Long    bool   `json:"long,omitempty"`
+	Step    int    `json:"step"`
+	Tier    string `json:"tier,omitempty"`
+}
+
+// stepRef names the last step of a repo plan that holds a package of the
+// highest tier of the plan, when the first command does not come from it
+// (ruling R715). It gives no command: the steps run in plan order, because
+// a refresh step can need the update step before it (R465, R645), so the
+// agent gets the commands from flare_update or flare_repo_plan.
+type stepRef struct {
+	Folder     string `json:"folder"`
+	Step       int    `json:"step"`
+	Kind       string `json:"kind"`
+	Tier       string `json:"tier"`
+	HasCommand bool   `json:"has_command"`
+}
+
+// planStep is one step of a repo plan in flare_update, in place of the
+// actions of each package (ruling R717). Commands is empty when the step
+// has none, and also when Long is set: the commands of the step are longer
+// than longCommand together, and flare_repo_plan gives them.
+type planStep struct {
+	Step     int      `json:"step"`
+	Folder   string   `json:"folder"`
+	Kind     string   `json:"kind"`
+	Tier     string   `json:"tier,omitempty"`
+	Commands []string `json:"commands"`
+	Long     bool     `json:"long,omitempty"`
 }
 
 // longCommand is the longest first command that flare_updates gives, in
@@ -696,12 +730,33 @@ type firstCommand struct {
 // command is unsafe to run; flare_update gives the long one whole.
 const longCommand = 400
 
+// planStepsGiven is how many plan steps flare_update gives (ruling R717).
+// The steps are part of the update, which the budget loop of the handler
+// cannot cut (R479), so their number is capped here: a step with its folder
+// and a command of up to longCommand bytes is about 600 bytes.
+const planStepsGiven = 10
+
+// stepTierRank orders the tiers of plan steps. A tier that this code does
+// not know, or none (a plan of an older scan), ranks 0 and never names an
+// urgent step.
+var stepTierRank = map[string]int{finding.Hidden: 1, finding.List: 2, finding.Top: 3, finding.Notify: 4}
+
+// planOf reads the fix plan of a saved update, nil when it has none.
+func planOf(t map[string]json.RawMessage) []things.PlanFolder {
+	var plan []things.PlanFolder
+	_ = json.Unmarshal(t["plan"], &plan)
+	return plan
+}
+
 // addCounts adds to the agent's form of an update the number of its findings
 // and, for a repo, the number of steps of its plan and its first command
-// (ruling R449). The agent then sees the next command without the plan,
-// which flare_repo_plan gives. The scan output does not change: the app
-// reads the plan itself. It fails only for a Docker group that does not
-// decode, whose entry count would read as no entry.
+// (ruling R449), with the step it comes from, and the last step of the
+// highest tier of the plan when it is another one (R715). The steps are numbered from 1 over every folder of the
+// plan, in plan order, the same count as plan_steps. The agent then sees the
+// next command without the plan, which flare_repo_plan gives. The scan
+// output does not change: the app reads the plan itself. It fails only for a
+// Docker group that does not decode, whose entry count would read as no
+// entry.
 func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) error {
 	m["finding_count"] = len(keysOf(t))
 	if field(t, "kind") == things.KindDocker {
@@ -715,15 +770,30 @@ func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) error
 	if field(t, "kind") != things.KindRepo {
 		return nil
 	}
-	var plan []things.PlanFolder
-	_ = json.Unmarshal(t["plan"], &plan)
+	plan := planOf(t)
+	// The highest tier of the plan is the tier of its most urgent step: the
+	// scan gives each step the most urgent tier of its packages.
+	top := ""
+	for _, f := range plan {
+		for _, st := range f.Steps {
+			if stepTierRank[st.Tier] > stepTierRank[top] {
+				top = st.Tier
+			}
+		}
+	}
 	steps := 0
 	var first *firstCommand
+	var urgent *stepRef
 	for _, f := range plan {
-		steps += len(f.Steps)
 		for _, st := range f.Steps {
+			steps++
 			if first == nil && len(st.Commands) > 0 {
-				first = &firstCommand{Folder: f.Folder, Command: st.Commands[0]}
+				first = &firstCommand{Folder: f.Folder, Command: st.Commands[0], Step: steps, Tier: st.Tier}
+			}
+			// The last step of the highest tier, so that the steps up to
+			// and including it fix every flaw of that tier.
+			if top != "" && st.Tier == top {
+				urgent = &stepRef{Folder: f.Folder, Step: steps, Kind: st.Kind, Tier: st.Tier, HasCommand: len(st.Commands) > 0}
 			}
 		}
 	}
@@ -734,11 +804,45 @@ func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) error
 	if first != nil {
 		m["first_command"] = first
 	}
+	if urgent != nil && (first == nil || first.Step != urgent.Step) {
+		m["urgent_step"] = urgent
+	}
 	return nil
 }
 
-// update gives one update of the saved scan with its actions and its
-// findings, most urgent first, one page at a time.
+// planSteps gives the first planStepsGiven steps of a plan in plan order,
+// numbered as addCounts numbers them, and how many it left out.
+func planSteps(plan []things.PlanFolder) ([]planStep, int) {
+	out := []planStep{}
+	n := 0
+	for _, f := range plan {
+		for _, st := range f.Steps {
+			n++
+			if len(out) == planStepsGiven {
+				continue
+			}
+			p := planStep{Step: n, Folder: f.Folder, Kind: st.Kind, Tier: st.Tier, Commands: []string{}}
+			size := 0
+			for _, c := range st.Commands {
+				size += len(c)
+			}
+			if size > longCommand {
+				p.Long = true
+			} else {
+				p.Commands = append(p.Commands, st.Commands...)
+			}
+			out = append(out, p)
+		}
+	}
+	return out, n - len(out)
+}
+
+// stepsNote tells the agent where the actions of a repo went (R717).
+const stepsNote = "The actions of this repo repeat its plan steps, one for each package copy, so steps gives the plan steps in their place; flare_actions with this update_id gives the actions. Run the steps in order, because a step can need the one before it. flare_repo_plan gives the packages and notes of each step, the commands of a step marked long, and the steps after the first 10."
+
+// update gives one update of the saved scan with its actions, or the steps
+// of its plan for a repo with a plan (R717), and its findings, most urgent
+// first, one page at a time.
 func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	id := strings.TrimSpace(a.UpdateID)
 	if id == "" {
@@ -779,7 +883,20 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	actions := []json.RawMessage{}
 	_ = json.Unmarshal(t["actions"], &actions)
 	m["action_count"] = len(actions)
-	m["actions"] = actions[:min(len(actions), thingActions)]
+	// A repo with a plan gives its plan steps in place of its actions
+	// (ruling R717, which changes R447 for such a repo): in dry run 4 the
+	// 12 actions of one repo repeated its 2 steps, and one of them named a
+	// weaker command than the plan. The saved scan keeps the actions, which
+	// the app reads.
+	if plan := planOf(t); field(t, "kind") == things.KindRepo && len(plan) > 0 {
+		steps, left := planSteps(plan)
+		m["steps"], m["actions_left_out"], m["actions_note"] = steps, len(actions), stepsNote
+		if left > 0 {
+			m["steps_left_out"] = left
+		}
+	} else {
+		m["actions"] = actions[:min(len(actions), thingActions)]
+	}
 	if err := addCounts(m, t, true); err != nil {
 		return nil, err
 	}

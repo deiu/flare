@@ -637,7 +637,23 @@ func TestADirectWorkspacePackageNamesTheLineOfItsImporter(t *testing.T) {
 	}
 }
 
-func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
+// worktreeCopy is f found in the linked worktree tree of the repo main.
+func worktreeCopy(f finding.Finding, main, tree string) finding.Finding {
+	c := f.Component
+	d := *c.Dep
+	c.Dep = &d
+	c.Location = inventory.Location{Path: filepath.Join(tree, d.LockFile), Repo: tree, Group: main}
+	f.Component = c
+	f.Key = finding.Key(c, finding.KindVuln, f.VulnID)
+	return f
+}
+
+// TestTheEffortOfARepoFollowsItsPlan checks the effort of a repo: "One
+// command" only when the whole plan is one command (ruling R716, which
+// changes the rule of the repo fix plan design, section 3). An agent that
+// read "One command" ran the first command only, and the urgent flaw was in
+// the second step (dry run 4, P1).
+func TestTheEffortOfARepoFollowsItsPlan(t *testing.T) {
 	const repo = "/r/app"
 	update := fnd(dep(repo, "package-lock.json", "a", "1.0.0", direct), "CVE-1", feed.SeverityHigh, bump("1.0.1"))
 	refresh := fnd(dep(repo, "package-lock.json", "b", "1.0.0", indirect), "CVE-2", feed.SeverityHigh, bump("1.0.1"))
@@ -646,7 +662,13 @@ func TestARepoWithOnlyUpdatesIsOneCommand(t *testing.T) {
 		fs   []finding.Finding
 		want string
 	}{
-		{"updates and refreshes with commands", []finding.Finding{update, refresh}, EffortOneCommand},
+		{"one update with one command", []finding.Finding{update}, EffortOneCommand},
+		{"an update and a refresh, each with a command", []finding.Finding{update, refresh}, EffortUpdate},
+		{"one command in each of two folders", []finding.Finding{update,
+			fnd(dep(repo, "web/package-lock.json", "c", "1.0.0", direct), "CVE-9", feed.SeverityHigh, bump("1.0.1"))}, EffortUpdate},
+		// A linked worktree that needs the same steps folds into the main
+		// folder (R611), and the person runs the command in each copy.
+		{"one command in a folder and a worktree that folds into it", []finding.Finding{update, worktreeCopy(update, repo, "/r/wt")}, EffortUpdate},
 		{"a new major", []finding.Finding{update, fnd(dep(repo, "package-lock.json", "c", "1.0.0", direct), "CVE-3", feed.SeverityMedium, majorBump("2.0.0"))}, EffortCodeChange},
 		{"a refresh with no command", []finding.Finding{update,
 			fnd(dep(repo, "yarn.lock", "d", "1.0.0", inventory.DepInfo{DirectKnown: true, Yarn: inventory.YarnClassic}), "CVE-4", feed.SeverityMedium, bump("1.0.1"))}, EffortCodeChange},

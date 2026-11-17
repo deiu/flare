@@ -309,13 +309,15 @@ func TestFlareUpdateGivesItsFindingsMostUrgentFirst(t *testing.T) {
 			t.Errorf("the update has %s, want it left out", name)
 		}
 	}
-	var actions []finding.Action
-	var count, findings int
-	if json.Unmarshal(thing["actions"], &actions) != nil || len(actions) == 0 ||
-		json.Unmarshal(thing["action_count"], &count) != nil || count != len(actions) ||
+	// A repo with a plan gives its steps in place of its actions (R717).
+	var steps []planStep
+	var count, left, findings int
+	if json.Unmarshal(thing["steps"], &steps) != nil || len(steps) == 0 || thing["actions"] != nil ||
+		json.Unmarshal(thing["action_count"], &count) != nil || count == 0 ||
+		json.Unmarshal(thing["actions_left_out"], &left) != nil || left != count ||
 		json.Unmarshal(thing["finding_count"], &findings) != nil || findings != 5 {
-		t.Errorf("actions %s, action_count %s, finding_count %s; want the actions, their count and 5 findings",
-			thing["actions"], thing["action_count"], thing["finding_count"])
+		t.Errorf("steps %s, actions %s, action_count %s, actions_left_out %s, finding_count %s; want the steps, no action, the count left out and 5 findings",
+			thing["steps"], thing["actions"], thing["action_count"], thing["actions_left_out"], thing["finding_count"])
 	}
 	var total int
 	decode(t, r, "total", &total)
@@ -358,13 +360,26 @@ func TestFlareUpdateGivesItsFindingsMostUrgentFirst(t *testing.T) {
 	}
 }
 
-// TestFlareUpdateCutsTheActionsOfABigRepo checks ruling R447: a repo with an
-// action for each package gives thingActions of them and their count, and
-// flare_actions with the update ID gives all of them.
-func TestFlareUpdateCutsTheActionsOfABigRepo(t *testing.T) {
+// brewFinding is a finding of a Homebrew formula whose upgrade fixes it.
+func brewFinding(name, vuln string) finding.Finding {
+	c := inventory.Component{Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: name, Version: "1.0", SourceID: name,
+		Location: inventory.Location{Path: "/opt/homebrew/Cellar/" + name + "/1.0"}}
+	return withFix(finding.Finding{
+		Key: finding.Key(c, finding.KindVuln, vuln), Component: c, Kind: finding.KindVuln, VulnID: vuln, RecordID: vuln,
+		Aliases: []string{}, Summary: "A flaw in " + name + " lets a crafted file run code.",
+		Severity: feed.Severity{Level: feed.SeverityMedium}, Confidence: "certain", Reasons: []string{}, Tier: finding.List,
+		Proof: []string{"https://osv.dev/vulnerability/" + vuln},
+	}, "1.1", finding.Action{Type: finding.ActionBrewUpgrade, Title: "Upgrade " + name, Command: "brew upgrade " + name, Steps: []string{}})
+}
+
+// TestFlareUpdateCutsTheActionsOfABigUpdate checks ruling R447 for an update
+// that is not a repo with a plan (R717): one with an action for each
+// package gives thingActions of them and their count, and flare_actions with
+// the update ID gives all of them.
+func TestFlareUpdateCutsTheActionsOfABigUpdate(t *testing.T) {
 	var fs []finding.Finding
 	for i := range thingActions + 5 {
-		fs = append(fs, depFinding("/code/mono", fmt.Sprintf("pkg%02d", i), fmt.Sprintf("CVE-2026-2%03d", i), finding.List, feed.SeverityMedium))
+		fs = append(fs, brewFinding(fmt.Sprintf("formula%02d", i), fmt.Sprintf("CVE-2026-2%03d", i)))
 	}
 	o, _ := savedScan(t, fs)
 	c := startServer(t, o)
@@ -372,12 +387,12 @@ func TestFlareUpdateCutsTheActionsOfABigRepo(t *testing.T) {
 		Actions     []finding.Action `json:"actions"`
 		ActionCount int              `json:"action_count"`
 	}
-	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/code/mono"}), "update", &thing)
+	decode(t, c.tool("flare_update", map[string]any{"update_id": things.KindHomebrew}), "update", &thing)
 	if len(thing.Actions) != thingActions || thing.ActionCount <= thingActions {
 		t.Errorf("%d actions of %d, want %d and a higher count", len(thing.Actions), thing.ActionCount, thingActions)
 	}
 	var total int
-	decode(t, c.tool("flare_actions", map[string]any{"update_id": "repo|/code/mono"}), "total", &total)
+	decode(t, c.tool("flare_actions", map[string]any{"update_id": things.KindHomebrew}), "total", &total)
 	if total != len(fs) {
 		t.Errorf("flare_actions of the update has %d actions, want %d", total, len(fs))
 	}
@@ -393,7 +408,18 @@ func TestARepoUpdateNamesItsFirstCommand(t *testing.T) {
 		`{"folder":"/r/app/docs","steps":[{"kind":"other","commands":[]}]},` +
 		`{"folder":"/r/app/web","steps":[{"kind":"update","commands":["pnpm update 'a@1.0.1'","pnpm install"]},{"kind":"refresh","commands":["pnpm update b"]}]}]},` +
 		`{"id":"app|/Applications/Zed.app","kind":"app","finding_keys":["k3"]},` +
-		`{"id":"repo|/r/mono","kind":"repo","finding_keys":["k4"],"plan":[{"folder":"/r/mono","steps":[{"kind":"update","commands":["` + long + `"]}]}]}]`
+		`{"id":"repo|/r/mono","kind":"repo","finding_keys":["k4"],"plan":[{"folder":"/r/mono","steps":[{"kind":"update","commands":["` + long + `"]}]}]},` +
+		// The urgent step comes before the first command and has none: a
+		// malicious package to remove (R715).
+		`{"id":"repo|/r/mal","kind":"repo","finding_keys":["k5","k6"],"plan":[{"folder":"/r/mal","steps":[{"kind":"remove","tier":"notify","commands":[]},{"kind":"update","tier":"list","commands":["npm install 'c@1.0.1'"]}]}]},` +
+		// The urgent step is the last step of the highest tier, so that "run
+		// the steps up to and including it" fixes every flaw of that tier.
+		`{"id":"repo|/r/three","kind":"repo","finding_keys":["k7"],"plan":[` +
+		`{"folder":"/r/three/a","steps":[{"kind":"update","tier":"list","commands":["npm install 'd@1.0.1'"]}]},` +
+		`{"folder":"/r/three/b","steps":[{"kind":"update","tier":"notify","commands":["npm install 'e@1.0.1'"]}]},` +
+		`{"folder":"/r/three/c","steps":[{"kind":"refresh","tier":"notify","commands":["npm update 'f'"]}]}]},` +
+		`{"id":"repo|/r/later","kind":"repo","finding_keys":["k8"],"plan":[{"folder":"/r/later","steps":[` +
+		`{"kind":"update","tier":"notify","commands":["npm install 'g@1.0.1'"]},{"kind":"refresh","tier":"notify","commands":["npm update 'h'"]}]}]}]`
 	o := testOptions(t)
 	enable(t, o)
 	out := finding.NewOutput()
@@ -407,26 +433,238 @@ func TestARepoUpdateNamesItsFirstCommand(t *testing.T) {
 		FindingCount int           `json:"finding_count"`
 		PlanSteps    *int          `json:"plan_steps"`
 		FirstCommand *firstCommand `json:"first_command"`
+		UrgentStep   *stepRef      `json:"urgent_step"`
 	}
 	var list []small
 	decode(t, c.tool("flare_updates", nil), "updates", &list)
 	var one small
 	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/r/app"}), "update", &one)
-	wantFirst := firstCommand{Folder: "/r/app/web", Command: "pnpm update 'a@1.0.1'"}
+	// The steps are numbered over every folder, as plan_steps counts them
+	// (R715); this plan of an older scan has no tiers.
+	wantFirst := firstCommand{Folder: "/r/app/web", Command: "pnpm update 'a@1.0.1'", Step: 2}
 	for _, got := range []small{list[0], one} {
 		if got.FindingCount != 2 || got.PlanSteps == nil || *got.PlanSteps != 3 || got.FirstCommand == nil || *got.FirstCommand != wantFirst {
 			t.Errorf("repo update = %+v, want 2 findings, 3 plan steps and the first command %+v", got, wantFirst)
+		}
+	}
+	if list[0].UrgentStep != nil || list[2].UrgentStep != nil {
+		t.Errorf("urgent_step = %+v and %+v, want none for a plan with no tiers", list[0].UrgentStep, list[2].UrgentStep)
+	}
+	mal := list[3]
+	if f := mal.FirstCommand; f == nil || f.Step != 2 || f.Tier != finding.List {
+		t.Errorf("first_command = %+v, want step 2 of tier list", f)
+	}
+	if u := mal.UrgentStep; u == nil || *u != (stepRef{Folder: "/r/mal", Step: 1, Kind: things.StepRemove, Tier: finding.Notify}) {
+		t.Errorf("urgent_step = %+v, want the remove step 1 with no command", u)
+	}
+	for _, tt := range []struct {
+		got        small
+		first      int
+		wantUrgent stepRef
+	}{
+		{list[4], 1, stepRef{Folder: "/r/three/c", Step: 3, Kind: things.StepRefresh, Tier: finding.Notify, HasCommand: true}},
+		{list[5], 1, stepRef{Folder: "/r/later", Step: 2, Kind: things.StepRefresh, Tier: finding.Notify, HasCommand: true}},
+	} {
+		if f := tt.got.FirstCommand; f == nil || f.Step != tt.first {
+			t.Errorf("%s: first_command = %+v, want step %d", tt.got.ID, f, tt.first)
+		}
+		if u := tt.got.UrgentStep; u == nil || *u != tt.wantUrgent {
+			t.Errorf("%s: urgent_step = %+v, want %+v", tt.got.ID, u, tt.wantUrgent)
 		}
 	}
 	if app := list[1]; app.FindingCount != 1 || app.PlanSteps != nil || app.FirstCommand != nil {
 		t.Errorf("app update = %+v, want 1 finding and no plan fields", app)
 	}
 	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/r/mono"}), "update", &one)
-	if f := list[2].FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Long: true}) {
+	if f := list[2].FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Long: true, Step: 1}) {
 		t.Errorf("the long command in flare_updates = %+v, want only its folder and long", f)
 	}
-	if f := one.FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Command: long}) {
+	if f := one.FirstCommand; f == nil || *f != (firstCommand{Folder: "/r/mono", Command: long, Step: 1}) {
 		t.Errorf("the long command in flare_update = %+v, want it whole", f)
+	}
+}
+
+// indirectFinding is a finding of an indirect npm package of repo that
+// parent brings in, which the plan puts in its refresh step.
+func indirectFinding(repo, parent, name, vuln, tier, level string) finding.Finding {
+	f := depFinding(repo, name, vuln, tier, level)
+	f.Component.Dep = &inventory.DepInfo{LockFile: "package-lock.json", DirectKnown: true, Chain: []string{parent, name}}
+	f.Key = finding.Key(f.Component, finding.KindVuln, vuln)
+	f.Action.Title, f.Action.Command = "Refresh "+name+" to 1.0.1", "npm update '"+name+"'"
+	return f
+}
+
+// TestARepoUpdateNamesTheStepOfItsUrgentFlaw checks rulings R715 to R717
+// with the shape of dry run 4: the first command of the plan updates a
+// direct package of tier list, and the only notify flaw is in the refresh
+// step after it. The agent read "One command", ran the first command only,
+// and npm still said "1 critical" (P1). The plan order stays, because a
+// refresh step can need the update step before it (R465, R645).
+func TestARepoUpdateNamesTheStepOfItsUrgentFlaw(t *testing.T) {
+	const repo = "/code/web"
+	fs := []finding.Finding{
+		depFinding(repo, "vite", "CVE-2026-3001", finding.List, feed.SeverityMedium),
+		depFinding(repo, "postcss", "CVE-2026-3002", finding.List, feed.SeverityLow),
+		indirectFinding(repo, "express", "proxy-addr", "CVE-2026-3003", finding.Notify, feed.SeverityCritical),
+	}
+	o, _ := savedScan(t, fs)
+	c := startServer(t, o)
+	id := "repo|" + repo
+
+	var list []struct {
+		ID           string        `json:"id"`
+		Effort       things.Label  `json:"effort"`
+		FirstCommand *firstCommand `json:"first_command"`
+		UrgentStep   *stepRef      `json:"urgent_step"`
+	}
+	decode(t, c.tool("flare_updates", nil), "updates", &list)
+	if len(list) != 1 || list[0].ID != id {
+		t.Fatalf("updates = %+v, want the one repo", list)
+	}
+	got := list[0]
+	if got.Effort.Code == things.EffortOneCommand {
+		t.Errorf("effort = %q, but the plan has two commands", got.Effort.Code)
+	}
+	if f := got.FirstCommand; f == nil || f.Step != 1 || f.Tier != finding.List || f.Command != "npm install 'vite@1.0.1' 'postcss@1.0.1'" {
+		t.Errorf("first_command = %+v, want step 1 of tier list", f)
+	}
+	if u := got.UrgentStep; u == nil || *u != (stepRef{Folder: repo, Step: 2, Kind: things.StepRefresh, Tier: finding.Notify, HasCommand: true}) {
+		t.Errorf("urgent_step = %+v, want the refresh step 2 of tier notify", u)
+	}
+
+	var one struct {
+		Steps          []planStep        `json:"steps"`
+		Actions        []json.RawMessage `json:"actions"`
+		ActionCount    int               `json:"action_count"`
+		ActionsLeftOut int               `json:"actions_left_out"`
+		UrgentStep     *stepRef          `json:"urgent_step"`
+	}
+	decode(t, c.tool("flare_update", map[string]any{"update_id": id}), "update", &one)
+	want := []planStep{
+		{Step: 1, Folder: repo, Kind: things.StepUpdate, Tier: finding.List, Commands: []string{"npm install 'vite@1.0.1' 'postcss@1.0.1'"}},
+		{Step: 2, Folder: repo, Kind: things.StepRefresh, Tier: finding.Notify, Commands: []string{"npm update 'proxy-addr'"}},
+	}
+	if !reflect.DeepEqual(one.Steps, want) {
+		t.Errorf("steps = %+v, want %+v", one.Steps, want)
+	}
+	if one.Actions != nil || one.ActionCount == 0 || one.ActionsLeftOut != one.ActionCount {
+		t.Errorf("%d actions given, %d left out of %d; want none given and all counted", len(one.Actions), one.ActionsLeftOut, one.ActionCount)
+	}
+	if one.UrgentStep == nil || one.UrgentStep.Step != 2 {
+		t.Errorf("flare_update urgent_step = %+v, want step 2", one.UrgentStep)
+	}
+	var total int
+	decode(t, c.tool("flare_actions", map[string]any{"update_id": id}), "total", &total)
+	if total != len(fs) {
+		t.Errorf("flare_actions gives %d actions of the update, want one for each package, %d", total, len(fs))
+	}
+
+	// When the first command is in the urgent step, no urgent_step is given.
+	o2, _ := savedScan(t, []finding.Finding{depFinding(repo, "vite", "CVE-2026-3001", finding.Notify, feed.SeverityCritical),
+		indirectFinding(repo, "express", "proxy-addr", "CVE-2026-3003", finding.List, feed.SeverityLow)})
+	var same []struct {
+		FirstCommand *firstCommand `json:"first_command"`
+		UrgentStep   *stepRef      `json:"urgent_step"`
+	}
+	decode(t, startServer(t, o2).tool("flare_updates", nil), "updates", &same)
+	if len(same) != 1 || same[0].UrgentStep != nil || same[0].FirstCommand == nil || same[0].FirstCommand.Tier != finding.Notify {
+		t.Errorf("updates = %+v, want the first command of tier notify and no urgent_step", same)
+	}
+}
+
+// TestFlareUpdateOfAManyFolderRepoStaysInTheBudget checks the limits of
+// ruling R717: the steps that flare_update gives in place of the actions
+// are not a list that the budget loop can cut, so their number and the
+// length of their commands are capped, and the answer stays inside
+// answerBudget.
+func TestFlareUpdateOfAManyFolderRepoStaysInTheBudget(t *testing.T) {
+	const repo = "/code/mono"
+	var fs []finding.Finding
+	for i := range 30 {
+		for j := range 20 {
+			f := depFinding(repo, fmt.Sprintf("a-rather-long-package-name-%02d", j), fmt.Sprintf("CVE-2026-%02d%02d", i, j), finding.List, feed.SeverityMedium)
+			lock := fmt.Sprintf("packages/p%02d/package-lock.json", i)
+			f.Component.Location.Path, f.Component.Dep.LockFile = filepath.Join(repo, lock), lock
+			f.Key = finding.Key(f.Component, finding.KindVuln, f.VulnID)
+			fs = append(fs, f)
+		}
+	}
+	o, _ := savedScan(t, fs)
+	c := startServer(t, o)
+	r := c.tool("flare_update", map[string]any{"update_id": "repo|" + repo})
+	var one struct {
+		Steps        []planStep `json:"steps"`
+		PlanSteps    int        `json:"plan_steps"`
+		StepsLeftOut int        `json:"steps_left_out"`
+	}
+	decode(t, r, "update", &one)
+	if len(one.Steps) != planStepsGiven || one.StepsLeftOut != one.PlanSteps-planStepsGiven || one.PlanSteps != 30 {
+		t.Errorf("%d steps given, %d left out of %d; want %d given", len(one.Steps), one.StepsLeftOut, one.PlanSteps, planStepsGiven)
+	}
+	for _, st := range one.Steps {
+		if !st.Long || len(st.Commands) != 0 {
+			t.Errorf("step %d gives %d commands, long %v; want a long command left out", st.Step, len(st.Commands), st.Long)
+		}
+	}
+	body, err := json.Marshal(r.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) > answerBudget {
+		t.Errorf("the answer is %d bytes, over the budget of %d", len(body), answerBudget)
+	}
+}
+
+// TestFlareUpdateWithALongFirstCommandStaysInTheBudget checks the worst
+// case of the caps of ruling R717 with R449: a first command of 11 KB, which
+// flare_update gives whole, and 10 steps whose commands are just under the
+// long limit. The findings page is the only list that the budget loop can
+// cut, so the steps and the first command must leave room for it.
+func TestFlareUpdateWithALongFirstCommandStaysInTheBudget(t *testing.T) {
+	const repo = "/code/big"
+	var fs []finding.Finding
+	var keys []string
+	for i := range 30 {
+		f := depFinding(repo, fmt.Sprintf("pkg%02d", i), fmt.Sprintf("CVE-2026-4%03d", i), finding.List, feed.SeverityMedium)
+		fs, keys = append(fs, f), append(keys, f.Key)
+	}
+	first := "npm install " + strings.Repeat("'some-package-name@1.0.1' ", 11000/26)
+	near := "npm update " + strings.Repeat("'a-package-name' ", 22)
+	type step struct {
+		Kind     string   `json:"kind"`
+		Tier     string   `json:"tier"`
+		Commands []string `json:"commands"`
+	}
+	steps := []step{{"update", finding.List, []string{first}}}
+	for range planStepsGiven {
+		steps = append(steps, step{"refresh", finding.List, []string{near}})
+	}
+	thing := map[string]any{"id": "repo|" + repo, "kind": "repo", "name": "big", "finding_keys": keys,
+		"plan": []map[string]any{{"folder": repo, "steps": steps}}}
+	saved, err := json.Marshal([]any{thing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := testOptions(t)
+	enable(t, o)
+	out := finding.NewOutput()
+	out.Generated, out.Findings, out.Things = testNow, fs, saved
+	saveOutput(t, o, out)
+	r := startServer(t, o).tool("flare_update", map[string]any{"update_id": "repo|" + repo})
+	var one struct {
+		FirstCommand firstCommand `json:"first_command"`
+		Steps        []planStep   `json:"steps"`
+	}
+	decode(t, r, "update", &one)
+	if one.FirstCommand.Command != first || len(near) >= longCommand || len(one.Steps) != planStepsGiven || len(one.Steps[1].Commands) != 1 {
+		t.Fatalf("first command of %d bytes and %d steps, want the whole first command and %d steps", len(one.FirstCommand.Command), len(one.Steps), planStepsGiven)
+	}
+	body, err := json.Marshal(r.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) > answerBudget {
+		t.Errorf("the answer is %d bytes, over the budget of %d", len(body), answerBudget)
 	}
 }
 
@@ -1078,7 +1316,24 @@ func TestTheMCPAnswersLeaveOutTheRunThisInStepOfTheActionFolder(t *testing.T) {
 		groupedDep("beta", "CVE-2026-0002", "api"),
 	}
 	fs[1].Action.Steps = []string{finding.RunInStep("elsewhere"), "Commit the updated lock file."}
-	o, saved := savedScan(t, fs)
+	// The update is saved with no plan, as a scan of an older build saves
+	// it, so that flare_update gives its actions and not its plan steps
+	// (R717).
+	o := testOptions(t)
+	enable(t, o)
+	saved := outputOf(t, fs, testNow)
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(saved.Things, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range list {
+		delete(th, "plan")
+	}
+	var err error
+	if saved.Things, err = json.Marshal(list); err != nil {
+		t.Fatal(err)
+	}
+	saveOutput(t, o, saved)
 	c := startServer(t, o)
 
 	steps := func(a finding.Action) string { return strings.Join(a.Steps, "|") }
@@ -1111,10 +1366,18 @@ func TestTheMCPAnswersLeaveOutTheRunThisInStepOfTheActionFolder(t *testing.T) {
 		Actions []finding.Action
 	}
 	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/code/proj"}), "update", &upd)
+	web := 0
 	for _, a := range append([]finding.Action{upd.Action}, upd.Actions...) {
-		if a.Folder == "/code/proj/web" && steps(a) != wantAlpha {
+		if a.Folder != "/code/proj/web" {
+			continue
+		}
+		web++
+		if steps(a) != wantAlpha {
 			t.Errorf("flare_update: web action steps = %q, want %q", steps(a), wantAlpha)
 		}
+	}
+	if web == 0 {
+		t.Errorf("flare_update gives no action of the web folder: %+v", upd)
 	}
 
 	if got := steps(saved.Findings[0].Action); got != finding.RunInStep("web")+"|"+wantAlpha {

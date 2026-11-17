@@ -816,8 +816,10 @@ func sameAction(a, b finding.Action) bool {
 
 // effort returns the effort code of a thing (things design, section 3.3).
 // A repo takes its effort from its plan before anything else (repo fix plan
-// design, section 3): "One command" when the plan has only update and
-// refresh steps and each has a command, else "Code change". A remove step, a
+// design, section 3, as ruling R716 changes it): "One command" when the
+// plan has only update and refresh steps, each has a command, and the whole
+// plan is one command; "Update" when it has more commands; else "Code
+// change". A remove step, a
 // new major, a step with no command or a Go version step asks the person to
 // change code, and so does a pip step, whose fix is the pin in the requirements file
 // and which has only an optional check, no command (ruling R176). A repo
@@ -841,10 +843,18 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 		if onlyAdvisory {
 			return EffortCheckAdvisory
 		}
-		if oneCommand(plan) {
+		if !onlyUpdates(plan) {
+			return EffortCodeChange
+		}
+		// "One command" is true only when the plan holds one command in
+		// all: with more, an agent that ran the first command stopped
+		// before the urgent flaw of a later step (dry run 4, P1). A plan
+		// of more commands is still updates only, so it takes the words
+		// of an update (ruling R716).
+		if planCommands(plan) == 1 {
 			return EffortOneCommand
 		}
-		return EffortCodeChange
+		return EffortUpdate
 	}
 	switch a.Type {
 	case finding.ActionRelaunch:
@@ -885,11 +895,11 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 	return EffortUpdate
 }
 
-// oneCommand reports whether a plan has only update and refresh steps, each
+// onlyUpdates reports whether a plan has only update and refresh steps, each
 // with a command for every package, and no pip folder: the fix of a pip
 // folder is an edit of the requirements file, and its pip install -r is only
 // a check.
-func oneCommand(plan []PlanFolder) bool {
+func onlyUpdates(plan []PlanFolder) bool {
 	if len(plan) == 0 {
 		return false
 	}
@@ -905,6 +915,21 @@ func oneCommand(plan []PlanFolder) bool {
 		}
 	}
 	return true
+}
+
+// planCommands counts the commands of every step of every folder of a plan.
+// A go get step counts its go mod tidy, and a split pnpm step both of its
+// commands, because the person runs each of them. A folder runs its
+// commands once more for each linked worktree folded into it (SameIn,
+// R611), because each copy has its own lock file.
+func planCommands(plan []PlanFolder) int {
+	n := 0
+	for _, f := range plan {
+		for _, s := range f.Steps {
+			n += len(s.Commands) * (1 + len(f.SameIn))
+		}
+	}
+	return n
 }
 
 // tierRank and severityRank copy the orders of package finding, which does
