@@ -588,6 +588,11 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	fs = append(fs, eolFs...)
 	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.Key, b.Key) })
+	// A record title that names a bundled package or only another OS gets a
+	// note (R726, R727). Only the raw scan says which names a lock file
+	// lists, so the note is made on every scan and is never in a stored
+	// match; it changes no tier, so cacheVersion stays.
+	finding.ApplyRecordNotes(fs, comps, out.NotChecked)
 	// App updates get their steps from the apps shard, and the brew command
 	// from a cask folder of this Mac, before the findings are stored, so the
 	// stored findings, the things and flare_actions all read the same action

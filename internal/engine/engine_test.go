@@ -2188,3 +2188,41 @@ func TestTheCommandLineToolsStepsComeFromTheScanOfThisMac(t *testing.T) {
 		})
 	}
 }
+
+// A scan gives a finding the notes of its record title (R726, R727): a
+// record titled after a package that the component bundles, on Windows only,
+// gets both notes, and the other record of the same package gets none. The
+// title, the confidence and the tier stay as the rules give them.
+func TestRunGivesAFindingTheNotesOfItsRecordTitle(t *testing.T) {
+	repo := resolved(t, t.TempDir())
+	writeLodash(t, repo)
+	seq := t.TempDir()
+	const summary = "launch-editor: escapeCmdArgs() omits % escaping on Windows"
+	line := `{"op":"put","id":"GHSA-test-0001","vuln":{"id":"GHSA-test-0001","modified":"2024-03-02T00:00:00Z","kind":"vuln","summary":"` + summary + `","severity":{"level":"high","source":"osv"},` +
+		`"affected":[{"ecosystem":"npm","package":"lodash","ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"4.17.21"}]}],"action":{"type":"bump_dependency","fixed_versions":["4.17.21"]}}]}}`
+	if err := os.WriteFile(filepath.Join(seq, "npm.jsonl"), []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, codeOptions(t, builtFeed(t, "seq1", seq), repo))
+	var noted, plain int
+	for _, f := range out.Findings {
+		if f.Component.Name != "lodash" {
+			continue
+		}
+		if f.RecordID == "GHSA-test-0001" {
+			noted++
+			want := []string{finding.BundledNote("lodash", "launch-editor"), finding.OtherOSNote([]string{"Windows"}, true)}
+			if !slices.Equal(f.Notes, want) || f.Summary != summary || f.Confidence != "certain" {
+				t.Errorf("notes %q, title %q, confidence %q; want %q, the record title and certain", f.Notes, f.Summary, f.Confidence, want)
+			}
+			continue
+		}
+		plain++
+		if len(f.Notes) != 0 {
+			t.Errorf("finding %s has notes %q, want none", f.RecordID, f.Notes)
+		}
+	}
+	if noted != 1 || plain == 0 {
+		t.Fatalf("got %d noted and %d other lodash findings, want 1 and at least 1", noted, plain)
+	}
+}

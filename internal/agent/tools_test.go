@@ -276,7 +276,9 @@ func TestFlareUpdatesFiltersByWhenPlaceAndKind(t *testing.T) {
 // and its findings in brief form, most urgent first, one page at a time.
 // The brief form tells a finding whose data proves that no fix exists from
 // one whose data cannot say (fix_unknown, ruling R450), so an agent does
-// not tell the person "no fix yet" when Flare only cannot see the fix.
+// not tell the person "no fix yet" when Flare only cannot see the fix. It
+// also gives the notes of a finding (R726, R727), so an agent reads them
+// beside the title they explain.
 func TestFlareUpdateGivesItsFindingsMostUrgentFirst(t *testing.T) {
 	// The keys sort in another order than the urgency, so that the order of
 	// the answer is the urgency and not the key order of the saved update.
@@ -284,9 +286,11 @@ func TestFlareUpdateGivesItsFindingsMostUrgentFirst(t *testing.T) {
 	noFix.Fix = match.Fix{NoFix: true}
 	unknownFix := depFinding("/code/a", "pkg2", "CVE-2026-0102", finding.List, feed.SeverityMedium)
 	unknownFix.Fix = match.Fix{Unknown: true}
+	bundled := depFinding("/code/a", "pkg1", "CVE-2026-0101", finding.List, feed.SeverityHigh)
+	bundled.Notes = []string{finding.BundledNote("pkg1", "launch-editor")}
 	o, _ := savedScan(t, []finding.Finding{
 		noFix,
-		depFinding("/code/a", "pkg1", "CVE-2026-0101", finding.List, feed.SeverityHigh),
+		bundled,
 		unknownFix,
 		depFinding("/code/a", "pkg3", "CVE-2026-0103", finding.List, feed.SeverityHigh),
 		depFinding("/code/a", "zeta", "CVE-2026-0001", finding.Notify, feed.SeverityCritical),
@@ -326,12 +330,16 @@ func TestFlareUpdateGivesItsFindingsMostUrgentFirst(t *testing.T) {
 		// The page is read through its JSON field names, because they are
 		// what the agent reads.
 		var page []struct {
-			VulnID string `json:"vuln_id"`
+			VulnID string   `json:"vuln_id"`
+			Notes  []string `json:"notes"`
 			fix
 		}
 		decode(t, r, "findings", &page)
 		for _, b := range page {
 			vulns = append(vulns, b.VulnID)
+			if wantNotes := b.VulnID == "CVE-2026-0101"; (len(b.Notes) == 1) != wantNotes {
+				t.Errorf("%s: notes %q, want them only on the finding that has a note", b.VulnID, b.Notes)
+			}
 			if b.fix != wantFix[b.VulnID] {
 				t.Errorf("%s: fix_version %q, fix_unknown %v; want %+v", b.VulnID, b.Version, b.Unknown, wantFix[b.VulnID])
 			}

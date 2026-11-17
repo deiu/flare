@@ -60,6 +60,12 @@ type Finding struct {
 	// ApplyLockstep on the findings whose fix is in the line of the move
 	// (R718, R719); nil for every other finding.
 	Lockstep *Lockstep `json:"lockstep,omitempty"`
+	// Notes are sentences about this flaw alone that its record title calls
+	// for, set by ApplyRecordNotes (R726, R727): a package that the component
+	// bundles, or a summary that names only another OS. They change no
+	// confidence, tier or alert. Left out of the JSON when empty, so the
+	// schema stays 4.
+	Notes []string `json:"notes,omitempty"`
 	// Facts is what the tier was computed from. Marks and notifications
 	// compare it with an earlier scan (MoreUrgent). It is not part of the
 	// JSON, because its content is already shown by the fields above.

@@ -306,17 +306,21 @@ func completeOf(out finding.Output) bool {
 // (ruling R450), so an agent does not tell the person "no fix yet" when
 // Flare only cannot see the fixed versions.
 type brief struct {
-	Key        string        `json:"key"`
-	Title      string        `json:"title"`
-	Component  string        `json:"component"`
-	Version    string        `json:"version"`
-	VulnID     string        `json:"vuln_id"`
-	Tier       string        `json:"tier"`
-	Severity   string        `json:"severity"`
-	Confidence string        `json:"confidence"`
-	FixVersion string        `json:"fix_version"`
-	FixUnknown bool          `json:"fix_unknown,omitempty"`
-	Mark       *finding.Mark `json:"mark,omitempty"`
+	Key        string `json:"key"`
+	Title      string `json:"title"`
+	Component  string `json:"component"`
+	Version    string `json:"version"`
+	VulnID     string `json:"vuln_id"`
+	Tier       string `json:"tier"`
+	Severity   string `json:"severity"`
+	Confidence string `json:"confidence"`
+	FixVersion string `json:"fix_version"`
+	FixUnknown bool   `json:"fix_unknown,omitempty"`
+	// Notes explain the title of the finding (R726, R727): a package that
+	// the component bundles, or a summary that names only another OS. The
+	// brief form keeps them, because the title alone misleads an agent.
+	Notes []string      `json:"notes,omitempty"`
+	Mark  *finding.Mark `json:"mark,omitempty"`
 }
 
 func briefOf(f finding.Finding) brief {
@@ -327,7 +331,7 @@ func briefOf(f finding.Finding) brief {
 	return brief{
 		Key: f.Key, Title: title, Component: f.Component.Name, Version: f.Component.Version, VulnID: f.VulnID,
 		Tier: f.Tier, Severity: f.Severity.Level, Confidence: f.Confidence, FixVersion: f.Fix.Version,
-		FixUnknown: f.Fix.Unknown, Mark: f.Mark,
+		FixUnknown: f.Fix.Unknown, Notes: f.Notes, Mark: f.Mark,
 	}
 }
 
