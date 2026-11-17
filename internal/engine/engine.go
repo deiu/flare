@@ -643,7 +643,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		out.Errors = append(out.Errors, fmt.Sprintf("the end-of-life data of image tags could not be read, so their pull steps stay: %v", err))
 	}
 
-	covered := coverage(o, folders, clean, dockerCov, gaps, feedRes.missing)
+	// A browser folder that Flare may not list gives no error line, so the
+	// mac area stays clean; its place is left out here (ruling R709).
+	covered := withoutUnreadMac(coverage(o, folders, clean, dockerCov, gaps, feedRes.missing), out.NotChecked)
 	if err := storeFindings(db, fs, findingCoverage(covered, gaps, feedRes.missing)); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -1584,7 +1586,8 @@ func signalIDs(ms []match.Match) []string {
 // scan with NoSync covers nothing: the engine cannot know whether its stored
 // shards are current; FrozenFeed is the exception, because the dry run
 // scans the same stored records every time. It returns nil when nothing is
-// covered.
+// covered. The store narrows it with withoutUnreadMac, so that a browser
+// folder that Flare may not list keeps its stored rows (ruling R709).
 func coverage(o Options, folders inventory.Folders, clean map[string]bool, dock dockerCoverage, stale map[string]string, missing []string) func(area, path string) bool {
 	if o.NoSync {
 		return nil

@@ -75,8 +75,8 @@ func (e scanErrors) add(area, line string) {
 // The rules run in a fixed order, so that a thing with two problems always
 // shows the same reason: coverage, then the error lines, then the not
 // checked list, then the stale shards. A specific reason
-// (docker_not_running, folder_not_found, folder_not_readable or a not
-// checked reason) wins over scan_incomplete only inside its own rule.
+// (docker_not_running, a reason of keepsPlace or a not checked reason) wins
+// over scan_incomplete only inside its own rule.
 func checkedPlace(covered func(area, path string) bool, stale map[string]string, errs scanErrors, nc []inventory.NotChecked) func(t things.Thing) (ok bool, reason string) {
 	dockerOff := slices.ContainsFunc(nc, func(e inventory.NotChecked) bool {
 		return e.Reason == inventory.ReasonDockerNotRunning
@@ -101,7 +101,7 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 					// cloud folder that the walk did not enter: coverage
 					// leaves that folder out (rulings R290 and R293).
 					for _, e := range nc {
-						if (e.Reason == inventory.ReasonFolderNotFound || e.Reason == inventory.ReasonFolderNotReadable || e.Reason == inventory.ReasonCloudFolderNotWalked) && entryCovers(e, path) {
+						if keepsPlace(e.Reason) && entryCovers(e, path) {
 							return false, e.Reason
 						}
 					}
@@ -130,6 +130,55 @@ func checkedPlace(covered func(area, path string) bool, stale map[string]string,
 			}
 		}
 		return true, ""
+	}
+}
+
+// keepsPlace says whether a not checked reason names a place that the scan
+// did not read at all, so that the stored findings under it stay (rulings
+// R290, R292, R293 and R709). A thing there gets this reason, which tells
+// the person what to do, in place of scan_incomplete: for a code folder in
+// the branch of checkedPlace where coverage leaves the folder out, and for
+// a browser folder through blocksDone, because only the store leaves that
+// folder out (withoutUnreadMac). A check keeps the marks of a thing there
+// that the person ignored whole (placeUnread).
+func keepsPlace(reason string) bool {
+	switch reason {
+	case inventory.ReasonFolderNotFound, inventory.ReasonFolderNotReadable,
+		inventory.ReasonCloudFolderNotWalked, inventory.ReasonBrowserDataNotReadable:
+		return true
+	}
+	return false
+}
+
+// withoutUnreadMac narrows the coverage that the store uses: a path of the
+// mac area that is the location of a not checked entry with the reason
+// browser_data_not_readable, or under it (ruling R709), is not covered. A
+// scanner gives that entry for a browser folder that it could not list,
+// with no error line, so without this the mac area would be clean, and the
+// store would delete the stored findings, inputs and matches of the
+// extensions under that folder as fixed (hide-only-on-evidence). The things
+// step needs no such rule: checkedPlace keeps a thing under the entry
+// through blocksDone, with the same reason. The code area needs none either:
+// its unread folders are in Folders (ruling R292). A nil coverage stays nil,
+// because nil means that the scan covers nothing.
+func withoutUnreadMac(covered func(area, path string) bool, nc []inventory.NotChecked) func(area, path string) bool {
+	if covered == nil {
+		return nil
+	}
+	var unread []string
+	for _, e := range nc {
+		if e.Reason == inventory.ReasonBrowserDataNotReadable && filepath.IsAbs(e.Location) {
+			unread = append(unread, e.Location)
+		}
+	}
+	if len(unread) == 0 {
+		return covered
+	}
+	return func(area, path string) bool {
+		if area == AreaMac && slices.ContainsFunc(unread, func(loc string) bool { return path == loc || under(path, loc) }) {
+			return false
+		}
+		return covered(area, path)
 	}
 }
 

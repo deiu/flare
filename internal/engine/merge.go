@@ -210,7 +210,8 @@ func thingIDOf(f finding.Finding) string {
 // finding of the area: the area failed as a whole, Docker did not run (for
 // an image; a Dockerfile is read without Docker), or a chosen folder that
 // holds its path is gone, cannot be read or is a cloud folder that the walk
-// does not enter (rulings R290 and R293). The merge keeps the marks of a
+// does not enter, or a browser folder that holds it cannot be listed
+// (rulings R290, R293 and R709). The merge keeps the marks of a
 // thing ignored whole only for these; checkedPlace also gives the reasons
 // scan_incomplete and feed_stale, which do not keep them.
 func placeUnread(check finding.Output, area string, f finding.Finding) bool {
@@ -223,8 +224,8 @@ func placeUnread(check finding.Output, area string, f finding.Finding) bool {
 			if f.Component.Kind == inventory.KindImagePackage {
 				return true
 			}
-		case inventory.ReasonFolderNotFound, inventory.ReasonFolderNotReadable, inventory.ReasonCloudFolderNotWalked:
-			if overlaps(e.Location, f.Component.Location.Path) {
+		default:
+			if keepsPlace(e.Reason) && overlaps(e.Location, f.Component.Location.Path) {
 				return true
 			}
 		}

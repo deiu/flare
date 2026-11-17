@@ -12,11 +12,14 @@ public enum CouldNotCheck: Equatable, Sendable {
 
     /// The reason of a not checked code. A code that this app does not know
     /// reads as `other`, so a later engine reason still says "could not check".
+    /// A browser folder that macOS keeps Flare out of (ruling R709) is a
+    /// folder that Flare cannot read, and its words ("Allow access, then
+    /// check again.") are the step the person takes.
     init(code: String) {
         switch code {
         case "docker_not_running": self = .dockerOff
         case "folder_not_found": self = .folderGone
-        case "folder_not_readable": self = .folderUnreadable
+        case "folder_not_readable", "browser_data_not_readable": self = .folderUnreadable
         default: self = .other
         }
     }

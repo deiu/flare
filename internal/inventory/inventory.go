@@ -514,6 +514,14 @@ const (
 	// worktrees" is off (the default, ruling R659). A flaw on a branch
 	// reaches the main tree only through a merge, and Flare sees it then.
 	ReasonLinkedWorktree = "linked_worktree"
+	// ReasonBrowserDataNotReadable marks the data folder of a browser, or
+	// the extensions folder of one of its profiles, that Flare has no
+	// permission to list (ruling R709). Since macOS 27.2 the Chrome folder
+	// gives "operation not permitted" to a process without Full Disk Access.
+	// It is the browser form of folder_not_readable: the extensions in it
+	// were not checked, and their stored findings stay until Flare can read
+	// the folder.
+	ReasonBrowserDataNotReadable = "browser_data_not_readable"
 )
 
 // Reasons lists every reason code above. The MCP tool flare_not_checked
@@ -526,4 +534,5 @@ var Reasons = []string{
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
 	ReasonKernelHeaders, ReasonSourceLeftOut, ReasonImageNotPulled, ReasonLinkedWorktree,
+	ReasonBrowserDataNotReadable,
 }

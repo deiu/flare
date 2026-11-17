@@ -337,9 +337,7 @@ func chromeProfiles(chrome string, res *Result) []string {
 		// No Chrome means no folder, which is normal. A Chrome folder that
 		// cannot be read hides every profile, as an Extensions folder does
 		// for one profile (scanChrome), so it is reported the same way.
-		if !errors.Is(err, fs.ErrNotExist) {
-			res.Errors = append(res.Errors, chrome+": "+err.Error())
-		}
+		chromeNotRead(chrome, err, res)
 		return nil
 	}
 	var out []string
@@ -350,6 +348,28 @@ func chromeProfiles(chrome string, res *Result) []string {
 		}
 	}
 	return out
+}
+
+// chromeNotRead reports a Chrome folder that could not be listed. A folder
+// that is not there is normal and gives nothing. A folder that Flare has no
+// permission to list (its mode, or macOS privacy, which since macOS 27.2
+// keeps every process without Full Disk Access out of the Chrome folder) is
+// one not checked entry with the reason that tells the person what to do,
+// and no error line (ruling R709). fs.ErrPermission covers both EACCES and
+// EPERM. Any other error stays an error line "path: message", so the engine
+// keeps the things under it (ruling R87). The entry, like the error line,
+// gives no input, so the next scan lists the folder again.
+func chromeNotRead(dir string, err error, res *Result) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrPermission):
+		res.NotChecked = append(res.NotChecked, inventory.NotChecked{
+			Kind: inventory.KindExtension, Name: "Chrome extensions", Location: dir,
+			Reason: inventory.ReasonBrowserDataNotReadable,
+		})
+	default:
+		res.Errors = append(res.Errors, dir+": "+err.Error())
+	}
 }
 
 // chromeVersionDir is one `<version>_<n>` folder of an installed extension.
@@ -363,9 +383,7 @@ func scanChrome(profile string, cache inventory.Cache, res *Result) {
 		// normal. A folder that is there but cannot be read hides every
 		// extension of the profile, so it is reported: silence would read
 		// as no extensions (doubt-means-not-sure).
-		if !errors.Is(err, fs.ErrNotExist) {
-			res.Errors = append(res.Errors, extDir+": "+err.Error())
-		}
+		chromeNotRead(extDir, err, res)
 		return
 	}
 	type found struct {

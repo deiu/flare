@@ -959,6 +959,21 @@ On 2026-11-17 Chrome 157 had a card "Flare cannot tell which versions of Google 
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ak. Chrome data folder, please verify
+
+On 2026-11-17, on macOS 27.2, every scan gave the error line "mac: <home>/Library/Application Support/Google/Chrome: open ...: operation not permitted". macOS keeps every process that has no Full Disk Access out of the Chrome folder. Ruling R709 lists the folder as not checked with the reason `browser_data_not_readable` and gives no error line. The stored findings of the Chrome extensions stay, and their things are never done, until Flare can read the folder. The build used temporary folders only. No test read your Chrome folder or your engine database.
+
+Before the steps, install the new build. Do not give Flare Full Disk Access yet. Let one scan finish ("Scan now", or the scan at start).
+
+1. **No error line.** Open Settings, Health. The Last scan section has no error line about the Chrome folder.
+2. **The not checked group.** Health lists "Chrome extensions" under the sentence "Flare has no permission to read the Chrome data folder or the extensions folder of a Chrome profile, so Flare did not check the Chrome extensions there. Give Flare Full Disk Access in System Settings, Privacy & Security, or check the permissions of the folder, then scan again. Flare keeps its last problems until it can read the folder." Health does not say "Flare checked everything that it can check."
+3. **The bottom line.** The bottom line of the popover says nothing about the Chrome folder (my call in R709, so that the line can still show a ready update and "Notifications are off"). Tell the agent if you want a line there.
+4. **Full Disk Access.** In System Settings, Privacy & Security, Full Disk Access, turn on Flare. Then press "Scan now". Health no longer lists "Chrome extensions" as not checked, and no error line about the Chrome folder shows. Your Chrome extensions that Flare does not know are listed as "N Chrome extensions" under the reason that Flare does not know them, as before macOS 27.2.
+5. **An agent's scan.** Full Disk Access goes to the app that starts a process. Ask your agent to call `flare_scan`, then call `flare_not_checked`. Tell the agent whether "Chrome extensions" is still listed as not checked after step 4. If it is, the sentence names the wrong app for scans that an agent starts.
+6. **No Chrome extension card.** A card of a Chrome extension is not expected today: the product list has no Chrome extension, and the engine does not download the Chrome extension data (R709 names both). Tell the agent if you see one.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

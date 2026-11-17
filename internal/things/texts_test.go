@@ -39,6 +39,7 @@ func TestEveryReasonCodeHasASentence(t *testing.T) {
 		inventory.ReasonNoCodeFolders,
 		inventory.ReasonFolderNotFound,
 		inventory.ReasonFolderNotReadable,
+		inventory.ReasonBrowserDataNotReadable,
 		inventory.ReasonCloudFolderNotWalked,
 		inventory.ReasonScanBudget,
 		inventory.ReasonKernelHeaders,

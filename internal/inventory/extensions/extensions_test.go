@@ -233,37 +233,76 @@ func TestChromeEmptyExtensionsFolderHasAFingerprint(t *testing.T) {
 	}
 }
 
-// TestAnUnreadableFolderIsAnError checks each folder whose silent skip
-// would hide extensions that are there. The engine reads an error line
-// "path: message" as "this place was not checked" (ruling R87); with no line,
-// the things of those extensions would look done.
-func TestAnUnreadableFolderIsAnError(t *testing.T) {
+// TestAFolderThatCannotBeReadIsNotCheckedOrAnError checks each folder whose
+// silent skip would hide extensions that are there. A Chrome folder that
+// Flare has no permission to read (macOS privacy protects it on macOS 27.2)
+// is one not checked entry with its reason and no error line (ruling R709),
+// so the person sees what to do. Any other error stays an error line
+// "path: message", which the engine reads as "this place was not checked"
+// (ruling R87); with neither, the things of those extensions would look done.
+func TestAFolderThatCannotBeReadIsNotCheckedOrAnError(t *testing.T) {
 	chrome := filepath.Join("Library", "Application Support", "Google", "Chrome")
+	shut := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, "inside"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		if _, err := os.ReadDir(dir); err == nil {
+			t.Skip("this user can read a folder with no permissions (root)")
+		}
+	}
+	// file puts a file where the folder should be, so listing it fails with
+	// an error that is not about permission.
+	file := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tests := []struct {
-		name string
-		dir  string // the folder that cannot be read, under home
+		name       string
+		dir        string // the folder that cannot be read, under home
+		lose       func(t *testing.T, dir string)
+		notChecked bool // true: one not checked entry; false: one error line
 	}{
-		{"the Extensions folder of a Chrome profile", filepath.Join(chrome, "Default", "Extensions")},
-		{"the Chrome folder", chrome},
-		{"a VS Code extensions folder", filepath.Join(".vscode", "extensions")},
+		{"no permission for the Extensions folder of a Chrome profile", filepath.Join(chrome, "Default", "Extensions"), shut, true},
+		{"no permission for the Chrome folder", chrome, shut, true},
+		{"a file in place of the Extensions folder of a Chrome profile", filepath.Join(chrome, "Default", "Extensions"), file, false},
+		{"a file in place of the Chrome folder", chrome, file, false},
+		{"no permission for a VS Code extensions folder", filepath.Join(".vscode", "extensions"), shut, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			home := t.TempDir()
 			dir := filepath.Join(home, tt.dir)
-			if err := os.MkdirAll(filepath.Join(dir, "inside"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(dir, 0); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-			if _, err := os.ReadDir(dir); err == nil {
-				t.Skip("this user can read a folder with no permissions (root)")
-			}
+			tt.lose(t, dir)
 			res, _ := Scan(home, nil)
-			if len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0], dir+": ") {
-				t.Errorf("want one error line for %s, got %v", dir, res.Errors)
+			if !tt.notChecked {
+				if len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0], dir+": ") || len(res.NotChecked) != 0 {
+					t.Errorf("want one error line for %s and no not checked entry, got errors %v, not checked %+v", dir, res.Errors, res.NotChecked)
+				}
+				return
+			}
+			want := inventory.NotChecked{
+				Kind: inventory.KindExtension, Name: "Chrome extensions", Location: dir,
+				Reason: inventory.ReasonBrowserDataNotReadable,
+			}
+			if len(res.Errors) != 0 || len(res.NotChecked) != 1 || res.NotChecked[0] != want {
+				t.Errorf("want no error line and the not checked entry %+v, got errors %v, not checked %+v", want, res.Errors, res.NotChecked)
+			}
+			// The folder was not read, so no input stands for it: a cached
+			// input would tell the next scan that it was read.
+			for _, in := range res.Inputs {
+				if strings.HasPrefix(in.Path, dir) {
+					t.Errorf("input %s of the folder that was not read", in.Path)
+				}
 			}
 		})
 	}

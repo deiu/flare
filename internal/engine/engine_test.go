@@ -20,6 +20,7 @@ import (
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/docker"
+	"github.com/deiu/flare/internal/inventory/extensions"
 	"github.com/deiu/flare/internal/inventory/lockfiles"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/testfeed"
@@ -460,6 +461,177 @@ func TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo(t *testing.T) {
 			}
 			if !kept || reason != tc.reason {
 				t.Errorf("thing of the lost folder kept = %v with not checked %q, want kept with %s", kept, reason, tc.reason)
+			}
+		})
+	}
+}
+
+// chromeExtensionFeed builds the frozen feed with one more publish: a browser
+// extension product for the Chrome extension ID chromeExtID and a record
+// that affects its versions below 2.0. The engine of today never syncs the
+// flare-browser-extension shard on its own (neededShards sees no ecosystem
+// on a raw Chrome extension), so the test syncs it into the database before
+// the first scan with syncBrowserExtensionShard.
+func chromeExtensionFeed(t *testing.T) string {
+	t.Helper()
+	seq := t.TempDir()
+	files := map[string]string{
+		"mapping.jsonl": `{"op":"put","id":"testext","product":{"id":"testext","kind":"browser_extension","name":"Test Extension","extension_ids":["` + chromeExtID + `"],"version_scheme":"dotted","exact":true}}`,
+		"flare-browser-extension.jsonl": `{"op":"put","id":"CVE-2024-99901","vuln":{"id":"CVE-2024-99901","modified":"2024-05-10T00:00:00Z","kind":"vuln","summary":"A flaw in Test Extension","severity":{"level":"high","source":"cve.org"},` +
+			`"affected":[{"ecosystem":"Flare:browser-extension","package":"testext","ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}],"action":{"type":"update_app","fixed_versions":["2.0"]}}]}}`,
+	}
+	for name, line := range files {
+		if err := os.WriteFile(filepath.Join(seq, name), []byte(line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return builtFeed(t, "seq1", seq)
+}
+
+// chromeExtID is the ID of the Chrome extension of chromeExtensionFeed.
+const chromeExtID = "dddddddddddddddddddddddddddddddd"
+
+// syncBrowserExtensionShard stores the flare-browser-extension shard of the
+// feed of o in its database, as a sync that needed it would.
+func syncBrowserExtensionShard(t *testing.T, o Options) {
+	t.Helper()
+	if err := withDB(o, func(db *edb.DB) error {
+		trust, err := FeedTrust(o)
+		if err != nil {
+			return err
+		}
+		addr, err := FeedLocation(o, db)
+		if err != nil {
+			return err
+		}
+		need := feedsync.NeededShards([]string{feed.EcoBrowserExt})
+		_, err = feedsync.SyncFeed(context.Background(), db, addr, feedsync.Open, trust, need, t.TempDir(), testNow)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAChromeFolderThatCannotBeReadKeepsItsFindingsAndItsThing checks ruling
+// R709: since macOS 27.2 the Chrome data folder gives "operation not
+// permitted" to a process without Full Disk Access. When the Chrome folder,
+// or the Extensions folder of a profile, cannot be listed, the scan lists it
+// as not checked with the reason browser_data_not_readable and gives no
+// error line. Flare cannot see the extensions there, so their stored finding
+// stays and their thing stays in the list with that reason, never done
+// (hide-only-on-evidence, doubt-means-not-sure). "Check again" of the mac
+// area gives the thing the same reason in the check block, which the app
+// shows as "could not check" (R674).
+func TestAChromeFolderThatCannotBeReadKeepsItsFindingsAndItsThing(t *testing.T) {
+	chrome := filepath.Join("Library", "Application Support", "Google", "Chrome")
+	tests := []struct {
+		name string
+		dir  string // the folder that cannot be read, under home
+		// check makes the first scan one of the whole Mac and the second
+		// the check of the mac area that the app runs.
+		check bool
+	}{
+		{"the Chrome folder", chrome, false},
+		{"the Extensions folder of a profile", filepath.Join(chrome, "Default", "Extensions"), false},
+		{"the Chrome folder in a check", chrome, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			o := codeOptions(t, chromeExtensionFeed(t))
+			o.Areas = []string{AreaMac}
+			o.NoNotifyState = false
+			if tc.check {
+				o.Areas, o.Docker = nil, dockerStopped
+			}
+			syncBrowserExtensionShard(t, o)
+			ext := filepath.Join(o.Home, chrome, "Default", "Extensions", chromeExtID, "1.0_0")
+			if err := os.MkdirAll(ext, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ext, "manifest.json"), []byte(`{"version":"1.0"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			first := mustRun(t, at(o, 0))
+			if len(first.Findings) != 1 || len(first.Errors) != 0 {
+				t.Fatalf("first scan: findings %v, errors %q; want the one extension finding and no error", keysOf(first.Findings), first.Errors)
+			}
+			key := first.Findings[0].Key
+			list, _, _ := outThings(t, first)
+			thingID := ""
+			for _, th := range list {
+				if slices.Contains(th.FindingKeys, key) {
+					thingID = th.ID
+				}
+			}
+			if thingID == "" {
+				t.Fatalf("first scan: things %+v, want one that holds %s", list, key)
+			}
+
+			dir := filepath.Join(o.Home, tc.dir)
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(dir, 0o755) })
+			if _, err := os.ReadDir(dir); err == nil {
+				t.Skip("this user can read a folder with no permissions (root)")
+			}
+			var out finding.Output
+			if tc.check {
+				out = checkArea(t, o, 1, AreaMac)
+				if out.Check == nil || len(out.Check.Errors) != 0 || out.Check.NotChecked[thingID] != inventory.ReasonBrowserDataNotReadable {
+					t.Fatalf("check = %+v, want no error and the thing %s not checked with %s", out.Check, thingID, inventory.ReasonBrowserDataNotReadable)
+				}
+				// The merge keeps the saved thing as it was shown; the check
+				// block holds its reason.
+				list, _, _ := outThings(t, out)
+				if !slices.ContainsFunc(list, func(th things.Thing) bool { return th.ID == thingID }) {
+					t.Errorf("things = %+v, want the saved thing %s kept", list, thingID)
+				}
+			} else {
+				out = mustRun(t, at(o, 1))
+			}
+			// No error line and no failed area: the output is complete, and
+			// the not checked entry says what Flare did not check.
+			if len(out.Errors) != 0 || len(out.FailedAreas) != 0 {
+				t.Fatalf("errors = %q, failed areas = %v, want none", out.Errors, out.FailedAreas)
+			}
+			if !slices.ContainsFunc(out.NotChecked, func(e inventory.NotChecked) bool {
+				return e.Reason == inventory.ReasonBrowserDataNotReadable && e.Location == dir
+			}) {
+				t.Errorf("not checked = %+v, want the folder with %s", out.NotChecked, inventory.ReasonBrowserDataNotReadable)
+			}
+			if out.Texts[inventory.ReasonBrowserDataNotReadable] == "" {
+				t.Errorf("texts = %v, want the sentence of %s", out.Texts, inventory.ReasonBrowserDataNotReadable)
+			}
+			if _, ok := storedKeys(t, o)[key]; !ok {
+				t.Errorf("the stored finding of the extension was deleted")
+			}
+			// The input of the Extensions folder stays too, so that the next
+			// scan that can read the folder reuses it (R709).
+			extDir := filepath.Join(o.Home, chrome, "Default", "Extensions")
+			inputKept := false
+			if err := withDB(o, func(db *edb.DB) error {
+				_, ok, err := db.Input(extensions.KindExtension, extDir)
+				inputKept = ok
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if !inputKept {
+				t.Errorf("the stored input %s was deleted", extDir)
+			}
+			list, done, _ := outThings(t, out)
+			if len(done) != 0 {
+				t.Errorf("done = %+v, want none: Flare did not look at the extensions", done)
+			}
+			reason, kept := "", false
+			for _, th := range list {
+				if th.ID == thingID {
+					reason, kept = th.NotChecked, true
+				}
+			}
+			if !tc.check && (!kept || reason != inventory.ReasonBrowserDataNotReadable) {
+				t.Errorf("thing %s kept = %v with not checked %q, want kept with %s", thingID, kept, reason, inventory.ReasonBrowserDataNotReadable)
 			}
 		})
 	}
