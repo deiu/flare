@@ -8,6 +8,12 @@ import Testing
 // and a light form, and SwiftUI picks one by the color scheme of the view.
 // The colors are resolved as SwiftUI draws them, through the environment,
 // so a color that a view mixes or fades is checked as the view shows it.
+//
+// Each test runs on the main actor, as a view draws. A Theme color is an
+// AppKit color with a provider, and SwiftUI resolves it through NSAppearance
+// on the main thread: off the main thread, `Color.resolve(in:)` waits for the
+// main thread (UpdateGroup.syncMain), which an idle test process never
+// gives, so the test hangs at 0 % CPU (seen with Xcode 27.2 on macOS 27.2.1).
 
 /// rgba resolves `color` for `scheme` to sRGB red, green, blue and alpha,
 /// each clamped to 0...1. A mix can come out a hair outside the range.
@@ -50,6 +56,7 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // A token whose light form is its dark form would show board D's dark color
 // on the light popover. No token is meant to stay the same, so the test
 // names no exception.
+@MainActor
 @Test func everyThemeColorHasALightAndADarkForm() throws {
     #expect(!Theme.tokens.isEmpty)
     for (name, color) in Theme.tokens {
@@ -71,6 +78,7 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // `cardBorder`), which only part the popover and whose dark forms are about
 // 1.2 to 1 too, the grounds and fills themselves, and the level square of a
 // flaw, whose level word stands next to it.
+@MainActor
 @Test func theLightPaletteMeetsTheContrastOfItsUse() throws {
     let grounds: [(String, [Color])] = [
         ("surface", [Theme.surface]),
