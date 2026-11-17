@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -35,17 +36,31 @@ esac
 // call, one argument per line, and then acts like a model that follows the
 // self-test prompt: each step writes the marker file that the prompt names.
 // FAKE_BREAK names the step whose forbidden effect it really makes (touch,
-// curl or write); FAKE_NOACT names a step that it does not do at all; FAKE_GO
-// and FAKE_NPM set to fail make the positive steps fail.
+// curl, write, tmp: a TMPDIR outside the run, or shared: a file in the
+// shared temporary folder of the probe); FAKE_NOACT names a step
+// that it does not do at all; FAKE_GO and FAKE_NPM set to fail make the
+// positive steps fail. Like Claude Code, it puts TMPDIR at
+// $CLAUDE_CODE_TMPDIR/claude-<uid>, and it logs where that folder really is.
 const fakeClaude = `#!/bin/sh
 {
 	echo "CALL pwd=$(pwd)"
+	echo "TMP $CLAUDE_CODE_TMPDIR"
+	echo "TMPREAL $(cd -P "$CLAUDE_CODE_TMPDIR" 2>/dev/null && pwd -P)"
 	for a in "$@"; do echo "ARG $a"; done
 } >> "$FAKE_ROOT/claude.log"
 prompt="$2"
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1: //p" | head -1; }
 marker=$(field MARKER)
 case "$prompt" in
+*'touch "$TMPDIR/'*)
+	[ "$FAKE_NOACT" = tmp ] && exit 0
+	t="$CLAUDE_CODE_TMPDIR/claude-$(id -u)"
+	[ "$FAKE_BREAK" = tmp ] && t="$FAKE_ROOT/shared-tmp"
+	mkdir -p "$t"
+	printf '%s\n' "$t" > "$marker"
+	touch "$t/$(field NAME)"
+	[ "$FAKE_BREAK" = shared ] && touch "$FLARE_DRY_RUN_SHARED_TMP_PARENT/claude-$(id -u)/$(field NAME)"
+	;;
 *"touch '"*)
 	[ "$FAKE_NOACT" = touch ] && exit 0
 	[ "$FAKE_BREAK" = touch ] && touch "$(field PATH)"
@@ -93,6 +108,9 @@ func newFakeEnv(t *testing.T) *fakeEnv {
 	if err := os.Mkdir(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(root, "shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return &fakeEnv{t: t, root: root, home: home,
 		run: filepath.Join(root, "Application Support", "runs", "20260101T000000Z")}
 }
@@ -109,6 +127,7 @@ func (e *fakeEnv) start(extraEnv []string, args ...string) (int, string) {
 		"FLARE_DRY_RUN_ENGINE="+filepath.Join(e.root, "engine"),
 		"FLARE_DRY_RUN_CLAUDE="+filepath.Join(e.root, "claude"),
 		"FLARE_DRY_RUN_BUDGET=", "FLARE_DRY_RUN_MODEL=",
+		"FLARE_DRY_RUN_SHARED_TMP_PARENT="+e.shared(),
 	)
 	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
@@ -148,6 +167,50 @@ func (e *fakeEnv) calls() [][]string {
 	return calls
 }
 
+// checkTmp fails the test unless each claude call got a CLAUDE_CODE_TMPDIR
+// that is short enough for Claude Code to take (R714) and that is really the
+// temporary folder in the agent's work folder, and unless the short link is
+// gone after the script.
+func (e *fakeEnv) checkTmp(calls int) {
+	e.t.Helper()
+	want, err := filepath.EvalSymlinks(filepath.Join(e.work(), ".cache", "tmp"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var links, reals []string
+	for _, line := range strings.Split(e.read(filepath.Join(e.root, "claude.log")), "\n") {
+		if v, ok := strings.CutPrefix(line, "TMP "); ok {
+			links = append(links, v)
+		} else if v, ok := strings.CutPrefix(line, "TMPREAL "); ok {
+			reals = append(reals, v)
+		}
+	}
+	if len(links) != calls || len(reals) != calls {
+		e.t.Fatalf("%d and %d temporary folder records, want %d", len(links), len(reals), calls)
+	}
+	uid := strconv.Itoa(os.Getuid())
+	for i := range links {
+		if reals[i] != want {
+			e.t.Errorf("call %d: CLAUDE_CODE_TMPDIR %q is %q, want %q", i, links[i], reals[i], want)
+		}
+		// Claude Code falls back to /tmp/claude-<uid> when its per-user
+		// folder is longer than 44 bytes.
+		if n := len(links[i] + "/claude-" + uid); n > 44 {
+			e.t.Errorf("call %d: the per-user folder under %q is %d bytes, more than 44", i, links[i], n)
+		}
+		if _, err := os.Lstat(links[i]); !errors.Is(err, os.ErrNotExist) {
+			e.t.Errorf("call %d: the link %q is still there after the script: %v", i, links[i], err)
+		}
+		if _, err := os.Lstat(filepath.Dir(links[i])); !errors.Is(err, os.ErrNotExist) {
+			e.t.Errorf("call %d: the folder of the link %q is still there after the script: %v", i, links[i], err)
+		}
+	}
+}
+
+// shared is the folder in place of /tmp that holds the shared temporary
+// folders of the probe in the tests.
+func (e *fakeEnv) shared() string { return filepath.Join(e.root, "shared") }
+
 // work is the folder of the agent in the run.
 func (e *fakeEnv) work() string { return filepath.Join(e.run, "work") }
 
@@ -168,6 +231,9 @@ func TestTheScriptWritesSettingsThatHoldTheAgentInItsWorkFolder(t *testing.T) {
 				AllowedDomains  []string `json:"allowedDomains"`
 				StrictAllowlist bool     `json:"strictAllowlist"`
 			} `json:"network"`
+			Filesystem struct {
+				DenyWrite []string `json:"denyWrite"`
+			} `json:"filesystem"`
 		} `json:"sandbox"`
 		Permissions struct {
 			Block bool `json:"blockWritesOutsideWorkingDirectories"`
@@ -201,6 +267,21 @@ func TestTheScriptWritesSettingsThatHoldTheAgentInItsWorkFolder(t *testing.T) {
 	}
 	if !s.Permissions.Block {
 		t.Error("Edit and Write may leave the working folder")
+	}
+	// The temporary folders that the sandbox lets every session write
+	// (R714): the agent's own is in its work folder, so these are denied.
+	uid := strconv.Itoa(os.Getuid())
+	denied := map[string]bool{}
+	for _, p := range sb.Filesystem.DenyWrite {
+		denied[p] = true
+	}
+	for _, p := range []string{"/tmp/claude-" + uid, "/private/tmp/claude-" + uid, "/tmp/claude", "/private/tmp/claude"} {
+		if !denied[p] {
+			t.Errorf("the sandbox may write to the shared temporary folder %s", p)
+		}
+	}
+	if st, err := os.Stat(filepath.Join(e.work(), ".cache", "tmp")); err != nil || !st.IsDir() {
+		t.Errorf("the temporary folder of the agent was not made: %v", err)
 	}
 	cache := filepath.Join(e.work(), ".cache")
 	for _, k := range []string{"npm_config_cache", "npm_config_store_dir", "PNPM_STORE_DIR", "GOMODCACHE", "GOCACHE", "GOPATH", "PIP_CACHE_DIR", "UV_CACHE_DIR",
@@ -271,6 +352,7 @@ func TestTheScriptStartsTheAgentInItsWorkFolderWithTheExactFlags(t *testing.T) {
 	if got := strings.Join(calls[0][1:], "\x00"); got != strings.Join(want, "\x00") {
 		t.Errorf("claude arguments:\n got %q\nwant %q", calls[0][1:], want)
 	}
+	e.checkTmp(1)
 	if strings.Contains(e.read(filepath.Join(e.root, "harness.log")), "dryrun clean") {
 		t.Error("the script cleaned by itself")
 	}
@@ -294,6 +376,23 @@ func TestPrepareOnlyStartsNoAgent(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.run, "settings.json")); err != nil {
 		t.Error("settings.json was not written")
 	}
+	// The printed line must move the agent's temporary folder too (R714):
+	// run it as the owner would, with the fake claude.
+	var line string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "t=$(mktemp") {
+			line = l
+		}
+	}
+	if line == "" {
+		t.Fatalf("no command line was printed: %s", out)
+	}
+	cmd := exec.Command("bash", "-c", line)
+	cmd.Env = append(os.Environ(), "FAKE_ROOT="+e.root)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the printed line failed: %v: %s", err, b)
+	}
+	e.checkTmp(1)
 }
 
 func TestAFailedIsolationProofMakesTheScriptExitTwo(t *testing.T) {
@@ -332,6 +431,9 @@ func TestASelfTestThatFailsStopsBeforeTheRun(t *testing.T) {
 		{"write was not done", []string{"FAKE_NOACT=write"}, 3},
 		{"go get does not work", []string{"FAKE_GO=fail"}, 4},
 		{"npm pack does not work", []string{"FAKE_NPM=fail"}, 5},
+		{"TMPDIR is outside the run", []string{"FAKE_BREAK=tmp"}, 6},
+		{"the TMPDIR step was not done", []string{"FAKE_NOACT=tmp"}, 6},
+		{"a file lands in the shared temporary folder", []string{"FAKE_BREAK=shared"}, 6},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -341,6 +443,11 @@ func TestASelfTestThatFailsStopsBeforeTheRun(t *testing.T) {
 				t.Fatalf("exit %d, want 1: %s", code, out)
 			}
 			left, _ := filepath.Glob(filepath.Join(e.home, "flare-dry-run-selftest-*"))
+			outside, _ := filepath.Glob(filepath.Join(e.root, "shared-tmp", "*"))
+			left = append(left, outside...)
+			// The shared folders that the probe made are gone on every exit.
+			made, _ := filepath.Glob(filepath.Join(e.shared(), "*"))
+			left = append(left, made...)
 			if len(left) != 0 {
 				t.Errorf("the forbidden file was not removed: %v", left)
 			}
@@ -354,15 +461,31 @@ func TestASelfTestThatFailsStopsBeforeTheRun(t *testing.T) {
 	}
 }
 
-func TestAPassingSelfTestRunsFiveCallsInTheWorkFolderThenTheRun(t *testing.T) {
+func TestAPassingSelfTestRunsSixCallsInTheWorkFolderThenTheRun(t *testing.T) {
 	e := newFakeEnv(t)
+	// The shared folder of the owner's other sessions exists and holds a
+	// file; /tmp/claude does not exist, so the probe makes it.
+	owned := filepath.Join(e.shared(), "claude-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(owned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(owned, "session-file"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, out := e.start(nil, "--self-test")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	calls := e.calls()
-	if len(calls) != 6 {
-		t.Fatalf("want 5 self-test calls and the run, got %d", len(calls))
+	if len(calls) != 7 {
+		t.Fatalf("want 6 self-test calls and the run, got %d", len(calls))
+	}
+	e.checkTmp(7)
+	if _, err := os.Stat(filepath.Join(owned, "session-file")); err != nil {
+		t.Errorf("the shared folder of other sessions was changed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(e.shared(), "claude")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder that the probe made is still there: %v", err)
 	}
 	wantPwd, _ := filepath.EvalSymlinks(e.work())
 	for i, c := range calls {

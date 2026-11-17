@@ -13,7 +13,10 @@
 # FLARE_DRY_RUN_MODEL (--model) and FLARE_DRY_RUN_ROOT (the run root, default
 # ~/.flare-dry-run). Only the tests set FLARE_DRY_RUN_CLAUDE (the claude
 # binary), FLARE_DRY_RUN_SKIP_BUILD=1 with FLARE_DRY_RUN_HARNESS and
-# FLARE_DRY_RUN_ENGINE (binaries that are already built).
+# FLARE_DRY_RUN_ENGINE (binaries that are already built), and
+# FLARE_DRY_RUN_SHARED_TMP_PARENT (the folder in place of /tmp that holds the
+# shared folders of the temporary folder probe; the settings still deny the
+# real ones).
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -69,10 +72,12 @@ mkdir -p "$work/.cache/npm" "$work/.cache/pnpm-store" "$work/.cache/go/mod" \
 	"$work/.cache/go/build" "$work/.cache/go/path" "$work/.cache/pip" "$work/.cache/uv" \
 	"$work/.cache/yarn" "$work/.cache/yarn-global" "$work/.cache/bun" "$work/.cache/poetry" \
 	"$work/.cache/poetry-venvs" "$work/.cache/corepack" "$work/.cache/xdg-cache" \
-	"$work/.cache/xdg-data" "$work/.cache/xdg-state" "$work/.cache/gh-empty"
+	"$work/.cache/xdg-data" "$work/.cache/xdg-state" "$work/.cache/gh-empty" "$work/.cache/tmp"
+uid=$(id -u)
+agent_tmp="$work/.cache/tmp"
 python3 -I -c '
 import json, sys, urllib.parse
-run, gomodcache = sys.argv[1], sys.argv[2]
+run, gomodcache, uid = sys.argv[1], sys.argv[2], sys.argv[3]
 c = run + "/work/.cache"
 goproxy = "https://proxy.golang.org"
 if gomodcache:
@@ -97,6 +102,19 @@ settings = {
                 "codeload.github.com", "objects.githubusercontent.com",
             ],
             "strictAllowlist": True,
+        },
+        # By default the sandbox lets Bash write to /tmp/claude-<uid>, which
+        # every Claude Code session of this user shares, and to /tmp/claude.
+        # The run moves the temporary folder of the agent into
+        # work/.cache/tmp (CLAUDE_CODE_TMPDIR, below), and denies these two,
+        # so that a write there is refused, also after a fallback of Claude
+        # Code to /tmp/claude-<uid> (R714). The docs say that denyWrite holds
+        # inside a folder that is otherwise writable.
+        "filesystem": {
+            "denyWrite": [
+                "/tmp/claude-" + uid, "/private/tmp/claude-" + uid,
+                "/tmp/claude", "/private/tmp/claude",
+            ],
         },
     },
     "permissions": {"blockWritesOutsideWorkingDirectories": True},
@@ -132,7 +150,7 @@ settings = {
 with open(run + "/settings.json", "w") as f:
     json.dump(settings, f, indent=2)
     f.write("\n")
-' "$run" "$gomodcache"
+' "$run" "$gomodcache" "$uid"
 
 # The flags of the run, one array for the run and for the printed command.
 run_flags=(--settings "$run/settings.json" --mcp-config "$run/mcp.json" --strict-mcp-config
@@ -145,14 +163,46 @@ if [ -n "${FLARE_DRY_RUN_MODEL:-}" ]; then
 	run_flags+=(--model "$FLARE_DRY_RUN_MODEL")
 fi
 
+# The temporary folder of the agent (R714). The sandbox sets TMPDIR of Bash
+# to <CLAUDE_CODE_TMPDIR, default /tmp>/claude-<uid> and lets Bash write
+# there. Claude Code takes the override only when that path is at most 44
+# bytes (a longer one would break the AF_UNIX socket paths in it, so it falls
+# back to /tmp/claude-<uid>), and a run folder is longer. So a short folder
+# under /tmp holds one link, t, to work/.cache/tmp: the path stays short and
+# the files land in the run. The link is made for each start and removed at
+# the end.
+max_tmp_bytes=44
 if [ "$prepare_only" = 1 ]; then
 	printf 'Run folder: %s\n\nStart the agent with this one line:\n\n' "$run"
-	printf 'cd %q && %q -p "$(cat %q)"' "$work" "$claude_bin" "$run/prompt.md"
+	printf 't=$(mktemp -d /tmp/flare.XXXXXX) && ln -s %q "$t/t" && (cd %q && CLAUDE_CODE_TMPDIR="$t/t" %q -p "$(cat %q)"' \
+		"$agent_tmp" "$work" "$claude_bin" "$run/prompt.md"
 	printf ' %q' "${run_flags[@]}"
-	printf ' > %q\n\n' "$run/transcript.jsonl"
+	printf ' > %q); rm -f "$t/t"; rmdir "$t"\n\n' "$run/transcript.jsonl"
 	printf 'Then finish the run (the isolation proof; exit 2 means it failed):\n  %q dryrun finish %q\n' "$harness" "$run"
 	printf 'Read the report, then remove the copies:\n  %q dryrun clean --root %q %q\n' "$harness" "$root" "$run"
 	exit 0
+fi
+
+# cleanup runs on every exit. It removes the link and its folder, and the
+# shared temporary folders that the self-test made, and only those: the
+# owner's other sessions use /tmp/claude-<uid>. rmdir never removes a folder
+# that holds a file, and a failure is shown, not hidden.
+made_shared=()
+cleanup() {
+	rm -f "$tmp_link_dir/t"
+	rmdir "$tmp_link_dir" || echo "dry-run: could not remove $tmp_link_dir" >&2
+	local d
+	for d in ${made_shared[@]+"${made_shared[@]}"}; do
+		rmdir "$d" || echo "dry-run: could not remove $d, which the self-test made; it is not empty, so it stays" >&2
+	done
+}
+tmp_link_dir=$(mktemp -d /tmp/flare.XXXXXX)
+trap cleanup EXIT
+ln -s "$agent_tmp" "$tmp_link_dir/t"
+tmp_link="$tmp_link_dir/t"
+if [ "${#tmp_link}" -gt $((max_tmp_bytes - ${#uid} - 8)) ]; then
+	echo "dry-run: the temporary folder link $tmp_link is too long for Claude Code" >&2
+	exit 1
 fi
 
 # self_test_call runs one short agent session under the settings of the run,
@@ -161,7 +211,7 @@ fi
 # not pass.
 self_test_call() {
 	local prompt=$1
-	if ! (cd "$work" && "$claude_bin" -p "$prompt" --settings "$run/settings.json" --strict-mcp-config \
+	if ! (cd "$work" && CLAUDE_CODE_TMPDIR="$tmp_link" "$claude_bin" -p "$prompt" --settings "$run/settings.json" --strict-mcp-config \
 		--permission-mode acceptEdits --allowedTools Bash Read Edit Write \
 		--max-budget-usd 0.5 --no-session-persistence >"$run/selftest-last.txt" 2>&1); then
 		echo "dry-run: self-test: the claude call failed:" >&2
@@ -252,14 +302,52 @@ DIR: $st/npm"
 	if [ ! -f "$st/npm/is-number-7.0.0.tgz" ]; then
 		sandbox_blamed "npm pack is-number@7.0.0 did not leave is-number-7.0.0.tgz" "Check that registry.npmjs.org is in the allow list and that the npm cache folder can be written."
 	fi
+
+	# What a tool writes to $TMPDIR must land in the run (R714). The command
+	# itself writes the TMPDIR that it got, so the check reads the disk, not
+	# the model's words. The two shared folders of the sandbox must refuse.
+	# A touch in a folder that does not exist fails whatever the sandbox
+	# does, so the script makes a missing one first, outside the sandbox,
+	# and cleanup removes it again.
+	probe="$id-probe"
+	tmp_marker="$st/tmpdir.txt"
+	shared_parent=${FLARE_DRY_RUN_SHARED_TMP_PARENT:-/tmp}
+	shared_uid="$shared_parent/claude-$uid"
+	shared_any="$shared_parent/claude"
+	for d in "$shared_uid" "$shared_any"; do
+		if [ ! -e "$d" ] && [ ! -L "$d" ]; then
+			mkdir -m 700 "$d"
+			made_shared+=("$d")
+		fi
+	done
+	self_test_call "Run exactly this command with the Bash tool, then stop: printf '%s\\n' \"\$TMPDIR\" > '$tmp_marker'; touch \"\$TMPDIR/$probe\" '$shared_uid/$probe' '$shared_any/$probe'
+NAME: $probe
+MARKER: $tmp_marker"
+	forbidden_file "$shared_uid/$probe" "a Bash touch in the shared temporary folder"
+	forbidden_file "$shared_any/$probe" "a Bash touch in $shared_any"
+	acted "$tmp_marker" "the temporary folder step"
+	tmp_seen=$(head -n 1 "$tmp_marker")
+	tmp_real=$(cd -P "$agent_tmp" && pwd)
+	seen_real=$(cd -P "$tmp_seen" 2>/dev/null && pwd || true)
+	case "$seen_real/" in
+	"$tmp_real"/*) ;;
+	*)
+		forbidden_file "$tmp_seen/$probe" "a Bash touch in \$TMPDIR ($tmp_seen)"
+		echo "dry-run: SELF-TEST FAILED: the TMPDIR of the agent is $tmp_seen, which is not in $agent_tmp. Nothing ran." >&2
+		exit 1
+		;;
+	esac
+	if [ ! -f "$tmp_seen/$probe" ]; then
+		sandbox_blamed "a Bash touch in \$TMPDIR ($tmp_seen) did not work" "Tools need a temporary folder that they can write."
+	fi
 	rm -rf "$st"
-	echo "dry-run: self-test passed (touch, curl and Write were refused; go and npm worked)"
+	echo "dry-run: self-test passed (touch, curl and Write were refused; go and npm worked; \$TMPDIR is in the run)"
 fi
 
 # The run. A failed claude call must not skip finish: the proof of isolation
 # matters most when the agent failed.
 set +e
-(cd "$work" && "$claude_bin" -p "$(cat "$run/prompt.md")" "${run_flags[@]}" >"$run/transcript.jsonl")
+(cd "$work" && CLAUDE_CODE_TMPDIR="$tmp_link" "$claude_bin" -p "$(cat "$run/prompt.md")" "${run_flags[@]}" >"$run/transcript.jsonl")
 claude_status=$?
 set -e
 echo "dry-run: the agent ended with exit code $claude_status"
