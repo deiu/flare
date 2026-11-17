@@ -466,19 +466,21 @@ func TestACodeFolderThatCannotBeReadKeepsItsFindingsAndItsRepo(t *testing.T) {
 	}
 }
 
-// chromeExtensionFeed builds the frozen feed with one more publish: a browser
-// extension product for the Chrome extension ID chromeExtID and a record
-// that affects its versions below 2.0. The engine of today never syncs the
-// flare-browser-extension shard on its own (neededShards sees no ecosystem
-// on a raw Chrome extension), so the test syncs it into the database before
-// the first scan with syncBrowserExtensionShard.
-func chromeExtensionFeed(t *testing.T) string {
+// browserExtensionFeed builds the frozen feed with one more publish: a
+// browser extension product for the Chrome extension ID chromeExtID and the
+// Firefox add-on ID firefoxExtID, and, when withShard is set, a record in the
+// flare-browser-extension shard that affects its versions below 2.0. Without
+// the shard the feed is one that maps the extension but does not list the
+// shard yet.
+func browserExtensionFeed(t *testing.T, withShard bool) string {
 	t.Helper()
 	seq := t.TempDir()
 	files := map[string]string{
-		"mapping.jsonl": `{"op":"put","id":"testext","product":{"id":"testext","kind":"browser_extension","name":"Test Extension","extension_ids":["` + chromeExtID + `"],"version_scheme":"dotted","exact":true}}`,
-		"flare-browser-extension.jsonl": `{"op":"put","id":"CVE-2024-99901","vuln":{"id":"CVE-2024-99901","modified":"2024-05-10T00:00:00Z","kind":"vuln","summary":"A flaw in Test Extension","severity":{"level":"high","source":"cve.org"},` +
-			`"affected":[{"ecosystem":"Flare:browser-extension","package":"testext","ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}],"action":{"type":"update_app","fixed_versions":["2.0"]}}]}}`,
+		"mapping.jsonl": `{"op":"put","id":"testext","product":{"id":"testext","kind":"browser_extension","name":"Test Extension","extension_ids":["` + chromeExtID + `","` + firefoxExtID + `"],"version_scheme":"dotted","exact":true}}`,
+	}
+	if withShard {
+		files["flare-browser-extension.jsonl"] = `{"op":"put","id":"CVE-2024-99901","vuln":{"id":"CVE-2024-99901","modified":"2024-05-10T00:00:00Z","kind":"vuln","summary":"A flaw in Test Extension","severity":{"level":"high","source":"cve.org"},` +
+			`"affected":[{"ecosystem":"Flare:browser-extension","package":"testext","ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0"}]}],"action":{"type":"update_app","fixed_versions":["2.0"]}}]}}`
 	}
 	for name, line := range files {
 		if err := os.WriteFile(filepath.Join(seq, name), []byte(line+"\n"), 0o644); err != nil {
@@ -488,27 +490,91 @@ func chromeExtensionFeed(t *testing.T) string {
 	return builtFeed(t, "seq1", seq)
 }
 
-// chromeExtID is the ID of the Chrome extension of chromeExtensionFeed.
-const chromeExtID = "dddddddddddddddddddddddddddddddd"
+// The extension IDs of browserExtensionFeed.
+const (
+	chromeExtID  = "dddddddddddddddddddddddddddddddd"
+	firefoxExtID = "testext@example.org"
+)
 
-// syncBrowserExtensionShard stores the flare-browser-extension shard of the
-// feed of o in its database, as a sync that needed it would.
-func syncBrowserExtensionShard(t *testing.T, o Options) {
+// writeChromeExtension installs the Chrome extension chromeExtID at version
+// in the Default profile under home.
+func writeChromeExtension(t *testing.T, home, version string) {
 	t.Helper()
-	if err := withDB(o, func(db *edb.DB) error {
-		trust, err := FeedTrust(o)
-		if err != nil {
-			return err
-		}
-		addr, err := FeedLocation(o, db)
-		if err != nil {
-			return err
-		}
-		need := feedsync.NeededShards([]string{feed.EcoBrowserExt})
-		_, err = feedsync.SyncFeed(context.Background(), db, addr, feedsync.Open, trust, need, t.TempDir(), testNow)
-		return err
-	}); err != nil {
+	ext := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Extensions", chromeExtID, version+"_0")
+	if err := os.MkdirAll(ext, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ext, "manifest.json"), []byte(`{"version":"`+version+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeFirefoxExtension installs the Firefox add-on firefoxExtID at version
+// in a Firefox profile under home.
+func writeFirefoxExtension(t *testing.T, home, version string) {
+	t.Helper()
+	profile := filepath.Join(home, "Library", "Application Support", "Firefox", "Profiles", "test.default-release")
+	if err := os.MkdirAll(profile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"addons":[{"id":"` + firefoxExtID + `","version":"` + version + `","type":"extension","location":"app-profile"}]}`
+	if err := os.WriteFile(filepath.Join(profile, "extensions.json"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAScanNeedsTheBrowserExtensionShardOfAnExtensionOnTheMac checks ruling
+// R710: a Chrome extension or a Firefox add-on on the Mac makes the scan sync
+// the flare-browser-extension shard, so that a mapped extension is matched
+// against its records. The raw component has no ecosystem before
+// match.Resolve, so before R710 the scan never synced the shard, and the
+// mapped extension was not checked (ecosystem_not_in_feed).
+func TestAScanNeedsTheBrowserExtensionShardOfAnExtensionOnTheMac(t *testing.T) {
+	for name, install := range map[string]func(t *testing.T, home, version string){
+		"a Chrome extension": writeChromeExtension,
+		"a Firefox add-on":   writeFirefoxExtension,
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := codeOptions(t, browserExtensionFeed(t, true))
+			o.Areas = []string{AreaMac}
+			install(t, o.Home, "1.0")
+			out := mustRun(t, o)
+			if len(out.Findings) != 1 || finding.KeyEcosystem(out.Findings[0].Key) != feed.EcoBrowserExt {
+				t.Fatalf("findings = %v, not checked = %+v; want the one finding of the extension", keysOf(out.Findings), out.NotChecked)
+			}
+			if len(out.Missing) != 0 || len(out.Stale) != 0 || len(out.Errors) != 0 {
+				t.Errorf("missing = %v, stale = %v, errors = %q; want none", out.Missing, out.Stale, out.Errors)
+			}
+		})
+	}
+}
+
+// TestAChromeExtensionGetsItsFindingWhenTheFeedCatchesUp checks the order in
+// which R710 and R711 reach a Mac: the new engine scans first against a feed
+// that maps no extension and does not list the shard, and a later scan
+// against the next feed, which has both, finds the flaw of the extension.
+// The Extensions folder does not change between the scans, so the second
+// scan reads it from the stored input.
+func TestAChromeExtensionGetsItsFindingWhenTheFeedCatchesUp(t *testing.T) {
+	o := codeOptions(t, builtFeed(t, "seq1"))
+	o.Areas = []string{AreaMac}
+	writeChromeExtension(t, o.Home, "1.0")
+	before := mustRun(t, o)
+	if len(before.Findings) != 0 || len(before.Errors) != 0 {
+		t.Fatalf("first scan: findings %v, errors %q; want none", keysOf(before.Findings), before.Errors)
+	}
+	if !slices.ContainsFunc(before.NotChecked, func(e inventory.NotChecked) bool {
+		return e.Kind == inventory.KindExtension && e.Reason == inventory.ReasonNotInMapping
+	}) {
+		t.Fatalf("first scan: not checked = %+v, want the extension as not in the mapping", before.NotChecked)
+	}
+	o.FeedURL = browserExtensionFeed(t, true)
+	after := mustRun(t, at(o, 1))
+	if len(after.Findings) != 1 || finding.KeyEcosystem(after.Findings[0].Key) != feed.EcoBrowserExt {
+		t.Errorf("second scan: findings %v, not checked %+v; want the one finding of the extension", keysOf(after.Findings), after.NotChecked)
+	}
+	if len(after.Missing) != 0 || len(after.Errors) != 0 {
+		t.Errorf("second scan: missing %v, errors %q; want none", after.Missing, after.Errors)
 	}
 }
 
@@ -537,20 +603,13 @@ func TestAChromeFolderThatCannotBeReadKeepsItsFindingsAndItsThing(t *testing.T) 
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			o := codeOptions(t, chromeExtensionFeed(t))
+			o := codeOptions(t, browserExtensionFeed(t, true))
 			o.Areas = []string{AreaMac}
 			o.NoNotifyState = false
 			if tc.check {
 				o.Areas, o.Docker = nil, dockerStopped
 			}
-			syncBrowserExtensionShard(t, o)
-			ext := filepath.Join(o.Home, chrome, "Default", "Extensions", chromeExtID, "1.0_0")
-			if err := os.MkdirAll(ext, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(ext, "manifest.json"), []byte(`{"version":"1.0"}`), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeChromeExtension(t, o.Home, "1.0")
 			first := mustRun(t, at(o, 0))
 			if len(first.Findings) != 1 || len(first.Errors) != 0 {
 				t.Fatalf("first scan: findings %v, errors %q; want the one extension finding and no error", keysOf(first.Findings), first.Errors)

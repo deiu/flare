@@ -1,5 +1,6 @@
-// Package mapping loads the curated product list that connects Mac apps and
-// runtimes to the vendor, product and CPE strings used in CVE records.
+// Package mapping loads the curated product list that connects Mac apps,
+// runtimes and browser extensions to the vendor, product and CPE strings
+// used in CVE records.
 package mapping
 
 import (

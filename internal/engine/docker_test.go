@@ -211,38 +211,46 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 
 // TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem checks ruling R36: a stale
 // or missing package shard keeps the stored findings of its ecosystem and no
-// other; only a stale shard that every finding uses turns coverage off.
+// other; only a stale shard that every finding uses turns coverage off. The
+// browser extension shard is not one of those (ruling R710).
 func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 	const (
 		npmKey    = "vuln|npm|lodash|/r:package-lock.json|4.17.20|CVE-2021-23337"
 		debianKey = "vuln|Debian:12|openssl|sha256:d1|3.0.11-1~deb12u2|CVE-2024-5535"
+		extPath   = "/h/Extensions/" + chromeExtID
+		extKey    = "vuln|Flare:browser-extension|testext|" + extPath + "|1.0|CVE-2024-99901"
 	)
-	clean := map[string]bool{AreaCode: true, AreaDocker: true}
+	clean := map[string]bool{AreaMac: true, AreaCode: true, AreaDocker: true}
 	dock := dockerCoverage{images: true}
 	repo := resolved(t, t.TempDir())
 	o := Options{Folders: []string{repo}}
 	tests := []struct {
-		name            string
-		stale           map[string]string
-		missing         []string
-		wantNil         bool
-		wantNPM, wantDb bool // whether each stored finding may be deleted
+		name                     string
+		stale                    map[string]string
+		missing                  []string
+		wantNil                  bool
+		wantNPM, wantDb, wantExt bool // whether each stored finding may be deleted
 	}{
-		{"a stale npm shard keeps only npm findings", map[string]string{"npm": "hash"}, nil, false, false, true},
-		{"a missing Ubuntu shard keeps nothing else", map[string]string{"ubuntu-24.04": "not in the feed"}, []string{"ubuntu-24.04"}, false, true, true},
-		{"a missing kev shard covers nothing", map[string]string{"kev": "not in the feed"}, []string{"kev"}, true, false, false},
-		{"a missing severity shard covers nothing", map[string]string{"severity": "not in the feed"}, []string{"severity"}, true, false, false},
-		{"a stale epss shard covers nothing", map[string]string{"epss": "hash"}, nil, true, false, false},
-		{"a stale flare shard covers nothing", map[string]string{"flare-macapp": "hash"}, nil, true, false, false},
+		{"a stale npm shard keeps only npm findings", map[string]string{"npm": "hash"}, nil, false, false, true, true},
+		{"a missing Ubuntu shard keeps nothing else", map[string]string{"ubuntu-24.04": "not in the feed"}, []string{"ubuntu-24.04"}, false, true, true, true},
+		{"a missing kev shard covers nothing", map[string]string{"kev": "not in the feed"}, []string{"kev"}, true, false, false, false},
+		{"a missing severity shard covers nothing", map[string]string{"severity": "not in the feed"}, []string{"severity"}, true, false, false, false},
+		{"a stale epss shard covers nothing", map[string]string{"epss": "hash"}, nil, true, false, false, false},
+		{"a stale flare shard covers nothing", map[string]string{"flare-macapp": "hash"}, nil, true, false, false, false},
 		// Without the eol data every end-of-life finding would read as fixed
 		// (ruling R36b).
-		{"a missing eol shard covers nothing", map[string]string{"eol": "not in the feed"}, []string{"eol"}, true, false, false},
-		{"a missing flare shard keeps only its own findings", map[string]string{"flare-macapp": "not in the feed"}, []string{"flare-macapp"}, false, true, true},
+		{"a missing eol shard covers nothing", map[string]string{"eol": "not in the feed"}, []string{"eol"}, true, false, false, false},
+		{"a missing flare shard keeps only its own findings", map[string]string{"flare-macapp": "not in the feed"}, []string{"flare-macapp"}, false, true, true, true},
+		// Only the findings of browser extensions read their shard, so a
+		// stale one keeps only them, as a stale package shard does. A scan
+		// needs it as soon as the Mac has a browser extension, also when the
+		// database never held it (ruling R710).
+		{"a stale browser extension shard keeps only its own findings", map[string]string{"flare-browser-extension": "hash"}, nil, false, true, true, false},
 		// The apps shard is guidance only: no finding depends on it, so a
 		// feed without it, or a failed sync of it, still clears every fixed
 		// finding (R508).
-		{"a missing apps shard keeps the coverage", map[string]string{"apps": "not in the feed"}, []string{"apps"}, false, true, true},
-		{"a stale apps shard keeps the coverage", map[string]string{"apps": "hash"}, nil, false, true, true},
+		{"a missing apps shard keeps the coverage", map[string]string{"apps": "not in the feed"}, []string{"apps"}, false, true, true, true},
+		{"a stale apps shard keeps the coverage", map[string]string{"apps": "hash"}, nil, false, true, true, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,6 +269,9 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 			}
 			if g := got(debianKey, AreaDocker, ""); g != tc.wantDb {
 				t.Errorf("Debian image finding covered = %v, want %v", g, tc.wantDb)
+			}
+			if g := got(extKey, AreaMac, extPath); g != tc.wantExt {
+				t.Errorf("browser extension finding covered = %v, want %v", g, tc.wantExt)
 			}
 		})
 	}

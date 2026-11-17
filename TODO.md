@@ -80,7 +80,13 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 - Built on 2026-11-17: a Chrome folder that the extension scan has no permission to list gives the not checked reason `browser_data_not_readable` and no error line; the engine store keeps the stored findings and inputs under it (`withoutUnreadMac`), and the things there keep the reason and are never done (`blocksDone`); Check again says "could not check". Ruling R709, in `docs/superpowers/rulings.md`, section "Chrome data folder (2026-11-17)".
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4ak (steps 1 to 6; step 4 needs Full Disk Access for Flare).
-- Left (each a change of its own): `neededShards` never asks for the shard `flare-browser-extension` (a Chrome extension has no ecosystem before `match.Resolve`), and `mapping/products.yaml` has no `browser_extension` product, so no Chrome extension gives a finding today; a Firefox folder that Flare cannot read is skipped with no word (`firefoxProfiles`, `regularFile`).
+- Left (each a change of its own): a Firefox folder that Flare cannot read is skipped with no word (`firefoxProfiles`, `regularFile`). Fixed on 2026-11-17 by R710 and R711 (section 3h): `neededShards` did not ask for the shard `flare-browser-extension`, and `mapping/products.yaml` had no `browser_extension` product.
+
+## 3h. Browser extension data: built, waiting for the owner's check
+
+- Built on 2026-11-17: a scan syncs the shard `flare-browser-extension` when the Mac has a Chrome extension or a Firefox add-on (`neededShards`), and a stale one keeps only the findings of browser extensions (`globalShard`). `mapping/products.yaml` has 16 `browser_extension` products, with the source of each ID in a comment. Rulings R710 and R711, in `docs/superpowers/rulings.md`, section "Browser extension data (2026-11-17)". The golden case `browser-extension-on-chrome` tests the conversion.
+- **Owner:** after the next run of the feed workflow, `make app`, `make install`, then `docs/QA.md` section 4al.
+- Left (each a change of its own): the card names an extension by its product ID ("Update hoppscotch-extension to 0.35"; a Low record, such as those of Dark Reader, gives no card); an update of an extension has no steps; a Firefox version with letters is not comparable with the same numbers without letters; Edge and Safari extensions are not scanned; the records of LastPass, 1Password, MetaMask and other extensions are "n/a" with no CPE, so no mapping can reach them.
 
 ## 4. The owner's checks and the watch list
 

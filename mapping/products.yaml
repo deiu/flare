@@ -1,4 +1,5 @@
-# Product mapping: connects Mac apps and runtimes to the names used in CVE records.
+# Product mapping: connects Mac apps, runtimes and browser extensions to the names
+# used in CVE records.
 # The pipeline only processes CVE List records for products in this file, and it
 # publishes this file to the engine.
 #
@@ -12,7 +13,9 @@
 #                  maps an installed formula to the entry only when the Homebrew
 #                  advisories have no record for that formula, and every such
 #                  finding is "not sure", because a formula can carry patches.
-#   extension_ids  Browser extension IDs (browser_extension kind).
+#   extension_ids  Browser extension IDs (browser_extension kind): the Chrome Web Store ID
+#                  (32 letters a to p) and the Firefox add-on ID as Firefox writes it in
+#                  extensions.json. One entry applies its records to every ID it lists.
 #   cve_products   Vendor and product strings as written in CVE records (case-insensitive).
 #   cpes           CPE prefixes of the form cpe:2.3:<a|o|h>:<vendor>:<product>: (with
 #                  the final colon, so that cpe:2.3:a:google:chrome: does not match
@@ -20,7 +23,8 @@
 #   version_scheme How versions compare: semver or dotted.
 #   exact          true only after the vendor/product strings are confirmed against real CVE data.
 #                  Products that share a bundle ID must all be exact: false.
-#   exposed        internet_content if the app handles untrusted internet content; else omit.
+#   exposed        internet_content if the app or extension handles untrusted internet
+#                  content; else omit.
 #   self_updates   true if the app updates itself.
 #   engine         chromium or gecko: the browser engine the app ships. The Flare engine
 #                  scan then also checks the browser engine version against the records of
@@ -311,3 +315,215 @@ products:
       - {vendor: "SQLite", product: "SQLite"}
     version_scheme: dotted
     exact: true
+
+  # Chrome extensions and Firefox add-ons (ruling R711). The CVE List names
+  # few of them with a vendor and product: most records of extensions such as
+  # LastPass, 1Password, MetaMask or Grammarly are "n/a" with no CPE, so no
+  # entry can reach them. Each entry below has every record of its pair about
+  # the extension, with a usable version range or list (checked with the
+  # converter on the CVE List of 2026-11-17). An entry lists only the browser
+  # that its records name when they name one, because the engine applies a
+  # record to every ID of its entry. An entry whose Chrome and Firefox builds
+  # have different version lines is exact: false, so its matches are not
+  # sure. An extension reads web pages, so most of its flaws are reachable
+  # from a page, and all entries are exposed: internet_content (a builder
+  # call). The source of each ID is above its entry
+  # (read 2026-11-17); a Firefox ID is the guid of the addons.mozilla.org
+  # API, addons.mozilla.org/api/v5/addons/addon/<slug>/.
+
+  # Chrome: adblockplus.org/en/download. The record is for Chrome only, so
+  # the Firefox add-on is left out.
+  - id: adblock-plus
+    kind: browser_extension
+    name: Adblock Plus
+    extension_ids: [cfhdojbkjhnklbpkdaibdccddilifddb]
+    cve_products:
+      - {vendor: "eyeo", product: "Adblock Plus"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the Chrome Web Store link in CVE-2026-48294. Chrome only.
+  - id: adobe-acrobat-extension
+    kind: browser_extension
+    name: Adobe Acrobat extension
+    extension_ids: [efaidnbmnnnibpcajpcglclefindmkaj]
+    cve_products:
+      - {vendor: "Adobe", product: "Adobe Acrobat PDF Extension (Chrome)"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome and Firefox (slug auth-helper): the README of
+  # github.com/Authenticator-Extension/Authenticator.
+  - id: authenticator-extension
+    kind: browser_extension
+    name: Authenticator
+    extension_ids: [bhghoamapcdpbohphigoooaddinpkbai, authenticator@mymindstorm]
+    cve_products:
+      - {vendor: "Authenticator-Extension", product: "Authenticator"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the README of github.com/Exafunction/codeium-chrome. The Chrome
+  # Web Store no longer shows the extension, but a Mac can still have it.
+  - id: codeium-chrome
+    kind: browser_extension
+    name: Codeium
+    extension_ids: [hobjkcpmjhlegmobgonaagepfckjkceh]
+    cve_products:
+      - {vendor: "Exafunction", product: "codeium-chrome"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome and Firefox (slug darkreader): the README of
+  # github.com/darkreader/darkreader.
+  - id: dark-reader
+    kind: browser_extension
+    name: Dark Reader
+    extension_ids: [eimadpbcbfnmbkopoojfekhnkhdbieeh, addon@darkreader.org]
+    cve_products:
+      - {vendor: "darkreader", product: "darkreader"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the store link on www.freighter.app (the store now names it
+  # Varial Wallet, by freighterdevs@stellar.org). The record names the
+  # Chrome extension, so the Firefox add-on is left out.
+  - id: freighter
+    kind: browser_extension
+    name: Freighter
+    extension_ids: [bcacfldlkkdogcmkkibnjlakofdplcbk]
+    cve_products:
+      - {vendor: "stellar", product: "freighter"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome and Firefox (slug hoppscotch): the README of
+  # github.com/hoppscotch/hoppscotch-extension.
+  - id: hoppscotch-extension
+    kind: browser_extension
+    name: Hoppscotch Browser Extension
+    extension_ids: [amknoiejhlmhancpahfcfcfhllgkpbld, postwoman-firefox@postwoman.io]
+    cve_products:
+      - {vendor: "hoppscotch", product: "hoppscotch-extension"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Firefox: the add-on "Livemarks" (slug livemarks), whose homepage on
+  # addons.mozilla.org is github.com/nt1m/livemarks.
+  - id: livemarks
+    kind: browser_extension
+    name: Livemarks
+    extension_ids: ["{c5867acc-54c9-4074-9574-04d8818d53e8}"]
+    cve_products:
+      - {vendor: "nt1m", product: "livemarks"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the Chrome Web Store page of the ID (name "McAfee WebAdvisor",
+  # publisher McAfee, LLC). The record is for the Chrome and Edge
+  # extensions. exact is false: the pair names the whole WebAdvisor product,
+  # not only the extension.
+  - id: mcafee-webadvisor-extension
+    kind: browser_extension
+    name: McAfee WebAdvisor extension
+    extension_ids: [fheoggkfdfchfphceeifdbepaooicaho]
+    cve_products:
+      - {vendor: "McAfee", product: "McAfee WebAdvisor"}
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content
+
+  # Chrome: the README of github.com/ttop32/MouseTooltipTranslator. The
+  # record names the Chrome extension.
+  - id: mouse-tooltip-translator
+    kind: browser_extension
+    name: Mouse Tooltip Translator
+    extension_ids: [hmigninkgibhdckiaphhmbgcghochdjc]
+    cve_products:
+      - {vendor: "ttop32", product: "MouseTooltipTranslator"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Firefox: the addons.mozilla.org link in CVE-2026-120627 (slug
+  # private-internet-access-ext). Firefox only.
+  - id: pia-firefox-extension
+    kind: browser_extension
+    name: Private Internet Access extension
+    extension_ids: ["{3e4d2037-d300-4e95-859d-3cba866f46d3}"]
+    cve_products:
+      - {vendor: "Private Internet Access", product: "Firefox extension"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the Chrome Web Store page of the ID (name "Secure Exam Proctor",
+  # publisher hello@proctorio.com). The record names the Chrome extension.
+  - id: proctorio
+    kind: browser_extension
+    name: Proctorio
+    extension_ids: [fpmapakogndmenjcfoajifaaonnkpkei]
+    cve_products:
+      - {vendor: "Proctorio", product: "Secure Exam Proctor Extension"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome and Firefox (slug react-devtools): packages/react-devtools-
+  # extensions/README.md of github.com/facebook/react.
+  - id: react-devtools
+    kind: browser_extension
+    name: React Developer Tools
+    extension_ids: [fmkadmapgofadopljbjfkapdkoienihi, "@react-devtools"]
+    cve_products:
+      - {vendor: "Meta", product: "React Developer Tools Extension"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the Chrome Web Store page of the ID ("Securly for Chromebooks",
+  # by securly.com, version 3.0.7, the version that the records name).
+  - id: securly-chromebooks
+    kind: browser_extension
+    name: Securly for Chromebooks
+    extension_ids: [iheobagjkfklnlikgihanlhcddjoihkg]
+    cve_products:
+      - {vendor: "Securly", product: "Securly Chrome Extension"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome: the Chrome Web Store badge in the README of
+  # github.com/gorhill/uBlock (the store removed it on 2026-08-31, but a Mac
+  # can still have it). Firefox: slug ublock-origin, from the same README.
+  - id: ublock-origin
+    kind: browser_extension
+    name: uBlock Origin
+    extension_ids: [cjpalhdlnbpafiamejdnhcphjbkeiagm, uBlock0@raymondhill.net]
+    cve_products:
+      - {vendor: "gorhill", product: "uBlock Origin"}
+    version_scheme: dotted
+    exact: true
+    exposed: internet_content
+
+  # Chrome and Firefox (slug vue-js-devtools): packages/docs/src/guide/
+  # installation.md of github.com/vuejs/devtools-v6. exact is false: the two
+  # builds have different version lines (8.2.1 on Chrome, 7.7.7 on Firefox on
+  # 2026-11-17), so a bound of one build may be wrong for the other.
+  - id: vue-devtools
+    kind: browser_extension
+    name: Vue.js devtools
+    extension_ids: [nhdogjmejiglipccpnnnanhbledajbpd, "{5caff8cc-3d2e-4110-a88a-003cc85b3858}"]
+    cve_products:
+      - {vendor: "Vue.js", product: "Vue.js devtools"}
+    version_scheme: dotted
+    exact: false
+    exposed: internet_content

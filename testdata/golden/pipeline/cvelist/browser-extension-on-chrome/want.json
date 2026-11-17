@@ -1,0 +1,49 @@
+{
+  "CVE": "CVE-2026-7686",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2026-7686",
+    "CNA": {
+      "level": "medium",
+      "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N/E:P/RL:O/RC:C",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-browser-extension": {
+      "id": "CVE-2026-7686",
+      "modified": "2026-05-04T15:02:41.096Z",
+      "kind": "vuln",
+      "summary": "A vulnerability was found in eyeo Adblock Plus up to 4.36.2 on Chrome. Affected by this vulnerability is the function postMessage of the file premium.preload.js of the component Legacy Premium…",
+      "severity": {
+        "level": "medium",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N/E:P/RL:O/RC:C",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:browser-extension",
+          "package": "adblock-plus",
+          "versions": [
+            "4.36.0",
+            "4.36.1",
+            "4.36.2"
+          ],
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2026-7686",
+        "https://vuldb.com/vuln/360856",
+        "https://adblockplus.org/en/download"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

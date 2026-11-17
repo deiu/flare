@@ -1403,11 +1403,19 @@ func parseStoredManifest(env []byte) (feed.Manifest, error) {
 }
 
 // neededShards returns the shards that the components need.
+//
+// A Chrome extension or a Firefox add-on gets its ecosystem only from the
+// mapping, in match.Resolve, which runs after the sync. The records of every
+// such extension are in one shard, so any extension with no ecosystem needs
+// that shard (ruling R710). A VS Code extension has its ecosystem already.
 func neededShards(comps []inventory.Component) []string {
 	ecos := map[string]bool{}
 	for _, c := range comps {
-		if c.Ecosystem != "" {
+		switch {
+		case c.Ecosystem != "":
 			ecos[c.Ecosystem] = true
+		case c.Kind == inventory.KindExtension:
+			ecos[feed.EcoBrowserExt] = true
 		}
 	}
 	return feedsync.NeededShards(slices.Sorted(maps.Keys(ecos)))
@@ -1573,7 +1581,8 @@ func signalIDs(ms []match.Match) []string {
 // Docker is stopped keeps the image findings.
 //
 // A stale shard whose data every finding uses (kev, epss, severity, mapping,
-// eol, and the flare-* shards) covers nothing, because its old data may be why a
+// eol, and the flare-* shards except flare-browser-extension, R710) covers
+// nothing, because its old data may be why a
 // finding is gone; findingCoverage handles a stale package shard and a stale
 // distro signal shard (epss-debian and the others), which only the findings
 // of one distro use, so it is not core (R525). A missing
@@ -1650,8 +1659,16 @@ func coreShard(shard string) bool {
 
 // globalShard says whether every finding may depend on a shard: the core
 // shards, and the flare-* shards, which hold the records of the Mac apps,
-// runtimes and macOS.
+// runtimes and macOS. The shard of the browser extensions is not one: only
+// the findings of browser extensions read it, so a stale one keeps only
+// their stored findings, as a stale package shard does (ruling R710). A
+// scan needs it as soon as the Mac has a browser extension, also when the
+// database has never held it, so it must not turn off the coverage of
+// everything else.
 func globalShard(shard string) bool {
+	if shard == feed.ShardID(feed.EcoBrowserExt) {
+		return false
+	}
 	return coreShard(shard) || strings.HasPrefix(shard, "flare-")
 }
 

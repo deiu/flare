@@ -970,7 +970,20 @@ Before the steps, install the new build. Do not give Flare Full Disk Access yet.
 3. **The bottom line.** The bottom line of the popover says nothing about the Chrome folder (my call in R709, so that the line can still show a ready update and "Notifications are off"). Tell the agent if you want a line there.
 4. **Full Disk Access.** In System Settings, Privacy & Security, Full Disk Access, turn on Flare. Then press "Scan now". Health no longer lists "Chrome extensions" as not checked, and no error line about the Chrome folder shows. Your Chrome extensions that Flare does not know are listed as "N Chrome extensions" under the reason that Flare does not know them, as before macOS 27.2.
 5. **An agent's scan.** Full Disk Access goes to the app that starts a process. Ask your agent to call `flare_scan`, then call `flare_not_checked`. Tell the agent whether "Chrome extensions" is still listed as not checked after step 4. If it is, the sentence names the wrong app for scans that an agent starts.
-6. **No Chrome extension card.** A card of a Chrome extension is not expected today: the product list has no Chrome extension, and the engine does not download the Chrome extension data (R709 names both). Tell the agent if you see one.
+6. **No Chrome extension card from this build alone.** R709 named two gaps: the product list had no Chrome extension, and the engine did not download the Chrome extension data. R710 and R711 fix both, and section 4al checks them after the next run of the feed workflow. Before that run, a card of a Chrome extension is not expected. Tell the agent if you see one.
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4al. Browser extension data, please verify
+
+R709 found that no Chrome extension or Firefox add-on could give a finding. Ruling R710 makes a scan download the shard `flare-browser-extension` when the Mac has a Chrome extension or a Firefox add-on. Ruling R711 adds 16 browser extensions to the product list (`mapping/products.yaml`), with the source of each ID. The pipeline converts every record again at its next run (R427), so this check waits for the next run of the feed workflow and a new app build. The build used temporary folders and the frozen test feed only. No test read your browser folders or your engine database.
+
+1. **The feed lists the shard.** After the run, run `curl -s https://feed.flarescan.dev/manifest.json | jq -r .body | base64 -d | jq '.shards["flare-browser-extension"]'`. It prints the shard, not `null`. The manifest is an envelope: its `body` is base64.
+2. **Install the build.** `make app`, then `make install`. Give Flare Full Disk Access (section 4ak, step 4), because Flare cannot read the Chrome folder without it on macOS 27.2. Let one scan finish.
+3. **The scan syncs the shard.** Ask your agent to call `flare_status`. `missing_shards` does not name `flare-browser-extension`, and `complete` is true. Before the feed run, `missing_shards` names it and `complete` is still true (R710).
+4. **A mapped extension.** If you have one of the extensions of R711 (Adblock Plus, Adobe Acrobat, Authenticator, Codeium, Dark Reader, Freighter, Hoppscotch, Livemarks, McAfee WebAdvisor, Mouse Tooltip Translator, Private Internet Access for Firefox, Proctorio, React Developer Tools, Securly for Chromebooks, uBlock Origin, Vue.js devtools), Health no longer counts it among the Chrome extensions that Flare does not know. A card shows only when its version is in a record that is not Low: for example, Authenticator before 8.0.0, Hoppscotch 0.28 to 0.34, or Freighter before 5.3.1. Securly for Chromebooks 3.0.7 is in the Low tab. A Low record gives no card (the records of Dark Reader, uBlock Origin, Livemarks and Proctorio are Low). The card names the extension by its product ID, such as "hoppscotch-extension" (a gap that R711 names).
+5. **Other extensions.** Your other Chrome extensions and Firefox add-ons are still listed in Health as not known to Flare, as before.
+6. **No other change.** The cards of your apps, code and images are the same as before the build.
 
 Tell the agent what looks wrong, with a screenshot.
 

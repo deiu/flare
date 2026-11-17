@@ -18,5 +18,8 @@
       "location": "$INPUT/home/Library/Application Support/Google/Chrome",
       "reason": "not_in_mapping"
     }
+  ],
+  "missing": [
+    "flare-browser-extension"
   ]
 }

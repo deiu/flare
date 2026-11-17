@@ -1,0 +1,62 @@
+{
+    "dataType": "CVE_RECORD",
+    "dataVersion": "5.2",
+    "cveMetadata": {
+        "cveId": "CVE-2026-7686",
+        "state": "PUBLISHED",
+        "assignerShortName": "VulDB",
+        "datePublished": "2026-05-03T07:30:12.937Z",
+        "dateUpdated": "2026-05-04T15:02:41.096Z"
+    },
+    "containers": {
+        "cna": {
+            "affected": [
+                {
+                    "vendor": "eyeo",
+                    "product": "Adblock Plus",
+                    "versions": [
+                        {
+                            "version": "4.36.0",
+                            "status": "affected"
+                        },
+                        {
+                            "version": "4.36.1",
+                            "status": "affected"
+                        },
+                        {
+                            "version": "4.36.2",
+                            "status": "affected"
+                        }
+                    ],
+                    "modules": [
+                        "Legacy Premium Activation"
+                    ]
+                }
+            ],
+            "descriptions": [
+                {
+                    "lang": "en",
+                    "value": "A vulnerability was found in eyeo Adblock Plus up to 4.36.2 on Chrome. Affected by this vulnerability is the function postMessage of the file premium.preload.js of the component Legacy Premium Activation. Performing a manipulation results in improper access controls. Remote exploitation of the attack is possible."
+                }
+            ],
+            "metrics": [
+                {
+                    "cvssV3_1": {
+                        "version": "3.1",
+                        "baseScore": 5.3,
+                        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N/E:P/RL:O/RC:C",
+                        "baseSeverity": "MEDIUM"
+                    }
+                }
+            ],
+            "references": [
+                {
+                    "url": "https://vuldb.com/vuln/360856"
+                },
+                {
+                    "url": "https://adblockplus.org/en/download"
+                }
+            ]
+        }
+    }
+}
