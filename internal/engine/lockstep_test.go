@@ -247,6 +247,16 @@ func TestTheActionNamesTheCoveredPackagesInTheOrderOfThePlan(t *testing.T) {
 // the test feed, then the npm records, then a scan of the frozen feed.
 func lockstepRun(t *testing.T, more map[string]string) finding.Output {
 	t.Helper()
+	out, _ := lockstepScanOf(t, more, feed.SeverityHigh, false)
+	return out
+}
+
+// lockstepScanOf is lockstepRun with the severity of both records, and, with
+// record, a first recording scan of an empty folder before the records (so
+// that the next scan can alert) and a recording last scan (the --notify
+// path). It also gives the options of the scan.
+func lockstepScanOf(t *testing.T, more map[string]string, level string, record bool) (finding.Output, Options) {
+	t.Helper()
 	repo := resolved(t, t.TempDir())
 	files := map[string]string{
 		"package.json": `{"name": "app", "version": "1.0.0", "dependencies": {"vitest": "4.1.0"}}`,
@@ -267,10 +277,21 @@ func lockstepRun(t *testing.T, more map[string]string) finding.Output {
 		}
 	}
 	o := codeOptions(t, builtFeed(t, "seq1"), repo)
-	mustRun(t, o)
+	if record {
+		// Only a scan of the whole Mac (every area, the owner's folders)
+		// saves the output that the summary reads.
+		o.Areas = nil
+		runFirstScan(t, o)
+		if err := withDB(o, func(db *edb.DB) error { return db.SaveSettings(edb.Settings{Folders: []string{repo}}) }); err != nil {
+			t.Fatal(err)
+		}
+		o.Folders = nil
+	} else {
+		mustRun(t, o)
+	}
 	entry := func(id, name, fixed string) feed.Entry {
 		r := npmRecord(id, name, "0", fixed)
-		r.Severity = feed.Severity{Level: feed.SeverityHigh}
+		r.Severity = feed.Severity{Level: level}
 		r.Affected[0].Action = feed.Action{Type: feed.ActionBumpDependency, FixedVersions: []string{fixed}}
 		return feed.Entry{Op: feed.OpPut, ID: id, Vuln: &r}
 	}
@@ -289,7 +310,49 @@ func lockstepRun(t *testing.T, more map[string]string) finding.Output {
 		t.Fatal(err)
 	}
 	o.FrozenFeed = true
-	return mustRun(t, o)
+	o.NoNotifyState = !record
+	return mustRun(t, o), o
+}
+
+// TestTheAlertsOfALiftedHolderNameTheVersionOfThePlan checks that what tells
+// the person or the agent about an urgent flaw of vitest names the version
+// of the plan (R718): the saved finding that flare_finding reads, the
+// notifications and the banner of a recording scan, and the items and the
+// banner of the daily summary, which read the saved scan. A critical flaw
+// makes both packages urgent; R69 sends such a flaw to the daily summary.
+func TestTheAlertsOfALiftedHolderNameTheVersionOfThePlan(t *testing.T) {
+	out, o := lockstepScanOf(t, nil, feed.SeverityCritical, true)
+	const want = "Update vitest to 4.1.12"
+	var vitestKey string
+	for _, f := range out.Findings {
+		if f.Component.Name == "vitest" {
+			vitestKey = f.Key
+			if f.Action.Title != want {
+				t.Errorf("saved finding of vitest: action %q, want %q", f.Action.Title, want)
+			}
+		}
+	}
+	sum, err := Summary(o, false, testNow.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := 0
+	for _, n := range slices.Concat(out.Notifications, sum.New) {
+		if slices.Contains(n.FindingKeys, vitestKey) {
+			told++
+			if n.Action != want {
+				t.Errorf("item of vitest: action %q, want %q", n.Action, want)
+			}
+		}
+	}
+	if told == 0 {
+		t.Fatalf("notifications %+v and summary items %+v, want one of vitest", out.Notifications, sum.New)
+	}
+	for _, b := range []*finding.Banner{out.Banner, SummaryBanner(sum)} {
+		if b != nil && strings.Contains(b.Body, "Update vitest to 4.1.11") {
+			t.Errorf("banner %q names the own fix of vitest, want %q", b.Body, want)
+		}
+	}
 }
 
 // TestAScanGivesTheCooldownCommandsWithTheDateOfTheScan checks ruling R728

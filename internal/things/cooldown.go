@@ -85,9 +85,10 @@ func (c cooldown) notes() []string {
 		out = append(out, "This repo asks for a cooldown of "+strconv.Itoa(c.days)+
 			" days in .github/"+c.file+", and a version that the command takes can be younger than that. Check the release dates in the registry (for example on the npm page of each package) before you commit.")
 	}
-	// npm reads min-release-age in days and applies it as a before date: it
-	// takes an older version of a package that a range allows, and stops
-	// with an error for an exact version that is younger.
+	// npm reads min-release-age in days: it installs only versions that were
+	// available more than that many days ago, and the command stops with an
+	// error when no version is (npm 11.20.0, docs/content/using-npm/config.md,
+	// "min-release-age").
 	if c.npmrcDays > 0 {
 		out = append(out, "The .npmrc of this folder sets min-release-age to "+strconv.Itoa(c.npmrcDays)+
 			" days, so npm takes no version younger than that. A version that this plan names can be younger, and npm then stops with an error.")
@@ -111,11 +112,15 @@ func (c cooldown) beforeDate(tool string, now time.Time) string {
 	return now.UTC().AddDate(0, 0, -c.days).Format("2006-01-02")
 }
 
-// cooldownCommandNote is the note of a step that has CooldownCommands.
+// cooldownCommandNote is the note of a step that has CooldownCommands. With
+// before, npm installs only versions available on or before the date, and
+// the command stops with an error when none is (npm 11.20.0,
+// docs/content/using-npm/config.md, "before"); an update can also find the
+// old version the newest one that is old enough.
 func cooldownCommandNote(days int, file, date string) string {
 	return "The cooldown commands of this step keep the cooldown of " + strconv.Itoa(days) + " days of .github/" + file +
 		": each is a command of this step with --before=" + date + ", the date of the scan minus " + strconv.Itoa(days) +
-		" days, so a later run keeps a longer wait. Run one form, not both. With --before, npm install stops with \"No matching version found\" when a version that this step names is younger than the date, and npm update can keep the old version, which still has the flaw, with no error. In both cases run the plain command and check the release dates in the registry; after a cooldown command, scan again to see whether the flaw is gone."
+		" days, so a later run keeps a longer wait. Run one form, not both. With --before, npm install and npm update stop with \"No matching version found\" when no version that they need is old enough, and npm update can also keep the old version, which still has the flaw, with no error. In both cases run the plain command and check the release dates in the registry; after a cooldown command, scan again to see whether the flaw is gone."
 }
 
 // dependabotDays gives the highest cooldown in days of the npm entries of the
