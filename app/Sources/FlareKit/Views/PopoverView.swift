@@ -62,6 +62,7 @@ public struct PopoverView: View {
     let scanNow: () -> Void
     let notice: String?
     let chooser: EditorChooser?
+    let agentAccess: AgentAccessState?
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
     let settings: SettingsNavigation?
@@ -87,7 +88,9 @@ public struct PopoverView: View {
     /// `scanNow` starts a scan. With a `notice`, the popover shows only
     /// that sentence and no "Scan now", because no scan can run (for example
     /// when the engine is missing from the app bundle). `chooser` makes the
-    /// editor list of a repo in its detail view. When the permission of
+    /// editor list of a repo in its detail view, and `agentAccess` is the
+    /// agent access that its editor button follows for Claude Desktop
+    /// (ruling R732; none counts as off). When the permission of
     /// `teller` is not `allowed`, the main view says that notifications are
     /// off, and its button calls `notificationsButton` with the line that
     /// the person saw. No teller shows no line, for the tests that are not
@@ -101,8 +104,8 @@ public struct PopoverView: View {
     /// offer, and `installUpdate` installs it.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
-        notice: String? = nil, chooser: EditorChooser? = nil, teller: Teller? = nil,
-        notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
+        notice: String? = nil, chooser: EditorChooser? = nil, agentAccess: AgentAccessState? = nil,
+        teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {}
     ) {
@@ -112,6 +115,7 @@ public struct PopoverView: View {
         self.scanNow = scanNow
         self.notice = notice
         self.chooser = chooser
+        self.agentAccess = agentAccess
         self.teller = teller
         self.notificationsButton = notificationsButton
         self.settings = settings
@@ -222,7 +226,7 @@ public struct PopoverView: View {
                     DetailView(
                         thing: thing, sentence: presenter.sentence(for:), back: { router.stack.removeLast() },
                         showFlaws: { router.stack.append(.flaws(id)) }, chooser: chooser,
-                        checkAgain: checkAgain(thing), check: checks?.state(for: thing.id))
+                        agentAccess: agentAccess, checkAgain: checkAgain(thing), check: checks?.state(for: thing.id))
                 } else {
                     gone(id)
                 }

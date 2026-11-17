@@ -188,7 +188,8 @@ func aLongCommandShowsFourLines(name: String, text: String, want: Bool) {
 /// command and an update step with one command, and the second folder holds
 /// Dockerfiles, with one step that has no command and no manifest.
 private func repoThing(
-    kind: String = "repo", plan: Bool = true, dependabot: Bool = true, id: String = "repo|/r/web"
+    kind: String = "repo", plan: Bool = true, dependabot: Bool = true, id: String = "repo|/r/web",
+    location: String = "/r/web"
 ) throws -> Thing {
     let folders = """
         [{"folder": "/r/web", "relative": "", "tool": "npm", "steps": [
@@ -204,7 +205,7 @@ private func repoThing(
         """
     let link = dependabot ? #", "dependabot_url": "https://github.com/example/web/security/dependabot""# : ""
     let json = """
-        {"id": "\(id)", "place": "code", "kind": "\(kind)", "name": "web", "location": "/r/web",
+        {"id": "\(id)", "place": "code", "kind": "\(kind)", "name": "web", "location": "\(location)",
          "when": "today", "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
          "effort": {"code": "code_change", "label": "Code change"}, "action": {"type": "x", "title": "Fix web"},
          "flaws": 2, "critical": 1\(plan ? #", "plan": \#(folders)"# : "")\(link)}
@@ -263,6 +264,55 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
         want = nil
     }
     #expect(repoActions(for: thing, editors: editors, open: open) == want, "\(name)")
+}
+
+private let claude = EditorApp(
+    id: "com.anthropic.claudefordesktop", name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+
+// The editor button opens Claude Desktop's Code tab with a short prompt only
+// for Claude Desktop with agent access on (ruling R732). The link opens in
+// the repo, and the open plan folder is the fallback. Every other case opens
+// the open folder, as before; so does an ID or a repo path that the prompt
+// cannot name, because a control character or a line separator would act
+// as a key or a line end (ruling R291). The repo path holds every character
+// that a query can misread: a space, `&`, `=`, `+`, `#` and `%`.
+@Test(arguments: [
+    ("Claude with access on", "claude", true, "repo|/r/a b&c=d+e#f%g", "/r/a b&c=d+e#f%g", 0, true),
+    ("the second plan folder is open", "claude", true, "repo|/r/web", "/r/web", 1, true),
+    ("Claude with access off", "claude", false, "repo|/r/web", "/r/web", 0, false),
+    ("another editor with access on", "cursor", true, "repo|/r/web", "/r/web", 0, false),
+    ("an ID with a control character", "claude", true, #"repo|/r/w\u001b[201~eb"#, "/r/web", 0, false),
+    ("a repo path with a control character", "claude", true, "repo|/r/web", #"/r/w\u001beb"#, 0, false),
+    ("a repo path with a line separator", "claude", true, "repo|/r/web", #"/r/w eb"#, 0, false),
+    ("a repo path that is not absolute", "claude", true, "repo|r/web", "r/web", 0, false),
+])
+func theEditorButtonFillsAClaudePromptOnlyWithAgentAccess(
+    name: String, editor: String, access: Bool, id: String, location: String, open: Int, wantLink: Bool
+) throws {
+    let thing = try repoThing(id: id, location: location)
+    let app = editor == "claude" ? claude : cursor
+    let folder = try #require(repoPlace(for: thing, open: open)).folder
+    let got = editorOpen(for: thing, folder: folder, editor: app, agentAccess: access)
+    guard wantLink else {
+        #expect(got == .folder(folder), "\(name)")
+        return
+    }
+    guard case .claudeCode(let link, let fallback) = got else {
+        Issue.record("\(name): want a Claude link, got \(got)")
+        return
+    }
+    #expect(fallback == folder, "\(name)")
+    let parts = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
+    #expect(parts.scheme == "claude" && parts.host == "code" && parts.path == "/new", "\(name)")
+    // Each value is encoded in full, so the query has exactly two pairs and
+    // nothing that a receiver can read as a separator, a space or the end.
+    let raw = try #require(parts.percentEncodedQuery)
+    #expect(raw.split(separator: "&").map { $0.split(separator: "=").first.map(String.init) } == ["q", "folder"])
+    #expect(!raw.contains("+") && !raw.contains(" ") && !raw.contains("#"), "\(name)")
+    let items = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    #expect(items["folder"] == thing.location, "\(name)")
+    let prompt = try #require(items["q"])
+    #expect(prompt.contains(thing.id) && prompt.contains(thing.location), "\(name)")
 }
 
 // The editor button opens the folder that is open in the plan, or the repo

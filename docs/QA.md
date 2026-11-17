@@ -1019,6 +1019,20 @@ After the dry run of 2026-11-17 (P3), Flare no longer says to `docker pull` an i
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ap. Open in Claude prompt, please verify
+
+With Claude Desktop as the editor and agent access on, the editor button of a repo opens Claude Desktop's Code tab in the repo folder, with a short prompt that asks Claude to read the fix plan with the Flare tools (R732). No test and no agent opened Claude Desktop or a `claude://` link, so the link itself is not tested. Before the steps, install the new build (`make app`, then `make install`). You need Claude Desktop installed, the Flare MCP server set up for Claude, and a repo with a fix plan in the popover. Flare has two ways to set up the server: the "Connect to Claude Desktop" button (Settings, Agent access), and the Claude Code line of that tab (`claude mcp add ... --scope user`). It is not known which one the Code tab of Claude Desktop reads. Set up both, or tell the agent which one gave the Flare tools in step 3.
+
+1. **The button.** Open the detail view of the repo. If the main part of the editor button is not "Open in Claude", pick Claude in its menu once, then open the view again. Hold the pointer over the main part: with agent access on, the tooltip says that a prompt comes with the open.
+2. **Access on.** Turn agent access on (Settings, Agent access). Press "Open in Claude". Claude Desktop opens the Code tab. The session is in the repo folder (the root of the repo, also when another plan folder is open in the plan). The composer holds the prompt: it names the folder and the update ID, and says to call `flare_update` and `flare_repo_plan`.
+3. **Not sent.** The prompt waits in the composer. Claude does nothing until you press Return. Press Return, and check that Claude calls `flare_update`, then `flare_repo_plan`, and shows each command before it runs it. If Claude says that it has no Flare tools, it tells you to turn on agent access and to set up the Flare server for Claude. Access is on, so the server is not set up for the Code tab: tell the agent which setup way you used.
+4. **Access off.** Turn agent access off. Open the detail view of the repo again and press "Open in Claude". Claude Desktop opens the folder only, as before, with no prompt. The tooltip says "Open the folder in Claude."
+5. **A change from a terminal.** Turn access on with `flare-engine agent enable` in a terminal. In the popover, go back to the list, then open the detail view of the repo again (the popover can keep an open view, and Flare reads the access when the view shows). The button fills the prompt again.
+6. **Copy prompt.** "Copy prompt" still copies the full prompt with the whole plan, as before.
+7. **Another editor.** Pick another editor in the menu. It opens the open plan folder, with no prompt.
+
+Tell the agent what looks wrong, with a screenshot. If Claude Desktop shows an error or opens with no prompt in step 2, tell the agent the version of Claude Desktop (Claude, About Claude).
+
 ## 4aq. Gear menu, hover states and tooltips, please verify
 
 At your request of 2026-11-17, the gear menu has no "Scan Now", and the buttons show a fill under the pointer and a tooltip (R733). Before the steps, install the new build (`make app`, then `make install`). A render test cannot draw a hover, so these steps are the only check.

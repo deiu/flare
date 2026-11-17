@@ -6,7 +6,10 @@ import Foundation
 // R666). The app never runs a command and never starts
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
-// them without opening anything.
+// them without opening anything. With Claude Desktop as the editor and agent
+// access on, the editor button opens a link that fills a short prompt into
+// Claude Desktop's Code tab (ruling R732); the person reads it and sends it,
+// so that open also starts no agent.
 
 /// PromptPlanPackage is what the prompt needs of one package of a plan.
 public protocol PromptPlanPackage {
@@ -324,6 +327,34 @@ public enum Copied {
         return lines.joined(separator: "\n")
     }
 
+    /// claudeCodePrompt gives the short prompt that the editor button fills
+    /// into Claude Desktop's Code tab (ruling R732). It holds no plan: an
+    /// agent access that is on means the Flare tools can give the plan, and
+    /// a prompt that holds the whole plan could pass the length that the
+    /// link keeps. It names the update by its thing ID, which the MCP layer
+    /// takes as the update ID (ruling R502), and the folder, so an agent can
+    /// find the repo again with flare_updates when a new scan changed the ID.
+    /// The prompt is made only with access on, so missing tools most often
+    /// mean that the Flare server is not set up for Claude, and its last
+    /// sentence names both causes.
+    ///
+    /// It is nil when the ID or the folder holds a control character, or a
+    /// line or paragraph separator, for the paste rules of agentPrompt
+    /// (ruling R291): U+FFFD in place of the character would name another
+    /// folder or another update. It is nil for a folder that is not an
+    /// absolute path too, because the link opens Claude Code in that folder.
+    public static func claudeCodePrompt(thingID: String, folder: String) -> String? {
+        guard !thingID.isEmpty, folder.hasPrefix("/"), !needsMark(thingID), !needsMark(folder) else {
+            return nil
+        }
+        return "Fix the known vulnerabilities in the dependencies of the repo in \(folder). "
+            + "First call flare_update for the update \(thingID), then flare_repo_plan for it, and follow the plan. "
+            + "Show me each command, and run it only when I agree. "
+            + "If flare_update says not_found, call flare_updates and find the repo by its folder. "
+            + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
+            + "for Claude in Flare Settings, Agent access, and stop."
+    }
+
     /// visible puts U+FFFD in place of each control character of `s`, so a
     /// name from a lock file cannot act as a key in the terminal that the
     /// prompt is pasted into, and the agent still sees that a character was
@@ -409,5 +440,109 @@ public enum Opener {
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
+    }
+
+    /// perform does what the editor button decided. A link that macOS could
+    /// not open opens the folder instead, as the button did before R732. An
+    /// older Claude Desktop that takes the link but does not know it gives
+    /// no error, so nothing here can see that case (ruling R732).
+    @MainActor
+    static func perform(_ open: EditorOpen, with app: EditorApp, on places: some PlaceOpening) async {
+        switch open {
+        case .folder(let path):
+            places.openFolder(path, with: app)
+        case .claudeCode(let link, let fallback):
+            do {
+                try await places.openLink(link, with: app)
+            } catch {
+                places.openFolder(fallback, with: app)
+            }
+        }
+    }
+}
+
+/// EditorOpen is what the editor button of a repo opens (ruling R732).
+enum EditorOpen: Equatable {
+    /// The folder, with the editor, as for every editor.
+    case folder(String)
+    /// The link that opens Claude Desktop's Code tab with a prompt filled
+    /// in. `fallback` is the folder that opens when macOS cannot open the
+    /// link, so the press still opens what it opened before.
+    case claudeCode(URL, fallback: String)
+
+    /// help is the tooltip of the editor button. It is made from the same
+    /// value as the open, so the words and the act never disagree.
+    func help(editor: EditorApp) -> String {
+        switch self {
+        case .folder:
+            "Open the folder in \(editor.name)."
+        case .claudeCode:
+            "Open the repo in Claude Code with a prompt that reads the fix plan from Flare. "
+                + "Claude sends nothing until you press Return."
+        }
+    }
+}
+
+/// ClaudeLink makes the link that opens Claude Code in Claude Desktop with
+/// a prompt filled in: `claude://code/new?q=<prompt>&folder=<path>` (Claude
+/// Help Center, "Open Claude Desktop with a link"; ruling R732).
+enum ClaudeLink {
+    /// The characters that a value keeps as they are: the unreserved set of
+    /// RFC 3986, in ASCII only. Every other character is percent-encoded.
+    /// The query set of URLComponents leaves `+`, `/` and `?` raw, and a
+    /// receiver can read a raw `+` as a space, so a folder "a+b" could name
+    /// another folder.
+    private static let kept = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    /// code gives the link, or nil when a value cannot be encoded. The
+    /// prompt has no length check: Claude Desktop cuts `q` at about 14,000
+    /// characters, and the short prompt with a folder of at most 1,024 bytes
+    /// (PATH_MAX) is far below that.
+    static func code(prompt: String, folder: String) -> URL? {
+        guard let q = prompt.addingPercentEncoding(withAllowedCharacters: kept),
+            let path = folder.addingPercentEncoding(withAllowedCharacters: kept)
+        else {
+            return nil
+        }
+        var parts = URLComponents()
+        parts.scheme = "claude"
+        parts.host = "code"
+        parts.path = "/new"
+        parts.percentEncodedQuery = "q=\(q)&folder=\(path)"
+        return parts.url
+    }
+}
+
+/// PlaceOpening opens a folder or a link with an app. Opener.perform takes
+/// it, so a test checks the fallback of a link that does not open, and opens
+/// nothing on the Mac.
+@MainActor
+protocol PlaceOpening {
+    func openFolder(_ path: String, with app: EditorApp)
+    /// openLink opens `link` with `app`, and throws when macOS says that it
+    /// could not.
+    func openLink(_ link: URL, with app: EditorApp) async throws
+}
+
+/// WorkspacePlaces opens with NSWorkspace, for the running app.
+struct WorkspacePlaces: PlaceOpening {
+    func openFolder(_ path: String, with app: EditorApp) {
+        _ = Opener.open(path, with: app)
+    }
+
+    /// Naming the app sends the link to the Claude Desktop that the person
+    /// chose as the editor, and not to another app that claims `claude:`.
+    func openLink(_ link: URL, with app: EditorApp) async throws {
+        let config = NSWorkspace.OpenConfiguration()
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            NSWorkspace.shared.open([link], withApplicationAt: app.url, configuration: config) { _, error in
+                if let error {
+                    done.resume(throwing: error)
+                } else {
+                    done.resume()
+                }
+            }
+        }
     }
 }

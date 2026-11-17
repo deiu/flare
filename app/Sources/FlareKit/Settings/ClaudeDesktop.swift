@@ -25,8 +25,9 @@ public protocol ClaudeDesktopOpening {
 /// SystemClaudeDesktop is the real one, for the running app.
 public struct SystemClaudeDesktop: ClaudeDesktopOpening {
     /// The bundle ID of Claude Desktop, read from its Info.plist
-    /// (CFBundleIdentifier) on 2026-11-09.
-    public static let bundleID = "com.anthropic.claudefordesktop"
+    /// (CFBundleIdentifier) on 2026-11-09. It is nonisolated, because the
+    /// editor button of a repo compares it in a plain function (R732).
+    public nonisolated static let bundleID = "com.anthropic.claudefordesktop"
 
     public init() {}
 

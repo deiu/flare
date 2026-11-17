@@ -25,6 +25,9 @@ public struct DetailView: View {
     let exists: (String) -> Bool
     let overridesOpen: Bool
     let chooser: EditorChooser?
+    /// The agent access that the editor button of a repo follows (ruling
+    /// R732); nil counts as off, so the button opens the folder.
+    let agentAccess: AgentAccessState?
     /// The height that the whole view may take before its lower part
     /// scrolls. The popover gives its own cap; a test that measures the
     /// length of the content gives a very large one.
@@ -46,16 +49,18 @@ public struct DetailView: View {
     /// of a reason or not checked code (the `texts` of the output); `back`
     /// returns to the list that opened it; `showFlaws` opens the list of all
     /// its flaws; `chooser` makes the editor list of a repo, and with none a
-    /// repo has no editor button. `checkAgain` starts a check of the thing and
-    /// `check` is what that check says (check again design, section 4).
+    /// repo has no editor button. `agentAccess` is the agent access that the
+    /// editor button follows for Claude Desktop (ruling R732). `checkAgain`
+    /// starts a check of the thing and `check` is what that check says
+    /// (check again design, section 4).
     public init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
-        showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil,
+        showFlaws: @escaping () -> Void = {}, chooser: EditorChooser? = nil, agentAccess: AgentAccessState? = nil,
         checkAgain: (() -> Void)? = nil, check: CheckState? = nil
     ) {
         self.init(
             thing: thing, sentence: sentence, back: back, showFlaws: showFlaws,
-            exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser,
+            exists: { FileManager.default.fileExists(atPath: $0) }, chooser: chooser, agentAccess: agentAccess,
             checkAgain: checkAgain, check: check)
     }
 
@@ -65,9 +70,10 @@ public struct DetailView: View {
     init(
         thing: Thing, sentence: @escaping (String) -> String?, back: @escaping () -> Void,
         showFlaws: @escaping () -> Void, exists: @escaping (String) -> Bool, overridesOpen: Bool = false,
-        chooser: EditorChooser? = nil, heightCap: CGFloat = PopoverView.maxScrollHeight,
-        checkAgain: (() -> Void)? = nil, check: CheckState? = nil
+        chooser: EditorChooser? = nil, agentAccess: AgentAccessState? = nil,
+        heightCap: CGFloat = PopoverView.maxScrollHeight, checkAgain: (() -> Void)? = nil, check: CheckState? = nil
     ) {
+        self.agentAccess = agentAccess
         self.heightCap = heightCap
         self.checkAgain = checkAgain
         self.check = check
@@ -93,7 +99,9 @@ public struct DetailView: View {
             }
         }
         .background(Theme.surface)
-        .task(id: repoPlace(for: thing, open: folding.open)) { loadEditors() }
+        .task(id: repoPlace(for: thing, open: folding.open)) {
+            await readAccess(for: loadEditors())
+        }
         // A new plan starts with its first folder open, as the plan section
         // starts again; an old index could name another folder.
         .onChange(of: thing.plan) { folding = PlanFolding() }
@@ -176,9 +184,17 @@ public struct DetailView: View {
                     .padding(.bottom, 14)
             }
             if let actions = repoActions(for: thing, editors: editors, open: folding.open), actions.hasButtons {
-                RepoButtons(actions: actions, prompt: prompt, pick: pick)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
+                // The tooltip of the editor button says whether a prompt
+                // comes with the open, so the buttons draw again when the
+                // access changes.
+                AccessFollowing(access: agentAccess) { on in
+                    RepoButtons(
+                        actions: actions, prompt: prompt,
+                        opens: { editorOpen(for: thing, folder: actions.folder, editor: $0, agentAccess: on) },
+                        pick: pick)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
             }
             Rule()
             why
@@ -226,13 +242,29 @@ public struct DetailView: View {
     }
 
     /// loadEditors asks for the editor list of the place of a repo. Any other
-    /// thing, or a view with no chooser, has none.
-    private func loadEditors() {
+    /// thing, or a view with no chooser, has none. It gives the list too,
+    /// because a @State that was just set can still read as the old value.
+    @discardableResult
+    private func loadEditors() -> [EditorApp] {
         guard let chooser, let place = repoPlace(for: thing, open: folding.open) else {
             editors = []
+            return []
+        }
+        let list = chooser.editors(folder: place.folder, repo: thing.location)
+        editors = list
+        return list
+    }
+
+    /// readAccess reads the agent access again when the view of a repo shows
+    /// or its place changes, so a change made in a terminal reaches the
+    /// editor button (ruling R732). It reads only when Claude Desktop is in
+    /// `list`, the editor list of the place, because only that editor uses
+    /// the access, and each read runs the engine.
+    private func readAccess(for list: [EditorApp]) async {
+        guard let agentAccess, list.contains(where: { $0.id == SystemClaudeDesktop.bundleID }) else {
             return
         }
-        editors = chooser.editors(folder: place.folder, repo: thing.location)
+        await agentAccess.refresh()
     }
 
     /// prompt makes the text of "Copy prompt" from the plan of the repo.
@@ -241,15 +273,17 @@ public struct DetailView: View {
     }
 
     /// pick keeps the editor that the person chose in the menu for this repo,
-    /// opens the place with it, as the main part of the button would, and
-    /// makes the list again, so the chosen editor leads. The repo path is the
-    /// key, because the thing ID of a repo holds the same path.
+    /// opens the place with it, as the main part of the button would (with
+    /// the prompt of R732 for Claude Desktop), and makes the list again, so
+    /// the chosen editor leads. The repo path is the key, because the thing
+    /// ID of a repo holds the same path.
     private func pick(_ app: EditorApp) {
         guard let place = repoPlace(for: thing, open: folding.open) else {
             return
         }
         chooser?.remember(app, repo: thing.location)
-        _ = Opener.open(place.folder, with: app)
+        let open = editorOpen(for: thing, folder: place.folder, editor: app, agentAccess: agentAccess?.on ?? false)
+        Task { await Opener.perform(open, with: app, on: WorkspacePlaces()) }
         loadEditors()
     }
 

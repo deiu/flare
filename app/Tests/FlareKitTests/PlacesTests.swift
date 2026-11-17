@@ -510,3 +510,94 @@ func theFixPromptNeverPastesAControlCharacter(_ row: FixPromptPasteRow) {
     #expect(prompt.contains("U+FFFD marks") == row.marked, "\(row.name)")
     #expect(prompt.hasSuffix("\n\nShow me each command, and run it only when I agree."), "\(row.name)")
 }
+
+/// FakePlaces stands in for NSWorkspace: it opens nothing, records each
+/// open, and makes each link open fail when `linkFails` is set.
+@MainActor
+final class FakePlaces: PlaceOpening {
+    struct LinkFailed: Error {}
+
+    let linkFails: Bool
+    var folders: [String] = []
+    var links: [URL] = []
+
+    init(linkFails: Bool) {
+        self.linkFails = linkFails
+    }
+
+    func openFolder(_ path: String, with app: EditorApp) {
+        folders.append(path)
+    }
+
+    func openLink(_ link: URL, with app: EditorApp) async throws {
+        links.append(link)
+        if linkFails {
+            throw LinkFailed()
+        }
+    }
+}
+
+// A press opens the link of Claude Desktop, and only when macOS cannot open
+// it does the press open the folder, as the button did before (ruling R732).
+// A folder open is the folder alone.
+@MainActor
+@Test(arguments: [
+    ("a link that opens", true, false, [] as [String]),
+    ("a link that macOS cannot open", true, true, ["/r/web/api"]),
+    ("a folder", false, false, ["/r/web/api"]),
+])
+func aLinkThatDoesNotOpenOpensTheFolder(name: String, link: Bool, fails: Bool, wantFolders: [String]) async throws {
+    let url = try #require(URL(string: "claude://code/new?q=x&folder=%2Fr%2Fweb"))
+    let places = FakePlaces(linkFails: fails)
+    let app = EditorApp(id: "com.anthropic.claudefordesktop", name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    await Opener.perform(link ? .claudeCode(url, fallback: "/r/web/api") : .folder("/r/web/api"), with: app, on: places)
+    #expect(places.links == (link ? [url] : []), "\(name)")
+    #expect(places.folders == wantFolders, "\(name)")
+}
+
+// The popover keeps its own copy of the agent access, which the detail view
+// of a repo reads from the engine (ruling R732). A failed read counts as off,
+// so the button opens the folder. A read that started before the Agent
+// access tab changed the access ends with older data, and must not undo the
+// change. A read whose view went away ends as a failure in the runner, and
+// must not turn the access off.
+@MainActor
+@Test(arguments: ["a read that says on", "a failed read", "a tab change during the read", "a cancelled read"])
+func theAccessCopyFollowsTheEngineAndTheTab(name: String) async {
+    let runner = FakeSettingsRunner(stored: [])
+    let state = AgentAccessState(runner: runner)
+    let want: Bool
+    switch name {
+    case "a read that says on":
+        runner.access = true
+        await state.refresh()
+        want = true
+    case "a failed read":
+        state.set(true)
+        runner.readError = .failed("Flare could not read the settings")
+        await state.refresh()
+        want = false
+    case "a cancelled read":
+        let gate = Gate()
+        state.set(true)
+        runner.readError = .failed("The settings read was stopped")
+        runner.readGate = gate
+        let read = Task { await state.refresh() }
+        await eventually("the read starts") { runner.reads == 1 }
+        read.cancel()
+        gate.open()
+        await read.value
+        want = true
+    default:
+        let gate = Gate()
+        runner.access = true
+        runner.readGate = gate
+        let read = Task { await state.refresh() }
+        await eventually("the read starts") { runner.reads == 1 }
+        state.set(false)
+        gate.open()
+        await read.value
+        want = false
+    }
+    #expect(state.on == want, "\(name)")
+}

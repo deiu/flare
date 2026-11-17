@@ -5,8 +5,11 @@ import SwiftUI
 // prompt for any agent on the clipboard, and "Dependabot ↗" opens the
 // GitHub page in the browser. The app never runs a command and never starts
 // an agent (main design 6.1): it opens a place or copies text, and the person
-// presses Return. What each button acts on is decided by plain functions, so
-// a table test checks it without drawing anything.
+// presses Return. With Claude Desktop as the editor and agent access on, the
+// editor button opens Claude Desktop's Code tab in the repo with a short
+// prompt filled in, which the person sends (ruling R732). What each button
+// acts on is decided by plain functions, so a table test checks it without
+// drawing anything.
 
 /// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
@@ -66,6 +69,24 @@ func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActio
         dependabot: thing.dependabotURL)
 }
 
+/// editorOpen gives what the editor button opens for `editor` (ruling
+/// R732). `folder` is the place of the button (repoPlace), which every
+/// editor opens. Claude Desktop with agent access on gets the link that opens
+/// its Code tab with the short prompt, in the repo folder and not in the open
+/// plan folder, because the prompt asks for the whole plan, whose folders
+/// are under the repo. Access off, an ID or a repo path that the prompt
+/// cannot name (Copied.claudeCodePrompt), or a link that cannot be made
+/// gives the folder, as before.
+func editorOpen(for thing: Thing, folder: String, editor: EditorApp, agentAccess: Bool) -> EditorOpen {
+    guard agentAccess, editor.id == SystemClaudeDesktop.bundleID,
+        let prompt = Copied.claudeCodePrompt(thingID: thing.id, folder: thing.location),
+        let link = ClaudeLink.code(prompt: prompt, folder: thing.location)
+    else {
+        return .folder(folder)
+    }
+    return .claudeCode(link, fallback: folder)
+}
+
 /// editorMenuName gives the name of an editor in the menu. Two apps with the
 /// same name (two copies of one editor, or two editors that share a name)
 /// get the folder that holds each, so the person can tell them apart. `all`
@@ -101,26 +122,35 @@ struct RepoButtons: View {
     /// nil only when the repo cannot be named, and then the button does not
     /// show (repoActions).
     let prompt: () -> String?
+    /// Gives what the main part of the editor button opens for an editor
+    /// (editorOpen). It only builds a link and runs nothing, so the view
+    /// calls it on a draw for the tooltip.
+    let opens: (EditorApp) -> EditorOpen
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
 
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(actions: RepoActions, prompt: @escaping () -> String?, pick: @escaping (EditorApp) -> Void) {
+    init(
+        actions: RepoActions, prompt: @escaping () -> String?, opens: @escaping (EditorApp) -> EditorOpen,
+        pick: @escaping (EditorApp) -> Void
+    ) {
         self.actions = actions
         self.prompt = prompt
+        self.opens = opens
         self.pick = pick
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let editor = actions.editor {
+                let open = opens(editor)
                 EditorButton(
-                    editor: editor, others: actions.otherEditors,
-                    // NSWorkspace can report the result of the open in a
-                    // completion handler, but Flare passes none and does not
-                    // wait, so no "Opened" shows.
-                    open: { _ = Opener.open(actions.folder, with: editor) }, pick: pick)
+                    editor: editor, others: actions.otherEditors, help: open.help(editor: editor),
+                    // No "Opened" shows: the open of a folder reports
+                    // nothing, and the open of a link waits for macOS only
+                    // to fall back to the folder.
+                    open: { Task { await Opener.perform(open, with: editor, on: WorkspacePlaces()) } }, pick: pick)
             }
             if actions.copiesPrompt || actions.dependabot != nil {
                 HStack(spacing: 12) {
@@ -144,13 +174,41 @@ struct RepoButtons: View {
     }
 }
 
+/// AccessFollowing draws its content with the agent access, and again at
+/// each change of it (ruling R732). A property wrapper cannot observe an
+/// optional object, so no access draws the content with access off.
+struct AccessFollowing<Content: View>: View {
+    let access: AgentAccessState?
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if let access {
+            Observed(access: access, content: content)
+        } else {
+            content(false)
+        }
+    }
+
+    private struct Observed: View {
+        @ObservedObject var access: AgentAccessState
+        let content: (Bool) -> Content
+
+        var body: some View {
+            content(access.on)
+        }
+    }
+}
+
 /// EditorButton is the split button "Open in <Editor> ▾": the main part
 /// opens the folder in the best editor, and the arrow lists the other
 /// editors. It has the accent fill of the open button of an app, because it
-/// is the main act of the view. With no other editor, it has no arrow.
+/// is the main act of the view. With no other editor, it has no arrow. The
+/// words stay "Open in <Editor>" for Claude Desktop too, and the tooltip
+/// `help` says whether a prompt comes with the open (ruling R732).
 struct EditorButton: View {
     let editor: EditorApp
     let others: [EditorApp]
+    let help: String
     let open: () -> Void
     let pick: (EditorApp) -> Void
 
@@ -173,7 +231,7 @@ struct EditorButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Open the folder of this repo")
+            .help(help)
             if !others.isEmpty {
                 Rectangle()
                     .fill(Theme.onAccent.opacity(0.3))
