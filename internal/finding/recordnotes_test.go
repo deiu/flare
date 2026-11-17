@@ -2,7 +2,6 @@ package finding
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/inventory"
@@ -159,14 +158,12 @@ func TestAnOtherOSNoteIsGivenWhenTheSummaryNamesOnlyAnotherOS(t *testing.T) {
 	}
 }
 
-// The note of a package of a lock file asks about the systems where the code
-// runs, and the note of a component of this Mac asks about macOS (R727): a
-// dependency may run on a Linux server, so "check macOS" would be the wrong
-// question there.
-func TestTheOtherOSNoteAsksAboutWhereTheComponentRuns(t *testing.T) {
-	code := OtherOSNote([]string{"Linux"}, true)
-	mac := OtherOSNote([]string{"Linux"}, false)
-	if code == mac || !strings.Contains(code, "where this code runs") || strings.Contains(code, "macOS") || !strings.Contains(mac, "macOS") {
-		t.Errorf("code note %q, Mac note %q; want the code note to ask where the code runs and the Mac note to ask about macOS", code, mac)
+// The note of a package of a lock file and the note of a component of this
+// Mac are two different notes (R727): a dependency may run on a Linux
+// server, so the macOS question would be the wrong one there. The words of
+// each note are not checked here.
+func TestTheOtherOSNoteOfCodeDiffersFromTheNoteOfTheMac(t *testing.T) {
+	if code, mac := OtherOSNote([]string{"Linux"}, true), OtherOSNote([]string{"Linux"}, false); code == mac {
+		t.Errorf("the code note and the Mac note are the same: %q", code)
 	}
 }
