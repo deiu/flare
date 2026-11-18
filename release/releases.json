@@ -22,5 +22,22 @@
       "If you turn on agent access, Claude, Cursor or Codex can read the results and help with the fix.",
       "Flare checks for its own updates once a day and installs one only when you choose to."
     ]
+  },
+  {
+    "version": "0.1.1",
+    "build": 919,
+    "commit": "v0.1.0-1-gd9d8533",
+    "date": "2026-11-18T13:12:22.019274Z",
+    "length": 16768165,
+    "sha256": "732bb8f369e4f69c13cc23c537bf377c8ea042be0ee5da6032fc9b70dfe4624d",
+    "ed_signature": "7j022wXtaSctGHw2Y0y1Iy0OcBf6pYnlFVqY8kaYnLkYaoNR9yMSqvaIy15mttU4DnrCvf7Vt1BGNg2ybz1aAQ==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "This release checks that updates work. Flare itself has no changes."
+    ]
   }
 ]

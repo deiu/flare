@@ -1,0 +1,1 @@
+This release checks that updates work. Flare itself has no changes.
