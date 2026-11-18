@@ -12,7 +12,7 @@ struct AgentTab: View {
     @ObservedObject var model: AgentModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        SettingsTabFrame {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Agent Access")
@@ -34,12 +34,12 @@ struct AgentTab: View {
             // The row is pinned to the top, so its first line sits at the
             // same place as the first line of every other tab (R731).
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-            // The tab has the one fixed height of the Settings window
-            // (R731). The setup lines come from the engine after the tab
+            // The tab is as tall as its content up to the cap of the window
+            // (R738). The setup lines come from the engine after the tab
             // shows, and a problem line with its command comes after an
-            // action, so the part below the switch scrolls when it is
-            // taller than the rest of the tab, and the switch stays in
-            // place (R296).
+            // action, so the part below the switch scrolls when the tab
+            // would be taller than the cap, and the switch stays in place
+            // (R296).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let problem = model.problem {
@@ -48,9 +48,8 @@ struct AgentTab: View {
                     SetupSection(model: model)
                 }
             }
+            .settingsScroll()
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // A terminal can turn access on or off, so the tab reads the state

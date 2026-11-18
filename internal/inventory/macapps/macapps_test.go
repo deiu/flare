@@ -493,3 +493,91 @@ func TestMacAppsChromiumFrameworkChangeBreaksCache(t *testing.T) {
 		t.Fatal("a changed engine framework must change the fingerprint")
 	}
 }
+
+// TestMacAppsSeesTheAppStoreReceiptOfACopy covers R737: only a regular file
+// at Contents/_MASReceipt/receipt makes a copy an App Store copy. A link
+// could point anywhere and a folder is no receipt.
+func TestMacAppsSeesTheAppStoreReceiptOfACopy(t *testing.T) {
+	tests := []struct {
+		name    string
+		receipt func(t *testing.T, path, outside string)
+		want    bool
+	}{
+		{"a receipt file", func(t *testing.T, path, _ string) { writeFile(t, path) }, true},
+		{"no receipt", func(*testing.T, string, string) {}, false},
+		{"a receipt that is a link to a file", func(t *testing.T, path, outside string) {
+			writeFile(t, outside)
+			if err := os.Symlink(outside, path); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a receipt that is a folder", func(t *testing.T, path, _ string) {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a receipt in a folder that is a link", func(t *testing.T, path, outside string) {
+			writeFile(t, filepath.Join(outside, "receipt"))
+			dir := filepath.Dir(path)
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, dir); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root, home := newRoot(t)
+			app := writeApp(t, filepath.Join(root, "Applications"), "Slack.app", map[string]any{
+				"CFBundleIdentifier": "com.tinyspeck.slackmacgap", "CFBundleShortVersionString": "4.41",
+			})
+			dir := filepath.Join(app, "Contents", "_MASReceipt")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			tc.receipt(t, filepath.Join(dir, "receipt"), filepath.Join(home, "receipt"))
+			c, ok := byBundle(scan(t, root, home, nil, nil), "com.tinyspeck.slackmacgap")
+			if !ok {
+				t.Fatal("the app is not listed")
+			}
+			if c.App.AppStore != tc.want {
+				t.Errorf("AppStore = %v, want %v", c.App.AppStore, tc.want)
+			}
+		})
+	}
+}
+
+// TestMacAppsReceiptThatAppearsBreaksCache covers R737: the App Store can
+// replace a direct download with no change to Info.plist, and a stored input
+// must not keep the old answer.
+func TestMacAppsReceiptThatAppearsBreaksCache(t *testing.T) {
+	root, home := newRoot(t)
+	app := writeApp(t, filepath.Join(root, "Applications"), "Slack.app", map[string]any{
+		"CFBundleIdentifier": "com.tinyspeck.slackmacgap", "CFBundleShortVersionString": "4.41",
+	})
+	first := scan(t, root, home, nil, nil)
+	stored := first.Inputs[0]
+
+	writeFile(t, filepath.Join(app, "Contents", "_MASReceipt", "receipt"))
+	res, err := Scan(root, home, fakeCache{stored.Path: stored}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := byBundle(res, "com.tinyspeck.slackmacgap")
+	if !ok || !c.App.AppStore {
+		t.Fatalf("component %+v, want the app read again as an App Store copy", c)
+	}
+}
+
+// writeFile writes a small file and the folders above it.
+func writeFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

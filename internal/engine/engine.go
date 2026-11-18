@@ -83,7 +83,10 @@ var ErrBadOptions = errors.New("engine: bad options")
 // built here is read as built also when it has a registry digest (a
 // containerd image store), so the Docker entry IDs of such images change
 // (docker|built|... in place of docker|image|...) and the stored things come
-// from other rules (R471).
+// from other rules (R471). The App Store receipt of R737 needs no bump: an
+// app with a receipt gets a new part in its fingerprint, so its stored input
+// is read again, an app with none keeps a stored input that is still true,
+// componentID leaves the flag out, and no thing ID or finding key changes.
 const cacheVersion = 32
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
@@ -1108,12 +1111,22 @@ func nodeModulesState(folder string, keys []string) (known, installed bool) {
 
 // componentID is the SHA-256 of the component as JSON: every field that a
 // match can read is in it, so equal IDs match the same records the same way.
-// Exposure and Docker are left out because no match reads them, and the
-// live component is put back on a stored match; with them, a new open port or
-// a container that starts would match the component again for nothing.
+// Exposure, Docker and AppInfo.AppStore are left out because no match reads
+// them, and the live component is put back on a stored match; with them, a
+// new open port or a container that starts would match the component again
+// for nothing. Without AppStore, the stored matches of an older build stay
+// valid for an App Store copy, and its finding still gets the flag from the
+// live component (R737).
 func componentID(c inventory.Component) (string, error) {
 	c.Exposure = inventory.Exposure{}
 	c.Docker = nil
+	if c.App != nil && c.App.AppStore {
+		// App is a pointer that the caller shares, so the copy keeps the
+		// caller's component as it is.
+		a := *c.App
+		a.AppStore = false
+		c.App = &a
+	}
 	body, err := json.Marshal(c)
 	if err != nil {
 		return "", err

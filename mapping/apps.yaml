@@ -8,7 +8,8 @@
 #   bundle_ids        macOS bundle IDs of the app. A bundle ID is in one entry only.
 #   description       One plain sentence, at most 140 characters.
 #   updates           How the app updates: self, app_store, homebrew_only,
-#                     vendor_download or macos.
+#                     vendor_download or macos. A copy with an App Store
+#                     receipt gets the App Store steps whatever this says (R737).
 #   update_steps      1 to 6 steps, at most 200 characters each. One action per step.
 #   relaunch_steps    Optional, 1 to 6 steps, for an app whose relaunch differs
 #                     from the default.

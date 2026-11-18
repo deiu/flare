@@ -221,6 +221,13 @@ type AppInfo struct {
 	// Zen). It is the product ID of that app, so the findings of the engine
 	// join the app's update and name it in the action.
 	HostProduct string `json:"host_product,omitempty"`
+	// AppStore is true when this copy of the app came from the Mac App
+	// Store: its bundle holds the receipt file Contents/_MASReceipt/receipt.
+	// The same app can also be a direct download (Slack, Telegram, Word),
+	// so the copy decides and not the mapping entry, and the App Store
+	// then updates it (R737). No match reads it, so componentID leaves it
+	// out, and it is never part of a finding key.
+	AppStore bool `json:"app_store,omitempty"`
 }
 
 // RuntimeInfo says which manager installed a language runtime: nvm, pyenv,

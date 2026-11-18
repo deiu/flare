@@ -87,6 +87,17 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 	// Resolve names an ESR copy by the product that its channel picks.
 	esr := app("firefox-esr", "org.mozilla.firefox", "/Applications/Firefox.app")
 	esr.App.Channel = "esr"
+	// R737: an App Store copy has its own App, because the rows share the
+	// chrome component through its pointer.
+	appStore := func(c inventory.Component) inventory.Component {
+		a := *c.App
+		a.AppStore = true
+		c.App = &a
+		return c
+	}
+	storeSteps := func(name string) []string {
+		return []string{"Open the App Store.", "Click Updates in the sidebar.", "Find " + name + " and click Update."}
+	}
 	npm := inventory.Component{Kind: inventory.KindPackage, Ecosystem: "npm", Name: "lodash", Version: "4.17.0"}
 	update := Action{Type: ActionUpdateApp, Title: "Update it to 2.0", Steps: []string{}}
 
@@ -204,6 +215,31 @@ func TestApplyAppGuidesGivesEachAppActionItsSteps(t *testing.T) {
 			caskroom:    []string{"mystery"},
 			wantSteps:   append(defaultSteps("Mystery"), orStep("Mystery")),
 			wantCommand: "brew upgrade --cask mystery",
+		},
+		{
+			// R737: the App Store updates this copy, so its steps say so and
+			// the cask, which installs another copy, gives no command. The
+			// entry stays for the description and the links.
+			name: "an App Store copy of chrome with its cask installed", comp: appStore(chrome), action: update,
+			caskroom:  []string{"google-chrome"},
+			wantSteps: storeSteps("Google Chrome"), wantApp: "chrome",
+		},
+		{
+			name: "an App Store copy of a homebrew_only entry",
+			comp: appStore(app("brewonly", "com.example.brew", "/Applications/Brew Only.app")), action: update,
+			caskroom:  []string{"example-brew"},
+			wantSteps: storeSteps("Brew Only"), wantApp: "brewonly",
+		},
+		{
+			name: "an App Store copy of a mapped app with no entry",
+			comp: appStore(app("mystery", "com.example.mystery", "/Applications/Mystery.app")), action: update,
+			caskroom:  []string{"mystery"},
+			wantSteps: storeSteps("Mystery"),
+		},
+		{
+			name: "an App Store copy waiting for a relaunch keeps the relaunch steps", comp: appStore(chrome),
+			action:    Action{Type: ActionRelaunch, Title: "Relaunch Google Chrome", Steps: []string{}},
+			wantSteps: []string{"Click Relaunch in Google Chrome."}, wantApp: "chrome",
 		},
 		{
 			// Review Focus 1: an older feed still gives the default steps.

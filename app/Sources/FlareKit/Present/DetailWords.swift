@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import Foundation
 
 // The small decisions of the detail view and its flaw list (stage 1 polish
@@ -9,28 +10,37 @@ import Foundation
 // choose words and buttons.
 
 /// OpenTarget is what the open button of the detail view and of the card
-/// (R736) opens. Opening an app or System Settings is not a fix command, so
-/// the app may do it (owner, stage 1 polish, point 3).
+/// (R736) opens. Opening an app, the App Store or System Settings is not a
+/// fix command, so the app may do it (owner, stage 1 polish, point 3).
 enum OpenTarget: Equatable {
     /// The app bundle at `url`, with the words of its button.
     case app(label: String, url: URL)
+    /// The App Store, for an app that came from it (R737): its update is
+    /// done there, not in the app. `path` is the app bundle, whose store ID
+    /// the press reads (open).
+    case appStore(label: String, path: String)
     /// The Software Update pane of System Settings, for macOS and Safari.
     case softwareUpdate
 
     var label: String {
         switch self {
         case .app(let label, _): label
+        case .appStore(let label, _): label
         case .softwareUpdate: "Open Software Update"
         }
     }
 
     /// open opens the target. For a running app, openApplication brings the
-    /// running copy forward and starts no second one.
+    /// running copy forward and starts no second one. For the App Store the
+    /// store ID is read at the press and not at the scan, because the
+    /// engine does not give it and Spotlight can learn it after the scan.
     @MainActor
     func open() {
         switch self {
         case .app(_, let url):
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        case .appStore(_, let path):
+            NSWorkspace.shared.open(appStoreURL(adamID: appStoreID(atPath: path)))
         case .softwareUpdate:
             NSWorkspace.shared.open(softwareUpdateURL)
         }
@@ -40,14 +50,59 @@ enum OpenTarget: Equatable {
 /// softwareUpdateURL opens System Settings at Software Update.
 private let softwareUpdateURL = URL(string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension")!
 
+/// appStoreUpdatesURL opens the Updates page of the App Store. It is the
+/// fallback of appStoreURL: the page lists every update that waits, so the
+/// app's own is there too.
+private let appStoreUpdatesURL = URL(string: "macappstore://showUpdatesPage")!
+
+/// appStoreID reads the App Store ID of the app bundle at `path` from
+/// Spotlight, or nil. The key is written as text, because the SDK headers
+/// do not declare it; Spotlight gives it as a number for an App Store app.
+/// The read stays on the Mac: it asks the local Spotlight index only.
+private func appStoreID(atPath path: String) -> Any? {
+    guard let item = MDItemCreate(kCFAllocatorDefault, path as CFString) else {
+        return nil
+    }
+    return MDItemCopyAttribute(item, "kMDItemAppStoreAdamID" as CFString)
+}
+
+/// appStoreURL gives the App Store page of the app with the store ID
+/// `adamID`, where its Update button is, or the Updates page when the ID is
+/// not usable (R737). Spotlight may be off, may not have indexed the app
+/// yet, or may give nothing, so the Updates page is the fallback that still
+/// leads to the update. The ID goes into a URL, so it is used only as plain
+/// ASCII digits, 1 to 20 of them with no leading zero (a positive whole
+/// number); a number with a fraction or a sign, and text with any other
+/// character, fall back. The check is on the text, so a long ID cannot
+/// overflow an integer type.
+func appStoreURL(adamID: Any?) -> URL {
+    let text: String
+    switch adamID {
+    case let string as String: text = string
+    case let number as NSNumber: text = number.stringValue
+    default: return appStoreUpdatesURL
+    }
+    let digits = text.unicodeScalars
+    guard (1...20).contains(digits.count), digits.first != "0",
+        digits.allSatisfy({ ("0"..."9").contains($0) }),
+        let url = URL(string: "macappstore://apps.apple.com/app/id\(text)")
+    else {
+        return appStoreUpdatesURL
+    }
+    return url
+}
+
 /// openTarget gives the open button of a thing, or nil when it has none. An
 /// app gets one only when its bundle is still at `location`, because a
 /// button that opens nothing would look broken; `exists` is the file check,
 /// so a test never reads the disk. An app whose effort is relaunch is
 /// running with the update waiting, so its button says "Switch to": the
 /// same call brings the running copy forward, where the app's own relaunch
-/// button is, and "Open" would promise more than it does. Other kinds get no
-/// button in this round (ruling of the stage 1 polish plan).
+/// button is, and "Open" would promise more than it does. An app that came
+/// from the Mac App Store (effort app_store, which the engine gives from the
+/// app's store receipt) is updated in the App Store, so its button opens
+/// the App Store there (R737). Other kinds get no button in this round
+/// (ruling of the stage 1 polish plan).
 func openTarget(for thing: Thing, exists: (String) -> Bool) -> OpenTarget? {
     switch thing.kind {
     case "macos", "safari":
@@ -55,6 +110,9 @@ func openTarget(for thing: Thing, exists: (String) -> Bool) -> OpenTarget? {
     case "app":
         guard thing.location.hasPrefix("/"), thing.location.hasSuffix(".app"), exists(thing.location) else {
             return nil
+        }
+        if thing.effort.code == "app_store" {
+            return .appStore(label: "Open \(thing.name) in the App Store", path: thing.location)
         }
         let verb = waitsForRelaunch(thing) ? "Switch to" : "Open"
         return .app(label: "\(verb) \(thing.name)", url: URL(fileURLWithPath: thing.location, isDirectory: true))

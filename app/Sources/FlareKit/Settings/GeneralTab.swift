@@ -10,17 +10,14 @@ import SwiftUI
 /// settingsWidth is the width of the Settings window's content in points.
 public let settingsWidth: CGFloat = 480
 
-/// settingsHeight is the height of every tab of the Settings window in
-/// points (R731). The SwiftUI Settings window takes the size of the tab that
-/// shows, so tabs of different heights made it resize at each tab change,
-/// and the owner saw the content of a tab land at another place during and
-/// after that resize. One height for every tab means the window never
-/// resizes. It is the height of the tallest fixed tabs, Agent Access and
-/// Sources: their content shows whole there and needs it, and with the
+/// settingsMaxHeight is the most height that a tab of the Settings window
+/// takes, in points (R738). Each tab is as tall as its content up to this
+/// cap (SettingsTabFrame), so the window fits each tab as a native settings
+/// window does, and a taller content scrolls inside the cap. It is the
+/// height that the content of Agent Access and Sources needs, and with the
 /// toolbar the window still fits the 800 point high screen of a 13 inch
-/// Mac. A shorter tab leaves room under its content, and a longer content
-/// scrolls inside the tab.
-public let settingsHeight: CGFloat = 580
+/// Mac.
+public let settingsMaxHeight: CGFloat = 580
 
 /// GeneralTab is the first tab of the Settings window.
 struct GeneralTab: View {
@@ -63,21 +60,32 @@ struct GeneralTab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        SettingsTabFrame {
             // The switch comes first, because the summary below it depends
             // on it (R669).
             if let teller {
                 NotificationsRow(teller: teller, action: notificationsButton)
-                FollowingSummaryRow(teller: teller, time: pickerTime)
             } else {
                 SummaryRow(time: pickerTime, switchOn: true, ruleOnTop: false)
             }
-            LoginRow(login: login)
-            ScanOnChangeRow(store: store, changed: scanOnChange)
-            AppearanceRow(store: store, changed: appearanceChanged)
+            // The rows are shorter than the cap in every state (R738), and
+            // theGeneralTabRenders checks it. They still scroll below the
+            // first row: the login row adds the button "Open Login Items"
+            // when the read of the login state in onAppear finds an approval
+            // that macOS waits for, and a window that does not follow the
+            // tab must not cut the last row (R296).
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let teller {
+                        FollowingSummaryRow(teller: teller, time: pickerTime)
+                    }
+                    LoginRow(login: login)
+                    ScanOnChangeRow(store: store, changed: scanOnChange)
+                    AppearanceRow(store: store, changed: appearanceChanged)
+                }
+            }
+            .settingsScroll()
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // The person can change login items in System Settings, so the
@@ -207,9 +215,8 @@ struct FollowingSummaryRow: View {
 /// The macOS line comes and goes with the switch and the permission, so the
 /// row holds hidden copies of its tallest states and keeps one height in
 /// every state: the rows under it stay in one place when the person turns
-/// the switch on or off. The tab has the one fixed height of the Settings
-/// window (R731), so nothing is cut in any state. The spare height is
-/// under the visible row.
+/// the switch on or off, and the tab and the window keep one height. The
+/// spare height is under the visible row.
 struct NotificationsRow: View {
     @ObservedObject var teller: Teller
     /// Called with the line that the person saw, so a permission that

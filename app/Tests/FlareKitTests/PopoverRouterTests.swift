@@ -44,3 +44,36 @@ import Testing
     router.next("docker", after: "docker|containers|web:1")
     #expect(router.stack == [.detail("docker")])
 }
+
+// When the last row of the "Ignored" view leaves, after Show again or Undo,
+// the popover goes to the main view (owner, 2026-11-18). It goes back, so
+// the main view fades in as after Back.
+@MainActor
+@Test func theIgnoredViewWithNoRowLeftGoesToTheMainView() {
+    let router = PopoverRouter(stack: [.ignored])
+    router.leaveIgnoredWhenEmpty(rowsLeft: 0)
+    #expect(router.stack.isEmpty)
+    #expect(!router.lastChangeOpened)
+}
+
+// A row that is left, such as one whose Show again failed, keeps the person
+// on the list, where the bottom line says why (R550).
+@MainActor
+@Test func theIgnoredViewWithRowsLeftStays() {
+    let router = PopoverRouter(stack: [.ignored])
+    router.leaveIgnoredWhenEmpty(rowsLeft: 1)
+    #expect(router.stack == [.ignored])
+}
+
+// Only the "Ignored" view on top leaves: a detail opened from it, or another
+// view, stays where the person is.
+@MainActor
+@Test func anotherViewOnTopStaysWhenNoIgnoredRowIsLeft() {
+    let onTop = PopoverRouter(stack: [.ignored, .detail("app|chrome")])
+    onTop.leaveIgnoredWhenEmpty(rowsLeft: 0)
+    #expect(onTop.stack == [.ignored, .detail("app|chrome")])
+
+    let list = PopoverRouter(stack: [.list(.urgent)])
+    list.leaveIgnoredWhenEmpty(rowsLeft: 0)
+    #expect(list.stack == [.list(.urgent)])
+}

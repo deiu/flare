@@ -9,10 +9,10 @@ import Testing
 // pass (ruling R662). The owner saw the Settings window open once as a
 // strip as tall as its tab bar: the Health tab asked for 1 point until it
 // had measured itself, and a window that takes its size on that pass keeps
-// it. The Health tab now has the one fixed height of the Settings window
-// (R731), which SettingsRenderTests checks; the popover keeps its capped
-// scrolls. The real popover panel cannot be made in a unit test, so these
-// tests measure what a window reads from a new hosting view.
+// it. The Health tab is now as tall as its page up to the cap of the
+// Settings window (R738), which SettingsRenderTests checks; the popover
+// keeps its capped scrolls. The real popover panel cannot be made in a unit
+// test, so these tests measure what a window reads from a new hosting view.
 
 /// firstHeight is the height that `view` asks for in the first layout pass
 /// of a new hosting view, before any measured state can change it. A window

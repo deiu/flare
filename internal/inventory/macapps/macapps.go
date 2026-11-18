@@ -29,6 +29,9 @@ const (
 	// geckoIniFile holds the Gecko version of a Firefox build in its
 	// Milestone line. Firefox and its forks (Zen) ship it.
 	geckoIniFile = "Contents/Resources/platform.ini"
+	// receiptFile is in every copy that the Mac App Store installed (R737).
+	// Only its presence counts; the scan never reads it.
+	receiptFile = "Contents/_MASReceipt/receipt"
 )
 
 // geckoMilestoneRe reads the Gecko version from platform.ini.
@@ -208,6 +211,14 @@ func scanApp(app string, cache inventory.Cache, running []Process, previous func
 			fingerprint += fmt.Sprintf("|%d:%d", st.ModTime().UnixNano(), st.Size())
 		}
 	}
+	// The receipt can appear when the App Store replaces a direct download,
+	// or go in the other direction, with no change to Info.plist. Its own
+	// label keeps it apart from the other parts, and a fingerprint of an
+	// older build has no such part, so every App Store copy is read again
+	// (R737).
+	if st, ok := receiptOf(app); ok {
+		fingerprint += fmt.Sprintf("|receipt:%d:%d", st.ModTime().UnixNano(), st.Size())
+	}
 
 	var input inventory.Input
 	hit := false
@@ -303,9 +314,34 @@ func readApp(app, plistPath, fingerprint string) inventory.Input {
 		SourceID: bundleID,
 		Location: inventory.Location{Path: app},
 		App: &inventory.AppInfo{BundleID: bundleID, Channel: channelOf(app, bundleID, keys),
-			Executable: executableOf(app, keys), Engine: engine, EngineVersion: engineVersion},
+			Executable: executableOf(app, keys), Engine: engine, EngineVersion: engineVersion,
+			AppStore: hasReceipt(app)},
 	}}
 	return in
+}
+
+// receiptOf gives the stat of the App Store receipt of a bundle. Lstat, and
+// only a regular file in a real _MASReceipt folder, because a link could
+// point anywhere and a folder is not a receipt: neither proves that the App
+// Store installed this copy.
+func receiptOf(app string) (os.FileInfo, bool) {
+	dir, err := os.Lstat(filepath.Join(app, filepath.Dir(receiptFile)))
+	if err != nil || !dir.IsDir() {
+		return nil, false
+	}
+	st, err := os.Lstat(filepath.Join(app, receiptFile))
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, false
+	}
+	return st, true
+}
+
+// hasReceipt reports whether the App Store installed this copy of the app
+// (R737). The fingerprint and the component use the same test, so a cached
+// input never holds another answer than a fresh read.
+func hasReceipt(app string) bool {
+	_, ok := receiptOf(app)
+	return ok
 }
 
 // engineOf reads the browser engine that an app ships, or "" for none. A

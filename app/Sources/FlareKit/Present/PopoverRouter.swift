@@ -51,6 +51,17 @@ import Foundation
         // slides in (proposal 4.5).
         lastChangeOpened = true
     }
+
+    /// leaveIgnoredWhenEmpty goes to the main view when the "Ignored" view
+    /// shows and no row is left in it. A list with no row has nothing more
+    /// to do, and Back would be one more click for the person (owner,
+    /// 2026-11-18). A view on top of the list, or any other view, stays:
+    /// the person did not act on the list there. The change goes back, so
+    /// the main view fades in as after Back (proposal 4.5).
+    public func leaveIgnoredWhenEmpty(rowsLeft: Int) {
+        guard stack.last == .ignored, rowsLeft == 0 else { return }
+        stack = []
+    }
 }
 
 /// Route is one view opened on top of the main view. It is Hashable, so the

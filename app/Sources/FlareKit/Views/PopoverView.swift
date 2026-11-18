@@ -606,18 +606,28 @@ public struct PopoverView: View {
     }
 
     /// The list of every ignored thing, most urgent tab first (ruling R549).
+    ///
+    /// When the last row leaves, the popover goes to the main view
+    /// (`leaveIgnoredWhenEmpty`). The signal is the rows that this view
+    /// draws, not `ignoredCount`: a Show again or an Undo removes its row at
+    /// once, before a scan, while a Show again that fails at once keeps its
+    /// row, so the person stays to read the bottom line (R550). A scan that
+    /// takes away the last row also goes to the main view, because an empty
+    /// list has nothing left to do. Only a change to empty counts, not the
+    /// first draw: a list that opens empty shows as it is, so the click that
+    /// opened it does not seem to do nothing.
     private var ignoredView: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil)
+        return VStack(alignment: .leading, spacing: 0) {
             header(back: true, title: "Ignored", count: presenter.ignoredCount)
             Rule()
             CappedScroll(maxHeight: Self.maxScrollHeight) {
-                IgnoredSection(
-                    title: nil,
-                    rows: ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil),
-                    showTab: true, showAgain: showAgainAction
-                )
-                .padding(.vertical, 6)
+                IgnoredSection(title: nil, rows: rows, showTab: true, showAgain: showAgainAction)
+                    .padding(.vertical, 6)
             }
+        }
+        .onChange(of: rows.count) { _, count in
+            router.leaveIgnoredWhenEmpty(rowsLeft: count)
         }
     }
 

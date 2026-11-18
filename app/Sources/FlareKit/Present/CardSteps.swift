@@ -152,15 +152,18 @@ func cardPrompt(for thing: Thing) -> String? {
         ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
 }
 
-/// CardOpenWords are the fixed words of the open button of the card (ruling
-/// R736). The card is narrow and an app name can be long, so the button never
-/// names the app; its tooltip does (CardEndButton.help).
+/// CardOpenWords are the fixed words of the open button of the card (rulings
+/// R736 and R737). The card is narrow and an app name can be long, so the
+/// button never names the app; its tooltip does (CardEndButton.help).
 enum CardOpenWords: Equatable {
     /// An app whose update is not waiting for a relaunch.
     case openApp
     /// An app whose effort is relaunch: it runs, and the update waits for a
     /// relaunch in the app, so the press only brings it forward (openTarget).
     case switchToApp
+    /// An app from the Mac App Store, whose update is done in the App Store
+    /// (R737).
+    case openAppStore
     /// macOS and Safari, whose update is in Software Update.
     case openSettings
 
@@ -168,15 +171,17 @@ enum CardOpenWords: Equatable {
         switch self {
         case .openApp: "Open app"
         case .switchToApp: "Switch to app"
+        case .openAppStore: "Open App Store"
         case .openSettings: "Open Settings"
         }
     }
 }
 
 /// CardEndButton is the button at the right end of the button row of the
-/// card (ruling R736).
+/// card (rulings R736 and R737).
 enum CardEndButton: Equatable {
-    /// Opens the app or Software Update, where the person does the update.
+    /// Opens the app, the App Store or Software Update, where the person
+    /// does the update.
     case open(CardOpenWords, OpenTarget)
     /// "Copy prompt" (owner, 2026-11-12), for a fix that an agent can help
     /// with.
@@ -196,8 +201,8 @@ enum CardEndButton: Equatable {
     }
 
     /// The VoiceOver label of the button. The open button says the label of
-    /// its target ("Open <name>", "Switch to <name>", "Open Software
-    /// Update"), because its short words do not say what opens; "Copy
+    /// its target ("Open <name>", "Switch to <name>", "Open <name> in the
+    /// App Store", "Open Software Update"), because its short words do not say what opens; "Copy
     /// prompt" speaks its own words (CopyLabel), so it gives nil.
     var spokenLabel: String? {
         if case .open(_, let target) = self { target.label } else { nil }
@@ -206,9 +211,10 @@ enum CardEndButton: Equatable {
 
 /// cardEndButton gives the button at the right end of the card of `thing`
 /// (ruling R736, owner, 2026-11-18). The update of an app, of macOS and of
-/// Safari is done in the app or in Software Update, so a prompt for an agent
-/// does not help there, and the card opens the place of the update instead,
-/// as the detail view's open button does (openTarget). Every other thing
+/// Safari is done in the app, in the App Store (R737) or in Software Update,
+/// so a prompt for an agent does not help there, and the card opens the
+/// place of the update instead, as the detail view's open button does
+/// (openTarget). Every other thing
 /// keeps "Copy prompt" of `prompt`, the thing whose prompt the card copies
 /// (cardPromptThing). An app whose bundle is gone has neither: copiesFixPrompt
 /// gives no prompt for its kind. `exists` is the file check of openTarget.
@@ -218,6 +224,7 @@ func cardEndButton(for thing: Thing, prompt: Thing, exists: (String) -> Bool) ->
         switch target {
         case .softwareUpdate: words = .openSettings
         case .app: words = waitsForRelaunch(thing) ? .switchToApp : .openApp
+        case .appStore: words = .openAppStore
         }
         return .open(words, target)
     }

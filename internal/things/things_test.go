@@ -611,6 +611,13 @@ func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
 			f.Action.Command = command
 		})...)
 	}
+	// R737: the receipt of the copy, not the entry, says that the App Store
+	// updates it.
+	appStore := func(f *finding.Finding) {
+		a := *f.Component.App
+		a.AppStore = true
+		f.Component.App = &a
+	}
 	host := fnd(engineOf("/Applications/Arc.app", "arc"), "CVE-1", feed.SeverityHigh, func(f *finding.Finding) {
 		f.App = &feed.AppGuide{Updates: feed.UpdatesVendorDownload}
 	})
@@ -626,6 +633,10 @@ func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
 		{"self with a command", with(feed.UpdatesSelf, "brew upgrade --cask zed"), EffortUpdate},
 		{"app store with a relaunch", with(feed.UpdatesAppStore, "", action(finding.ActionRelaunch)), EffortRelaunch},
 		{"host engine with vendor download", host, EffortCheckUpdate},
+		{"app store copy of a self entry", with(feed.UpdatesSelf, "", appStore), EffortAppStore},
+		{"app store copy with no entry", fnd(zed, "CVE-1", feed.SeverityHigh, appStore), EffortAppStore},
+		{"app store copy with a relaunch", with(feed.UpdatesSelf, "", appStore, action(finding.ActionRelaunch)), EffortRelaunch},
+		{"app store copy with no fix", with(feed.UpdatesSelf, "", appStore, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		// R507 limits the entry's update mode to the update action: an
 		// entry on a check_advisory, no fix or relaunch thing keeps its effort.
 		{"vendor download entry with an unknown fix", with(feed.UpdatesVendorDownload, "", action(finding.ActionCheckAdvisory)), EffortCheckAdvisory},

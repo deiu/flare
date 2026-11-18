@@ -436,27 +436,45 @@ func TestACompactRecordGivesTheFindingOfTheFullRecordThroughTheMatchCache(t *tes
 	}
 }
 
-// TestComponentIDLeavesOutTheDockerUse covers the match cache: a container
-// that starts or stops changes the use of an image with no change to its
-// packages, and a stored match must still be found for each of them.
-func TestComponentIDLeavesOutTheDockerUse(t *testing.T) {
-	comp := inventory.Component{
+// TestComponentIDLeavesOutWhatNoMatchReads covers the match cache: a
+// container that starts or stops changes the use of an image with no change
+// to its packages, and an App Store receipt says how an app updates, not
+// which records apply (R737). A stored match must still be found for each.
+func TestComponentIDLeavesOutWhatNoMatchReads(t *testing.T) {
+	image := inventory.Component{
 		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "openssl", Version: "3.0.11-1~deb12u2",
 		SourceID: "node:22", Location: inventory.Location{ImageRef: "node:22", ImageDigest: "sha256:aaa"},
 	}
-	used := comp
+	used, unused := image, image
 	used.Docker = &inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}}
-	unused := comp
 	unused.Docker = &inventory.DockerUse{Use: inventory.UseUnused}
-	a, err := componentID(used)
-	if err != nil {
-		t.Fatal(err)
+	app := func(store bool) inventory.Component {
+		return inventory.Component{
+			Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "slack", Version: "4.41",
+			SourceID: "com.tinyspeck.slackmacgap", Location: inventory.Location{Path: "/Applications/Slack.app"},
+			App: &inventory.AppInfo{BundleID: "com.tinyspeck.slackmacgap", AppStore: store},
+		}
 	}
-	b, err := componentID(unused)
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name string
+		a, b inventory.Component
+	}{
+		{"the Docker use of an image package", used, unused},
+		{"the App Store receipt of an app", app(true), app(false)},
 	}
-	if a != b {
-		t.Errorf("two components that differ only in their Docker use have two IDs")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a, err := componentID(tc.a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := componentID(tc.b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a != b {
+				t.Errorf("two components that differ only in %s have two IDs", tc.name)
+			}
+		})
 	}
 }

@@ -24,7 +24,10 @@ struct AboutTab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // The tab has no scroll: its icon, version and address are fixed
+        // when the tab is made and never change while it shows, so the tab
+        // never grows in a window that does not follow it (R738).
+        SettingsTabFrame {
             HStack(alignment: .center, spacing: 12) {
                 if let icon {
                     Image(nsImage: icon)
@@ -77,8 +80,6 @@ struct AboutTab: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .overlay(alignment: .top) { Rule() }
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
     }

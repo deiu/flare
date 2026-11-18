@@ -7,7 +7,7 @@ import SwiftUI
 // "Check again" icons, "Copy prompt" or, for an app, macOS and Safari, the
 // open button (R736), and the steps through the tab (rulings R533 and R674).
 // No button runs a command: a command line and the prompt only copy, and the
-// open button only opens an app or System Settings.
+// open button only opens an app, the App Store (R737) or System Settings.
 
 struct NextUpCard: View {
     let thing: Thing
@@ -178,7 +178,9 @@ struct CardButtons: View {
             case .open(let words, let target):
                 Button { target.open() } label: {
                     HStack(spacing: 5) {
-                        // The symbols of the detail view's open button.
+                        // The symbols of the detail view's open button:
+                        // the gear for Software Update only, so an app and
+                        // the App Store share the app symbol.
                         Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
                             .font(.system(size: 10, weight: .semibold))
                         Text(words.words)

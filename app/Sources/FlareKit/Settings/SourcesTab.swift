@@ -9,7 +9,7 @@ import SwiftUI
 /// SourcesTab is the fifth tab of the Settings window.
 struct SourcesTab: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        SettingsTabFrame {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Data sources")
                     .font(Theme.text(.bodyMedium))
@@ -32,7 +32,7 @@ struct SourcesTab: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             // The list is taller than a 13 inch screen, so it scrolls in
-            // the one fixed height of the Settings window (R731).
+            // the cap of the Settings window (R738).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(DataSources.all, id: \.name) { source in
@@ -40,9 +40,8 @@ struct SourcesTab: View {
                     }
                 }
             }
+            .settingsScroll()
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         .textSelection(.enabled)

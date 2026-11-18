@@ -11,7 +11,7 @@ struct FoldersTab: View {
     @ObservedObject var model: FoldersModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        SettingsTabFrame {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Code Folders")
@@ -34,10 +34,10 @@ struct FoldersTab: View {
             // The row is pinned to the top, so its first line sits at the
             // same place as the first line of every other tab (R731).
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-            // The tab has the one fixed height of the Settings window
-            // (R731). The folders come from the engine after the tab shows,
+            // The tab is as tall as its content up to the cap of the window
+            // (R738). The folders come from the engine after the tab shows,
             // and an add or a problem line comes after an action, so the
-            // list scrolls when it is taller than the rest of the tab, and
+            // list scrolls when the tab would be taller than the cap, and
             // the row above it stays in place (R296).
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -61,6 +61,7 @@ struct FoldersTab: View {
                     }
                 }
             }
+            .settingsScroll()
             // The switch sits under the list and not in it, so a long list
             // never scrolls it out of sight. Its own problem shows right
             // under it for the same reason; the list then takes less room
@@ -70,8 +71,6 @@ struct FoldersTab: View {
                 ProblemLine(problem: problem)
             }
         }
-        .padding(.vertical, 8)
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
         // A terminal or another Flare can change the folders, so the tab

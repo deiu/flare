@@ -33,6 +33,9 @@ private func thing(
      .app(label: "Switch to Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true))),
     ("a host browser to check", "app", "/Applications/Example Thing.app", "check_update", true,
      .app(label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true))),
+    ("an app from the App Store", "app", "/Applications/Example Thing.app", "app_store", true,
+     .appStore(label: "Open Example Thing in the App Store", path: "/Applications/Example Thing.app")),
+    ("an app from the App Store that is gone", "app", "/Applications/Example Thing.app", "app_store", false, nil),
     ("an app that is gone", "app", "/Applications/Example Thing.app", "update", false, nil),
     ("an app path that is not a bundle", "app", "/Applications/Example Thing.app/Contents/MacOS/Cursor", "update", true, nil),
     ("an app with no path", "app", "", "update", true, nil),
@@ -48,6 +51,36 @@ func eachThingGetsItsOpenButton(
 ) throws {
     let t = try thing(kind: kind, name: "Example Thing", location: location, effort: effort)
     #expect(openTarget(for: t, exists: { _ in exists }) == want, "\(name)")
+}
+
+// The App Store button opens the page of the app only for a store ID that
+// is a positive whole number in plain digits, because the ID goes into a
+// URL; any other value, or none when Spotlight is off or not ready, opens
+// the Updates page, where the update is too (R737). The URLs are the
+// contract here: they are what the App Store reads.
+@Test func theAppStoreButtonOpensTheAppsPageOnlyForAStoreIDOfDigits() {
+    let page = URL(string: "macappstore://apps.apple.com/app/id409183694")!
+    let updates = URL(string: "macappstore://showUpdatesPage")!
+    let rows: [(String, Any?, URL)] = [
+        ("a number", NSNumber(value: 409_183_694), page),
+        ("a string of digits", "409183694", page),
+        ("the longest ID", String(repeating: "9", count: 20),
+         URL(string: "macappstore://apps.apple.com/app/id" + String(repeating: "9", count: 20))!),
+        ("nothing", nil, updates),
+        ("text with a letter", "40918x694", updates),
+        ("text that leaves the path", "1/../../x", updates),
+        ("digits of another script", "\u{0664}\u{0660}\u{0669}", updates),
+        ("zero", NSNumber(value: 0), updates),
+        ("a leading zero", "0409183694", updates),
+        ("a negative number", NSNumber(value: -409_183_694), updates),
+        ("a fraction", NSNumber(value: 4.5), updates),
+        ("an empty string", "", updates),
+        ("an ID that is too long", String(repeating: "9", count: 21), updates),
+        ("another type", [409_183_694], updates),
+    ]
+    for (name, id, want) in rows {
+        #expect(appStoreURL(adamID: id) == want, "\(name)")
+    }
 }
 
 // The counts line names only the counts that are not zero, the most urgent

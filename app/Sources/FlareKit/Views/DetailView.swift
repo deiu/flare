@@ -6,15 +6,17 @@ import SwiftUI
 // with its steps and command, for a repo the commands of its other actions,
 // and then what the update fixes, flaw by flaw; a repo with a fix plan shows the
 // plan in place of its actions. Vulnerability IDs show only in the flaw
-// rows. The open button of an app opens the app or System Settings, which is
-// not a fix command (owner, stage 1 polish, point 3). A repo has its own
+// rows. The open button of an app opens the app, the App Store (R737) or
+// System Settings, which is not a fix command (owner, stage 1 polish, point
+// 3). A repo has its own
 // buttons in that place: an editor, the agent prompt and Dependabot (repo
 // fix plan design, section 4.0). Every command has "Copy", the commands of an
 // action and of a plan alike (owner decision, 2026-11-10; before it only the
 // commands of a plan had it). Every thing with no plan, a repo from an older
 // engine too, has "Copy prompt" under its fix, with one generic prompt for
 // any agent (ruling R666), except an app, macOS and Safari, whose update the
-// person does in the app or in Software Update (ruling R736). Stage 1 has no
+// person does in the app, in the App Store or in Software Update (rulings
+// R736 and R737). Stage 1 has no
 // "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
@@ -545,8 +547,9 @@ struct IconLine<Content: View>: View {
 }
 
 /// OpenButton is the main button under the title of the detail view: it
-/// opens the app, or System Settings at Software Update, so the person can
-/// act at once (owner, stage 1 polish). It is as wide as its words and 28
+/// opens the app, the App Store for an app that came from it (R737), or
+/// System Settings at Software Update, so the person can act at once (owner,
+/// stage 1 polish). It is as wide as its words and 28
 /// points high (R691). It runs no command.
 struct OpenButton: View {
     let target: OpenTarget

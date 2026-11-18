@@ -885,6 +885,14 @@ func effort(a finding.Action, kind string, top inventory.Component, plan []PlanF
 	// How an app updates decides the effort of its main update (R507). A
 	// homebrew_only app is one command only when the action has one.
 	if kind == KindApp && a.Type == finding.ActionUpdateApp {
+		// A copy that the App Store installed gets its update there, whatever
+		// the entry says: the same app can also be a direct download, so
+		// only the receipt of this copy knows (R737). top is the component
+		// of the main action; the engine of a host browser has returned
+		// above, and its component never carries the flag.
+		if top.App != nil && top.App.AppStore {
+			return EffortAppStore
+		}
 		switch {
 		case updates == feed.UpdatesAppStore:
 			return EffortAppStore

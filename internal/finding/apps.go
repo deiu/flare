@@ -13,6 +13,16 @@ import (
 // (R506). It points at the command, which ApplyAppGuides builds in Go.
 const homebrewAltStep = "Or, because Homebrew installed {name}, run the command below."
 
+// appStoreSteps are the steps of the update of a copy that the App Store
+// installed (R737). They take the place of the entry's steps and of the
+// defaults: the App Store updates that copy, and the app's own Check for
+// Updates, or a Homebrew cask, is for the direct download.
+var appStoreSteps = []string{
+	"Open the App Store.",
+	"Click Updates in the sidebar.",
+	"Find {name} and click Update.",
+}
+
 // BuiltInAppDefaults returns the two default entries of app guidance (spec
 // 5.3, R504). They are the only app guidance in the engine's code: a feed
 // with no apps shard (an older pipeline, or a sync that failed) still gives
@@ -119,8 +129,9 @@ func (g AppGuides) Entry(c inventory.Component) (feed.AppGuide, bool) {
 // keeps its signature and every reader of Finding.Action sees the result
 // (R511). Only the steps and the command of update_app and relaunch change:
 // with no fix or an unknown fix an update would not help, or Flare cannot
-// name one (R514). Finding.App is set on every finding of an app with an
-// entry, whatever its action. The type and
+// name one (R514). A copy that the App Store installed gets the App Store
+// steps and no command (R737). Finding.App is set on every finding of an app
+// with an entry, whatever its action. The type and
 // the title stay, because Group joins actions by type and the title names
 // the version.
 func ApplyAppGuides(fs []Finding, g AppGuides) {
@@ -162,6 +173,10 @@ func ApplyAppGuides(fs []Finding, g AppGuides) {
 			if named && len(entry.RelaunchSteps) > 0 {
 				steps = entry.RelaunchSteps
 			}
+		} else if c.App != nil && c.App.AppStore {
+			// The cask installs its own copy, not this one, so an App
+			// Store copy gets no brew command (R737).
+			steps = appStoreSteps
 		} else {
 			steps = g.update.UpdateSteps
 			if named {

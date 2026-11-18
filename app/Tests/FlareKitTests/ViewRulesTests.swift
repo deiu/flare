@@ -903,7 +903,8 @@ private func openThing(kind: String, location: String = "", effort: String = "up
 // The card of an app, macOS and Safari opens the place of the update in
 // place of "Copy prompt", because the person does that update in the app or
 // in Software Update (R736). Its words never name the app, and its tooltip
-// does. An app whose bundle is gone has no button at that end. Every other
+// does. An app from the App Store opens the App Store, where its update is
+// (R737). An app whose bundle is gone has no button at that end. Every other
 // thing keeps "Copy prompt", the Docker group with the prompt of its main
 // entry.
 @Test(arguments: [
@@ -912,6 +913,8 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     ("an app that waits for a relaunch", "relaunch", true, .open(.switchToApp, .app(
         label: "Switch to Example Thing",
         url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
+    ("an app from the App Store", "app_store", true, .open(.openAppStore, .appStore(
+        label: "Open Example Thing in the App Store", path: "/Applications/Example Thing.app"))),
     ("an app whose bundle is gone", "app", false, CardEndButton.none),
     ("macOS", "macos", false, .open(.openSettings, .softwareUpdate)),
     ("Safari", "safari", false, .open(.openSettings, .softwareUpdate)),
@@ -931,6 +934,7 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: B
     switch which {
     case "app": thing = try openThing(kind: "app", location: app)
     case "relaunch": thing = try openThing(kind: "app", location: app, effort: "relaunch")
+    case "app_store": thing = try openThing(kind: "app", location: app, effort: "app_store")
     case "repo": thing = try repoThing()
     case "repo with no plan": thing = try repoThing(plan: false)
     case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
@@ -948,6 +952,11 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: B
     case .open(_, .app):
         #expect(button.help?.contains("Example Thing") == true, "\(name)")
         #expect(button.spokenLabel?.contains("Example Thing") == true, "\(name)")
+    case .open(_, .appStore(let label, _)):
+        // The tooltip and VoiceOver say the label of the detail view's
+        // button, never the one of Software Update.
+        #expect(button.help == label, "\(name)")
+        #expect(button.spokenLabel == label, "\(name)")
     case .open(_, .softwareUpdate):
         #expect(button.spokenLabel?.contains("Software Update") == true, "\(name)")
     default:

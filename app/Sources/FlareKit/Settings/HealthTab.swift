@@ -29,39 +29,43 @@ struct HealthTab: View {
     }
 
     private func content(page: HealthPage, now: Date) -> some View {
-        // The whole tab is one scroll in the one fixed height of the
-        // Settings window (R731), so the window never resizes when the
-        // person comes to this tab, and a scan that adds lines while the
-        // tab shows (the feed line, the causes of old data, "Scan now", the
-        // footer error) never cuts a line: the page scrolls (R380). One
-        // scroll for the whole tab, not one for the parts below the last
-        // scan: a clear page has no parts, and a growth taller than the
-        // parts would still run past the bottom.
-        ScrollView {
-            ScrollViewReader { proxy in
-                VStack(alignment: .leading, spacing: 0) {
-                    lastScan(page: page, now: now)
-                    if page.lastScan != nil {
-                        if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
-                            HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
-                        }
-                        if !page.isClear {
-                            parts(page)
+        // The whole tab is one scroll, as tall as the page up to the cap of
+        // the Settings window (R738). A scan that adds lines while the tab
+        // shows (the feed line, the causes of old data, "Scan now", the
+        // footer error) makes the tab taller, and on macOS 15 the window
+        // follows it (R676); a page taller than the cap, or a window that
+        // does not follow, scrolls, so no line is cut (R380). One scroll
+        // for the whole tab, not one for the parts below the last scan: a
+        // clear page has no parts, and a growth taller than the parts would
+        // still run past the bottom. The page has its padding inside the
+        // scroll, so the frame adds none.
+        SettingsTabFrame(padding: 0) {
+            ScrollView {
+                ScrollViewReader { proxy in
+                    VStack(alignment: .leading, spacing: 0) {
+                        lastScan(page: page, now: now)
+                        if page.lastScan != nil {
+                            if showsClearLine(page: page, footerError: presenter.screen.footerError, now: now) {
+                                HealthLine(symbol: "checkmark.circle", color: Theme.muted, words: HealthPage.clearWords)
+                            }
+                            if !page.isClear {
+                                parts(page)
+                            }
                         }
                     }
+                    .padding(.vertical, 8)
+                    // The top is the whole page with its padding, so a scroll to
+                    // it shows the page as it opens with no scroll.
+                    .id(HealthPart.top)
+                    // The link of the popover footer sets the part before the
+                    // window opens, so the tab scrolls when it shows; a link
+                    // while the tab shows already changes the part (R676).
+                    .onAppear { scroll(proxy, page: page) }
+                    .onChange(of: navigation.healthPart) { scroll(proxy, page: page) }
                 }
-                .padding(.vertical, 8)
-                // The top is the whole page with its padding, so a scroll to
-                // it shows the page as it opens with no scroll.
-                .id(HealthPart.top)
-                // The link of the popover footer sets the part before the
-                // window opens, so the tab scrolls when it shows; a link
-                // while the tab shows already changes the part (R676).
-                .onAppear { scroll(proxy, page: page) }
-                .onChange(of: navigation.healthPart) { scroll(proxy, page: page) }
             }
+            .settingsScroll()
         }
-        .frame(width: settingsWidth, height: settingsHeight, alignment: .topLeading)
         .background(Theme.surface)
         .foregroundStyle(Theme.text)
     }
