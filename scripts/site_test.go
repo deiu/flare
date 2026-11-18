@@ -357,8 +357,14 @@ func pageMatchesRecord(page, record []byte) error {
 }
 
 func TestTheSiteNamesTheNewestRelease(t *testing.T) {
+	// The page names a release only through its notes link, as the real
+	// homepage does since 2026-11-18 (owner).
 	page := func(v string) []byte {
-		return []byte(`<span data-release="version">` + v + `</span><a href="#download" data-release="notes">n</a>`)
+		href := "#download"
+		if v != release.SitePlaceholder {
+			href = "https://downloads.flarescan.dev/notes/" + v + ".html"
+		}
+		return []byte(`<a href="` + href + `" data-release="notes">n</a>`)
 	}
 	for _, tc := range []struct {
 		name   string

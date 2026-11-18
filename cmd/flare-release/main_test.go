@@ -402,9 +402,9 @@ func TestCheckPassesWhenEverythingIsThere(t *testing.T) {
 	}
 }
 
-func TestSiteSetsTheVersionOfTheHomepage(t *testing.T) {
+func TestSiteSetsTheNotesLinkOfTheHomepage(t *testing.T) {
 	e := newEnv(t)
-	e.write("site/index.html", `<p data-release="version">not released yet</p><a data-release="notes" href="x">Release notes</a>`, 0o644)
+	e.write("site/index.html", `<p>macOS 15 or later</p><a data-release="notes" href="https://downloads.flarescan.dev/notes/0.1.0.html">Release notes</a>`, 0o644)
 	var out, errb bytes.Buffer
 	if code := run([]string{"site", "--version", "0.2.0"}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())

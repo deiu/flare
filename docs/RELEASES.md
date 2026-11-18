@@ -77,8 +77,9 @@ Run `/release` in Claude Code. It does the ten steps of spec 6 **(owner)**:
    this order, `Flare-<version>.dmg`, `notes/<version>.html`, `Flare.dmg`,
    then `appcast.xml` last, so that no app sees a version whose file is
    missing. Then a HEAD request to each public address.
-10. Copy the record and the notes into `release/`, update the version line of
-    `site/index.html` (`bin/flare-release site`), commit "Release Flare
+10. Copy the record and the notes into `release/`, update the "Release notes" link of
+    `site/index.html` (`bin/flare-release site`; the page shows no version since
+    2026-11-18), commit "Release Flare
     <version>", tag `v<version>` on the built commit (R679), push the commit
     and the tag. The push deploys the homepage.
 

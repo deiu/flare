@@ -1,6 +1,6 @@
 ---
 name: release
-description: Make a release of Flare, the /release command. Builds and notarizes the app, uploads the .dmg and the appcast to the bucket flare-downloads, updates the homepage line, then commits and tags. Only the owner starts it. "/release rotate" makes a new Sparkle key first.
+description: Make a release of Flare, the /release command. Builds and notarizes the app, uploads the .dmg and the appcast to the bucket flare-downloads, updates the Release notes link of the homepage, then commits and tags. Only the owner starts it. "/release rotate" makes a new Sparkle key first.
 disable-model-invocation: true
 ---
 
@@ -152,7 +152,7 @@ output to the owner.
    v<version> <full hash> -m "Flare <version>"`.
 5. Push the commit and the tag (the push sends all of local `main`, so say so
    to the owner). When the push is rejected as not fast-forward, the release is
-   live but the record, the tag and the homepage line are not pushed: rebase
+   live but the record, the tag and the Release notes link of the homepage are not pushed: rebase
    the release commit onto `origin/main` and push again; the tag stays on the
    built commit. When `git push` over SSH fails with
    "Permission denied (publickey)", use the HTTPS fallback of `AGENTS.md`:

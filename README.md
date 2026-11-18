@@ -12,7 +12,7 @@ The app reads the feed from an address that is built into it. The address comes 
 
 ## What you need
 
-- macOS 15 or later.
+- macOS 15 or later. Flare releases run only on Apple silicon (no Intel build yet, Task 10).
 - Git, and a clone of this repo (the build reads its commit).
 - Go 1.26.3 or later.
 - Xcode 16.4 or later, or its Command Line Tools, with Swift 6.1 or later (`swift --version`).
@@ -242,7 +242,7 @@ flare-engine summary       # the daily summary of the last scan
 
 ### Make a release
 
-The owner makes a release with the Claude Code skill `/release` (`.claude/skills/release/SKILL.md`): it builds and notarizes the app, uploads the `.dmg` and the Sparkle release file to the bucket `flare-downloads`, and updates the homepage line. `docs/RELEASES.md` has the one-time steps, the procedure, the rerun after a failure, key rotation and the cache headers. Only the owner starts it.
+The owner makes a release with the Claude Code skill `/release` (`.claude/skills/release/SKILL.md`): it builds and notarizes the app, uploads the `.dmg` and the Sparkle release file to the bucket `flare-downloads`, and updates the "Release notes" link of the homepage. `docs/RELEASES.md` has the one-time steps, the procedure, the rerun after a failure, key rotation and the cache headers. Only the owner starts it.
 
 ## 5. Develop
 

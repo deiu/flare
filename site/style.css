@@ -67,9 +67,6 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    that a narrow screen breaks the line only after a dot. The last word stays
    with the fact before it, so that it is never alone on a line. */
 .fine span { white-space: nowrap; }
-/* Before the first release the version mark is empty, so the page hides
-   "Version" until the release tool writes a version into the mark. */
-.fine .ver:has([data-release="version"]:empty) { display: none; }
 
 .wrap { max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 
