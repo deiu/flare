@@ -187,7 +187,7 @@ struct HealthTab: View {
     /// person's own place (R676). A part that the page does not show, such
     /// as a group that a new scan removed, gives the top. The row of the
     /// part opens, so the person lands on its lines and not only on its
-    /// words (builder).
+    /// words (builder), and at the top the row of a failed scan opens.
     private func scroll(_ proxy: ScrollViewProxy, page: HealthPage) {
         guard let asked = navigation.healthPart else { return }
         navigation.healthPart = nil
@@ -195,7 +195,14 @@ struct HealthTab: View {
         switch part {
         case .notChecked(let reason): open.insert(.notChecked(reason))
         case .failedAreas: open.insert(.problem(partFailedKey))
-        case .top: break
+        case .top:
+            // A failed scan sends the person to the top (footerPart), where
+            // its row is right under the verdict; the row opens too, so the
+            // engine's words of the failure show as the lines of a failed
+            // part do (review of R742).
+            if presenter.screen.scanFailed {
+                open.insert(.problem(HealthProblemKind.lastScanFailed.rowKey))
+            }
         }
         // The rows are laid out only after this turn when the tab has just
         // appeared, and a scroll before that has no place to go. The form
@@ -372,6 +379,10 @@ struct HealthFoldRow<Detail: View>: View {
                     .frame(width: 14)
             }
         }
+        // A row that opens shows the fill of R733 under the pointer, a
+        // little wider and taller than its words, as the selected folder
+        // of the Folders tab; the fill stays inside the row of the form.
+        .hoverFill(.row, radius: 5, outset: 6, outsetY: 4, active: hasDetail)
         .contentShape(Rectangle())
     }
 }

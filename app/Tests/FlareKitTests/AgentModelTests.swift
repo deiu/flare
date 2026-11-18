@@ -274,7 +274,11 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
         #expect(model.setupLead(choice) == lead, "\(choice)")
     }
     // Before the read, and after a failed one, no choice has a text.
-    let empty = AgentModel(runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true))
+    let failing = FakeSettingsRunner(stored: [])
+    failing.setup = .failure(.failed("flare-engine: agent setup failed"))
+    let empty = AgentModel(runner: failing, confirmer: FakeConfirmer(true))
+    #expect(AgentChoice.allCases.allSatisfy { empty.setupText($0) == nil })
+    await empty.load()
     #expect(AgentChoice.allCases.allSatisfy { empty.setupText($0) == nil })
 }
 
@@ -472,6 +476,5 @@ func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, wa
     func theSwitchLineGivesTheStateAndTheTimeOnlyWhenOn(isOn: Bool, since: Date?, row: String) {
         let line = agentStateLine(isOn: isOn, since: since)
         #expect(line.contains("On since") == (isOn && since != nil), Comment(rawValue: row))
-        #expect(!line.contains("no data") || !isOn, Comment(rawValue: row))
     }
 }

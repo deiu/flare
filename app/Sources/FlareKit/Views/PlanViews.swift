@@ -114,7 +114,14 @@ struct PlanSection: View {
                     foldsOpen: foldsOpen,
                     isStepOpen: { steps.isOpen(folder: open, step: $0) },
                     stepID: { Self.stepID(folder: open, step: $0) },
-                    toggleStep: { toggle(folder: open, step: $0) })
+                    toggleStep: { toggle(folder: open, step: $0) }
+                )
+                // The open folder has one place in the view, so without its own
+                // identity a folder that opens would take the "Show all"
+                // packages, the open folds and the long commands of the folder
+                // that closed, step by step. The settings of the agent tab do
+                // the same with `.id(choice)`.
+                .id(open)
             }
             ForEach(folding.folded(plan), id: \.self) { index in
                 Rule()

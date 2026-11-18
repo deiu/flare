@@ -191,6 +191,9 @@ struct FolderRow: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
             }
+            // The fill of R733 under the pointer has the shape of the
+            // selection below, so a row shows where a click selects.
+            .hoverFill(.row, radius: 5, outset: 6, outsetY: 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

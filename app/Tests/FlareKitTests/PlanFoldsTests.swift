@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 
 @testable import FlareKit
@@ -228,4 +229,116 @@ func aFoldedStepSaysHowMuchItHolds(name: String, packages: Int, commands: Int, n
         """
     let step = try JSONDecoder().decode(PlanStep.self, from: Data(json.utf8))
     #expect(planStepCountWords(step) == want, "\(name)")
+}
+
+// A folder that opens shows its steps as they first show (R698), not with
+// the folds of the folder that closed: the open folder has one place in the
+// view, and without an identity of its own the second folder took the "Show
+// all" of the first one's step 1 (review of R742). The test clicks the
+// button as a person does, because the state is the view's own.
+@MainActor
+@Test func aFolderThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed() async throws {
+    let packages = (1...5).map { #"{"name": "p\#($0)", "from": "1.0.0", "to": "1.0.1"}"# }
+    func folderJSON(_ name: String) -> String {
+        """
+        {"folder": "/r/\(name)", "relative": "\(name)", "tool": "npm", "lock_file": "package-lock.json", "closing": "",
+         "steps": [{"kind": "other", "title": "Change the packages", "commands": [], "notes": [],
+                    "packages": [\(packages.joined(separator: ","))]}]}
+        """
+    }
+    let json = """
+        {"id": "repo|/r", "place": "code", "kind": "repo", "name": "r", "location": "/r", "when": "today",
+         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "update", "label": "Update"}, "action": {"type": "bump_dependency", "title": "Update r"},
+         "flaws": 5, "critical": 1, "plan": [\(folderJSON("a")), \(folderJSON("b"))]}
+        """
+    let thing = try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
+
+    let model = FoldingModel()
+    let window = FoldingWindow(thing: thing, model: model)
+    defer { window.close() }
+    let start = await window.height(until: { $0 > 0 })
+    // The button "Show all 5 packages" is the last line of folder a: under
+    // it are the bottom space of the open step (12 points), a rule, the row
+    // of folder b (36 points) and the bottom space of the plan (12 points).
+    // A window point counts from the bottom, so the middle of the button is
+    // at about 75 points.
+    window.click(at: NSPoint(x: 80, y: 75))
+    let allShown = await window.height(until: { $0 != start })
+    #expect(allShown != start, "the click did not show all the packages")
+    #expect(model.folding == PlanFolding(), "the click opened folder b")
+
+    model.folding.select(1)
+    #expect(await window.height(until: { $0 == start }) == start, "folder b shows all its packages at once")
+}
+
+/// FoldingModel holds the open folder of the plan, so the test can open
+/// another folder as a click on its row does.
+@MainActor
+private final class FoldingModel: ObservableObject {
+    @Published var folding = PlanFolding()
+}
+
+private struct FoldingPlan: View {
+    let thing: Thing
+    @ObservedObject var model: FoldingModel
+
+    var body: some View {
+        PlanSection(thing: thing, folding: $model.folding)
+            .frame(width: popoverWidth)
+    }
+}
+
+/// FoldingWindow shows a plan in a window that takes clicks. A SwiftUI
+/// button takes a click only in a window that is on the screen, so the
+/// window is put far outside every display before it is ordered in, and the
+/// person never sees it.
+@MainActor
+private final class FoldingWindow {
+    private let hosting: NSHostingView<FoldingPlan>
+    private let window: NSWindow
+
+    init(thing: Thing, model: FoldingModel) {
+        hosting = NSHostingView(rootView: FoldingPlan(thing: thing, model: model))
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 100), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+    }
+
+    /// height gives the height that the plan settles on: it lays the plan
+    /// out and sizes the window to it until `done` holds, within a bound,
+    /// because the change reaches the layout after a number of turns that
+    /// depends on the load of the test run.
+    func height(until done: (CGFloat) -> Bool) async -> CGFloat {
+        var height: CGFloat = 0
+        for _ in 0..<200 {
+            hosting.layoutSubtreeIfNeeded()
+            window.setContentSize(hosting.fittingSize)
+            await Task.yield()
+            height = hosting.fittingSize.height
+            if done(height) { break }
+        }
+        return height
+    }
+
+    /// click presses and releases the mouse at `point` of the window.
+    func click(at point: NSPoint) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            else { continue }
+            window.sendEvent(event)
+        }
+    }
+
+    func close() {
+        window.orderOut(nil)
+        window.close()
+    }
 }

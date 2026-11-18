@@ -1030,10 +1030,12 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
 // Flare cannot read, which the Chrome note of the bottom line names (R712).
 // "Part of the scan failed" names the failed part,
 // whose row is under the verdict and its facts, also below the top of the
-// window. The tab must scroll to the row once it appears and open it, and go
+// window. A scan that failed sends the person to the top, where its row is
+// under the verdict, and that row opens with the engine's words (review of
+// R742). The tab must scroll to the row once it appears and open it, and go
 // back to the top when the navigation asks again while it shows.
 @MainActor
-@Test(arguments: ["docker", "chrome", "failed area"])
+@Test(arguments: ["docker", "chrome", "failed area", "failed scan"])
 func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async throws {
     var notChecked: [[String: String]] = (0..<12).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
@@ -1058,10 +1060,14 @@ func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async thro
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(5 * 60)
     presenter.apply(.output(output), now: now)
+    if part == "failed scan" {
+        presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
+    }
     let want: HealthPart =
         switch part {
         case "docker": .notChecked(reason: "docker_not_running")
         case "chrome": .notChecked(reason: "browser_data_not_readable")
+        case "failed scan": .top
         default: .failedAreas
         }
     // The link of the bottom line names the part; Docker off is its own
@@ -1100,8 +1106,12 @@ func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async thro
     navigation.healthPart = linked
     let host = shown(navigation)
     let atPart = try await scroll(in: host)
-    let floor: CGFloat = part == "failed area" ? 150 : 250
-    #expect(atPart.contentView.bounds.origin.y > floor, "\(part): \(atPart.contentView.bounds.origin.y)")
+    if want == .top {
+        #expect(abs(atPart.contentView.bounds.origin.y) < 1, "\(part): \(atPart.contentView.bounds.origin.y)")
+    } else {
+        let floor: CGFloat = part == "failed area" ? 150 : 250
+        #expect(atPart.contentView.bounds.origin.y > floor, "\(part): \(atPart.contentView.bounds.origin.y)")
+    }
     #expect(navigation.healthPart == nil, "the part was not used up")
     // The row of the part is open: the page is taller by its lines.
     let openHeight = try #require(atPart.documentView).frame.height
