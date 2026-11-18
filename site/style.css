@@ -14,7 +14,8 @@
   --accent: #c4b5fd;
   --accent-bright: #d8cdfe;
   --on-accent: #0f1115;
-  /* The ember of the app icon. Only the light of the icon uses it. */
+  /* The ember of the app icon. Only the lights of the page use it: the
+     light of the icon and the light of the agent part. */
   --ember: #ff8a32;
 
   /* The page has two edges. Words start at the left one, and the pictures
@@ -59,7 +60,7 @@ p { margin: 0; }
 h1, h2 { margin: 0; font-weight: 650; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); font-weight: 660; line-height: 1.03; letter-spacing: -0.026em; word-spacing: 0.03em; }
 h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
-.privacy h2, .get h2 { font-size: clamp(2rem, 4.2vw, 3.25rem); line-height: 1.06; letter-spacing: -0.032em; }
+.privacy h2, .get h2, .feature.spot h2 { font-size: clamp(2rem, 4.2vw, 3.25rem); line-height: 1.06; letter-spacing: -0.032em; }
 .lead { color: var(--soft); font-size: clamp(1.125rem, 1rem + 0.55vw, 1.3125rem); line-height: 1.5; text-wrap: pretty; }
 .fine { color: var(--muted); font-size: 0.875rem; line-height: 1.5; text-wrap: balance; }
 /* Each fact of the small line stays whole and keeps the dot after it, so
@@ -141,8 +142,9 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .show { display: grid; justify-items: center; width: fit-content; max-width: 100%; }
 .hero .lamp { margin-bottom: 14px; }
 
-/* The icon is the one light of the page: a soft glow behind it, with its
-   center on the ember of the icon. */
+/* The icon is the main light of the page: a soft glow behind it, with its
+   center on the ember of the icon. The part of agent access has a weaker
+   light of the same ember (.feature.spot). */
 .lamp { --halo: 760px; position: relative; width: fit-content; }
 .lamp::before {
   content: ""; position: absolute; z-index: -1; left: 66%; top: 29%;
@@ -202,6 +204,47 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 }
 .privacy p { max-width: 34em; color: var(--soft); font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.125rem); line-height: 1.65; text-wrap: pretty; }
 .faq h2 { align-self: start; }
+/* Agent access sets Flare apart, so its part has more room, larger words
+   and a light of its own behind its picture (owner, 2026-11-18). The light
+   is the ember of the icon (owner, 2026-11-18), and its middle is weaker
+   than the light of the icon, so the icon stays the main light of the page. The parts clip
+   the light at their sides, so that the page never gets wider; a clip makes
+   no scroll box, so the words still stay in view. The part sits below the
+   parts next to it (z-index), so that the light that reaches past it goes
+   behind their words and pictures and not over them. */
+.features { overflow-x: clip; }
+.feature.spot, .feature.spot + .feature { margin-top: calc(var(--row) * 1.5); }
+.feature.spot { position: relative; isolation: isolate; z-index: -1; }
+.feature.spot p { color: var(--soft); }
+/* Under the words, the picture starts at the left edge and is at most
+   480 px wide, so min(50%, 240px) is its middle across. 170 px above its
+   bottom is its middle at full size; a smaller picture has the light a
+   little higher, which does not show. */
+.feature.spot::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  /* The picture covers the middle of the light, so the light is wide and
+     still clear at the edges of the picture, about a third of the way out.
+     The steps follow 0.32 × (1 − r)³: the curve reaches zero with no bend,
+     so the eye sees no edge where the light ends. */
+  width: 1400px; height: 1400px; left: min(50%, 240px); bottom: 170px; transform: translate(-50%, 50%);
+  background: radial-gradient(closest-side,
+    rgb(255 150 60 / 0.32), rgb(247 142 56 / 0.249) 8%, rgb(238 134 53 / 0.19) 16%,
+    rgb(230 126 49 / 0.14) 24%, rgb(221 117 45 / 0.101) 32%, rgb(213 109 42 / 0.069) 40%,
+    rgb(205 101 38 / 0.045) 48%, rgb(196 93 34 / 0.027) 56%, rgb(188 85 31 / 0.015) 64%,
+    rgb(179 77 27 / 0.007) 72%, rgb(171 68 23 / 0.003) 80%, rgb(163 60 20 / 0.001) 88%,
+    transparent 96%);
+}
+/* The top edge of the picture catches the light, as the popover of the
+   hero catches the light of the icon. */
+.feature.spot .shot::before {
+  content: ""; position: absolute; z-index: 1; top: 0; left: 12%; right: 12%; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ember), transparent); opacity: 0.55;
+}
+@media (min-width: 880px) {
+  /* Next to the words, the center of the light is the middle of the rail. */
+  .feature.spot::before { left: auto; bottom: auto; right: calc(var(--rail) / 2); top: 50%; transform: translate(50%, -50%); }
+}
+
 @media (min-width: 880px) {
   /* The words stay in view while a tall picture goes by. */
   .feature .words, .faq h2 { position: sticky; top: calc(var(--bar) + 40px); }
